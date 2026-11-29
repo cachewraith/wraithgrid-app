@@ -29,6 +29,7 @@ import {
   chatStartArgs,
   chatMoveAccountArgs,
   chatStopArgs,
+  chatRewindArgs,
   type ChatStartResult,
   accountCreateDirArgs,
   accountDeleteDirArgs,
@@ -191,8 +192,15 @@ import { copyCodexRollout, copyTranscript } from './chat/transcript'
 import { LOGIN_FLOWS, type Logins } from './login'
 import { detectDevCommand, PREVIEW_PARTITION, shellLaunch } from '@shared/preview'
 import { readProjectFiles, type DevServers } from './preview'
-import { CHAT_IMAGE_MAX, type ChatImage, type ChatPickResult } from '@shared/chat'
+import {
+  CHAT_IMAGE_MAX,
+  type ChatImage,
+  type ChatPickResult,
+  type RewindPreview,
+  type RewindResult
+} from '@shared/chat'
 import type { ChatLaunch, ChatSessions } from './chat/sessions'
+import { NOT_GIT, type Checkpoints } from './chat/checkpoints'
 import type { UpdateChecker } from './update-check'
 import type { UpdateInstaller } from './update-install'
 
@@ -236,6 +244,8 @@ export interface IpcDeps {
   logins?: Logins
   /** Preview panes' dev servers (#74). */
   devServers?: DevServers
+  /** Git checkpoints to rewind chat turns (#170). */
+  checkpoints?: Checkpoints
 }
 
 const log = (msg: string): void => console.warn(`[wraithgrid] ${msg}`)
@@ -501,6 +511,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       if (chatGen.get(a.paneId) !== gen) return { ok: true, pid: null, attached: true }
       const { file, args, cwd, env } = resolved.req
       const { pid } = chats.start(a.paneId, { file, args, cwd, env }, adapter)
+      const here = localCwd(a.paneId, cfg)
+      if (here) deps.checkpoints?.remember(a.paneId, here)
       const list = adapter.listModels
       if (list)
         execFile(file, list.args, { cwd, env, timeout: 30_000, maxBuffer: 1 << 20 }, (err, out) => {
@@ -512,7 +524,46 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     },
     fail('Invalid request')
   )
-  listen(IPC.chatSend, chatSendArgs, (a) => chats.send(a.paneId, a.text, a.images))
+  // A message with a checkpoint id goes once its folder's checkpoint is saved (#170); a
+  // pane's messages stay in order behind it.
+  const localCwd = (paneId: string, cfg = store.get()): string | null => {
+    const pane = cfg.workspaces.flatMap((w) => w.panes).find((p) => p.id === paneId)
+    return pane && !machineOfPane(cfg, paneId) ? resolveUserPath(pane.cwd, homeDir) : null
+  }
+  const sending = new Map<string, Promise<void>>()
+  listen(IPC.chatSend, chatSendArgs, (a) => {
+    const cwd = a.checkpoint && deps.checkpoints ? localCwd(a.paneId) : null
+    const go = async (): Promise<void> => {
+      if (cwd && a.checkpoint) await deps.checkpoints!.beforeTurn(a.paneId, cwd, a.checkpoint)
+      chats.send(a.paneId, a.text, a.images)
+    }
+    const next = (sending.get(a.paneId) ?? Promise.resolve()).then(go, go)
+    sending.set(a.paneId, next)
+    void next.finally(() => {
+      if (sending.get(a.paneId) === next) sending.delete(a.paneId)
+    })
+  })
+  handle(
+    IPC.chatRewindPreview,
+    chatRewindArgs,
+    async (a): Promise<RewindPreview> => {
+      const cwd = localCwd(a.paneId)
+      if (!cwd || !deps.checkpoints) return { ok: false, reason: 'notGit', error: NOT_GIT }
+      return deps.checkpoints.preview(a.paneId, cwd, a.turnId)
+    },
+    { ok: false, reason: 'error', error: 'Invalid request' }
+  )
+  handle(
+    IPC.chatRewind,
+    chatRewindArgs,
+    async (a): Promise<RewindResult> => {
+      const cwd = localCwd(a.paneId)
+      if (!cwd || !deps.checkpoints) return fail(NOT_GIT)
+      if (chats.isBusy(a.paneId)) return fail('Wait for the turn to end, or stop it first.')
+      return deps.checkpoints.rewind(a.paneId, cwd, a.turnId)
+    },
+    fail('Invalid request')
+  )
   listen(IPC.chatApprove, chatApproveArgs, (a) =>
     chats.approve(a.paneId, a.reqId, a.decision, a.answers)
   )
@@ -523,7 +574,15 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   listen(IPC.chatStop, chatStopArgs, (a) => {
     bumpChat(a.paneId)
     void chats.stop(a.paneId)
-    if (a.forget) void rm(chatFile(a.paneId), { force: true }).catch(() => {})
+    if (a.forget) {
+      void rm(chatFile(a.paneId), { force: true }).catch(() => {})
+      // A deleted chat takes its checkpoints along (open, or from a project's History).
+      const cfg = store.get()
+      const pane =
+        cfg.workspaces.flatMap((w) => w.panes).find((p) => p.id === a.paneId) ??
+        cfg.workspaces.flatMap((w) => w.history).find((h) => h.pane.id === a.paneId)?.pane
+      deps.checkpoints?.forget(a.paneId, pane ? resolveUserPath(pane.cwd, homeDir) : null)
+    }
   })
   handle(
     IPC.chatLoad,

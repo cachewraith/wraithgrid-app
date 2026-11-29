@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29
+
+- [chat] Rewind to here (#170), every CLI: before each message a git checkpoint of the pane's repo (temporary index + `commit-tree`, untracked files included, ignored left out) at `refs/wraithgrid/checkpoints/<pane>/<turn>`, `<turn>.end` at each turn's end; hover a message → Code only / Code and chat / Chat only, with the files that change, changes made outside the agent and a moved branch named first; files come back byte for byte, branch/index/stash untouched; conversation rewinds start a new session seeded with the history; last 50 per chat kept, deleted with the chat, never pushed; plain folders say files can't be rewound (files: app-rs/crates/git/src/checkpoint.rs, app-rs/crates/git/tests/checkpoints.rs, desktop-rs/src/ipc/chat.rs, desktop-rs/src/ipc/chat/checkpoints.rs, src/main/chat/checkpoints.ts, src/main/{ipc,app}.ts, src/main/chat/sessions.ts, src/shared/{chat,ipc-channels,ipc-contract}.ts, src/preload/index.ts, src/tauri/bridge.ts, src/renderer/components/RewindDialog.tsx, src/renderer/components/chat/ChatView.tsx, src/renderer/lib/{rewind,chat-thread,chat-bus,chat-handoff}.ts, src/renderer/app/{store.ts,App.tsx}, src/renderer/styles/chat.css, tests/unit/{chat-rewind,checkpoints}.test.ts, tests/e2e/chat-rewind.spec.ts, tests/fixtures/{fake-claude-chat.sh,fake-codex.mjs})
+
 ## 2026-11-27
 
 - [release] v2.7.1: smooth voice typing (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md, docs/CONTEXT.md, CHANGELOG.md)

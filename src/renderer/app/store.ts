@@ -85,7 +85,14 @@ import {
   swapPanes,
   type Path
 } from '../layout/tree'
-import { buildHandoff } from '../lib/chat-handoff'
+import { buildHandoff, buildRewindSeed } from '../lib/chat-handoff'
+import {
+  codeRewindNotice,
+  rewindDivider,
+  touchesChat,
+  touchesFiles,
+  type RewindMode
+} from '../lib/rewind'
 import { decideSwitch, nextAccount, peakUse } from '../lib/auto-switch'
 import {
   dueAction,
@@ -144,6 +151,8 @@ export type Modal =
   | { kind: 'removeWorktree'; cwd: string; title: string }
   | { kind: 'deleteChat'; wsId: string; paneId: string }
   | { kind: 'switchChatAccount'; paneId: string; accountId: string }
+  /** Rewind to before a user message of a chat (#170). */
+  | { kind: 'rewind'; paneId: string; itemId: string }
   | { kind: 'login'; accountId: string }
   /**
    * `at`: where it was opened (a right-click); null: centred (the palette). `open`: the branch
@@ -327,6 +336,11 @@ export interface AppState {
    * chat restarts as that account and resumes. Returns why it could not, or null.
    */
   chatSwitchAccount(paneId: string, accountId: string): Promise<string | null>
+  /**
+   * Rewinds a chat to before user message `itemId` (#170): its files (`code`), its
+   * conversation in a new session (`chat`), or both. Returns why it could not, or null.
+   */
+  chatRewind(paneId: string, itemId: string, mode: RewindMode): Promise<string | null>
   /** Opens a project's screen: its open chats and history. */
   openProject(wsId: string): void
   /** Reopens a closed chat from History; it carries on its conversation. */
@@ -775,6 +789,7 @@ export function createAppStore({
         patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
         if (
           !pane.hasConversation &&
+          !chat.thread(paneId).seed &&
           chat.thread(paneId).items.some((it) => it.kind === 'handoff')
         ) {
           chat.sendPreparedHandoff(paneId)
@@ -1979,6 +1994,40 @@ export function createAppStore({
           return restartChatQuietly(paneId)
         }
         chat.interrupt(paneId)
+      },
+
+      async chatRewind(paneId, itemId, mode) {
+        const t = chat.thread(paneId)
+        const at = t.items.findIndex((it) => it.id === itemId && it.kind === 'user')
+        const item = t.items[at]
+        if (item?.kind !== 'user') return 'That message is no longer in this chat.'
+        if (t.busy) return 'Wait for the turn to end, or stop it first.'
+        let files = 0
+        if (touchesFiles(mode)) {
+          const r = await api.chat.rewind(paneId, itemId)
+          if (!r.ok) return r.error
+          files = r.files.length
+        }
+        if (!touchesChat(mode)) {
+          chat.notice(paneId, 'info', codeRewindNotice(item.text, files))
+          return null
+        }
+        // The conversation goes on from there in a new session (no CLI here can resume a
+        // session at an earlier message): the history before it is sent with the next one.
+        const pane = findPane(get().config, paneId)?.pane
+        const cli = accountById(get().config, pane?.accountId ?? null)?.cli ?? 'claude'
+        const seed = buildRewindSeed(t.items.slice(0, at), cli) || null
+        patchPane(paneId, { chatSessionId: null, hasConversation: false })
+        get().restartPane(paneId)
+        // After the restart's own notice, which the rewind drops with the later messages.
+        chat.rewindTo(paneId, itemId, seed, rewindDivider(mode, files, new Date(now())))
+        set({
+          chatDrops: {
+            ...get().chatDrops,
+            [paneId]: { id: now(), label: '', text: '', images: [], prompt: item.text }
+          }
+        })
+        return null
       },
 
       chatNew(paneId) {

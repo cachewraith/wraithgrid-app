@@ -31,6 +31,7 @@ import type {
 } from '@shared/ipc-contract'
 import type { ChatEventMessage } from '@shared/chat'
 import { ChatSessions } from './chat/sessions'
+import { Checkpoints } from './chat/checkpoints'
 import { forceKillTree, spawnChatChild } from './chat/spawn'
 import { Logins } from './login'
 import { DevServers } from './preview'
@@ -139,10 +140,13 @@ const usagePoll = new UsagePoller({
   }
 })
 
+// Git checkpoints to rewind a chat turn (#170); a turn's end is saved before it is told.
+const checkpoints = new Checkpoints()
 // Chat panes' headless CLIs (ADR 0002) run here, not in the host: they stop on quit.
 const chats = new ChatSessions({
   spawn: spawnChatChild,
   emit: (paneId, event) => {
+    if (event.t === 'turnEnd') void checkpoints.turnEnded(paneId)
     usage.onChatEvent(paneId, event)
     send(IPC.chatEvent, { paneId, event })
   },
@@ -863,6 +867,7 @@ void app.whenReady().then(() => {
     git: runGit,
     notifyPane: showPaneNotice,
     chats,
+    checkpoints,
     logins,
     devServers,
     chatDir: path.join(app.getPath('userData'), 'chats'),

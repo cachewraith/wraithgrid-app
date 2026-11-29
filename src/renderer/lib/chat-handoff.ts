@@ -13,9 +13,9 @@ export function buildHandoff(
   cli: AgentCli,
   account: string,
   maxChars = 20_000,
-  maxMessages = 60
+  maxMessages = 60,
+  header = `Continuing a conversation from ${AGENT_PROVIDER_LABEL[cli]} (${account}):\n\n`
 ): ChatHandoff {
-  const header = `Continuing a conversation from ${AGENT_PROVIDER_LABEL[cli]} (${account}):\n\n`
   let remaining = Math.max(0, maxChars - header.length)
   const parts: string[] = []
   for (let i = items.length - 1; i >= 0 && parts.length < maxMessages; i--) {
@@ -35,4 +35,24 @@ export function buildHandoff(
     messages: parts.length,
     fromCli: cli
   }
+}
+
+/**
+ * A rewound conversation (#170) goes on in a new session: the messages before the rewind
+ * point as text, sent ahead of the next message. '' when there were none.
+ */
+export function buildRewindSeed(items: ChatItem[], cli: AgentCli): string {
+  // A handoff from another CLI is history too: it goes as the message it was.
+  const plain = items.map((it): ChatItem =>
+    it.kind === 'handoff' ? { kind: 'user', id: it.id, text: it.text, images: 0 } : it
+  )
+  const h = buildHandoff(
+    plain,
+    cli,
+    '',
+    20_000,
+    60,
+    'Earlier in this conversation (it was rewound to this point, and files may have been restored to how they were then):\n\n'
+  )
+  return h.messages ? h.text : ''
 }

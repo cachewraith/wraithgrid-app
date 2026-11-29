@@ -10,7 +10,9 @@ import {
   capItems,
   chatStatus,
   parseThread,
+  rewindThread,
   serializeThread,
+  withSeed,
   setUserThumbs,
   type ChatThread
 } from './chat-thread'
@@ -155,12 +157,15 @@ export class ChatBus {
   }
 
   send(paneId: string, text: string, images: ChatImage[]): void {
-    const t = addUserMessage(this.thread(paneId), text, images.length, this.now())
+    const prev = this.thread(paneId)
+    const t = { ...addUserMessage(prev, text, images.length, this.now()), seed: null }
+    const id = t.items.at(-1)!.id
     this.set(paneId, t)
-    this.api.send(paneId, text, images)
+    // The message's id names the checkpoint main saves before it goes (#170); after a rewind
+    // the history goes first, the bubble shows only what was typed.
+    this.api.send(paneId, withSeed(prev.seed, text), images, id)
     this.scheduleSave(paneId)
     if (!images.length) return
-    const id = t.items.at(-1)!.id
     let full = this.fullImages.get(paneId)
     if (!full) this.fullImages.set(paneId, (full = new Map()))
     full.set(
@@ -195,6 +200,18 @@ export class ChatBus {
     this.set(paneId, { ...t, busy: true, turnStartedAt: this.now() })
     this.api.send(paneId, handoff.text, [])
     this.scheduleSave(paneId)
+  }
+
+  /**
+   * Rewinds the conversation to just before user message `itemId` (#170): it and everything
+   * after leave the view; `seed` (the history so far) goes ahead of the next message.
+   */
+  rewindTo(paneId: string, itemId: string, seed: string | null, divider: string): boolean {
+    const t = rewindThread(this.thread(paneId), itemId, seed, divider)
+    if (!t) return false
+    this.set(paneId, t)
+    this.scheduleSave(paneId)
+    return true
   }
 
   /** A sent message's images at full size, while this run of the app still has them. */

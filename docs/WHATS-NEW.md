@@ -1,3 +1,11 @@
+# Coming next: rewind a turn
+
+| New | What it does |
+|---|---|
+| Rewind to here | Point at one of your messages and pick Rewind to here: put the files back as they were before it (byte for byte, your branch, staging and stashes left alone), carry on from that message in a new session, or both. It shows which files change first, and warns about files you changed yourself since. Works with every CLI in a git folder; other folders can rewind the conversation only |
+
+---
+
 # What's new in 2.7.1: smooth voice typing
 
 *v2.7.1 · 2026-11-27*

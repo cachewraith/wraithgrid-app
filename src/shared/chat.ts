@@ -256,6 +256,28 @@ export const CHAT_IMAGE_EXT: Record<string, ChatImageType> = {
 /** Files attached to one message as paths (the agent reads them with its own tools). */
 export const CHAT_FILES_MAX = 20
 
+/** What a rewind does to a file (#170): comes back, changes back, or is deleted. */
+export type RewindChange = 'add' | 'modify' | 'delete'
+export interface RewindFile {
+  /** Relative to the repository's top folder, `/`-separated. */
+  path: string
+  change: RewindChange
+}
+/** What rewinding the files to before a message would change, or why it can't. */
+export type RewindPreview =
+  | {
+      ok: true
+      files: RewindFile[]
+      /** Files in `files` changed outside the agent since; the rewind overwrites those too. */
+      outside: string[]
+      /** HEAD moved since (a commit or branch switch): files go back, the branch stays. */
+      headMoved: boolean
+      /** When the checkpoint was made, Unix seconds. */
+      at: number
+    }
+  | { ok: false; reason: 'notGit' | 'missing' | 'error'; error: string }
+export type RewindResult = { ok: true; files: RewindFile[] } | { ok: false; error: string }
+
 /** What the attach picker gave: images to send as images, other files as paths. */
 export interface ChatPickResult {
   images: ChatImage[]

@@ -6,6 +6,7 @@
 // anything else is echoed back with the turn's settings. Ids are unique per process, as real
 // codex's are, so a restarted chat appends. Like real codex (0.164.0) a thread is a
 // rollout file under $CODEX_HOME/sessions/YYYY/MM/DD/, and resuming one that isn't there fails.
+import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -284,6 +285,14 @@ function appServer() {
               commandActions: item.commandActions
             }
           })
+        } else if (text.includes('edit files')) {
+          // Like an agent's turn that edits the folder (#170).
+          fs.writeFileSync('a.txt', 'alpha, edited by the agent\n')
+          fs.rmSync('b.txt', { force: true })
+          fs.writeFileSync('new.bin', Buffer.from([0, 1, 2, 255, 254, 13, 10, 0]))
+          fs.writeFileSync('notes.txt', 'notes, edited by the agent\n')
+          say('Edited 4 files.')
+          endTurn('completed')
         } else if (text.includes('slow')) {
           const mid = `msg_${process.pid}_${++n}`
           note('item/started', {
