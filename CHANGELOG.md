@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29
+
+- [notify] Notifications carry Wraithgrid's name and icon on every OS (#173): Windows sets the process AppUserModelID `com.cachewraith.wraithgrid` at startup, passes it with each toast (was "Windows PowerShell"), registers DisplayName/IconUri under `HKCU\Software\Classes\AppUserModelId`, and a click reveals the pane there too; the NSIS installer stamps the ID on its Start menu/desktop shortcuts and on kept ones (Electron's, a taskbar pin) on update, and removes the registration on uninstall; Linux sends the `desktop-entry` hint and the theme icon name when installed (PNG file for AppImage, dev builds, dunst); macOS posts as the .app's own bundle id (Info.plist) instead of Finder (files: desktop-rs/src/sys/notify.rs, desktop-rs/src/main.rs, desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, app-rs/packaging/windows/wraithgrid.nsi)
+
 ## 2026-11-27
 
 - [release] v2.7.1: smooth voice typing (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md, docs/CONTEXT.md, CHANGELOG.md)

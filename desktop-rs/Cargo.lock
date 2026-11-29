@@ -5594,6 +5594,7 @@ dependencies = [
  "tokio-tungstenite",
  "ureq",
  "whisper-rs",
+ "windows-sys 0.61.2",
  "wraithgrid-chat",
  "wraithgrid-cloud",
  "wraithgrid-core",

@@ -33,6 +33,8 @@ fn main() {
         // SAFETY: first thing in main, before any thread starts.
         unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
     }
+    // The app's identity for notifications (Windows: before any window exists).
+    sys::notify::init();
     tauri::Builder::default()
         .setup(|app| {
             ipc::setup(app.handle());
