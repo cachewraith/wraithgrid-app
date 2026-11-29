@@ -29,7 +29,9 @@ export const THUMB_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/
 
 /**
  * What a paired desktop can do beyond 2.5.0, in `state.features`; the web app offers a control
- * only when its desktop lists it. `icons`, `commands`: 2.5.2. `thumbs`, `background`: 2.5.4. The rest: 2.5.3.
+ * only when its desktop lists it. `icons`, `commands`: 2.5.2. `thumbs`, `background`: 2.5.4.
+ * `approve`: tool approvals from the web, listed only while that is turned on at the desktop.
+ * The rest: 2.5.3.
  */
 export const RELAY_FEATURES = [
   'icons',
@@ -39,9 +41,15 @@ export const RELAY_FEATURES = [
   'images',
   'preview',
   'thumbs',
-  'background'
+  'background',
+  'approve'
 ] as const
 export type RelayFeature = (typeof RELAY_FEATURES)[number]
+
+/** A tool approval's answer: run it once, run it and remember (as the agent suggests), or not. */
+export const APPROVAL_DECISIONS = ['allow', 'always', 'deny'] as const
+/** A tool approval older than this (since it was asked, `WireItem.approve.at`) is answered at the desktop only. */
+export const APPROVE_MAX_AGE_MS = 60 * 60 * 1000
 
 /** What a tool call ran, for its details on the web (the desktop's ToolPreview, capped). 2.5.3+ */
 export const WirePreview = z.discriminatedUnion('type', [
@@ -108,14 +116,25 @@ export const WireItem = z.object({
   /** A user message's attached images, counted (2.5.3+). */
   images: z.number().int().min(0).max(20).optional(),
   /** Thumbnails the desktop has of them, sent on `chat.thumbs` (2.5.4+). */
-  thumbs: z.number().int().min(0).max(20).optional()
+  thumbs: z.number().int().min(0).max(20).optional(),
+  /**
+   * A tool call waiting for approval that this browser may answer (`chat.approve`, feature
+   * `approve`): sent only while the desktop allows it for this tool. `at`: when it was asked
+   * (the desktop's clock, ms), sent back with the answer so a request that came again after a
+   * restart under the same id is never answered by mistake. `canAlways`: Always allow is offered.
+   */
+  approve: z.object({ id: Id, at: z.number().int().positive(), canAlways: z.boolean() }).optional(),
+  /** How the tool call's approval was answered, and where: `on` a paired browser's name, null the desktop. */
+  answered: z
+    .object({ decision: z.enum(APPROVAL_DECISIONS), on: z.string().max(64).nullable() })
+    .optional()
 })
 export type WireItem = z.infer<typeof WireItem>
 
 /**
  * A chat's model, effort and permission mode, and what the web may switch them to (2.5.3+).
- * `modes` never has Full access or Auto: those let it run tools without asking, and tool
- * approvals stay on the computer.
+ * `modes` never has Full access or Auto: those let it run any tool without asking, so they are
+ * switched on at the computer only (even with tool approvals from the web allowed).
  */
 export const WireSettings = z.object({
   /** null: the account's default. */
@@ -262,7 +281,21 @@ export const ToDesktop = z.discriminatedUnion('kind', [
       'One setting at a time'
     ),
   /** Send this open chat's user message's thumbnails as `chat.thumb` frames. 2.5.4+ */
-  z.object({ kind: z.literal('chat.thumbs'), paneId: Id, item: Id })
+  z.object({ kind: z.literal('chat.thumbs'), paneId: Id, item: Id }),
+  /**
+   * Answers a tool approval (`WireItem.approve`, feature `approve`): `approval` and `at` as sent.
+   * The first answer wins, here or at the desktop; refused when tool approvals from the web are
+   * off, or it isn't waiting any more, was answered already, is past APPROVE_MAX_AGE_MS or is a
+   * tool the desktop keeps to itself.
+   */
+  z.object({
+    kind: z.literal('chat.approve'),
+    req: Req,
+    paneId: Id,
+    approval: Id,
+    at: z.number().int().positive(),
+    decision: z.enum(APPROVAL_DECISIONS)
+  })
 ])
 export type ToDesktop = z.infer<typeof ToDesktop>
 

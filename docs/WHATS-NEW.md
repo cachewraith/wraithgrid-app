@@ -1,3 +1,17 @@
+# Coming next: answer tool approvals from your phone
+
+*Not released yet: the next release gives this section its version and date.*
+
+When a chat stops at "Allow?", you can answer it from the web app too, if you turn that on for this computer.
+
+| New | What it does |
+|---|---|
+| Tool approvals from the web (opt-in) | Settings → General → Web access → **Allow tool approvals from the web** (off by default). Then the browser shows what this window shows, the tool, its command or diff, the folder and the account, with Allow, Always allow and Deny. You can limit it to file reads and edits, so commands still ask here |
+| One answer, logged | Whichever answers first, here or in the browser, wins; the other side says where it was answered. Every answer from the web is written in the chat ("Allowed from web · Pixel 9 · 14:32"). A request over an hour old, or one from before the chat restarted, is answered here only |
+| A notification that says you can answer | With notifications on in the web app, a chat that needs approval tells you to allow or deny it there |
+
+---
+
 # What's new in 2.7.1: smooth voice typing
 
 *v2.7.1 · 2026-11-27*

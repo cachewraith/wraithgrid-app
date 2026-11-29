@@ -9,6 +9,7 @@ import {
   applyChatEvent,
   capItems,
   chatStatus,
+  markAnswered,
   parseThread,
   serializeThread,
   setUserThumbs,
@@ -202,8 +203,24 @@ export class ChatBus {
     return this.fullImages.get(paneId)?.get(itemId) ?? null
   }
 
-  approve(paneId: string, reqId: string, decision: ApprovalDecision, answers?: ChatAnswers): void {
+  /**
+   * Answers a waiting approval, once: whichever comes first, this window or a paired browser
+   * (`on`, its name), wins; false for the other one, or when nothing waits under `reqId`.
+   */
+  approve(
+    paneId: string,
+    reqId: string,
+    decision: ApprovalDecision,
+    answers?: ChatAnswers,
+    on: string | null = null
+  ): boolean {
+    const t = this.thread(paneId)
+    const next = markAnswered(t, reqId, decision, on, this.now())
+    if (next === t) return false
+    this.set(paneId, next)
+    this.scheduleSave(paneId)
     this.api.approve(paneId, reqId, decision, answers)
+    return true
   }
 
   interrupt(paneId: string): void {

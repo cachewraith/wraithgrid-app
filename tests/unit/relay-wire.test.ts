@@ -20,7 +20,8 @@ import {
   wireBackground,
   wireCommands,
   wireItem,
-  wireSettings
+  wireSettings,
+  webApprovable
 } from '../../src/renderer/lib/relay/wire'
 import { IMAGE_CHUNK, THUMB_PARTS_MAX } from '../../src/shared/relay/messages'
 
@@ -310,5 +311,100 @@ describe('work running in the background (2.5.4)', () => {
     }
     expect(backgroundKey(older)).toBe(backgroundKey(t))
     expect(backgroundKey({ ...t, background: tasks.slice(1) })).not.toBe(backgroundKey(t))
+  })
+})
+
+describe('tool approvals from the web (#169)', () => {
+  const waiting = (toolKind: Extract<ChatItem, { kind: 'tool' }>['toolKind'], at = 5_000) =>
+    tool({
+      toolKind,
+      preview: { type: 'code', text: 'rm -rf build' },
+      approval: { reqId: 'req-1', canAlways: true, decided: null, at }
+    }) as Extract<ChatItem, { kind: 'tool' }>
+
+  it('offers a waiting request only when this computer allows it for that tool', () => {
+    expect(wireItem(waiting('shell')).approve).toBeUndefined()
+    expect(wireItem(waiting('shell'), 'off').approve).toBeUndefined()
+    const all = wireItem(waiting('shell'), 'all')
+    expect(all.approve).toEqual({ id: 'req-1', at: 5_000, canAlways: true })
+    expect(all.tool?.state).toBe('approval')
+    expect(all.preview).toEqual({ type: 'code', text: 'rm -rf build' })
+    expect(
+      ToWeb.safeParse({ kind: 'chat.update', paneId: 'p1', items: [all], busy: true }).success
+    ).toBe(true)
+    // Files only: reads and edits, never a command, a fetch or an agent.
+    expect(wireItem(waiting('edit'), 'files').approve).toBeDefined()
+    expect(wireItem(waiting('read'), 'files').approve).toBeDefined()
+    for (const k of ['shell', 'web', 'agent', 'other'] as const)
+      expect(webApprovable(waiting(k), 'files')).toBe(false)
+  })
+
+  it('never offers a question, an answered request, or one with no time it was asked', () => {
+    const q = tool({
+      approval: {
+        reqId: 'q',
+        canAlways: false,
+        decided: null,
+        at: 1,
+        questions: [{ question: 'Which?', header: 'H', multiSelect: false, options: [] }]
+      }
+    })
+    expect(wireItem(q, 'all').approve).toBeUndefined()
+    expect(wireItem(q, 'all').ask).toBeDefined()
+    const old = tool({ approval: { reqId: 'r', canAlways: false, decided: null } })
+    expect(wireItem(old, 'all').approve).toBeUndefined()
+    const done = tool({
+      approval: { reqId: 'r', canAlways: false, decided: 'allow', at: 1, on: null }
+    })
+    expect(wireItem(done, 'all').approve).toBeUndefined()
+  })
+
+  it('says where an approval was answered; nothing for one never answered (settled)', () => {
+    const on = (o: string | null | undefined, decided: 'allow' | 'deny' = 'allow') =>
+      wireItem(
+        tool({
+          output: 'ok',
+          approval: {
+            reqId: 'r',
+            canAlways: false,
+            decided,
+            at: 1,
+            ...(o === undefined ? {} : { on: o })
+          }
+        })
+      ).answered
+    expect(on(null)).toEqual({ decision: 'allow', on: null })
+    expect(on('My phone', 'deny')).toEqual({ decision: 'deny', on: 'My phone' })
+    expect(on(undefined, 'deny')).toBeUndefined()
+  })
+
+  it('lists feature approve only while tool approvals from the web are on', () => {
+    const input = {
+      config: defaultConfig(),
+      isChat: () => true,
+      thread: () => EMPTY_THREAD,
+      activeAt: () => null
+    }
+    expect(state('Laptop', input).features).not.toContain('approve')
+    expect(state('Laptop', { ...input, approvals: 'off' }).features).not.toContain('approve')
+    expect(state('Laptop', { ...input, approvals: 'files' }).features).toContain('approve')
+    expect(state('Laptop', { ...input, approvals: 'all' }).features).toContain('answer')
+  })
+
+  it('parses chat.approve with its request id, when it was asked and a known decision only', () => {
+    const ok = {
+      kind: 'chat.approve',
+      req: 'r1',
+      paneId: 'p1',
+      approval: 'req-1',
+      at: 5_000,
+      decision: 'allow'
+    }
+    expect(ToDesktop.safeParse(ok).success).toBe(true)
+    expect(ToDesktop.safeParse({ ...ok, decision: 'always' }).success).toBe(true)
+    expect(ToDesktop.safeParse({ ...ok, decision: 'bypass' }).success).toBe(false)
+    expect(ToDesktop.safeParse({ ...ok, at: undefined }).success).toBe(false)
+    expect(ToDesktop.safeParse({ ...ok, at: 1.5 }).success).toBe(false)
+    expect(ToDesktop.safeParse({ ...ok, approval: '' }).success).toBe(false)
   })
 })
