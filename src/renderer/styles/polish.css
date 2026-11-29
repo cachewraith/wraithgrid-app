@@ -3015,6 +3015,29 @@ ol.gh {
   align-items: center;
   gap: 10px;
 }
+/* Tool approvals from the web (#169): an opt-in with its warning, then which tools. */
+.relay-approve {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px solid var(--line2);
+}
+.relay-warn {
+  margin: 0;
+  max-width: 52ch;
+  color: var(--mu);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.relay-warn.on {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: calc(8px * var(--rs, 1));
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--tx);
+}
 .pair-dlg .dlg-bd {
   display: grid;
   gap: 12px;

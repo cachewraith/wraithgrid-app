@@ -1,15 +1,17 @@
 // Settings → General → Web access: lets the web app (app.wraithgrid.cachewraith.com) work on
 // this computer's projects (their folders and chats) through the end-to-end encrypted relay
 // (lib/relay/host.ts). Pairing gives a one-time link to open in the browser; paired browsers are
-// listed with Remove.
+// listed with Remove. Tool approvals from those browsers are a separate opt-in (off by default).
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useServices } from '../app/services'
 import { Dialog } from './Dialog'
 import { IconClose, IconCopy, IconGlobe } from './icons'
 import type { RelayHost, RelayView } from '../lib/relay/host'
+import type { WebApprovals } from '../lib/relay/wire'
 
 const NO_VIEW: RelayView = {
   enabled: false,
+  approvals: 'off',
   signedIn: false,
   connected: false,
   error: null,
@@ -53,7 +55,10 @@ export function RelayAccessRow() {
         <p className="ex">
           Work on this computer’s projects from app.wraithgrid.cachewraith.com in any browser: their
           folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes
-          messages on but can’t read them. Tool approvals stay on this computer.
+          messages on but can’t read them.{' '}
+          {view.approvals === 'off'
+            ? 'Tool approvals stay on this computer.'
+            : 'Paired browsers can answer tool approvals too.'}
         </p>
       </div>
       <div className="ctl relay" aria-labelledby="relay-h">
@@ -68,6 +73,7 @@ export function RelayAccessRow() {
           />
           <span id="relay-on">Allow paired browsers</span>
         </div>
+        {view.enabled ? <WebApprovalsControl relay={relay} value={view.approvals} /> : null}
         {view.pairings.length ? (
           <ul className="relay-list" aria-label="Paired browsers">
             {view.pairings.map((p) => (
@@ -120,6 +126,56 @@ export function RelayAccessRow() {
             setPairing(false)
           }}
         />
+      ) : null}
+    </div>
+  )
+}
+
+const APPROVAL_SCOPES: { id: Exclude<WebApprovals, 'off'>; label: string }[] = [
+  { id: 'all', label: 'Every tool' },
+  { id: 'files', label: 'Only file reads and edits' }
+]
+
+/** The opt-in for answering tool approvals from a paired browser, with what it means. */
+function WebApprovalsControl({ relay, value }: { relay: RelayHost; value: WebApprovals }) {
+  const on = value !== 'off'
+  return (
+    <div className="relay-approve">
+      <div className="swrow">
+        <button
+          type="button"
+          className={`sw${on ? ' on' : ''}`}
+          role="switch"
+          aria-checked={on}
+          aria-labelledby="relay-approve-on"
+          aria-describedby="relay-approve-warn"
+          onClick={() => void relay.setApprovals(on ? 'off' : 'all')}
+        />
+        <span id="relay-approve-on">Allow tool approvals from the web</span>
+      </div>
+      <p id="relay-approve-warn" className={`relay-warn${on ? ' on' : ''}`}>
+        Allow in a paired browser runs that command or edit on this computer, as if you pressed it
+        here. Turn this on only if you trust every browser paired below. Full access and Auto can
+        still be switched on only here.
+      </p>
+      {on ? (
+        <div className="seg" role="radiogroup" aria-label="Tools the web may approve">
+          {APPROVAL_SCOPES.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={value === o.id}
+              className={`seg-btn${value === o.id ? ' on' : ''}`}
+              onClick={() => void relay.setApprovals(o.id)}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {value === 'files' ? (
+        <span className="hint">Commands, web fetches and agents still ask here.</span>
       ) : null}
     </div>
   )
@@ -235,8 +291,10 @@ export function RelayRequestDialog() {
           {req.code}
         </p>
         <p className="hint">
-          Tool approvals stay on this computer. You can remove it later in Settings → General → Web
-          access.
+          {view.approvals === 'off'
+            ? 'Tool approvals stay on this computer. '
+            : 'Tool approvals from the web are on: it could answer them too. '}
+          You can remove it later in Settings → General → Web access.
         </p>
       </div>
       <div className="dlg-ft">

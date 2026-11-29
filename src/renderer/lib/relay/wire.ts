@@ -2,7 +2,7 @@
 // (src/shared/relay/messages.ts): ChatItem → WireItem, the project list, and sizing so every
 // message fits one sealed frame. Pure, so it is unit-tested.
 import type { Config, Pane } from '@shared/types'
-import { CHAT_MODES, type ChatMode, type ToolPreview } from '@shared/chat'
+import { CHAT_MODES, type ChatMode, type ToolKind, type ToolPreview } from '@shared/chat'
 import { AGENT_CLI_SPECS } from '@shared/agent-clis'
 import { DEFAULT_PROJECT_ICON, PROJECT_ICON_ID } from '@shared/project-icons'
 import { PLAINTEXT_MAX } from '@shared/relay/crypto'
@@ -74,6 +74,28 @@ export function wirePreview(p: ToolPreview): WirePreview {
 /** An item over this many bytes drops its details, so it still fits one frame. */
 const ITEM_BUDGET = FRAME_BUDGET - 2048
 
+/**
+ * Tool approvals from paired browsers (Settings → General → Web access), per computer: never
+ * (the default), every tool, or only reading and editing files (commands, web fetches and
+ * agents stay at the computer).
+ */
+export const WEB_APPROVALS = ['off', 'files', 'all'] as const
+export type WebApprovals = (typeof WEB_APPROVALS)[number]
+/** What `files` lets the web answer. */
+export const WEB_FILE_TOOLS: readonly ToolKind[] = ['read', 'edit', 'search']
+
+type ToolItem = Extract<ChatItem, { kind: 'tool' }>
+
+/**
+ * Whether a paired browser may answer this tool call's approval: it waits, isn't one of claude's
+ * questions (`chat.answer`), says when it was asked, and `approvals` covers its kind.
+ */
+export function webApprovable(it: ToolItem, approvals: WebApprovals): boolean {
+  const a = it.approval
+  if (!a || a.decided !== null || a.questions?.length || !a.at || approvals === 'off') return false
+  return approvals === 'all' || WEB_FILE_TOOLS.includes(it.toolKind)
+}
+
 /** A sent message's thumbnails the web can be sent: data URLs of an image kind. */
 export const wireThumbs = (thumbs: string[] | undefined): string[] =>
   (thumbs ?? []).filter((t) => THUMB_URL.test(t)).slice(0, 20)
@@ -107,7 +129,7 @@ export function thumbFrames(
   return frames
 }
 
-export function wireItem(it: ChatItem): WireItem {
+export function wireItem(it: ChatItem, approvals: WebApprovals = 'off'): WireItem {
   switch (it.kind) {
     case 'user': {
       const thumbs = wireThumbs(it.thumbs).length
@@ -149,7 +171,8 @@ export function wireItem(it: ChatItem): WireItem {
         ...cap(out, true),
         tool: { name: it.name.slice(0, 200), subtitle: it.subtitle.slice(0, 500), state },
         ...(it.preview ? { preview: wirePreview(it.preview) } : {}),
-        // Only claude's questions are answered from the web; other approvals stay here.
+        // claude's questions are answered with `chat.answer`; other approvals with `chat.approve`,
+        // only when this computer allows it for this tool (`approve`).
         ...(a && a.decided === null && a.questions?.length
           ? {
               ask: {
@@ -165,6 +188,12 @@ export function wireItem(it: ChatItem): WireItem {
                 }))
               }
             }
+          : {}),
+        ...(a && webApprovable(it, approvals)
+          ? { approve: { id: a.reqId, at: a.at!, canAlways: a.canAlways } }
+          : {}),
+        ...(a && a.decided !== null && a.on !== undefined && !a.questions?.length
+          ? { answered: { decision: a.decided, on: a.on === null ? null : a.on.slice(0, 64) } }
           : {})
       }
       if (w.preview && bytes(w) > ITEM_BUDGET) delete w.preview
@@ -229,7 +258,8 @@ export function snapshot(
   paneId: string,
   thread: ChatThread,
   settings?: WireSettings | null,
-  now = Date.now()
+  now = Date.now(),
+  approvals: WebApprovals = 'off'
 ): Extract<ToWeb, { kind: 'chat.snapshot' }> {
   const all = thread.items
   const items: WireItem[] = []
@@ -248,7 +278,7 @@ export function snapshot(
     ...extra
   })
   for (let i = all.length - 1; i >= 0 && items.length < SNAPSHOT_ITEMS; i--) {
-    const w = wireItem(all[i]!)
+    const w = wireItem(all[i]!, approvals)
     const s = bytes(w) + 1
     if (size + s > FRAME_BUDGET) break
     size += s
@@ -264,7 +294,10 @@ export function snapshot(
   }
 }
 
-/** The modes the web may pick: never Full access or Auto (tool approvals stay on the computer). */
+/**
+ * The modes the web may pick: never Full access or Auto, which run any tool without asking (not
+ * even with tool approvals from the web allowed: those answer one request at a time).
+ */
 export const WEB_MODES: readonly ChatMode[] = ['default', 'acceptEdits', 'plan', 'dontAsk']
 
 /** A chat's model, effort and mode, and what the web may switch them to. */
@@ -295,11 +328,12 @@ export function updates(
   paneId: string,
   thread: ChatThread,
   sent: Map<string, string>,
-  lastBusy: boolean | null
+  lastBusy: boolean | null,
+  approvals: WebApprovals = 'off'
 ): Extract<ToWeb, { kind: 'chat.update' }>[] {
   const changed: WireItem[] = []
   for (const it of thread.items.slice(-SNAPSHOT_ITEMS)) {
-    const w = wireItem(it)
+    const w = wireItem(it, approvals)
     const json = JSON.stringify(w)
     if (sent.get(w.id) === json) continue
     sent.set(w.id, json)
@@ -336,6 +370,8 @@ export interface StateInput {
   isChat: (paneId: string) => boolean
   thread: (paneId: string) => ChatThread
   activeAt: (paneId: string) => number | null
+  /** Tool approvals from the web: feature `approve` is listed only when not `off`. */
+  approvals?: WebApprovals
 }
 
 /** The account a new chat in this project uses: its own, else the app's default, if it chats. */
@@ -383,7 +419,7 @@ export function state(device: string, s: StateInput): Extract<ToWeb, { kind: 'st
     device: device.slice(0, 100),
     projects,
     more: false,
-    features: [...RELAY_FEATURES]
+    features: RELAY_FEATURES.filter((f) => f !== 'approve' || (s.approvals ?? 'off') !== 'off')
   }
   // Too big: drop the least recently active chats until it fits.
   while (bytes(msg) > FRAME_BUDGET) {

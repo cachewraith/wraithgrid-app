@@ -25,6 +25,10 @@ export interface ToolApproval {
   questions?: ChatQuestion[]
   /** What was picked, once answered. */
   answers?: ChatAnswers
+  /** When it was asked (ms): a paired browser's answer must name it (relay `chat.approve`). */
+  at?: number
+  /** Where it was answered: a paired browser's name, null this window; unset when never answered (settled, older views). */
+  on?: string | null
 }
 
 export type ChatItem =
@@ -261,6 +265,7 @@ export function applyChatEvent(t: ChatThread, e: ChatEvent, now: number): ChatTh
         reqId: e.reqId,
         canAlways: e.canAlways,
         decided: null,
+        at: now,
         ...(e.questions?.length ? { questions: e.questions } : {})
       }
       const id = e.toolId ?? `approval-${e.reqId}`
@@ -328,6 +333,34 @@ export function applyChatEvent(t: ChatThread, e: ChatEvent, now: number): ChatTh
       return e.error ? addNotice(ended, 'error', e.error) : ended
     }
   }
+}
+
+/**
+ * The approval `reqId` answered (`on`: a paired browser's name, null here), at once: the bar goes
+ * and a second answer finds nothing waiting. The CLI's `approvalDone` then confirms it. A web
+ * answer is written in the chat ("Allowed from web · Phone · 14:32"). The same thread when it
+ * isn't waiting.
+ */
+export function markAnswered(
+  t: ChatThread,
+  reqId: string,
+  decision: ApprovalDecision,
+  on: string | null,
+  now: number
+): ChatThread {
+  let hit = false
+  const items = t.items.map((it) => {
+    if (hit || it.kind !== 'tool' || it.approval?.reqId !== reqId || it.approval.decided !== null)
+      return it
+    hit = true
+    return { ...it, approval: { ...it.approval, decided: decision, on } }
+  })
+  if (!hit) return t
+  const next = { ...t, items }
+  if (on === null) return next
+  const verb = decision === 'deny' ? 'Denied' : decision === 'always' ? 'Always allowed' : 'Allowed'
+  const time = new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return addNotice(next, 'info', `${verb} from web · ${on} · ${time}`)
 }
 
 /** The tool call waiting for an answer, if any. */

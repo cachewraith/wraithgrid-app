@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-29
+
+- [relay] Tool approvals from the web (#169), opt-in per computer: Settings → General → Web access → "Allow tool approvals from the web" (off by default, kept in relay.json, so signing out resets it), every tool or only file reads/edits/searches (`WebApprovals` off/files/all), with a warning; `state.features` lists `approve` only while on; `WireItem.approve {id, at, canAlways}` on a waiting request the web may answer, `WireItem.answered {decision, on}` once answered; `chat.approve {req, paneId, approval, at, decision}` refused when off, gone, not waiting (id + asked-at must match, so a restarted chat reusing an id is safe), already answered ("Already answered on <device>"), over `APPROVE_MAX_AGE_MS` (1 h), a tool the setting keeps here, Always not offered, or a question; first answer wins in `ChatBus.approve` (`markAnswered` marks it at once, the second side gets false), a web answer is written in the chat ("Allowed from web · <browser> · <time>"); Full access/Auto still never from the web (files: src/shared/relay/messages.ts, src/renderer/lib/relay/{host,wire}.ts, src/renderer/lib/{chat-bus,chat-thread}.ts, src/renderer/components/RelayAccessRow.tsx, src/renderer/styles/polish.css, tests/unit/relay-{approve,wire}.test.ts, docs/WHATS-NEW.md)
+- [relay] wraithgrid-web: approval card (tool, command or diff, folder, account, Allow / Always allow / Deny) when the desktop lists `approve`, "Allowed on <device>" on answered tool rows, a toast when another device answered first, the approval notification says it can be answered there (files: wraithgrid-web src/components/{ApprovalCard,ChatView,ChatItem,useChatAlerts}.tsx, src/lib/{approvals,alerts,relay-client}.ts, src/relay/messages.ts, src/styles/shell.css)
+
 ## 2026-11-27
 
 - [release] v2.7.1: smooth voice typing (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md, docs/CONTEXT.md, CHANGELOG.md)

@@ -8,11 +8,14 @@
 // one-time code from our pairing link and the key it claimed with. Nothing it sends acts on its own:
 // it can read chats, send a message (with images) to a chat, start one in a project, stop a
 // turn, answer claude's questions, or switch a chat's model, effort or a mode that still asks —
-// as using this window would — but not approve tool calls.
+// as using this window would. It answers tool approvals only when this computer turned that on
+// (Settings → General → Web access; off by default, kept in relay.json so signing out resets it):
+// one waiting request at a time, by its id and when it was asked, first answer wins.
 import type { StoreApi } from 'zustand'
 import type { CloudStatus, RelayEvent, SimpleResult } from '@shared/ipc-contract'
 import { channel, newKeyPair, pairingCode, type Channel } from '@shared/relay/crypto'
 import {
+  APPROVE_MAX_AGE_MS,
   Counter,
   decode,
   encode,
@@ -45,7 +48,10 @@ import {
   wireSettings,
   wireThumbs,
   backgroundKey,
-  wireBackground
+  wireBackground,
+  webApprovable,
+  WEB_APPROVALS,
+  type WebApprovals
 } from './wire'
 
 /** What main does for the relay (`cloud:relay*`). */
@@ -105,10 +111,14 @@ interface Saved {
   pairings: Record<string, SavedPairing>
   /** This computer's name on the account (from a pairing or a request). */
   deviceName?: string
+  /** Tool approvals from paired browsers; unset: off. */
+  approvals?: WebApprovals
 }
 
 export interface RelayView {
   enabled: boolean
+  /** Tool approvals from paired browsers (`off` by default). */
+  approvals: WebApprovals
   signedIn: boolean
   connected: boolean
   error: string | null
@@ -391,6 +401,7 @@ export class RelayHost {
   private makeView(): RelayView {
     return {
       enabled: this.saved.enabled,
+      approvals: this.approvals(),
       signedIn: this.signedIn,
       connected: this.ws?.readyState === 1,
       error: this.error,
@@ -417,6 +428,24 @@ export class RelayHost {
     this.saved.enabled = on
     await this.persist()
     this.reconcile()
+  }
+
+  private approvals(): WebApprovals {
+    const a = this.saved.approvals
+    return a && WEB_APPROVALS.includes(a) ? a : 'off'
+  }
+
+  /** Lets paired browsers answer tool approvals (all tools, only file tools), or not. */
+  async setApprovals(a: WebApprovals): Promise<void> {
+    if (!WEB_APPROVALS.includes(a)) return
+    this.saved.approvals = a
+    await this.persist()
+    this.changed()
+    // Browsers learn it now: `state.features`, and each open chat's waiting request.
+    this.pushState()
+    for (const panes of this.open.values())
+      for (const paneId of panes.keys()) this.dirtyPanes.add(paneId)
+    this.flushSoon()
   }
 
   /** A new pairing: its one-time link for the browser. */
@@ -696,7 +725,8 @@ export class RelayHost {
           msg.paneId,
           this.deps.chat.thread(msg.paneId),
           this.settingsOf(msg.paneId),
-          this.now()
+          this.now(),
+          this.approvals()
         )
         let panes = this.open.get(id)
         if (!panes) this.open.set(id, (panes = new Map()))
@@ -731,6 +761,14 @@ export class RelayHost {
         return this.sendThumbs(id, msg.paneId, msg.item)
       case 'chat.answer':
         return this.send(id, { kind: 'ack', req: msg.req, ...this.answer(msg) })
+      case 'chat.approve': {
+        const r = this.approve(id, msg)
+        if (r.ok) {
+          this.dirtyPanes.add(msg.paneId)
+          this.flushSoon()
+        }
+        return this.send(id, { kind: 'ack', req: msg.req, ...r })
+      }
       case 'chat.set': {
         const r = this.setting(msg)
         if (r.ok) {
@@ -811,16 +849,22 @@ export class RelayHost {
 
   // ---- pushing state and chat updates -------------------------------------------------
 
+  /** This computer's name, as browsers see it. */
+  private device(): string {
+    return (
+      this.saved.deviceName || Object.values(this.saved.pairings)[0]?.deviceName || 'Wraithgrid'
+    )
+  }
+
   private pushState(): void {
     if (!this.synced.size) return
     const s = this.deps.store.getState()
-    const device =
-      this.saved.deviceName || Object.values(this.saved.pairings)[0]?.deviceName || 'Wraithgrid'
-    const msg = state(device, {
+    const msg = state(this.device(), {
       config: s.config,
       isChat: (paneId) => paneView(s.config, paneId) === 'chat',
       thread: (paneId) => this.deps.chat.thread(paneId),
-      activeAt: (paneId) => s.runtime[paneId]?.activeAt ?? null
+      activeAt: (paneId) => s.runtime[paneId]?.activeAt ?? null,
+      approvals: this.approvals()
     })
     const json = JSON.stringify(msg)
     const live = new Set(msg.projects.flatMap((p) => p.chats.map((c) => c.paneId)))
@@ -913,6 +957,52 @@ export class RelayHost {
     if (!Object.keys(answers).every((q) => asked.has(q)))
       return { ok: false, error: 'Those answers don’t match the questions.' }
     s.chatApprove(msg.paneId, msg.ask, 'allow', answers)
+    return { ok: true }
+  }
+
+  /**
+   * A paired browser's answer to a tool approval, as this window's Allow / Always allow / Deny.
+   * Refused when tool approvals from the web are off, the request isn't waiting any more (its id
+   * and when it was asked must match: a chat restarted can ask again under the same id), it was
+   * answered already (here or by another browser: the first answer wins), it is past
+   * APPROVE_MAX_AGE_MS, or this computer keeps that kind of tool to itself. Written in the chat.
+   */
+  private approve(
+    id: string,
+    msg: Extract<ToDesktop, { kind: 'chat.approve' }>
+  ): { ok: boolean; error?: string } {
+    const approvals = this.approvals()
+    if (approvals === 'off')
+      return { ok: false, error: 'Tool approvals from the web are off on this computer.' }
+    const s = this.deps.store.getState()
+    if (!findPane(s.config, msg.paneId) || paneView(s.config, msg.paneId) !== 'chat')
+      return { ok: false, error: 'That chat is gone.' }
+    const thread = this.deps.chat.thread(msg.paneId)
+    const gone = { ok: false, error: 'That request isn’t waiting any more.' }
+    // The one asked at `at`: an older request under the same id (before a restart) is not it.
+    const it = thread.items.find(
+      (x) => x.kind === 'tool' && x.approval?.reqId === msg.approval && x.approval.at === msg.at
+    )
+    const a = it?.kind === 'tool' ? it.approval : null
+    if (!it || it.kind !== 'tool' || !a) return gone
+    if (a.questions?.length) return { ok: false, error: 'Answer that question with its card.' }
+    if (a.decided !== null)
+      return a.on === undefined
+        ? gone
+        : { ok: false, error: `Already answered on ${a.on ?? this.device()}.` }
+    if (!thread.busy) return gone
+    if (this.now() - msg.at > APPROVE_MAX_AGE_MS)
+      return { ok: false, error: 'That request is over an hour old: answer it on the computer.' }
+    if (!webApprovable(it, approvals))
+      return {
+        ok: false,
+        error: 'This computer takes only file reads and edits from the web: answer it there.'
+      }
+    if (msg.decision === 'always' && !a.canAlways)
+      return { ok: false, error: 'Always allow isn’t offered for this request.' }
+    const by = this.saved.pairings[id]?.phoneName || 'a browser'
+    if (!this.deps.chat.approve(msg.paneId, msg.approval, msg.decision, undefined, by))
+      return { ok: false, error: 'That request was answered already.' }
     return { ok: true }
   }
 
@@ -1048,7 +1138,13 @@ export class RelayHost {
           const sent = open.get(paneId)
           if (!sent) continue
           const key = `${id} ${paneId}`
-          for (const f of updates(paneId, thread, sent, this.lastBusy.get(key) ?? null))
+          for (const f of updates(
+            paneId,
+            thread,
+            sent,
+            this.lastBusy.get(key) ?? null,
+            this.approvals()
+          ))
             this.send(id, f)
           this.lastBusy.set(key, thread.busy)
           this.sendExtras(id, paneId)
