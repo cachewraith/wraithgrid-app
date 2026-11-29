@@ -164,9 +164,11 @@ pub struct Workspace {
     pub worktree_panes: bool,
     /// What a new worktree gets (#168): files copied, a command run, its own PORT.
     pub worktree_setup: WorktreeSetup,
-    /// The PORT given to each worktree folder made here. (Its `races` stay in `extra`: only
-    /// the renderer reads them.)
+    /// The PORT given to each worktree folder made here.
     pub worktree_ports: Vec<WorktreePort>,
+    /// Races started here (#168), as `raceSchema` checks them. Only the renderer reads them,
+    /// but it reads `races` on every project: always an array, never missing.
+    pub races: Vec<Value>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -256,6 +258,70 @@ fn parse_worktree_ports(v: &Value) -> Option<Vec<WorktreePort>> {
             })
         })
         .collect()
+}
+
+/// `RACES_MAX`, `RACE_RUNNERS_MIN`/`_MAX`, `RACE_PROMPT_MAX` in src/shared/types.ts.
+const RACES_MAX: usize = 4;
+const RACE_RUNNERS: std::ops::RangeInclusive<usize> = 2..=4;
+const RACE_PROMPT_MAX: usize = 4000;
+
+/// `races` in `workspaceSchema`: more than `RACES_MAX` drops them all (`.max().catch([])`);
+/// a race that fails `raceSchema` is dropped on its own. Kept races come back normalised
+/// (`model` and `keptId` default to null), so the renderer can read every field.
+fn parse_races(v: &Value) -> Option<Vec<Value>> {
+    let a = v.as_array().filter(|a| a.len() <= RACES_MAX)?;
+    Some(a.iter().filter_map(parse_race).collect())
+}
+
+fn parse_race(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let id = |k: &str| str_where(o.get(k)?, is_id);
+    let base = o.get("base")?.as_object()?;
+    let sha = str_where(base.get("sha")?, |s| {
+        (7..=64).contains(&s.len()) && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    })?;
+    let branch = nullable(base.get("branch")?, |v| {
+        str_where(v, |s| (1..=255).contains(&len16(s)))
+    })?;
+    let runners = o.get("runners")?.as_array()?;
+    if !RACE_RUNNERS.contains(&runners.len()) {
+        return None;
+    }
+    let runners = runners
+        .iter()
+        .map(|r| {
+            let r = r.as_object()?;
+            let rid = |k: &str| str_where(r.get(k)?, is_id);
+            let model = r
+                .get("model")
+                .and_then(|v| str_where(v, is_chat_model))
+                .map_or(Value::Null, Value::String);
+            Some(serde_json::json!({
+                "id": rid("id")?,
+                "paneId": rid("paneId")?,
+                "accountId": rid("accountId")?,
+                "model": model,
+                "branch": str_where(r.get("branch")?, |s| (1..=100).contains(&len16(s)))?,
+                "dir": str_where(r.get("dir")?, is_path)?,
+            }))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let kept_id = match o.get("keptId") {
+        None | Some(Value::Null) => Value::Null,
+        Some(v) => Value::String(str_where(v, is_id)?),
+    };
+    Some(serde_json::json!({
+        "id": id("id")?,
+        "prompt": str_where(o.get("prompt")?, |s| len16(s) <= RACE_PROMPT_MAX)?,
+        "createdAt": as_int(o.get("createdAt")?).filter(|n| *n >= 0)?,
+        "base": {
+            "cwd": str_where(base.get("cwd")?, is_path)?,
+            "branch": branch,
+            "sha": sha,
+        },
+        "runners": runners,
+        "keptId": kept_id,
+    }))
 }
 
 impl Workspace {
@@ -847,6 +913,7 @@ const WORKSPACE_KEYS: &[&str] = &[
     "worktreePanes",
     "worktreeSetup",
     "worktreePorts",
+    "races",
 ];
 
 fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
@@ -919,6 +986,7 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
             parse_worktree_setup,
         ),
         worktree_ports: catch(o.get("worktreePorts"), vec![], parse_worktree_ports),
+        races: catch(o.get("races"), vec![], parse_races),
         extra: o.extra(WORKSPACE_KEYS),
     })
 }
@@ -1292,6 +1360,7 @@ pub fn default_workspace() -> Workspace {
         worktree_panes: false,
         worktree_setup: WorktreeSetup::default(),
         worktree_ports: vec![],
+        races: vec![],
         extra: Extra::new(),
     }
 }
@@ -1568,7 +1637,15 @@ mod tests {
         ws["worktreePorts"] =
             json!([{ "dir": "~/.wraithgrid/worktrees/r/race-a-1", "port": 4001 }]);
         ws["panes"][0]["cwd"] = json!("~/.wraithgrid/worktrees/r/race-a-1");
-        ws["races"] = json!([{ "id": "r1" }]);
+        let race = json!({
+            "id": "r1", "prompt": "fix it", "createdAt": 1,
+            "base": { "cwd": "/home/u/r", "branch": "main", "sha": "abc1234" },
+            "runners": [
+                { "id": "a", "paneId": "p1", "accountId": "acc", "branch": "race/fix-1", "dir": "/w/1" },
+                { "id": "b", "paneId": "p2", "accountId": "acc", "model": "bad model", "branch": "race/fix-2", "dir": "/w/2" }
+            ]
+        });
+        ws["races"] = json!([race, { "id": "r2" }]);
         let c = parse_config(&raw, false).unwrap();
         let w = &c.workspaces[0];
         assert_eq!(w.worktree_setup.copy, [".env*", "apps/web/.env.local"]);
@@ -1581,16 +1658,28 @@ mod tests {
         });
         assert_eq!(c.pane_port("p1", home), Some(4001));
         assert_eq!(c.pane_port("nope", home), None);
-        // Races are the renderer's: kept as they were.
+        // Valid races are kept (defaults filled in), broken ones dropped.
         let out: Value = serde_json::from_str(&c.to_json()).unwrap();
-        assert_eq!(out["workspaces"][0]["races"], json!([{ "id": "r1" }]));
+        let races = out["workspaces"][0]["races"].as_array().unwrap();
+        assert_eq!(races.len(), 1);
+        assert_eq!(races[0]["id"], json!("r1"));
+        assert_eq!(races[0]["keptId"], Value::Null);
+        assert_eq!(races[0]["runners"][0]["model"], Value::Null);
+        assert_eq!(races[0]["runners"][1]["model"], Value::Null);
         assert_eq!(
             out["workspaces"][0]["worktreeSetup"]["basePort"],
             json!(4000)
         );
-        // Missing or bad: the defaults.
+        // Missing or bad: the defaults. A project without races still has `races: []`: the
+        // renderer reads it on start (2.8.0 showed a black window without it).
         let c = parse_config(&minimal(), false).unwrap();
         assert_eq!(c.workspaces[0].worktree_setup, WorktreeSetup::default());
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["races"], json!([]));
+        let mut raw = minimal();
+        raw["workspaces"][0]["races"] = json!([1, 2, 3, 4, 5]);
+        let c = parse_config(&raw, false).unwrap();
+        assert!(c.workspaces[0].races.is_empty());
         let mut raw = minimal();
         raw["workspaces"][0]["worktreeSetup"] = json!({ "basePort": 70000 });
         raw["workspaces"][0]["worktreePorts"] = json!([{ "dir": "x", "port": 0 }]);
