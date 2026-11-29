@@ -45,6 +45,10 @@ whisper-rs = "=0.16.0"
 ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
 sha2 = "=0.11.1"
 
+[target.'cfg(windows)'.dependencies]
+# The process's AppUserModelID and its HKCU registration, so toasts show Wraithgrid (sys/notify.rs).
+windows-sys = { version = "=0.61.2", features = ["Win32_UI_Shell", "Win32_System_Registry"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # Message boxes and the clipboard's image, on the GTK main loop Tauri runs (same version as wry's).
 gtk = "=0.18.2"

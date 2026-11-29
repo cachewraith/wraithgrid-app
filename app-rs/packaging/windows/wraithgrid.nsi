@@ -11,8 +11,10 @@
 ; Over an older version it removes that version's files itself (RemoveOldVersion), keeping
 ; the running pty host and its agents.
 ; Built by package.sh: makensis -DVERSION=… -DVERSION_WIN=… -DSTAGE=… -DICON=… -DOUTFILE=…
-; Stock NSIS 3 only (no electron-builder plugins): shortcuts made here carry no
-; AppUserModelID (the app sets its own at run time); ones kept from Electron keep theirs.
+; Stock NSIS 3 only (no electron-builder plugins). The shortcuts carry the AppUserModelID
+; the app gives its process (desktop-rs/src/sys/notify.rs APP_ID): Windows shows a toast with
+; the name and icon of the Start menu shortcut that has its sender's ID (#173). Shortcuts kept
+; on an update (ours, Electron's with dev.cachewraith.wraithgrid, a taskbar pin) get it too.
 
 Unicode true
 ManifestDPIAware true
@@ -32,6 +34,8 @@ RequestExecutionLevel user
 
 !define PRODUCT_NAME "Wraithgrid"
 !define APP_ID "dev.cachewraith.wraithgrid"
+; The Tauri app's AppUserModelID (tauri.conf.json identifier), not electron-builder's APP_ID.
+!define AUMID "com.cachewraith.wraithgrid"
 ; UUID.v5("dev.cachewraith.wraithgrid", 50e065bc-3134-11e6-9bab-38c9862bdaf3), as NsisTarget.
 !define APP_GUID "4900cb6d-cc10-590d-bb2c-81ea5489b43f"
 !define APP_EXE "Wraithgrid.exe"
@@ -190,6 +194,68 @@ Function MoveHostAside
   !insertmacro MoveHostAsideBody
 FunctionEnd
 
+; Stamps System.AppUserModel.ID = AUMID on a shortcut (path on the stack) that points at
+; $INSTDIR\APP_EXE; others and missing files are left alone. Stock NSIS has no WinShell
+; plugin, so: CoCreateInstance(ShellLink) -> IPersistFile::Load -> IPropertyStore::SetValue +
+; Commit -> IPersistFile::Save. vtable slots: IUnknown 0-2, IShellLinkW::GetPath 3,
+; IPersistFile::Load 5 / Save 6, IPropertyStore::SetValue 6 / Commit 7.
+Function SetShortcutAumid
+  Exch $R0
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  ${If} ${FileExists} $R0
+    System::Call 'ole32::CoCreateInstance(g "{00021401-0000-0000-C000-000000000046}", p 0, i 1, g "{000214F9-0000-0000-C000-000000000046}", *p .r1) i .r0'
+    ${If} $0 = 0
+      System::Call '$1->0(g "{0000010b-0000-0000-C000-000000000046}", *p .r2) i .r0'
+      ${If} $0 = 0
+        System::Call '$2->5(w R0, i 2) i .r0'
+        ${If} $0 = 0
+          System::Call '$1->3(w .r6, i ${NSIS_MAX_STRLEN}, p 0, i 0) i .r0'
+          ${If} $6 == "$INSTDIR\${APP_EXE}"
+            System::Call '$1->0(g "{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}", *p .r3) i .r0'
+            ${If} $0 = 0
+              ; PROPERTYKEY PKEY_AppUserModel_ID, and a PROPVARIANT VT_LPWSTR (vt, 3 reserved
+              ; WORDs, then the string pointer at offset 8).
+              System::Call '*(&g16 "{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}", i 5) p .r4'
+              System::Call '*(&i2 31, &i2 0, &i2 0, &i2 0, w "${AUMID}", p 0) p .r5'
+              System::Call '$3->6(p r4, p r5) i .r0'
+              ${If} $0 = 0
+                System::Call '$3->7() i .r0'
+                ${If} $0 = 0
+                  System::Call '$2->6(p 0, i 1) i .r0'
+                ${EndIf}
+              ${EndIf}
+              System::Free $4
+              System::Free $5
+              System::Call '$3->2()'
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+        System::Call '$2->2()'
+      ${EndIf}
+      System::Call '$1->2()'
+    ${EndIf}
+  ${EndIf}
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  Pop $R0
+FunctionEnd
+
+!macro SetShortcutAumid LNK
+  Push "${LNK}"
+  Call SetShortcutAumid
+!macroend
+
 Function SkipIfUpdated
   ${GetParameters} $R0
   !insertmacro HasOption $R0 "--updated" $R1
@@ -291,8 +357,16 @@ Section "Install"
     ${If} $R0 == "0"
       CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0 "" "" "${DESCRIPTION}"
     ${EndIf}
-    System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
   ${EndIf}
+  ; New shortcuts and kept ones (an update from Electron or an older Tauri version) alike.
+  !insertmacro SetShortcutAumid "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+  !insertmacro SetShortcutAumid "$DESKTOP\${PRODUCT_NAME}.lnk"
+  ; A taskbar pin is the user's own (never made here), but without the ID the running window
+  ; no longer groups with it.
+  SetShellVarContext current
+  !insertmacro SetShortcutAumid "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${PRODUCT_NAME}.lnk"
+  !insertmacro UseContext $installMode
+  System::Call 'shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
 
   ; An update (electron-updater, or the app's own updater: /S --updated --force-run) starts
   ; the app again; an interactive install offers it on the finish page.
@@ -370,6 +444,12 @@ Section "Uninstall"
 
   ${If} $R7 == "0"
     DeleteRegKey SHCTX "Software\Classes\wraithgrid"
+    ; What the app registers for its toasts at run time (sys/notify.rs), per user.
+    DeleteRegKey HKCU "Software\Classes\AppUserModelId\${AUMID}"
+    SetShellVarContext current
+    RMDir /r "$LOCALAPPDATA\${PRODUCT_NAME}\notify"
+    RMDir "$LOCALAPPDATA\${PRODUCT_NAME}"
+    !insertmacro UseContext $installMode
   ${EndIf}
   DeleteRegKey SHCTX "${UNINSTALL_REGISTRY_KEY}"
   DeleteRegKey SHCTX "${INSTALL_REGISTRY_KEY}"
