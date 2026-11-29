@@ -14,7 +14,9 @@ import {
   type ChatMode,
   type ChatEventMessage,
   type ChatImage,
-  type ChatPickResult
+  type ChatPickResult,
+  type RewindPreview,
+  type RewindResult
 } from './chat'
 import { idSchema, sshHostSchema } from './schema'
 import { themeFileSchema, type AppTheme, type ThemeFile } from './themes'
@@ -90,8 +92,12 @@ export const chatSendArgs = z.object({
           .regex(/^[A-Za-z0-9+/=]*$/)
       })
     )
-    .max(CHAT_IMAGES_MAX)
+    .max(CHAT_IMAGES_MAX),
+  /** The message's id: main saves a checkpoint to rewind to before sending it (#170). */
+  checkpoint: idSchema.optional()
 })
+/** Rewind (#170): the pane and the message; main resolves the folder from its config. */
+export const chatRewindArgs = z.object({ paneId: idSchema, turnId: idSchema })
 export const chatApproveArgs = z.object({
   paneId: idSchema,
   reqId: z.string().min(1).max(200),
@@ -606,7 +612,12 @@ export interface WraithApi {
     start(args: ChatStartArgs): Promise<ChatStartResult>
     /** Copies the conversation to another claude account's dir (the chat must be stopped). */
     moveAccount(paneId: string, toAccountId: string, sessionId: string): Promise<SimpleResult>
-    send(paneId: string, text: string, images: ChatImage[]): void
+    /** `checkpoint`: the message's id; a checkpoint of the folder is saved before it goes (#170). */
+    send(paneId: string, text: string, images: ChatImage[], checkpoint?: string): void
+    /** What rewinding the files to before message `turnId` would change (#170). */
+    rewindPreview(paneId: string, turnId: string): Promise<RewindPreview>
+    /** Puts the files back as they were before message `turnId`; the chat must be idle. */
+    rewind(paneId: string, turnId: string): Promise<RewindResult>
     approve(paneId: string, reqId: string, decision: ApprovalDecision, answers?: ChatAnswers): void
     interrupt(paneId: string): void
     /** Switches the running chat's model at once (the next turn uses it). */

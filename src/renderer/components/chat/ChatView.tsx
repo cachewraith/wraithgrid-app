@@ -14,7 +14,7 @@ import { useActions, useApp, useServices } from '../../app/services'
 import { accountById, findPane } from '../../app/store'
 import { pendingApproval, type ChatItem, type ChatThread } from '../../lib/chat-thread'
 import { buildSlashItems, leadingCommand, splitMentions, type SlashItem } from '../../lib/slash'
-import { IconArrowDown, IconClock, IconReply, IconRestart } from '../icons'
+import { IconArrowDown, IconClock, IconReply, IconRestart, IconRewind } from '../icons'
 import { fmtUntil } from '../../lib/usage-format'
 import { fmtWhen } from '@shared/schedule'
 import { useShallow } from 'zustand/react/shallow'
@@ -212,6 +212,23 @@ function AgentMessage({
   )
 }
 
+/** On a user message's hover: Rewind to here (#170), files and/or conversation. */
+function RewindButton({ paneId, itemId }: { paneId: string; itemId: string }) {
+  const { openModal } = useActions()
+  return (
+    <div className="cmsg-tools">
+      <button
+        className="md-copy"
+        aria-label="Rewind to here"
+        title="Rewind to here"
+        onClick={() => openModal({ kind: 'rewind', paneId, itemId })}
+      >
+        <IconRewind small />
+      </button>
+    </div>
+  )
+}
+
 const Item = memo(function Item({
   paneId,
   item,
@@ -231,6 +248,7 @@ const Item = memo(function Item({
     case 'user':
       return (
         <div className="cmsg user">
+          <RewindButton paneId={paneId} itemId={item.id} />
           <div className="cmsg-bubble">
             <UserImages paneId={paneId} item={item} />
             <UserText text={item.text} />

@@ -118,6 +118,8 @@ export const IconInfo = make(
     <path d="M8 7.2v3.6M8 5.2v.1" />
   </>
 )
+/** Back to an earlier point (Rewind to here, #170). */
+export const IconRewind = make(<path d="M3 8a5 5 0 1 0 1.5-3.5M3 3v2.5h2.5M8 5.5V8l1.8 1.2" />)
 export const IconRestart = make(<path d="M13 8a5 5 0 1 1-1.5-3.5M13 3v2.5h-2.5" />)
 export const IconCheck = make(<path d="M3.5 8.5l3 3 6-7" />)
 export const IconExport = make(<path d="M8 10.5v-8M5 5.5l3-3 3 3M3 13h10" />)

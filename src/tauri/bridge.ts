@@ -118,7 +118,10 @@ const api: WraithApi = {
     start: (args) => call(IPC.chatStart, args),
     moveAccount: (paneId, toAccountId, sessionId) =>
       call(IPC.chatMoveAccount, { paneId, toAccountId, sessionId }),
-    send: (paneId, text, images) => send(IPC.chatSend, { paneId, text, images }),
+    send: (paneId, text, images, checkpoint) =>
+      send(IPC.chatSend, { paneId, text, images, checkpoint }),
+    rewindPreview: (paneId, turnId) => call(IPC.chatRewindPreview, { paneId, turnId }),
+    rewind: (paneId, turnId) => call(IPC.chatRewind, { paneId, turnId }),
     approve: (paneId, reqId, decision, answers) =>
       send(IPC.chatApprove, { paneId, reqId, decision, answers }),
     interrupt: (paneId) => send(IPC.chatInterrupt, { paneId }),

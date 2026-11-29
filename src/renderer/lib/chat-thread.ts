@@ -92,6 +92,11 @@ export interface ChatThread {
   background: ChatBackgroundTask[]
   /** What the CLI can't do live (agy, #41); null = everything live, like claude. */
   controls: ChatControls | null
+  /**
+   * After a rewind of the conversation (#170): the history up to there, sent ahead of the next
+   * message so the new session knows it; null once sent.
+   */
+  seed: string | null
 }
 
 export const EMPTY_THREAD: ChatThread = {
@@ -108,7 +113,8 @@ export const EMPTY_THREAD: ChatThread = {
   terminalOnly: [],
   mode: null,
   background: [],
-  controls: null
+  controls: null,
+  seed: null
 }
 
 /** The saved view keeps this many items; older ones are dropped from the view only. */
@@ -197,6 +203,32 @@ export function addNotice(
 ): ChatThread {
   const [id, seq] = nextId(t, 'n')
   return { ...t, seq, items: [...t.items, { kind: 'notice', id, level, text }] }
+}
+
+/**
+ * The conversation rewound to just before user message `itemId` (#170): that message and all
+ * after it leave the view, a divider marks the spot and `seed` waits for the next message.
+ * Null when there is no such message.
+ */
+export function rewindThread(
+  t: ChatThread,
+  itemId: string,
+  seed: string | null,
+  divider: string
+): ChatThread | null {
+  const at = t.items.findIndex((it) => it.id === itemId && it.kind === 'user')
+  if (at < 0) return null
+  const kept = { ...t, items: t.items.slice(0, at), restored: Math.min(t.restored, at), seed }
+  return addNotice(
+    { ...kept, busy: false, turnStartedAt: null, background: [], sessionId: null },
+    'divider',
+    divider
+  )
+}
+
+/** What goes to the CLI for a message: after a rewind, the history first (#170). */
+export function withSeed(seed: string | null, text: string): string {
+  return seed ? `${seed}\n\nMy next message:\n\n${text}` : text
 }
 
 export function applyChatEvent(t: ChatThread, e: ChatEvent, now: number): ChatThread {
@@ -388,7 +420,8 @@ export function serializeThread(t: ChatThread): string {
     model: t.model,
     seq: t.seq,
     models: t.models,
-    items: t.items.slice(-KEEP_ITEMS)
+    items: t.items.slice(-KEEP_ITEMS),
+    ...(t.seed ? { seed: t.seed } : {})
   })
 }
 
@@ -452,7 +485,8 @@ export function parseThread(raw: string | null): ChatThread {
       model: typeof d.model === 'string' ? d.model : null,
       seq: typeof d.seq === 'number' ? d.seq : items.length,
       models: Array.isArray(d.models) ? (d.models as ChatModel[]) : [],
-      restored: settled.length
+      restored: settled.length,
+      seed: typeof d.seed === 'string' && d.seed ? d.seed : null
     }
   } catch {
     return EMPTY_THREAD

@@ -3,12 +3,13 @@
 //! `src/main/chat/*.ts`), its events sent to the window as `chat:event` `{ paneId, event }`
 //! (the same `ChatEvent` shapes as src/shared/chat.ts), the saved chat views
 //! (`<user data>/chats/<paneId>.json`, shared with the Electron and GPUI apps), the attach
-//! dialog and the `@` file menu.
+//! dialog, the `@` file menu, and checkpoints to rewind a turn (#170, `checkpoints.rs`).
 //!
 //! Other groups can listen to `chat:event` on the Rust side too (`app.listen`): the usage
 //! store records `turnEnd` usage and `limits` from it, as `usage.onChatEvent` did. Before the
 //! app quits, [`shutdown`] has the window save its views and stops every chat's CLI.
 
+mod checkpoints;
 mod env;
 
 use std::collections::HashMap;
@@ -24,7 +25,8 @@ use wraithgrid_chat::transcript::{copy_codex_rollout, copy_transcript};
 use wraithgrid_chat::views::{delete_view, load_view, save_view};
 use wraithgrid_chat::{
     chat_adapter_for, is_valid_model, is_valid_session_id, ApprovalDecision, ArgsOptions,
-    ChatAnswers, ChatImage, ChatLaunch, ChatMode, ChatSession, CHAT_EFFORTS, CHAT_SAVE_MAX,
+    ChatAnswers, ChatEvent, ChatImage, ChatLaunch, ChatMode, ChatSession, CHAT_EFFORTS,
+    CHAT_SAVE_MAX,
 };
 use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::config::Config;
@@ -33,6 +35,7 @@ use wraithgrid_core::paths::{accounts_root, current_user_data_dir, home_dir, res
 use wraithgrid_core::spawn::{resolve_spawn, ResolveContext, SpawnSpec};
 use wraithgrid_mods::{Account, SharedBrains, SharedMode};
 
+use self::checkpoints::Checkpoints;
 use super::files::{pick, Pick};
 use super::{emit, fail, ok};
 
@@ -58,6 +61,7 @@ pub struct Chats {
     lister: Arc<FileLister>,
     brains: Arc<SharedBrains>,
     dir: PathBuf,
+    checkpoints: Checkpoints,
 }
 
 impl Chats {
@@ -102,6 +106,7 @@ pub fn setup(app: &AppHandle) {
         lister: Arc::new(FileLister::new(system_git(GIT_MAX))),
         brains: Arc::new(SharedBrains::new(home_dir())),
         dir: current_user_data_dir().join("chats"),
+        checkpoints: Checkpoints::new(),
     });
     // The window going away takes its chats' CLIs along (they lead their own process groups,
     // so nothing else would stop them); a close first has the window save its views.
@@ -266,6 +271,17 @@ fn pane_cwd(cfg: &Config, pane_id: &str) -> Option<PathBuf> {
         .map(|p| resolve_user_path(&p.cwd, &home_dir()))
 }
 
+/// The folder of a pane, open or in a project's History (a delete from History).
+fn any_pane_cwd(cfg: &Config, pane_id: &str) -> Option<PathBuf> {
+    pane_cwd(cfg, pane_id).or_else(|| {
+        cfg.workspaces
+            .iter()
+            .flat_map(|w| &w.history)
+            .find(|h| h.pane.id == pane_id)
+            .map(|h| resolve_user_path(&h.pane.cwd, &home_dir()))
+    })
+}
+
 /// Links its provider's shared instructions and skills into the account, if sharing is overall.
 async fn sync_shared(app: &AppHandle, cfg: &Config, account_id: &str) {
     let Some(a) = cfg.accounts.iter().find(|a| a.id == account_id) else {
@@ -357,7 +373,14 @@ async fn start(app: &AppHandle, p: &Value) -> Value {
     launch.options = a.options;
     let sink_app = app.clone();
     let pane_id = a.pane_id.clone();
+    if let Some(cwd) = pane_cwd(&cfg, &a.pane_id) {
+        chats.checkpoints.remember(&a.pane_id, &cwd);
+    }
     let session = ChatSession::start_with(launch, adapter, move |event| {
+        // Saved before the window hears of it: the next message's checkpoint comes after.
+        if matches!(event, ChatEvent::TurnEnd { .. }) {
+            sink_app.state::<Chats>().checkpoints.turn_ended(&pane_id);
+        }
         emit(
             &sink_app,
             "chat:event",
@@ -519,14 +542,47 @@ pub async fn handle(app: &AppHandle, channel: &str, p: Value) -> Option<Result<V
                 None | Some(Value::Null) => Some(Vec::new()),
                 Some(v) => serde_json::from_value::<Vec<ChatImage>>(v.clone()).ok(),
             };
+            // `checkpoint`: the message's id, to rewind to (#170); absent, invalid: none.
+            let turn = id(&p, "checkpoint");
             if let (Some(pane_id), Some(text), Some(images)) = (
                 id(&p, "paneId"),
                 p.get("text").and_then(Value::as_str),
                 images,
             ) {
+                if let Some(turn) = turn {
+                    let cfg = config(app);
+                    let local = machine_of_pane(&cfg, &pane_id).is_none();
+                    if let (true, Some(cwd)) = (local, pane_cwd(&cfg, &pane_id)) {
+                        chats.checkpoints.before_turn(&pane_id, cwd, &turn).await;
+                    }
+                }
                 chats.with(&pane_id, |s| s.send(text, &images, &[]));
             }
             Value::Null
+        }
+        "chat:rewindPreview" | "chat:rewind" => {
+            let (Some(pane_id), Some(turn)) = (id(&p, "paneId"), id(&p, "turnId")) else {
+                return Some(Ok(fail("Invalid request")));
+            };
+            let cfg = config(app);
+            let cwd = match pane_cwd(&cfg, &pane_id) {
+                Some(cwd) if machine_of_pane(&cfg, &pane_id).is_none() => cwd,
+                _ => {
+                    return Some(Ok(json!({
+                        "ok": false,
+                        "reason": "notGit",
+                        "error": "Files can only be rewound for chats on this computer."
+                    })))
+                }
+            };
+            if channel == "chat:rewind" {
+                if chats.with(&pane_id, ChatSession::is_busy) == Some(true) {
+                    return Some(Ok(fail("Wait for the turn to end, or stop it first.")));
+                }
+                chats.checkpoints.rewind(&pane_id, cwd, &turn).await
+            } else {
+                chats.checkpoints.preview(&pane_id, cwd, &turn).await
+            }
         }
         "chat:approve" => {
             let decision = p
@@ -583,6 +639,8 @@ pub async fn handle(app: &AppHandle, channel: &str, p: Value) -> Option<Result<V
                 chats.bump(&pane_id);
                 chats.stop(&pane_id);
                 if forget {
+                    let cwd = any_pane_cwd(&config(app), &pane_id);
+                    chats.checkpoints.forget(&pane_id, cwd);
                     let dir = chat_dir(app);
                     tauri::async_runtime::spawn_blocking(move || {
                         let _ = delete_view(&dir, &pane_id);

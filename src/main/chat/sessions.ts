@@ -70,6 +70,12 @@ export class ChatSessions {
   }
 
   /** Chats mid-turn or with background work: what a quit would cut short (#137). */
+  /** Mid-turn or with background work. */
+  isBusy(paneId: string): boolean {
+    const s = this.sessions.get(paneId)
+    return !!s && (s.turns > 0 || s.background)
+  }
+
   get busyCount(): number {
     let n = 0
     for (const s of this.sessions.values()) if (s.turns > 0 || s.background) n++

@@ -4,6 +4,7 @@ import { CommandPalette } from '../components/CommandPalette'
 import { RemoveWorktreeDialog } from '../components/RemoveWorktreeDialog'
 import { DeleteChatDialog } from '../components/DeleteChatDialog'
 import { SwitchAccountDialog } from '../components/SwitchAccountDialog'
+import { RewindDialog } from '../components/RewindDialog'
 import { LoginDialog } from '../components/LoginDialog'
 import { BranchPicker } from '../components/BranchPicker'
 import { ProjectIconPicker } from '../components/ProjectIconPicker'
@@ -196,6 +197,8 @@ function Modals() {
       return <DeleteChatDialog wsId={modal.wsId} paneId={modal.paneId} />
     case 'switchChatAccount':
       return <SwitchAccountDialog paneId={modal.paneId} accountId={modal.accountId} />
+    case 'rewind':
+      return <RewindDialog key={modal.itemId} paneId={modal.paneId} itemId={modal.itemId} />
     case 'branches':
       return <BranchPicker paneId={modal.paneId} at={modal.at} mode={modal.mode ?? 'switch'} />
     case 'projectIcon':

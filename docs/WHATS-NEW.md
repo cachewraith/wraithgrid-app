@@ -1,4 +1,4 @@
-# Coming next: answer tool approvals from your phone, MCP servers in one place
+# Coming next: answer tool approvals from your phone, MCP servers in one place, rewind a turn
 
 *Not released yet: the next release gives this section its version and date.*
 
@@ -12,6 +12,7 @@ When a chat stops at "Allow?", you can answer it from the web app too, if you tu
 | MCP servers screen | See every MCP server your Claude, Codex and Antigravity accounts have, in one list, with whether each one is connected. Add a server to several accounts at once (or all of them), and remove it again, from **More → MCP servers** |
 | Secrets stay hidden | Environment variables and headers are typed into hidden fields and go straight to each CLI; the list only ever shows their names |
 | Project servers | A project's page shows the servers only that project uses (its `.mcp.json`) and lets you add or remove them |
+| Rewind to here | Point at one of your messages and pick Rewind to here: put the files back as they were before it (byte for byte, your branch, staging and stashes left alone), carry on from that message in a new session, or both. It shows which files change first, and warns about files you changed yourself since. Works with every CLI in a git folder; other folders can rewind the conversation only |
 
 ---
 

@@ -16,6 +16,8 @@ export const IPC = {
   chatSetMode: 'chat:setMode',
   chatPickFiles: 'chat:pickFiles',
   chatListFiles: 'chat:listFiles',
+  chatRewindPreview: 'chat:rewindPreview',
+  chatRewind: 'chat:rewind',
   chatEvent: 'chat:event',
   chatLoad: 'chat:load',
   chatSave: 'chat:save',

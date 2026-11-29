@@ -4,7 +4,8 @@
 # "run it" asks to run a Bash tool and waits for the approval; "ask me" asks two questions
 # (AskUserQuestion) and says what was picked; "in background" starts a Bash
 # job that outlives the turn and reports back 2s later (claude-background.ndjson's shapes);
-# anything else is echoed back.
+# "edit files" changes the folder like an agent's turn (#170: a.txt edited, b.txt deleted,
+# new.bin written, notes.txt edited); anything else is echoed back.
 sid=fake-new
 model=default
 effort=auto
@@ -127,6 +128,15 @@ while IFS= read -r line; do
       say '{"type":"assistant","message":{"id":"mw","content":[{"type":"tool_use","id":"toolu_w","name":"Write","input":{"file_path":"report.html","content":"<html></html>"}}]},"parent_tool_use_id":null}'
       say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_w","content":"File created"}]},"parent_tool_use_id":null}'
       text "Wrote report.html." && result ;;
+    *'"type":"user"'*'edit files'*)
+      keep
+      printf 'alpha, edited by the agent\n' > a.txt
+      rm -f b.txt
+      printf '\000\001\002\377\376\r\n\000' > new.bin
+      printf 'notes, edited by the agent\n' > notes.txt
+      say '{"type":"assistant","message":{"id":"me","content":[{"type":"tool_use","id":"toolu_e","name":"Edit","input":{"file_path":"a.txt","old_string":"alpha","new_string":"alpha, edited"}}]},"parent_tool_use_id":null}'
+      say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_e","content":"edited"}]},"parent_tool_use_id":null}'
+      text "Edited 4 files." && result ;;
     *'"type":"user"'*'slow'*)
       text "Working" "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." ;;
     *'"type":"user"'*)
