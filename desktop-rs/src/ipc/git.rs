@@ -2,6 +2,9 @@
 //! crate. Git runs in the pane's folder as this process's config has it, never a renderer
 //! path; every git call is blocking, so it runs on the blocking pool. `git:clone` is the one
 //! that takes a folder from the renderer: the parent the user picked for a new project.
+//! Worktree setup and races (#168) touch only folders under ~/.wraithgrid/worktrees (checked
+//! here), plus the race's own source folder for Keep; the setup command is the project's,
+//! from this process's config.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -13,9 +16,11 @@ use wraithgrid_core::paths::{
     contract_home, home_dir, is_strictly_inside, resolve_user_path, worktrees_root,
 };
 use wraithgrid_git::{
-    add_worktree, check_worktree, clone_repo, commit_all, git_diff, git_log, git_show, git_status,
-    list_branches, pull_branch, pull_request_link, push_branch, remove_worktree, switch_branch,
-    GitCli, GitStatus, SwitchTarget, WorktreeFrom,
+    add_worktree_from, check_worktree, clone_repo, commit_all, compare_trees, copy_setup_files,
+    discard_runner, git_diff, git_log, git_show, git_status, head_commit, keep_runner,
+    list_branches, pull_branch, pull_request_link, push_branch, remove_worktree, snapshot_tree,
+    suggest_setup_command, switch_branch, top_level_names, valid_commit_id, GitCli, GitStatus,
+    KeepHow, SwitchTarget, WorktreeFrom,
 };
 
 use super::fail;
@@ -89,6 +94,77 @@ fn clone_git() -> GitCli {
             .push(("GIT_SSH_COMMAND".into(), "ssh -o BatchMode=yes".into()));
     }
     git
+}
+
+/// A worktree's files as a tree id, through a throwaway index (never its real one).
+fn snapshot(dir: &std::path::Path) -> Result<String, String> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let index = std::env::temp_dir().join(format!("wg-race-{}-{n}.index", std::process::id()));
+    let mut indexed = GitCli::default();
+    indexed.env.push((
+        "GIT_INDEX_FILE".into(),
+        index.to_string_lossy().into_owned(),
+    ));
+    let r = snapshot_tree(&GitCli::default(), &indexed, dir, &index);
+    let _ = std::fs::remove_file(&index);
+    r
+}
+
+/// The worktree setup command's last lines, for the chat's notice when it fails.
+const SETUP_TAIL: usize = 12;
+
+/// Runs a worktree's setup command (the project's, never the renderer's) in `dir` with its
+/// PORT, waiting up to SETUP_TIMEOUT for it to end; Some(error) when it failed.
+fn run_setup_command(command: &str, dir: &std::path::Path, port: Option<u16>) -> Option<String> {
+    use std::sync::{mpsc, Arc, Mutex};
+    use wraithgrid_core::preview::{shell_launch, DevServer, PreviewEvent};
+    const SETUP_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+    let mut env = crate::panels::env::spawn_env();
+    env.insert("BROWSER".into(), "none".into());
+    if let Some(p) = port {
+        env.insert("PORT".into(), p.to_string());
+    }
+    let (file, args) = shell_launch(
+        command,
+        cfg!(windows),
+        env.get("ComSpec").map(String::as_str),
+    );
+    let tail: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (tx, rx) = mpsc::channel::<(Option<i32>, Option<String>)>();
+    let lines = tail.clone();
+    let server = DevServer::start(&file, &args, dir, &env, move |e| match e {
+        PreviewEvent::Log(l) => {
+            let mut t = lines.lock().unwrap();
+            t.push(l);
+            let over = t.len().saturating_sub(SETUP_TAIL);
+            t.drain(..over);
+        }
+        PreviewEvent::Url(_) => {}
+        PreviewEvent::Exit { code, error } => {
+            let _ = tx.send((code, error));
+        }
+    });
+    let server = match server {
+        Ok(s) => s,
+        Err(e) => return Some(format!("{command} did not start: {e}")),
+    };
+    let last = || tail.lock().unwrap().join("\n");
+    match rx.recv_timeout(SETUP_TIMEOUT) {
+        Ok((Some(0), _)) => None,
+        Ok((_, Some(error))) => Some(format!("{command} failed: {error}")),
+        Ok((code, None)) => Some(format!(
+            "{command} exited with {}:\n{}",
+            code.map_or("a signal".into(), |c| format!("code {c}")),
+            last()
+        )),
+        Err(_) => {
+            server.stop();
+            Some(format!(
+                "{command} was still running after 15 minutes and was stopped."
+            ))
+        }
+    }
 }
 
 pub async fn handle(
@@ -170,6 +246,11 @@ pub async fn handle(
                 "remote" => WorktreeFrom::Remote,
                 _ => return invalid(fail("Could not create the worktree")),
             };
+            let base = match payload.get("base") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(b)) if valid_commit_id(b) => Some(b.clone()),
+                Some(_) => return invalid(fail("Could not create the worktree")),
+            };
             let home = home_dir();
             let cwd = resolve_user_path(cwd_arg, &home);
             match std::fs::metadata(&cwd) {
@@ -180,7 +261,15 @@ pub async fn handle(
                     let b = branch.clone();
                     let root = worktrees_root(&home);
                     let r = blocking(move || {
-                        add_worktree(&GitCli::default(), &cwd, &b, &root, reuse, from)
+                        add_worktree_from(
+                            &GitCli::default(),
+                            &cwd,
+                            &b,
+                            &root,
+                            reuse,
+                            from,
+                            base.as_deref(),
+                        )
                     })
                     .await;
                     match r {
@@ -199,6 +288,172 @@ pub async fn handle(
                     }
                 }
             }
+        }
+        "git:head" => {
+            let Some(cwd) = str_arg(&payload, "cwd", 4096) else {
+                return invalid(fail("Could not read the branch"));
+            };
+            let cwd = resolve_user_path(cwd, &home_dir());
+            match blocking(move || head_commit(&GitCli::default(), &cwd)).await {
+                Ok((branch, sha)) => json!({ "ok": true, "branch": branch, "sha": sha }),
+                Err(e) => fail(e),
+            }
+        }
+        "git:setupSuggest" => {
+            let Some(cwd) = str_arg(&payload, "cwd", 4096) else {
+                return invalid(Value::Null);
+            };
+            let dir = resolve_user_path(cwd, &home_dir());
+            json!(blocking(move || suggest_setup_command(&top_level_names(&dir))).await)
+        }
+        "git:worktreeSetup" => {
+            let (Some(ws_id), Some(cwd)) = (
+                str_arg(&payload, "wsId", 200),
+                str_arg(&payload, "cwd", 4096),
+            ) else {
+                return invalid(fail("Could not set up the worktree"));
+            };
+            let port = match payload.get("port") {
+                None | Some(Value::Null) => None,
+                Some(p) => match p.as_u64().filter(|p| (1..=65535).contains(p)) {
+                    Some(p) => Some(p as u16),
+                    None => return invalid(fail("Could not set up the worktree")),
+                },
+            };
+            let cfg = config(app);
+            let Some(ws) = cfg.workspaces.iter().find(|w| w.id == ws_id) else {
+                return Some(Ok(fail("That project is gone.")));
+            };
+            let setup = ws.worktree_setup.clone();
+            let cwd = cwd.to_string();
+            blocking(move || {
+                let Some(dir) = own_worktree(&cwd) else {
+                    return fail("Not a Wraithgrid worktree.");
+                };
+                let main = match check_worktree(&GitCli::default(), &dir) {
+                    Ok(c) => c.main_root,
+                    Err(e) => return fail(e),
+                };
+                let copied = copy_setup_files(&main, &dir, &setup.copy);
+                let command = match setup.command.as_deref().map(str::trim) {
+                    Some(c) => c.to_string(),
+                    None => suggest_setup_command(&top_level_names(&dir)).unwrap_or_default(),
+                };
+                let shown = contract_home(&dir.to_string_lossy(), &home_dir().to_string_lossy());
+                eprintln!(
+                    "wraithgrid: set up worktree {shown}: {} copied{}",
+                    copied.len(),
+                    if command.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", running {command}")
+                    }
+                );
+                let error = (!command.is_empty())
+                    .then(|| run_setup_command(&command, &dir, port))
+                    .flatten();
+                json!({ "ok": true, "copied": copied, "command": command, "error": error })
+            })
+            .await
+        }
+        "git:raceCompare" => {
+            let cwd = str_arg(&payload, "cwd", 4096).map(String::from);
+            let base = str_arg(&payload, "base", 64).filter(|b| valid_commit_id(b));
+            let against = match payload.get("against") {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(a)) if !a.is_empty() && a.len() <= 4096 => Ok(Some(a.clone())),
+                Some(_) => Err(()),
+            };
+            let patch = payload
+                .get("patch")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let (Some(cwd), Some(base), Ok(against)) = (cwd, base.map(String::from), against)
+            else {
+                return invalid(fail("Could not compare"));
+            };
+            blocking(move || {
+                let Some(dir) = own_worktree(&cwd) else {
+                    return fail("Not a Wraithgrid worktree.");
+                };
+                let to = match snapshot(&dir) {
+                    Ok(t) => t,
+                    Err(e) => return fail(e),
+                };
+                let from = match against {
+                    None => base,
+                    Some(other) => match own_worktree(&other).map(|o| snapshot(&o)) {
+                        None => return fail("Not a Wraithgrid worktree."),
+                        Some(Err(e)) => return fail(e),
+                        Some(Ok(t)) => t,
+                    },
+                };
+                match compare_trees(&GitCli::default(), &dir, &from, &to, patch) {
+                    Ok(d) => {
+                        json!({ "ok": true, "files": d.files, "patch": d.patch, "truncated": d.truncated })
+                    }
+                    Err(e) => fail(e),
+                }
+            })
+            .await
+        }
+        "git:raceKeep" => {
+            let cwd = str_arg(&payload, "cwd", 4096).map(String::from);
+            let target = str_arg(&payload, "target", 4096).map(String::from);
+            let branch = str_arg(&payload, "branch", 255).map(String::from);
+            let base = str_arg(&payload, "base", 64).map(String::from);
+            let message = str_arg(&payload, "message", 5000).map(String::from);
+            let how = match payload.get("how").and_then(Value::as_str) {
+                Some("merge") => Some(KeepHow::Merge),
+                Some("cherry-pick") => Some(KeepHow::CherryPick),
+                _ => None,
+            };
+            let (Some(cwd), Some(target), Some(branch), Some(base), Some(message), Some(how)) =
+                (cwd, target, branch, base, message, how)
+            else {
+                return invalid(fail("Could not keep it"));
+            };
+            blocking(move || {
+                let Some(dir) = own_worktree(&cwd) else {
+                    return fail("Not a Wraithgrid worktree.");
+                };
+                let target = resolve_user_path(&target, &home_dir());
+                let target = dunce::canonicalize(&target).unwrap_or(target);
+                let r = keep_runner(
+                    &GitCli::default(),
+                    &dir,
+                    &target,
+                    &branch,
+                    &base,
+                    how,
+                    &message,
+                );
+                if let Ok(d) = &r {
+                    eprintln!("wraithgrid: race kept: {d}");
+                }
+                action(r)
+            })
+            .await
+        }
+        "git:raceDiscard" => {
+            let (Some(cwd), Some(force)) = (
+                str_arg(&payload, "cwd", 4096),
+                payload.get("force").and_then(Value::as_bool),
+            ) else {
+                return invalid(fail("Could not delete it"));
+            };
+            let cwd = cwd.to_string();
+            blocking(move || match own_worktree(&cwd) {
+                None => fail("Not a Wraithgrid worktree."),
+                Some(dir) => {
+                    let r = discard_runner(&GitCli::default(), &dir, force);
+                    if let Ok(d) = &r {
+                        eprintln!("wraithgrid: race runner removed: {d}");
+                    }
+                    action(r)
+                }
+            })
+            .await
         }
         "git:clone" => {
             let (Some(url), Some(parent_arg)) = (

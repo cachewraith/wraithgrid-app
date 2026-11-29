@@ -90,7 +90,7 @@ pub fn resolve_local(
     let env = crate::sys::env::spawn_env();
     let home = home_dir();
     let s = &cfg.settings;
-    resolve_spawn(
+    let mut req = resolve_spawn(
         spec,
         &ResolveContext {
             os: Os::current(),
@@ -102,7 +102,12 @@ pub fn resolve_local(
             shell_args: &s.shell_args,
             mod_dirs: &s.mod_dirs,
         },
-    )
+    )?;
+    // A pane on a Wraithgrid worktree runs its dev servers on that worktree's port (#168).
+    if let Some(port) = cfg.pane_port(&spec.pane_id, &home) {
+        req.env.insert("PORT".into(), port.to_string());
+    }
+    Ok(req)
 }
 
 struct CreateArgs {

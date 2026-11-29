@@ -196,8 +196,15 @@ const api: WraithApi = {
   git: {
     status: (paneId) => call(IPC.gitStatus, { paneId }),
     diff: (paneId) => call(IPC.gitDiff, { paneId }),
-    addWorktree: (cwd, branch, reuse = false, from = 'new') =>
-      call(IPC.gitWorktreeAdd, { cwd, branch, reuse, from }),
+    addWorktree: (cwd, branch, reuse = false, from = 'new', base = null) =>
+      call(IPC.gitWorktreeAdd, { cwd, branch, reuse, from, base }),
+    head: (cwd) => call(IPC.gitHead, { cwd }),
+    setupSuggest: (cwd) => call(IPC.gitSetupSuggest, { cwd }),
+    setupWorktree: (wsId, cwd, port) => call(IPC.gitWorktreeSetup, { wsId, cwd, port }),
+    raceCompare: (cwd, against, base, patch) =>
+      call(IPC.gitRaceCompare, { cwd, against, base, patch }),
+    raceKeep: (req) => call(IPC.gitRaceKeep, req),
+    raceDiscard: (cwd, force) => call(IPC.gitRaceDiscard, { cwd, force }),
     branches: (paneId) => call(IPC.gitBranches, { paneId }),
     switchBranch: (paneId, kind, name) => call(IPC.gitSwitch, { paneId, kind, name }),
     commit: (paneId, message) => call(IPC.gitCommit, { paneId, message }),

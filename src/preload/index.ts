@@ -112,8 +112,16 @@ const api: WraithApi = {
   git: {
     status: (paneId) => ipcRenderer.invoke(IPC.gitStatus, { paneId }),
     diff: (paneId) => ipcRenderer.invoke(IPC.gitDiff, { paneId }),
-    addWorktree: (cwd, branch, reuse = false, from = 'new') =>
-      ipcRenderer.invoke(IPC.gitWorktreeAdd, { cwd, branch, reuse, from }),
+    addWorktree: (cwd, branch, reuse = false, from = 'new', base = null) =>
+      ipcRenderer.invoke(IPC.gitWorktreeAdd, { cwd, branch, reuse, from, base }),
+    head: (cwd) => ipcRenderer.invoke(IPC.gitHead, { cwd }),
+    setupSuggest: (cwd) => ipcRenderer.invoke(IPC.gitSetupSuggest, { cwd }),
+    setupWorktree: (wsId, cwd, port) =>
+      ipcRenderer.invoke(IPC.gitWorktreeSetup, { wsId, cwd, port }),
+    raceCompare: (cwd, against, base, patch) =>
+      ipcRenderer.invoke(IPC.gitRaceCompare, { cwd, against, base, patch }),
+    raceKeep: (req) => ipcRenderer.invoke(IPC.gitRaceKeep, req),
+    raceDiscard: (cwd, force) => ipcRenderer.invoke(IPC.gitRaceDiscard, { cwd, force }),
     branches: (paneId) => ipcRenderer.invoke(IPC.gitBranches, { paneId }),
     switchBranch: (paneId, kind, name) => ipcRenderer.invoke(IPC.gitSwitch, { paneId, kind, name }),
     commit: (paneId, message) => ipcRenderer.invoke(IPC.gitCommit, { paneId, message }),

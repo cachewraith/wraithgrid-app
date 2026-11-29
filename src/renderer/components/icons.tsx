@@ -196,6 +196,13 @@ export const IconBranch = make(
     <path d="M5 5v6M11 6.5c0 2.5-2 3.5-6 4" />
   </>
 )
+/** Lanes side by side: a race (#168). */
+export const IconRace = make(
+  <>
+    <path d="M2.5 4h7M2.5 8h10M2.5 12h5" />
+    <path d="M12 6l2 2-2 2" />
+  </>
+)
 export const IconCompose = make(
   <>
     <path d="M13 9v3.5a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 2 12.5v-8A1.5 1.5 0 0 1 3.5 3H7" />

@@ -356,10 +356,14 @@ async fn start(app: &AppHandle, p: &Value) -> Value {
     };
     // The pane's args with the CLI's own (codex: the CLAUDE.md project-doc fallback); the
     // adapter's (`-p --input-format stream-json …`, `app-server`) follow them.
-    let req = match resolve_spawn(&spec, &ctx) {
+    let mut req = match resolve_spawn(&spec, &ctx) {
         Ok(req) => req,
         Err(e) => return fail(e),
     };
+    // A chat on a Wraithgrid worktree starts dev servers on that worktree's port (#168).
+    if let Some(port) = cfg.pane_port(&a.pane_id, &home) {
+        req.env.insert("PORT".into(), port.to_string());
+    }
     // Superseded: the newer start answers for the pane, a stop wanted none.
     if chats.gen(&a.pane_id) != gen {
         return json!({ "ok": true, "pid": null, "attached": true });

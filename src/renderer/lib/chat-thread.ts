@@ -67,6 +67,8 @@ export type ChatItem =
       costUsd: number | null
       durationMs: number | null
       error: string | null
+      /** Input + output tokens when the CLI reported them (a race's runners, #168). */
+      tokens?: number | null
     }
 
 export interface ChatThread {
@@ -346,7 +348,14 @@ export function applyChatEvent(t: ChatThread, e: ChatEvent, now: number): ChatTh
         seq,
         items: [
           ...t.items,
-          { kind: 'turn', id, costUsd: e.costUsd, durationMs: e.durationMs, error: e.error }
+          {
+            kind: 'turn',
+            id,
+            costUsd: e.costUsd,
+            durationMs: e.durationMs,
+            error: e.error,
+            tokens: e.usage ? e.usage.input + e.usage.output : null
+          }
         ]
       }
     }

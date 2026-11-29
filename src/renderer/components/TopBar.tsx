@@ -85,7 +85,9 @@ export function TopBar() {
                   ? 'Usage'
                   : view === 'scheduled'
                     ? 'Scheduled'
-                    : 'Settings'}
+                    : view === 'race'
+                      ? 'Race'
+                      : 'Settings'}
         </span>
         <div className="top-sp" />
         <UtilityButtons />

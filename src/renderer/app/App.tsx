@@ -19,6 +19,9 @@ import { ShortcutsSheet } from '../components/ShortcutsSheet'
 import { UsageView } from '../components/UsageView'
 import { Sidebar } from '../components/Sidebar'
 import { StatusBar } from '../components/StatusBar'
+import { RaceDialog } from '../components/RaceDialog'
+import { RaceKeepDialog } from '../components/RaceKeepDialog'
+import { RaceBar, RaceView } from '../components/RaceView'
 import { JobDialog, ScheduledView } from '../components/ScheduledView'
 import { StartTeamDialog, StopTeamDialog } from '../components/TeamSection'
 import { TitleBar } from '../components/TitleBar'
@@ -209,6 +212,10 @@ function Modals() {
       return <StopTeamDialog wsId={modal.wsId} />
     case 'job':
       return <JobDialog jobId={modal.jobId} />
+    case 'race':
+      return <RaceDialog paneId={modal.paneId} prompt={modal.prompt} />
+    case 'raceKeep':
+      return <RaceKeepDialog raceId={modal.raceId} runnerId={modal.runnerId} />
   }
 }
 
@@ -261,6 +268,7 @@ export function App() {
           <Sidebar />
           <main className="main">
             <TopBar />
+            <RaceBar />
             <div className="work">
               <div className="content">
                 <PaneGrid />
@@ -271,6 +279,7 @@ export function App() {
                 {view === 'usage' ? <UsageView /> : null}
                 {view === 'scheduled' ? <ScheduledView /> : null}
                 {view === 'settings' ? <SettingsView /> : null}
+                {view === 'race' ? <RaceView /> : null}
               </div>
             </div>
             <StatusBar />

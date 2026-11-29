@@ -167,7 +167,42 @@ export const gitWorktreeAddArgs = z.object({
   /** A team agent's branch (#79): use its folder or branch again if it is already there. */
   reuse: z.boolean().default(false),
   /** `local`/`remote`: open a branch the repo has instead of creating one (#162). */
-  from: z.enum(['new', 'local', 'remote']).default('new')
+  from: z.enum(['new', 'local', 'remote']).default('new'),
+  /** A new branch starts at this commit, not at HEAD: every runner of a race (#168). */
+  base: z
+    .string()
+    .regex(/^[0-9a-f]{7,64}$/)
+    .nullable()
+    .default(null)
+})
+const commitIdSchema = z.string().regex(/^[0-9a-f]{7,64}$/)
+const cwdSchema = z.string().min(1).max(4096)
+/** The branch and HEAD commit of a folder: where a race starts from (#168). */
+export const gitHeadArgs = z.object({ cwd: cwdSchema })
+/**
+ * After a worktree is made (#168): main copies the project's files (`.env*`) from the main
+ * checkout and runs the project's setup command from its own config, with `port` as PORT.
+ */
+export const gitWorktreeSetupArgs = z.object({
+  wsId: idSchema,
+  cwd: cwdSchema,
+  port: z.number().int().min(1).max(65535).nullable()
+})
+/** A runner's worktree against the race's base commit, or against another runner's. */
+export const gitRaceCompareArgs = z.object({
+  cwd: cwdSchema,
+  against: cwdSchema.nullable(),
+  base: commitIdSchema,
+  patch: z.boolean()
+})
+/** Keep a runner: its branch merged (or cherry-picked) into `target`, still on `branch`. */
+export const gitRaceKeepArgs = z.object({
+  cwd: cwdSchema,
+  target: cwdSchema,
+  branch: z.string().min(1).max(255),
+  base: commitIdSchema,
+  how: z.enum(['merge', 'cherry-pick']),
+  message: z.string().min(1).max(5000)
 })
 /**
  * New project from a Git repository: cloned into `parent/<repo name>`. Main checks the URL
@@ -186,6 +221,8 @@ export const gitCommitArgs = z.object({
 /** A worktree folder under ~/.wraithgrid/worktrees; main checks that before touching it. */
 export const gitWorktreeArgs = z.object({ cwd: z.string().min(1).max(4096) })
 export const gitWorktreeRemoveArgs = gitWorktreeArgs.extend({ force: z.boolean() })
+/** A race runner's worktree and its `race/…` branch, both gone. */
+export const gitRaceDiscardArgs = gitWorktreeRemoveArgs
 export const modsListArgs = z.object({})
 /** Names one row of the last list; main checks it against its own copy before acting. */
 export const modsSetEnabledArgs = z.object({
@@ -439,6 +476,29 @@ export type GitDiffResult =
   | { ok: false; error: string }
 
 export type GitWorktreeResult = { ok: true; dir: string } | { ok: false; error: string }
+export type GitHeadResult =
+  { ok: true; branch: string | null; sha: string } | { ok: false; error: string }
+/** `error`: the setup command failed (its last lines); the worktree is still usable. */
+export type GitWorktreeSetupResult =
+  | { ok: true; copied: string[]; command: string; error: string | null }
+  | { ok: false; error: string }
+/** One file's lines added and removed (-1 both: a binary file). */
+export interface DiffStat {
+  path: string
+  added: number
+  removed: number
+}
+export type GitRaceCompareResult =
+  | { ok: true; files: DiffStat[]; patch: string | null; truncated: boolean }
+  | { ok: false; error: string }
+export interface RaceKeepRequest {
+  cwd: string
+  target: string
+  branch: string
+  base: string
+  how: 'merge' | 'cherry-pick'
+  message: string
+}
 
 /** A commit, push or worktree removal; `detail` is a short line for the user. */
 /** One folder's subfolders for the New chat picker; paths are shown with `~`. */
@@ -730,8 +790,26 @@ export interface WraithApi {
       cwd: string,
       branch: string,
       reuse?: boolean,
-      from?: 'new' | 'local' | 'remote'
+      from?: 'new' | 'local' | 'remote',
+      base?: string | null
     ): Promise<GitWorktreeResult>
+    /** The folder's branch and HEAD commit (#168). */
+    head(cwd: string): Promise<GitHeadResult>
+    /** The install command the folder's lockfile suggests, or null. */
+    setupSuggest(cwd: string): Promise<string | null>
+    /** Copies the project's files into a new worktree and runs its setup command (#168). */
+    setupWorktree(wsId: string, cwd: string, port: number | null): Promise<GitWorktreeSetupResult>
+    /** A race runner against the base commit (`against` null) or another runner. */
+    raceCompare(
+      cwd: string,
+      against: string | null,
+      base: string,
+      patch: boolean
+    ): Promise<GitRaceCompareResult>
+    /** Merges or cherry-picks a race runner into the folder the race started from. */
+    raceKeep(req: RaceKeepRequest): Promise<GitActionResult>
+    /** Removes a race runner's worktree and deletes its branch. */
+    raceDiscard(cwd: string, force: boolean): Promise<GitActionResult>
     /** Local and remote branches of the pane's folder. */
     branches(paneId: string): Promise<GitBranchesResult>
     /** Checks out a branch in the pane's folder (every pane on that folder sees it). */

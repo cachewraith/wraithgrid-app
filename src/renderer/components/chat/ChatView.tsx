@@ -617,6 +617,8 @@ const ChatFoot = memo(function ChatFoot({
     })
   }, [accounts, accountInfo, limits, at])
   const branch = useApp((s) => s.git[paneId]?.branch ?? '')
+  // Race this prompt (#168): a local chat in a git repository.
+  const raceable = useApp((s) => !!s.git[paneId]?.repo && !findPane(s.config, paneId)?.ws.machineId)
   const currentChoice = choices.find((c) => c.id === account?.id)
   // "Send later" (#77): this chat's queued messages, and when its account's limit resets.
   const queued = useApp(
@@ -794,6 +796,9 @@ const ChatFoot = memo(function ChatFoot({
             : undefined
         }
         filePath={api.chat.filePath}
+        onRace={
+          raceable ? (text) => actions.openModal({ kind: 'race', paneId, prompt: text }) : undefined
+        }
       />
     </div>
   )

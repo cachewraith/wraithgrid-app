@@ -1,6 +1,7 @@
 //! Git for Wraithgrid's panes (port of `src/main/git.ts` and the renderer's `diff.ts` and
 //! `commit-graph.ts`): status, diff, commit, push/pull, branches, worktrees and history, a
-//! clone for a new project, checkpoints to rewind a chat turn, plus the pure parsing the Changes panel draws from. No UI here;
+//! clone for a new project, checkpoints to rewind a chat turn, what a new worktree is set up
+//! with and races across worktrees (#168), plus the pure parsing the Changes panel draws from. No UI here;
 //! every git call is blocking, so callers run it off the UI thread.
 
 pub mod checkpoint;
@@ -9,7 +10,9 @@ pub mod commit_graph;
 pub mod diff;
 mod git;
 mod history;
+mod race;
 mod runner;
+mod setup;
 
 pub use checkpoint::{
     checkpoint_ref, delete_checkpoints, mark_turn_end, prune_checkpoints, rewind_files,
@@ -21,4 +24,12 @@ pub use commit_graph::{layout_graph, ref_labels, Edge, GraphCommit, GraphRow, Re
 pub use diff::{parse_patch, same_diff, DiffFile, DiffLine, DiffLineKind, DiffStatus};
 pub use git::*;
 pub use history::{git_log, git_show, parse_log, GitCommit, GitLog, GitShow, LOG_PAGE};
+pub use race::{
+    compare_trees, discard_runner, head_commit, keep_runner, parse_numstat, snapshot_tree,
+    DiffStat, KeepHow, RaceDiff,
+};
 pub use runner::{GitCli, GitError, GitRunner};
+pub use setup::{
+    copy_setup_files, glob_match, suggest_setup_command, top_level_names, valid_copy_pattern,
+    SETUP_FILES_MAX, SETUP_FILE_BYTES_MAX,
+};

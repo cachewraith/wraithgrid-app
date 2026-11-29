@@ -162,8 +162,111 @@ pub struct Workspace {
     pub team: Vec<TeamAgent>,
     /// New panes start on a branch of their own, a git worktree (#162).
     pub worktree_panes: bool,
+    /// What a new worktree gets (#168): files copied, a command run, its own PORT.
+    pub worktree_setup: WorktreeSetup,
+    /// The PORT given to each worktree folder made here. (Its `races` stay in `extra`: only
+    /// the renderer reads them.)
+    pub worktree_ports: Vec<WorktreePort>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// `src/shared/worktree-setup.ts`: paths copied from the main checkout, the command run in a
+/// new worktree (None: suggested from the lockfile; "": none) and the PORT base.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeSetup {
+    pub copy: Vec<String>,
+    pub command: Option<String>,
+    pub base_port: i64,
+}
+
+impl Default for WorktreeSetup {
+    fn default() -> Self {
+        Self {
+            copy: vec![".env*".into()],
+            command: None,
+            base_port: 3000,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct WorktreePort {
+    pub dir: String,
+    pub port: u16,
+}
+
+/// `validCopyPattern`: relative, `/`-separated, no `..`/empty parts or `.git`, globs only in
+/// the last part.
+pub fn valid_copy_pattern(p: &str) -> bool {
+    if !(1..=200).contains(&len16(p)) || p.starts_with('/') || p.contains(['\\', ':', '\0']) {
+        return false;
+    }
+    let parts: Vec<&str> = p.split('/').collect();
+    if parts
+        .iter()
+        .any(|s| s.is_empty() || *s == "." || *s == ".." || *s == ".git")
+    {
+        return false;
+    }
+    let (last, dirs) = parts.split_last().expect("split gives one part");
+    dirs.iter().all(|s| !s.contains(['*', '?', '[', ']'])) && !last.contains(['[', ']'])
+}
+
+fn parse_worktree_setup(v: &Value) -> Option<WorktreeSetup> {
+    let o = v.as_object()?;
+    let d = WorktreeSetup::default();
+    let copy = match o.get("copy") {
+        None => d.copy,
+        Some(c) => {
+            let a = c.as_array().filter(|a| a.len() <= 20)?;
+            let all: Option<Vec<String>> = a
+                .iter()
+                .map(|x| str_where(x, |s| len16(s) <= 200))
+                .collect();
+            all?.into_iter().filter(|p| valid_copy_pattern(p)).collect()
+        }
+    };
+    let command = match o.get("command") {
+        None => None,
+        Some(c) => nullable(c, |c| str_where(c, |s| len16(s) <= 1000))?,
+    };
+    let base_port = match o.get("basePort") {
+        None => d.base_port,
+        Some(b) => as_int(b).filter(|n| (0..=65000).contains(n))?,
+    };
+    Some(WorktreeSetup {
+        copy,
+        command,
+        base_port,
+    })
+}
+
+fn parse_worktree_ports(v: &Value) -> Option<Vec<WorktreePort>> {
+    let a = v.as_array().filter(|a| a.len() <= 64)?;
+    a.iter()
+        .map(|x| {
+            let o = x.as_object()?;
+            Some(WorktreePort {
+                dir: str_where(o.get("dir")?, is_path)?,
+                port: as_int(o.get("port")?)
+                    .filter(|n| (1..=65535).contains(n))
+                    .map(|n| n as u16)?,
+            })
+        })
+        .collect()
+}
+
+impl Workspace {
+    /// The PORT of a worktree folder made in this project (#168), by its resolved path.
+    pub fn worktree_port(&self, cwd: &str, home: &std::path::Path) -> Option<u16> {
+        let want = crate::paths::resolve_user_path(cwd, home);
+        self.worktree_ports
+            .iter()
+            .find(|p| p.dir == cwd || crate::paths::resolve_user_path(&p.dir, home) == want)
+            .map(|p| p.port)
+    }
 }
 
 /// Another computer whose Wraithgrid runs this workspace's panes, reached with `ssh` (H5).
@@ -742,6 +845,8 @@ const WORKSPACE_KEYS: &[&str] = &[
     "history",
     "team",
     "worktreePanes",
+    "worktreeSetup",
+    "worktreePorts",
 ];
 
 fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
@@ -808,6 +913,12 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
         history,
         team,
         worktree_panes: catch(o.get("worktreePanes"), false, Value::as_bool),
+        worktree_setup: catch(
+            o.get("worktreeSetup"),
+            WorktreeSetup::default(),
+            parse_worktree_setup,
+        ),
+        worktree_ports: catch(o.get("worktreePorts"), vec![], parse_worktree_ports),
         extra: o.extra(WORKSPACE_KEYS),
     })
 }
@@ -1179,6 +1290,8 @@ pub fn default_workspace() -> Workspace {
         history: vec![],
         team: vec![],
         worktree_panes: false,
+        worktree_setup: WorktreeSetup::default(),
+        worktree_ports: vec![],
         extra: Extra::new(),
     }
 }
@@ -1432,12 +1545,61 @@ impl Config {
     pub fn account(&self, id: &str) -> Option<&Account> {
         self.accounts.iter().find(|a| a.id == id)
     }
+
+    /// The PORT a pane on a Wraithgrid worktree gets (#168), from its saved folder.
+    pub fn pane_port(&self, pane_id: &str, home: &std::path::Path) -> Option<u16> {
+        self.workspaces.iter().find_map(|w| {
+            let p = w.panes.iter().find(|p| p.id == pane_id)?;
+            w.worktree_port(&p.cwd, home)
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reads_worktree_setup_and_ports_and_keeps_races() {
+        let mut raw = minimal();
+        let ws = &mut raw["workspaces"][0];
+        ws["worktreeSetup"] = json!({ "copy": [".env*", "../x", "a/*/b", "apps/web/.env.local"], "command": "bun install", "basePort": 4000 });
+        ws["worktreePorts"] =
+            json!([{ "dir": "~/.wraithgrid/worktrees/r/race-a-1", "port": 4001 }]);
+        ws["panes"][0]["cwd"] = json!("~/.wraithgrid/worktrees/r/race-a-1");
+        ws["races"] = json!([{ "id": "r1" }]);
+        let c = parse_config(&raw, false).unwrap();
+        let w = &c.workspaces[0];
+        assert_eq!(w.worktree_setup.copy, [".env*", "apps/web/.env.local"]);
+        assert_eq!(w.worktree_setup.command.as_deref(), Some("bun install"));
+        assert_eq!(w.worktree_setup.base_port, 4000);
+        let home = std::path::Path::new(if cfg!(windows) {
+            r"C:\Users\u"
+        } else {
+            "/home/u"
+        });
+        assert_eq!(c.pane_port("p1", home), Some(4001));
+        assert_eq!(c.pane_port("nope", home), None);
+        // Races are the renderer's: kept as they were.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["races"], json!([{ "id": "r1" }]));
+        assert_eq!(
+            out["workspaces"][0]["worktreeSetup"]["basePort"],
+            json!(4000)
+        );
+        // Missing or bad: the defaults.
+        let c = parse_config(&minimal(), false).unwrap();
+        assert_eq!(c.workspaces[0].worktree_setup, WorktreeSetup::default());
+        let mut raw = minimal();
+        raw["workspaces"][0]["worktreeSetup"] = json!({ "basePort": 70000 });
+        raw["workspaces"][0]["worktreePorts"] = json!([{ "dir": "x", "port": 0 }]);
+        let c = parse_config(&raw, false).unwrap();
+        assert_eq!(c.workspaces[0].worktree_setup, WorktreeSetup::default());
+        assert!(c.workspaces[0].worktree_ports.is_empty());
+        assert!(valid_copy_pattern(".env*") && !valid_copy_pattern(".git/config"));
+        assert!(!valid_copy_pattern("/etc/passwd") && !valid_copy_pattern("a//b"));
+    }
 
     fn minimal() -> Value {
         json!({

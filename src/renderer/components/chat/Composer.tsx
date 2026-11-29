@@ -29,6 +29,7 @@ import {
   IconMic,
   IconPaperclip,
   IconQuote,
+  IconRace,
   IconStop
 } from '../icons'
 import { ContextMenu, type MenuPoint } from '../ContextMenu'
@@ -90,6 +91,8 @@ interface Props {
   }
   /** Voice typing (Tauri): the mic button; what's said goes into the box, never sent. */
   voice?: VoiceApi
+  /** "Race this prompt…" (#168): the box's text to several agents at once; no prop, no button. */
+  onRace?: (text: string) => void
 }
 
 const hm = (ms: number): string => toLocal(ms).slice(11)
@@ -131,7 +134,8 @@ export function Composer({
   drop,
   onDropTaken,
   quote,
-  voice: voiceApi
+  voice: voiceApi,
+  onRace
 }: Props) {
   const [laterMenu, setLaterMenu] = useState<MenuPoint | null>(null)
   /** "At a time…": the date field in place of the menu. */
@@ -666,6 +670,17 @@ export function Composer({
               }}
             >
               <IconClock small />
+            </button>
+          ) : null}
+          {onRace ? (
+            <button
+              className="cc-btn race"
+              aria-label="Race this prompt…"
+              title="Race this prompt: send it to several agents, each on its own branch, and keep the best"
+              disabled={!text.trim()}
+              onClick={() => onRace(withNotes(text))}
+            >
+              <IconRace small />
             </button>
           ) : null}
           {voice ? (

@@ -15,7 +15,13 @@ import { ago } from '../lib/time'
 import { EdgeResizer } from './EdgeResizer'
 import { IconBranch, IconChevron, IconClose, IconRestart } from './icons'
 
-function FileDiff({ file, initiallyOpen = true }: { file: DiffFile; initiallyOpen?: boolean }) {
+export function FileDiff({
+  file,
+  initiallyOpen = true
+}: {
+  file: DiffFile
+  initiallyOpen?: boolean
+}) {
   const [open, setOpen] = useState(initiallyOpen)
   const name = file.path.split('/').pop() ?? file.path
   const dir = file.path.slice(0, file.path.length - name.length)

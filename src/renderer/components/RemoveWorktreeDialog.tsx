@@ -28,8 +28,10 @@ export function RemoveWorktreeDialog({ cwd, title }: { cwd: string; title: strin
     setBusy(true)
     const r = await api.git.removeWorktree(cwd, dirty > 0)
     setBusy(false)
-    if (r.ok) actions.closeModal()
-    else setError(r.error)
+    if (r.ok) {
+      actions.forgetWorktree(cwd)
+      actions.closeModal()
+    } else setError(r.error)
   }
 
   return (

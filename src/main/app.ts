@@ -685,7 +685,13 @@ const runGit: GitRunner = (args, cwd, opts) =>
         timeout: opts?.slow ? 180_000 : 15_000,
         maxBuffer: 8 * 1024 * 1024,
         windowsHide: true,
-        env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
+        env: {
+          ...process.env,
+          GIT_OPTIONAL_LOCKS: '0',
+          GIT_TERMINAL_PROMPT: '0',
+          LC_ALL: 'C',
+          ...opts?.env
+        }
       },
       (err, stdout, stderr) => {
         // Past maxBuffer, `stdout` is what came before: a big diff shows that much (#140).
@@ -870,6 +876,7 @@ void app.whenReady().then(() => {
     checkpoints,
     logins,
     devServers,
+    spawnSetup: spawnChatChild,
     chatDir: path.join(app.getPath('userData'), 'chats'),
     usage,
     onConfigChanged: (prev, next) => {

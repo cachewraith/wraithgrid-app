@@ -142,7 +142,7 @@ export function NewPaneDialog({
     if (worktree) {
       setBusy(true)
       setError(null)
-      const r = await api.git.addWorktree(cwd, branch.trim())
+      const r = await actions.makeWorktree(project?.id ?? null, cwd, branch.trim())
       setBusy(false)
       if (!r.ok) {
         setError(r.error)
