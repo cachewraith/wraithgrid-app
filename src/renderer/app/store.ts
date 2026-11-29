@@ -5,7 +5,9 @@ import type {
   ClaudeDetectResult,
   CliAction,
   CliActionResult,
+  GitActionResult,
   GitStatus,
+  GitWorktreeResult,
   ModInfo,
   PtyExitEvent,
   ReleaseNotesView,
@@ -57,11 +59,25 @@ import {
   type SharedMode,
   type ThemeName,
   type Workspace,
+  type Race,
+  type RaceRunner,
   HISTORY_MAX,
+  RACES_MAX,
+  RACE_PROMPT_MAX,
+  RACE_RUNNERS_MAX,
+  RACE_RUNNERS_MIN,
   TEAM_MAX
 } from '@shared/types'
 import { isLocalUrl, PREVIEW_LOG_MAX } from '@shared/preview'
 import { SCHEDULES_MAX } from '@shared/schedule'
+import {
+  assignWorktreePort,
+  defaultWorktreeSetup,
+  withPort,
+  worktreePortOf,
+  WORKTREE_PORTS_MAX,
+  type WorktreeSetup
+} from '@shared/worktree-setup'
 
 /** How often scheduled jobs are checked (#77). */
 const SCHEDULE_TICK_MS = 15_000
@@ -82,9 +98,11 @@ import {
   placeNewPane,
   removePane,
   setSizesAt,
+  split,
   swapPanes,
   type Path
 } from '../layout/tree'
+import { keepMessage, raceBranch, raceSlug } from '../lib/race'
 import { buildHandoff } from '../lib/chat-handoff'
 import { decideSwitch, nextAccount, peakUse } from '../lib/auto-switch'
 import {
@@ -128,7 +146,9 @@ export interface PaneRuntime {
 }
 
 /** `project`: the active workspace's chats and history (the sidebar's project click). */
-export type View = 'grid' | 'project' | 'accounts' | 'mods' | 'settings' | 'usage' | 'scheduled'
+/** `race`: the Race view (#168) of `raceId`. */
+export type View =
+  'grid' | 'project' | 'accounts' | 'mods' | 'settings' | 'usage' | 'scheduled' | 'race'
 export type AccountsMode = 'list' | 'add' | 'import'
 export type AccountResult = { ok: true; id: string } | { ok: false; error: string }
 export type Modal =
@@ -162,6 +182,10 @@ export type Modal =
   | { kind: 'stopTeam'; wsId: string }
   /** New or edit a scheduled job (#77); null: new. */
   | { kind: 'job'; jobId: string | null }
+  /** Race this prompt (#168): from a chat's box (`paneId`) or the palette (null). */
+  | { kind: 'race'; paneId: string | null; prompt: string }
+  /** Keep one runner of a race, then clean up the others. */
+  | { kind: 'raceKeep'; raceId: string; runnerId: string }
 
 /** Commit / pull / push picked in the top bar's Git menu (#162), done in the Changes panel. */
 export interface GitAsk {
@@ -202,6 +226,22 @@ export interface NewProjectGit {
   prompt: string
 }
 
+/** One runner to start in a race (#168): an account (its CLI) and a model. */
+export interface RaceTarget {
+  accountId: string
+  model: string | null
+}
+
+export interface StartRaceInput {
+  wsId: string
+  /** The folder whose HEAD every runner starts from, and whose branch a winner joins. */
+  cwd: string
+  prompt: string
+  targets: RaceTarget[]
+  /** Every runner's permission mode; null: the app's default. */
+  mode: ChatMode | null
+}
+
 export interface NewPaneInput {
   accountId: string | null
   cwd: string
@@ -227,6 +267,8 @@ export interface AppState {
   /** Reports handed to a chat's box (a preview's), by chat pane id, until the box takes them. */
   chatDrops: Record<string, ChatDrop>
   view: View
+  /** The race the Race view shows (#168). */
+  raceId: string | null
   accountsMode: AccountsMode
   modal: Modal | null
   /** Switches waiting for an answer, one dialog at a time, oldest first (#161). */
@@ -288,6 +330,37 @@ export interface AppState {
   startTeam(wsId: string, opts?: { only?: string | null; force?: boolean }): Promise<void>
   /** Closes the team's panes (their chats go to History); asks first if one is working. */
   stopTeam(wsId: string, force?: boolean): void
+  /**
+   * Makes a worktree and sets it up (#168): its own PORT, the project's files copied, its setup
+   * command run in the background (a chat's first message waits for it). `wsId` null: active.
+   */
+  makeWorktree(
+    wsId: string | null,
+    cwd: string,
+    branch: string,
+    opts?: { reuse?: boolean; from?: 'new' | 'local' | 'remote'; base?: string | null }
+  ): Promise<GitWorktreeResult>
+  /** A worktree folder was removed: its PORT is free again. */
+  forgetWorktree(dir: string): void
+  setWorktreeSetup(wsId: string, setup: WorktreeSetup): void
+  /** One prompt to 2–4 runners on fresh `race/…` worktrees (#168); an error, or null. */
+  startRace(input: StartRaceInput): Promise<string | null>
+  openRace(raceId: string): void
+  /** Merge/cherry-pick a runner into the race's source branch, or keep it as a pane. */
+  keepRaceRunner(
+    raceId: string,
+    runnerId: string,
+    how: 'merge' | 'cherry-pick' | 'pane'
+  ): Promise<GitActionResult>
+  /** Closes runners' panes and deletes their worktrees and branches (dirty ones only forced). */
+  discardRaceRunners(
+    raceId: string,
+    items: { runnerId: string; force: boolean }[]
+  ): Promise<{ runnerId: string; error: string | null }[]>
+  /** The race is over: forgotten (its panes and worktrees stay as they are). */
+  finishRace(raceId: string): void
+  /** A preview of a runner's worktree, on its own port. */
+  openRunnerPreview(raceId: string, runnerId: string): void
   /** Adds or replaces a scheduled job (#77) and works out its next run. */
   saveJob(job: ScheduledJob): void
   deleteJob(id: string): void
@@ -674,6 +747,8 @@ export function createAppStore({
   const signInPanes = new Set<string>()
   /** Each project's last focused chat: where a preview's report goes (#74). */
   const lastChat = new Map<string, string>()
+  /** Worktree setups still running (#168), by folder: a chat's first message waits for its own. */
+  const setups = new Map<string, Promise<void>>()
 
   /** False only when the CLI's model list says the chosen model has no effort levels. */
   const takesEffort = (models: ChatModel[], model: string | null): boolean => {
@@ -784,7 +859,10 @@ export function createAppStore({
         const first = firstMessages.get(paneId)
         if (first) {
           firstMessages.delete(paneId)
-          get().chatSend(paneId, first, [])
+          // A new worktree's install first (#168): the agent may run what it needs.
+          const setup = setups.get(pane.cwd)
+          if (setup) await setup
+          if (get().runtime[paneId]?.started) get().chatSend(paneId, first, [])
         }
       } else {
         chat.notice(paneId, 'error', res.error)
@@ -927,6 +1005,27 @@ export function createAppStore({
       })
     }
 
+    /** Results of finished setups, for a pane opened on that folder later. */
+    const setupDone = new Map<string, string>()
+    /** The chat on a worktree being set up says so, and how it went (#168). */
+    const announceSetup = (paneId: string, cwd: string): void => {
+      // Once per worktree: to the first chat opened on it.
+      if (announced.has(cwd)) return
+      const say = (): void => {
+        const text = setupDone.get(cwd)
+        if (!text || !findPane(get().config, paneId)) return
+        announced.add(cwd)
+        chat.notice(paneId, text.startsWith('!') ? 'error' : 'info', text.replace(/^!/, ''))
+      }
+      const run = setups.get(cwd)
+      if (run) {
+        chat.notice(paneId, 'info', 'Setting up this worktree…')
+        // After the pane is in the config (this runs before it is added).
+        void run.then(() => setTimeout(say, 0))
+      } else if (setupDone.has(cwd)) setTimeout(say, 0)
+    }
+    const announced = new Set<string>()
+
     const addPaneToActive = (
       input: NewPaneInput,
       runtimeExtra: Partial<PaneRuntime> = {},
@@ -959,6 +1058,7 @@ export function createAppStore({
         ...input.team
       }
       spawned.add(id)
+      announceSetup(id, input.cwd)
       const layout = placePane(ws, id, input.slotId)
       const recent = [input.cwd, ...s.config.recentFolders.filter((f) => f !== input.cwd)].slice(
         0,
@@ -1289,6 +1389,7 @@ export function createAppStore({
       previews: {},
       chatDrops: {},
       view: 'grid',
+      raceId: null,
       accountsMode: 'list',
       modal: null,
       switchAsks: [],
@@ -1681,7 +1782,7 @@ export function createAppStore({
           let cwd = base
           let note: string | null = null
           if (agent.folder === 'worktree') {
-            const r = await api.git.addWorktree(base, teamBranch(agent.role), true)
+            const r = await get().makeWorktree(wsId, base, teamBranch(agent.role), { reuse: true })
             if (r.ok) cwd = r.dir
             else note = `No branch folder (${r.error}); this agent runs in the project folder.`
           }
@@ -1732,6 +1833,260 @@ export function createAppStore({
           firstMessages.delete(id)
           dropPane(id, !!pane?.hasConversation)
         }
+      },
+
+      async makeWorktree(wsId, cwd, branch, opts = {}) {
+        const r = await api.git.addWorktree(
+          cwd,
+          branch,
+          opts.reuse ?? false,
+          opts.from ?? 'new',
+          opts.base ?? null
+        )
+        if (!r.ok) return r
+        const id = wsId ?? get().config.activeWorkspace
+        const ws = get().config.workspaces.find((w) => w.id === id)
+        // A team agent's folder used again was set up when it was made.
+        if (!ws || ws.machineId || worktreePortOf(ws.worktreePorts, r.dir) !== null) return r
+        if (opts.reuse && setupDone.has(r.dir)) return r
+        const port = assignWorktreePort(
+          ws.worktreeSetup.basePort,
+          ws.worktreePorts.map((p) => p.port)
+        )
+        if (port !== null)
+          get().updateConfig((c) =>
+            withWorkspace(c, id, (w) => ({
+              ...w,
+              worktreePorts: [...w.worktreePorts, { dir: r.dir, port }].slice(-WORKTREE_PORTS_MAX)
+            }))
+          )
+        const started = now()
+        const run = api.git
+          .setupWorktree(id, r.dir, port)
+          .then((res) => {
+            const secs = Math.max(1, Math.round((now() - started) / 1000))
+            const copied = res.ok && res.copied.length ? `copied ${res.copied.join(', ')}` : null
+            const ran = res.ok && res.command ? `ran ${res.command}` : null
+            const port_ = port !== null ? `PORT ${port}` : null
+            setupDone.set(
+              r.dir,
+              !res.ok
+                ? `!Could not set up this worktree: ${res.error}`
+                : res.error
+                  ? `!Worktree setup: ${res.error}`
+                  : `Worktree ready: ${[copied, ran, port_].filter(Boolean).join(' · ') || 'nothing to set up'} (${secs} s)`
+            )
+          })
+          .catch(() => {
+            setupDone.set(r.dir, '!Could not set up this worktree.')
+          })
+          .finally(() => setups.delete(r.dir))
+        setups.set(r.dir, run)
+        return r
+      },
+
+      forgetWorktree(dir) {
+        setupDone.delete(dir)
+        announced.delete(dir)
+        get().updateConfig((c) => ({
+          ...c,
+          workspaces: c.workspaces.map((w) =>
+            w.worktreePorts.some((p) => p.dir === dir)
+              ? { ...w, worktreePorts: w.worktreePorts.filter((p) => p.dir !== dir) }
+              : w
+          )
+        }))
+      },
+
+      setWorktreeSetup(wsId, setup) {
+        get().updateConfig((c) => withWorkspace(c, wsId, (w) => ({ ...w, worktreeSetup: setup })))
+      },
+
+      async startRace({ wsId, cwd, prompt, targets, mode }) {
+        const text = prompt.trim().slice(0, RACE_PROMPT_MAX)
+        if (!text) return 'Write the prompt first.'
+        if (targets.length < RACE_RUNNERS_MIN || targets.length > RACE_RUNNERS_MAX)
+          return `Pick ${RACE_RUNNERS_MIN} to ${RACE_RUNNERS_MAX} runners.`
+        const c = get().config
+        const ws = c.workspaces.find((w) => w.id === wsId)
+        if (!ws) return 'That project is gone.'
+        if (ws.machineId) return 'Races run on this computer only.'
+        if (targets.some((t) => !accountById(c, t.accountId)))
+          return 'An account of this race was removed.'
+        const head = await api.git.head(cwd)
+        if (!head.ok) return head.error
+        const slug = raceSlug(text)
+        const made: { target: RaceTarget; branch: string; dir: string }[] = []
+        let n = 0
+        for (const target of targets) {
+          let r: GitWorktreeResult | null = null
+          let branch = ''
+          // `race/<slug>-<n>`: the next n no earlier race of this prompt took.
+          while (n < 50) {
+            branch = raceBranch(slug, ++n)
+            r = await get().makeWorktree(wsId, cwd, branch, { base: head.sha })
+            if (r.ok || !/already (exists|checked out|used)/.test(r.error)) break
+          }
+          if (!r?.ok) {
+            // Half a race is no race: the fresh worktrees go again.
+            for (const m of made) {
+              void api.git.raceDiscard(m.dir, false)
+              get().forgetWorktree(m.dir)
+            }
+            return r ? r.error : 'Could not make the worktrees.'
+          }
+          made.push({ target, branch, dir: r.dir })
+        }
+        if (get().config.activeWorkspace !== wsId) get().switchWorkspace(wsId)
+        const runners: RaceRunner[] = made.map(({ target, branch, dir }, i) => {
+          const account = accountById(get().config, target.accountId)!
+          const paneId = addPaneToActive({
+            accountId: target.accountId,
+            cwd: dir,
+            args: [],
+            shell: false,
+            slotId: null,
+            view: 'chat',
+            team: {
+              title: `#${i + 1} ${account.name}`,
+              model: target.model,
+              effort: get().config.settings.chatEffort,
+              chatMode: mode ?? get().config.settings.chatMode,
+              teamAgentId: null
+            }
+          })
+          firstMessages.set(paneId, text)
+          return {
+            id: newId('rr'),
+            paneId,
+            accountId: target.accountId,
+            model: target.model,
+            branch,
+            dir
+          }
+        })
+        const race: Race = {
+          id: newId('race'),
+          prompt: text,
+          createdAt: now(),
+          base: { cwd, branch: head.branch, sha: head.sha },
+          runners,
+          keptId: null
+        }
+        get().updateConfig((cfg) =>
+          withWorkspace(cfg, wsId, (w) => ({
+            ...w,
+            races: [...w.races, race].slice(-RACES_MAX)
+          }))
+        )
+        // Side by side, one column per runner.
+        const ids = runners.map((r) => r.paneId)
+        updateActiveLayout(() =>
+          split(
+            'row',
+            ids.map((paneId) => ({ type: 'pane', paneId }))
+          )
+        )
+        set({ view: 'grid', zoomedPaneId: null, focusedPaneId: ids[0] ?? null, modal: null })
+        return null
+      },
+
+      openRace(raceId) {
+        const ws = get().config.workspaces.find((w) => w.races.some((r) => r.id === raceId))
+        if (!ws) return
+        if (get().config.activeWorkspace !== ws.id) get().switchWorkspace(ws.id)
+        set({ view: 'race', raceId, modal: null })
+      },
+
+      async keepRaceRunner(raceId, runnerId, how) {
+        const ws = get().config.workspaces.find((w) => w.races.some((r) => r.id === raceId))
+        const race = ws?.races.find((r) => r.id === raceId)
+        const runner = race?.runners.find((r) => r.id === runnerId)
+        if (!ws || !race || !runner) return { ok: false, error: 'That race is over.' }
+        let detail = `Kept ${runner.branch} as a pane`
+        if (how !== 'pane') {
+          if (!race.base.branch)
+            return {
+              ok: false,
+              error: 'The race began on a detached HEAD: keep it as a pane and merge by hand.'
+            }
+          const r = await api.git.raceKeep({
+            cwd: runner.dir,
+            target: race.base.cwd,
+            branch: race.base.branch,
+            base: race.base.sha,
+            how,
+            message: keepMessage(race.prompt)
+          })
+          if (!r.ok) return r
+          detail = r.detail
+        }
+        get().updateConfig((c) =>
+          withWorkspace(c, ws.id, (w) => ({
+            ...w,
+            races: w.races.map((r) => (r.id === raceId ? { ...r, keptId: runnerId } : r))
+          }))
+        )
+        void get().refreshGit()
+        return { ok: true, detail }
+      },
+
+      async discardRaceRunners(raceId, items) {
+        const race = get()
+          .config.workspaces.flatMap((w) => w.races)
+          .find((r) => r.id === raceId)
+        if (!race) return items.map((i) => ({ runnerId: i.runnerId, error: 'That race is over.' }))
+        const out: { runnerId: string; error: string | null }[] = []
+        for (const item of items) {
+          const runner = race.runners.find((r) => r.id === item.runnerId)
+          if (!runner) continue
+          // Its agent stops first: nothing may write into the folder while it goes.
+          const pane = findPane(get().config, runner.paneId)?.pane
+          if (pane) {
+            firstMessages.delete(pane.id)
+            dropPane(pane.id, pane.hasConversation)
+          }
+          for (const p of get().config.workspaces.flatMap((w) => w.panes))
+            if (p.view === 'preview' && p.cwd === runner.dir) dropPane(p.id)
+          const r = await api.git.raceDiscard(runner.dir, item.force)
+          if (r.ok) get().forgetWorktree(runner.dir)
+          out.push({ runnerId: runner.id, error: r.ok ? null : r.error })
+        }
+        void get().refreshGit()
+        return out
+      },
+
+      finishRace(raceId) {
+        get().updateConfig((c) => ({
+          ...c,
+          workspaces: c.workspaces.map((w) =>
+            w.races.some((r) => r.id === raceId)
+              ? { ...w, races: w.races.filter((r) => r.id !== raceId) }
+              : w
+          )
+        }))
+        if (get().raceId === raceId) set({ raceId: null, view: 'grid' })
+      },
+
+      openRunnerPreview(raceId, runnerId) {
+        const ws = get().config.workspaces.find((w) => w.races.some((r) => r.id === raceId))
+        const race = ws?.races.find((r) => r.id === raceId)
+        const runner = race?.runners.find((r) => r.id === runnerId)
+        if (!ws || !race || !runner) return
+        const n = race.runners.indexOf(runner) + 1
+        if (get().config.activeWorkspace !== ws.id) get().switchWorkspace(ws.id)
+        const open = ws.panes.find((p) => p.view === 'preview' && p.cwd === runner.dir)
+        if (open) return get().revealPane(open.id)
+        const id = addPaneToActive({
+          accountId: null,
+          cwd: runner.dir,
+          args: [],
+          shell: true,
+          slotId: null,
+          view: 'preview'
+        })
+        patchPane(id, { title: `Preview #${n}` })
+        if (ws.preview.command.trim()) void get().previewStart(id)
       },
 
       restartPane(paneId) {
@@ -2094,7 +2449,7 @@ export function createAppStore({
         const found = findPane(c, paneId)
         if (!found) return 'That pane is gone.'
         const base = found.pane
-        const r = await api.git.addWorktree(base.cwd, name, false, from)
+        const r = await get().makeWorktree(found.ws.id, base.cwd, name, { from })
         if (!r.ok) return r.error
         // Same account and view as the pane it came from; a preview has none, so the project's.
         const accountId = base.shell
@@ -2204,7 +2559,10 @@ export function createAppStore({
           layout: null,
           history: [],
           team: [],
-          worktreePanes: false
+          worktreePanes: false,
+          worktreeSetup: defaultWorktreeSetup(),
+          worktreePorts: [],
+          races: []
         }
         set({ config: { ...s.config, workspaces: [...s.config.workspaces, ws] } })
         get().switchWorkspace(ws.id)
@@ -2282,7 +2640,12 @@ export function createAppStore({
               preview: { command: command.trim().slice(0, 1000), url: (url ?? '').trim() }
             }))
           )
-        const fixed = get().config.workspaces.find((w) => w.id === found.ws.id)?.preview.url ?? ''
+        const ws = get().config.workspaces.find((w) => w.id === found.ws.id)
+        // A worktree's preview runs on its own port (#168).
+        const fixed = withPort(
+          ws?.preview.url ?? '',
+          ws ? worktreePortOf(ws.worktreePorts, found.pane.cwd) : null
+        )
         set({
           previews: {
             ...get().previews,

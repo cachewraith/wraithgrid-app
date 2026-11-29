@@ -286,8 +286,30 @@ pub fn add_worktree(
     reuse: bool,
     from: WorktreeFrom,
 ) -> Result<PathBuf, String> {
+    add_worktree_from(run, cwd, branch, worktrees_root, reuse, from, None)
+}
+
+/// A commit id as git prints it (7–64 hex digits): what a race starts every runner from.
+pub fn valid_commit_id(sha: &str) -> bool {
+    (7..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// `add_worktree`, a new branch starting at `base` (a commit id) instead of the main
+/// checkout's HEAD: every runner of a race starts from the same commit (#168).
+pub fn add_worktree_from(
+    run: &dyn GitRunner,
+    cwd: &Path,
+    branch: &str,
+    worktrees_root: &Path,
+    reuse: bool,
+    from: WorktreeFrom,
+    base: Option<&str>,
+) -> Result<PathBuf, String> {
     if !valid_branch_name(branch) {
         return Err(NOT_VALID.into());
+    }
+    if base.is_some_and(|b| !valid_commit_id(b) || from != WorktreeFrom::New) {
+        return Err("Not a commit to start from.".into());
     }
     let root = main_checkout(run, cwd)
         .and_then(|root| {
@@ -331,7 +353,11 @@ pub fn add_worktree(
     let args: Vec<&str> = match from {
         WorktreeFrom::Local => vec!["worktree", "add", &d, branch],
         WorktreeFrom::Remote => vec!["worktree", "add", "--track", "-b", local, &d, branch],
-        WorktreeFrom::New => vec!["worktree", "add", "-b", branch, &d],
+        WorktreeFrom::New => {
+            let mut a = vec!["worktree", "add", "-b", branch, &d];
+            a.extend(base);
+            a
+        }
     };
     // Slow: a big checkout and post-checkout hooks take longer than the status poll's timeout.
     if let Err(err) = run.run(&args, &root, true) {
@@ -483,7 +509,7 @@ pub fn switch_branch(run: &dyn GitRunner, cwd: &Path, to: &SwitchTarget) -> Resu
 }
 
 /// The branch checked out in `cwd`, or None on a detached HEAD.
-fn current_branch(run: &dyn GitRunner, cwd: &Path) -> Result<Option<String>, GitError> {
+pub(crate) fn current_branch(run: &dyn GitRunner, cwd: &Path) -> Result<Option<String>, GitError> {
     let out = run.run(&["rev-parse", "--abbrev-ref", "HEAD"], cwd, false)?;
     let b = out.trim();
     Ok((!b.is_empty() && b != "HEAD").then(|| b.to_string()))

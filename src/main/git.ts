@@ -8,7 +8,10 @@ import path from 'node:path'
 import { stat } from 'node:fs/promises'
 import { repoDirName, validBranch, validCloneUrl } from '@shared/git-url'
 import type {
+  DiffStat,
   GitActionResult,
+  GitHeadResult,
+  GitRaceCompareResult,
   GitBranches,
   GitCloneResult,
   GitCommit,
@@ -20,10 +23,20 @@ import type {
   GitWorktreeResult
 } from '@shared/ipc-contract'
 
-/** `slow`: a commit (hooks) or push (network) may take minutes, not the polling timeout. */
-export type GitRunner = (args: string[], cwd: string, opts?: { slow?: boolean }) => Promise<string>
+/**
+ * `slow`: a commit (hooks) or push (network) may take minutes, not the polling timeout. `env`
+ * is added to git's (a race's throwaway GIT_INDEX_FILE, #168).
+ */
+export type GitRunner = (
+  args: string[],
+  cwd: string,
+  opts?: { slow?: boolean; env?: Record<string, string> }
+) => Promise<string>
 
 export const COMMIT_MESSAGE_MAX = 5000
+
+/** A commit or tree id as git prints it. */
+export const COMMIT_ID = /^[0-9a-f]{7,64}$/
 
 /** A diff bigger than this is cut, so one huge generated file can't stall the renderer. */
 export const DIFF_MAX_BYTES = 1_000_000
@@ -152,9 +165,13 @@ export async function addWorktree(
   /** Use the folder if it is there, or check out the branch if only it exists (team, #79). */
   reuse = false,
   /** `local`/`remote`: open that branch (a remote one as a new local branch tracking it). */
-  from: WorktreeFrom = 'new'
+  from: WorktreeFrom = 'new',
+  /** A new branch starts at this commit instead of HEAD: every runner of a race (#168). */
+  base: string | null = null
 ): Promise<GitWorktreeResult> {
   if (!BRANCH_PATTERN.test(branch)) return { ok: false, error: 'Not a valid branch name.' }
+  if (base !== null && (!COMMIT_ID.test(base) || from !== 'new'))
+    return { ok: false, error: 'Not a commit to start from.' }
   let root: string
   try {
     root = await mainCheckout(run, cwd)
@@ -189,7 +206,7 @@ export async function addWorktree(
       ? ['worktree', 'add', dir, branch]
       : from === 'remote'
         ? ['worktree', 'add', '--track', '-b', local, dir, branch]
-        : ['worktree', 'add', '-b', branch, dir]
+        : ['worktree', 'add', '-b', branch, dir, ...(base ? [base] : [])]
   try {
     // Slow: a big checkout and post-checkout hooks take longer than the status poll's timeout.
     await run(args, root, { slow: true })
@@ -627,4 +644,180 @@ function firstLine(err: unknown): string {
     .filter(Boolean)
   const line = lines.find((l) => /^(fatal|error): /.test(l)) ?? lines[0] ?? 'git failed'
   return line.replace(/^(fatal|error): /, '').slice(0, 300)
+}
+
+// ---- Races (#168): one prompt to several agents, each on its own `race/…` worktree --------
+// A runner's work is read as a tree written from a throwaway index, so uncommitted and new
+// files count and its own index is never touched (app-rs/crates/git/src/race.rs).
+
+/** The folder's branch (null when detached) and its HEAD commit: where a race starts. */
+export async function headCommit(run: GitRunner, cwd: string): Promise<GitHeadResult> {
+  try {
+    const sha = (await run(['rev-parse', 'HEAD'], cwd)).trim()
+    if (!COMMIT_ID.test(sha))
+      return { ok: false, error: 'This folder has no commit to start from yet.' }
+    return { ok: true, branch: await currentBranch(run, cwd), sha }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
+/** The worktree's files as they are now as a tree id, via `indexFile` (a throwaway index). */
+export async function snapshotTree(
+  run: GitRunner,
+  dir: string,
+  indexFile: string,
+  copyFile: (from: string, to: string) => Promise<void>
+): Promise<{ ok: true; tree: string } | { ok: false; error: string }> {
+  const env = { GIT_INDEX_FILE: indexFile }
+  try {
+    const real = (
+      await run(['rev-parse', '--path-format=absolute', '--git-path', 'index'], dir)
+    ).trim()
+    // A copy keeps the stat info: only changed files are read again.
+    const copied = await copyFile(real, indexFile).then(
+      () => true,
+      () => false
+    )
+    if (!copied) await run(['read-tree', 'HEAD'], dir, { env })
+    await run(['add', '-A'], dir, { slow: true, env })
+    const tree = (await run(['write-tree'], dir, { env })).trim()
+    return COMMIT_ID.test(tree)
+      ? { ok: true, tree }
+      : { ok: false, error: 'Could not read the worktree.' }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
+/** `git diff --numstat` lines: `added<TAB>removed<TAB>path` (`-` counts: a binary file). */
+export function parseNumstat(out: string): DiffStat[] {
+  return out.split('\n').flatMap((l) => {
+    const m = /^([^\t]*)\t([^\t]*)\t(.*)$/.exec(l)
+    if (!m) return []
+    const n = (x: string): number => (/^\d+$/.test(x) ? Number(x) : -1)
+    return [{ path: m[3]!, added: n(m[1]!), removed: n(m[2]!) }]
+  })
+}
+
+/** From one commit or tree to another, read in `cwd` (any checkout of the repo). */
+export async function compareTrees(
+  run: GitRunner,
+  cwd: string,
+  from: string,
+  to: string,
+  withPatch: boolean
+): Promise<GitRaceCompareResult> {
+  if (!COMMIT_ID.test(from) || !COMMIT_ID.test(to))
+    return { ok: false, error: 'Not a commit to compare.' }
+  try {
+    const stat = await run(['diff', '--numstat', '--no-renames', '--no-ext-diff', from, to], cwd)
+    const files = parseNumstat(stat)
+    if (!withPatch) return { ok: true, files, patch: null, truncated: false }
+    let patch: string
+    let over = false
+    try {
+      patch = await run(['diff', '--no-color', '--no-ext-diff', '--no-renames', from, to], cwd)
+    } catch (err) {
+      const part = overflowed(err)
+      if (part === null) throw err
+      patch = part
+      over = true
+    }
+    const truncated = over || patch.length > DIFF_MAX_BYTES
+    return { ok: true, files, patch: truncated ? patch.slice(0, DIFF_MAX_BYTES) : patch, truncated }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
+async function raceBranch(run: GitRunner, dir: string): Promise<string | null> {
+  const b = await currentBranch(run, dir)
+  return b?.startsWith('race/') ? b : null
+}
+
+/**
+ * Keeps a runner's work: commits what it left uncommitted (as `message`), then merges its
+ * branch (or cherry-picks its commits since `base`) into `target`, which must still be on
+ * `branch`. A conflict is undone: nothing half-done is left behind.
+ */
+export async function keepRunner(
+  run: GitRunner,
+  winner: string,
+  target: string,
+  branch: string,
+  base: string,
+  how: 'merge' | 'cherry-pick',
+  message: string
+): Promise<GitActionResult> {
+  if (!COMMIT_ID.test(base)) return { ok: false, error: 'Not a commit to start from.' }
+  try {
+    const race = await raceBranch(run, winner)
+    if (!race) return { ok: false, error: 'Not a race branch.' }
+    const check = await checkWorktree(run, winner)
+    if (!check.ok) return check
+    const there = await currentBranch(run, target)
+    if (there !== branch)
+      return {
+        ok: false,
+        error: there
+          ? `${target} is on ${there} now: switch it back to ${branch} first.`
+          : `${target} has no branch checked out.`
+      }
+    if (check.changed) {
+      const c = await commitAll(run, winner, message)
+      if (!c.ok) return c
+    }
+    const range = `${base}..${race}`
+    const n = Number((await run(['rev-list', '--count', range], target)).trim()) || 0
+    if (!n)
+      return { ok: false, error: `${race} has nothing to keep: no changes since the race began.` }
+    const commits = n === 1 ? '1 commit' : `${n} commits`
+    if (how === 'merge') {
+      try {
+        await run(['merge', '--no-ff', '--no-edit', '-m', `Merge ${race}`, race], target, {
+          slow: true
+        })
+      } catch (err) {
+        await run(['merge', '--abort'], target).catch(() => '')
+        return {
+          ok: false,
+          error: `Could not merge ${race} into ${branch} (${firstLine(err)}); nothing was changed.`
+        }
+      }
+      return { ok: true, detail: `Merged ${race} into ${branch} (${commits})` }
+    }
+    try {
+      await run(['cherry-pick', range], target, { slow: true })
+    } catch (err) {
+      await run(['cherry-pick', '--abort'], target).catch(() => '')
+      return {
+        ok: false,
+        error: `Could not cherry-pick ${race} onto ${branch} (${firstLine(err)}); nothing was changed.`
+      }
+    }
+    return { ok: true, detail: `Cherry-picked ${commits} of ${race} onto ${branch}` }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
+/** Removes a runner's worktree and deletes its `race/…` branch; dirty ones only with `force`. */
+export async function discardRunner(
+  run: GitRunner,
+  dir: string,
+  force: boolean
+): Promise<GitActionResult> {
+  try {
+    const race = await raceBranch(run, dir)
+    if (!race) return { ok: false, error: 'Not a race branch.' }
+    const check = await checkWorktree(run, dir)
+    if (!check.ok) return check
+    const r = await removeWorktree(run, dir, force)
+    if (!r.ok) return r
+    await run(['branch', '-D', race], check.mainRoot)
+    return { ok: true, detail: `Deleted ${race}` }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
 }

@@ -545,3 +545,157 @@ fn clones_a_repo_for_a_new_project_and_reuses_it_when_insteadof_rewrites_its_url
     assert_eq!(e, "Remote branch nope not found in upstream origin");
     assert!(!root.join("demo").exists());
 }
+
+/// git for one runner's throwaway index (snapshot_tree).
+fn indexed(git: &Git, index: &Path) -> GitCli {
+    let mut cli = git.cli.clone();
+    cli.env.push((
+        "GIT_INDEX_FILE".into(),
+        index.to_string_lossy().into_owned(),
+    ));
+    cli
+}
+
+#[test]
+fn a_race_starts_from_one_commit_compares_runners_and_keeps_one() {
+    let Repo { git, dir, wt, .. } = &repo();
+    let run = &git.cli;
+    let (branch, base) = head_commit(run, dir).unwrap();
+    assert_eq!(branch.as_deref(), Some("main"));
+    // main moves on after the race began: the runners still start at `base`.
+    fs::write(dir.join("later.txt"), "l\n").unwrap();
+    git.run(&["add", "."], dir);
+    git.run(&["commit", "-qm", "later"], dir);
+    let add = |b: &str| {
+        add_worktree_from(run, dir, b, wt, false, WorktreeFrom::New, Some(&base)).unwrap()
+    };
+    let (one, two) = (add("race/fix-1"), add("race/fix-2"));
+    assert!(!one.join("later.txt").exists());
+    assert!(add_worktree_from(
+        run,
+        dir,
+        "race/x",
+        wt,
+        false,
+        WorktreeFrom::New,
+        Some("HEAD~1")
+    )
+    .is_err());
+
+    // Runner 1 edits a.txt and adds a new file, nothing committed; runner 2 only edits.
+    fs::write(one.join("a.txt"), "one\nfrom one\n").unwrap();
+    fs::write(one.join("new.txt"), "n\n").unwrap();
+    fs::write(two.join("a.txt"), "two\n").unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let snap = |d: &Path, n: &str| {
+        let idx = tmp.path().join(n);
+        snapshot_tree(run, &indexed(git, &idx), d, &idx).unwrap()
+    };
+    let (t1, t2) = (snap(&one, "i1"), snap(&two, "i2"));
+    // Its real index is untouched: the new file is still untracked.
+    assert_eq!(git_status(run, &one).changed, 2);
+    assert!(git
+        .run(&["diff", "--cached", "--name-only"], &one)
+        .is_empty());
+
+    let d = compare_trees(run, &one, &base, &t1, false).unwrap();
+    let stat: Vec<_> = d
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.added, f.removed))
+        .collect();
+    assert_eq!(stat, [("a.txt", 1, 0), ("new.txt", 1, 0)]);
+    assert!(d.patch.is_none());
+    let vs = compare_trees(run, &one, &t2, &t1, true).unwrap();
+    assert_eq!(vs.files.len(), 2);
+    assert!(vs.patch.unwrap().contains("+from one"));
+
+    // Keep runner 1: its work is committed on its branch, then merged into main.
+    let r = keep_runner(
+        run,
+        &one,
+        dir,
+        "develop",
+        &base,
+        KeepHow::Merge,
+        "Race: fix",
+    )
+    .unwrap_err();
+    assert!(r.contains("switch it back to develop"), "{r}");
+    let kept = keep_runner(run, &one, dir, "main", &base, KeepHow::Merge, "Race: fix").unwrap();
+    assert_eq!(kept, "Merged race/fix-1 into main (1 commit)");
+    assert_eq!(fs::read_to_string(dir.join("new.txt")).unwrap(), "n\n");
+    assert!(dir.join("later.txt").exists());
+    assert_eq!(git_status(run, &one).changed, 0);
+
+    // Runner 2 has uncommitted work: not deleted until the user says so.
+    let e = discard_runner(run, &two, false).unwrap_err();
+    assert!(e.contains("1 uncommitted"), "{e}");
+    assert_eq!(
+        discard_runner(run, &two, true).unwrap(),
+        "Deleted race/fix-2"
+    );
+    assert!(!two.exists());
+    assert!(!git.run(&["branch", "--list"], dir).contains("race/fix-2"));
+    // Only race branches are deleted this way.
+    let other = add_worktree(run, dir, "feat/y", wt, false, WorktreeFrom::New).unwrap();
+    assert_eq!(
+        discard_runner(run, &other, true).unwrap_err(),
+        "Not a race branch."
+    );
+}
+
+#[test]
+fn cherry_pick_takes_the_runners_commits_and_undoes_a_conflict() {
+    let Repo { git, dir, wt, .. } = &repo();
+    let run = &git.cli;
+    let (_, base) = head_commit(run, dir).unwrap();
+    let one = add_worktree_from(
+        run,
+        dir,
+        "race/c-1",
+        wt,
+        false,
+        WorktreeFrom::New,
+        Some(&base),
+    )
+    .unwrap();
+    fs::write(one.join("b.txt"), "b\n").unwrap();
+    git.run(&["add", "."], &one);
+    git.run(&["commit", "-qm", "b"], &one);
+    let r = keep_runner(run, &one, dir, "main", &base, KeepHow::CherryPick, "x").unwrap();
+    assert_eq!(r, "Cherry-picked 1 commit of race/c-1 onto main");
+    assert!(dir.join("b.txt").exists());
+
+    // A runner whose change clashes with main's: nothing is left half-merged.
+    let two = add_worktree_from(
+        run,
+        dir,
+        "race/c-2",
+        wt,
+        false,
+        WorktreeFrom::New,
+        Some(&base),
+    )
+    .unwrap();
+    fs::write(two.join("a.txt"), "theirs\n").unwrap();
+    fs::write(dir.join("a.txt"), "ours\n").unwrap();
+    git.run(&["commit", "-qam", "ours"], dir);
+    let e = keep_runner(run, &two, dir, "main", &base, KeepHow::Merge, "Race: c").unwrap_err();
+    assert!(e.contains("nothing was changed"), "{e}");
+    assert_eq!(git_status(run, dir).changed, 0);
+    assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "ours\n");
+    // Nothing new on a runner: said so.
+    let three = add_worktree_from(
+        run,
+        dir,
+        "race/c-3",
+        wt,
+        false,
+        WorktreeFrom::New,
+        Some(&base),
+    )
+    .unwrap();
+    let e = keep_runner(run, &three, dir, "main", &base, KeepHow::Merge, "m").unwrap_err();
+    assert!(e.contains("nothing to keep"), "{e}");
+}

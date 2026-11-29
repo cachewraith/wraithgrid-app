@@ -1,6 +1,14 @@
 import { z } from 'zod'
 import { CHAT_EFFORTS, CHAT_MODES, CHAT_MODEL_PATTERN, chatSessionIdSchema } from './chat'
 import { AGENT_CLI_SPECS } from './agent-clis'
+import {
+  PORT_BASE_MAX,
+  SETUP_COMMAND_MAX,
+  SETUP_COPY_MAX,
+  WORKTREE_PORTS_MAX,
+  defaultWorktreeSetup,
+  validCopyPattern
+} from './worktree-setup'
 import { LOCAL_DATETIME_PATTERN, SCHEDULE_RUNS_MAX, SCHEDULES_MAX, TIME_PATTERN } from './schedule'
 import {
   ACCENTS,
@@ -8,6 +16,10 @@ import {
   AGENT_CLIS,
   SHORTCUT_IDS,
   TEAM_MAX,
+  RACES_MAX,
+  RACE_PROMPT_MAX,
+  RACE_RUNNERS_MAX,
+  RACE_RUNNERS_MIN,
   CONFIG_VERSION,
   DIFF_WIDTH_DEFAULT,
   DIFF_WIDTH_MAX,
@@ -107,6 +119,40 @@ export const teamAgentSchema = z.object({
   folder: z.enum(['worktree', 'shared']).default('worktree').catch('worktree')
 })
 
+const portSchema = z.number().int().min(1).max(65535)
+
+export const worktreeSetupSchema = z.object({
+  copy: z
+    .array(z.string().max(200))
+    .max(SETUP_COPY_MAX)
+    .transform((a) => a.filter(validCopyPattern))
+    .default(['.env*']),
+  command: z.string().max(SETUP_COMMAND_MAX).nullable().default(null),
+  basePort: z.number().int().min(0).max(PORT_BASE_MAX).default(3000)
+})
+
+const raceRunnerSchema = z.object({
+  id: idSchema,
+  paneId: idSchema,
+  accountId: idSchema,
+  model: z.string().regex(CHAT_MODEL_PATTERN).nullable().default(null).catch(null),
+  branch: z.string().min(1).max(100),
+  dir: pathSchema
+})
+
+export const raceSchema = z.object({
+  id: idSchema,
+  prompt: z.string().max(RACE_PROMPT_MAX),
+  createdAt: z.number().int().nonnegative(),
+  base: z.object({
+    cwd: pathSchema,
+    branch: z.string().min(1).max(255).nullable(),
+    sha: z.string().regex(/^[0-9a-f]{7,64}$/)
+  }),
+  runners: z.array(raceRunnerSchema).min(RACE_RUNNERS_MIN).max(RACE_RUNNERS_MAX),
+  keptId: idSchema.nullable().default(null)
+})
+
 export const workspaceSchema = z.object({
   id: idSchema,
   name: z.string().min(1).max(64),
@@ -131,7 +177,19 @@ export const workspaceSchema = z.object({
     .catch([]),
   team: z.array(teamAgentSchema).max(TEAM_MAX).default([]).catch([]),
   /** New panes start on a branch of their own (a git worktree, #162): the dialog's last choice. */
-  worktreePanes: z.boolean().default(false).catch(false)
+  worktreePanes: z.boolean().default(false).catch(false),
+  worktreeSetup: worktreeSetupSchema.default(defaultWorktreeSetup).catch(defaultWorktreeSetup),
+  worktreePorts: z
+    .array(z.object({ dir: pathSchema, port: portSchema }))
+    .max(WORKTREE_PORTS_MAX)
+    .default([])
+    .catch([]),
+  races: z
+    .array(raceSchema.nullable().catch(null))
+    .max(RACES_MAX)
+    .transform((a) => a.filter((r) => r !== null))
+    .default([])
+    .catch([])
 })
 
 /** Never starts with `-` (it would be read as an ssh option) and has no spaces or quotes. */
@@ -320,7 +378,10 @@ export function defaultConfig(): Config {
         accountId: null,
         history: [],
         team: [],
-        worktreePanes: false
+        worktreePanes: false,
+        worktreeSetup: defaultWorktreeSetup(),
+        worktreePorts: [],
+        races: []
       }
     ],
     machines: [],

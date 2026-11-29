@@ -55,7 +55,10 @@ const sample = (): Config => ({
       accountId: null,
       history: [],
       team: [],
-      worktreePanes: false
+      worktreePanes: false,
+      worktreeSetup: { copy: ['.env*'], command: null, basePort: 3000 },
+      worktreePorts: [],
+      races: []
     }
   ],
   machines: [],

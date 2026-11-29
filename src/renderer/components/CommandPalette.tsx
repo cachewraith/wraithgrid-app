@@ -16,6 +16,7 @@ import {
   IconClock,
   IconGlobe,
   IconPlay,
+  IconRace,
   IconStop,
   IconKeyboard,
   IconMoon,
@@ -131,6 +132,31 @@ function buildItems(s: AppState): Item[] {
           run: () => (on ? s.stopTeam(w.id) : void s.startTeam(w.id))
         }
       }),
+    // Race this prompt (#168): from the focused chat's folder, or the project's.
+    ...(() => {
+      const ws = config.workspaces.find((w) => w.id === config.activeWorkspace)
+      if (!ws || ws.machineId) return []
+      const items: Item[] = [
+        {
+          id: 'cmd:race',
+          group: 'Commands',
+          label: 'Race this prompt…',
+          sub: 'several agents, each on its own branch; keep the best',
+          icon: <IconRace />,
+          run: () => s.openModal({ kind: 'race', paneId: s.focusedPaneId, prompt: '' })
+        }
+      ]
+      for (const r of ws.races)
+        items.push({
+          id: `race:${r.id}`,
+          group: 'Commands',
+          label: `Race: compare ${r.runners.length} runners`,
+          sub: r.prompt.slice(0, 80),
+          icon: <IconRace />,
+          run: () => s.openRace(r.id)
+        })
+      return items
+    })(),
     {
       id: 'cmd:new-job',
       group: 'Commands',

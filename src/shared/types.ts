@@ -1,6 +1,7 @@
 import type { AgentCli } from './agent-clis'
 import type { ChatEffort, ChatMode } from './chat'
 import type { ScheduledJob } from './schedule'
+import type { WorktreePort, WorktreeSetup } from './worktree-setup'
 
 // Domain model shared by main, preload and renderer. Persisted shape lives in schema.ts.
 
@@ -233,6 +234,40 @@ export interface Workspace {
   team: TeamAgent[]
   /** New panes start on a branch of their own, a git worktree (#162): the dialog's last choice. */
   worktreePanes: boolean
+  /** What a new worktree gets (#168): files copied, a command run, its own PORT. */
+  worktreeSetup: WorktreeSetup
+  /** The PORT given to each worktree folder made here. */
+  worktreePorts: WorktreePort[]
+  /** Races (#168): one prompt to several agents, each on its own worktree. */
+  races: Race[]
+}
+
+export const RACE_RUNNERS_MIN = 2
+export const RACE_RUNNERS_MAX = 4
+export const RACES_MAX = 4
+export const RACE_PROMPT_MAX = 4000
+
+/** One agent of a race: a chat pane on its own worktree branch `race/<slug>-<n>`. */
+export interface RaceRunner {
+  id: string
+  paneId: string
+  accountId: string
+  model: string | null
+  branch: string
+  /** Its worktree folder, as the pane has it. */
+  dir: string
+}
+
+/** The same prompt from the same commit to 2–4 runners (#168), compared, then one kept. */
+export interface Race {
+  id: string
+  prompt: string
+  createdAt: number
+  /** Where it started: the folder whose branch a winner is merged into, at commit `sha`. */
+  base: { cwd: string; branch: string | null; sha: string }
+  runners: RaceRunner[]
+  /** The runner that was kept; null while the race is open. */
+  keptId: string | null
 }
 
 /** A closed chat, kept so it can be reopened and carry on (its saved view keeps its id). */

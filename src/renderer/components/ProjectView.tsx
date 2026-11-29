@@ -7,6 +7,7 @@ import { ago } from '../lib/time'
 import { ContextMenu, menuPoint, type MenuPoint } from './ContextMenu'
 import { ProjectIcon } from './ProjectIcon'
 import { TeamSection } from './TeamSection'
+import { WorktreeSetupSection } from './WorktreeSetupSection'
 import { IconCompose, IconSearch, IconTrash } from './icons'
 
 /** Matches a chat by its title, account or folder; every word must appear. */
@@ -129,6 +130,7 @@ export function ProjectView() {
         </header>
 
         <TeamSection ws={ws} now={now} />
+        {ws.machineId ? null : <WorktreeSetupSection ws={ws} />}
 
         {total > 0 ? (
           <label className="pj-search">

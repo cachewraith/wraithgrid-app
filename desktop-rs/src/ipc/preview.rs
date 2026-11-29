@@ -41,12 +41,18 @@ pub fn stop_all(app: &AppHandle) {
     }
 }
 
-/// A preview pane on this computer: its project's command and its folder.
-fn preview_pane(cfg: &Config, pane_id: &str) -> Option<(String, String)> {
+/// A preview pane on this computer: its project's command, its folder and, on a Wraithgrid
+/// worktree, that worktree's PORT (#168).
+fn preview_pane(cfg: &Config, pane_id: &str) -> Option<(String, String, Option<u16>)> {
     for ws in &cfg.workspaces {
         if let Some(p) = ws.panes.iter().find(|p| p.id == pane_id) {
-            return (p.view == PaneView::Preview && ws.machine_id.is_none())
-                .then(|| (ws.preview.command.trim().to_string(), p.cwd.clone()));
+            return (p.view == PaneView::Preview && ws.machine_id.is_none()).then(|| {
+                (
+                    ws.preview.command.trim().to_string(),
+                    p.cwd.clone(),
+                    ws.worktree_port(&p.cwd, &home_dir()),
+                )
+            });
         }
     }
     None
@@ -109,13 +115,13 @@ pub async fn handle(
             // runs invokes concurrently, so give that save a moment to land.
             let mut found = preview_pane(&cfg(), &pane_id);
             for _ in 0..10 {
-                if found.as_ref().is_none_or(|(c, _)| !c.is_empty()) {
+                if found.as_ref().is_none_or(|(c, _, _)| !c.is_empty()) {
                     break;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                 found = preview_pane(&cfg(), &pane_id);
             }
-            let Some((command, cwd)) = found else {
+            let Some((command, cwd, port)) = found else {
                 return Some(Ok(fail("Not a preview on this computer.")));
             };
             if command.is_empty() {
@@ -124,6 +130,9 @@ pub async fn handle(
             let mut env = crate::panels::env::spawn_env();
             // The server is shown here: tools that open a browser tab themselves shouldn't.
             env.insert("BROWSER".into(), "none".into());
+            if let Some(port) = port {
+                env.insert("PORT".into(), port.to_string());
+            }
             let (file, args) = shell_launch(
                 &command,
                 cfg!(windows),

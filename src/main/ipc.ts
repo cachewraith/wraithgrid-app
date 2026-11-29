@@ -1,4 +1,5 @@
-import { readFile, stat, mkdir, realpath, rm } from 'node:fs/promises'
+import { copyFile, readFile, stat, mkdir, realpath, rm } from 'node:fs/promises'
+import os from 'node:os'
 import { writeFileAtomic } from './config-store'
 import path from 'node:path'
 import {
@@ -46,6 +47,11 @@ import {
   gitCloneArgs,
   gitWorktreeArgs,
   gitWorktreeRemoveArgs,
+  gitHeadArgs,
+  gitWorktreeSetupArgs,
+  gitRaceCompareArgs,
+  gitRaceKeepArgs,
+  gitRaceDiscardArgs,
   gitCommitArgs,
   gitLogArgs,
   gitShowArgs,
@@ -93,6 +99,8 @@ import {
   type GitWorktreeResult,
   type GitCloneResult,
   type GitActionResult,
+  type GitRaceCompareResult,
+  type GitWorktreeSetupResult,
   type ModCatalogResult,
   type ModCloneResult,
   type ModPullResult,
@@ -145,9 +153,21 @@ import {
 } from './mods'
 import type { CommunityCatalog, CommunityMods } from './mod-community'
 import { buildPaneEnv } from './pane-env'
+import { copySetupFiles, runSetupCommand, topLevelNames } from './worktree-setup'
+import {
+  SETUP_TIMEOUT_MS,
+  setupCommand,
+  suggestSetupCommand,
+  worktreePortOf
+} from '@shared/worktree-setup'
 import {
   addWorktree,
   checkWorktree,
+  compareTrees,
+  discardRunner,
+  headCommit,
+  keepRunner,
+  snapshotTree,
   cloneRepo,
   commitAll,
   gitDiff,
@@ -192,7 +212,7 @@ import { LOGIN_FLOWS, type Logins } from './login'
 import { detectDevCommand, PREVIEW_PARTITION, shellLaunch } from '@shared/preview'
 import { readProjectFiles, type DevServers } from './preview'
 import { CHAT_IMAGE_MAX, type ChatImage, type ChatPickResult } from '@shared/chat'
-import type { ChatLaunch, ChatSessions } from './chat/sessions'
+import type { ChatChild, ChatLaunch, ChatSessions } from './chat/sessions'
 import type { UpdateChecker } from './update-check'
 import type { UpdateInstaller } from './update-install'
 
@@ -236,6 +256,17 @@ export interface IpcDeps {
   logins?: Logins
   /** Preview panes' dev servers (#74). */
   devServers?: DevServers
+  /** Starts a worktree's setup command (#168); none: setup only copies files. */
+  spawnSetup?: (launch: ChatLaunch) => ChatChild
+}
+
+/** The PORT of a pane on a Wraithgrid worktree (#168), from its project's saved ports. */
+export function panePort(cfg: Config, paneId: string): number | null {
+  for (const ws of cfg.workspaces) {
+    const pane = ws.panes.find((p) => p.id === paneId)
+    if (pane) return worktreePortOf(ws.worktreePorts, pane.cwd)
+  }
+  return null
 }
 
 const log = (msg: string): void => console.warn(`[wraithgrid] ${msg}`)
@@ -404,6 +435,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         modDirs: cfg.settings.modDirs
       })
       if (!resolved.ok) return fail(resolved.error)
+      // A pane on a Wraithgrid worktree runs its dev servers on that worktree's port (#168).
+      const port = panePort(cfg, a.paneId)
+      if (port) resolved.req.env.PORT = String(port)
       return ptys.create(resolved.req)
     },
     fail('Invalid request')
@@ -497,6 +531,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         }
       )
       if (!resolved.ok) return fail(resolved.error)
+      // A chat on a Wraithgrid worktree starts dev servers on that worktree's port (#168).
+      const port = panePort(cfg, a.paneId)
+      if (port) resolved.req.env.PORT = String(port)
       // Superseded: the newer start answers for the pane, a stop wanted none.
       if (chatGen.get(a.paneId) !== gen) return { ok: true, pid: null, attached: true }
       const { file, args, cwd, env } = resolved.req
@@ -915,6 +952,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v
       // The server is shown here: tools that open a browser tab themselves shouldn't.
       env.BROWSER = 'none'
+      const port = worktreePortOf(found.ws.worktreePorts, found.pane.cwd)
+      if (port) env.PORT = String(port)
       const { file, args } = shellLaunch(command, process.platform, env)
       const cwd = resolveUserPath(found.pane.cwd, homeDir)
       log(`preview ${a.paneId}: ${command} in ${contractHome(cwd, homeDir)}`)
@@ -1125,7 +1164,15 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         return fail(`Folder not found: ${a.cwd}`)
       }
       await deps.envReady
-      const r = await addWorktree(deps.git, cwd, a.branch, worktreesRoot(homeDir), a.reuse, a.from)
+      const r = await addWorktree(
+        deps.git,
+        cwd,
+        a.branch,
+        worktreesRoot(homeDir),
+        a.reuse,
+        a.from,
+        a.base
+      )
       if (!r.ok) return r
       log(
         `created worktree ${contractHome(r.dir, homeDir)} on ${a.from === 'new' ? 'new ' : ''}branch ${a.branch}`
@@ -1193,6 +1240,121 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       return r
     },
     fail('Could not remove the worktree')
+  )
+
+  // ---- Worktree setup and races (#168): only folders under ~/.wraithgrid/worktrees, and the
+  // race's own source folder for Keep; the setup command is the project's, from main's config.
+
+  handle(
+    IPC.gitHead,
+    gitHeadArgs,
+    async (a) => {
+      await deps.envReady
+      return headCommit(deps.git, resolveUserPath(a.cwd, homeDir))
+    },
+    fail('Could not read the branch')
+  )
+
+  handle(
+    IPC.gitSetupSuggest,
+    gitHeadArgs,
+    async (a): Promise<string | null> =>
+      suggestSetupCommand(await topLevelNames(resolveUserPath(a.cwd, homeDir))),
+    null
+  )
+
+  handle(
+    IPC.gitWorktreeSetup,
+    gitWorktreeSetupArgs,
+    async (a): Promise<GitWorktreeSetupResult> => {
+      const ws = store.get().workspaces.find((w) => w.id === a.wsId)
+      if (!ws) return fail('That project is gone.')
+      const dir = await ownWorktree(a.cwd)
+      if (!dir) return fail('Not a Wraithgrid worktree.')
+      await deps.envReady
+      const check = await checkWorktree(deps.git, dir)
+      if (!check.ok) return check
+      const copied = await copySetupFiles(check.mainRoot, dir, ws.worktreeSetup.copy)
+      const command = setupCommand(ws.worktreeSetup, await topLevelNames(dir))
+      log(
+        `set up worktree ${contractHome(dir, homeDir)}: ${copied.length} copied${command ? `, running ${command}` : ''}`
+      )
+      if (!command || !deps.spawnSetup) return { ok: true, copied, command, error: null }
+      const env: Record<string, string> = {}
+      for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v
+      env.BROWSER = 'none'
+      if (a.port) env.PORT = String(a.port)
+      const { file, args } = shellLaunch(command, process.platform, env)
+      const error = await runSetupCommand(
+        deps.spawnSetup,
+        { file, args, cwd: dir, env },
+        command,
+        SETUP_TIMEOUT_MS
+      )
+      return { ok: true, copied, command, error }
+    },
+    fail('Could not set up the worktree')
+  )
+
+  /** A worktree's files as a tree id, through a throwaway index (never its real one). */
+  let snapSeq = 0
+  const snapshot = async (dir: string) => {
+    const index = path.join(os.tmpdir(), `wg-race-${process.pid}-${++snapSeq}.index`)
+    try {
+      return await snapshotTree(deps.git, dir, index, (f, t) => copyFile(f, t))
+    } finally {
+      await rm(index, { force: true }).catch(() => undefined)
+    }
+  }
+
+  handle(
+    IPC.gitRaceCompare,
+    gitRaceCompareArgs,
+    async (a): Promise<GitRaceCompareResult> => {
+      const dir = await ownWorktree(a.cwd)
+      const other = a.against === null ? null : await ownWorktree(a.against)
+      if (!dir || (a.against !== null && !other)) return fail('Not a Wraithgrid worktree.')
+      await deps.envReady
+      const to = await snapshot(dir)
+      if (!to.ok) return to
+      let from = a.base
+      if (other) {
+        const t = await snapshot(other)
+        if (!t.ok) return t
+        from = t.tree
+      }
+      return compareTrees(deps.git, dir, from, to.tree, a.patch)
+    },
+    fail('Could not compare')
+  )
+
+  handle(
+    IPC.gitRaceKeep,
+    gitRaceKeepArgs,
+    async (a): Promise<GitActionResult> => {
+      const dir = await ownWorktree(a.cwd)
+      if (!dir) return fail('Not a Wraithgrid worktree.')
+      await deps.envReady
+      const target = resolveUserPath(a.target, homeDir)
+      const r = await keepRunner(deps.git, dir, target, a.branch, a.base, a.how, a.message)
+      if (r.ok) log(`race kept: ${r.detail}`)
+      return r
+    },
+    fail('Could not keep it')
+  )
+
+  handle(
+    IPC.gitRaceDiscard,
+    gitRaceDiscardArgs,
+    async (a): Promise<GitActionResult> => {
+      const dir = await ownWorktree(a.cwd)
+      if (!dir) return fail('Not a Wraithgrid worktree.')
+      await deps.envReady
+      const r = await discardRunner(deps.git, dir, a.force)
+      if (r.ok) log(`race runner removed: ${r.detail}${a.force ? ' (forced)' : ''}`)
+      return r
+    },
+    fail('Could not delete it')
   )
 
   /** Git runs here: a pane on another machine has its folder there (H5). */
