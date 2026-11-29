@@ -1,27 +1,30 @@
-# Coming next: answer tool approvals from your phone, MCP servers in one place, rewind a turn, point at the page, race agents
+# What's new in 2.8.0: race agents, rewind turns, point at the page
 
-*Not released yet: the next release gives this section its version and date.*
+*v2.8.0 · 2026-11-29*
 
-When a chat stops at "Allow?", you can answer it from the web app too, if you turn that on for this computer.
+Give one task to several agents and keep the best result, rewind a turn when an agent goes the wrong way, click the part of the preview you mean, manage MCP servers for every account in one place, and answer "Allow?" from your phone if you turn that on.
 
 | New | What it does |
 |---|---|
-| Tool approvals from the web (opt-in) | Settings → General → Web access → **Allow tool approvals from the web** (off by default). Then the browser shows what this window shows, the tool, its command or diff, the folder and the account, with Allow, Always allow and Deny. You can limit it to file reads and edits, so commands still ask here |
-| One answer, logged | Whichever answers first, here or in the browser, wins; the other side says where it was answered. Every answer from the web is written in the chat ("Allowed from web · Pixel 9 · 14:32"). A request over an hour old, or one from before the chat restarted, is answered here only |
-| A notification that says you can answer | With notifications on in the web app, a chat that needs approval tells you to allow or deny it there |
-| MCP servers screen | See every MCP server your Claude, Codex and Antigravity accounts have, in one list, with whether each one is connected. Add a server to several accounts at once (or all of them), and remove it again, from **More → MCP servers** |
-| Secrets stay hidden | Environment variables and headers are typed into hidden fields and go straight to each CLI; the list only ever shows their names |
-| Project servers | A project's page shows the servers only that project uses (its `.mcp.json`) and lets you add or remove them |
+| Race this prompt | Give one task to 2–4 agents at once (any mix of CLIs and accounts), each on its own branch. Compare what each one did side by side, diff them against the start or each other, then keep the best: it's merged into your branch, and the others are removed only after you confirm |
+| New worktrees are ready to run | A new worktree gets your `.env` files copied, its install command run, and its own `PORT`, so its dev server doesn't clash with the others. Set it up on the project's page |
 | Rewind to here | Point at one of your messages and pick Rewind to here: put the files back as they were before it (byte for byte, your branch, staging and stashes left alone), carry on from that message in a new session, or both. It shows which files change first, and warns about files you changed yourself since. Works with every CLI in a git folder; other folders can rewind the conversation only |
 | Annotate the preview | Turn on Annotate in the preview's toolbar, hover to see what you're pointing at, click to pin a numbered note and write a comment. Pin as many as you like, edit or remove them, then Send to chat: the chat gets one screenshot with the numbers on it and, for each note, your comment and exactly which element it is. While Annotate is on, clicks don't press buttons or follow links; turn it off and the page works as before |
 | Attach to chat in the app | The preview's Attach to chat now sends a screenshot plus the page's console errors and failed requests in the app too (screenshots on Linux for now) |
-| Race this prompt | Give one task to 2–4 agents at once (any mix of CLIs and accounts), each on its own branch. Compare what each one did side by side, diff them against the start or each other, then keep the best: it's merged into your branch, and the others are removed only after you confirm |
-| New worktrees are ready to run | A new worktree gets your `.env` files copied, its install command run, and its own `PORT`, so its dev server doesn't clash with the others. Set it up on the project's page |
-| Fix | Notifications showed "Windows PowerShell": they now show Wraithgrid's name and icon on Windows, Linux and macOS, and clicking one opens that pane |
+| MCP servers screen | See every MCP server your Claude, Codex and Antigravity accounts have, in one list, with whether each one is connected. Add a server to several accounts at once (or all of them), and remove it again, from **More → MCP servers** |
+| Secrets stay hidden | Environment variables and headers are typed into hidden fields and go straight to each CLI; the list only ever shows their names |
+| Project servers | A project's page shows the servers only that project uses (its `.mcp.json`) and lets you add or remove them |
+| Tool approvals from the web (opt-in) | Settings → General → Web access → **Allow tool approvals from the web** (off by default). Then the browser shows what this window shows, the tool, its command or diff, the folder and the account, with Allow, Always allow and Deny. You can limit it to file reads and edits, so commands still ask here |
+| One answer, logged | Whichever answers first, here or in the browser, wins; the other side says where it was answered. Every answer from the web is written in the chat ("Allowed from web · Pixel 9 · 14:32"). A request over an hour old, or one from before the chat restarted, is answered here only |
+| A notification that says you can answer | With notifications on in the web app, a chat that needs approval tells you to allow or deny it there |
+
+| Fix | What changed |
+|---|---|
+| Notifications showed "Windows PowerShell" | They now show Wraithgrid's name and icon on Windows, Linux and macOS, and clicking one opens that pane |
 
 ---
 
-# What's new in 2.7.1: smooth voice typing
+## Previously, in 2.7.1: smooth voice typing
 
 *v2.7.1 · 2026-11-27*
 
