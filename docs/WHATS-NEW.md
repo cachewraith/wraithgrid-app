@@ -1,4 +1,16 @@
-# What's new in 2.8.0: race agents, rewind turns, point at the page
+# What's new in 2.8.1: no more empty window
+
+*v2.8.1 · 2026-11-29*
+
+2.8.0 opened to an empty black window in the app. This update fixes it; your projects and chats were never touched.
+
+| Fix | What changed |
+|---|---|
+| Empty black window after updating to 2.8.0 | Wraithgrid opens normally again, with all of 2.8.0's new features |
+
+---
+
+## Previously, in 2.8.0: race agents, rewind turns, point at the page
 
 *v2.8.0 · 2026-11-29*
 
