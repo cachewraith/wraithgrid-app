@@ -90,6 +90,13 @@ export const IconKeyboard = make(
   </>
 )
 export const IconMods = make(<path d="M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v3" />)
+export const IconServer = make(
+  <>
+    <rect x="2.5" y="2.5" width="11" height="4.5" rx="1.2" />
+    <rect x="2.5" y="9" width="11" height="4.5" rx="1.2" />
+    <path d="M5 4.75h.01M5 11.25h.01M8 4.75h3M8 11.25h3" />
+  </>
+)
 export const IconSettings = make(
   <>
     <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />

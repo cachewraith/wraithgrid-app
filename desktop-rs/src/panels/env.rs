@@ -60,3 +60,24 @@ pub fn account_env(
     .into_iter()
     .collect()
 }
+
+/// An agent CLI's binary (MCP servers, #172): claude as above; the others from the Settings
+/// override (`cliPaths`), else the first on PATH.
+pub fn cli_binary(config: &Config, env: &BTreeMap<String, String>, cli: &str) -> Option<PathBuf> {
+    let cli = AgentCli::parse(cli)?;
+    if cli == AgentCli::Claude {
+        return claude_binary(config, env);
+    }
+    let home = home_dir();
+    let custom = config
+        .settings
+        .cli_paths
+        .iter()
+        .find(|(c, _)| *c == cli)
+        .map(|(_, p)| p.trim())
+        .filter(|p| !p.is_empty());
+    if let Some(p) = custom {
+        return Some(resolve_user_path(p, &home));
+    }
+    find_on_path(cli.spec().bin, |k| env.get(k).cloned(), Os::current())
+}

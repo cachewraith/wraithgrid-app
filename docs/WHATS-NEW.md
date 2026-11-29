@@ -1,3 +1,13 @@
+# Coming next: MCP servers in one place
+
+| New | What it does |
+|---|---|
+| MCP servers screen | See every MCP server your Claude, Codex and Antigravity accounts have, in one list, with whether each one is connected. Add a server to several accounts at once (or all of them), and remove it again, from **More → MCP servers** |
+| Secrets stay hidden | Environment variables and headers are typed into hidden fields and go straight to each CLI; the list only ever shows their names |
+| Project servers | A project's page shows the servers only that project uses (its `.mcp.json`) and lets you add or remove them |
+
+---
+
 # What's new in 2.7.1: smooth voice typing
 
 *v2.7.1 · 2026-11-27*

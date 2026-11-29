@@ -11,6 +11,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { clearInterval, setInterval, setTimeout } from 'node:timers'
 import readline from 'node:readline'
+import { mcpMain } from './fake-mcp.mjs'
 
 // Like codex: global `-c key=value` overrides come before the subcommand.
 const args = process.argv.slice(2)
@@ -19,6 +20,8 @@ while (args[0] === '-c' && args.length > 1) overrides.push(args.splice(0, 2)[1])
 const home = process.env.CODEX_HOME ?? ''
 const auth = path.join(home, 'auth.json')
 
+// `codex mcp list --json|add|remove`: tests/fixtures/fake-mcp.mjs.
+if (args[0] === 'mcp') mcpMain('codex', args.slice(1), home)
 if (args[0] === 'login' && args[1] === 'status') {
   if (fs.existsSync(auth)) {
     process.stderr.write('Logged in using ChatGPT\n')

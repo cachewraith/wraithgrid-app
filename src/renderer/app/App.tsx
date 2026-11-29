@@ -11,6 +11,7 @@ import { DiffPanel } from '../components/DiffPanel'
 import { NewPaneDialog } from '../components/NewPaneDialog'
 import { PaneGrid } from '../components/PaneGrid'
 import { ProjectView } from '../components/ProjectView'
+import { McpView } from '../components/McpView'
 import { ModsView } from '../components/ModsView'
 import { SettingsView } from '../components/SettingsView'
 import { ShortcutsSheet } from '../components/ShortcutsSheet'
@@ -263,6 +264,7 @@ export function App() {
                 {view === 'project' ? <ProjectView /> : null}
                 {view === 'accounts' ? <AccountsView /> : null}
                 {view === 'mods' ? <ModsView /> : null}
+                {view === 'mcp' ? <McpView /> : null}
                 {view === 'usage' ? <UsageView /> : null}
                 {view === 'scheduled' ? <ScheduledView /> : null}
                 {view === 'settings' ? <SettingsView /> : null}

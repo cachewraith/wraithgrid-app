@@ -128,7 +128,8 @@ export interface PaneRuntime {
 }
 
 /** `project`: the active workspace's chats and history (the sidebar's project click). */
-export type View = 'grid' | 'project' | 'accounts' | 'mods' | 'settings' | 'usage' | 'scheduled'
+export type View =
+  'grid' | 'project' | 'accounts' | 'mods' | 'mcp' | 'settings' | 'usage' | 'scheduled'
 export type AccountsMode = 'list' | 'add' | 'import'
 export type AccountResult = { ok: true; id: string } | { ok: false; error: string }
 export type Modal =

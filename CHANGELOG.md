@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29
+
+- [mcp] MCP servers screen (#172): one list of every claude, codex and agy account's servers (name, transport, masked command/URL, env/header names, per-account status), Add server (stdio/http/sse, args, masked env/headers, pick accounts or all), remove per account or from all, agy on/off; project page lists/adds/removes the project's own servers (`.mcp.json`, claude local scope). All through each CLI's own `mcp` command (claude `mcp list|get|add-json|remove`, codex `mcp list --json|add|remove`, agy `mcp list|add|remove|enable|disable`); values never shown or logged, CLI errors scrubbed; gemini/cursor/copilot/opencode left out (no checked command) (files: app-rs/crates/mods/src/{mcp,mcp_manager,lib,mod_manager}.rs, desktop-rs/src/ipc/{mcp,mod}.rs, desktop-rs/src/panels/env.rs, src/shared/{mcp,ipc-channels,ipc-contract}.ts, src/main/{mcp,ipc}.ts, src/preload/index.ts, src/tauri/bridge.ts, src/renderer/lib/mcp.ts, src/renderer/components/{McpView,ProjectView,TopBar,TitleBar,Sidebar,CommandPalette,icons}.tsx, src/renderer/app/{App.tsx,store.ts}, src/renderer/styles/base.css, tests/unit/mcp.test.ts, tests/e2e/mcp.spec.ts, tests/fixtures/{fake-mcp.mjs,fake-claude.sh,fake-codex.mjs}, README.md, docs/*)
+
 ## 2026-11-27
 
 - [release] v2.7.1: smooth voice typing (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md, docs/CONTEXT.md, CHANGELOG.md)

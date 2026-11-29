@@ -29,6 +29,10 @@ if [ "$1" = "auth" ]; then
   esac
   exit 0
 fi
+# `claude mcp …` (list, add-json, get, remove), state in the config dir: tests/fixtures/fake-mcp.mjs.
+if [ "$1" = "mcp" ]; then
+  exec node "$(dirname "$0")/fake-mcp.mjs" claude "$@"
+fi
 # `claude plugin …`: one mod that toggles (state kept in the config dir) and one that fails.
 if [ "$1" = "plugin" ]; then
   mkdir -p "${CLAUDE_CONFIG_DIR}"
