@@ -280,3 +280,10 @@ export const IconImage = make(
     <path d="M13.5 10.5l-3-3-6 5.5" />
   </>
 )
+/** Annotate in the preview's toolbar (#171): a pointer with a note mark. */
+export const IconAnnotate = make(
+  <>
+    <path d="M3 2.5 11 6l-3.4 1.3L6.3 10.8z" />
+    <path d="M10 10.5h4M12 8.5v4" />
+  </>
+)

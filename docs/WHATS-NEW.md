@@ -1,4 +1,4 @@
-# Coming next: answer tool approvals from your phone, MCP servers in one place, rewind a turn
+# Coming next: answer tool approvals from your phone, MCP servers in one place, rewind a turn, point at the page
 
 *Not released yet: the next release gives this section its version and date.*
 
@@ -13,6 +13,8 @@ When a chat stops at "Allow?", you can answer it from the web app too, if you tu
 | Secrets stay hidden | Environment variables and headers are typed into hidden fields and go straight to each CLI; the list only ever shows their names |
 | Project servers | A project's page shows the servers only that project uses (its `.mcp.json`) and lets you add or remove them |
 | Rewind to here | Point at one of your messages and pick Rewind to here: put the files back as they were before it (byte for byte, your branch, staging and stashes left alone), carry on from that message in a new session, or both. It shows which files change first, and warns about files you changed yourself since. Works with every CLI in a git folder; other folders can rewind the conversation only |
+| Annotate the preview | Turn on Annotate in the preview's toolbar, hover to see what you're pointing at, click to pin a numbered note and write a comment. Pin as many as you like, edit or remove them, then Send to chat: the chat gets one screenshot with the numbers on it and, for each note, your comment and exactly which element it is. While Annotate is on, clicks don't press buttons or follow links; turn it off and the page works as before |
+| Attach to chat in the app | The preview's Attach to chat now sends a screenshot plus the page's console errors and failed requests in the app too (screenshots on Linux for now) |
 
 ---
 

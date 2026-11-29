@@ -186,6 +186,7 @@ const api: WraithApi = {
     stop: (paneId) => ipcRenderer.send(IPC.previewStop, { paneId }),
     onEvent: (cb) => subscribe<PreviewEventMessage>(IPC.previewEvent, cb),
     capture: (webContentsId) => ipcRenderer.invoke(IPC.previewCapture, { webContentsId }),
+    captureFrame: (region) => ipcRenderer.invoke(IPC.previewCaptureFrame, region),
     onRequestFailed: (cb) => subscribe<PreviewRequestFailure>(IPC.previewRequestFailed, cb)
   },
   notify: {

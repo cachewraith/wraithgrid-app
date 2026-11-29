@@ -1741,6 +1741,140 @@ input[type='color']::-webkit-color-swatch {
   gap: 8px;
 }
 
+/* Annotate (#171): drawn over the page; the page itself is never styled from here. Markers
+   use one vivid colour on any page (lib/annotate-image.ts draws the same on the screenshot). */
+.pv-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.pv-ann {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pv-ann-btn.on {
+  background: var(--sel);
+  color: var(--tx);
+}
+.pv-ann-count {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #f43f5e;
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}
+.pv-ann-bar {
+  color: var(--mu);
+}
+.pv-ann-hover {
+  position: absolute;
+  background: rgba(59, 130, 246, 0.16);
+  outline: 1px solid #3b82f6;
+  border-radius: 1px;
+}
+.pv-ann-tag {
+  position: absolute;
+  max-width: 220px;
+  padding: 2px 6px;
+  border-radius: calc(4px * var(--rs, 1));
+  background: #111827;
+  color: #e5e7eb;
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-ann-box {
+  position: absolute;
+  outline: 2px solid #f43f5e;
+  background: rgba(244, 63, 94, 0.08);
+}
+.pv-ann-box.on {
+  outline-offset: 1px;
+  background: rgba(244, 63, 94, 0.14);
+}
+.pv-ann-pin {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #f43f5e;
+  color: #fff;
+  font: 700 12px/20px var(--font-ui);
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.pv-ann-pin:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+.pv-ann-card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: calc(10px * var(--rs, 1));
+  background: var(--panel);
+  color: var(--tx);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+}
+.pv-ann-card-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+.pv-ann-num {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #f43f5e;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.pv-ann-what {
+  min-width: 0;
+  color: var(--mu);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-ann-txt {
+  color: var(--fa);
+}
+.pv-ann-card textarea.inpt {
+  height: auto;
+  padding: 7px 9px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: none;
+}
+.pv-ann-card-a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* ---- About (#124): Updates card with install steps, What's new as versions + cards ---- */
 
 .set-page .set.set-about {

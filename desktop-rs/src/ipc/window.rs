@@ -57,6 +57,8 @@ pub fn setup(app: &AppHandle) {
             .on_document_title_changed(|w, title| {
                 let _ = w.set_title(&title);
             })
+            // The preview's frame loader (#171); it stays idle outside a local preview page.
+            .initialization_script_for_all_frames(super::preview::frame_script(app))
             .build()
     });
     let window = match built {

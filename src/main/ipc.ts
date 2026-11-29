@@ -81,6 +81,7 @@ import {
   type ThemeListResult,
   notifyPaneArgs,
   previewCaptureArgs,
+  previewCaptureFrameArgs,
   previewPaneArgs,
   pickPathArgs,
   folderPathArgs,
@@ -1021,6 +1022,14 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
           : { mediaType: 'image/jpeg', data: img.toJPEG(80).toString('base64') }
       return { ok: true, image, width, height }
     },
+    fail('Could not take the screenshot')
+  )
+
+  // Tauri's <iframe> capture (#171); Electron's preview is a <webview>: preview:capture.
+  handle(
+    IPC.previewCaptureFrame,
+    previewCaptureFrameArgs,
+    () => fail('Use the preview’s own screenshot.'),
     fail('Could not take the screenshot')
   )
 

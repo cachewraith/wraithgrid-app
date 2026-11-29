@@ -113,10 +113,22 @@ export function previewReport(p: {
   }
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`
   const lines = [`Preview of ${p.url}${p.size ? ` (${p.size.width}×${p.size.height})` : ''}`]
-  lines.push(p.errors.length ? 'Console errors:' : 'Console errors: none')
-  for (const e of p.errors) lines.push(`  ${e.replace(/\s+/g, ' ').slice(0, 500)}`)
-  lines.push(p.failed.length ? 'Failed requests:' : 'Failed requests: none')
-  for (const f of p.failed) {
+  lines.push(...problemLines(p.errors, p.failed))
+  return {
+    label: `Preview ${path} · ${n(p.errors.length, 'console error')} · ${n(p.failed.length, 'failed request')}`,
+    text: lines.join('\n')
+  }
+}
+
+/** The report's console errors and failed requests, as lines. */
+export function problemLines(
+  errors: string[],
+  failed: { method: string; url: string; result: string }[]
+): string[] {
+  const lines = [errors.length ? 'Console errors:' : 'Console errors: none']
+  for (const e of errors) lines.push(`  ${e.replace(/\s+/g, ' ').slice(0, 500)}`)
+  lines.push(failed.length ? 'Failed requests:' : 'Failed requests: none')
+  for (const f of failed) {
     let at = f.url
     try {
       const u = new URL(f.url)
@@ -126,8 +138,5 @@ export function previewReport(p: {
     }
     lines.push(`  ${f.method} ${at} → ${f.result}`)
   }
-  return {
-    label: `Preview ${path} · ${n(p.errors.length, 'console error')} · ${n(p.failed.length, 'failed request')}`,
-    text: lines.join('\n')
-  }
+  return lines
 }

@@ -30,6 +30,11 @@ export default tseslint.config(
     languageOptions: { globals: globals.node }
   },
   {
+    // Tauri's preview frame loader (#171): runs in the preview's page.
+    files: ['desktop-rs/src/**/*.js'],
+    languageOptions: { globals: { ...globals.browser, __WG_APP_ORIGINS__: 'readonly' } }
+  },
+  {
     files: ['src/renderer/**/*.{ts,tsx}'],
     languageOptions: { globals: globals.browser },
     plugins: { 'react-hooks': reactHooks },
