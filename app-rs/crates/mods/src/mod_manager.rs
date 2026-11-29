@@ -101,7 +101,11 @@ fn set<T>(map: &mut Vec<(String, T)>, key: &str, value: T) {
 }
 
 /// Runs `f` for each item, `size` at a time in parallel, keeping their order.
-fn batched<T: Sync, R: Send>(items: &[T], size: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn batched<T: Sync, R: Send>(
+    items: &[T],
+    size: usize,
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
     let mut out = Vec::new();
     for batch in items.chunks(size.max(1)) {
         thread::scope(|s| {

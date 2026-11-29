@@ -21,6 +21,13 @@ import { themeFileSchema, type AppTheme, type ThemeFile } from './themes'
 import type { PreviewEvent, PreviewRequestFailure } from './preview'
 import type { AccountLimits, UsageData } from './usage'
 import type { ReleaseNote } from './whats-new'
+import {
+  MCP_ARGS_MAX,
+  MCP_PAIRS_MAX,
+  MCP_TRANSPORTS,
+  type McpServer,
+  type McpServerInput
+} from './mcp'
 import { SHARED_MODES, type CloseMode, type Config, type SharedMode } from './types'
 
 export { IPC } from './ipc-channels'
@@ -195,6 +202,29 @@ export const modsPullArgs = z.object({ name: z.string().min(1).max(120) })
 export const modsMarketplacesArgs = z.object({})
 export const modsMarketplaceAddArgs = z.object({ source: z.string().min(1).max(500) })
 export const modsMarketplaceRemoveArgs = z.object({ name: z.string().min(1).max(120) })
+/** MCP servers (#172): a server as the Add dialog sends it; main checks it with `checkMcpServer`. */
+const mcpPair = z.object({ key: z.string().max(128), value: z.string().max(8192) })
+export const mcpServerInput = z.object({
+  name: z.string().max(64),
+  transport: z.enum(MCP_TRANSPORTS),
+  command: z.string().max(1024),
+  args: z.array(z.string().max(4096)).max(MCP_ARGS_MAX),
+  url: z.string().max(2048),
+  env: z.array(mcpPair).max(MCP_PAIRS_MAX),
+  headers: z.array(mcpPair).max(MCP_PAIRS_MAX)
+})
+export const mcpListArgs = z.object({})
+export const mcpAddArgs = z.object({
+  server: mcpServerInput,
+  accountIds: z.array(idSchema).min(1).max(200)
+})
+/** Names one row of the last list; main checks it against its own copy before acting. */
+export const mcpRemoveArgs = z.object({ accountId: idSchema, name: z.string().min(1).max(200) })
+export const mcpSetEnabledArgs = mcpRemoveArgs.extend({ enabled: z.boolean() })
+/** A project by id: main takes its folder and account from its own config. */
+export const mcpProjectArgs = z.object({ workspaceId: idSchema })
+export const mcpProjectAddArgs = mcpProjectArgs.extend({ server: mcpServerInput })
+export const mcpProjectRemoveArgs = mcpProjectArgs.extend({ name: z.string().min(1).max(200) })
 export const themesNoArgs = z.object({})
 /** A theme file's id (its name in ~/.wraithgrid/themes); main builds the path. */
 export const themesDeleteArgs = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/) })
@@ -515,6 +545,14 @@ export type ModInstallResult =
 export type AccountMods =
   { accountId: string; ok: true; mods: ModInfo[] } | { accountId: string; ok: false; error: string }
 
+export type AccountMcp =
+  | { accountId: string; ok: true; servers: McpServer[] }
+  | { accountId: string; ok: false; error: string }
+
+/** The servers only a project has, read with `accountId`'s claude. */
+export type ProjectMcpResult =
+  { ok: true; accountId: string; servers: McpServer[] } | { ok: false; error: string }
+
 export type ChatStartResult =
   { ok: true; pid: number | null; attached: boolean } | { ok: false; error: string }
 
@@ -761,6 +799,21 @@ export interface WraithApi {
     addMarketplace(source: string): Promise<ModInstallResult>
     /** Removes a marketplace from every account that has it. */
     removeMarketplace(name: string): Promise<ModInstallResult>
+  }
+  /** MCP servers (#172), through each account's own claude/codex/agy `mcp` command. */
+  mcp: {
+    /** Each claude, codex and agy account's servers (user level), without secrets. */
+    list(): Promise<AccountMcp[]>
+    /** Adds a server for each account (user scope); `failed` names the CLIs that refused it. */
+    add(server: McpServerInput, accountIds: string[]): Promise<ModInstallResult>
+    /** Removes one listed server from one account. */
+    remove(accountId: string, name: string): Promise<SimpleResult>
+    /** Switches one listed server on or off, where its CLI has a command for it (agy). */
+    setEnabled(accountId: string, name: string, enabled: boolean): Promise<SimpleResult>
+    /** The servers only the project's folder has (`.mcp.json`, claude's local scope). */
+    project(workspaceId: string): Promise<ProjectMcpResult>
+    addProject(workspaceId: string, server: McpServerInput): Promise<SimpleResult>
+    removeProject(workspaceId: string, name: string): Promise<SimpleResult>
   }
   /** Web preview (#74): the dev server of a preview pane, in its project's folder. */
   preview: {

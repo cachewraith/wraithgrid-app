@@ -7,6 +7,7 @@ mod config;
 mod files;
 mod git;
 pub mod links;
+mod mcp;
 mod misc;
 mod mods;
 mod preview;
@@ -33,6 +34,7 @@ pub fn setup(app: &AppHandle) {
     update::setup(app);
     themes::setup(app);
     mods::setup(app);
+    mcp::setup(app);
     preview::setup(app);
     misc::setup(app);
     cloud::setup(app);
@@ -55,6 +57,7 @@ pub async fn route(app: &AppHandle, channel: &str, payload: Value) -> Result<Val
         "update" => update::handle(app, channel, payload).await,
         "themes" => themes::handle(app, channel, payload).await,
         "mods" => mods::handle(app, channel, payload).await,
+        "mcp" => mcp::handle(app, channel, payload).await,
         "preview" => preview::handle(app, channel, payload).await,
         "cloud" => cloud::handle(app, channel, payload).await,
         "relay" => relay::handle(app, channel, payload).await,

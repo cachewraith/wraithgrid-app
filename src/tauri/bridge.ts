@@ -253,6 +253,15 @@ const api: WraithApi = {
     addMarketplace: (source) => call(IPC.modsMarketplaceAdd, { source }),
     removeMarketplace: (name) => call(IPC.modsMarketplaceRemove, { name })
   },
+  mcp: {
+    list: () => call(IPC.mcpList, {}),
+    add: (server, accountIds) => call(IPC.mcpAdd, { server, accountIds }),
+    remove: (accountId, name) => call(IPC.mcpRemove, { accountId, name }),
+    setEnabled: (accountId, name, enabled) => call(IPC.mcpSetEnabled, { accountId, name, enabled }),
+    project: (workspaceId) => call(IPC.mcpProject, { workspaceId }),
+    addProject: (workspaceId, server) => call(IPC.mcpProjectAdd, { workspaceId, server }),
+    removeProject: (workspaceId, name) => call(IPC.mcpProjectRemove, { workspaceId, name })
+  },
   preview: {
     detect: (paneId) => call(IPC.previewDetect, { paneId }),
     start: (paneId) => call(IPC.previewStart, { paneId }),

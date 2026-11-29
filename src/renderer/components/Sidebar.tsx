@@ -33,6 +33,7 @@ import {
   IconGauge,
   IconLogin,
   IconMods,
+  IconServer,
   IconMonitor,
   IconPlus,
   IconRename,
@@ -575,6 +576,11 @@ function AccountSwitcher({ compact }: { compact: boolean }) {
               onSelect: () => actions.setView('accounts')
             },
             { label: 'Mods', icon: <IconMods small />, onSelect: () => actions.setView('mods') },
+            {
+              label: 'MCP servers',
+              icon: <IconServer small />,
+              onSelect: () => actions.setView('mcp')
+            },
             {
               label: 'Settings',
               icon: <IconSettings small />,

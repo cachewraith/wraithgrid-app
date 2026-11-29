@@ -12,6 +12,7 @@ import {
   IconPreset3,
   IconPreset4,
   IconMods,
+  IconServer,
   IconMore,
   IconSettings,
   IconUnzoom,
@@ -78,11 +79,13 @@ export function TopBar() {
             ? 'Accounts'
             : view === 'mods'
               ? 'Mods'
-              : view === 'usage'
-                ? 'Usage'
-                : view === 'scheduled'
-                  ? 'Scheduled'
-                  : 'Settings'}
+              : view === 'mcp'
+                ? 'MCP servers'
+                : view === 'usage'
+                  ? 'Usage'
+                  : view === 'scheduled'
+                    ? 'Scheduled'
+                    : 'Settings'}
         </span>
         <div className="top-sp" />
         <UtilityButtons />
@@ -215,6 +218,7 @@ export function utilityItems(actions: ReturnType<typeof useActions>): MenuItem[]
       onSelect: () => actions.openModal({ kind: 'shortcuts' })
     },
     { label: 'Mods', icon: <IconMods small />, onSelect: () => actions.setView('mods') },
+    { label: 'MCP servers', icon: <IconServer small />, onSelect: () => actions.setView('mcp') },
     {
       label: 'Settings',
       icon: <IconSettings small />,

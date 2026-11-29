@@ -21,6 +21,7 @@ import {
   IconMoon,
   IconSearch,
   IconMods,
+  IconServer,
   IconSettings,
   IconSidebar,
   IconSun,
@@ -206,6 +207,13 @@ function buildItems(s: AppState): Item[] {
       label: 'Mods',
       icon: <IconMods />,
       run: () => s.setView('mods')
+    },
+    {
+      id: 'cmd:mcp',
+      group: 'Commands',
+      label: 'MCP servers',
+      icon: <IconServer />,
+      run: () => s.setView('mcp')
     },
     {
       id: 'cmd:settings',

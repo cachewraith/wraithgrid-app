@@ -2899,6 +2899,87 @@ button.dp-branch:hover:not(:disabled) {
 .mod-row > .badge {
   flex: none;
 }
+/* MCP servers (#172): Mods' hairline rows, with each account's status under the server. */
+.mcp-row {
+  align-items: flex-start;
+}
+.mcp-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--mu);
+}
+.mcp-accts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+}
+.mcp-acct {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  font-size: 12px;
+}
+.mcp-an {
+  color: var(--tx);
+}
+.mcp-st {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fa);
+}
+.mcp-st.ok {
+  color: var(--ok);
+}
+.mcp-st.warn {
+  color: var(--warn);
+}
+.mcp-st.err {
+  color: var(--err);
+}
+.mcp-row .hint.err,
+.mcp-err {
+  white-space: pre-line;
+}
+.mcp-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 28px;
+  gap: 8px;
+  align-items: center;
+}
+textarea.mcp-args {
+  height: auto;
+  min-height: 64px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.mcp-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.mcp-check .hint {
+  margin-left: auto;
+}
+.mcp-check.off {
+  color: var(--fa);
+}
+.team-row.mcp-prow {
+  grid-template-columns: 130px auto minmax(0, 1fr) auto 84px;
+}
+.mcp-prow .team-m {
+  display: flex;
+  gap: 6px;
+}
 .cli-paths {
   display: grid;
   gap: 6px;

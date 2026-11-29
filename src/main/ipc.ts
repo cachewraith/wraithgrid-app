@@ -61,6 +61,14 @@ import {
   modsMarketplaceRemoveArgs,
   modsListArgs,
   modsSetEnabledArgs,
+  mcpListArgs,
+  mcpAddArgs,
+  mcpRemoveArgs,
+  mcpSetEnabledArgs,
+  mcpProjectArgs,
+  mcpProjectAddArgs,
+  mcpProjectRemoveArgs,
+  type ProjectMcpResult,
   themesDeleteArgs,
   themesExportArgs,
   themesSaveArgs,
@@ -122,7 +130,7 @@ import {
   saveClipboardImage
 } from './clipboard-image'
 import { detectClaude, findOnPath, resolveClaudePath } from './claude-detect'
-import { CONTINUE_AS_CLIS, type AgentCli } from '@shared/agent-clis'
+import { AGENT_CLI_BIN, CONTINUE_AS_CLIS, type AgentCli } from '@shared/agent-clis'
 import type { Account, Config } from '@shared/types'
 import type { ConfigStore } from './config-store'
 import {
@@ -144,6 +152,8 @@ import {
   type Marketplace
 } from './mods'
 import type { CommunityCatalog, CommunityMods } from './mod-community'
+import { createMcp, projectAccount, type McpRunner } from './mcp'
+import { checkMcpServer } from '@shared/mcp'
 import { buildPaneEnv } from './pane-env'
 import {
   addWorktree,
@@ -1718,6 +1728,121 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       }
     },
     fail('Could not update the mod')
+  )
+
+  // ---- MCP servers (#172) ---------------------------------------------------------------
+
+  /** Each CLI's binary as this config resolves it; a missing one says so on the run. */
+  const mcpRun: McpRunner = async (cli, args, opts) => {
+    await deps.envReady
+    const cfg = store.get()
+    let file: string | null
+    if (cli === 'claude') file = (await resolveClaudePath(cfg.claudePath, homeDir)).path
+    else {
+      const custom = (cfg.settings.cliPaths[cli as AgentCli] ?? '').trim()
+      file = custom
+        ? resolveUserPath(custom, homeDir)
+        : await findOnPath(AGENT_CLI_BIN[cli as AgentCli] ?? cli, process.env)
+    }
+    if (!file) throw new Error(`${cli} was not found on PATH. Set its path in Settings.`)
+    return claudeRunner(file)(args, opts)
+  }
+  const mcp = createMcp({
+    accounts: () => store.get().accounts,
+    run: mcpRun,
+    envFor: (acc) =>
+      buildPaneEnv({
+        baseEnv: process.env,
+        shell: false,
+        cli: acc.cli,
+        configDir: acc.configDir,
+        homeDir
+      }),
+    homeDir,
+    log
+  })
+
+  /** A project's folder from the config: its own, else the one folder all its chats use. */
+  const projectDir = async (
+    wsId: string
+  ): Promise<{ ok: true; dir: string; account: string } | { ok: false; error: string }> => {
+    const cfg = store.get()
+    const ws = cfg.workspaces.find((w) => w.id === wsId)
+    if (!ws) return fail('That project is no longer here.')
+    if (ws.machineId)
+      return fail('MCP servers of a project on another machine are not managed here yet.')
+    const cwds = [...new Set([...ws.panes, ...ws.history.map((h) => h.pane)].map((p) => p.cwd))]
+    const folder = ws.folder.trim() || (cwds.length === 1 ? cwds[0]! : '')
+    if (!folder) return fail('This project has no folder yet.')
+    const dir = resolveUserPath(folder, homeDir)
+    try {
+      if (!(await stat(dir)).isDirectory()) throw new Error('not a folder')
+    } catch {
+      return fail(`Project folder not found: ${folder}`)
+    }
+    const acc = projectAccount(cfg.accounts, ws.accountId)
+    if (!acc) return fail('No claude account yet.')
+    return { ok: true, dir, account: acc.id }
+  }
+
+  handle(IPC.mcpList, mcpListArgs, () => mcp.list(), [])
+  handle(
+    IPC.mcpAdd,
+    mcpAddArgs,
+    async (a) => {
+      const checked = checkMcpServer(a.server)
+      if (!checked.ok) return checked
+      return mcp.add(checked.server, a.accountIds)
+    },
+    fail('Could not add the server')
+  )
+  handle(
+    IPC.mcpRemove,
+    mcpRemoveArgs,
+    (a) => mcp.remove(a.accountId, a.name),
+    fail('Could not remove the server')
+  )
+  handle(
+    IPC.mcpSetEnabled,
+    mcpSetEnabledArgs,
+    (a) => mcp.setEnabled(a.accountId, a.name, a.enabled),
+    fail('Could not switch the server')
+  )
+  handle(
+    IPC.mcpProject,
+    mcpProjectArgs,
+    async (a): Promise<ProjectMcpResult> => {
+      const p = await projectDir(a.workspaceId)
+      if (!p.ok) return p
+      try {
+        return { ok: true, accountId: p.account, servers: await mcp.project(p.account, p.dir) }
+      } catch (err) {
+        return fail((err as Error).message)
+      }
+    },
+    fail("Could not list the project's servers")
+  )
+  handle(
+    IPC.mcpProjectAdd,
+    mcpProjectAddArgs,
+    async (a): Promise<SimpleResult> => {
+      const checked = checkMcpServer(a.server)
+      if (!checked.ok) return checked
+      const p = await projectDir(a.workspaceId)
+      if (!p.ok) return p
+      return mcp.addProject(checked.server, p.account, p.dir)
+    },
+    fail('Could not add the server')
+  )
+  handle(
+    IPC.mcpProjectRemove,
+    mcpProjectRemoveArgs,
+    async (a): Promise<SimpleResult> => {
+      const p = await projectDir(a.workspaceId)
+      if (!p.ok) return p
+      return mcp.removeProject(p.dir, a.name)
+    },
+    fail('Could not remove the server')
   )
 
   // ---- Pane notifications ----------------------------------------------------------

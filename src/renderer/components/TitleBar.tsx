@@ -21,11 +21,13 @@ export function TitleBar() {
         ? 'Accounts'
         : view === 'mods'
           ? 'Mods'
-          : view === 'usage'
-            ? 'Usage'
-            : view === 'scheduled'
-              ? 'Scheduled'
-              : wsName
+          : view === 'mcp'
+            ? 'MCP servers'
+            : view === 'usage'
+              ? 'Usage'
+              : view === 'scheduled'
+                ? 'Scheduled'
+                : wsName
 
   useEffect(() => {
     document.title = `Wraithgrid — ${subtitle}`
