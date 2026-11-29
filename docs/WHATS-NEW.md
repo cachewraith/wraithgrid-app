@@ -1,3 +1,16 @@
+# Coming in the next release: point at the page
+
+<!-- Draft: the release adds its "What's new in X.Y.Z" heading and *vX.Y.Z · date* line. -->
+
+Tell the agent exactly which part of the page you mean: click it in the preview and write what should change.
+
+| New | What it does |
+|---|---|
+| Annotate the preview | Turn on Annotate in the preview's toolbar, hover to see what you're pointing at, click to pin a numbered note and write a comment. Pin as many as you like, edit or remove them, then Send to chat: the chat gets one screenshot with the numbers on it and, for each note, your comment and exactly which element it is. While Annotate is on, clicks don't press buttons or follow links; turn it off and the page works as before |
+| Attach to chat in the app | The preview's Attach to chat now sends a screenshot plus the page's console errors and failed requests in the app too (screenshots on Linux for now) |
+
+---
+
 # What's new in 2.7.1: smooth voice typing
 
 *v2.7.1 · 2026-11-27*

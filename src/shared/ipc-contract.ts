@@ -258,6 +258,16 @@ export type MachineTestResult =
 
 export const previewPaneArgs = z.object({ paneId: idSchema })
 export const previewCaptureArgs = z.object({ webContentsId: z.number().int().positive() })
+/** Tauri (#171): the preview <iframe>'s box in the window and the window's width, CSS px. */
+const regionPx = z.number().finite().min(0).max(20_000)
+export const previewCaptureFrameArgs = z.object({
+  x: regionPx,
+  y: regionPx,
+  width: regionPx.min(1),
+  height: regionPx.min(1),
+  viewportWidth: regionPx.min(1)
+})
+export type PreviewFrameRegion = z.infer<typeof previewCaptureFrameArgs>
 
 export interface PreviewEventMessage {
   paneId: string
@@ -773,6 +783,12 @@ export interface WraithApi {
     /** A screenshot of a preview's page (by its webview's web contents id). */
     capture(
       webContentsId: number
+    ): Promise<
+      { ok: true; image: ChatImage; width: number; height: number } | { ok: false; error: string }
+    >
+    /** Tauri (#171): a screenshot of the window's part showing the preview's <iframe>. */
+    captureFrame(
+      region: PreviewFrameRegion
     ): Promise<
       { ok: true; image: ChatImage; width: number; height: number } | { ok: false; error: string }
     >

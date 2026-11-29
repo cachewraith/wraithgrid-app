@@ -101,6 +101,7 @@ export const IPC = {
   previewStop: 'preview:stop',
   previewEvent: 'preview:event',
   previewCapture: 'preview:capture',
+  previewCaptureFrame: 'preview:captureFrame',
   previewRequestFailed: 'preview:requestFailed',
   cloudStatus: 'cloud:status',
   cloudRelayPair: 'cloud:relayPair',

@@ -1,7 +1,25 @@
 // Web preview (#74): the project's dev server and its page, in a pane. The page is a sandboxed
 // <webview> in its own session; main only lets it load addresses on this computer. Tauri has
-// no <webview>: there the page is an <iframe> (FramePage), cross-origin to the app.
-import { memo, useEffect, useRef, useState, type FormEvent } from 'react'
+// no <webview>: there the page is an <iframe> (FramePage), cross-origin to the app, and its
+// frame loader (desktop-rs/src/ipc/preview-frame.js) reports errors and runs Annotate (#171).
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent
+} from 'react'
+import {
+  annotationReport,
+  parsePickerMessage,
+  PICKER_CONSOLE_PREFIX,
+  pickerConsoleMessage,
+  type PickerCommand,
+  type PickerMessage
+} from '@shared/annotate'
+import type { ChatImage } from '@shared/chat'
 import {
   isLocalUrl,
   PREVIEW_PARTITION,
@@ -11,7 +29,10 @@ import {
 } from '@shared/preview'
 import { freshPreview } from '../app/store'
 import { useActions, useApp, useServices } from '../app/services'
-import { IconBack, IconExport, IconList, IconPaperclip, IconRestart } from './icons'
+import { pickerInjection, pickerSource } from '../lib/annotate-page'
+import { drawMarkers } from '../lib/annotate-image'
+import { AnnotateBar, AnnotateOverlay, useAnnotate, type Annotate } from './PreviewAnnotate'
+import { IconAnnotate, IconBack, IconExport, IconList, IconPaperclip, IconRestart } from './icons'
 
 /** The <webview> methods the toolbar uses. */
 interface WebviewEl extends HTMLElement {
@@ -23,6 +44,7 @@ interface WebviewEl extends HTMLElement {
   loadURL(url: string): Promise<void>
   getURL(): string
   getWebContentsId(): number
+  executeJavaScript(code: string): Promise<unknown>
 }
 
 /** Tauri's webview has no <webview> tag; the preview is an <iframe> there. */
@@ -89,6 +111,7 @@ function PreviewViewBody({ paneId }: { paneId: string }) {
         NO_WEBVIEW ? (
           <FramePage
             key={pv.url}
+            paneId={paneId}
             url={pv.url}
             dim={stopped}
             showLog={showLog}
@@ -139,6 +162,20 @@ function Page(p: {
   const [attachError, setAttachError] = useState<string | null>(null)
   const [text, setText] = useState(p.url)
   const [nav, setNav] = useState({ back: false, forward: false })
+  // Annotate (#171): commands run in the page; its messages come back as console lines.
+  const annotate = useAnnotate(
+    useCallback((cmd: PickerCommand) => {
+      void ref.current
+        ?.executeJavaScript(pickerInjection(cmd, PICKER_CONSOLE_PREFIX))
+        .catch(() => {})
+    }, [])
+  )
+  const picked = useRef(annotate.onMessage)
+  const loaded = useRef(annotate.pageLoaded)
+  useLayoutEffect(() => {
+    picked.current = annotate.onMessage
+    loaded.current = annotate.pageLoaded
+  })
 
   useEffect(() => {
     const wv = ref.current
@@ -166,6 +203,8 @@ function Page(p: {
         sourceId?: string
         line?: number
       }
+      const m = pickerConsoleMessage(d.message ?? '')
+      if (m) return picked.current(m)
       if (d.level !== 3 && d.level !== 'error') return
       const where = d.sourceId ? ` (${d.sourceId.split('/').pop()}:${d.line ?? 0})` : ''
       setErrors((cur) => [...cur, `${d.message ?? ''}${where}`].slice(-PREVIEW_REPORT_MAX))
@@ -175,6 +214,8 @@ function Page(p: {
     wv.addEventListener('did-stop-loading', history)
     wv.addEventListener('did-start-navigation', loading)
     wv.addEventListener('console-message', consoled)
+    const ready = (): void => loaded.current()
+    wv.addEventListener('dom-ready', ready)
     const off = api.preview.onRequestFailed((f) => {
       let id: number
       try {
@@ -193,6 +234,7 @@ function Page(p: {
       wv.removeEventListener('did-stop-loading', history)
       wv.removeEventListener('did-start-navigation', loading)
       wv.removeEventListener('console-message', consoled)
+      wv.removeEventListener('dom-ready', ready)
     }
   }, [api])
 
@@ -211,6 +253,34 @@ function Page(p: {
     setAttachError(actions.previewAttach(p.paneId, { ...report, images: [shot.image] }))
   }
   const problems = errors.length + failed.length
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState<string | null>(null)
+  const sendNotes = async (): Promise<void> => {
+    const wv = ref.current
+    if (!wv || sending) return
+    setSending(true)
+    setSendError(null)
+    annotate.setOpen(null)
+    try {
+      const shot = await api.preview.capture(wv.getWebContentsId())
+      const err = await attachNotes(annotate, shot.ok ? shot.image : null, (image) =>
+        actions.previewAttach(p.paneId, {
+          ...annotationReport({
+            url: at,
+            viewport: annotate.frame?.viewport ?? null,
+            annotations: annotate.notes,
+            errors,
+            failed,
+            shot: !!image
+          }),
+          images: image ? [image] : []
+        })
+      )
+      setSendError(err)
+    } finally {
+      setSending(false)
+    }
+  }
 
   const go = (e: FormEvent): void => {
     e.preventDefault()
@@ -271,6 +341,7 @@ function Page(p: {
         >
           <IconExport small />
         </button>
+        <AnnotateToggle a={annotate} />
         <button
           type="button"
           className={`btn gh pv-log-btn${p.showLog ? ' on' : ''}`}
@@ -298,22 +369,42 @@ function Page(p: {
           <span>{attachError}</span>
         </div>
       ) : null}
-      <webview
-        ref={ref as React.Ref<HTMLWebViewElement>}
-        className={`pv-web${p.dim ? ' dim' : ''}`}
-        src={p.url}
-        partition={PREVIEW_PARTITION}
+      <AnnotateBar
+        a={annotate}
+        sending={sending}
+        error={sendError}
+        onSend={() => void sendNotes()}
       />
+      <div className="pv-stage">
+        <webview
+          ref={ref as React.Ref<HTMLWebViewElement>}
+          className={`pv-web${p.dim ? ' dim' : ''}`}
+          src={p.url}
+          partition={PREVIEW_PARTITION}
+        />
+        <AnnotateOverlay a={annotate} />
+      </div>
     </>
   )
 }
 
+/** Frames the picker's messages travel in (Tauri), both ways. */
+interface FrameEnvelope {
+  wgAnnotate?: unknown
+}
+
+/** One frame after the overlay is hidden has been painted. */
+const painted = () =>
+  new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+
 /**
  * The preview as an <iframe> (Tauri). The page is cross-origin, so its own navigation can't
- * be read: back/forward walk the addresses loaded from here, reload reloads the frame, and
- * there are no console errors, failed requests or screenshot to attach.
+ * be read: back/forward walk the addresses loaded from here, reload reloads the frame. The
+ * frame loader in the page keeps its console errors and failed requests and runs Annotate;
+ * the screenshot is the window's part showing the frame (`preview:captureFrame`).
  */
 function FramePage(p: {
+  paneId: string
   url: string
   dim: boolean
   showLog: boolean
@@ -343,11 +434,114 @@ function FramePage(p: {
       setText(at)
     }
   }
+  const actions = useActions()
+  const frame = useRef<HTMLIFrameElement>(null)
+  const post = useCallback(
+    (cmd: PickerCommand | { type: 'load'; code: string } | { type: 'report' }) => {
+      // Any origin: what goes in is the app's own script and selectors; the loader only takes
+      // it from the app, and the iframe only ever shows local pages.
+      frame.current?.contentWindow?.postMessage({ wgAnnotate: cmd } satisfies FrameEnvelope, '*')
+    },
+    []
+  )
+  const annotate = useAnnotate(
+    useCallback(
+      (cmd: PickerCommand) => {
+        if (cmd.type === 'start') post({ type: 'load', code: pickerSource() })
+        post(cmd)
+      },
+      [post]
+    )
+  )
+  const picked = useRef(annotate.onMessage)
+  useLayoutEffect(() => {
+    picked.current = annotate.onMessage
+  })
+  const reports = useRef<((r: Extract<PickerMessage, { type: 'report' }>) => void)[]>([])
+  useEffect(() => {
+    const got = (e: MessageEvent): void => {
+      if (!frame.current || e.source !== frame.current.contentWindow || !isLocalUrl(e.origin))
+        return
+      const m = parsePickerMessage((e.data as FrameEnvelope | null)?.wgAnnotate)
+      if (!m) return
+      if (m.type === 'report') reports.current.splice(0).forEach((f) => f(m))
+      else picked.current(m)
+    }
+    window.addEventListener('message', got)
+    return () => window.removeEventListener('message', got)
+  }, [])
+  // The page's console errors and failed requests, from its loader; null when it doesn't answer.
+  const report = (): Promise<Extract<PickerMessage, { type: 'report' }> | null> =>
+    new Promise((resolve) => {
+      const t = setTimeout(() => resolve(null), 1000)
+      reports.current.push((r) => {
+        clearTimeout(t)
+        resolve(r)
+      })
+      post({ type: 'report' })
+    })
+  // The frame's part of the window, with the overlay hidden.
+  const capture = async () => {
+    const el = frame.current
+    if (!el) return null
+    annotate.setHidden(true)
+    try {
+      await painted()
+      const r = el.getBoundingClientRect()
+      const shot = await api.preview.captureFrame({
+        x: Math.max(0, r.left),
+        y: Math.max(0, r.top),
+        width: Math.max(1, r.width),
+        height: Math.max(1, r.height),
+        viewportWidth: window.innerWidth
+      })
+      return shot
+    } finally {
+      annotate.setHidden(false)
+    }
+  }
   const attach = async (): Promise<void> => {
     setAttachError(null)
-    // Fails cleanly: there is no web contents to capture behind an iframe.
-    const shot = await api.preview.capture(1)
-    if (!shot.ok) setAttachError(shot.error)
+    const found = await report()
+    const shot = await capture()
+    if (!found && !shot?.ok) return setAttachError(shot?.error ?? 'Could not take the screenshot')
+    const text = previewReport({
+      url: at,
+      size: shot?.ok ? { width: shot.width, height: shot.height } : null,
+      errors: found?.errors ?? [],
+      failed: found?.failed ?? []
+    })
+    setAttachError(
+      actions.previewAttach(p.paneId, { ...text, images: shot?.ok ? [shot.image] : [] })
+    )
+  }
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState<string | null>(null)
+  const sendNotes = async (): Promise<void> => {
+    if (sending) return
+    setSending(true)
+    setSendError(null)
+    annotate.setOpen(null)
+    try {
+      const found = await report()
+      const shot = await capture()
+      const err = await attachNotes(annotate, shot?.ok ? shot.image : null, (image) =>
+        actions.previewAttach(p.paneId, {
+          ...annotationReport({
+            url: at,
+            viewport: annotate.frame?.viewport ?? null,
+            annotations: annotate.notes,
+            errors: found?.errors ?? [],
+            failed: found?.failed ?? [],
+            shot: !!image
+          }),
+          images: image ? [image] : []
+        })
+      )
+      setSendError(err)
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -399,6 +593,7 @@ function FramePage(p: {
         >
           <IconExport small />
         </button>
+        <AnnotateToggle a={annotate} />
         <button
           type="button"
           className={`btn gh pv-log-btn${p.showLog ? ' on' : ''}`}
@@ -421,13 +616,23 @@ function FramePage(p: {
           <span>{attachError}</span>
         </div>
       ) : null}
-      <iframe
-        key={`${trail.at}:${load}`}
-        className={`pv-web${p.dim ? ' dim' : ''}`}
-        src={at}
-        title="Preview"
-        sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
+      <AnnotateBar
+        a={annotate}
+        sending={sending}
+        error={sendError}
+        onSend={() => void sendNotes()}
       />
+      <div className="pv-stage">
+        <iframe
+          ref={frame}
+          key={`${trail.at}:${load}`}
+          className={`pv-web${p.dim ? ' dim' : ''}`}
+          src={at}
+          title="Preview"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
+        />
+        <AnnotateOverlay a={annotate} />
+      </div>
     </>
   )
 }
@@ -528,3 +733,43 @@ function StartForm(p: {
 /** Memoized: a pane re-renders on every frame its box moves (a panel drag, #126); its body
  *  only needs to when its own props change. */
 export const PreviewView = memo(PreviewViewBody)
+
+/** Annotate's switch in the toolbar, with how many notes wait to be sent. */
+function AnnotateToggle({ a }: { a: Annotate }) {
+  return (
+    <button
+      type="button"
+      className={`btn gh pv-ann-btn${a.on ? ' on' : ''}`}
+      aria-pressed={a.on}
+      title="Click elements of the page to comment on them, then send the notes to the chat"
+      onClick={() => a.setOn(!a.on)}
+    >
+      <IconAnnotate small /> Annotate
+      {a.notes.length ? (
+        <span className="pv-ann-count mono" aria-label={`${a.notes.length} notes`}>
+          {a.notes.length}
+        </span>
+      ) : null}
+    </button>
+  )
+}
+
+/** Draws the markers on the screenshot (when there is one) and attaches it with the notes;
+ *  the error to show, or null once the notes are in the chat. */
+async function attachNotes(
+  a: Annotate,
+  shot: ChatImage | null,
+  attach: (image: ChatImage | null) => string | null
+): Promise<string | null> {
+  let image: ChatImage | null = null
+  if (shot) {
+    try {
+      image = await drawMarkers(shot, a.marks(), a.frame?.viewport.width ?? 0)
+    } catch {
+      image = shot
+    }
+  }
+  const err = attach(image)
+  if (!err) a.finish()
+  return err
+}

@@ -5579,6 +5579,7 @@ name = "wraithgrid-desktop"
 version = "2.7.1"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "cpal",
  "dunce",
  "futures-util",
@@ -5593,6 +5594,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "ureq",
+ "webkit2gtk",
  "whisper-rs",
  "wraithgrid-chat",
  "wraithgrid-cloud",

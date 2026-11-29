@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-29
+
+- [preview] Annotate (#171): a toolbar toggle; the page's picker (`lib/annotate-page.ts`, injected as source: Electron `executeJavaScript` in the <webview>, Tauri via the new frame loader) reports hover/clicks, the app draws the DevTools-style highlight, numbered pins and comment boxes; clicks/links held back only while on; Send to chat = one screenshot with markers drawn on (canvas) + per note comment, selector, tag/id/classes, text, box, key styles, React/Vue source hint, URL + viewport, console errors + failed requests; notes found again by selector after a reload (files: src/shared/annotate.ts, src/shared/preview.ts, src/renderer/lib/annotate-page.ts, src/renderer/lib/annotate-image.ts, src/renderer/components/PreviewAnnotate.tsx, src/renderer/components/PreviewView.tsx, src/renderer/components/icons.tsx, src/renderer/styles/ui.css)
+- [preview] Tauri: `preview-frame.js` added to every frame (`initialization_script_for_all_frames`), active only in a local page framed by the app; it keeps console errors/failed requests (console.error, uncaught, resource errors, fetch ≥400) and runs the picker the app posts; `preview:captureFrame` = WebKitGTK snapshot of the window cropped to the iframe (Linux; other OSes send the notes as text), so Attach to chat works in the Tauri app too (files: desktop-rs/src/ipc/preview-frame.js, desktop-rs/src/ipc/preview.rs, desktop-rs/src/ipc/window.rs, desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, src/shared/ipc-channels.ts, src/shared/ipc-contract.ts, src/preload/index.ts, src/tauri/bridge.ts, src/main/ipc.ts, eslint.config.mjs)
+- [test] Annotate: happy-dom 21.0.4 (dev, pinned) for a fixture-page selector test (`annotate-page.test.ts`, type-checked by tsconfig.web.json), report/message/marker tests, `preview-annotate.spec.ts` e2e on the fixture dev server's `/annotate` page, Rust tests for the capture region and crop (files: package.json, bun.lock, tsconfig.node.json, tsconfig.web.json, tests/unit/annotate.test.ts, tests/unit/annotate-page.test.ts, tests/e2e/preview-annotate.spec.ts, tests/fixtures/dev-server.mjs, desktop-rs/src/ipc/preview.rs)
+
 ## 2026-11-27
 
 - [release] v2.7.1: smooth voice typing (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md, docs/CONTEXT.md, CHANGELOG.md)

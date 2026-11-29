@@ -44,10 +44,14 @@ cpal = "=0.18.2"
 whisper-rs = "=0.16.0"
 ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
 sha2 = "=0.11.1"
+# Preview screenshots go to the chat as base64 (the version wraithgrid-chat uses).
+base64 = "=0.22.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Message boxes and the clipboard's image, on the GTK main loop Tauri runs (same version as wry's).
 gtk = "=0.18.2"
+# The preview's screenshot (#171): the window's WebKit snapshot (same version as wry's).
+webkit2gtk = "=2.0.2"
 
 [features]
 # Serve the bundled out/tauri-renderer; `--no-default-features` uses the Vite dev server
