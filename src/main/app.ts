@@ -124,7 +124,8 @@ const usage = new UsageStore({
       if (p) return { accountId: p.accountId, workspaceId: w.id, title: p.title }
     }
     return null
-  }
+  },
+  keepDays: () => store.get().settings.prefs.usageKeepDays
 })
 void usage.load()
 

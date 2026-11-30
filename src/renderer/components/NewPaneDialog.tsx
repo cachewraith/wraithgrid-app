@@ -13,6 +13,7 @@ import { IconBranch, IconCheck, IconChevron, IconClose, IconFolder } from './ico
 import { FolderPicker } from './FolderPicker'
 import { IS_MAC } from '../app/shortcuts'
 import { middleTruncate, splitFolder } from '../lib/folder-path'
+import { worktreeRootLabel } from '../lib/team'
 
 /** How the preview shows the CLI's config dir variable (some CLIs have none). */
 const cliEnvPrefix = (cli: AgentCli, dir: string): string => {
@@ -115,7 +116,8 @@ export function NewPaneDialog({
     (shell || !!account) &&
     (!worktree || branch.trim() !== '') &&
     !busy
-  const runIn = worktree && branch.trim() ? `~/.wraithgrid/worktrees/…/${branch.trim()}` : folder
+  const worktreeRoot = worktreeRootLabel(settings.prefs.worktreeFolder)
+  const runIn = worktree && branch.trim() ? `${worktreeRoot}/…/${branch.trim()}` : folder
   const willRun = shell
     ? `cd ${folder || '<folder>'} && ${shellName}`
     : `${cliEnvPrefix(cli, account?.configDir ?? '<account>')}${AGENT_CLI_SPECS[cli].bin}${args.length ? ` ${formatArgs(args)}` : ''}   (in ${runIn || '<folder>'})`
@@ -415,7 +417,7 @@ export function NewPaneDialog({
                   />
                   <span className="hint">
                     Branches off the folder's current commit, in{' '}
-                    <span className="mono">~/.wraithgrid/worktrees</span>.
+                    <span className="mono">{worktreeRoot}</span>.
                     {from
                       ? null
                       : ' New panes in this project start this way until you turn it off.'}

@@ -7,10 +7,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
+use std::time::Duration;
 
 use crate::mcp::{
     add_args, get_args, list_args, parse_claude_scope, parse_list, remove_args, scrub, toggle_args,
-    McpServer, NewServer, CHANGE_TIMEOUT, LIST_TIMEOUT, MCP_CLIS,
+    McpServer, NewServer, CHANGE_TIMEOUT, MCP_CLIS,
 };
 use crate::mod_manager::{batched, FailedAccount};
 use crate::mods::{Env, RunOptions};
@@ -41,6 +42,8 @@ pub struct McpDeps<'a> {
     /// The env an account's CLI runs with (its panes' env: config-dir variable set).
     pub env_for: &'a (dyn Fn(&Account) -> Env + Sync),
     pub log: &'a (dyn Fn(&str) + Sync),
+    /// How long a list may take: claude health-checks every server for it (`mcpTimeout`).
+    pub list_timeout: Duration,
 }
 
 impl<'a> McpDeps<'a> {
@@ -110,7 +113,7 @@ impl McpManager {
         let opts = RunOptions {
             env: &env,
             cwd,
-            timeout: LIST_TIMEOUT,
+            timeout: deps.list_timeout,
         };
         let out = deps.run.run(&acc.cli, &list_args(&acc.cli), &opts)?;
         parse_list(&acc.cli, &out)
@@ -283,7 +286,7 @@ impl McpManager {
             let opts = RunOptions {
                 env: &env,
                 cwd: dir,
-                timeout: LIST_TIMEOUT,
+                timeout: deps.list_timeout,
             };
             // Only the Scope line is read; the rest (env values too) is dropped here.
             let scope = get_args(&row.name)
@@ -410,6 +413,7 @@ mod tests {
             run: fake,
             env_for: &env_for,
             log: &log,
+            list_timeout: Duration::from_secs(60),
         })
     }
 

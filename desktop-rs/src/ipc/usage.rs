@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Listener, Manager};
 use wraithgrid_core::paths::{current_user_data_dir, home_dir, resolve_user_path};
+use wraithgrid_core::prefs;
 use wraithgrid_usage::model::{AccountLimits, TurnUsage, UsageWindow};
 use wraithgrid_usage::poll::{UsagePollDeps, UsagePoller, POLL_MS};
 use wraithgrid_usage::store::{PaneOwner, UsageEvent, UsageStore, UsageStoreDeps};
@@ -30,11 +31,17 @@ fn owner_of(app: &AppHandle, pane_id: &str) -> Option<PaneOwner> {
 
 pub fn setup(app: &AppHandle) {
     let owner_app = app.clone();
-    let store = UsageStore::new(UsageStoreDeps::new(
+    let mut deps = UsageStoreDeps::new(
         current_user_data_dir().join("usage.json"),
         Box::new(move |pane| owner_of(&owner_app, pane)),
-    ));
-    let mut store = store;
+    );
+    let keep_app = app.clone();
+    deps.keep_days = Box::new(move || {
+        let store = keep_app.state::<super::config::Store>();
+        let store = store.0.lock().unwrap();
+        prefs::number(&store.get().settings.prefs, "usageKeepDays").unsigned_abs()
+    });
+    let mut store = UsageStore::new(deps);
     store.load();
     let store = Arc::new(Mutex::new(store));
     app.manage(Usage(store.clone()));

@@ -733,6 +733,8 @@ export interface WraithApi {
     minimize(): void
     maximize(): void
     close(): void
+    /** Chats work, or none does: main holds sleep off when Settings says so (Tauri only). */
+    keepAwake?(on: boolean): void
     /** Main saved a "remember my choice" from the close dialog. */
     onCloseMode(cb: (mode: CloseMode) => void): () => void
   }

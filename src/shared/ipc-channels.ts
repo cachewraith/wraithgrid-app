@@ -32,6 +32,7 @@ export const IPC = {
   windowMinimize: 'window:minimize',
   windowMaximize: 'window:maximize',
   windowClose: 'window:close',
+  windowKeepAwake: 'window:keepAwake',
   windowCloseMode: 'window:closeMode',
   claudeDetect: 'claude:detect',
   accountCreateDir: 'account:createDir',

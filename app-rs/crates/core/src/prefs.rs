@@ -19,7 +19,10 @@ use Pref::*;
 
 #[rustfmt::skip]
 pub const PREFS: &[(&str, Pref)] = &[
+    ("openAtLogin", Bool(false)),
+    ("startInTray", Bool(false)),
     ("confirmCloseRunning", Bool(true)),
+    ("keepAwake", Bool(false)),
     ("paneStyle", One(&["sheet", "cards"])),
     ("translucentMenus", Bool(false)),
     ("statusBar", Bool(false)),
@@ -39,12 +42,18 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("quietFrom", Text(5, "22:00")),
     ("quietTo", Text(5, "07:00")),
     ("sendWith", One(&["enter", "ctrl-enter"])),
+    ("whileWorking", One(&["queue", "steer"])),
+    ("voiceLanguage", One(&["detect", "en", "km", "fr", "de", "es", "ja", "zh"])),
     ("chatTextSize", Num(0, &[0, 13, 14, 15, 16, 17])),
     ("thinkingView", One(&["collapsed", "hidden", "open"])),
     ("toolView", One(&["collapsed", "open"])),
     ("wrapCode", Bool(false)),
+    ("showTimes", Bool(false)),
     ("switchOrder", One(&["list", "room"])),
     ("warnAt", Num(80, &[0, 70, 80, 90])),
+    ("mcpAddTo", One(&["ask", "all"])),
+    ("mcpTimeout", Int(5, 120, 60)),
+    ("modsAutoUpdate", Bool(false)),
     ("termLineHeight", Int(100, 200, 115)),
     ("termCursor", One(&["block", "bar", "underline"])),
     ("termBlink", Bool(true)),
@@ -53,8 +62,14 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("termBell", One(&["off", "visual", "sound"])),
     ("branchPrefix", Text(40, "")),
     ("worktreeOnDelete", One(&["ask", "keep", "remove"])),
+    ("worktreeFolder", Text(1024, "")),
     ("diffLayout", One(&["unified", "split"])),
+    ("diffIgnoreWhitespace", Bool(false)),
     ("confirmPush", Bool(true)),
+    ("unpairIdleDays", Num(0, &[0, 30, 90])),
+    ("usageKeepDays", Num(90, &[0, 30, 90, 365])),
+    ("checkpointKeepDays", Num(0, &[0, 7, 30])),
+    ("channel", One(&["stable", "beta"])),
     ("backgroundDownload", Bool(false)),
 ];
 
@@ -101,6 +116,16 @@ pub fn flag(prefs: &Map<String, Value>, key: &str) -> bool {
     prefs.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// One option that is a number; 0 when missing.
+pub fn number(prefs: &Map<String, Value>, key: &str) -> i64 {
+    prefs.get(key).and_then(Value::as_i64).unwrap_or(0)
+}
+
+/// One option that is text or a choice; empty when missing.
+pub fn text<'a>(prefs: &'a Map<String, Value>, key: &str) -> &'a str {
+    prefs.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +141,9 @@ mod tests {
         assert_eq!(p["statusBar"], false);
         assert_eq!(p["termLineHeight"], 120);
         assert_eq!(p.len(), PREFS.len());
+        assert_eq!(number(&p, "termLineHeight"), 120);
+        assert_eq!(text(&p, "paneStyle"), "cards");
+        assert_eq!((number(&p, "none"), text(&p, "none")), (0, ""));
         assert_eq!(parse_prefs(None), parse_prefs(Some(&json!([]))));
     }
 }

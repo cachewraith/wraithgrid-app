@@ -407,6 +407,34 @@ function BranchPrefixRow() {
   )
 }
 
+function WorktreeFolderRow() {
+  const { api } = useServices()
+  const actions = useActions()
+  const saved = useApp((s) => s.config.settings.prefs.worktreeFolder)
+  const home = useApp((s) => s.info.homeDir)
+  const browse = async (): Promise<void> => {
+    const picked = await api.dialog.pickFolder(saved || '~')
+    if (picked) actions.setPref('worktreeFolder', contractHome(picked, home))
+  }
+  return (
+    <Row title="Worktree folder" desc="Where new worktrees are made. The ones there now stay.">
+      <input
+        className="inpt"
+        aria-label="Worktree folder"
+        value={saved}
+        maxLength={1024}
+        placeholder="~/.wraithgrid/worktrees"
+        spellCheck={false}
+        onChange={(e) => actions.setPref('worktreeFolder', e.target.value)}
+      />
+      <button className="btn" onClick={() => void browse()}>
+        <IconFolder />
+        Browse…
+      </button>
+    </Row>
+  )
+}
+
 function FeedbackRow() {
   const actions = useActions()
   const { api } = useServices()
@@ -447,14 +475,30 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     id: 'general',
     group: 'App',
     label: 'General',
-    desc: 'Closing and folders.',
+    desc: 'Starting, closing and folders.',
     icon: IconSettings,
     sections: [
+      {
+        title: 'Starting',
+        items: [
+          prefSwitch('openAtLogin', 'Open at login', 'Starts Wraithgrid when you sign in.'),
+          prefSwitch(
+            'startInTray',
+            'Start in the tray',
+            'The tray icon opens the window. Where there is no tray, the window opens.'
+          )
+        ]
+      },
       {
         title: 'While agents run',
         items: [
           item('When the window closes', CloseRow, 'quit keep agents running tray'),
-          prefSwitch('confirmCloseRunning', 'Confirm before closing a running chat')
+          prefSwitch('confirmCloseRunning', 'Confirm before closing a running chat'),
+          prefSwitch(
+            'keepAwake',
+            'Keep the computer awake while agents work',
+            'The screen may still turn off.'
+          )
         ]
       },
       {
@@ -572,6 +616,18 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'Send with',
             ['Enter', chord(['mod', 'Enter'])],
             'The other one starts a new line.'
+          ),
+          prefPick(
+            'whileWorking',
+            'Message sent while it works',
+            ['Waits for the turn to end', 'Joins the turn'],
+            'claude and codex can take it into the turn. Others always wait.'
+          ),
+          prefPick(
+            'voiceLanguage',
+            'Voice typing language',
+            ['Detect', 'English', 'Khmer', 'French', 'German', 'Spanish', 'Japanese', 'Chinese'],
+            'A chosen one is faster and steadier than detecting it.'
           )
         ]
       },
@@ -588,7 +644,8 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           ]),
           prefPick('thinkingView', 'Thinking', ['Collapsed', 'Hidden', 'Open']),
           prefPick('toolView', 'Tool calls', ['Collapsed', 'Open']),
-          prefSwitch('wrapCode', 'Wrap long code lines')
+          prefSwitch('wrapCode', 'Wrap long code lines'),
+          prefSwitch('showTimes', 'Show message times', 'For messages from now on.')
         ]
       }
     ]
@@ -647,6 +704,34 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           item('Other agent CLIs', CliPathsRow, 'codex gemini agy opencode cursor copilot path'),
           item('Shared instructions and skills', SharedRow, 'CLAUDE.md AGENTS.md brain')
         ]
+      },
+      {
+        title: 'MCP servers',
+        items: [
+          prefPick(
+            'mcpAddTo',
+            'Add a server to',
+            ['Accounts you pick', 'All accounts'],
+            'What the Add MCP server dialog starts with.'
+          ),
+          prefStep(
+            'mcpTimeout',
+            'Wait for the server list',
+            5,
+            (n) => `${n} s`,
+            'How long a CLI may take to list and check its MCP servers.'
+          )
+        ]
+      },
+      {
+        title: 'Mods',
+        items: [
+          prefSwitch(
+            'modsAutoUpdate',
+            'Update mods automatically',
+            'Once a day, in the background. Running chats keep the version they started with.'
+          )
+        ]
       }
     ]
   },
@@ -699,6 +784,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
         title: 'Worktrees',
         items: [
           item('Branch name prefix', BranchPrefixRow),
+          item('Worktree folder', WorktreeFolderRow, 'path location where'),
           prefPick(
             'worktreeOnDelete',
             'When the last chat on a worktree closes',
@@ -711,6 +797,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
         title: 'Changes panel',
         items: [
           prefPick('diffLayout', 'Diff layout', ['Unified', 'Split']),
+          prefSwitch('diffIgnoreWhitespace', 'Ignore whitespace changes'),
           prefSwitch('confirmPush', 'Confirm before push')
         ]
       }
@@ -723,7 +810,19 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     desc: "Use this computer's projects from a browser.",
     icon: IconGlobe,
     cloud: true,
-    sections: [{ items: [item('Web access', RelayAccessRow, 'browser pair relay remote phone')] }]
+    sections: [
+      {
+        items: [
+          item('Web access', RelayAccessRow, 'browser pair relay remote phone'),
+          prefPick(
+            'unpairIdleDays',
+            'Unpair browsers not seen for',
+            ['Never', '30 days', '90 days'],
+            'Counted from when this computer last saw the browser.'
+          )
+        ]
+      }
+    ]
   },
   {
     id: 'machines',
@@ -744,7 +843,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     id: 'data',
     group: 'System',
     label: 'Data and storage',
-    desc: 'Where settings live, and a copy of them.',
+    desc: 'Where settings live, a copy of them, and what is kept.',
     icon: IconData,
     sections: [
       {
@@ -753,6 +852,18 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           item('Export settings', ExportRow, 'back up backup'),
           item('Import settings', ImportRow, 'restore backup'),
           item('Reset all settings', ResetRow, 'defaults')
+        ]
+      },
+      {
+        title: 'Kept on this computer',
+        items: [
+          prefPick('usageKeepDays', 'Keep usage for', ['Always', '30 days', '90 days', 'One year']),
+          prefPick(
+            'checkpointKeepDays',
+            'Keep rewind checkpoints for',
+            ['Always', '7 days', '30 days'],
+            'The newest 50 of each chat at most. Older messages can no longer rewind files.'
+          )
         ]
       }
     ]
@@ -767,6 +878,12 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
       {
         items: [
           item('Updates', Updates, 'version release'),
+          prefPick(
+            'channel',
+            'Update channel',
+            ['Stable', 'Beta'],
+            'Beta also offers versions still being tried out.'
+          ),
           prefSwitch(
             'backgroundDownload',
             'Download updates in the background',

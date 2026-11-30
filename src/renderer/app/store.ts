@@ -87,6 +87,7 @@ import {
 const SCHEDULE_TICK_MS = 15_000
 import {
   isWorktreeCwd,
+  maybeWorktreeCwd,
   planTeam,
   projectFolder,
   teamBranch,
@@ -130,6 +131,8 @@ import type { ChatBus } from '../lib/chat-bus'
 import type { PtyBus } from '../lib/pty-bus'
 import type { RectRegistry } from '../lib/scheduling'
 import { StaggeredQueue } from '../lib/scheduling'
+import { turnFailed, waitsItsTurn, type QueuedMessage } from '../lib/chat-queue'
+import { KeepAwake, isWorking } from '../lib/keep-awake'
 import { deriveStatus, lastErrorLine } from '../lib/status'
 import { setShortcutBindings } from './shortcuts'
 
@@ -282,6 +285,8 @@ export interface AppState {
   previews: Record<string, PreviewState>
   /** Reports handed to a chat's box (a preview's), by chat pane id, until the box takes them. */
   chatDrops: Record<string, ChatDrop>
+  /** Messages waiting for a chat's turn to end, oldest first (`whileWorking`). */
+  chatQueue: Record<string, QueuedMessage[]>
   view: View
   /** The race the Race view shows (#168). */
   raceId: string | null
@@ -397,6 +402,11 @@ export interface AppState {
   /** Chat or terminal (ADR 0002): stops the pane's process and starts it in the other view. */
   setPaneView(paneId: string, view: PaneView): void
   chatSend(paneId: string, text: string, images: ChatImage[]): void
+  /** From the message box: sent, or kept until the running turn ends (`whileWorking`). */
+  chatSubmit(paneId: string, text: string, images: ChatImage[]): void
+  /** A waiting message: sent now, or dropped. */
+  sendQueued(paneId: string, id: number): void
+  dropQueued(paneId: string, id: number): void
   chatApprove(
     paneId: string,
     reqId: string,
@@ -776,6 +786,10 @@ export function createAppStore({
   const signInPanes = new Set<string>()
   /** Each project's last focused chat: where a preview's report goes (#74). */
   const lastChat = new Map<string, string>()
+  /** Chats stopped by the user: what waits for them stays until the next turn ends well. */
+  const stoppedTurns = new Set<string>()
+  let queuedIds = 0
+  const awake = new KeepAwake((on) => api.window.keepAwake?.(on))
   /** Worktree setups still running (#168), by folder: a chat's first message waits for its own. */
   const setups = new Map<string, Promise<void>>()
 
@@ -1303,6 +1317,11 @@ export function createAppStore({
         set({ previews })
       }
       chat.forget(paneId, archive)
+      stoppedTurns.delete(paneId)
+      if (get().chatQueue[paneId]) {
+        const { [paneId]: _unsent, ...chatQueue } = get().chatQueue
+        set({ chatQueue })
+      }
       bus.forget(paneId)
       const s = get()
       const found = findPane(s.config, paneId)
@@ -1400,6 +1419,7 @@ export function createAppStore({
       const s = get()
       const t = now()
       let changed = false
+      let working = false
       const runtime: Record<string, PaneRuntime> = {}
       for (const [paneId, rt] of Object.entries(s.runtime)) {
         const found = findPane(s.config, paneId)
@@ -1418,6 +1438,7 @@ export function createAppStore({
                 now: t
               })
         const status = withDone(paneId, rt.status, derived, t)
+        if (isWorking(status) && !found?.pane.shell) working = true
         // Minute precision is all the sidebar shows: refresh it every few seconds, not ticks.
         const activeAt =
           status === 'running' && (rt.activeAt === null || t - rt.activeAt >= 5000)
@@ -1431,6 +1452,7 @@ export function createAppStore({
           if (!attending(paneId)) maybeNotify(paneId, rt.status, status)
         }
       }
+      awake.update(s.config.settings.prefs.keepAwake, working, t)
       if (changed) set({ runtime })
     }
 
@@ -1450,6 +1472,7 @@ export function createAppStore({
       runtime: {},
       previews: {},
       chatDrops: {},
+      chatQueue: {},
       view: 'grid',
       raceId: null,
       accountsMode: 'list',
@@ -1586,6 +1609,11 @@ export function createAppStore({
           const want = mode === 'default' ? null : mode
           if (pane && pane.chatMode !== want) patchPane(paneId, { chatMode: want })
         })
+        chat.onIdle((paneId) => {
+          if (stoppedTurns.delete(paneId) || turnFailed(chat.thread(paneId))) return
+          const next = get().chatQueue[paneId]?.[0]
+          if (next) get().sendQueued(paneId, next.id)
+        })
         chat.onExit((paneId, e) => {
           if (!get().runtime[paneId] || paneView(get().config, paneId) !== 'chat') return
           patchRuntime(paneId, {
@@ -1684,8 +1712,16 @@ export function createAppStore({
         const pane = findPane(get().config, paneId)?.pane
         // A conversation is kept in the project's History; an unused pane or a shell is not.
         dropPane(paneId, !!pane && !pane.shell && pane.hasConversation)
-        // The last pane on a Wraithgrid worktree: offer to remove its folder.
-        if (pane && isWorktreeCwd(pane.cwd) && !get().modal) {
+        // The last pane on a Wraithgrid worktree: offer to remove its folder. One in a folder
+        // chosen in Settings may be the user's own: main says.
+        const { worktreeFolder } = get().config.settings.prefs
+        const known =
+          !!pane && get().config.workspaces.some((w) => isWorktreeCwd(pane.cwd, w.worktreePorts))
+        if (
+          pane &&
+          (known || maybeWorktreeCwd(pane.cwd, worktreeFolder, get().info.homeDir)) &&
+          !get().modal
+        ) {
           const used = get().config.workspaces.some((w) => w.panes.some((p) => p.cwd === pane.cwd))
           const onDelete = get().config.settings.prefs.worktreeOnDelete
           if (used || onDelete === 'keep') return
@@ -1693,11 +1729,12 @@ export function createAppStore({
             if (!get().modal)
               set({ modal: { kind: 'removeWorktree', cwd: pane.cwd, title: pane.title } })
           }
-          if (onDelete === 'ask') return ask()
+          if (onDelete === 'ask' && known) return ask()
           // Never forced: git refuses when files changed after the check, and then it asks.
           void (async () => {
             const check = await api.git.checkWorktree(pane.cwd)
-            if (!check.ok || check.changed > 0) return ask()
+            if (!check.ok && !known) return
+            if (onDelete === 'ask' || !check.ok || check.changed > 0) return ask()
             const r = await api.git.removeWorktree(pane.cwd, false)
             if (r.ok) get().forgetWorktree(pane.cwd)
             else ask()
@@ -2222,6 +2259,30 @@ export function createAppStore({
         get().markConversation(paneId)
       },
 
+      chatSubmit(paneId, text, images) {
+        const pane = findPane(get().config, paneId)?.pane
+        const cli = accountById(get().config, pane?.accountId ?? null)?.cli ?? null
+        const queue = get().chatQueue[paneId] ?? []
+        const mode = get().config.settings.prefs.whileWorking
+        if (!waitsItsTurn(mode, cli, chat.thread(paneId).busy, queue.length))
+          return get().chatSend(paneId, text, images)
+        const message = { id: ++queuedIds, text, images }
+        set({ chatQueue: { ...get().chatQueue, [paneId]: [...queue, message] } })
+      },
+
+      sendQueued(paneId, id) {
+        const m = get().chatQueue[paneId]?.find((x) => x.id === id)
+        if (!m || !get().runtime[paneId]?.started || get().runtime[paneId]?.exit) return
+        get().dropQueued(paneId, id)
+        get().chatSend(paneId, m.text, m.images)
+      },
+
+      dropQueued(paneId, id) {
+        const { [paneId]: queue = [], ...rest } = get().chatQueue
+        const left = queue.filter((x) => x.id !== id)
+        set({ chatQueue: left.length ? { ...rest, [paneId]: left } : rest })
+      },
+
       chatSetModel(paneId, model) {
         patchPane(paneId, { model })
         if (chat.thread(paneId).controls?.live.model === false) return restartChatQuietly(paneId)
@@ -2409,6 +2470,7 @@ export function createAppStore({
           chat.settle(paneId, 'Interrupted')
           return restartChatQuietly(paneId)
         }
+        if (chat.thread(paneId).busy) stoppedTurns.add(paneId)
         chat.interrupt(paneId)
       },
 

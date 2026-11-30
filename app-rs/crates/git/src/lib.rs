@@ -15,9 +15,9 @@ mod runner;
 mod setup;
 
 pub use checkpoint::{
-    checkpoint_ref, delete_checkpoints, mark_turn_end, prune_checkpoints, rewind_files,
-    rewind_preview, snapshot, FileChange, RewindFile, RewindPlan, Snapshot, Unavailable,
-    CHECKPOINTS_KEPT,
+    checkpoint_ref, delete_checkpoints, mark_turn_end, prune_checkpoints, prune_checkpoints_before,
+    rewind_files, rewind_preview, snapshot, FileChange, RewindFile, RewindPlan, Snapshot,
+    Unavailable, CHECKPOINTS_KEPT,
 };
 pub use clone::{clone_repo, repo_dir_name, valid_clone_url, Cloned, CLONE_URL_MAX};
 pub use commit_graph::{layout_graph, ref_labels, Edge, GraphCommit, GraphRow, RefKind, RefLabel};

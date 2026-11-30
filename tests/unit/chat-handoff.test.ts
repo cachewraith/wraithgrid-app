@@ -135,11 +135,9 @@ it('ignores late source events after archiving and accepts events after reopenin
     expect(save).toHaveBeenCalledOnce()
     await bus.load('source')
     emit({ paneId: 'source', event: { t: 'text', id: 'b', delta: 'reopened answer' } })
-    expect(bus.thread('source').items).toContainEqual({
-      kind: 'assistant',
-      id: 'b',
-      text: 'reopened answer'
-    })
+    expect(bus.thread('source').items).toContainEqual(
+      expect.objectContaining({ kind: 'assistant', id: 'b', text: 'reopened answer' })
+    )
     bus.forget('source')
     bus.stop()
   } finally {

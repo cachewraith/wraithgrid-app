@@ -6,7 +6,7 @@ import { defaultConfig } from '../../src/shared/schema'
 import type { Config, Pane, Workspace } from '../../src/shared/types'
 import { channel, newKeyPair, pairingCode } from '../../src/shared/relay/crypto'
 import { Counter, decode, encode, parsePairingLink, ToWeb } from '../../src/shared/relay/messages'
-import { RelayHost, type RelayApi } from '../../src/renderer/lib/relay/host'
+import { RelayHost, idlePairings, type RelayApi } from '../../src/renderer/lib/relay/host'
 import { EMPTY_THREAD, type ChatThread } from '../../src/renderer/lib/chat-thread'
 
 const PAIR = 'pair_test1'
@@ -147,6 +147,7 @@ function setup(openSocket?: () => Promise<unknown>) {
     store: store as never,
     chat: chat as never,
     openSocket: (openSocket ?? (async () => sock)) as never,
+    now: () => Date.now(),
     timers: { state: 10_000, flush: 1, startWait: 1000 }
   })
   return {
@@ -233,6 +234,39 @@ describe('RelayHost', () => {
         }
       ]
     })
+  })
+
+  it('unpairs browsers not seen for as long as Settings says (unpairIdleDays)', async () => {
+    const DAY = 24 * 60 * 60_000
+    const p = (seenAt?: number, confirmed = true) => ({ confirmed, seenAt })
+    const all = { old: p(0), new: p(40 * DAY), on: p(0), untold: p(), waiting: p(0, false) }
+    const idle = (days: number) => idlePairings(all, new Set(['on']), days, 50 * DAY)
+    expect(idle(30)).toEqual(['old'])
+    expect(idle(90)).toEqual([])
+    expect(idle(0)).toEqual([])
+
+    const t = setup()
+    await paired(t)
+    const of = () => t.saved() as { pairings: Record<string, { seenAt?: number }> }
+    t.config.settings.prefs.unpairIdleDays = 30
+    // Online: seen now, whatever was saved.
+    await t.host.unpairIdle()
+    expect(t.host.getView().pairings).toHaveLength(1)
+    t.frame({ t: 'presence', pairing: PAIR, online: false })
+    await t.host.unpairIdle()
+    expect(t.host.getView().pairings).toHaveLength(1)
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31 * DAY)
+    // Told it is offline again: that is not seeing it.
+    t.frame({ t: 'presence', pairing: PAIR, online: false })
+    t.config.settings.prefs.unpairIdleDays = 0
+    await t.host.unpairIdle()
+    expect(t.host.getView().pairings).toHaveLength(1)
+    t.config.settings.prefs.unpairIdleDays = 30
+    await t.host.unpairIdle()
+    later.mockRestore()
+    expect(t.host.getView().pairings).toEqual([])
+    expect(of().pairings).toEqual({})
+    t.host.stop()
   })
 
   it('ignores everything from a browser that sent the wrong code', async () => {

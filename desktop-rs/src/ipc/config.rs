@@ -4,15 +4,19 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
-use wraithgrid_core::config::parse_config;
+use wraithgrid_core::config::{parse_config, Config};
 use wraithgrid_core::paths::{config_file_path, current_user_data_dir};
+use wraithgrid_core::prefs;
 use wraithgrid_core::store::ConfigStore;
+
+use crate::sys::autostart;
 
 pub struct Store(pub Mutex<ConfigStore>);
 
 pub fn setup(app: &AppHandle) {
     let mut store = ConfigStore::new(config_file_path(&current_user_data_dir()));
-    store.load();
+    let cfg = store.load();
+    autostart::reconcile(prefs::flag(&cfg.settings.prefs, "openAtLogin"));
     app.manage(Store(Mutex::new(store)));
 }
 
@@ -36,8 +40,13 @@ pub async fn handle(
                 }
             };
             let mut store = store.0.lock().unwrap();
+            let login = |c: &Config| prefs::flag(&c.settings.prefs, "openAtLogin");
+            let (was, on) = (login(store.get()), login(&parsed));
             store.set(parsed);
             store.save();
+            if was != on {
+                autostart::reconcile(on);
+            }
             Ok(super::ok())
         }
         _ => return None,
