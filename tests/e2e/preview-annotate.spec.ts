@@ -153,6 +153,15 @@ test('annotate elements of the preview and send the notes to the chat', async ()
     // Off the page, no highlight.
     await win.mouse.move(5, 5)
     await expect(pane.locator('.pv-ann-hover')).toHaveCount(0)
+    // …also when the page moves meanwhile (a frame with new boxes); note 2's box follows it.
+    const box2 = pane.locator('.pv-ann-box').last()
+    const y2 = (await box2.boundingBox())!.y
+    await guest(`document.body.style.paddingTop = '60px'`)
+    await expect.poll(async () => (await box2.boundingBox())!.y).not.toBe(y2)
+    await expect(pane.locator('.pv-ann-hover')).toHaveCount(0)
+    await guest(`document.body.style.paddingTop = ''`)
+    await expect.poll(async () => (await box2.boundingBox())!.y).toBe(y2)
+    await expect(pane.locator('.pv-ann-hover')).toHaveCount(0)
     await shot('notes-comment.png')
     await comment2.press('Enter')
     await expect(
@@ -162,6 +171,11 @@ test('annotate elements of the preview and send the notes to the chat', async ()
       pane.getByRole('button', { name: 'Note 2: This heading is misaligned' })
     ).toBeVisible()
     await shot('notes.png')
+    // Back over the page, the highlight is back; off it again, gone.
+    await hover('section:nth-of-type(2) h2')
+    await expect(pane.locator('.pv-ann-tag')).toContainText('h2.title')
+    await win.mouse.move(5, 5)
+    await expect(pane.locator('.pv-ann-hover')).toHaveCount(0)
     // A pin opens its note for editing.
     await pane.getByRole('button', { name: /^Note 1/ }).click()
     await expect(pane.getByLabel('Comment for note 1')).toHaveValue('Make this button bigger')

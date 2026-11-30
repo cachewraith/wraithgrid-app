@@ -274,7 +274,7 @@ export function annPicker(
     if (!t || t === doc.documentElement) return null
     return t as Element
   }
-  const frame = (force: boolean): void => {
+  const frame = (force: boolean, moved?: boolean): void => {
     const rects: Record<string, AnnotateRect | null> = {}
     for (const k of Object.keys(tracked)) {
       const t = tracked[k]!
@@ -291,7 +291,7 @@ export function annPicker(
     const json = JSON.stringify(msg)
     if (!force && json === sent) return
     sent = json
-    post(msg)
+    post(moved ? { ...msg, moved: true } : msg)
   }
   const loop = (): void => {
     if (!on) return
@@ -303,11 +303,16 @@ export function annPicker(
     e.stopPropagation()
     e.stopImmediatePropagation()
   }
-  // Every entry is reported, also back onto the same element (the app hid the highlight
-  // while the pointer was outside the page; a guest page isn't always told it left).
   const onOver = (e: Event): void => {
     hover = target(e)
-    frame(true)
+    frame(false)
+  }
+  // Every move is reported (the app hid the highlight while the pointer was outside the page;
+  // a guest page isn't always told it left). Not `pointerover`: when the layout shifts, the
+  // browser sends one for where it last saw the pointer, also after it left.
+  const onMove = (e: Event): void => {
+    hover = target(e)
+    frame(true, true)
   }
   const onOut = (e: Event): void => {
     if (!(e as MouseEvent).relatedTarget) hover = null
@@ -333,6 +338,7 @@ export function annPicker(
     if (!on) {
       on = true
       win.addEventListener('pointerover', onOver, true)
+      win.addEventListener('pointermove', onMove, true)
       win.addEventListener('pointerout', onOut, true)
       win.addEventListener('pointerdown', onDown, true)
       win.addEventListener('keydown', onKey, true)
@@ -353,6 +359,7 @@ export function annPicker(
     hover = null
     win.cancelAnimationFrame(raf)
     win.removeEventListener('pointerover', onOver, true)
+    win.removeEventListener('pointermove', onMove, true)
     win.removeEventListener('pointerout', onOut, true)
     win.removeEventListener('pointerdown', onDown, true)
     win.removeEventListener('keydown', onKey, true)

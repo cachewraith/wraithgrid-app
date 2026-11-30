@@ -92,6 +92,8 @@ const message = z.discriminatedUnion('type', [
     type: z.literal('frame'),
     viewport,
     hover: z.object({ rect, label: short(120) }).nullable(),
+    /** Sent because the pointer moved over the page (not because a box changed). */
+    moved: z.literal(true).optional().catch(undefined),
     rects: z.record(key, rect.nullable())
   }),
   /** Console errors and failed requests since the page loaded (Tauri's loader keeps them). */
