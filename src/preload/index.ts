@@ -124,7 +124,9 @@ const api: WraithApi = {
     raceDiscard: (cwd, force) => ipcRenderer.invoke(IPC.gitRaceDiscard, { cwd, force }),
     branches: (paneId) => ipcRenderer.invoke(IPC.gitBranches, { paneId }),
     switchBranch: (paneId, kind, name) => ipcRenderer.invoke(IPC.gitSwitch, { paneId, kind, name }),
-    commit: (paneId, message) => ipcRenderer.invoke(IPC.gitCommit, { paneId, message }),
+    commit: (paneId, message, files = null) =>
+      ipcRenderer.invoke(IPC.gitCommit, { paneId, message, files }),
+    discard: (paneId, path, stamp) => ipcRenderer.invoke(IPC.gitDiscard, { paneId, path, stamp }),
     push: (paneId) => ipcRenderer.invoke(IPC.gitPush, { paneId }),
     pull: (paneId) => ipcRenderer.invoke(IPC.gitPull, { paneId }),
     log: (paneId, skip) => ipcRenderer.invoke(IPC.gitLog, { paneId, skip }),

@@ -8,6 +8,7 @@ pub mod checkpoint;
 mod clone;
 pub mod commit_graph;
 pub mod diff;
+mod files;
 mod git;
 mod history;
 mod race;
@@ -22,6 +23,7 @@ pub use checkpoint::{
 pub use clone::{clone_repo, repo_dir_name, valid_clone_url, Cloned, CLONE_URL_MAX};
 pub use commit_graph::{layout_graph, ref_labels, Edge, GraphCommit, GraphRow, RefKind, RefLabel};
 pub use diff::{parse_patch, same_diff, DiffFile, DiffLine, DiffLineKind, DiffStatus};
+pub use files::{commit_files, discard_file, parse_name_status, GitChange};
 pub use git::*;
 pub use history::{git_log, git_show, parse_log, GitCommit, GitLog, GitShow, LOG_PAGE};
 pub use race::{

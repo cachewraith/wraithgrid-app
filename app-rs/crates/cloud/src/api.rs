@@ -322,6 +322,11 @@ impl Client {
         Ok(self.call("GET", "/v1/me", Some(token), None)?["user"].clone())
     }
 
+    /// `GET /v1/devices`: the computers signed in to this account, last seen first.
+    pub fn devices(&self, token: &str) -> Result<Value, ApiError> {
+        self.call("GET", "/v1/devices", Some(token), None)
+    }
+
     /// Revokes a device and its session (sign out).
     pub fn revoke_device(&self, token: &str, device_id: &str) -> Result<(), ApiError> {
         let path = format!("/v1/devices/{}", crate::encode(device_id));
@@ -716,6 +721,25 @@ mod tests {
         let seen2 = seen2.lock().unwrap();
         assert_eq!(seen2[0].1, "http://srv/v1/me/password");
         assert!(seen2[0].2.contains(&("authorization", "Bearer tok".into())));
+    }
+
+    #[test]
+    fn devices_are_listed_and_signed_out_by_id() {
+        let (c, seen) = client(200, r#"{"devices":[{"id":"dev_1"}]}"#);
+        assert_eq!(c.devices("tok").unwrap()["devices"][0]["id"], "dev_1");
+        let (c2, seen2) = client(204, "");
+        c2.revoke_device("tok", "dev_2/../x").unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            (seen[0].0.as_str(), seen[0].1.as_str()),
+            ("GET", "http://srv/v1/devices")
+        );
+        assert!(seen[0].2.contains(&("authorization", "Bearer tok".into())));
+        let seen2 = seen2.lock().unwrap();
+        assert_eq!(
+            (seen2[0].0.as_str(), seen2[0].1.as_str()),
+            ("DELETE", "http://srv/v1/devices/dev_2%2F..%2Fx")
+        );
     }
 
     #[test]

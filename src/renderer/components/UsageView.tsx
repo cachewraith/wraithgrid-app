@@ -422,11 +422,13 @@ export interface SessionLimit {
   named: boolean
   /** It is the focused chat's account; else the one new chats use (no claude chat focused). */
   focused: boolean
+  /** The session limit, or the weekly one when the account has only that. */
+  window: 'session' | 'week'
   pct: number | null
   sev: ReturnType<typeof severity>
 }
 
-/** The session limit of the focused chat's account (else the default one), when known. */
+/** The session (else weekly) limit of the focused chat's account (else the default one). */
 export function useSessionLimit(newChats = false): SessionLimit {
   const id = useApp((s) =>
     newChats
@@ -439,12 +441,14 @@ export function useSessionLimit(newChats = false): SessionLimit {
   const lim = useApp((s) => (id ? s.usage.limits[id] : undefined))
   const now = useTicker(60_000)
   const five = liveWindow(lim?.fiveHour ?? null, now)
+  const shown = five ?? liveWindow(lim?.sevenDay ?? null, now)
   return {
     account: id && name ? { id, name } : null,
     named,
     focused,
-    pct: five ? Math.round(five.utilization * 100) : null,
-    sev: five ? severity(five.utilization) : 'ok'
+    window: shown === five ? 'session' : 'week',
+    pct: shown ? Math.round(shown.utilization * 100) : null,
+    sev: shown ? severity(shown.utilization) : 'ok'
   }
 }
 
@@ -458,13 +462,14 @@ export function sessionLimitLabel(l: SessionLimit): string {
         ? ' (the focused chat’s account)'
         : ' (the account new chats use)'
       : ''
-  if (l.pct !== null) return `Usage: ${who}${l.pct}% of the current session limit${whose}`
+  if (l.pct !== null)
+    return `Usage: ${who}${l.pct}% of the ${l.window === 'week' ? 'weekly' : 'current session'} limit${whose}`
   return l.named && l.account
     ? `Usage: no limits from ${l.account.name} yet (they show after its first chat turn)`
     : 'Usage'
 }
 
-/** The top-bar button: a gauge and the session limit ("42%", "work · 42%"), or "Usage". */
+/** The top-bar button: a gauge and the limit in use ("42%", "work · 42%"), or "Usage". */
 export function UsageButton() {
   const actions = useActions()
   const on = useApp((s) => s.view === 'usage')

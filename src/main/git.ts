@@ -5,7 +5,7 @@
 // building stay unit-testable.
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { stat } from 'node:fs/promises'
+import { lstat, stat, unlink } from 'node:fs/promises'
 import { repoDirName, validBranch, validCloneUrl } from '@shared/git-url'
 import type {
   DiffStat,
@@ -13,6 +13,7 @@ import type {
   GitHeadResult,
   GitRaceCompareResult,
   GitBranches,
+  GitChange,
   GitCloneResult,
   GitCommit,
   GitDiffResult,
@@ -83,11 +84,91 @@ export async function gitStatus(run: GitRunner, cwd: string): Promise<GitStatus>
   }
 }
 
+/** Untracked files listed at most; past it the panel says so by showing only these. */
+const UNTRACKED_MAX = 500
+
+/** Parses `git diff --name-status -z`: the status, then a path (a rename: old, then new). */
+export function parseNameStatus(out: string): Omit<GitChange, 'stamp'>[] {
+  const files: Omit<GitChange, 'stamp'>[] = []
+  const parts = out.split('\0')
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const status = parts[i]!.charAt(0)
+    const renamed = status === 'R' || status === 'C'
+    const path = renamed ? parts[i + 2] : parts[i + 1]
+    if (!path) break
+    files.push({ path, from: renamed ? parts[i + 1]! : null, status })
+    if (renamed) i++
+  }
+  // An unmerged file is listed as conflicted, then again as modified: the conflict stands.
+  const conflicted = new Set(files.filter((f) => f.status === 'U').map((f) => f.path))
+  return files.filter((f) => f.status === 'U' || !conflicted.has(f.path))
+}
+
+/** What a file on disk looks like now; a discard goes ahead only if it still does. */
+async function fileStamp(file: string): Promise<string> {
+  try {
+    const s = await lstat(file, { bigint: true })
+    return s.isDirectory() ? 'dir' : `${s.size}-${s.mtimeNs}-${s.ctimeNs}`
+  } catch {
+    return 'gone'
+  }
+}
+
+/** Every changed file of the repo (whole repo, wherever the pane's folder is in it). */
+async function listChanges(
+  run: GitRunner,
+  cwd: string
+): Promise<{ root: string; unborn: boolean; changes: GitChange[] }> {
+  const root = (await run(['rev-parse', '--show-toplevel'], cwd)).replace(/\r?\n$/, '')
+  const names = ['--name-status', '-z', '-M']
+  let out: string
+  let unborn = false
+  try {
+    out = await run(['diff', 'HEAD', ...names], cwd)
+  } catch (err) {
+    const head = ['rev-parse', '--verify', '-q', 'HEAD']
+    const born = await run(head, cwd).then(
+      () => true,
+      () => false
+    )
+    if (born) throw err
+    // No commits yet: there is no HEAD to compare against.
+    out = await run(['diff', ...names], cwd)
+    unborn = true
+  }
+  const others = await run(
+    ['ls-files', '--others', '--exclude-standard', '--full-name', '-z', '--', ':/'],
+    cwd
+  )
+  const files = [
+    ...parseNameStatus(out),
+    ...others
+      .split('\0')
+      .filter(Boolean)
+      .slice(0, UNTRACKED_MAX)
+      .map((p) => ({ path: p, from: null, status: '?' }))
+  ]
+  const changes = await Promise.all(
+    files.map(async (f) => ({ ...f, stamp: await fileStamp(path.join(root, f.path)) }))
+  )
+  return { root, unborn, changes }
+}
+
 export async function gitDiff(run: GitRunner, cwd: string): Promise<GitDiffResult> {
+  // Listed before the diff is read: a file edited in between has an old stamp, and a discard
+  // of it is refused rather than losing what was not shown.
+  let changes: GitChange[] = []
+  try {
+    changes = (await listChanges(run, cwd)).changes
+  } catch {
+    // Without the list there is no choosing files; the diff still stands.
+  }
+  // The prefixes and renames as the panel reads them, whatever the user's git config says.
+  const how = ['--no-color', '--no-ext-diff', '-M', '--src-prefix=a/', '--dst-prefix=b/']
   let patch: string
   let over = false
   try {
-    patch = await run(['diff', 'HEAD', '--no-color', '--no-ext-diff'], cwd)
+    patch = await run(['diff', 'HEAD', ...how], cwd)
   } catch (err) {
     const part = overflowed(err)
     if (part !== null) {
@@ -97,7 +178,7 @@ export async function gitDiff(run: GitRunner, cwd: string): Promise<GitDiffResul
     } else {
       // No commits yet: there is no HEAD to compare against.
       try {
-        patch = await run(['diff', '--no-color', '--no-ext-diff'], cwd)
+        patch = await run(['diff', ...how], cwd)
       } catch (err2) {
         const part2 = overflowed(err2)
         if (part2 === null) return { ok: false, error: firstLine(err2) }
@@ -106,21 +187,12 @@ export async function gitDiff(run: GitRunner, cwd: string): Promise<GitDiffResul
       }
     }
   }
-  let untracked: string[] = []
-  try {
-    untracked = (await run(['ls-files', '--others', '--exclude-standard'], cwd))
-      .split('\n')
-      .filter(Boolean)
-      .slice(0, 500)
-  } catch {
-    // Listing untracked files is a nicety; the diff still stands.
-  }
   const truncated = over || patch.length > DIFF_MAX_BYTES
   return {
     ok: true,
     patch: truncated ? patch.slice(0, DIFF_MAX_BYTES) : patch,
     truncated,
-    untracked
+    changes
   }
 }
 
@@ -222,6 +294,12 @@ export async function addWorktree(
   return { ok: true, dir }
 }
 
+/** A commit message git takes, or why it is refused. */
+function messageProblem(msg: string): string | null {
+  if (!msg) return 'Write a commit message first.'
+  return msg.length > COMMIT_MESSAGE_MAX ? 'The message is too long.' : null
+}
+
 /** Stages everything in the pane's folder and commits it with the user's message. */
 export async function commitAll(
   run: GitRunner,
@@ -229,13 +307,116 @@ export async function commitAll(
   message: string
 ): Promise<GitActionResult> {
   const msg = message.trim()
-  if (!msg) return { ok: false, error: 'Write a commit message first.' }
-  if (msg.length > COMMIT_MESSAGE_MAX) return { ok: false, error: 'The message is too long.' }
+  const problem = messageProblem(msg)
+  if (problem) return { ok: false, error: problem }
   try {
     await run(['add', '-A'], cwd)
     await run(['commit', '-m', msg], cwd, { slow: true })
     const hash = (await run(['rev-parse', '--short', 'HEAD'], cwd)).trim()
     return { ok: true, detail: `Committed ${hash}` }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
+/** Exactly this path from the repo's top: no globs. Not --literal-pathspecs, which hooks inherit. */
+const literal = (p: string): string => `:(top,literal)${p.replace(/\/$/, '')}`
+
+/** Paths go as arguments: Windows takes 32K characters of them. */
+const PATHS_MAX = process.platform === 'win32' ? 24_000 : 200_000
+
+/**
+ * Commits only the chosen files, as they are on disk; every other file keeps its staged and
+ * unstaged state. A path must be one git lists as changed, so nothing outside the repo and no
+ * option reaches git.
+ */
+export async function commitFiles(
+  run: GitRunner,
+  cwd: string,
+  message: string,
+  files: string[]
+): Promise<GitActionResult> {
+  const msg = message.trim()
+  const problem = messageProblem(msg)
+  if (problem) return { ok: false, error: problem }
+  if (!files.length) return { ok: false, error: 'Choose a file to commit first.' }
+  let added: string[] = []
+  try {
+    const { changes } = await listChanges(run, cwd)
+    const known = new Set(changes.map((c) => c.path))
+    const gone = files.find((f) => !known.has(f))
+    if (gone !== undefined) return { ok: false, error: `${gone} has no changes any more.` }
+    const picked = new Set(files)
+    const chosen = changes.filter((c) => picked.has(c.path))
+    const paths = chosen
+      .flatMap((c) => (c.from === null ? [c.path] : [c.from, c.path]))
+      .map(literal)
+    if (paths.reduce((n, p) => n + p.length + 3, 0) > PATHS_MAX)
+      return { ok: false, error: 'Too many files to choose at once. Commit all, or in two parts.' }
+    // commit --only takes files git knows: new ones are only named to it, not staged.
+    added = chosen.filter((c) => c.status === '?').map((c) => literal(c.path))
+    if (added.length) await run(['add', '--intent-to-add', '--', ...added], cwd)
+    await run(['commit', '--only', '-m', msg, '--', ...paths], cwd, { slow: true })
+    const hash = (await run(['rev-parse', '--short', 'HEAD'], cwd)).trim()
+    return { ok: true, detail: `Committed ${hash}` }
+  } catch (err) {
+    // Refused (a hook, a merge): the new files go back to untracked.
+    if (added.length) await run(['reset', '-q', '--', ...added], cwd).catch(() => undefined)
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
+/** No symlink (or file) on the way to `rel` under `root`, and no way out of it. */
+async function plainPath(root: string, rel: string): Promise<boolean> {
+  const parts = rel.split('/')
+  if (path.isAbsolute(rel) || parts.some((p) => /^(|\.|\.\.|\.git)$/i.test(p))) return false
+  let dir = root
+  for (const part of parts.slice(0, -1)) {
+    dir = path.join(dir, part)
+    const st = await lstat(dir).catch(() => null)
+    if (!st) return true
+    if (!st.isDirectory()) return false
+  }
+  return true
+}
+
+/**
+ * Throws away one file's changes: a tracked file goes back to the last commit (a new or renamed
+ * one leaves its new place), an untracked one is deleted. `stamp` is what the panel listed; a
+ * file changed since, or one whose discard would overwrite something not shown, is left alone.
+ */
+export async function discardFile(
+  run: GitRunner,
+  cwd: string,
+  file: string,
+  stamp: string
+): Promise<GitActionResult> {
+  try {
+    const { root, unborn, changes } = await listChanges(run, cwd)
+    const c = changes.find((x) => x.path === file)
+    if (!c) return { ok: false, error: `${file} has no changes any more.` }
+    if (!(await plainPath(root, c.path)) || (c.from && !(await plainPath(root, c.from))))
+      return { ok: false, error: `${file} is not a plain file of this repository.` }
+    if (c.stamp === 'dir') return { ok: false, error: `${file} is a folder.` }
+    if (c.stamp !== stamp)
+      return { ok: false, error: `${file} changed just now. Look at it again first.` }
+    if (c.status === '?') {
+      await unlink(path.join(root, c.path))
+      return { ok: true, detail: `Deleted ${file}` }
+    }
+    // A file in conflict is listed as modified too, by some gits.
+    if (c.status === 'U' || (await run(['ls-files', '-u', '--', literal(c.path)], cwd)))
+      return { ok: false, error: `${file} is in conflict: resolve it first.` }
+    if (unborn && c.status === 'A')
+      return { ok: false, error: 'There is no commit to go back to yet.' }
+    // git would write over a file that is on disk where the old one goes back to.
+    const back = c.status === 'D' ? c.path : c.from
+    if (back !== null && (await fileStamp(path.join(root, back))) !== 'gone')
+      return { ok: false, error: `${back} is on disk again: move it away first.` }
+    const spec = [c.path, ...(c.from === null ? [] : [c.from])].map(literal)
+    const from = unborn ? [] : ['--source=HEAD', '--staged']
+    await run(['restore', ...from, '--worktree', '--', ...spec], cwd, { slow: true })
+    return { ok: true, detail: `Discarded ${file}` }
   } catch (err) {
     return { ok: false, error: firstLine(err) }
   }

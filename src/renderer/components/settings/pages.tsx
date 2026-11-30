@@ -441,7 +441,13 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     desc: 'Your Wraithgrid sign-in on this computer.',
     icon: IconUser,
     cloud: true,
-    sections: [{ items: [item('Profile', Profile, 'photo name password plan sign out email')] }]
+    sections: [
+      {
+        items: [
+          item('Profile', Profile, 'photo name password plan sign out email devices computers')
+        ]
+      }
+    ]
   },
   {
     id: 'general',

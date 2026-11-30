@@ -54,6 +54,7 @@ import {
   gitRaceKeepArgs,
   gitRaceDiscardArgs,
   gitCommitArgs,
+  gitDiscardArgs,
   gitLogArgs,
   gitShowArgs,
   gitSwitchArgs,
@@ -186,6 +187,8 @@ import {
   snapshotTree,
   cloneRepo,
   commitAll,
+  commitFiles,
+  discardFile,
   gitDiff,
   gitStatus,
   listBranches,
@@ -1476,6 +1479,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   )
 
   /** Git runs here: a pane on another machine has its folder there (H5). */
+  const NO_REMOTE_FILES = 'Files of panes on another machine can’t be chosen from here yet.'
   const remoteFail = (paneId: string): { ok: false; error: string } | null =>
     machineOfPane(store.get(), paneId)
       ? fail('Branches of panes on another machine can’t be switched from here yet.')
@@ -1516,9 +1520,26 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       const cwd = paneCwd(a.paneId)
       if (!cwd) return fail('That pane is gone.')
       await deps.envReady
-      return commitAll(deps.git, cwd, a.message)
+      if (!a.files) return commitAll(deps.git, cwd, a.message)
+      if (machineOfPane(store.get(), a.paneId)) return fail(NO_REMOTE_FILES)
+      return commitFiles(deps.git, cwd, a.message, a.files)
     },
     fail('Could not commit')
+  )
+
+  handle(
+    IPC.gitDiscard,
+    gitDiscardArgs,
+    async (a): Promise<GitActionResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      if (machineOfPane(store.get(), a.paneId)) return fail(NO_REMOTE_FILES)
+      await deps.envReady
+      const r = await discardFile(deps.git, cwd, a.path, a.stamp)
+      if (r.ok) log(`discarded a file's changes in ${contractHome(cwd, homeDir)}`)
+      return r
+    },
+    fail('Could not discard it')
   )
 
   handle(

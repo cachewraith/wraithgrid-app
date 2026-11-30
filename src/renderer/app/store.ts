@@ -289,6 +289,8 @@ export interface AppState {
   modal: Modal | null
   /** Switches waiting for an answer, one dialog at a time, oldest first (#161). */
   switchAsks: SwitchAsk[]
+  /** What was just removed and can be put back, for a few seconds; only the latest. */
+  undo: { id: string; text: string; run: () => void } | null
   focusedPaneId: string | null
   zoomedPaneId: string | null
   closingPaneId: string | null
@@ -338,6 +340,8 @@ export interface AppState {
   createPane(input: NewPaneInput): string
   closePane(paneId: string, force?: boolean): void
   cancelClose(): void
+  /** Hides the Undo notice, and puts back what it offers if asked. */
+  closeUndo(id: string, putBack: boolean): void
   /** Adds or replaces an agent of a project's team (#79); it applies from its next start. */
   saveTeamAgent(wsId: string, agent: TeamAgent): void
   removeTeamAgent(wsId: string, agentId: string): void
@@ -674,13 +678,16 @@ export function autoTitle(pane: Pick<Pane, 'shell' | 'cwd'>): string {
   return pane.shell ? 'shell' : baseName(pane.cwd) === '~' ? 'home' : baseName(pane.cwd)
 }
 
-/** A chat's name from its first message, like a chat app's history: one line, ~6 words. */
+/**
+ * A chat's name from its first message, like a chat app's history: one line, long enough to
+ * fill a header alone on screen; narrower places cut it themselves.
+ */
 export function titleFromMessage(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim()
-  if (line.length <= 48) return line
-  const cut = line.slice(0, 48)
+  if (line.length <= 100) return line
+  const cut = line.slice(0, 100)
   const word = cut.lastIndexOf(' ')
-  return `${(word > 24 ? cut.slice(0, word) : cut).replace(/[\s,.;:!?-]+$/, '')}…`
+  return `${(word > 50 ? cut.slice(0, word) : cut).replace(/[\s,.;:!?-]+$/, '')}…`
 }
 
 /** Six or more visible panes switch to the compact 8-pane density. */
@@ -1107,6 +1114,13 @@ export function createAppStore({
       return id
     }
 
+    /** Only for what can truly be put back: `run` restores it exactly. */
+    const offerUndo = (text: string, run: () => void): void =>
+      set({ undo: { id: newId('u'), text, run } })
+
+    const dropJob = (id: string): void =>
+      get().updateConfig((c) => ({ ...c, schedules: c.schedules.filter((j) => j.id !== id) }))
+
     /** A History chat back into its project, without switching to it (a scheduled run). */
     const reopenQuiet = (wsId: string, paneId: string): boolean => {
       const s = get()
@@ -1455,6 +1469,7 @@ export function createAppStore({
       accountsMode: 'list',
       modal: null,
       switchAsks: [],
+      undo: null,
       focusedPaneId: null,
       zoomedPaneId: null,
       closingPaneId: null,
@@ -1681,14 +1696,33 @@ export function createAppStore({
           set({ closingPaneId: paneId, focusedPaneId: paneId })
           return
         }
-        const pane = findPane(get().config, paneId)?.pane
+        const found = findPane(get().config, paneId)
+        const pane = found?.pane
         // A conversation is kept in the project's History; an unused pane or a shell is not.
-        dropPane(paneId, !!pane && !pane.shell && pane.hasConversation)
+        const kept = !!pane && !pane.shell && pane.hasConversation
+        dropPane(paneId, kept)
+        const onDelete = get().config.settings.prefs.worktreeOnDelete
+        const lastOnWorktree =
+          !!pane &&
+          isWorktreeCwd(pane.cwd) &&
+          !get().config.workspaces.some((w) => w.panes.some((p) => p.cwd === pane.cwd))
+        const folderGoes = lastOnWorktree && onDelete !== 'keep'
+        if (found && kept && !folderGoes) {
+          const layoutOf = (): LayoutNode | null | undefined =>
+            get().config.workspaces.find((w) => w.id === found.ws.id)?.layout
+          const closed = layoutOf()
+          offerUndo(`Closed “${found.pane.title}”`, () => {
+            const same = layoutOf() === closed && paneIds(found.ws.layout).includes(paneId)
+            get().reopenChat(found.ws.id, paneId)
+            // Nothing moved meanwhile: back in its old place.
+            if (same && findPane(get().config, paneId))
+              get().updateConfig((c) =>
+                withWorkspace(c, found.ws.id, (w) => ({ ...w, layout: found.ws.layout }))
+              )
+          })
+        }
         // The last pane on a Wraithgrid worktree: offer to remove its folder.
-        if (pane && isWorktreeCwd(pane.cwd) && !get().modal) {
-          const used = get().config.workspaces.some((w) => w.panes.some((p) => p.cwd === pane.cwd))
-          const onDelete = get().config.settings.prefs.worktreeOnDelete
-          if (used || onDelete === 'keep') return
+        if (pane && folderGoes && !get().modal) {
           const ask = (): void => {
             if (!get().modal)
               set({ modal: { kind: 'removeWorktree', cwd: pane.cwd, title: pane.title } })
@@ -1707,6 +1741,13 @@ export function createAppStore({
 
       cancelClose() {
         set({ closingPaneId: null })
+      },
+
+      closeUndo(id, putBack) {
+        const undo = get().undo
+        if (undo?.id !== id) return
+        set({ undo: null })
+        if (putBack) undo.run()
       },
 
       saveTeamAgent(wsId, agent) {
@@ -1739,7 +1780,17 @@ export function createAppStore({
       },
 
       deleteJob(id) {
-        get().updateConfig((c) => ({ ...c, schedules: c.schedules.filter((j) => j.id !== id) }))
+        const at = get().config.schedules.findIndex((j) => j.id === id)
+        const job = get().config.schedules[at]
+        if (!job) return
+        dropJob(id)
+        offerUndo(job.oneShot ? 'Queued message canceled' : 'Scheduled chat deleted', () =>
+          get().updateConfig((c) =>
+            c.schedules.some((j) => j.id === id)
+              ? c
+              : { ...c, schedules: [...c.schedules.slice(0, at), job, ...c.schedules.slice(at)] }
+          )
+        )
       },
 
       setJobEnabled(id, enabled) {
@@ -1750,7 +1801,7 @@ export function createAppStore({
         const job = get().config.schedules.find((j) => j.id === id)
         if (!job) return
         const run = startJobRun(job)
-        if (job.oneShot && run.result === 'running') return get().deleteJob(id)
+        if (job.oneShot && run.result === 'running') return dropJob(id)
         patchJob(id, (j) => withRun(j, run))
       },
 
@@ -1816,7 +1867,7 @@ export function createAppStore({
           }
           // A queued message is done once sent (or when its chat is gone).
           if (cur.oneShot && run.result !== 'skipped') {
-            get().deleteJob(cur.id)
+            dropJob(cur.id)
             continue
           }
           patchJob(cur.id, (j) =>

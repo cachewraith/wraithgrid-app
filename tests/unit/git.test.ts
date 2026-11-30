@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -10,6 +10,8 @@ import {
   addWorktree,
   checkWorktree,
   commitAll,
+  commitFiles,
+  discardFile,
   explainWorktreeError,
   gitDiff,
   gitLog,
@@ -17,6 +19,7 @@ import {
   gitStatus,
   listBranches,
   parseBranches,
+  parseNameStatus,
   parseStatus,
   pullBranch,
   pullRequestLink,
@@ -27,7 +30,7 @@ import {
   worktreeDir,
   type GitRunner
 } from '../../src/main/git'
-import { parsePatch, sameDiff } from '../../src/renderer/lib/diff'
+import { lineNumbers, parsePatch, sameDiff } from '../../src/renderer/lib/diff'
 import { matches } from '../../src/renderer/lib/search'
 
 // An empty global git config, so the user's own config can't change results. Not
@@ -171,7 +174,10 @@ describe('with a real repository', { timeout: REAL_GIT_TIMEOUT }, () => {
       changed: 2
     })
     const d = await gitDiff(realGit, dir)
-    expect(d.ok && d.untracked).toEqual(['new.txt'])
+    expect(d.ok && d.changes.map((c) => [c.status, c.path])).toEqual([
+      ['M', 'a.txt'],
+      ['?', 'new.txt']
+    ])
     const files = d.ok ? parsePatch(d.patch) : []
     expect(files).toHaveLength(1)
     expect(files[0]).toMatchObject({ path: 'a.txt', added: 1, removed: 1 })
@@ -253,6 +259,176 @@ describe('with a real repository', { timeout: REAL_GIT_TIMEOUT }, () => {
     expect(await pullRequestLink(realGit, dir)).toEqual({
       ok: false,
       error: 'Pull requests open for GitHub and GitLab remotes only.'
+    })
+  })
+
+  const write = (name: string, text: string): Promise<void> => writeFile(path.join(dir, name), text)
+  const read = (name: string): Promise<string> => readFile(path.join(dir, name), 'utf8')
+  const status = async (): Promise<string[]> =>
+    (await realGit(['status', '--porcelain', '-z', '--untracked-files=all'], dir))
+      .split('\0')
+      .filter(Boolean)
+  const changed = async () => {
+    const d = await gitDiff(realGit, dir)
+    return d.ok ? d.changes : []
+  }
+  const discard = async (file: string, cwd = dir) =>
+    discardFile(realGit, cwd, file, (await changed()).find((c) => c.path === file)?.stamp ?? '')
+
+  /** a.txt edited, b partly staged, c.txt → d.txt, gone.txt deleted, two new files. */
+  const messy = async (): Promise<void> => {
+    await mkdir(path.join(dir, 'sub'))
+    await write('b.txt', 'b\n')
+    await write('c.txt', 'c1\nc2\nc3\n')
+    await write('gone.txt', 'g\n')
+    await write('sub/t[1].txt', 'x\n')
+    await write('sub/t1.txt', 'x\n')
+    await commitAll(realGit, dir, 'base')
+    await write('a.txt', 'two\n')
+    await write('b.txt', 'staged\n')
+    await realGit(['add', 'b.txt'], dir)
+    await write('b.txt', 'unstaged\n')
+    await realGit(['mv', 'c.txt', 'd.txt'], dir)
+    await rm(path.join(dir, 'gone.txt'))
+    await write('sub/t[1].txt', 'y\n')
+    await write('sub/t1.txt', 'y\n')
+    await write('n ü".txt', 'new\n')
+    await write('other.txt', 'other\n')
+  }
+
+  it('commits only the chosen files and leaves the others as they were', async () => {
+    await messy()
+    expect((await changed()).map((c) => [c.status, c.from, c.path])).toEqual([
+      ['M', null, 'a.txt'],
+      ['M', null, 'b.txt'],
+      ['R', 'c.txt', 'd.txt'],
+      ['D', null, 'gone.txt'],
+      ['M', null, 'sub/t1.txt'],
+      ['M', null, 'sub/t[1].txt'],
+      ['?', null, 'n ü".txt'],
+      ['?', null, 'other.txt']
+    ])
+    // From a subfolder too: paths are the repo's. `t[1].txt` is a name, not a pattern.
+    const files = ['d.txt', 'gone.txt', 'sub/t[1].txt', 'n ü".txt']
+    const r = await commitFiles(realGit, path.join(dir, 'sub'), 'some', files)
+    expect(r.ok && r.detail).toMatch(/^Committed [0-9a-f]+$/)
+    expect(
+      (await realGit(['show', '--name-status', '-M', '-z', '--format=', 'HEAD'], dir))
+        .split('\0')
+        .filter(Boolean)
+    ).toEqual(['R100', 'c.txt', 'd.txt', 'D', 'gone.txt', 'A', 'n ü".txt', 'M', 'sub/t[1].txt'])
+    expect(await status()).toEqual([' M a.txt', 'MM b.txt', ' M sub/t1.txt', '?? other.txt'])
+    expect(await realGit(['show', ':b.txt'], dir)).toBe('staged\n')
+    expect(await read('b.txt')).toBe('unstaged\n')
+  })
+
+  it('refuses paths git does not list, and puts new files back when a commit fails', async () => {
+    await messy()
+    const before = await status()
+    for (const bad of ['../x', '/etc/passwd', '--amend', ':/', '.', '.git/config', 'a.tx?'])
+      expect(await commitFiles(realGit, dir, 'm', ['a.txt', bad])).toEqual({
+        ok: false,
+        error: `${bad} has no changes any more.`
+      })
+    expect(await commitFiles(realGit, dir, 'm', [])).toMatchObject({ ok: false })
+    expect(await commitFiles(realGit, dir, ' ', ['a.txt'])).toMatchObject({ ok: false })
+    await writeFile(path.join(dir, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    expect((await commitFiles(realGit, dir, 'm', ['a.txt', 'other.txt'])).ok).toBe(false)
+    expect(await status()).toEqual(before)
+  })
+
+  it('makes a first commit of chosen files', async () => {
+    const fresh = path.join(wt, 'fresh')
+    await mkdir(fresh)
+    await realGit(['init', '-q'], fresh)
+    await writeFile(path.join(fresh, 'x'), 'x')
+    await writeFile(path.join(fresh, 'y'), 'y')
+    const d = await gitDiff(realGit, fresh)
+    expect(d.ok && d.changes.map((c) => c.path)).toEqual(['x', 'y'])
+    expect((await commitFiles(realGit, fresh, 'first', ['x'])).ok).toBe(true)
+    expect(await realGit(['status', '--porcelain'], fresh)).toBe('?? y\n')
+  })
+
+  it('discards one file of any kind and touches nothing else', async () => {
+    await messy()
+    await write('added.txt', 'a\n')
+    await realGit(['add', 'added.txt'], dir)
+    expect(await discard('a.txt')).toEqual({ ok: true, detail: 'Discarded a.txt' })
+    expect(await read('a.txt')).toBe('one\n')
+    for (const f of ['b.txt', 'd.txt', 'gone.txt', 'sub/t[1].txt', 'added.txt'])
+      expect(await discard(f, path.join(dir, 'sub'))).toEqual({
+        ok: true,
+        detail: `Discarded ${f}`
+      })
+    expect(await read('c.txt')).toBe('c1\nc2\nc3\n')
+    expect(await read('gone.txt')).toBe('g\n')
+    expect(await discard('n ü".txt')).toEqual({ ok: true, detail: 'Deleted n ü".txt' })
+    expect(await status()).toEqual([' M sub/t1.txt', '?? other.txt'])
+  })
+
+  it('discards nothing that was not shown: changed, gone, in the way or outside', async () => {
+    await messy()
+    const listed = await changed()
+    const stampOf = (f: string): string => listed.find((c) => c.path === f)!.stamp
+    await write('a.txt', 'six\n')
+    await write('other.txt', 'more\n')
+    for (const f of ['a.txt', 'other.txt'])
+      expect(await discardFile(realGit, dir, f, stampOf(f))).toEqual({
+        ok: false,
+        error: `${f} changed just now. Look at it again first.`
+      })
+    expect(await read('a.txt')).toBe('six\n')
+    for (const bad of ['../x', '/etc/passwd', '--', '.git/config', 'sub', ''])
+      expect((await discardFile(realGit, dir, bad, 'gone')).ok).toBe(false)
+    // A new file where the renamed one was, or a deleted one put back, is not overwritten.
+    await write('c.txt', 'mine\n')
+    expect((await discard('d.txt')).ok).toBe(false)
+    expect(await read('c.txt')).toBe('mine\n')
+    await realGit(['rm', '-q', '--cached', 'a.txt'], dir)
+    expect((await discard('a.txt')).ok).toBe(false)
+    expect(await read('a.txt')).toBe('six\n')
+    // A repository inside this one is a folder.
+    await mkdir(path.join(dir, 'nested'))
+    await realGit(['init', '-q'], path.join(dir, 'nested'))
+    await writeFile(path.join(dir, 'nested', 'f'), 'f')
+    await realGit(['add', 'f'], path.join(dir, 'nested'))
+    await realGit(['commit', '-qm', 'n'], path.join(dir, 'nested'))
+    expect(await discard('nested/')).toMatchObject({ ok: false })
+    expect((await lstat(path.join(dir, 'nested', 'f'))).isFile()).toBe(true)
+  })
+
+  it.skipIf(process.platform === 'win32')('never follows a symlink out of the repo', async () => {
+    const out = path.join(wt, 'out')
+    await mkdir(out)
+    await writeFile(path.join(out, 'f.txt'), 'outside\n')
+    // An untracked link goes; what it points at stays.
+    await symlink(path.join(out, 'f.txt'), path.join(dir, 'link'))
+    expect((await discard('link')).ok).toBe(true)
+    expect(await readFile(path.join(out, 'f.txt'), 'utf8')).toBe('outside\n')
+    // A tracked folder swapped for a link: its files are listed as deleted.
+    await mkdir(path.join(dir, 'sub'))
+    await write('sub/f.txt', 'in\n')
+    await write('sub/g.txt', 'in\n')
+    await commitAll(realGit, dir, 'sub')
+    await rm(path.join(dir, 'sub'), { recursive: true })
+    await symlink(out, path.join(dir, 'sub'))
+    for (const f of ['sub/f.txt', 'sub/g.txt']) expect((await discard(f)).ok).toBe(false)
+    expect(await readFile(path.join(out, 'f.txt'), 'utf8')).toBe('outside\n')
+    await expect(lstat(path.join(out, 'g.txt'))).rejects.toThrow()
+    expect((await lstat(path.join(dir, 'sub'))).isSymbolicLink()).toBe(true)
+  })
+
+  it('leaves a conflicted file alone', async () => {
+    await realGit(['checkout', '-qb', 'feat'], dir)
+    await write('a.txt', 'feat\n')
+    await commitAll(realGit, dir, 'feat')
+    await realGit(['checkout', '-q', 'main'], dir)
+    await write('a.txt', 'main\n')
+    await commitAll(realGit, dir, 'main')
+    await realGit(['merge', 'feat'], dir).catch(() => undefined)
+    expect(await discard('a.txt')).toEqual({
+      ok: false,
+      error: 'a.txt is in conflict: resolve it first.'
     })
   })
 
@@ -513,13 +689,81 @@ describe('pull and history (real git)', { timeout: REAL_GIT_TIMEOUT }, () => {
   })
 })
 
+describe('changed files', () => {
+  it('reads statuses, renames and conflicts', () => {
+    const of = (out: string) => parseNameStatus(out).map((c) => [c.status, c.from, c.path])
+    expect(of('M\0a b\0R087\0old\0new\0D\0x\0')).toEqual([
+      ['M', null, 'a b'],
+      ['R', 'old', 'new'],
+      ['D', null, 'x']
+    ])
+    expect(of('U\0c\0M\0c\0')).toEqual([['U', null, 'c']])
+    expect(of('')).toEqual([])
+  })
+
+  it('names quoted files as they are on disk', () => {
+    const files = parsePatch(
+      [
+        'diff --git "a/n \\303\\274\\".txt" "b/n \\303\\274\\".txt"',
+        '--- "a/n \\303\\274\\".txt"',
+        '+++ "b/n \\303\\274\\".txt"',
+        '@@ -1 +1 @@',
+        '-a',
+        '+b',
+        'diff --git "a/\\tq" b/r',
+        'similarity index 100%',
+        'rename from "\\tq"',
+        'rename to r'
+      ].join('\n')
+    )
+    expect(files.map((f) => [f.oldPath, f.path])).toEqual([
+      [null, 'n ü".txt'],
+      ['\tq', 'r']
+    ])
+  })
+
+  it('numbers each line from its hunk', () => {
+    const [f] = parsePatch(
+      [
+        'diff --git a/x b/x',
+        '@@ -9,3 +9,3 @@ fn',
+        ' keep',
+        '-old',
+        '+new',
+        '+more',
+        ' end',
+        '@@ -40 +41,0 @@',
+        '-last',
+        '\\ No newline at end of file'
+      ].join('\n')
+    )
+    expect(lineNumbers(f!.lines).map((l) => [l.old, l.new])).toEqual([
+      [null, null],
+      [9, 9],
+      [10, null],
+      [null, 10],
+      [null, 11],
+      [11, 12],
+      [null, null],
+      [40, null],
+      [null, null]
+    ])
+  })
+})
+
 describe('same diff (#139)', () => {
-  const ok = (patch: string, untracked: string[] = []) =>
-    ({ ok: true, patch, truncated: false, untracked }) as const
+  const ok = (patch: string, untracked: string[] = [], stamp = '1') => ({
+    ok: true as const,
+    patch,
+    truncated: false,
+    changes: untracked.map((path) => ({ path, from: null, status: '?', stamp }))
+  })
   it('tells a changed patch or untracked list apart, and errors by message', () => {
     expect(sameDiff(ok('a'), ok('a', []))).toBe(true)
     expect(sameDiff(ok('a'), ok('a2'))).toBe(false)
     expect(sameDiff(ok('a', ['x']), ok('a', ['y']))).toBe(false)
+    // Touched on disk: its stamp moves, so a discard is not refused for it.
+    expect(sameDiff(ok('a', ['x']), ok('a', ['x'], '2'))).toBe(false)
     expect(sameDiff({ ok: false, error: 'e' }, { ok: false, error: 'e' })).toBe(true)
     expect(sameDiff({ ok: false, error: 'e' }, ok(''))).toBe(false)
   })

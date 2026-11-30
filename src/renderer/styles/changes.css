@@ -1,0 +1,140 @@
+/* The Changes panel's line numbers, include boxes and discard (#175); the Undo notice; the
+   signed-in computers of Settings → Profile. Plain rows, colour only for state. */
+
+/* ---- Changes --------------------------------------------------------------------------- */
+
+.df-top {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.df-top > .df-hd {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.df-inc {
+  margin: 0 2px 0 8px;
+}
+.df-x {
+  margin: 0 4px 0 0;
+  opacity: 0;
+}
+.df:hover > .df-top > .df-x,
+.df-list li:hover .df-x,
+.df-top:focus-within > .df-x {
+  opacity: 1;
+}
+@media (hover: none) {
+  .df-x {
+    opacity: 1;
+  }
+}
+.df-ask {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hair);
+}
+.df-ask span {
+  overflow-wrap: anywhere;
+}
+.df-ask .err {
+  color: var(--err);
+}
+.dp .df-list {
+  padding: 0 0 6px;
+  list-style: none;
+}
+.df-list .df-top {
+  min-height: 28px;
+  padding-right: 4px;
+}
+.df-path {
+  flex: 1;
+  min-width: 0;
+  padding-left: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.df-body .dl {
+  padding-left: 0;
+}
+.df-body .dl-hunk,
+.df-body .dl-meta {
+  padding-left: 10px;
+}
+/* Drawn from data-n, so a copied selection is code only. */
+.dl-no {
+  display: inline-block;
+  width: calc(var(--dl-ch, 3ch) + 18px);
+  padding-right: 8px;
+  text-align: right;
+  color: var(--fa);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.dl-no + .dl-no {
+  width: calc(var(--dl-ch, 3ch) + 8px);
+}
+.dl-no::before {
+  content: attr(data-n);
+}
+
+/* ---- Undo ------------------------------------------------------------------------------ */
+
+.undo {
+  position: fixed;
+  right: 14px;
+  bottom: 8px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 28px));
+  padding: 3px 6px 3px 14px;
+  border-radius: var(--row-r);
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    var(--shadow-pop);
+  font-size: 13px;
+  color: var(--tx);
+  animation: undo-in var(--ui-time) var(--ui-ease);
+}
+.undo-t {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.undo .btn {
+  flex: none;
+}
+@keyframes undo-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+/* ---- Profile: signed-in devices -------------------------------------------------------- */
+
+.devs {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dev {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: calc(8px * var(--dens, 1)) 0;
+  border-top: 1px solid var(--hair);
+}
+.dev-err {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
