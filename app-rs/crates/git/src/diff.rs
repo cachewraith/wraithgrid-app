@@ -179,7 +179,7 @@ pub fn parse_patch(patch: &str) -> Vec<DiffFile> {
 pub fn same_diff(a: &Result<GitDiff, String>, b: &Result<GitDiff, String>) -> bool {
     match (a, b) {
         (Ok(a), Ok(b)) => {
-            a.patch == b.patch && a.truncated == b.truncated && a.untracked == b.untracked
+            a.patch == b.patch && a.truncated == b.truncated && a.changes == b.changes
         }
         (Err(a), Err(b)) => a == b,
         _ => false,
@@ -189,6 +189,7 @@ pub fn same_diff(a: &Result<GitDiff, String>, b: &Result<GitDiff, String>) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::GitChange;
 
     #[test]
     fn splits_files_and_counts_lines_with_renames_new_files_and_binaries() {
@@ -280,7 +281,15 @@ mod tests {
             Ok(GitDiff {
                 patch: patch.into(),
                 truncated: false,
-                untracked: untracked.iter().map(|f| f.to_string()).collect(),
+                changes: untracked
+                    .iter()
+                    .map(|f| GitChange {
+                        path: f.to_string(),
+                        from: None,
+                        status: "?".into(),
+                        stamp: "1".into(),
+                    })
+                    .collect(),
             })
         };
         let err = |e: &str| -> Result<GitDiff, String> { Err(e.into()) };

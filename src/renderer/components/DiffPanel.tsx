@@ -1,44 +1,57 @@
 // The git diff of the focused pane's folder, beside the grid: what the agent changed since
-// the last commit, file by file; it refreshes when the change count moves. History shows the
-// commits as a graph (a page at a time) and opens any commit's diff. Its footer commits
-// everything, pulls, pushes and opens the pull-request page, each only on a click; push /
-// pull request (they leave this machine) and a pull over uncommitted changes after a confirm.
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+// the last commit, file by file; it refreshes when the change count moves. A file can be left
+// out of the commit, or its changes thrown away (after a confirm). History shows the commits as
+// a graph (a page at a time) and opens any commit's diff. Its footer commits, pulls, pushes and
+// opens the pull-request page, each only on a click; push / pull request (they leave this
+// machine) and a pull over uncommitted changes after a confirm.
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN } from '@shared/types'
-import type { GitCommit, GitDiffResult, GitShowResult } from '@shared/ipc-contract'
+import type { GitChange, GitCommit, GitDiffResult, GitShowResult } from '@shared/ipc-contract'
 import { useActions, useApp, useServices, usePref } from '../app/services'
 import { findPane, type GitAsk } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
-import { parsePatch, sameDiff, type DiffFile } from '../lib/diff'
+import { lineNumbers, parsePatch, sameDiff, type DiffFile } from '../lib/diff'
 import { layoutGraph, refLabels, type GraphRow } from '../lib/commit-graph'
 import { ago } from '../lib/time'
 import { EdgeResizer } from './EdgeResizer'
-import { IconBranch, IconChevron, IconClose, IconRestart } from './icons'
+import { IconBranch, IconChevron, IconClose, IconRestart, IconRewind, IconTrash } from './icons'
+
+/** A line number: drawn by CSS, so selecting the code never copies it. */
+function LineNo({ n }: { n: number | null }) {
+  return <span className="dl-no" data-n={n ?? ''} aria-hidden="true" />
+}
+
+interface Side {
+  text: string
+  n: number | null
+}
 
 /** Old on the left, new on the right; a run of changes lines up row by row. */
-function SplitBody({ lines }: { lines: DiffFile['lines'] }) {
-  const rows: { left: string | null; right: string | null; full?: string }[] = []
-  let del: string[] = []
-  let add: string[] = []
+function SplitBody({ lines, style }: { lines: DiffFile['lines']; style: CSSProperties }) {
+  const rows: { left: Side | null; right: Side | null; full?: string }[] = []
+  const nos = lineNumbers(lines)
+  let del: Side[] = []
+  let add: Side[] = []
   const flush = (): void => {
     for (let i = 0; i < Math.max(del.length, add.length); i++)
       rows.push({ left: del[i] ?? null, right: add[i] ?? null })
     del = []
     add = []
   }
-  for (const l of lines) {
-    if (l.kind === 'del') del.push(l.text)
-    else if (l.kind === 'add') add.push(l.text)
+  lines.forEach((l, i) => {
+    const no = nos[i]!
+    if (l.kind === 'del') del.push({ text: l.text, n: no.old })
+    else if (l.kind === 'add') add.push({ text: l.text, n: no.new })
     else {
       flush()
       if (l.kind === 'hunk' || l.kind === 'meta')
         rows.push({ left: null, right: null, full: l.text })
-      else rows.push({ left: l.text, right: l.text })
+      else rows.push({ left: { text: l.text, n: no.old }, right: { text: l.text, n: no.new } })
     }
-  }
+  })
   flush()
   return (
-    <div className="df-body df-split">
+    <div className="df-body df-split" style={style}>
       {rows.map((r, i) =>
         r.full !== undefined ? (
           <div key={i} className="dl dl-hunk">
@@ -46,11 +59,13 @@ function SplitBody({ lines }: { lines: DiffFile['lines'] }) {
           </div>
         ) : (
           <div key={i} className="df-pair">
-            <div className={r.left !== null && r.left !== r.right ? 'dl dl-del' : 'dl'}>
-              {r.left}
+            <div className={r.left && r.left.text !== r.right?.text ? 'dl dl-del' : 'dl'}>
+              <LineNo n={r.left?.n ?? null} />
+              {r.left?.text}
             </div>
-            <div className={r.right !== null && r.left !== r.right ? 'dl dl-add' : 'dl'}>
-              {r.right}
+            <div className={r.right && r.left?.text !== r.right.text ? 'dl dl-add' : 'dl'}>
+              <LineNo n={r.right?.n ?? null} />
+              {r.right?.text}
             </div>
           </div>
         )
@@ -59,50 +74,158 @@ function SplitBody({ lines }: { lines: DiffFile['lines'] }) {
   )
 }
 
+function UnifiedBody({ lines, style }: { lines: DiffFile['lines']; style: CSSProperties }) {
+  const nos = lineNumbers(lines)
+  return (
+    <pre className="df-body" style={style}>
+      {lines.map((l, i) =>
+        l.kind === 'hunk' || l.kind === 'meta' ? (
+          <div key={i} className={`dl dl-${l.kind}`}>
+            {l.text}
+          </div>
+        ) : (
+          <div key={i} className={`dl dl-${l.kind}`}>
+            <LineNo n={nos[i]!.old} />
+            <LineNo n={nos[i]!.new} />
+            {`${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}${l.text}`}
+          </div>
+        )
+      )}
+    </pre>
+  )
+}
+
 export function FileDiff({
   file,
-  initiallyOpen = true
+  initiallyOpen = true,
+  before,
+  after,
+  below
 }: {
   file: DiffFile
   initiallyOpen?: boolean
+  /** Around the name: the include checkbox, the discard button and its confirm (Changes only). */
+  before?: ReactNode
+  after?: ReactNode
+  below?: ReactNode
 }) {
   const [open, setOpen] = useState(initiallyOpen)
   const split = usePref('diffLayout') === 'split'
   const name = file.path.split('/').pop() ?? file.path
   const dir = file.path.slice(0, file.path.length - name.length)
+  // Wide enough for the file's last line number, the same on every line.
+  const style = useMemo(() => {
+    const last = lineNumbers(file.lines).reduce((n, l) => Math.max(n, l.old ?? 0, l.new ?? 0), 0)
+    return { '--dl-ch': `${String(last).length}ch` } as CSSProperties
+  }, [file.lines])
+  const Body = split ? SplitBody : UnifiedBody
   return (
     <div className="df">
-      <button className="df-hd" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <IconChevron small className={`df-chev${open ? ' open' : ''}`} />
-        <span
-          className="df-name"
-          title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
-        >
-          {dir ? <span className="df-dir">{dir}</span> : null}
-          {name}
-        </span>
-        {file.status !== 'modified' ? <span className="df-tag">{file.status}</span> : null}
-        <span className="df-n">
-          <span className="add">+{file.added}</span> <span className="del">−{file.removed}</span>
-        </span>
-      </button>
+      <div className="df-top">
+        {before}
+        <button className="df-hd" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <IconChevron small className={`df-chev${open ? ' open' : ''}`} />
+          <span
+            className="df-name"
+            title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+          >
+            {dir ? <span className="df-dir">{dir}</span> : null}
+            {name}
+          </span>
+          {file.status !== 'modified' ? <span className="df-tag">{file.status}</span> : null}
+          <span className="df-n">
+            <span className="add">+{file.added}</span> <span className="del">−{file.removed}</span>
+          </span>
+        </button>
+        {after}
+      </div>
+      {below}
       {open ? (
         file.binary ? (
           <div className="df-note">Binary file</div>
-        ) : split ? (
-          <SplitBody lines={file.lines} />
         ) : (
-          <pre className="df-body">
-            {file.lines.map((l, i) => (
-              <div key={i} className={`dl dl-${l.kind}`}>
-                {l.kind === 'hunk' || l.kind === 'meta'
-                  ? l.text
-                  : `${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}${l.text}`}
-              </div>
-            ))}
-          </pre>
+          <Body lines={file.lines} style={style} />
         )
       ) : null}
+    </div>
+  )
+}
+
+/** Whether the next commit takes the file. */
+function Include({
+  path,
+  on,
+  onChange
+}: {
+  path: string
+  on: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <input
+      type="checkbox"
+      className="df-inc"
+      checked={on}
+      aria-label={`Include ${path} in the commit`}
+      title={on ? 'In the next commit' : 'Left out of the next commit'}
+      onChange={(e) => onChange(e.target.checked)}
+    />
+  )
+}
+
+/** A discard deletes the file when the last commit does not have it. */
+const isNew = (c: GitChange): boolean => c.status === '?' || c.status === 'A'
+/** Folders (a nested repository, a submodule) and conflicts are not one click's work. */
+const canDiscard = (c: GitChange): boolean => c.stamp !== 'dir' && c.status !== 'U'
+
+/** Names the file before its changes go; a refusal stays here to be read. */
+function DiscardAsk({
+  paneId,
+  change,
+  onClose,
+  onDone
+}: {
+  paneId: string
+  change: GitChange
+  onClose: () => void
+  onDone: () => void
+}) {
+  const { api } = useServices()
+  const hidden = usePref('diffIgnoreWhitespace')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const discard = async (): Promise<void> => {
+    setBusy(true)
+    const r = await api.git.discard(paneId, change.path, change.stamp)
+    setBusy(false)
+    if (r.ok) onDone()
+    else setError(r.error)
+  }
+  return (
+    <div
+      className="dp-ask df-ask"
+      role="alert"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          onClose()
+        }
+      }}
+    >
+      <span className={error ? 'err' : undefined}>
+        {error ??
+          (isNew(change)
+            ? `Delete ${change.path}? It is in no commit, so it cannot be brought back.`
+            : `Discard the changes in ${change.path}${hidden ? ', hidden whitespace changes too' : ''}? This cannot be undone.`)}
+      </span>
+      <button className="btn gh sm" autoFocus onClick={onClose}>
+        {error ? 'Close' : 'Cancel'}
+      </button>
+      {error ? null : (
+        <button className="btn dng sm" disabled={busy} onClick={() => void discard()}>
+          {isNew(change) ? 'Delete' : 'Discard'}
+        </button>
+      )}
     </div>
   )
 }
@@ -125,12 +248,15 @@ function GitActions({
   paneId,
   branch,
   changed,
+  files,
   ahead,
   behind
 }: {
   paneId: string
   branch: string | null
   changed: number
+  /** The files to commit; null: everything. */
+  files: string[] | null
   ahead: number
   behind: number
 }) {
@@ -142,6 +268,7 @@ function GitActions({
   const [busy, setBusy] = useState<GitAction | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const msgRef = useRef<HTMLTextAreaElement>(null)
+  const canCommit = !!changed && files?.length !== 0
   // Commit / pull / push from the top bar's Git menu (#162): the same as these buttons, once per
   // ask; a pull or push waits for its confirm here, so the menu never sends anything by itself.
   const ask = useApp((s) => (s.gitAsk?.paneId === paneId ? s.gitAsk : null))
@@ -157,7 +284,7 @@ function GitActions({
     setResult(null)
     const r =
       what === 'commit'
-        ? await api.git.commit(paneId, message)
+        ? await api.git.commit(paneId, message, files)
         : what === 'push'
           ? await api.git.push(paneId)
           : what === 'pull'
@@ -186,7 +313,7 @@ function GitActions({
         rows={2}
         onChange={(e) => setMessage(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && message.trim()) {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canCommit && message.trim()) {
             e.preventDefault()
             void run('commit')
           }
@@ -206,11 +333,19 @@ function GitActions({
         <div className="dp-acts">
           <button
             className="btn pri sm"
-            disabled={!changed || !message.trim() || !!busy}
+            disabled={!canCommit || !message.trim() || !!busy}
             onClick={() => void run('commit')}
-            title="Stage every change and commit (Ctrl+Enter)"
+            title={
+              files
+                ? 'Commit only the checked files (Ctrl+Enter)'
+                : 'Stage every change and commit (Ctrl+Enter)'
+            }
           >
-            {busy === 'commit' ? 'Committing…' : `Commit all${changed ? ` (${changed})` : ''}`}
+            {busy === 'commit'
+              ? 'Committing…'
+              : files
+                ? `Commit ${files.length} ${files.length === 1 ? 'file' : 'files'}`
+                : `Commit all${changed ? ` (${changed})` : ''}`}
           </button>
           <button
             className="btn sm"
@@ -446,7 +581,11 @@ export function DiffPanel() {
   const [tab, setTab] = useState<'changes' | 'history'>('changes')
   // Each fetch is stamped with what it was for; a stale stamp means a newer one is loading.
   const stamp = `${paneId}:${nonce}:${git?.changed}:${git?.branch}`
-  const [loaded, setLoaded] = useState<{ stamp: string; result: GitDiffResult } | null>(null)
+  const [loaded, setLoaded] = useState<{
+    paneId: string
+    stamp: string
+    result: GitDiffResult
+  } | null>(null)
   const loading = loaded?.stamp !== stamp
 
   // Refetch when the pane changes, git reports a different set of changes, or on Refresh.
@@ -454,7 +593,7 @@ export function DiffPanel() {
     if (!paneId) return
     let live = true
     void api.git.diff(paneId).then((result) => {
-      if (live) setLoaded({ stamp, result })
+      if (live) setLoaded({ paneId, stamp, result })
     })
     return () => {
       live = false
@@ -471,46 +610,123 @@ export function DiffPanel() {
       void api.git.diff(paneId).then((result) => {
         busy = false
         setLoaded((cur) =>
-          cur?.stamp === stamp && !sameDiff(cur.result, result) ? { stamp, result } : cur
+          cur?.stamp === stamp && !sameDiff(cur.result, result) ? { ...cur, result } : cur
         )
       })
     }, DIFF_POLL_MS)
     return () => clearInterval(t)
   }, [api, paneId, stamp])
-  const result = loaded?.result ?? null
+  // Never another pane's files: they are committed and discarded by path.
+  const result = loaded && loaded.paneId === paneId ? loaded.result : null
 
   const files = useMemo(() => (result?.ok ? parsePatch(result.patch) : []), [result])
   const added = files.reduce((n, f) => n + f.added, 0)
   const removed = files.reduce((n, f) => n + f.removed, 0)
-  const untracked = result?.ok ? result.untracked : []
+  // Files left out of the commit, and the one asked about, are this pane's.
+  const [out, setOut] = useState<{ paneId: string; paths: ReadonlySet<string> } | null>(null)
+  const left = out && out.paneId === paneId ? out.paths : null
+  const [asking, setAsking] = useState<{ paneId: string; change: GitChange } | null>(null)
+  const remote = useApp((s) =>
+    s.focusedPaneId ? !!findPane(s.config, s.focusedPaneId)?.ws.machineId : false
+  )
+  const changes = result?.ok ? result.changes : []
+  const byPath = new Map(changes.map((c) => [c.path, c]))
+  const shown = new Set(files.map((f) => f.path))
+  const picked = changes.filter((c) => !left?.has(c.path))
+  // No list while something is left out: nothing to commit, rather than everything.
+  const commit =
+    !left?.size || (changes.length > 0 && picked.length === changes.length)
+      ? null
+      : picked.map((c) => c.path)
+  const include = (path: string, on: boolean): void => {
+    if (!paneId) return
+    const paths = new Set(left)
+    if (on) paths.delete(path)
+    else paths.add(path)
+    setOut({ paneId, paths })
+  }
+  const checkbox = (c: GitChange): ReactNode =>
+    remote ? null : (
+      <Include path={c.path} on={!left?.has(c.path)} onChange={(on) => include(c.path, on)} />
+    )
+  const discardButton = (c: GitChange): ReactNode =>
+    paneId && !remote && canDiscard(c) ? (
+      <button
+        className="icon-btn sm df-x"
+        aria-label={`Discard changes in ${c.path}`}
+        title={isNew(c) ? 'Delete file' : 'Discard changes'}
+        onClick={() => setAsking({ paneId, change: c })}
+      >
+        {isNew(c) ? <IconTrash small /> : <IconRewind small />}
+      </button>
+    ) : null
+  const ask = (c: GitChange): ReactNode =>
+    asking && asking.paneId === paneId && asking.change.path === c.path ? (
+      <DiscardAsk
+        paneId={asking.paneId}
+        change={asking.change}
+        onClose={() => setAsking(null)}
+        onDone={() => {
+          setAsking(null)
+          setNonce((n) => n + 1)
+          void actions.refreshGit()
+        }}
+      />
+    ) : null
+  /** Changed files with no diff to show: untracked, or past the cut of a huge diff. */
+  const plain = (title: string, list: GitChange[]): ReactNode =>
+    list.length ? (
+      <div className="df">
+        <div className="df-hd static">
+          <span className="df-name">{title}</span>
+          <span className="df-n">{list.length}</span>
+        </div>
+        <ul className="df-list">
+          {list.map((c) => (
+            <li key={c.path}>
+              <div className="df-top">
+                {checkbox(c)}
+                <span className="df-path" title={c.path}>
+                  {c.path}
+                </span>
+                {discardButton(c)}
+              </div>
+              {ask(c)}
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null
+  const untracked = changes.filter((c) => c.status === '?')
 
-  let body: React.ReactNode
+  let body: ReactNode
   if (!pane) body = <div className="dp-empty">Focus a pane to see its changes.</div>
   else if (git && !git.repo)
     body = <div className="dp-empty">{pane.title} is not in a git repository.</div>
   else if (!result) body = <div className="dp-empty">Loading…</div>
   else if (!result.ok) body = <div className="dp-empty">{result.error}</div>
-  else if (files.length === 0 && untracked.length === 0)
+  else if (files.length === 0 && changes.length === 0)
     body = <div className="dp-empty">No changes since the last commit.</div>
   else
     body = (
       <>
-        {files.map((f) => (
-          <FileDiff key={f.path} file={f} />
-        ))}
-        {untracked.length ? (
-          <div className="df">
-            <div className="df-hd static">
-              <span className="df-name">Untracked</span>
-              <span className="df-n">{untracked.length}</span>
-            </div>
-            <ul className="df-list">
-              {untracked.map((u) => (
-                <li key={u}>{u}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        {files.map((f) => {
+          const c = byPath.get(f.path)
+          return (
+            <FileDiff
+              key={f.path}
+              file={f}
+              before={c ? checkbox(c) : null}
+              after={c ? discardButton(c) : null}
+              below={c ? ask(c) : null}
+            />
+          )
+        })}
+        {plain(
+          'Not shown',
+          changes.filter((c) => c.status !== '?' && !shown.has(c.path))
+        )}
+        {plain('Untracked', untracked)}
         {result.truncated ? (
           <div className="dp-empty">The diff is too large; only the first part is shown.</div>
         ) : null}
@@ -609,6 +825,7 @@ export function DiffPanel() {
           paneId={paneId}
           branch={git.branch}
           changed={git.changed}
+          files={commit}
           ahead={git.ahead}
           behind={git.behind}
         />

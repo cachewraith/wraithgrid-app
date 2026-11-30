@@ -46,7 +46,7 @@ react-resizable-panels, @dnd-kit. Tests: Vitest (unit), Playwright (Electron e2e
 - `src/shared/whats-new.ts`: WHATS-NEW.md → per-version notes (app bundle via `?raw`, and `scripts/release-notes.ts` for the release body); `noteParts` = New/Feature/Fix tables → items for About; `components/AboutView.tsx` = About (#124: Updates card + install steps, versions beside notes as cards) `src/main/update-notify.ts`: OS notification for a new release, once per version (`update-notified.json` in userData)
 - `src/main/paths.ts`: config/account/worktree paths, `isStrictlyInside` guard `src/main/folders.ts`: the folder picker's listing (one folder's subfolders, git marks, branch from `.git/HEAD`); `fs:listFolder`/`fs:reveal`
 - Rewind (#170): `app-rs/crates/git/src/checkpoint.rs` (snapshot/preview/restore, refs `refs/wraithgrid/checkpoints/<pane>/<turn>[.end]`, `refs/wraithgrid/undo/<pane>`) run by `desktop-rs/src/ipc/chat/checkpoints.rs` (one worker thread, in order; `chat:send` with `checkpoint` waits for it; `chat:rewindPreview`/`chat:rewind`); Electron twin `src/main/chat/checkpoints.ts`; UI `components/RewindDialog.tsx` + `lib/rewind.ts`; conversation side = `rewindThread` + `ChatThread.seed`
-- `src/main/git.ts`: git status/diff for a pane's folder, worktrees (new branch, or an existing local/remote one, #162), commit/push/pull, history pages (`gitLog`) and one commit's patch (`gitShow`), `cloneRepo` for New project → Git repository (rules in `src/shared/git-url.ts`; Tauri: `app-rs/crates/git/src/clone.rs`) (execFile via injected runner) `src/preload/index.ts`: typed bridge; renderer never sees ipcRenderer
+- `src/main/git.ts`: git status/diff for a pane's folder, the changed files one by one (`listChanges`, `commitFiles`, `discardFile`; Tauri: `app-rs/crates/git/src/files.rs`), worktrees (new branch, or an existing local/remote one, #162), commit/push/pull, history pages (`gitLog`) and one commit's patch (`gitShow`), `cloneRepo` for New project → Git repository (rules in `src/shared/git-url.ts`; Tauri: `app-rs/crates/git/src/clone.rs`) (execFile via injected runner) `src/preload/index.ts`: typed bridge; renderer never sees ipcRenderer
 - `src/shared/ipc-channels.ts`: the complete IPC channel list `src/shared/ipc-contract.ts`: zod schemas for IPC args/events
 - `src/shared/schema.ts`: persisted config schema, migrate/sanitize/parse `src/shared/agent-clis.ts`: agent CLI registry (bin, config-dir var, sign-in isolation, image paste, new-line key, resume args, approval prompt); add a CLI here
 - `src/shared/types.ts`: domain types, themes, accents, palettes, fonts `src/shared/args.ts`, `src/shared/paths.ts`: launch-args parsing, pure path helpers
@@ -85,7 +85,7 @@ react-resizable-panels, @dnd-kit. Tests: Vitest (unit), Playwright (Electron e2e
   resolves accounts from its own config, never trusts renderer paths.
 - Dependencies pinned to exact versions; GitHub Actions pinned by SHA.
 - Short file-top comment explaining *why* a module exists.
-- Looks (#175): `src/renderer/styles/refresh.css` is loaded last and owns the look; rules in docs/UI-75.md. Popovers animate with `translate`/opacity, never scale (tests and placement read their box)
+- Looks (#175): `src/renderer/styles/refresh.css` owns the look, then `parts.css` and `changes.css` (Changes panel, Undo notice, devices); rules in docs/UI-75.md. Popovers animate with `translate`/opacity, never scale (tests and placement read their box)
 
 ## Stable / don't reopen
 - `docs/REQUIREMENTS.md`, `docs/ui-prototype.dc.html`, `docs/screenshots/`

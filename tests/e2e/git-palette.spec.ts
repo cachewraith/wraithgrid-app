@@ -320,6 +320,176 @@ test('sidebar pane list, palette, git chip, diff panel and worktree panes', asyn
   }
 })
 
+test('Changes: line numbers, files left out of the commit, discard after a confirm; Undo', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wraithgrid-changes-'))
+  const home = path.join(tmp, 'home')
+  const userData = path.join(tmp, 'userdata')
+  const repo = path.join(home, 'proj')
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true })
+  fs.mkdirSync(userData, { recursive: true })
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tname = t\n\temail = t@t\n')
+  const write = (f: string, text: string): void => fs.writeFileSync(path.join(repo, f), text)
+  const read = (f: string): string => fs.readFileSync(path.join(repo, f), 'utf8')
+  const twelve = Array.from({ length: 12 }, (_, i) => `line ${i + 1}\n`)
+  git(repo, 'init', '-q', '-b', 'main')
+  write('a.ts', twelve.join(''))
+  write('src/b.ts', 'b\n')
+  write('old.ts', 'old\n')
+  git(repo, 'add', '.')
+  git(repo, 'commit', '-qm', 'init')
+  write('a.ts', twelve.map((l, i) => (i === 10 ? 'LINE 11\n' : l)).join(''))
+  write('src/b.ts', 'b2\n')
+  fs.rmSync(path.join(repo, 'old.ts'))
+  write('draft.md', 'draft\n')
+  write('keep.md', 'keep\n')
+  const pane = (id: string, title: string) => ({
+    id,
+    accountId: 'a-work',
+    cwd: '~/proj',
+    title,
+    view: 'chat',
+    hasConversation: true
+  })
+  fs.writeFileSync(
+    path.join(userData, 'config.json'),
+    JSON.stringify({
+      version: 1,
+      claudePath: FAKE_CLAUDE,
+      accounts: [
+        {
+          id: 'a-work',
+          name: 'work',
+          configDir: '~/.wraithgrid/accounts/work',
+          color: '#2dd4bf',
+          signedIn: true
+        }
+      ],
+      workspaces: [
+        {
+          id: 'ws',
+          name: 'main',
+          panes: [pane('p1', 'first'), pane('p2', 'second')],
+          layout: {
+            type: 'split',
+            dir: 'row',
+            sizes: [50, 50],
+            children: [
+              { type: 'pane', paneId: 'p1' },
+              { type: 'pane', paneId: 'p2' }
+            ]
+          }
+        }
+      ],
+      activeWorkspace: 'ws',
+      recentFolders: [],
+      settings: { checkUpdatesOnLaunch: false, chatOnlyMigrated: true }
+    })
+  )
+  const app = await electron.launch({
+    args: [MAIN],
+    env: { ...process.env, HOME: home, WRAITHGRID_USER_DATA_DIR: userData }
+  })
+  try {
+    const win = await app.firstWindow()
+    await win.setViewportSize({ width: 1440, height: 860 })
+    await expect(win.locator('section.pane')).toHaveCount(2)
+    await win.keyboard.press('Control+Shift+D')
+    const panel = win.getByRole('complementary', { name: 'Changes' })
+    const file = (name: string) => panel.locator('.df', { hasText: name })
+
+    // Old and new numbers, from the hunk's header.
+    const nos = (line: string) =>
+      file('a.ts')
+        .locator(line)
+        .first()
+        .locator('.dl-no')
+        .evaluateAll((els) => els.map((e) => e.getAttribute('data-n')))
+    await expect.poll(() => nos('.dl-ctx')).toEqual(['8', '8'])
+    expect(await nos('.dl-del')).toEqual(['11', ''])
+    expect(await nos('.dl-add')).toEqual(['', '11'])
+    if (SHOTS) await win.screenshot({ path: path.join(SHOTS, 'changes-dark.png') })
+
+    // Everything is in until a box is cleared; then only what is left is committed.
+    const box = (f: string) => panel.getByRole('checkbox', { name: `Include ${f} in the commit` })
+    await expect(panel.getByRole('button', { name: 'Commit all (5)' })).toBeVisible()
+    for (const f of ['a.ts', 'src/b.ts', 'keep.md']) await box(f).uncheck()
+    await panel.getByRole('textbox', { name: 'Commit message' }).fill('feat: some')
+    await panel.getByRole('button', { name: 'Commit 2 files' }).click()
+    await expect(panel.getByRole('status')).toContainText('Committed')
+    expect(git(repo, 'show', '--name-status', '--format=', 'HEAD').trim()).toBe(
+      'A\tdraft.md\nD\told.ts'
+    )
+    expect(git(repo, 'status', '--porcelain').trimEnd()).toBe(' M a.ts\n M src/b.ts\n?? keep.md')
+    // What was left out stays left out: nothing to commit until a box is checked.
+    await expect(box('draft.md')).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Commit 0 files' })).toBeDisabled()
+    await box('a.ts').check()
+    await expect(panel.getByRole('button', { name: 'Commit 1 file' })).toBeVisible()
+
+    // Discard: shown on hover or focus, names the file, and Cancel is the first answer.
+    const discard = panel.getByRole('button', { name: 'Discard changes in a.ts' })
+    await expect(panel.getByRole('button', { name: 'Discard changes in src/b.ts' })).toHaveCSS(
+      'opacity',
+      '0'
+    )
+    await discard.focus()
+    await expect(discard).toHaveCSS('opacity', '1')
+    await discard.press('Enter')
+    const ask = panel.getByRole('alert')
+    await expect(ask).toContainText('Discard the changes in a.ts?')
+    await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    if (SHOTS) await win.screenshot({ path: path.join(SHOTS, 'discard-dark.png') })
+    await win.keyboard.press('Enter')
+    await expect(ask).toHaveCount(0)
+    expect(read('a.ts')).toContain('LINE 11')
+    // Edited while asking: refused, and the edit stays.
+    await discard.click()
+    write('a.ts', `${twelve.join('')}later\n`)
+    await ask.getByRole('button', { name: 'Discard' }).click()
+    await expect(ask).toContainText('a.ts changed just now')
+    expect(read('a.ts')).toContain('later')
+    await ask.getByRole('button', { name: 'Close' }).click()
+    await panel.getByRole('button', { name: 'Refresh' }).click()
+    await expect(file('a.ts')).toContainText('later')
+    await discard.click()
+    await ask.getByRole('button', { name: 'Discard' }).click()
+    await expect(file('a.ts')).toHaveCount(0)
+    expect(read('a.ts')).toBe(twelve.join(''))
+    // An untracked file is deleted, alone.
+    await panel.getByRole('button', { name: 'Discard changes in keep.md' }).click()
+    await expect(ask).toContainText('Delete keep.md?')
+    await ask.getByRole('button', { name: 'Delete' }).click()
+    await expect(panel.getByText('keep.md')).toHaveCount(0)
+    expect(fs.existsSync(path.join(repo, 'keep.md'))).toBe(false)
+    expect(git(repo, 'status', '--porcelain').trimEnd()).toBe(' M src/b.ts')
+
+    await win.keyboard.press('Control+Shift+D')
+
+    // A closed chat goes to History; Undo brings it back to its old place.
+    const titles = () => win.locator('section.pane .ph-title').allTextContents()
+    await win.locator('section.pane').first().locator('.ph-title').click()
+    const before = await titles()
+    await win.locator('section.pane').first().locator('.ph-more').click()
+    await win.getByRole('menuitem', { name: 'Close pane' }).click()
+    const undo = win.getByRole('status').filter({ hasText: 'Closed “first”' })
+    await expect(undo).toBeVisible()
+    if (SHOTS) await win.screenshot({ path: path.join(SHOTS, 'undo-dark.png') })
+    await undo.getByRole('button', { name: 'Undo' }).focus()
+    await win.waitForTimeout(6500) // the timer waits while it has the focus
+    await win.keyboard.press('Enter')
+    await expect(undo).toHaveCount(0)
+    await expect.poll(async () => (await titles()).sort()).toEqual([...before].sort())
+    const left = (title: string) =>
+      win
+        .locator('section.pane', { has: win.locator('.ph-title', { hasText: title }) })
+        .evaluate((e) => e.getBoundingClientRect().left)
+    await expect.poll(async () => (await left('first')) < (await left('second'))).toBe(true)
+  } finally {
+    await app.close()
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
 test('New chat: the built-in folder picker browses, filters, jumps and picks by keyboard', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wraithgrid-picker-'))
   const home = path.join(tmp, 'home')

@@ -216,7 +216,14 @@ export const gitCloneArgs = z.object({
 export const appTakeLinkArgs = z.object({})
 export const gitCommitArgs = z.object({
   paneId: idSchema,
-  message: z.string().min(1).max(5000)
+  message: z.string().min(1).max(5000),
+  /** Only these files (as the diff lists them); null commits everything. */
+  files: z.array(z.string().min(1).max(4096)).min(1).max(5000).nullable().default(null)
+})
+export const gitDiscardArgs = z.object({
+  paneId: idSchema,
+  path: z.string().min(1).max(4096),
+  stamp: z.string().min(1).max(100)
 })
 /** A worktree folder under ~/.wraithgrid/worktrees; main checks that before touching it. */
 export const gitWorktreeArgs = z.object({ cwd: z.string().min(1).max(4096) })
@@ -476,8 +483,18 @@ export interface GitStatus {
   changed: number
 }
 
+/** A changed file, by its path from the repo's top. */
+export interface GitChange {
+  path: string
+  /** Where a renamed file was. */
+  from: string | null
+  /** git's letter (M, A, D, R, T, U), or `?` for an untracked file. */
+  status: string
+  /** What the file on disk looked like when listed; `gone` or `dir` when it is not a file. */
+  stamp: string
+}
 export type GitDiffResult =
-  | { ok: true; patch: string; truncated: boolean; untracked: string[] }
+  | { ok: true; patch: string; truncated: boolean; changes: GitChange[] }
   | { ok: false; error: string }
 
 export type GitWorktreeResult = { ok: true; dir: string } | { ok: false; error: string }
@@ -825,8 +842,10 @@ export interface WraithApi {
       kind: 'local' | 'remote' | 'create',
       name: string
     ): Promise<GitActionResult>
-    /** Stages everything in the pane's folder and commits it. */
-    commit(paneId: string, message: string): Promise<GitActionResult>
+    /** Commits the chosen files (paths of the diff's list), or everything (`files` null). */
+    commit(paneId: string, message: string, files?: string[] | null): Promise<GitActionResult>
+    /** Throws one listed file's changes away, if it is still as listed (`stamp`). */
+    discard(paneId: string, path: string, stamp: string): Promise<GitActionResult>
     /** Pushes the pane's branch (sets the upstream on the first push). */
     push(paneId: string): Promise<GitActionResult>
     /** Fetches and pulls the pane's branch from its upstream (git's own merge/rebase setting). */
@@ -1020,6 +1039,10 @@ export interface WraithApi {
     photoSet(data: string): Promise<CloudSignInResult>
     photoRemove(): Promise<CloudSignInResult>
     feedback(form: FeedbackForm, files: FeedbackUpload[]): Promise<CloudResult>
+    /** The computers signed in to this account, last seen first. */
+    devices(): Promise<{ ok: true; devices: CloudDevice[] } | { ok: false; error: string }>
+    /** Signs another computer out on the server (this one: `signOut`). */
+    signOutDevice(id: string): Promise<SimpleResult>
     /**
      * The relay to a paired web app (src/renderer/lib/relay/host.ts): a pending pairing
      * with its one-time code (plus the server and the web app's URL for the pairing link).
@@ -1063,6 +1086,16 @@ export interface WraithApi {
     /** One-click pairing: Allow (true) or Deny on this desktop. */
     relayRequestAnswer(id: string, allow: boolean): Promise<SimpleResult>
   }
+}
+
+/** A computer signed in to the Wraithgrid account. */
+export interface CloudDevice {
+  id: string
+  name: string
+  platform: 'linux' | 'macos' | 'windows'
+  appVersion: string
+  /** ISO time. */
+  lastSeenAt: string
 }
 
 /** `code` is the server's error code (`invalid_code`, `code_expired`, `email_not_verified`…). */

@@ -26,6 +26,7 @@ import { JobDialog, ScheduledView } from '../components/ScheduledView'
 import { StartTeamDialog, StopTeamDialog } from '../components/TeamSection'
 import { TitleBar } from '../components/TitleBar'
 import { TopBar } from '../components/TopBar'
+import { UndoNotice } from '../components/UndoNotice'
 import { WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
 import { NewProjectDialog } from '../components/NewProjectDialog'
 import { useApp, usePref, useServices } from './services'
@@ -325,6 +326,7 @@ export function App() {
           </main>
         </div>
         <ZoomBadge />
+        <UndoNotice />
         <Modals />
         <AutoSwitchDialog />
         <RelayRequestDialog />

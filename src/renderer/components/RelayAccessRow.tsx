@@ -31,6 +31,7 @@ export function RelayAccessRow() {
   const [pairing, setPairing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<string | null>(null)
   if (!relay || !view.signedIn) return null
 
   const pair = async (): Promise<void> => {
@@ -86,13 +87,15 @@ export function RelayAccessRow() {
                 <span className="hint">
                   {!p.confirmed ? 'Confirming…' : p.online && view.connected ? 'Online' : 'Offline'}
                 </span>
+                {/* Its keys are revoked on the server too: a second click, no Undo. */}
                 <button
                   type="button"
-                  className="btn gh"
+                  className={`btn${confirm === p.id ? ' dng' : ' gh'}`}
                   disabled={busy === p.id}
-                  onClick={() => void remove(p.id)}
+                  onClick={() => (confirm === p.id ? void remove(p.id) : setConfirm(p.id))}
+                  onBlur={() => setConfirm(null)}
                 >
-                  Remove
+                  {confirm === p.id ? 'Click to remove' : 'Remove'}
                 </button>
               </li>
             ))}

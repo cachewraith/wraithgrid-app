@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::files::{list_changes, GitChange};
 use crate::runner::{GitError, GitRunner};
 
 pub const COMMIT_MESSAGE_MAX: usize = 5000;
@@ -36,8 +37,8 @@ pub struct GitStatus {
 pub struct GitDiff {
     pub patch: String,
     pub truncated: bool,
-    /// Untracked files (not in the patch), at most 500.
-    pub untracked: Vec<String>,
+    /// The changed files, untracked ones (not in the patch, at most 500) last.
+    pub changes: Vec<GitChange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,31 +167,36 @@ pub fn git_diff(
     cwd: &Path,
     ignore_whitespace: bool,
 ) -> Result<GitDiff, String> {
-    let ws = if ignore_whitespace { &["-w"][..] } else { &[] };
-    let head = [&["diff", "HEAD", "--no-color", "--no-ext-diff"], ws].concat();
-    let plain = [&["diff", "--no-color", "--no-ext-diff"], ws].concat();
+    // Listed before the diff is read: a file edited in between has an old stamp, and a discard
+    // of it is refused rather than losing what was not shown. Without the list there is no
+    // choosing files; the diff still stands.
+    let changes = list_changes(run, cwd).map_or_else(|_| Vec::new(), |l| l.changes);
+    // The prefixes and renames as the panel reads them, whatever the user's git config says.
+    let mut how = vec![
+        "--no-color",
+        "--no-ext-diff",
+        "-M",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ];
+    if ignore_whitespace {
+        how.push("-w");
+    }
+    let head = [&["diff", "HEAD"][..], &how].concat();
     let (patch, over) = match run.run(&head, cwd, false) {
         Ok(p) => (p, false),
         // Bigger than the buffer: what came first, marked cut (#140), not the unstaged-only diff.
         Err(e) if e.overflowed => (e.stdout, true),
         // No commits yet: there is no HEAD to compare against.
-        Err(_) => match run.run(&plain, cwd, false) {
-            Ok(p) => (p, false),
-            Err(e) if e.overflowed => (e.stdout, true),
-            Err(e) => return Err(e.first_line()),
-        },
+        Err(_) => {
+            let index = [&["diff"][..], &how].concat();
+            match run.run(&index, cwd, false) {
+                Ok(p) => (p, false),
+                Err(e) if e.overflowed => (e.stdout, true),
+                Err(e) => return Err(e.first_line()),
+            }
+        }
     };
-    // Listing untracked files is a nicety; the diff still stands without it.
-    let untracked = run
-        .run(&["ls-files", "--others", "--exclude-standard"], cwd, false)
-        .map(|out| {
-            out.split('\n')
-                .filter(|l| !l.is_empty())
-                .take(500)
-                .map(String::from)
-                .collect()
-        })
-        .unwrap_or_default();
     let truncated = over || patch.len() > DIFF_MAX_BYTES;
     Ok(GitDiff {
         patch: if truncated {
@@ -199,7 +205,7 @@ pub fn git_diff(
             patch
         },
         truncated,
-        untracked,
+        changes,
     })
 }
 
@@ -416,15 +422,20 @@ pub fn add_worktree_from(
     Ok(dir)
 }
 
+/// Why git would not take this commit message, or None.
+pub(crate) fn message_problem(msg: &str) -> Option<&'static str> {
+    if msg.is_empty() {
+        return Some("Write a commit message first.");
+    }
+    // UTF-16 units, as the UI counts them.
+    (msg.encode_utf16().count() > COMMIT_MESSAGE_MAX).then_some("The message is too long.")
+}
+
 /// Stages everything in the pane's folder and commits it with the user's message.
 pub fn commit_all(run: &dyn GitRunner, cwd: &Path, message: &str) -> Result<String, String> {
     let msg = message.trim();
-    if msg.is_empty() {
-        return Err("Write a commit message first.".into());
-    }
-    // UTF-16 units, as the UI counts them.
-    if msg.encode_utf16().count() > COMMIT_MESSAGE_MAX {
-        return Err("The message is too long.".into());
+    if let Some(problem) = message_problem(msg) {
+        return Err(problem.into());
     }
     let commit = || -> Result<String, GitError> {
         run.run(&["add", "-A"], cwd, false)?;

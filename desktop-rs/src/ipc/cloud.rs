@@ -475,6 +475,21 @@ pub async fn handle(
             }
             super::ok()
         }
+        "cloud:devices" => authed(app, |c, t| c.devices(t)).await,
+        "cloud:deviceSignOut" => {
+            let id = text(&payload, "id");
+            if !id.starts_with("dev_") || id.len() > 100 {
+                return Some(Ok(super::fail("No such computer.")));
+            }
+            // This one signs out with cloud:signOut, which also forgets the session here.
+            if cloud.status()["deviceId"] == json!(id) {
+                return Some(Ok(super::fail("That is this computer.")));
+            }
+            authed(app, move |c, t| {
+                c.revoke_device(t, &id).map(|_| Value::Null)
+            })
+            .await
+        }
         "cloud:relayPair" => {
             let server = cloud.client.server.clone();
             let mut v = authed(app, |c, t| c.relay_pair(t)).await;

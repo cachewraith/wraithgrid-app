@@ -20,9 +20,24 @@ export interface DiffFile {
   lines: DiffLine[]
 }
 
-/** `a/src/x.ts` → `src/x.ts`; `/dev/null` → null. Quoted names keep their escapes. */
+const ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 }
+
+/** A name git quoted (`"t\303\251.txt"`, its bytes in octal) as it is on disk. */
+function unquote(name: string): string {
+  const m = /^"(.*)"\t?$/.exec(name)
+  if (!m) return name
+  const bytes: number[] = []
+  for (const [, octal, esc, plain] of m[1]!.matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/gu)) {
+    if (octal) bytes.push(parseInt(octal, 8))
+    else if (esc && ESCAPES[esc] !== undefined) bytes.push(ESCAPES[esc])
+    else bytes.push(...new TextEncoder().encode(esc ?? plain))
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes))
+}
+
+/** `a/src/x.ts` → `src/x.ts`; `/dev/null` → null. */
 function stripPrefix(name: string): string | null {
-  const n = name.replace(/^"|"$/g, '').replace(/\t.*$/, '')
+  const n = name.startsWith('"') ? unquote(name) : name.replace(/\t.*$/, '')
   if (n === '/dev/null') return null
   return n.replace(/^[ab]\//, '')
 }
@@ -46,7 +61,7 @@ export function parsePatch(patch: string): DiffFile[] {
 
   for (const line of patch.split('\n')) {
     if (line.startsWith('diff --git ')) {
-      const m = /^diff --git (\S+|"[^"]*") (\S+|"[^"]*")$/.exec(line)
+      const m = /^diff --git (\S+|"(?:[^"\\]|\\.)*") (\S+|"(?:[^"\\]|\\.)*")$/.exec(line)
       const path = stripPrefix(m?.[2] ?? bothSides(line.slice(11))) ?? ''
       cur = {
         path,
@@ -67,8 +82,8 @@ export function parsePatch(patch: string): DiffFile[] {
       else if (line.startsWith('deleted file mode')) cur.status = 'deleted'
       else if (line.startsWith('rename from ')) {
         cur.status = 'renamed'
-        cur.oldPath = line.slice('rename from '.length)
-      } else if (line.startsWith('rename to ')) cur.path = line.slice('rename to '.length)
+        cur.oldPath = unquote(line.slice('rename from '.length))
+      } else if (line.startsWith('rename to ')) cur.path = unquote(line.slice('rename to '.length))
       else if (line.startsWith('Binary files ')) cur.binary = true
       else if (line.startsWith('+++ ')) {
         const p = stripPrefix(line.slice(4))
@@ -97,13 +112,37 @@ export function parsePatch(patch: string): DiffFile[] {
   return files
 }
 
+/** Where a line is in the file before and after; null on a side that does not have it. */
+export interface LineNos {
+  old: number | null
+  new: number | null
+}
+
+/** Each line's numbers, counted from its hunk's header (`@@ -12,3 +12,4 @@`). */
+export function lineNumbers(lines: DiffLine[]): LineNos[] {
+  let before = 0
+  let after = 0
+  return lines.map((l) => {
+    if (l.kind === 'hunk') {
+      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l.text)
+      before = Number(m?.[1] ?? 0)
+      after = Number(m?.[2] ?? 0)
+    }
+    if (l.kind === 'hunk' || l.kind === 'meta') return { old: null, new: null }
+    return { old: l.kind === 'add' ? null : before++, new: l.kind === 'del' ? null : after++ }
+  })
+}
+
 /** Two fetches of a folder's changes say the same: the panel keeps what it shows (#139). */
 export function sameDiff(a: GitDiffResult, b: GitDiffResult): boolean {
   if (!a.ok || !b.ok) return !a.ok && !b.ok && a.error === b.error
   return (
     a.patch === b.patch &&
     a.truncated === b.truncated &&
-    a.untracked.length === b.untracked.length &&
-    a.untracked.every((f, i) => f === b.untracked[i])
+    a.changes.length === b.changes.length &&
+    a.changes.every((f, i) => {
+      const g = b.changes[i]!
+      return f.path === g.path && f.status === g.status && f.stamp === g.stamp
+    })
   )
 }

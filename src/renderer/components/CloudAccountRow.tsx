@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react'
 import { useCloud } from '../app/cloud'
 import { useActions } from '../app/services'
 import { newPasswordProblem } from '../lib/auth-forms'
+import { CloudDevices } from './CloudDevices'
 import { Row } from './settings/rows'
 import { UserAvatar, useUserPhoto } from './UserAvatar'
 
@@ -134,6 +135,7 @@ export function CloudAccountRow() {
         </span>
       </Row>
       {user.providers.includes('email') ? <PasswordRow /> : null}
+      <CloudDevices cloud={account.cloud} thisDevice={account.status?.deviceId ?? null} />
       <Row title="Sign out" desc="Agent accounts on this computer keep their own logins.">
         <button className="btn" onClick={signOut} disabled={busy}>
           Sign out
