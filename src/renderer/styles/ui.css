@@ -1567,7 +1567,20 @@ input[type='color']::-webkit-color-swatch {
   font-size: 11px;
   white-space: nowrap;
 }
-.cc-btn.later.on {
+.cc-btn.later {
+  background: none;
+  color: var(--fa);
+}
+.cc-btn.later:hover:not(:disabled) {
+  background: var(--raise);
+  color: var(--tx);
+}
+.cc-btn.later:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.cc-btn.later.on,
+.cc-btn.later.on:hover:not(:disabled) {
   background: var(--sel);
   color: var(--tx);
 }
@@ -2929,7 +2942,8 @@ input[type='color']::-webkit-color-swatch {
 .page.race-page {
   padding: 0;
 }
-.race {
+/* Scoped: the composer's race button is also `.race`. */
+.race-page > .race {
   max-width: 1320px;
   margin: 0 auto;
   padding: var(--space-8) var(--page-pad) 64px;
