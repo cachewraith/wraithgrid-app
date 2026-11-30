@@ -1,3 +1,4 @@
+import { IconFolder } from './icons'
 import { DEFAULT_PROJECT_ICON, projectIconSvg, useIconSets } from '../lib/project-icons'
 
 /**
@@ -6,6 +7,12 @@ import { DEFAULT_PROJECT_ICON, projectIconSvg, useIconSets } from '../lib/projec
  */
 export function ProjectIcon({ icon, size = 16 }: { icon: string; size?: number }) {
   useIconSets()
+  if (!icon || icon === DEFAULT_PROJECT_ICON)
+    return (
+      <span className="pj-icon plain" style={{ width: size, height: size }}>
+        <IconFolder small={size < 16} />
+      </span>
+    )
   const svg = projectIconSvg(icon || DEFAULT_PROJECT_ICON) ?? projectIconSvg(DEFAULT_PROJECT_ICON)
   if (!svg) return <span className="pj-icon" style={{ width: size, height: size }} />
   return (

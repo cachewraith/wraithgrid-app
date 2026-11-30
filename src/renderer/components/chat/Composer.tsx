@@ -662,6 +662,13 @@ export function Composer({
         />
         <div className="cc-row">
           <div className="cc-meta">{model}</div>
+          <div className="cc-folder">
+            {meta.filter(Boolean).map((m) => (
+              <span key={m} title={m}>
+                {m}
+              </span>
+            ))}
+          </div>
           {onPickFiles ? (
             <button
               className="cc-btn attach"
@@ -809,13 +816,6 @@ export function Composer({
           </button>
         </form>
       ) : null}
-      <div className="cc-folder">
-        {meta.filter(Boolean).map((m) => (
-          <span key={m} title={m}>
-            {m}
-          </span>
-        ))}
-      </div>
     </div>
   )
 }
