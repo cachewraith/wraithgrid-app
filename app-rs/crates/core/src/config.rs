@@ -1375,7 +1375,12 @@ pub fn default_config() -> Config {
         machines: vec![],
         active_workspace: "ws-default".into(),
         recent_folders: vec![],
-        settings: Settings::default(),
+        // The new install's themes (#175); a saved config without them keeps wraith/daylight.
+        settings: Settings {
+            theme_dark: "wg-graphite-dark".into(),
+            theme_light: "wg-graphite-light".into(),
+            ..Settings::default()
+        },
         schedules: vec![],
         extra: Extra::new(),
     }

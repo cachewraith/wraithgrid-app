@@ -1,4 +1,4 @@
-// App themes: the five built in, and theme files people make (~/.wraithgrid/themes/*.json).
+// App themes: the built-in ones, and theme files people make (~/.wraithgrid/themes/*.json).
 // A theme is colors only. Every value is checked against a strict hex pattern, so a theme
 // file can never carry CSS or script; the renderer sets the values as CSS variables.
 import { z } from 'zod'
@@ -214,6 +214,138 @@ const ansi = (a: string[]): Record<AnsiName, string> =>
 // prettier-ignore
 export const BUILT_IN_THEMES: AppTheme[] = [
   {
+    id: 'wg-graphite-dark',
+    builtIn: true,
+    name: 'Graphite',
+    style: { radius: 'medium', depth: 'soft', density: 'comfortable' },
+    mode: 'dark',
+    colors: {
+      bg: '#1f2021', sidebar: '#151516', panel: '#2a2b2c', raised: '#323334',
+      line: '#313233', lineStrong: '#434445', text: '#f2f3f5', muted: '#b9babc', faint: '#9c9d9f',
+      accent: '#3874cc', accentText: '#92b9f3', accentFill: '#3874cc', accentFillHover: '#3064af',
+      onAccent: '#ffffff', terminal: '#19191a', ok: '#5cd786', warn: '#f4be4f', err: '#fd7277',
+      info: '#7dd3fc', selection: '#2c2c2d', hover: '#222223', frame: '#151516',
+      userBubble: '#2a2b2c', codeBlock: '#19191a', diffAdd: '#4dc17421', diffDel: '#f0646c21'
+    },
+    terminal: {
+      background: '#19191a', foreground: '#f2f3f5', cursor: '#92b9f3', selection: '#3874cc61',
+      ...ansi([
+        '#2b2b2b', '#fd7277', '#5cd786', '#f4be4f', '#8ab4ff', '#b5aaff', '#7dd3fc', '#f2f3f5',
+        '#9c9d9f', '#fda4af', '#86efac', '#fde68a', '#b4ccff', '#c4b8ff', '#bae6fd', '#ffffff'
+      ])
+    }
+  },
+  {
+    id: 'wg-graphite-light',
+    builtIn: true,
+    name: 'Graphite Light',
+    style: { radius: 'medium', depth: 'soft', density: 'comfortable' },
+    mode: 'light',
+    colors: {
+      bg: '#fdfdfd', sidebar: '#eaeaec', panel: '#ffffff', raised: '#f0f0f0',
+      line: '#e7e7e7', lineStrong: '#d5d5d5', text: '#1d1e1f', muted: '#4c4d4f', faint: '#626365',
+      accent: '#3370c7', accentText: '#215db3', accentFill: '#3370c7', accentFillHover: '#2c60ab',
+      onAccent: '#ffffff', terminal: '#f5f5f6', ok: '#04773b', warn: '#905c08', err: '#c12535',
+      info: '#0369a1', selection: '#d6d6d8', hover: '#f1f1f1', frame: '#eaeaec',
+      userBubble: '#f0f0f0', codeBlock: '#f5f5f6', diffAdd: '#44c17029', diffDel: '#f0646c21'
+    },
+    terminal: {
+      background: '#f5f5f6', foreground: '#1d1e1f', cursor: '#215db3', selection: '#3370c738',
+      ...ansi([
+        '#1d1e1f', '#c12535', '#04773b', '#905c08', '#1d4ed8', '#5a3de0', '#0369a1', '#d4d4d0',
+        '#626365', '#e11d48', '#16a34a', '#ca8a04', '#2563eb', '#6d4cf0', '#0284c7', '#4c4d4f'
+      ])
+    }
+  },
+  {
+    id: 'wg-iris-dark',
+    builtIn: true,
+    name: 'Iris',
+    style: { radius: 'medium', depth: 'soft', density: 'comfortable' },
+    mode: 'dark',
+    colors: {
+      bg: '#201f24', sidebar: '#151419', panel: '#2b2a30', raised: '#333237',
+      line: '#323136', lineStrong: '#444347', text: '#f3f3f5', muted: '#bab9c2', faint: '#9c9ca5',
+      accent: '#7757e1', accentText: '#b5aaff', accentFill: '#7757e1', accentFillHover: '#664bc2',
+      onAccent: '#ffffff', terminal: '#19191d', ok: '#5cd786', warn: '#f4be4f', err: '#fd7277',
+      info: '#7dd3fc', selection: '#2c2c30', hover: '#222126', frame: '#151419',
+      userBubble: '#2b2a30', codeBlock: '#19191d', diffAdd: '#4dc17421', diffDel: '#f0646c21'
+    },
+    terminal: {
+      background: '#19191d', foreground: '#f3f3f5', cursor: '#b5aaff', selection: '#7757e161',
+      ...ansi([
+        '#2b2b2b', '#fd7277', '#5cd786', '#f4be4f', '#8ab4ff', '#b5aaff', '#7dd3fc', '#f3f3f5',
+        '#9c9ca5', '#fda4af', '#86efac', '#fde68a', '#b4ccff', '#c4b8ff', '#bae6fd', '#ffffff'
+      ])
+    }
+  },
+  {
+    id: 'wg-iris-light',
+    builtIn: true,
+    name: 'Iris Light',
+    style: { radius: 'medium', depth: 'soft', density: 'comfortable' },
+    mode: 'light',
+    colors: {
+      bg: '#fdfdff', sidebar: '#eae9f1', panel: '#ffffff', raised: '#f0f0f2',
+      line: '#e7e7e9', lineStrong: '#d5d5d8', text: '#1e1d24', muted: '#4d4c55', faint: '#63626c',
+      accent: '#7352dc', accentText: '#633fc7', accentFill: '#7352dc', accentFillHover: '#6347bd',
+      onAccent: '#ffffff', terminal: '#f5f5f8', ok: '#04773b', warn: '#905c08', err: '#c12535',
+      info: '#0369a1', selection: '#d6d5dc', hover: '#f1f1f3', frame: '#eae9f1',
+      userBubble: '#f0f0f2', codeBlock: '#f5f5f8', diffAdd: '#44c17029', diffDel: '#f0646c21'
+    },
+    terminal: {
+      background: '#f5f5f8', foreground: '#1e1d24', cursor: '#633fc7', selection: '#7352dc38',
+      ...ansi([
+        '#1e1d24', '#c12535', '#04773b', '#905c08', '#1d4ed8', '#5a3de0', '#0369a1', '#d4d4d0',
+        '#63626c', '#e11d48', '#16a34a', '#ca8a04', '#2563eb', '#6d4cf0', '#0284c7', '#4d4c55'
+      ])
+    }
+  },
+  {
+    id: 'wg-sand-dark',
+    builtIn: true,
+    name: 'Sand',
+    style: { radius: 'medium', depth: 'soft', density: 'comfortable' },
+    mode: 'dark',
+    colors: {
+      bg: '#241f1a', sidebar: '#191410', panel: '#302924', raised: '#37322d',
+      line: '#36312c', lineStrong: '#47433f', text: '#f5f3f1', muted: '#c2b9b1', faint: '#a59b92',
+      accent: '#b8542a', accentText: '#e8a58c', accentFill: '#b8542a', accentFillHover: '#9e4824',
+      onAccent: '#ffffff', terminal: '#1d1814', ok: '#5cd786', warn: '#f4be4f', err: '#fd7277',
+      info: '#7dd3fc', selection: '#302c28', hover: '#26211d', frame: '#191410',
+      userBubble: '#302924', codeBlock: '#1d1814', diffAdd: '#4dc17421', diffDel: '#f0646c21'
+    },
+    terminal: {
+      background: '#1d1814', foreground: '#f5f3f1', cursor: '#e8a58c', selection: '#b8542a61',
+      ...ansi([
+        '#302924', '#fd7277', '#5cd786', '#f4be4f', '#8ab4ff', '#e8a58c', '#7dd3fc', '#f5f3f1',
+        '#a59b92', '#fda4af', '#86efac', '#fde68a', '#b4ccff', '#c4b8ff', '#bae6fd', '#ffffff'
+      ])
+    }
+  },
+  {
+    id: 'wg-sand-light',
+    builtIn: true,
+    name: 'Sand Light',
+    style: { radius: 'medium', depth: 'soft', density: 'comfortable' },
+    mode: 'light',
+    colors: {
+      bg: '#fefdfb', sidebar: '#f0e9e3', panel: '#ffffff', raised: '#f1f0ed',
+      line: '#e8e7e4', lineStrong: '#d7d5d2', text: '#231d17', muted: '#554b43', faint: '#6b6158',
+      accent: '#b35025', accentText: '#9e3e0e', accentFill: '#b35025', accentFillHover: '#9a4520',
+      onAccent: '#ffffff', terminal: '#f8f4f1', ok: '#04773b', warn: '#905c08', err: '#c12535',
+      info: '#0369a1', selection: '#dcd5cf', hover: '#f2f1ee', frame: '#f0e9e3',
+      userBubble: '#f1f0ed', codeBlock: '#f8f4f1', diffAdd: '#44c17029', diffDel: '#f0646c21'
+    },
+    terminal: {
+      background: '#f8f4f1', foreground: '#231d17', cursor: '#9e3e0e', selection: '#b3502538',
+      ...ansi([
+        '#231d17', '#c12535', '#04773b', '#905c08', '#1d4ed8', '#5a3de0', '#0369a1', '#d4d4d0',
+        '#6b6158', '#e11d48', '#16a34a', '#ca8a04', '#2563eb', '#6d4cf0', '#0284c7', '#554b43'
+      ])
+    }
+  },
+  {
     id: 'wraith',
     builtIn: true,
     name: 'Wraith',
@@ -324,6 +456,12 @@ export const BUILT_IN_THEMES: AppTheme[] = [
     }
   }
 ]
+
+/** The themes a new install starts with (#175); existing configs keep the ones they saved. */
+export const NEW_INSTALL_THEME_ID: Record<ThemeName, string> = {
+  dark: 'wg-graphite-dark',
+  light: 'wg-graphite-light'
+}
 
 /** The theme a mode falls back to when the picked one is gone. */
 export const DEFAULT_THEME_ID: Record<ThemeName, string> = { dark: 'wraith', light: 'daylight' }

@@ -9,6 +9,7 @@ import {
   defaultWorktreeSetup,
   validCopyPattern
 } from './worktree-setup'
+import { NEW_INSTALL_THEME_ID } from './themes'
 import { LOCAL_DATETIME_PATTERN, SCHEDULE_RUNS_MAX, SCHEDULES_MAX, TIME_PATTERN } from './schedule'
 import {
   ACCENTS,
@@ -387,7 +388,11 @@ export function defaultConfig(): Config {
     machines: [],
     activeWorkspace: 'ws-default',
     recentFolders: [],
-    settings: settingsSchema.parse({}),
+    settings: {
+      ...settingsSchema.parse({}),
+      themeDark: NEW_INSTALL_THEME_ID.dark,
+      themeLight: NEW_INSTALL_THEME_ID.light
+    },
     schedules: []
   }
 }

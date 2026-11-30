@@ -34,9 +34,24 @@ fn with_colors(extra: Value) -> Value {
 }
 
 #[test]
-fn built_ins_are_five_with_every_color_and_all_terminal_colors_set() {
+fn built_ins_have_every_color_and_all_terminal_colors_set() {
     let ids: Vec<&str> = built_in_themes().iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(ids, ["wraith", "midnight", "clay", "daylight", "paper"]);
+    assert_eq!(
+        ids,
+        [
+            "wg-graphite-dark",
+            "wg-graphite-light",
+            "wg-iris-dark",
+            "wg-iris-light",
+            "wg-sand-dark",
+            "wg-sand-light",
+            "wraith",
+            "midnight",
+            "clay",
+            "daylight",
+            "paper",
+        ]
+    );
     for t in built_in_themes() {
         let v = serde_json::to_value(&t.theme).unwrap();
         assert!(parse_theme_file(&v).is_ok(), "{}", t.id);
