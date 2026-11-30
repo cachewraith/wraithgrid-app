@@ -47,7 +47,31 @@ body {
   border-radius: 5px;
   background: color-mix(in srgb, var(--tx) 0%, transparent) padding-box;
 }
-*:hover::-webkit-scrollbar-thumb {
+:is(
+    .page,
+    .set,
+    .dlg,
+    .dlg-bd,
+    .cm,
+    .cp-list,
+    .mp-list,
+    .dp-bd,
+    .side-list,
+    .chat-scroll,
+    .fp-list,
+    .set-nav,
+    pre,
+    textarea,
+    .ct-code,
+    .ct-out,
+    .ct-diff,
+    .ct-md,
+    .slash,
+    .pip-body,
+    .df-body,
+    .ui-select-list,
+    .md-table
+  ):hover::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--tx) 18%, transparent) padding-box;
 }
 *::-webkit-scrollbar-thumb:hover,
@@ -261,7 +285,7 @@ a.link,
 }
 /* No tree lines: the indent says it. */
 .side-chats {
-  margin: 1px 0 6px 0;
+  margin: 1px 0 3px;
   padding-left: 0;
 }
 .side-chats::before {
@@ -269,7 +293,7 @@ a.link,
 }
 .side-chat {
   height: calc(32px * var(--dens, 1));
-  padding: 0 10px 0 33px;
+  padding: 0 10px 0 50px;
   gap: 9px;
   border-radius: var(--row-r);
   font-size: 13.5px;
@@ -700,4 +724,333 @@ a.link,
 }
 :focus-visible {
   outline-color: color-mix(in srgb, var(--acc) 75%, transparent);
+}
+
+/* ---- Pages: every one starts at the same edge, reads as a document, rows split by hairlines -------- */
+
+.page,
+.page.pj-page,
+.set-view > .page {
+  padding: 30px clamp(22px, 3.6cqw, 48px) 64px;
+}
+.page.set-page {
+  padding: 0;
+}
+.pj,
+.page-in,
+.u-page .page-in,
+.page:not(.set-page) > .set {
+  max-width: 760px;
+  margin: 0;
+  padding: 0;
+  gap: 30px;
+}
+.page:not(.set-page) > .set > * {
+  max-width: none;
+}
+.page-in.acc-page.with-det {
+  max-width: 1120px;
+}
+.pg-hd,
+.u-head,
+.pj-hd {
+  align-items: flex-start;
+}
+.pg-hd h1,
+.u-head h1,
+.pj-hd h1,
+.set-title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.018em;
+}
+.pj-hd h1 .pj-icon {
+  vertical-align: -3px;
+}
+.pg-hd p,
+.pj-hd p,
+.set-lead {
+  margin-top: 4px;
+  color: var(--fa);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.pj-h,
+.u-sec h2,
+.set-sec > h3,
+.set-h3 h3,
+.set > .srow > div > h3,
+.team h2,
+.wts h2 {
+  margin: 0 0 6px;
+  color: var(--tx);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.set-sec {
+  margin-top: 28px;
+}
+.set-row {
+  min-height: calc(54px * var(--dens, 1));
+}
+.set-d {
+  margin-top: 1px;
+}
+.u-sec {
+  border-top: 1px solid var(--hair);
+}
+.pj-empty,
+.sch-empty {
+  padding: 4px 0;
+  text-align: left;
+}
+.pj-empty h2 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.pj-list {
+  border-top: 0;
+}
+.pj-row {
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: var(--row-r);
+}
+.pj-hrow + .pj-hrow {
+  box-shadow: 0 -1px 0 var(--hair);
+}
+.pj-row:hover {
+  background: var(--fill);
+}
+.pj-search,
+.acc-search .inpt,
+.acc-search {
+  border: 0;
+  border-radius: var(--ctl-r);
+}
+.pj-search {
+  height: 34px;
+  background: var(--fill);
+}
+.pj-search:focus-within {
+  box-shadow: var(--ring);
+}
+.sc-row {
+  min-height: 46px;
+  padding: 4px 0;
+  border-top-color: var(--hair);
+}
+.keys {
+  gap: 4px;
+}
+.keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--fill2);
+  color: var(--tx);
+  font-size: 12px;
+}
+.thm {
+  padding: 0 0 8px;
+  border: 0;
+  border-radius: calc(10px * var(--rs, 1));
+  background: none;
+}
+.thm.on {
+  background: none;
+}
+.thm:hover {
+  background: none;
+}
+.thm-prev {
+  border: 0;
+  border-radius: calc(10px * var(--rs, 1));
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.thm:hover .thm-prev {
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.thm.on .thm-prev {
+  box-shadow: 0 0 0 2px var(--tx);
+}
+.thm-grid {
+  gap: 14px;
+}
+.palette,
+.palette.on {
+  border: 0;
+  border-radius: calc(10px * var(--rs, 1));
+}
+.accent.on,
+.accent[aria-checked='true'] {
+  border-color: transparent;
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px currentcolor;
+}
+.acc-tbl {
+  border-bottom: 0;
+}
+.acc-tr {
+  border-top-color: var(--hair);
+}
+.acc-plogo,
+.add-logo {
+  border: 0;
+  background: none;
+}
+.acc-det {
+  border: 0;
+  border-left: 1px solid var(--hair);
+  border-radius: 0;
+  background: none;
+}
+.ab-card {
+  border: 0;
+  background: var(--fill);
+}
+.mod-row,
+.tr,
+.aopt,
+.team-row,
+.race-row {
+  border-color: var(--hair);
+}
+.sch-card,
+.job {
+  border: 0;
+  border-radius: calc(12px * var(--rs, 1));
+  background: var(--fill);
+}
+.wts-form,
+.team-list,
+.team-edit,
+.team-share {
+  border-color: var(--hair);
+}
+.race-col,
+.race-col.on {
+  border: 0;
+  border-left: 1px solid var(--hair);
+  border-radius: 0;
+  background: none;
+}
+.race-col:first-child {
+  border-left: 0;
+}
+.race-src code,
+.race-br-row code,
+.race-br,
+.race-meta code,
+.race-clean code,
+.race-kept-bar code {
+  border: 0;
+  background: var(--fill);
+}
+select.inpt {
+  appearance: none;
+  padding-right: 30px;
+  background: var(--fill)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238f8f94' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E")
+    no-repeat right 10px center;
+}
+select.inpt:hover:not(:disabled) {
+  background-color: var(--fill2);
+}
+select.inpt option {
+  background: var(--panel);
+  color: var(--tx);
+}
+.race-diff {
+  border: 0;
+  border-radius: calc(10px * var(--rs, 1));
+  background: var(--code-bg, var(--bg2));
+}
+.race-kept-bar {
+  border: 0;
+  border-radius: calc(10px * var(--rs, 1));
+  background: var(--fill);
+}
+.ted,
+.ctg {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.ctg-card {
+  border: 0;
+  border-radius: calc(12px * var(--rs, 1));
+  background: var(--fill);
+}
+.ted-grp {
+  border: 0;
+  border-top: 1px solid var(--hair);
+  border-radius: 0;
+  background: none;
+}
+.ted-seg button {
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: var(--fill);
+}
+.ted-seg button.on,
+.ted-seg button[aria-checked='true'] {
+  background: var(--fill2);
+}
+.pv-tb,
+.pv-bar {
+  border-color: var(--hair);
+}
+@container main (max-width: 560px) {
+  .page,
+  .page.pj-page,
+  .set-view > .page {
+    padding: 22px 16px 48px;
+  }
+}
+
+.chat-sug,
+.chat-sug:hover:not(:disabled) {
+  overflow: hidden;
+  white-space: nowrap;
+}
+.chat-sug span {
+  min-width: 0;
+}
+
+/* ---- Forms and steps -------------------------------------------------------------------------------- */
+
+input[type='checkbox']:not(:checked) {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tx) 32%, transparent);
+}
+.dlg-hd > h2 {
+  order: -1;
+}
+.add-opt,
+.rw-mode {
+  background: none;
+}
+.add-opt:hover,
+.rw-mode:hover {
+  background: var(--fill);
+}
+.add-opt.on,
+.rw-mode.on {
+  background: var(--fill2);
+}
+.team-edit,
+.team-row.open {
+  background: none;
+}
+.team-edit {
+  border-bottom: 1px solid var(--hair);
+}
+input[type='range'] {
+  accent-color: var(--tx);
 }
