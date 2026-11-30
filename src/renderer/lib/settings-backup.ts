@@ -25,8 +25,20 @@ const KEYS = [
   'prefs'
 ] as const satisfies readonly (keyof Settings)[]
 
-const pick = (s: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(KEYS.filter((k) => k in s).map((k) => [k, s[k]]))
+/** Of `prefs`: a path, and what changes the computer's own start. */
+const OWN_PREFS: readonly string[] = ['worktreeFolder', 'openAtLogin', 'startInTray']
+
+/** `keep`: where this computer's own options come from. */
+const pick = (s: Record<string, unknown>, keep?: Settings): Record<string, unknown> => {
+  const out = Object.fromEntries(KEYS.filter((k) => k in s).map((k) => [k, s[k]]))
+  if (typeof out.prefs !== 'object' || out.prefs === null) return out
+  const prefs: Record<string, unknown> = { ...out.prefs }
+  for (const k of OWN_PREFS) {
+    if (keep) prefs[k] = keep.prefs[k as keyof Settings['prefs']]
+    else delete prefs[k]
+  }
+  return { ...out, prefs }
+}
 
 export function exportSettings(s: Settings): string {
   return `${JSON.stringify({ wraithgridSettings: 1, settings: pick({ ...s }) }, null, 2)}\n`
@@ -47,7 +59,10 @@ export function importSettings(
   const from = o.settings
   if (o.wraithgridSettings !== 1 || typeof from !== 'object' || from === null)
     return { ok: false, error: 'That file is not a settings backup.' }
-  const r = settingsSchema.safeParse({ ...current, ...pick(from as Record<string, unknown>) })
+  const r = settingsSchema.safeParse({
+    ...current,
+    ...pick(from as Record<string, unknown>, current)
+  })
   return r.success
     ? { ok: true, settings: r.data as Settings }
     : { ok: false, error: 'Some settings in that file are not valid.' }
@@ -56,5 +71,5 @@ export function importSettings(
 /** Every option back to its default; accounts, folders, projects, paths and permissions stay. */
 export function resetSettings(current: Settings): Settings {
   const fresh = settingsSchema.parse({}) as Settings
-  return { ...current, ...(pick({ ...fresh }) as Partial<Settings>) }
+  return { ...current, ...(pick({ ...fresh }, current) as Partial<Settings>) }
 }

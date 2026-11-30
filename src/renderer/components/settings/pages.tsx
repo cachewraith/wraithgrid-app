@@ -620,7 +620,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           prefPick(
             'whileWorking',
             'Message sent while it works',
-            ['Waits for the turn to end', 'Joins the turn'],
+            ['Joins the turn', 'Waits for the turn to end'],
             'claude and codex can take it into the turn. Others always wait.'
           ),
           prefPick(

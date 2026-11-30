@@ -73,7 +73,7 @@ const allow = (win: Page) =>
     .getByRole('button', { name: 'Allow', exact: true })
 
 test('waits for the turn to end, in order; Cancel drops it, Stop leaves it', async () => {
-  const { win, close } = await start({ showTimes: true })
+  const { win, close } = await start({ showTimes: true, whileWorking: 'queue' })
   try {
     await say(win, 'run it')
     await expect(allow(win)).toBeVisible()
@@ -109,8 +109,8 @@ test('waits for the turn to end, in order; Cancel drops it, Stop leaves it', asy
   }
 })
 
-test('joins the running turn when Settings says so', async () => {
-  const { win, close } = await start({ whileWorking: 'steer' })
+test('joins the running turn by default', async () => {
+  const { win, close } = await start({})
   try {
     await say(win, 'run it')
     await expect(allow(win)).toBeVisible()

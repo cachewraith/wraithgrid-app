@@ -42,7 +42,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("quietFrom", Text(5, "22:00")),
     ("quietTo", Text(5, "07:00")),
     ("sendWith", One(&["enter", "ctrl-enter"])),
-    ("whileWorking", One(&["queue", "steer"])),
+    ("whileWorking", One(&["steer", "queue"])),
     ("voiceLanguage", One(&["detect", "en", "km", "fr", "de", "es", "ja", "zh"])),
     ("chatTextSize", Num(0, &[0, 13, 14, 15, 16, 17])),
     ("thinkingView", One(&["collapsed", "hidden", "open"])),

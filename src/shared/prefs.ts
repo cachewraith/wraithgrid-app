@@ -59,7 +59,7 @@ export const PREFS = {
   quietTo: text(5, '07:00'),
   // Chat
   sendWith: one('enter', 'ctrl-enter'),
-  whileWorking: one('queue', 'steer'),
+  whileWorking: one('steer', 'queue'),
   voiceLanguage: one('detect', 'en', 'km', 'fr', 'de', 'es', 'ja', 'zh'),
   chatTextSize: num(0, 0, 13, 14, 15, 16, 17),
   thinkingView: one('collapsed', 'hidden', 'open'),

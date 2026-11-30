@@ -96,7 +96,8 @@ describe('settings as a file', () => {
         shellPath: '/tmp/x',
         cliPaths: { codex: '/tmp/x' },
         cliAccess: true,
-        modDirs: ['/x']
+        modDirs: ['/x'],
+        prefs: { worktreeFolder: '/tmp/x', openAtLogin: true, paneStyle: 'cards' }
       }
     })
     const r = importSettings(text, s)
@@ -104,7 +105,8 @@ describe('settings as a file', () => {
       shellPath: '',
       cliPaths: {},
       cliAccess: false,
-      modDirs: []
+      modDirs: [],
+      prefs: { worktreeFolder: '', openAtLogin: false, paneStyle: 'cards' }
     })
   })
   it('refuses other files', () => {
