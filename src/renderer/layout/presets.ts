@@ -1,7 +1,7 @@
 import type { LayoutNode } from '@shared/types'
 import { isLeaf, split } from './tree'
 
-export type PresetId = '1' | '2' | '4' | '3'
+export type PresetId = '1' | '2' | '4' | '3' | '6'
 
 export interface Preset {
   id: PresetId
@@ -9,12 +9,13 @@ export interface Preset {
   slots: number
 }
 
-/** Ordered as the prototype's segmented control: 1, 2 side by side, 2×2, 3 columns. */
+/** Ordered as the prototype's segmented control: 1, 2 side by side, 2×2, 3 columns, 3×2. */
 export const PRESETS: readonly Preset[] = [
   { id: '1', label: '1 pane', slots: 1 },
   { id: '2', label: '2 side by side', slots: 2 },
   { id: '4', label: '2×2 grid', slots: 4 },
-  { id: '3', label: '3 columns', slots: 3 }
+  { id: '3', label: '3 columns', slots: 3 },
+  { id: '6', label: '3×2 grid', slots: 6 }
 ]
 
 /**
@@ -39,6 +40,8 @@ export function buildPreset(
       return split('row', cells)
     case '4':
       return split('col', [split('row', cells.slice(0, 2)), split('row', cells.slice(2, 4))])
+    case '6':
+      return split('col', [split('row', cells.slice(0, 3)), split('row', cells.slice(3, 6))])
   }
 }
 
@@ -53,20 +56,19 @@ export function detectPreset(node: LayoutNode | null): PresetId | null {
     if (node.children.length === 2) return '2'
     if (node.children.length === 3) return '3'
   }
-  if (
-    node.dir === 'col' &&
-    node.children.length === 2 &&
-    evenly(node.sizes) &&
-    node.children.every(
-      (r) =>
+  if (node.dir === 'col' && node.children.length === 2 && evenly(node.sizes)) {
+    for (const [id, cols] of [
+      ['4', 2],
+      ['6', 3]
+    ] as const) {
+      const even = (r: LayoutNode): boolean =>
         r.type === 'split' &&
         r.dir === 'row' &&
-        r.children.length === 2 &&
+        r.children.length === cols &&
         r.children.every(isLeaf) &&
         evenly(r.sizes)
-    )
-  ) {
-    return '4'
+      if (node.children.every(even)) return id
+    }
   }
   return null
 }

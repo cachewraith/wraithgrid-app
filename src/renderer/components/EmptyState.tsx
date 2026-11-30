@@ -9,7 +9,8 @@ const MINI: Record<PresetId, { cols: string; rows?: string; cells: number }> = {
   '1': { cols: '1fr', cells: 1 },
   '2': { cols: '1fr 1fr', cells: 2 },
   '4': { cols: '1fr 1fr', rows: '1fr 1fr', cells: 4 },
-  '3': { cols: '1fr 1fr 1fr', cells: 3 }
+  '3': { cols: '1fr 1fr 1fr', cells: 3 },
+  '6': { cols: '1fr 1fr 1fr', rows: '1fr 1fr', cells: 6 }
 }
 
 export function EmptyState() {

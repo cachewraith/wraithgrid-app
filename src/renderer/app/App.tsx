@@ -28,7 +28,7 @@ import { TitleBar } from '../components/TitleBar'
 import { TopBar } from '../components/TopBar'
 import { WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
 import { NewProjectDialog } from '../components/NewProjectDialog'
-import { useApp, useServices } from './services'
+import { useApp, usePref, useServices } from './services'
 import { matchShortcut } from './shortcuts'
 import { paneIds } from '../layout/tree'
 import { terminalTheme } from '../lib/term-theme'
@@ -39,7 +39,7 @@ import { isGated, useCloud } from './cloud'
 import { DENSE_PANE_COUNT, activeWorkspace, currentTheme, drawnTheme } from './store'
 import { stepZoom } from '@shared/types'
 import { parseDeepLink } from '../lib/deep-link'
-import { themeVars } from '@shared/themes'
+import { MOTION_TIME, styleOverrides, themeVars } from '@shared/themes'
 
 /** App shortcuts, caught in the capture phase so a focused terminal never sees them. */
 function useGlobalShortcuts(): void {
@@ -116,6 +116,7 @@ function useAppearance(): void {
   const accent = useApp((s) => s.config.settings.accent)
   const palette = useApp((s) => s.config.settings.terminalPalette)
   const zoom = useApp((s) => s.config.settings.uiZoom)
+  const prefs = useApp((s) => s.config.settings.prefs)
 
   useEffect(() => api.app.setZoom(zoom), [api, zoom])
 
@@ -132,14 +133,18 @@ function useAppearance(): void {
     const root = document.documentElement
     root.dataset.theme = theme
     root.dataset.accent = accent
-    root.dataset.motion = drawn.style?.motion ?? 'on'
+    const motion = prefs.uiMotion === 'theme' ? (drawn.style?.motion ?? 'on') : prefs.uiMotion
+    root.dataset.motion = motion === 'faster' ? 'on' : motion
+    root.dataset.panes = prefs.paneStyle
+    root.dataset.menus = prefs.translucentMenus ? 'clear' : 'solid'
     // Theme colors are hex values checked by the theme schema, set as CSS variables.
-    for (const [name, value] of Object.entries(themeVars(drawn)))
-      root.style.setProperty(name, value)
+    const vars = { ...themeVars(drawn), ...styleOverrides(prefs) }
+    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value)
+    root.style.setProperty('--motion-x', motion === 'faster' ? MOTION_TIME.faster : MOTION_TIME.on)
     // A fixed terminal palette also colors the pane around the terminal.
     if (palette === 'match') root.style.removeProperty('--term-bg')
     else root.style.setProperty('--term-bg', terminalTheme(palette, drawn).background!)
-  }, [theme, accent, palette, drawn])
+  }, [theme, accent, palette, drawn, prefs])
 }
 
 /** "110%" for a moment after the zoom changes, like a browser. */
@@ -250,6 +255,7 @@ export function App() {
   const ready = useApp((s) => s.ready)
   const view = useApp((s) => s.view)
   const diffOpen = useApp((s) => s.diffOpen && s.view === 'grid')
+  const statusBar = usePref('statusBar')
   useGlobalShortcuts()
   useDenseSidebar()
   useAppearance()
@@ -281,10 +287,10 @@ export function App() {
                 {view === 'settings' ? <SettingsView /> : null}
                 {view === 'race' ? <RaceView /> : null}
               </div>
+              {diffOpen ? <DiffPanel /> : null}
             </div>
-            <StatusBar />
+            {statusBar ? <StatusBar /> : null}
           </main>
-          {diffOpen ? <DiffPanel /> : null}
         </div>
         <ZoomBadge />
         <Modals />

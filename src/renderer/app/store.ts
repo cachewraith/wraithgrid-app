@@ -1,3 +1,4 @@
+import type { PrefKey, Prefs } from '@shared/prefs'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type {
   AccountMods,
@@ -544,6 +545,8 @@ export interface AppState {
 
   // settings
   updateSettings(patch: Partial<Settings>): void
+  /** One option of the settings screen (src/shared/prefs.ts). */
+  setPref<K extends PrefKey>(key: K, value: Prefs[K]): void
   setClaudePath(path: string): void
   detectClaude(): Promise<void>
   setSystemTheme(theme: ThemeName): void
@@ -3156,6 +3159,13 @@ export function createAppStore({
 
       updateSettings(patch) {
         get().updateConfig((c) => ({ ...c, settings: { ...c.settings, ...patch } }))
+      },
+
+      setPref(key, value) {
+        get().updateConfig((c) => ({
+          ...c,
+          settings: { ...c.settings, prefs: { ...c.settings.prefs, [key]: value } }
+        }))
       },
 
       setClaudePath(path) {

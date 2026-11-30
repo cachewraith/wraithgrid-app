@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { useActions, useApp } from '../app/services'
 import { activeWorkspace, soloPaneId } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
@@ -11,6 +11,7 @@ import {
   IconPreset2,
   IconPreset3,
   IconPreset4,
+  IconPreset6,
   IconMods,
   IconServer,
   IconMore,
@@ -22,12 +23,14 @@ import { ContextMenu, type MenuItem, type MenuPoint } from './ContextMenu'
 import { GitButton } from './GitButton'
 import { useTitleDoubleClick, WindowControls } from './TitleBar'
 import { UsageButton } from './UsageView'
+import { useSegThumb } from '../lib/seg-thumb'
 
 const PRESET_ICON: Record<PresetId, () => React.JSX.Element> = {
   '1': () => <IconPreset1 />,
   '2': () => <IconPreset2 />,
   '4': () => <IconPreset4 />,
-  '3': () => <IconPreset3 />
+  '3': () => <IconPreset3 />,
+  '6': () => <IconPreset6 />
 }
 
 export function TopBar() {
@@ -191,8 +194,10 @@ export function HiddenChip({ count }: { count: number }) {
 export function LayoutPresets({ children }: { children?: React.ReactNode }) {
   const actions = useActions()
   const preset = useApp((s) => detectPreset(activeWorkspace(s).layout))
+  const ref = useRef<HTMLDivElement>(null)
+  useSegThumb(ref, preset)
   return (
-    <div className="seg" role="group" aria-label="Layout preset">
+    <div className="seg thumb" role="group" aria-label="Layout preset" ref={ref}>
       {PRESETS.map((p) => (
         <button
           key={p.id}

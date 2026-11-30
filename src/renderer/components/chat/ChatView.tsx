@@ -461,8 +461,7 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
         <div className="chat-col" ref={colRef}>
           {thread.items.length === 0 ? (
             <div className="chat-hello">
-              <div className="chat-hello-mark" aria-hidden="true" />
-              <h2>What should we build in {baseName(cwdLabel) || 'this folder'}?</h2>
+              <h2>{baseName(cwdLabel) || 'This folder'}</h2>
               <p>
                 {cliLabel}
                 {account ? ` · ${account.name}` : ''} · <span className="mono">{cwdLabel}</span>

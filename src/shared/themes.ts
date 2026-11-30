@@ -2,6 +2,7 @@
 // A theme is colors only. Every value is checked against a strict hex pattern, so a theme
 // file can never carry CSS or script; the renderer sets the values as CSS variables.
 import { z } from 'zod'
+import type { Prefs } from './prefs'
 import type { AccentName, ThemeName } from './types'
 
 /** A theme file's color names → the CSS variables they set (tokens.css). */
@@ -633,6 +634,21 @@ export function styleVars(t: ThemeFile): Record<string, string> {
     '--frame-img': s.frameGradient
       ? `radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--acc) ${t.mode === 'dark' ? 10 : 7}%, transparent), transparent 60%)`
       : 'none'
+  }
+}
+
+/** How long motion takes, as a factor on every duration. */
+export const MOTION_TIME = { on: '1', faster: '0.5' } as const
+
+/** The Appearance options that replace the theme's own style ('theme' leaves it alone). */
+export function styleOverrides(
+  p: Pick<Prefs, 'uiFont' | 'uiDensity' | 'uiCorners' | 'chatTextSize'>
+): Record<string, string> {
+  return {
+    ...(p.uiFont === 'theme' ? {} : { '--font-ui': UI_FONTS[p.uiFont] }),
+    ...(p.uiDensity === 'theme' ? {} : { '--dens': String(THEME_DENSITY[p.uiDensity]) }),
+    ...(p.uiCorners === 'theme' ? {} : { '--rs': String(THEME_RADIUS[p.uiCorners]) }),
+    ...(p.chatTextSize ? { '--chat-size': `${p.chatTextSize}px` } : {})
   }
 }
 

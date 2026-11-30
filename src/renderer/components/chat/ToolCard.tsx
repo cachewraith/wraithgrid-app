@@ -42,7 +42,19 @@ const KIND_LABEL: Record<ToolKind, string> = {
   other: ''
 }
 
-export function Preview({ preview }: { preview: ToolPreview }) {
+/** While it runs: the word with light passing over it, no spinner (#175). */
+const KIND_RUNNING: Record<ToolKind, string> = {
+  shell: 'Running',
+  edit: 'Editing',
+  read: 'Reading',
+  search: 'Searching',
+  web: 'Fetching',
+  agent: 'Agent',
+  todo: 'Tasks',
+  other: ''
+}
+
+export function Preview({ preview, live = false }: { preview: ToolPreview; live?: boolean }) {
   switch (preview.type) {
     case 'code':
       return <pre className="ct-code">{preview.text}</pre>
@@ -72,7 +84,7 @@ export function Preview({ preview }: { preview: ToolPreview }) {
           {preview.items.map((t, i) => (
             <li key={i} className={t.status}>
               <span className="md-box">{t.status === 'done' ? <IconCheck small /> : null}</span>
-              {t.text}
+              <span className={t.status === 'active' && live ? 'sweep' : undefined}>{t.text}</span>
             </li>
           ))}
         </ul>
@@ -109,7 +121,8 @@ export const ToolCard = memo(function ToolCard({
           : 'done'
   const subtitle =
     cwd && item.subtitle.startsWith(`${cwd}/`) ? item.subtitle.slice(cwd.length + 1) : item.subtitle
-  const verb = KIND_LABEL[item.toolKind]
+  const running = state === 'running'
+  const verb = (running ? KIND_RUNNING : KIND_LABEL)[item.toolKind]
   const hasBody = !!item.preview || !!item.output || !!item.result
   // Claude's questions (#127): one quiet line; the questions themselves are in the card below.
   const asked = item.approval?.questions?.length ?? 0
@@ -149,12 +162,13 @@ export const ToolCard = memo(function ToolCard({
         <span className="ct-ic">
           <Icon small />
         </span>
-        <span className="ct-name">{verb && item.toolKind !== 'other' ? verb : item.name}</span>
+        <span className={`ct-name${running ? ' sweep' : ''}`}>
+          {verb && item.toolKind !== 'other' ? verb : item.name}
+        </span>
         <span className="ct-sub" title={item.subtitle}>
           {subtitle}
         </span>
         <span className="ct-state" aria-label={state}>
-          {state === 'running' ? <span className="ct-spin" /> : null}
           {state === 'done' ? <IconCheck small /> : null}
           {state === 'error' || state === 'denied' ? <IconClose small /> : null}
           {state === 'waiting' ? 'needs approval' : null}
@@ -175,7 +189,7 @@ export const ToolCard = memo(function ToolCard({
       ) : null}
       <div className="ct-body">
         <div className="ct-inner">
-          {item.preview ? <Preview preview={item.preview} /> : null}
+          {item.preview ? <Preview preview={item.preview} live={live} /> : null}
           {item.output ? (
             <pre className={`ct-out${item.isError ? ' err' : ''}`}>{item.output}</pre>
           ) : null}

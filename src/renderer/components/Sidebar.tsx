@@ -16,7 +16,7 @@ import {
   type Pane,
   type Workspace
 } from '@shared/types'
-import { useActions, useApp, useServices } from '../app/services'
+import { useActions, useApp, usePref, useServices } from '../app/services'
 import { accountById, activeWorkspace } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { AccountAvatar, ProviderLogo } from './ProviderLogo'
@@ -625,6 +625,39 @@ function RailProject({ w }: { w: Workspace }) {
   )
 }
 
+/** What the status bar says about updates, where it is off (#175). */
+function UpdateNotice() {
+  const actions = useActions()
+  const update = useApp((s) =>
+    s.update.result?.status === 'available' ? s.update.result.latest.version : null
+  )
+  const updatedTo = useApp((s) => s.update.updatedTo)
+  if (!update && !updatedTo) return null
+  return (
+    <div className="side-upd">
+      <button
+        className="upd"
+        onClick={() => {
+          actions.showUpdates()
+          if (updatedTo) actions.dismissUpdated()
+        }}
+      >
+        {updatedTo ? `Updated to ${updatedTo} · See what’s new` : `Update available: ${update}`}
+      </button>
+      {updatedTo ? (
+        <button
+          className="upd-x"
+          aria-label="Dismiss"
+          title="Dismiss"
+          onClick={actions.dismissUpdated}
+        >
+          ×
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 function SidebarMeta() {
   const workspace = useApp(activeWorkspace)
   const paneCount = workspace.panes.length
@@ -655,6 +688,8 @@ export function Sidebar() {
   const collapsed = narrow ? !drawer : savedCollapsed
   const toggle = narrow ? (): void => setDrawer(!drawer) : actions.toggleSidebar
   const width = useApp((s) => s.config.settings.sidebarWidth)
+  const usageCard = usePref('showUsageCard')
+  const statusBar = usePref('statusBar')
   const sideRef = useRef<HTMLElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const indRef = useRef<HTMLDivElement>(null)
@@ -823,7 +858,6 @@ export function Sidebar() {
                 <span>Scheduled</span>
               </button>
             </nav>
-            <SidebarUsage />
             <div className="sec side-list" ref={listRef}>
               <div className="side-ind" ref={indRef} aria-hidden="true" />
               <div className="sec-hd">
@@ -840,9 +874,11 @@ export function Sidebar() {
                 <WorkspaceRow key={w.id} w={w} index={i} />
               ))}
             </div>
+            {usageCard ? <SidebarUsage /> : null}
             <div className="side-ft">
+              {statusBar ? null : <UpdateNotice />}
               <AccountSwitcher compact={false} />
-              <SidebarMeta />
+              {statusBar ? <SidebarMeta /> : null}
             </div>
           </>
         )}

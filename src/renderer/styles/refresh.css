@@ -1,0 +1,848 @@
+/* The whole-app refresh (#175). Reference: mockups/whole-screen-refresh.html.
+   One sheet on the window, panes split by hairlines; colour only for state, provider marks,
+   code and switches; a state is a word with light passing over it; short fades, no overshoot.
+   Loaded last: it owns surfaces, edges and motion. Colours stay the theme's. */
+:root {
+  --motion-x: 1;
+  --t-fast: calc(110ms * var(--motion-x));
+  --ui-time: calc(190ms * var(--motion-x));
+  --t-slow: calc(300ms * var(--motion-x));
+  --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sheet-r: calc(9px * var(--rs, 1));
+  --pop-r: calc(9px * var(--rs, 1));
+  --edge: color-mix(in srgb, var(--tx) 10%, transparent);
+  --hair: color-mix(in srgb, var(--tx) 8%, transparent);
+  --text-title: 20px;
+  --page-width: 720px;
+}
+:root[data-theme='light'] {
+  --hair: color-mix(in srgb, var(--tx) 10%, transparent);
+}
+
+/* ---- The window and its one sheet ---------------------------------------------------- */
+
+.app {
+  background-color: var(--bg2);
+}
+.row > .side {
+  background: transparent;
+  border-radius: 0;
+}
+.row > .side.drawer {
+  background: var(--bg2);
+  border-radius: var(--sheet-r);
+}
+.row > .main {
+  background: transparent;
+  border-radius: 0;
+}
+.main > .top,
+.main:has(.grid-root .pane) > .top {
+  height: 46px;
+  padding: 0 4px 0 10px;
+  border-bottom: 0;
+  background: transparent;
+}
+.work {
+  position: relative;
+  margin: 1px;
+  background: var(--bg);
+  border-radius: var(--sheet-r);
+  box-shadow: 0 0 0 1px var(--edge);
+  overflow: hidden;
+}
+.sbar {
+  background: transparent;
+}
+/* Thumb buttons, hairline buttons and icon buttons answer quickly, and never move. */
+:where(.btn, .icon-btn, .seg-btn, .aopt, .rchip, .cm-it, .cp-row, .mp-opt, .set-tab, .nav-row) {
+  transition:
+    background var(--t-fast) var(--ui-ease),
+    color var(--t-fast) var(--ui-ease),
+    border-color var(--t-fast) var(--ui-ease);
+}
+.btn:hover,
+.btn:active:not(:disabled),
+.icon-btn:active,
+.cc-btn.send:hover:not(:disabled),
+.cc-btn.send:active:not(:disabled),
+.chat-sug:hover:not(:disabled) {
+  transform: none;
+}
+
+/* ---- Panes ---------------------------------------------------------------------------- */
+
+.pane {
+  background: var(--bg);
+  transition:
+    left var(--t-slow) var(--ui-ease),
+    top var(--t-slow) var(--ui-ease),
+    width var(--t-slow) var(--ui-ease),
+    height var(--t-slow) var(--ui-ease);
+}
+.ph,
+.pane:not(.focused) .ph,
+.pane.focused .ph,
+.pane:not(.solo) .ph,
+.ph.solo,
+.pane.focused .ph.solo {
+  height: 42px;
+  padding: 0 8px 0 16px;
+  border-bottom: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ph-title {
+  font-size: 13.5px;
+}
+.pane:not(.focused) .ph-title {
+  color: var(--fa);
+}
+.pane:not(.focused) .ph > .provider-logo {
+  opacity: 0.75;
+}
+.ph .ph-st,
+.st,
+.ph-mode {
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.gitc {
+  font-family: var(--font-ui);
+}
+/* Panes are split by a hairline that stops short of the edges. */
+.sep {
+  background: transparent;
+}
+.sep::before {
+  content: '';
+  position: absolute;
+  background: var(--hair);
+}
+.sep[aria-orientation='vertical']::before {
+  inset: 14px 0;
+}
+.sep[aria-orientation='horizontal']::before {
+  inset: 0 14px;
+}
+.sep[aria-orientation='vertical']::after {
+  top: 36%;
+  bottom: 36%;
+  border-radius: 2px;
+}
+.sep[aria-orientation='horizontal']::after {
+  left: 40%;
+  right: 40%;
+  border-radius: 2px;
+}
+.sep:hover::after,
+.sep:focus-visible::after,
+.sep[data-separator='active']::after {
+  background: var(--fa);
+}
+.pane.drop-target {
+  box-shadow: inset 0 0 0 1.5px var(--fa);
+  border-radius: var(--sheet-r);
+}
+.pane.dragging {
+  opacity: 0.92;
+  border-radius: var(--sheet-r);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 20px 46px -18px rgba(0, 0, 0, 0.45);
+}
+.slot {
+  border-color: var(--line);
+}
+.slot:hover {
+  border-color: var(--fa);
+}
+/* A terminal is a darker well in its pane. */
+.pane > .term-host {
+  margin: 0 8px 8px;
+  border-radius: calc(7px * var(--rs, 1));
+  background: var(--term-bg, var(--term));
+  overflow: hidden;
+}
+
+/* Separate cards (Appearance): the panes lift off the window instead. */
+:root[data-panes='cards'] .work:has(.grid-root .pane:not(.hidden)):not(:has(.page)) {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+}
+:root[data-panes='cards'] .content {
+  overflow: visible;
+}
+:root[data-panes='cards'] .sep[aria-orientation='vertical'] {
+  width: 8px;
+}
+:root[data-panes='cards'] .sep[aria-orientation='horizontal'] {
+  height: 8px;
+}
+:root[data-panes='cards'] .sep::before {
+  content: none;
+}
+:root[data-panes='cards'] .pane {
+  border-radius: var(--sheet-r);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+:root[data-panes='cards'] .pane.focused:not(.solo) {
+  box-shadow: 0 0 0 1px var(--fa);
+}
+:root[data-panes='cards'] .work > .dp {
+  margin-left: 8px;
+  background: var(--bg);
+  border-radius: var(--sheet-r);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+:root[data-panes='cards'] .work > .dp::before {
+  content: none;
+}
+
+/* ---- Segmented controls: the thumb slides --------------------------------------------- */
+
+.seg {
+  border: 0;
+  border-radius: calc(7px * var(--rs, 1));
+  background: color-mix(in srgb, var(--tx) 6%, transparent);
+}
+.top .seg,
+.ph.solo .seg {
+  padding: 3px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--tx) 6%, transparent);
+}
+.seg-btn.on,
+.top .seg-btn.on {
+  background: color-mix(in srgb, var(--tx) 10%, transparent);
+}
+.seg.thumb {
+  position: relative;
+}
+.seg.thumb::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: var(--thumb-w, 0);
+  border-radius: calc(5px * var(--rs, 1));
+  background: color-mix(in srgb, var(--tx) 12%, transparent);
+  transform: translateX(var(--thumb-x, 0));
+  transition:
+    transform var(--t-slow) var(--ui-ease),
+    width var(--t-slow) var(--ui-ease);
+}
+:root[data-theme='light'] .seg.thumb::before {
+  background: var(--panel);
+  box-shadow:
+    0 0 0 0.5px var(--edge),
+    0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.seg.thumb .seg-btn {
+  position: relative;
+}
+.seg.thumb .seg-btn.on {
+  background: transparent;
+}
+.top-chip {
+  font: 12.5px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.top-title {
+  font-weight: 500;
+}
+
+/* ---- Sidebar --------------------------------------------------------------------------- */
+
+.side-ind {
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+}
+.side-chat.on,
+.nav-row.on,
+.rail-ws.on {
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+}
+.nav-row:hover,
+.side-chat:hover,
+.rail-ws:hover,
+.side:not(.col) .acct-sw:hover,
+.side:not(.col) .acct-sw.open {
+  background: color-mix(in srgb, var(--tx) 5.5%, transparent);
+}
+.side-chat.on:hover {
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+}
+.sch-st,
+.sch-when,
+.ws-n {
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.side-chats::before {
+  background: var(--hair);
+}
+.side-use {
+  margin: 0 8px;
+  padding: 9px 10px;
+  border-bottom: 0;
+  border-radius: calc(7px * var(--rs, 1));
+}
+.side-use:hover,
+.side-use.on {
+  background: color-mix(in srgb, var(--tx) 5.5%, transparent);
+}
+.su-win {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.su-ft {
+  font-size: 12px;
+}
+.side-ft {
+  border-top: 0;
+}
+.side-upd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 6px;
+}
+.side-upd .upd {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Chat ------------------------------------------------------------------------------ */
+
+.chat-host {
+  background: transparent;
+}
+.chat-scroll {
+  -webkit-mask: linear-gradient(transparent, #000 14px calc(100% - 18px), transparent);
+  mask: linear-gradient(transparent, #000 14px calc(100% - 18px), transparent);
+}
+.cmsg-bubble {
+  border-radius: calc(12px * var(--rs, 1));
+}
+.chat-it.enter {
+  animation: refresh-rise var(--ui-time) var(--ui-ease) both;
+}
+@keyframes refresh-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+/* Tool steps: plain lines, one after another. */
+.chat-it.tool {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+}
+.chat-it.tool + .chat-it.tool,
+.chat-it.tool + .chat-it.tool:not(:first-child) {
+  margin-top: -6px;
+  padding-top: 0;
+}
+.ct,
+.ct.open {
+  border-color: transparent;
+  border-radius: calc(6px * var(--rs, 1));
+  background: none;
+}
+.ct-h {
+  min-height: calc(28px * var(--dens, 1));
+  padding: calc(3px * var(--dens, 1)) 6px;
+  font-size: 13px;
+}
+.ct-ic {
+  width: 16px;
+  height: 16px;
+  background: none;
+}
+.ct-state {
+  font-size: 12px;
+}
+.ct-done .ct-state {
+  color: var(--fa);
+}
+.ct-chev {
+  opacity: 0;
+}
+.ct-h:hover .ct-chev,
+.ct-h:focus-visible .ct-chev,
+.ct.open .ct-chev {
+  opacity: 1;
+}
+.ct-waiting {
+  border-color: transparent;
+  animation: none;
+}
+.ct.open .ct-inner {
+  border-top: 0;
+}
+.ct-inner > * {
+  margin-left: 30px;
+}
+.ct-code,
+.ct-diff,
+.ct-out {
+  border-radius: calc(6px * var(--rs, 1));
+}
+.ct-res {
+  padding-left: 30px;
+}
+.ct-todos {
+  margin: 0;
+  padding: 2px 6px 6px;
+  font-size: 13.5px;
+}
+.ct-todos li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 2.5px 0;
+}
+.ct-todos li.done {
+  text-decoration: none;
+}
+.ct-todos .md-box {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 0;
+  color: var(--fa);
+}
+.ct-todos li:not(.done) .md-box::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--fa);
+}
+.ct-todos .md-box .i {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.5;
+}
+/* Light passing over a word: the running step, the current task. Same sweep as .cw-label. */
+.sweep {
+  background: linear-gradient(
+    90deg,
+    var(--fa) 0%,
+    var(--fa) 40%,
+    var(--tx) 50%,
+    var(--fa) 60%,
+    var(--fa) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: chat-shimmer 2.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sweep {
+    background: none;
+    color: var(--mu);
+  }
+}
+:root[data-motion='reduced'] .sweep,
+:root[data-motion='off'] .sweep {
+  background: none;
+  color: var(--mu);
+}
+.md-code {
+  border: 0;
+  border-radius: calc(7px * var(--rs, 1));
+}
+.md-code-h {
+  border-bottom: 0;
+}
+.md-code-h button {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ui-ease);
+}
+.md-code:hover .md-code-h button,
+.md-code-h button:focus-visible,
+.md-code-h button.done {
+  opacity: 1;
+}
+/* Approval: one calm card; amber only on its icon. */
+.ca {
+  border: 0;
+  border-radius: var(--sheet-r);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--edge);
+  animation: refresh-rise var(--ui-time) var(--ui-ease) both;
+}
+.ca-q {
+  padding: 13px 14px 8px;
+  font-size: 13.5px;
+}
+.ca-ic {
+  width: 16px;
+  height: 16px;
+  background: none;
+}
+.ca-preview {
+  margin: 0 14px;
+  border: 0;
+}
+.ca-btns {
+  margin-top: 4px;
+  padding: 10px 14px 13px;
+  border-top: 0;
+}
+.chat-bar,
+.chat-bar.err {
+  border: 0;
+  border-radius: var(--sheet-r);
+  box-shadow: 0 0 0 1px var(--edge);
+  animation: refresh-rise var(--ui-time) var(--ui-ease) both;
+}
+.chat-bg {
+  border: 0;
+  padding: 4px 6px;
+}
+/* The message box. */
+.cc-box,
+.cc-box:focus-within {
+  border: 0;
+  border-radius: var(--sheet-r);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.cc-box:focus-within {
+  box-shadow: 0 0 0 1px var(--fa);
+}
+.cc.drop .cc-box {
+  box-shadow: 0 0 0 1.5px var(--fa);
+}
+.cc-btn {
+  transition:
+    background var(--t-fast) var(--ui-ease),
+    color var(--t-fast) var(--ui-ease),
+    opacity var(--t-fast) var(--ui-ease);
+}
+.cc-btn.send {
+  background: var(--solid);
+  color: var(--on-solid);
+}
+.cc-btn.send:hover:not(:disabled) {
+  background: var(--solid-h);
+}
+.cc-btn.send:disabled {
+  background: color-mix(in srgb, var(--tx) 10%, transparent);
+  color: var(--fa);
+  opacity: 1;
+}
+.cc-btn.stop {
+  animation: none;
+}
+.chat-jump,
+.chat-reply {
+  animation: refresh-rise var(--ui-time) var(--ui-ease);
+}
+/* In a pane you aren't using it is one line; never with a draft, files or a voice note. */
+.pane:not(.focused):not(.solo)
+  .cc-box:not(:focus-within):has(textarea:placeholder-shown):not(
+    :has(.cc-files, .cc-imgs, .cc-quotes, .cc-voice)
+  ) {
+  flex-direction: row;
+  align-items: center;
+}
+.pane:not(.focused):not(.solo)
+  .cc-box:not(:focus-within):has(textarea:placeholder-shown):not(
+    :has(.cc-files, .cc-imgs, .cc-quotes, .cc-voice)
+  )
+  :is(textarea) {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  min-height: 0;
+  padding: 11px 4px 11px 15px;
+}
+.pane:not(.focused):not(.solo)
+  .cc-box:not(:focus-within):has(textarea:placeholder-shown):not(
+    :has(.cc-files, .cc-imgs, .cc-quotes, .cc-voice)
+  )
+  .cc-row {
+  flex: none;
+  padding: 4px 8px 4px 0;
+}
+.pane:not(.focused):not(.solo)
+  .cc-box:not(:focus-within):has(textarea:placeholder-shown):not(
+    :has(.cc-files, .cc-imgs, .cc-quotes, .cc-voice)
+  )
+  :is(.cc-meta, .cc-btn.later, .cc-btn.race, .cc-btn.mic) {
+  display: none;
+}
+.pane:not(.focused):not(.solo) .cc:not(:focus-within) ~ .cc-under,
+.pane:not(.focused):not(.solo) .cc:not(:focus-within) .cc-under {
+  display: none;
+}
+/* An empty chat: where it works, and ways to start, above the message box. */
+.chat-col:has(> .chat-hello) {
+  min-height: 100%;
+}
+.chat-hello {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 24px 6px 4px;
+  text-align: left;
+  animation: refresh-rise var(--ui-time) var(--ui-ease) both;
+}
+.chat-hello h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.chat-hello p {
+  font-size: 13px;
+}
+.chat-sugs {
+  grid-template-columns: 1fr;
+  gap: 0;
+  width: 100%;
+  margin: 12px 0 0 -8px;
+}
+.chat-sug,
+.chat-sug:hover:not(:disabled) {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: calc(6px * var(--rs, 1));
+  background: none;
+  color: var(--mu);
+  animation: none;
+}
+.chat-sug:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tx) 5.5%, transparent);
+  color: var(--tx);
+}
+.chat-sug span {
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Changes --------------------------------------------------------------------------- */
+
+.work > .dp {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.work > .dp::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--hair);
+}
+.dp-branch,
+.df-name,
+.df-n {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.dp-sub {
+  border-bottom: 0;
+  font-size: 12.5px;
+}
+.dp .df,
+.df {
+  border: 0;
+  border-radius: calc(7px * var(--rs, 1));
+  background: var(--code-bg, var(--bg2));
+}
+.df-hd {
+  height: 36px;
+  background: transparent;
+}
+.df-body {
+  background: transparent;
+}
+.dl-add,
+.dl-del {
+  color: var(--tx);
+}
+
+/* ---- Pages: documents, left-aligned ------------------------------------------------------ */
+
+.page {
+  padding: 26px clamp(20px, 3.4cqw, 44px) 60px;
+  animation: refresh-rise var(--ui-time) var(--ui-ease);
+}
+.page-in,
+.u-page .page-in,
+.pj {
+  margin-left: 0;
+  margin-right: auto;
+}
+.pg-hd h1,
+.u-head h1,
+.pj-hd h1,
+.set-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+.set-page .set {
+  max-width: none;
+  justify-self: stretch;
+}
+.ul-pct {
+  font-size: 22px;
+}
+.sw.on,
+.sw.on:hover {
+  background: var(--accf);
+  border-color: var(--accf);
+}
+.sw.on::after {
+  background: #fff;
+}
+
+/* ---- Menus, dialogs, search ---------------------------------------------------------------- */
+
+.cm,
+.mp-pop,
+.ui-select-list,
+.dlg,
+.slash {
+  border: 0;
+  border-radius: var(--pop-r);
+  background: var(--panel);
+}
+.cm,
+.mp-pop,
+.ui-select-list,
+.slash {
+  animation: refresh-pop calc(130ms * var(--motion-x)) var(--ui-ease);
+}
+.dlg {
+  animation: refresh-dlg calc(200ms * var(--motion-x)) var(--ui-ease);
+}
+@keyframes refresh-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes refresh-dlg {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+:root[data-menus='clear'] :is(.cm, .mp-pop, .ui-select-list, .slash, .dlg) {
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
+}
+.cm-it {
+  border-radius: calc(5px * var(--rs, 1));
+}
+.cm-sep {
+  background: var(--hair);
+}
+.dlg-ft {
+  border-top-color: var(--hair);
+}
+.inpt:focus {
+  border-color: var(--fa);
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-menus='clear'] :is(.cm, .mp-pop, .ui-select-list, .slash, .dlg) {
+    background: var(--panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* ---- Text and numbers: mono only for code, paths, diffs and terminals ----------------------- */
+
+:is(
+  .pj-m,
+  .pj-st,
+  .pj-sub,
+  .sec-n,
+  .tr .num,
+  .ul-pct,
+  .ul-reset,
+  .u-sum b,
+  .u-tbl td,
+  .team-n,
+  .team-m,
+  .sch-meta,
+  .top-sub,
+  .cp-sb
+) {
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.pj-row {
+  grid-template-columns: minmax(0, 1fr) auto minmax(72px, auto);
+}
+.pj-st {
+  white-space: nowrap;
+}
+.md code,
+.ex code {
+  border: 0;
+}
+.ca-preview .ct-code,
+.ca-preview .ct-diff,
+.ct-code,
+.ct-diff {
+  background: var(--code-bg, var(--bg2));
+}
+:root[data-theme='light'] .ca {
+  background: var(--panel);
+}
+/* The scrim covers the whole window, except a strip where the OS draws its buttons. */
+.scrim {
+  top: 0;
+}
+.app:has(> .tb-overlay, > .tb-mac) .scrim {
+  top: 36px;
+}
+.thm,
+.thm.on,
+.palette,
+.palette.on {
+  border: 0;
+}
+.thm.on .thm-prev,
+.palette.on {
+  box-shadow: 0 0 0 2px var(--tx);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hidden-chip,
+  .upd {
+    transition: color var(--t-fast) var(--ui-ease);
+  }
+}
