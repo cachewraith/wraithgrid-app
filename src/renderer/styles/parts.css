@@ -1054,3 +1054,18 @@ input[type='checkbox']:not(:checked) {
 input[type='range'] {
   accent-color: var(--tx);
 }
+/* Little room: the words stay, the chevrons and the rare buttons go. */
+@container ccrow (max-width: 560px) {
+  .cc-meta .mp-chev {
+    display: none;
+  }
+  .cc-meta .mp-btn {
+    padding: 0 6px;
+  }
+}
+@container ccrow (max-width: 430px) {
+  .cc-meta .mp-acct .mp-account-name,
+  .cc-row > .cc-btn:is(.later, .race):disabled {
+    display: none;
+  }
+}
