@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 
 pub const RELEASES_REPO: &str = "cachewraith/wraithgrid";
 const LATEST_URL: &str = "https://api.github.com/repos/cachewraith/wraithgrid/releases/latest";
+/// The newest releases, prereleases among them (the beta channel).
+const RECENT_URL: &str = "https://api.github.com/repos/cachewraith/wraithgrid/releases?per_page=10";
 const MAX_BODY_BYTES: usize = 1_000_000;
 const MAX_NOTES: usize = 8000;
 /// The PR list / full changelog the workflow appends; the app cuts the notes here.
@@ -202,13 +204,24 @@ pub enum Fetched {
     Failed,
 }
 
-/// Asks GitHub for the latest release and compares it with `current`.
-pub fn check(current: &str, fetch: &dyn Fn(&str) -> Fetched) -> CheckResult {
+/// The highest version of GitHub's list, releases and prereleases alike.
+fn newest(raw: &Value) -> Option<ReleaseInfo> {
+    raw.as_array()?
+        .iter()
+        .filter_map(parse_release)
+        .filter_map(|r| parse_version(&r.version).map(|v| (v, r)))
+        .max_by(|(a, _), (b, _)| compare_versions(a, b))
+        .map(|(_, r)| r)
+}
+
+/// Asks GitHub for the latest release (`beta`: prereleases count too) and compares it with
+/// `current`. What is downloaded later is checked the same way on both channels.
+pub fn check(current: &str, beta: bool, fetch: &dyn Fn(&str) -> Fetched) -> CheckResult {
     let error = |e: &str| CheckResult::Error {
         current: current.into(),
         error: e.into(),
     };
-    let body = match fetch(LATEST_URL) {
+    let body = match fetch(if beta { RECENT_URL } else { LATEST_URL }) {
         Fetched::TimedOut => return error("GitHub did not answer in time."),
         Fetched::Failed => return error("Could not reach GitHub. Check your connection."),
         Fetched::Response { status: 404, .. } => {
@@ -228,7 +241,7 @@ pub fn check(current: &str, fetch: &dyn Fn(&str) -> Fetched) -> CheckResult {
     let Some(latest) = serde_json::from_slice::<Value>(&body)
         .ok()
         .as_ref()
-        .and_then(parse_release)
+        .and_then(if beta { newest } else { parse_release })
     else {
         return error("GitHub sent an unexpected answer.");
     };
@@ -595,19 +608,23 @@ mod tests {
             }
         };
         assert!(matches!(
-            check("1.26.0", &answer(json!({ "tag_name": "v2.0.0" }))),
+            check("1.26.0", false, &answer(json!({ "tag_name": "v2.0.0" }))),
             CheckResult::Available { .. }
         ));
         assert!(matches!(
-            check("2.0.0", &answer(json!({ "tag_name": "v2.0.0" }))),
+            check("2.0.0", false, &answer(json!({ "tag_name": "v2.0.0" }))),
             CheckResult::Current { .. }
         ));
         // The final release is newer than a prerelease build of it.
         assert!(matches!(
-            check("2.0.0-beta.1", &answer(json!({ "tag_name": "v2.0.0" }))),
+            check(
+                "2.0.0-beta.1",
+                false,
+                &answer(json!({ "tag_name": "v2.0.0" }))
+            ),
             CheckResult::Available { .. }
         ));
-        let err = |f: Fetched| match check("1.0.0", &move |_| match &f {
+        let err = |f: Fetched| match check("1.0.0", false, &move |_| match &f {
             Fetched::Response { status, body } => Fetched::Response {
                 status: *status,
                 body: body.clone(),
@@ -644,6 +661,41 @@ mod tests {
             }),
             "GitHub sent an unexpected answer."
         );
+    }
+
+    #[test]
+    fn the_beta_channel_takes_the_highest_of_the_list() {
+        let list = json!([
+            { "tag_name": "v2.1.0-beta.2", "prerelease": true },
+            { "tag_name": "v9.9.9", "draft": true },
+            { "tag_name": "nightly" },
+            { "tag_name": "v2.1.0-beta.10", "prerelease": true },
+            { "tag_name": "v2.0.3" }
+        ]);
+        let answer = |url: &str| {
+            assert!(url.ends_with("/releases?per_page=10"), "{url}");
+            Fetched::Response {
+                status: 200,
+                body: list.to_string().into_bytes(),
+            }
+        };
+        match check("2.0.3", true, &answer) {
+            CheckResult::Available { latest, .. } => assert_eq!(latest.tag, "v2.1.0-beta.10"),
+            other => panic!("{other:?}"),
+        }
+        // Back on a newer stable build: nothing older is offered.
+        assert!(matches!(
+            check("2.1.0", true, &answer),
+            CheckResult::Current { .. }
+        ));
+        let empty = |_: &str| Fetched::Response {
+            status: 200,
+            body: b"[]".to_vec(),
+        };
+        assert!(matches!(
+            check("2.0.0", true, &empty),
+            CheckResult::Error { .. }
+        ));
     }
 
     #[test]

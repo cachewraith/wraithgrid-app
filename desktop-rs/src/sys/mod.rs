@@ -3,6 +3,8 @@
 //! dialogs and notifications. The Electron app kept these in `src/main/app.ts`.
 
 pub mod args;
+pub mod autostart;
+pub mod awake;
 pub mod env;
 pub mod login;
 pub mod native;

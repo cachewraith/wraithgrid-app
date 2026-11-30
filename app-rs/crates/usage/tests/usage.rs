@@ -164,7 +164,12 @@ fn summarizes_a_range_totals_per_account_daily_series_projects_and_top_chats() {
 fn keeps_90_days_and_a_passed_limit_window_reads_as_empty() {
     let mut d = UsageData::default();
     add_turn(&mut d, &turn(now() - 95 * DAY, turn_usage(1.0, 10)));
-    prune_usage(&mut d, now());
+    let all = d.clone();
+    for keep in [0, 365] {
+        prune_usage(&mut d, now(), keep);
+        assert_eq!(d, all);
+    }
+    prune_usage(&mut d, now(), USAGE_DAYS);
     assert!(d.buckets.is_empty());
     assert_eq!(
         live_window(

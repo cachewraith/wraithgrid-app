@@ -15,6 +15,7 @@ import {
   gitLog,
   gitShow,
   gitStatus,
+  isOwnWorktree,
   listBranches,
   parseBranches,
   parseStatus,
@@ -27,6 +28,7 @@ import {
   worktreeDir,
   type GitRunner
 } from '../../src/main/git'
+import { newWorktreesRoot } from '../../src/main/paths'
 import { parsePatch, sameDiff } from '../../src/renderer/lib/diff'
 import { matches } from '../../src/renderer/lib/search'
 
@@ -336,6 +338,36 @@ describe('with a real repository', { timeout: REAL_GIT_TIMEOUT }, () => {
     expect((await realGit(['worktree', 'list'], dir)).split('\n').filter(Boolean)).toHaveLength(1)
     // The branch stays.
     expect((await realGit(['branch', '--list', 'feat/y'], dir)).trim()).toBe('feat/y')
+  })
+
+  it('knows its own worktrees in a chosen folder, and never the user’s', async () => {
+    const r = await addWorktree(realGit, dir, 'feat/z', wt)
+    if (!r.ok) throw new Error(r.error)
+    expect(await isOwnWorktree(r.dir)).toBe(true)
+    const theirs = path.join(wt, 'theirs')
+    await realGit(['worktree', 'add', '-b', 'own', theirs], dir)
+    expect(await isOwnWorktree(theirs)).toBe(false)
+    expect(await isOwnWorktree(dir)).toBe(false)
+    // A folder that holds the project would put the worktree inside the checkout.
+    expect(await addWorktree(realGit, dir, 'feat/in', path.dirname(dir))).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('Pick another folder')
+    })
+  })
+
+  it('can leave whitespace out of the diff', async () => {
+    await writeFile(path.join(dir, 'a.txt'), '  one\n')
+    const d = await gitDiff(realGit, dir, true)
+    expect(d.ok && d.patch).toBe('')
+    const all = await gitDiff(realGit, dir)
+    expect(all.ok && all.patch).not.toBe('')
+  })
+
+  it('takes only a full path as the worktree folder', () => {
+    const home = path.resolve('/home/u')
+    expect(newWorktreesRoot(home, ' ')).toBe(path.join(home, '.wraithgrid', 'worktrees'))
+    expect(newWorktreesRoot(home, '~/wt/../trees')).toBe(path.join(home, 'trees'))
+    expect(newWorktreesRoot(home, '../trees')).toBeNull()
   })
 })
 

@@ -41,9 +41,12 @@ export type ChatItem =
       toCli: AgentCli
       divider: string
     }
-  /** `thumbs`: the images as small data URLs (#50); views saved before have only the count. */
-  | { kind: 'user'; id: string; text: string; images: number; thumbs?: string[] }
-  | { kind: 'assistant'; id: string; text: string }
+  /**
+   * `thumbs`: the images as small data URLs (#50); views saved before have only the count.
+   * `at` (ms; here and on answers): when it was sent or began, unset on older views.
+   */
+  | { kind: 'user'; id: string; text: string; images: number; thumbs?: string[]; at?: number }
+  | { kind: 'assistant'; id: string; text: string; at?: number }
   | { kind: 'thinking'; id: string; text: string }
   | {
       kind: 'tool'
@@ -175,7 +178,7 @@ export function addUserMessage(
     seq,
     busy: true,
     turnStartedAt: t.turnStartedAt ?? now,
-    items: [...t.items, { kind: 'user', id, text, images }]
+    items: [...t.items, { kind: 'user', id, text, images, at: now }]
   }
 }
 
@@ -259,7 +262,11 @@ export function applyChatEvent(t: ChatThread, e: ChatEvent, now: number): ChatTh
         it.kind === kind ? { ...it, text: it.text + e.delta } : it
       )
       if (updated) return { ...t, items: updated }
-      return { ...t, items: [...t.items, { kind, id: e.id, text: e.delta }] }
+      const item: ChatItem =
+        kind === 'assistant'
+          ? { kind, id: e.id, text: e.delta, at: now }
+          : { kind, id: e.id, text: e.delta }
+      return { ...t, items: [...t.items, item] }
     }
     case 'tool': {
       const fields = {

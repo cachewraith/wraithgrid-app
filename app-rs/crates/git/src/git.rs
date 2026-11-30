@@ -160,14 +160,21 @@ pub fn git_status(run: &dyn GitRunner, cwd: &Path) -> GitStatus {
     }
 }
 
-pub fn git_diff(run: &dyn GitRunner, cwd: &Path) -> Result<GitDiff, String> {
-    let (patch, over) = match run.run(&["diff", "HEAD", "--no-color", "--no-ext-diff"], cwd, false)
-    {
+/// The folder's changes; `ignore_whitespace`: `git diff -w` (settings, Changes panel).
+pub fn git_diff(
+    run: &dyn GitRunner,
+    cwd: &Path,
+    ignore_whitespace: bool,
+) -> Result<GitDiff, String> {
+    let ws = if ignore_whitespace { &["-w"][..] } else { &[] };
+    let head = [&["diff", "HEAD", "--no-color", "--no-ext-diff"], ws].concat();
+    let plain = [&["diff", "--no-color", "--no-ext-diff"], ws].concat();
+    let (patch, over) = match run.run(&head, cwd, false) {
         Ok(p) => (p, false),
         // Bigger than the buffer: what came first, marked cut (#140), not the unstaged-only diff.
         Err(e) if e.overflowed => (e.stdout, true),
         // No commits yet: there is no HEAD to compare against.
-        Err(_) => match run.run(&["diff", "--no-color", "--no-ext-diff"], cwd, false) {
+        Err(_) => match run.run(&plain, cwd, false) {
             Ok(p) => (p, false),
             Err(e) if e.overflowed => (e.stdout, true),
             Err(e) => return Err(e.first_line()),
@@ -210,6 +217,33 @@ pub fn worktree_dir(worktrees_root: &Path, repo_root: &Path, branch: &str) -> Pa
     worktrees_root
         .join(repo_root.file_name().unwrap_or_default())
         .join(branch.replace('/', "-"))
+}
+
+/// Where git keeps a linked worktree's own files: what its `.git` file names.
+fn worktree_git_dir(dir: &Path) -> Option<PathBuf> {
+    let link = dir.join(".git");
+    if !std::fs::symlink_metadata(&link).ok()?.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&link).ok()?;
+    let target = Path::new(text.trim().strip_prefix("gitdir:")?.trim());
+    Some(dir.join(target))
+}
+
+/// The file in a worktree's git dir that says Wraithgrid made it. It goes with the worktree, so
+/// one made in a folder of the user's choice is still known when that choice changes, and the
+/// user's own worktrees beside it are never taken for ours.
+const OWN_MARK: &str = "wraithgrid";
+
+fn mark_own_worktree(dir: &Path) {
+    if let Some(git_dir) = worktree_git_dir(dir) {
+        let _ = std::fs::write(git_dir.join(OWN_MARK), "made by Wraithgrid\n");
+    }
+}
+
+/// Wraithgrid made this worktree (its top folder).
+pub fn is_own_worktree(dir: &Path) -> bool {
+    worktree_git_dir(dir).is_some_and(|d| d.join(OWN_MARK).is_file())
 }
 
 /// `path.resolve`: absolute, `.` and `..` folded, the platform's own separators (git prints
@@ -337,6 +371,13 @@ pub fn add_worktree_from(
         }
     }
     let dir = worktree_dir(worktrees_root, &root, local);
+    // A chosen folder that holds the project itself: the worktree would land in the checkout.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if dir.parent().is_some_and(|p| real(p) == real(&root)) {
+        return Err(
+            "The worktree folder in Settings holds this project. Pick another folder.".into(),
+        );
+    }
     let has_git = dir.join(".git").exists();
     if reuse && has_git {
         return Ok(dir);
@@ -371,6 +412,7 @@ pub fn add_worktree_from(
             return Err(err.first_line());
         }
     }
+    mark_own_worktree(&dir);
     Ok(dir)
 }
 
@@ -865,7 +907,7 @@ mod tests {
                 String::new()
             })
         };
-        let d = git_diff(&run, Path::new("/r")).unwrap();
+        let d = git_diff(&run, Path::new("/r"), false).unwrap();
         assert!(d.truncated);
         assert_eq!(d.patch.len(), DIFF_MAX_BYTES);
     }

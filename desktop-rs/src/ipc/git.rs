@@ -2,8 +2,8 @@
 //! crate. Git runs in the pane's folder as this process's config has it, never a renderer
 //! path; every git call is blocking, so it runs on the blocking pool. `git:clone` is the one
 //! that takes a folder from the renderer: the parent the user picked for a new project.
-//! Worktree setup and races (#168) touch only folders under ~/.wraithgrid/worktrees (checked
-//! here), plus the race's own source folder for Keep; the setup command is the project's,
+//! Worktree setup and races (#168) touch only worktrees Wraithgrid made (under
+//! ~/.wraithgrid/worktrees, or marked as ours elsewhere; checked here), plus the race's own source folder for Keep; the setup command is the project's,
 //! from this process's config.
 
 use std::path::PathBuf;
@@ -13,14 +13,16 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use wraithgrid_core::config::Config;
 use wraithgrid_core::paths::{
-    contract_home, home_dir, is_strictly_inside, resolve_user_path, worktrees_root,
+    contract_home, home_dir, is_strictly_inside, new_worktrees_root, resolve_user_path,
+    worktrees_root,
 };
+use wraithgrid_core::prefs;
 use wraithgrid_git::{
     add_worktree_from, check_worktree, clone_repo, commit_all, compare_trees, copy_setup_files,
-    discard_runner, git_diff, git_log, git_show, git_status, head_commit, keep_runner,
-    list_branches, pull_branch, pull_request_link, push_branch, remove_worktree, snapshot_tree,
-    suggest_setup_command, switch_branch, top_level_names, valid_commit_id, GitCli, GitStatus,
-    KeepHow, SwitchTarget, WorktreeFrom,
+    discard_runner, git_diff, git_log, git_show, git_status, head_commit, is_own_worktree,
+    keep_runner, list_branches, pull_branch, pull_request_link, push_branch, remove_worktree,
+    snapshot_tree, suggest_setup_command, switch_branch, top_level_names, valid_commit_id, GitCli,
+    GitStatus, KeepHow, SwitchTarget, WorktreeFrom,
 };
 
 use super::fail;
@@ -72,13 +74,14 @@ fn action(r: Result<String, String>) -> Value {
     }
 }
 
-/// A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees), or None. The path
-/// goes to git, so dunce keeps it plain on Windows (git cannot use std's \\?\C:\ form).
+/// A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees, or one made in the
+/// folder chosen in Settings, which git's own dir says we made), or None. The path goes to git, so dunce keeps it plain on Windows (git cannot use std's \\?\C:\ form).
 fn own_worktree(cwd: &str) -> Option<PathBuf> {
     let home = home_dir();
     let dir = dunce::canonicalize(resolve_user_path(cwd, &home)).ok()?;
-    let root = dunce::canonicalize(worktrees_root(&home)).ok()?;
-    is_strictly_inside(&dir, &root).then_some(dir)
+    let inside = dunce::canonicalize(worktrees_root(&home))
+        .is_ok_and(|root| is_strictly_inside(&dir, &root));
+    (inside || is_own_worktree(&dir)).then_some(dir)
 }
 
 /// The git for a clone: a big repository takes far longer than a push, and ssh must fail
@@ -219,14 +222,18 @@ pub async fn handle(
             let Some(pane) = str_arg(&payload, "paneId", 200) else {
                 return invalid(fail("Could not read the diff"));
             };
-            match pane_cwd(&config(app), pane) {
+            let cfg = config(app);
+            let plain = prefs::flag(&cfg.settings.prefs, "diffIgnoreWhitespace");
+            match pane_cwd(&cfg, pane) {
                 None => gone(),
-                Some(cwd) => match blocking(move || git_diff(&GitCli::default(), &cwd)).await {
-                    Ok(d) => {
-                        json!({ "ok": true, "patch": d.patch, "truncated": d.truncated, "untracked": d.untracked })
+                Some(cwd) => {
+                    match blocking(move || git_diff(&GitCli::default(), &cwd, plain)).await {
+                        Ok(d) => {
+                            json!({ "ok": true, "patch": d.patch, "truncated": d.truncated, "untracked": d.untracked })
+                        }
+                        Err(e) => fail(e),
                     }
-                    Err(e) => fail(e),
-                },
+                }
             }
         }
         "git:worktreeAdd" => {
@@ -252,6 +259,12 @@ pub async fn handle(
                 Some(_) => return invalid(fail("Could not create the worktree")),
             };
             let home = home_dir();
+            let chosen = config(app);
+            let chosen = prefs::text(&chosen.settings.prefs, "worktreeFolder");
+            let root = match new_worktrees_root(&home, chosen) {
+                Ok(root) => root,
+                Err(e) => return Some(Ok(fail(e))),
+            };
             let cwd = resolve_user_path(cwd_arg, &home);
             match std::fs::metadata(&cwd) {
                 Err(_) => fail(format!("Folder not found: {cwd_arg}")),
@@ -259,7 +272,6 @@ pub async fn handle(
                 Ok(_) => {
                     let branch = branch.to_string();
                     let b = branch.clone();
-                    let root = worktrees_root(&home);
                     let r = blocking(move || {
                         add_worktree_from(
                             &GitCli::default(),

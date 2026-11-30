@@ -62,6 +62,18 @@ pub fn worktrees_root(home: &Path) -> PathBuf {
     home.join(".wraithgrid").join("worktrees")
 }
 
+/// Where new worktrees go: the folder chosen in Settings (`worktreeFolder`), else the usual one.
+pub fn new_worktrees_root(home: &Path, chosen: &str) -> Result<PathBuf, String> {
+    let chosen = chosen.trim();
+    if chosen.is_empty() {
+        return Ok(worktrees_root(home));
+    }
+    if !Path::new(&expand_home(chosen, &home.to_string_lossy())).is_absolute() {
+        return Err("The worktree folder in Settings must be a full path.".into());
+    }
+    Ok(resolve_user_path(chosen, home))
+}
+
 /// Theme files people make or import: ~/.wraithgrid/themes/<id>.json
 pub fn themes_root(home: &Path) -> PathBuf {
     home.join(".wraithgrid").join("themes")
@@ -192,6 +204,18 @@ mod tests {
             user_data_dir(Path::new("/home/u/.config"), |_| None),
             PathBuf::from("/home/u/.config/wraithgrid")
         );
+    }
+
+    #[test]
+    fn chosen_worktree_folder() {
+        let home = Path::new(if cfg!(windows) { r"C:\u" } else { "/home/u" });
+        assert_eq!(new_worktrees_root(home, " ").unwrap(), worktrees_root(home));
+        assert_eq!(
+            new_worktrees_root(home, "~/wt/../trees").unwrap(),
+            home.join("trees")
+        );
+        assert!(new_worktrees_root(home, "trees").is_err());
+        assert!(new_worktrees_root(home, "../trees").is_err());
     }
 
     #[test]

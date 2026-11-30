@@ -25,6 +25,13 @@ export function worktreesRoot(homeDir: string): string {
   return path.join(homeDir, '.wraithgrid', 'worktrees')
 }
 
+/** Where new worktrees go: the folder chosen in Settings, else the usual one; null: not a full path. */
+export function newWorktreesRoot(homeDir: string, chosen: string): string | null {
+  const dir = chosen.trim()
+  if (!dir) return worktreesRoot(homeDir)
+  return path.isAbsolute(expandHome(dir, homeDir)) ? resolveUserPath(dir, homeDir) : null
+}
+
 /** Theme files people make or import: ~/.wraithgrid/themes/<id>.json */
 export function themesRoot(homeDir: string): string {
   return path.join(homeDir, '.wraithgrid', 'themes')

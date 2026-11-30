@@ -5,7 +5,7 @@
 // building stay unit-testable.
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { stat } from 'node:fs/promises'
+import { lstat, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { repoDirName, validBranch, validCloneUrl } from '@shared/git-url'
 import type {
   DiffStat,
@@ -83,11 +83,16 @@ export async function gitStatus(run: GitRunner, cwd: string): Promise<GitStatus>
   }
 }
 
-export async function gitDiff(run: GitRunner, cwd: string): Promise<GitDiffResult> {
+export async function gitDiff(
+  run: GitRunner,
+  cwd: string,
+  ignoreWhitespace = false
+): Promise<GitDiffResult> {
+  const ws = ignoreWhitespace ? ['-w'] : []
   let patch: string
   let over = false
   try {
-    patch = await run(['diff', 'HEAD', '--no-color', '--no-ext-diff'], cwd)
+    patch = await run(['diff', 'HEAD', '--no-color', '--no-ext-diff', ...ws], cwd)
   } catch (err) {
     const part = overflowed(err)
     if (part !== null) {
@@ -97,7 +102,7 @@ export async function gitDiff(run: GitRunner, cwd: string): Promise<GitDiffResul
     } else {
       // No commits yet: there is no HEAD to compare against.
       try {
-        patch = await run(['diff', '--no-color', '--no-ext-diff'], cwd)
+        patch = await run(['diff', '--no-color', '--no-ext-diff', ...ws], cwd)
       } catch (err2) {
         const part2 = overflowed(err2)
         if (part2 === null) return { ok: false, error: firstLine(err2) }
@@ -128,6 +133,38 @@ export async function gitDiff(run: GitRunner, cwd: string): Promise<GitDiffResul
 export function worktreeDir(worktreesRoot: string, repoRoot: string, branch: string): string {
   return path.join(worktreesRoot, path.basename(repoRoot), branch.replace(/\//g, '-'))
 }
+
+/** Where git keeps a linked worktree's own files: what its `.git` file names. */
+async function worktreeGitDir(dir: string): Promise<string | null> {
+  try {
+    const link = path.join(dir, '.git')
+    if (!(await lstat(link)).isFile()) return null
+    const m = /^gitdir:\s*(.+)$/m.exec(await readFile(link, 'utf8'))
+    return m ? path.resolve(dir, m[1]!.trim()) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The file in a worktree's git dir that says Wraithgrid made it. It goes with the worktree, so
+ * one made in a folder of the user's choice is still known when that choice changes, and the
+ * user's own worktrees beside it are never taken for ours.
+ */
+const OWN_MARK = 'wraithgrid'
+
+async function markOwnWorktree(dir: string): Promise<void> {
+  const gitDir = await worktreeGitDir(dir)
+  if (gitDir) await writeFile(path.join(gitDir, OWN_MARK), 'made by Wraithgrid\n').catch(() => {})
+}
+
+/** Wraithgrid made this worktree (its top folder). */
+export async function isOwnWorktree(dir: string): Promise<boolean> {
+  const gitDir = await worktreeGitDir(dir)
+  return gitDir !== null && existsSync(path.join(gitDir, OWN_MARK))
+}
+
+const realOr = (p: string): Promise<string> => realpath(p).catch(() => p)
 
 /** What a new worktree checks out: a new branch, or one the repo has (local or remote, #162). */
 export type WorktreeFrom = 'new' | 'local' | 'remote'
@@ -191,6 +228,12 @@ export async function addWorktree(
     if (!BRANCH_PATTERN.test(local)) return { ok: false, error: 'Not a valid branch name.' }
   }
   const dir = worktreeDir(worktreesRoot, root, local)
+  // A chosen folder that holds the project itself: the worktree would land in the checkout.
+  if ((await realOr(path.dirname(dir))) === (await realOr(root)))
+    return {
+      ok: false,
+      error: 'The worktree folder in Settings holds this project. Pick another folder.'
+    }
   if (reuse && existsSync(path.join(dir, '.git'))) return { ok: true, dir }
   // Its folder is there on that branch already: git would only say the folder exists.
   if (from !== 'new' && existsSync(path.join(dir, '.git'))) {
@@ -219,6 +262,7 @@ export async function addWorktree(
       return { ok: false, error: firstLine(err) }
     }
   }
+  await markOwnWorktree(dir)
   return { ok: true, dir }
 }
 

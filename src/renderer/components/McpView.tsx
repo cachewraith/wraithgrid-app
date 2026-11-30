@@ -7,7 +7,7 @@ import { AGENT_CLI_LABEL } from '@shared/agent-clis'
 import type { AccountMcp, ModInstallResult } from '@shared/ipc-contract'
 import { MCP_CLIS, checkMcpServer, isMcpCli, mcpSupport, type McpServer } from '@shared/mcp'
 import type { Account, Workspace } from '@shared/types'
-import { useApp, useServices } from '../app/services'
+import { useApp, usePref, useServices } from '../app/services'
 import {
   emptyMcpForm,
   formToServer,
@@ -267,7 +267,8 @@ export function McpAddDialog({
   const { api } = useServices()
   const accounts = useApp((s) => s.config.accounts).filter((a) => isMcpCli(a.cli))
   const [form, setForm] = useState<McpForm>(emptyMcpForm)
-  const [picked, setPicked] = useState<string[]>([])
+  const addToAll = usePref('mcpAddTo') === 'all'
+  const [picked, setPicked] = useState<string[]>(() => (addToAll ? accounts.map((a) => a.id) : []))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const server = formToServer(form)

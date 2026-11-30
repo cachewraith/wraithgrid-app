@@ -55,6 +55,8 @@ interface Props {
   /** The process is up; before that (and after it ended) nothing can be sent. */
   ready: boolean
   busy: boolean
+  /** A message sent while it works joins the running turn, rather than waiting for its end. */
+  steer?: boolean
   /** Prompts sent in this chat, oldest first: ↑/↓ step through them (#132). */
   history?: readonly string[]
   /** Claude's questions are open above (#127): the box dims; it still works. */
@@ -117,6 +119,7 @@ export function Composer({
   placeholder,
   ready,
   busy,
+  steer = false,
   waiting = false,
   history = [],
   autoFocus,
@@ -738,7 +741,7 @@ export function Composer({
           <button
             className="cc-btn send"
             aria-label="Send (Enter)"
-            title={busy ? 'Queue message (Enter)' : 'Send (Enter)'}
+            title={busy && !steer ? 'Queue message (Enter)' : 'Send (Enter)'}
             disabled={!canSend}
             onClick={send}
           >

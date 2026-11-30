@@ -5,11 +5,13 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use wraithgrid_core::config::Config;
 use wraithgrid_core::paths::{home_dir, resolve_user_path};
+use wraithgrid_core::prefs;
 use wraithgrid_mods::mcp_manager::project_account;
 use wraithgrid_mods::mods::{ClaudeCli, ClaudeRunner, RunOptions};
 use wraithgrid_mods::{CliRunner, FailedAccount, McpDeps, McpManager, NewServer};
@@ -62,6 +64,9 @@ fn with_deps<R>(config: &Config, f: impl FnOnce(&McpDeps<'_>) -> R) -> R {
         run: &clis,
         env_for: &env_for,
         log: &log,
+        list_timeout: Duration::from_secs(
+            prefs::number(&config.settings.prefs, "mcpTimeout").unsigned_abs(),
+        ),
     })
 }
 

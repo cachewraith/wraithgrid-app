@@ -325,7 +325,8 @@ describe('createMcp', () => {
       run: fake.run,
       envFor: (a) => ({ DIR: a.id }),
       homeDir: '/home',
-      log: (m) => logs.push(m)
+      log: (m) => logs.push(m),
+      listTimeoutMs: () => 5000
     })
     return { mcp, calls: fake.calls, logs }
   }

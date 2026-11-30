@@ -78,6 +78,35 @@ impl Tray {
     }
 }
 
+/// A desktop tray is there to put the icon in. Elsewhere than Linux there always is one.
+pub fn available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::gio;
+        use gtk::gio::prelude::*;
+        use gtk::glib;
+        let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+            return false;
+        };
+        bus.call_sync(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "NameHasOwner",
+            Some(&("org.kde.StatusNotifierWatcher",).to_variant()),
+            glib::VariantTy::new("(b)").ok(),
+            gio::DBusCallFlags::NONE,
+            2000,
+            gio::Cancellable::NONE,
+        )
+        .ok()
+        .and_then(|v| v.child_value(0).get::<bool>())
+        .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
 /// The tray while it is up; dropping it removes the icon.
 pub type Slot = Mutex<Option<Tray>>;
 

@@ -1,5 +1,5 @@
 //! Records chat-turn usage and plan limits as the chat events pass through the app, into
-//! userData/usage.json (90 days, written a moment after the last change). Nothing is sent
+//! userData/usage.json (as long as Settings says, written a moment after the last change). Nothing is sent
 //! anywhere: the CLI reported these numbers, or the app polled the limits (poll.rs).
 //! Port of `src/main/usage-store.ts`. No timer of its own: the app calls `tick` on its timer
 //! (or at `save_due_at`) and `flush` on quit.
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::model::{
-    add_turn, parse_usage_data, prune_usage, AccountLimits, Turn, TurnUsage, UsageData,
+    add_turn, parse_usage_data, prune_usage, AccountLimits, Turn, TurnUsage, UsageData, USAGE_DAYS,
 };
 use crate::now_ms;
 
@@ -39,6 +39,8 @@ pub struct UsageStoreDeps {
     /// Who a pane belongs to right now, from the app's config copy.
     pub owner: OwnerFn,
     pub now: ClockFn,
+    /// `usageKeepDays`; 0: everything.
+    pub keep_days: Box<dyn Fn() -> u64 + Send>,
     pub save_delay_ms: i64,
     pub write: WriteFn,
 }
@@ -50,6 +52,7 @@ impl UsageStoreDeps {
             file: file.into(),
             owner,
             now: Box::new(now_ms),
+            keep_days: Box::new(|| USAGE_DAYS),
             save_delay_ms: 1500,
             write: Box::new(write_file_atomic),
         }
@@ -80,15 +83,18 @@ impl UsageStore {
         let Ok(raw) = serde_json::from_str::<serde_json::Value>(&text) else {
             return;
         };
-        if let Some(mut data) = parse_usage_data(&raw) {
-            prune_usage(&mut data, (self.deps.now)());
+        if let Some(data) = parse_usage_data(&raw) {
             self.data = data;
+            // What is too old goes from the file too.
+            if self.get().buckets.len() < self.data.buckets.len() {
+                self.schedule_save();
+            }
         }
     }
 
     pub fn get(&self) -> UsageData {
         let mut d = self.data.clone();
-        prune_usage(&mut d, (self.deps.now)());
+        prune_usage(&mut d, (self.deps.now)(), (self.deps.keep_days)());
         d
     }
 

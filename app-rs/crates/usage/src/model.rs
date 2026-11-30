@@ -68,6 +68,8 @@ pub struct UsageData {
 }
 
 pub const USAGE_DAYS: u64 = 90;
+/// More than this in usage.json and it isn't read at all.
+const USAGE_BUCKETS_MAX: usize = 50_000;
 
 // ---- Reading usage.json: the zod schema's rules, by hand ----
 //
@@ -154,7 +156,7 @@ fn parse_buckets(v: Option<&Value>) -> Vec<UsageBucket> {
     let Some(Value::Array(items)) = v else {
         return Vec::new();
     };
-    if items.len() > 50_000 {
+    if items.len() > USAGE_BUCKETS_MAX {
         return Vec::new();
     }
     items
@@ -285,10 +287,14 @@ pub fn add_turn(data: &mut UsageData, t: &Turn) {
     }
 }
 
-/// Drops days older than USAGE_DAYS.
-pub fn prune_usage(data: &mut UsageData, now: i64) {
-    let oldest = day_key_before(now, USAGE_DAYS - 1);
-    data.buckets.retain(|b| b.day >= oldest);
+/// Drops days older than `keep_days` (0: none), and the oldest past what a file may hold.
+pub fn prune_usage(data: &mut UsageData, now: i64, keep_days: u64) {
+    if keep_days > 0 {
+        let oldest = day_key_before(now, keep_days - 1);
+        data.buckets.retain(|b| b.day >= oldest);
+    }
+    let over = data.buckets.len().saturating_sub(USAGE_BUCKETS_MAX);
+    data.buckets.drain(..over);
 }
 
 // ---- Summaries ----

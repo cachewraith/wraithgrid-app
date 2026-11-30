@@ -187,6 +187,7 @@ import {
   cloneRepo,
   commitAll,
   gitDiff,
+  isOwnWorktree,
   gitStatus,
   listBranches,
   pullRequestLink,
@@ -198,7 +199,14 @@ import {
   switchBranch,
   type GitRunner
 } from './git'
-import { accountsRoot, isStrictlyInside, resolveUserPath, themesRoot, worktreesRoot } from './paths'
+import {
+  accountsRoot,
+  isStrictlyInside,
+  newWorktreesRoot,
+  resolveUserPath,
+  themesRoot,
+  worktreesRoot
+} from './paths'
 import { deleteTheme, importTheme, listThemes, saveTheme } from './themes'
 import { CommunityThemes, repoFromUrl } from './community-themes'
 import type { Fetch } from './update-check'
@@ -1266,7 +1274,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       const cwd = paneCwd(a.paneId)
       if (!cwd) return fail('That pane is gone.')
       await deps.envReady
-      return gitDiff(deps.git, cwd)
+      return gitDiff(deps.git, cwd, store.get().settings.prefs.diffIgnoreWhitespace)
     },
     fail('Could not read the diff')
   )
@@ -1281,16 +1289,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       } catch {
         return fail(`Folder not found: ${a.cwd}`)
       }
+      const root = newWorktreesRoot(homeDir, store.get().settings.prefs.worktreeFolder)
+      if (!root) return fail('The worktree folder in Settings must be a full path.')
       await deps.envReady
-      const r = await addWorktree(
-        deps.git,
-        cwd,
-        a.branch,
-        worktreesRoot(homeDir),
-        a.reuse,
-        a.from,
-        a.base
-      )
+      const r = await addWorktree(deps.git, cwd, a.branch, root, a.reuse, a.from, a.base)
       if (!r.ok) return r
       log(
         `created worktree ${contractHome(r.dir, homeDir)} on ${a.from === 'new' ? 'new ' : ''}branch ${a.branch}`
@@ -1322,12 +1324,16 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     fail('Could not clone the repository')
   )
 
-  /** A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees), or null. */
+  /**
+   * A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees, or one made in the
+   * folder chosen in Settings, which git's own dir says we made), or null.
+   */
   const ownWorktree = async (cwd: string): Promise<string | null> => {
     try {
       const dir = await realpath(resolveUserPath(cwd, homeDir))
-      const root = await realpath(worktreesRoot(homeDir))
-      return isStrictlyInside(dir, root) ? dir : null
+      const root = await realpath(worktreesRoot(homeDir)).catch(() => null)
+      if (root && isStrictlyInside(dir, root)) return dir
+      return (await isOwnWorktree(dir)) ? dir : null
     } catch {
       return null
     }
@@ -1360,8 +1366,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     fail('Could not remove the worktree')
   )
 
-  // ---- Worktree setup and races (#168): only folders under ~/.wraithgrid/worktrees, and the
-  // race's own source folder for Keep; the setup command is the project's, from main's config.
+  // ---- Worktree setup and races (#168): only worktrees Wraithgrid made, and the race's own source folder for Keep; the setup command is the project's, from main's config.
 
   handle(
     IPC.gitHead,
@@ -2029,7 +2034,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         homeDir
       }),
     homeDir,
-    log
+    log,
+    listTimeoutMs: () => store.get().settings.prefs.mcpTimeout * 1000
   })
 
   /** A project's folder from the config: its own, else the one folder all its chats use. */

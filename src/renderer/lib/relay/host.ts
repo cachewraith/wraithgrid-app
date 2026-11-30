@@ -103,6 +103,8 @@ interface SavedPairing {
   createdAt: number
   /** Last `n` sent: never reused across restarts. */
   out: number
+  /** When this computer last saw the browser (`unpairIdleDays`); unset: pairings before it. */
+  seenAt?: number
 }
 
 interface Saved {
@@ -186,6 +188,29 @@ export interface HostDeps {
   timers?: { state: number; flush: number; startWait: number }
 }
 
+const DAY_MS = 24 * 60 * 60_000
+/** The first look for idle browsers waits for the ones online now to be announced. */
+const IDLE_FIRST_MS = 60_000
+
+/**
+ * Pairings not seen for `days` (0: none). One without a time yet is never idle: its time starts
+ * when it is first looked at.
+ */
+export function idlePairings(
+  pairings: Record<string, Pick<SavedPairing, 'confirmed' | 'seenAt'>>,
+  online: ReadonlySet<string>,
+  days: number,
+  now: number
+): string[] {
+  if (days <= 0) return []
+  return Object.entries(pairings)
+    .filter(
+      ([id, p]) =>
+        p.confirmed && !online.has(id) && p.seenAt !== undefined && now - p.seenAt > days * DAY_MS
+    )
+    .map(([id]) => id)
+}
+
 const START_WAIT_MS = 20_000
 /** An image upload not finished (or not sent) within this is dropped. */
 const UPLOAD_MS = 3 * 60_000
@@ -243,6 +268,10 @@ export class RelayHost {
   private error: string | null = null
   private listeners = new Set<() => void>()
   private view: RelayView = this.makeView()
+  private idleTimers: {
+    first: ReturnType<typeof setTimeout>
+    daily: ReturnType<typeof setInterval>
+  } | null = null
   private stopCloud: (() => void) | null = null
   private readonly openSocket: () => Promise<Socket | { error: string }>
   private gen = 0
@@ -269,9 +298,18 @@ export class RelayHost {
         if (e.gen === this.mainSocket?.gen) this.mainSocket.event(e)
       })
     this.setSignedIn((await this.deps.api.status()).signedIn)
+    this.idleTimers = {
+      first: setTimeout(() => void this.unpairIdle(), IDLE_FIRST_MS),
+      daily: setInterval(() => void this.unpairIdle(), DAY_MS)
+    }
   }
 
   stop(): void {
+    if (this.idleTimers) {
+      clearTimeout(this.idleTimers.first)
+      clearInterval(this.idleTimers.daily)
+      this.idleTimers = null
+    }
     this.stopCloud?.()
     this.stopRelay?.()
     this.disconnect()
@@ -550,6 +588,25 @@ export class RelayHost {
     return r.ok || /not found|No such/i.test(r.error) ? { ok: true } : r
   }
 
+  private seen(id: string): void {
+    const p = this.saved.pairings[id]
+    if (!p) return
+    p.seenAt = this.now()
+    this.persistSoon()
+  }
+
+  /** Unpairs browsers not seen for as long as Settings says (`unpairIdleDays`). */
+  async unpairIdle(): Promise<void> {
+    // Only while connected: then the browsers online now are known.
+    if (!this.signedIn || this.ws?.readyState !== 1) return
+    for (const id of this.online) this.seen(id)
+    for (const [id, p] of Object.entries(this.saved.pairings))
+      if (p.confirmed && p.seenAt === undefined) this.seen(id)
+    const days = this.deps.store.getState().config.settings.prefs.unpairIdleDays
+    for (const id of idlePairings(this.saved.pairings, this.online, days, this.now()))
+      await this.unpair(id)
+  }
+
   private async forget(id: string): Promise<void> {
     delete this.saved.pairings[id]
     this.channels.delete(id)
@@ -584,6 +641,7 @@ export class RelayHost {
       case 'presence': {
         const id = String(f.pairing)
         if (f.online && !this.saved.pairings[id]?.phoneKey) void this.syncPairings()
+        if (f.online || this.online.has(id)) this.seen(id)
         if (f.online) this.online.add(id)
         else {
           this.online.delete(id)
@@ -677,6 +735,7 @@ export class RelayHost {
     const msg = decode(ch, inc, payload, ToDesktop)
     if (!msg) return
     this.online.add(id)
+    p.seenAt = this.now()
     if (!p.confirmed) {
       // Only the one-time code from our pairing link, with the key it claimed with, makes it trusted.
       if (msg.kind === 'pair.confirm' && msg.code === p.code && msg.phoneKey === p.phoneKey) {

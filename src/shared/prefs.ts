@@ -33,7 +33,10 @@ const text = (max: number, def = ''): Text => ({ kind: 'text', max, def })
 // prettier-ignore
 export const PREFS = {
   // General
+  openAtLogin: bool(false),
+  startInTray: bool(false),
   confirmCloseRunning: bool(true),
+  keepAwake: bool(false),
   // Appearance: "theme" leaves it to the theme's own style
   paneStyle: one('sheet', 'cards'),
   translucentMenus: bool(false),
@@ -56,13 +59,20 @@ export const PREFS = {
   quietTo: text(5, '07:00'),
   // Chat
   sendWith: one('enter', 'ctrl-enter'),
+  whileWorking: one('queue', 'steer'),
+  voiceLanguage: one('detect', 'en', 'km', 'fr', 'de', 'es', 'ja', 'zh'),
   chatTextSize: num(0, 0, 13, 14, 15, 16, 17),
   thinkingView: one('collapsed', 'hidden', 'open'),
   toolView: one('collapsed', 'open'),
   wrapCode: bool(false),
+  showTimes: bool(false),
   // Usage and limits
   switchOrder: one('list', 'room'),
   warnAt: num(80, 0, 70, 80, 90),
+  // Agent CLIs
+  mcpAddTo: one('ask', 'all'),
+  mcpTimeout: int(5, 120, 60),
+  modsAutoUpdate: bool(false),
   // Terminal
   termLineHeight: int(100, 200, 115),
   termCursor: one('block', 'bar', 'underline'),
@@ -73,9 +83,17 @@ export const PREFS = {
   // Git and worktrees
   branchPrefix: text(40),
   worktreeOnDelete: one('ask', 'keep', 'remove'),
+  worktreeFolder: text(1024),
   diffLayout: one('unified', 'split'),
+  diffIgnoreWhitespace: bool(false),
   confirmPush: bool(true),
+  // Web access
+  unpairIdleDays: num(0, 0, 30, 90),
+  // Data and storage (0: keep all)
+  usageKeepDays: num(90, 0, 30, 90, 365),
+  checkpointKeepDays: num(0, 0, 7, 30),
   // Updates
+  channel: one('stable', 'beta'),
   backgroundDownload: bool(false)
 } as const
 

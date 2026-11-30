@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WindowEvent};
@@ -32,6 +32,7 @@ use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::config::Config;
 use wraithgrid_core::pane_env::Os;
 use wraithgrid_core::paths::{accounts_root, current_user_data_dir, home_dir, resolve_user_path};
+use wraithgrid_core::prefs;
 use wraithgrid_core::spawn::{resolve_spawn, ResolveContext, SpawnSpec};
 use wraithgrid_mods::{Account, SharedBrains, SharedMode};
 
@@ -45,6 +46,9 @@ const ENV_WAIT: Duration = Duration::from_secs(5);
 const FLUSH_WAIT: Duration = Duration::from_millis(1500);
 /// How long a flush waits for the saves already sent to reach the disk.
 const WRITES_WAIT: Duration = Duration::from_secs(3);
+/// Old checkpoints are looked for after the start's own work, then daily.
+const PRUNE_FIRST: Duration = Duration::from_secs(60);
+const PRUNE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// git's output for the `@` menu, past which the list is cut.
 const GIT_MAX: usize = 32 << 20;
 
@@ -108,6 +112,17 @@ pub fn setup(app: &AppHandle) {
         dir: current_user_data_dir().join("chats"),
         checkpoints: Checkpoints::new(),
     });
+    let prune_app = app.clone();
+    std::thread::Builder::new()
+        .name("checkpoint-prune".into())
+        .spawn(move || {
+            std::thread::sleep(PRUNE_FIRST);
+            loop {
+                prune_checkpoints(&prune_app);
+                std::thread::sleep(PRUNE_EVERY);
+            }
+        })
+        .expect("checkpoint prune thread");
     // The window going away takes its chats' CLIs along (they lead their own process groups,
     // so nothing else would stop them); a close first has the window save its views.
     if let Some(win) = app.get_webview_window("main") {
@@ -118,6 +133,36 @@ pub fn setup(app: &AppHandle) {
             _ => {}
         });
     }
+}
+
+/// Old checkpoints go once a day and shortly after a start (`checkpointKeepDays`).
+fn prune_checkpoints(app: &AppHandle) {
+    let cfg = config(app);
+    let days = prefs::number(&cfg.settings.prefs, "checkpointKeepDays");
+    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+        return;
+    };
+    let Some(before) = prune_before(days, now.as_secs() as i64) else {
+        return;
+    };
+    let home = home_dir();
+    let mut cwds: Vec<PathBuf> = cfg
+        .workspaces
+        .iter()
+        .filter(|w| w.machine_id.is_none())
+        .flat_map(|w| w.panes.iter().chain(w.history.iter().map(|h| &h.pane)))
+        .filter(|p| !p.shell && !p.cwd.is_empty())
+        .map(|p| resolve_user_path(&p.cwd, &home))
+        .filter(|d| d.is_dir())
+        .collect();
+    cwds.sort();
+    cwds.dedup();
+    app.state::<Chats>().checkpoints.prune_before(cwds, before);
+}
+
+/// What was made before this goes (Unix seconds); None: everything is kept.
+fn prune_before(days: i64, now: i64) -> Option<i64> {
+    (days > 0).then(|| now - days * 24 * 60 * 60)
 }
 
 /// Has the window save its chat views and waits for them on disk (quit, #136).
@@ -676,4 +721,15 @@ pub async fn handle(app: &AppHandle, channel: &str, p: Value) -> Option<Result<V
         "chat:listFiles" => list_files(app, &p).await,
         _ => return None,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_days_keeps_every_checkpoint() {
+        assert_eq!(prune_before(0, 1_000_000), None);
+        assert_eq!(prune_before(7, 1_000_000), Some(1_000_000 - 604_800));
+    }
 }

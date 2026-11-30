@@ -29,7 +29,6 @@ export type McpRunner = (
 ) => Promise<string>
 
 /** `claude mcp list` health-checks every server. */
-export const LIST_TIMEOUT_MS = 60_000
 export const CHANGE_TIMEOUT_MS = 30_000
 export const MASK = '•••'
 const DETAIL_MAX = 240
@@ -365,6 +364,8 @@ export interface McpDeps {
   envFor: (account: Account) => Record<string, string>
   homeDir: string
   log: (msg: string) => void
+  /** How long a list may take: claude health-checks every server for it (`mcpTimeout`). */
+  listTimeoutMs: () => number
 }
 
 /** The claude account a project's servers go through: the project's own, else the first. */
@@ -395,7 +396,7 @@ export function createMcp(deps: McpDeps) {
       await deps.run(acc.cli, listArgs(acc.cli), {
         env: deps.envFor(acc),
         cwd,
-        timeoutMs: LIST_TIMEOUT_MS
+        timeoutMs: deps.listTimeoutMs()
       })
     )
 
@@ -501,7 +502,7 @@ export function createMcp(deps: McpDeps) {
               .run('claude', ['mcp', 'get', row.name], {
                 env: deps.envFor(acc),
                 cwd: dir,
-                timeoutMs: LIST_TIMEOUT_MS
+                timeoutMs: deps.listTimeoutMs()
               })
               .catch(() => '')
           : ''

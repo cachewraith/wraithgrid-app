@@ -106,7 +106,7 @@ fn reads_status_and_diff_and_adds_a_worktree_on_a_new_branch() {
             changed: 2
         }
     );
-    let d = git_diff(run, dir).unwrap();
+    let d = git_diff(run, dir, false).unwrap();
     assert_eq!(d.untracked, ["new.txt"]);
     let files = parse_patch(&d.patch);
     assert_eq!(files.len(), 1);
@@ -341,6 +341,69 @@ fn removes_only_linked_worktrees_and_dirty_ones_only_when_forced() {
     );
 }
 
+#[test]
+fn a_worktree_in_a_chosen_folder_is_known_as_ours_and_the_users_own_is_not() {
+    let Repo { git, dir, wt, .. } = &repo();
+    let run = &git.cli;
+    let ours = add_worktree(run, dir, "feat/z", wt, false, WorktreeFrom::New).unwrap();
+    assert!(is_own_worktree(&ours));
+    assert!(!is_own_worktree(dir));
+    let theirs = wt.join("theirs");
+    git.run(
+        &["worktree", "add", "-b", "own", &theirs.to_string_lossy()],
+        dir,
+    );
+    assert!(!is_own_worktree(&theirs));
+    // A folder that holds the project would put the worktree inside the checkout.
+    let parent = dir.parent().unwrap();
+    let e = add_worktree(run, dir, "feat/in", parent, false, WorktreeFrom::New).unwrap_err();
+    assert!(e.contains("Pick another folder"), "{e}");
+}
+
+#[test]
+fn the_diff_can_leave_whitespace_out() {
+    let Repo { git, dir, .. } = &repo();
+    fs::write(dir.join("a.txt"), "  one\n").unwrap();
+    assert_ne!(git_diff(&git.cli, dir, false).unwrap().patch, "");
+    assert_eq!(git_diff(&git.cli, dir, true).unwrap().patch, "");
+}
+
+#[test]
+fn old_checkpoints_go_and_everything_else_stays() {
+    let Repo { git, dir, .. } = &repo();
+    let refs = || git.run(&["for-each-ref", "--format=%(refname)"], dir);
+    let at = |secs: i64| {
+        let mut old = git.cli.clone();
+        old.env
+            .push(("GIT_COMMITTER_DATE".into(), format!("{secs} +0000")));
+        old
+    };
+    snapshot(&at(1_000_000_000), dir, "p-1", "u-1").unwrap();
+    mark_turn_end(&at(1_000_000_000), dir, "p-1", "u-1").unwrap();
+    snapshot(&at(2_000_000_000), dir, "p-1", "u-2").unwrap();
+    git.run(&["update-ref", "refs/wraithgrid/other/x", "HEAD"], dir);
+    git.run(&["branch", "keep"], dir);
+    assert_eq!(
+        prune_checkpoints_before(&git.cli, dir, 1_500_000_000),
+        Ok(2)
+    );
+    let left = refs();
+    let mut left: Vec<&str> = left.lines().collect();
+    left.sort_unstable();
+    assert_eq!(
+        left,
+        [
+            "refs/heads/keep",
+            "refs/heads/main",
+            "refs/wraithgrid/checkpoints/p-1/u-2",
+            "refs/wraithgrid/other/x"
+        ]
+    );
+    // A folder that is no repository has none.
+    let (_t, plain) = temp();
+    assert_eq!(prune_checkpoints_before(&git.cli, &plain, i64::MAX), Ok(0));
+}
+
 /// A bare remote on `main`, a clone of it with one pushed commit, and a second clone.
 struct Pull {
     git: Git,
@@ -480,7 +543,7 @@ fn an_empty_repository_has_no_history() {
     assert_eq!(git_log(&git.cli, &dir, 0), Ok(GitLog::default()));
     // No HEAD yet: the diff falls back to the unstaged one.
     fs::write(dir.join("a.txt"), "a\n").unwrap();
-    let d = git_diff(&git.cli, &dir).unwrap();
+    let d = git_diff(&git.cli, &dir, false).unwrap();
     assert_eq!(d.untracked, ["a.txt"]);
 }
 

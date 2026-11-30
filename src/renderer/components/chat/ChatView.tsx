@@ -15,6 +15,7 @@ import { accountById, findPane } from '../../app/store'
 import { pendingApproval, type ChatItem, type ChatThread } from '../../lib/chat-thread'
 import { buildSlashItems, leadingCommand, splitMentions, type SlashItem } from '../../lib/slash'
 import { IconArrowDown, IconClock, IconReply, IconRestart, IconRewind } from '../icons'
+import { messageTime } from '../../lib/time'
 import { fmtUntil } from '../../lib/usage-format'
 import { fmtWhen } from '@shared/schedule'
 import { useShallow } from 'zustand/react/shallow'
@@ -38,6 +39,7 @@ import { ImageViewer } from './ImageViewer'
 import { QuestionCard } from './QuestionCard'
 import { ReplyButton } from './ReplyButton'
 import { quoteSnippet, quotedCode, splitQuotes } from '../../lib/quotes'
+import { waitsItsTurn } from '../../lib/chat-queue'
 import { ApprovalBar, ToolCard } from './ToolCard'
 
 interface Props {
@@ -212,6 +214,19 @@ function AgentMessage({
   )
 }
 
+/** When a message was sent or an answer began (settings, `showTimes`); nothing on older views. */
+function MessageTime({ at }: { at?: number }) {
+  return at === undefined ? null : (
+    <time
+      className="cmsg-time cw-time"
+      dateTime={new Date(at).toISOString()}
+      title={new Date(at).toLocaleString()}
+    >
+      {messageTime(at)}
+    </time>
+  )
+}
+
 /** On a user message's hover: Rewind to here (#170), files and/or conversation. */
 function RewindButton({ paneId, itemId }: { paneId: string; itemId: string }) {
   const { openModal } = useActions()
@@ -245,10 +260,12 @@ const Item = memo(function Item({
   cwd: string
 }) {
   const thinkingView = usePref('thinkingView')
+  const showTimes = usePref('showTimes')
   switch (item.kind) {
     case 'user':
       return (
         <div className="cmsg user">
+          {showTimes ? <MessageTime at={item.at} /> : null}
           <RewindButton paneId={paneId} itemId={item.id} />
           <div className="cmsg-bubble">
             <UserImages paneId={paneId} item={item} />
@@ -257,8 +274,12 @@ const Item = memo(function Item({
         </div>
       )
     case 'assistant':
-      return <AgentMessage text={item.text} streaming={streaming} visible={visible} />
-
+      return (
+        <>
+          <AgentMessage text={item.text} streaming={streaming} visible={visible} />
+          {showTimes && !streaming ? <MessageTime at={item.at} /> : null}
+        </>
+      )
     case 'handoff':
       return (
         <>
@@ -424,7 +445,7 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
     (text: string, images: Parameters<typeof actions.chatSend>[2]): void => {
       stick.current = true
       setAtBottom(true)
-      actions.chatSend(paneId, text, images)
+      actions.chatSubmit(paneId, text, images)
     },
     [actions, paneId]
   )
@@ -628,6 +649,9 @@ const ChatFoot = memo(function ChatFoot({
       )
     )
   )
+  // Messages sent while it worked, waiting for the turn to end (`whileWorking`).
+  const waiting = useApp((s) => s.chatQueue[paneId])
+  const steer = !waitsItsTurn(usePref('whileWorking'), account?.cli ?? null, busy, 0)
   const resetAt = (() => {
     const l = account ? limits[account.id] : undefined
     const times = [l?.fiveHour, l?.sevenDay]
@@ -674,6 +698,25 @@ const ChatFoot = memo(function ChatFoot({
             Cancel
           </button>
           <button className="btn sm" onClick={() => actions.runJobNow(j.id)}>
+            Send now
+          </button>
+        </div>
+      ))}
+      {waiting?.map((m) => (
+        <div key={m.id} className="cqueue" role="status" aria-label="Queued message">
+          <IconClock small />
+          <span className="cqueue-t" title={m.text}>
+            {m.text || `${m.images.length} image${m.images.length === 1 ? '' : 's'}`}
+          </span>
+          <span className="cqueue-w">{busy ? 'after this turn' : 'not sent'}</span>
+          <button className="btn sm gh" onClick={() => actions.dropQueued(paneId, m.id)}>
+            Cancel
+          </button>
+          <button
+            className="btn sm"
+            disabled={!ready}
+            onClick={() => actions.sendQueued(paneId, m.id)}
+          >
             Send now
           </button>
         </div>
@@ -741,6 +784,7 @@ const ChatFoot = memo(function ChatFoot({
         }
         ready={ready}
         busy={busy}
+        steer={steer}
         waiting={asking}
         history={history}
         autoFocus={autoFocus}

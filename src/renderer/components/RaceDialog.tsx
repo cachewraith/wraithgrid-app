@@ -149,7 +149,7 @@ export function RaceDialog({ paneId, prompt }: { paneId: string | null; prompt: 
               <span>
                 From <b>{head.branch ?? 'detached HEAD'}</b> at <code>{head.sha.slice(0, 7)}</code>{' '}
                 in <span className="mono">{source.cwd}</span>
-                {isWorktreeCwd(source.cwd) ? ' (a worktree)' : ''}
+                {isWorktreeCwd(source.cwd, source.ws.worktreePorts) ? ' (a worktree)' : ''}
               </span>
             )}
           </div>
