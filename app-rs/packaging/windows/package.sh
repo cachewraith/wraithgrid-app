@@ -22,11 +22,17 @@ host="$repo/host-rs/target/release/wraithgrid-host.exe"
 [[ -f $app ]] || { echo "build the app first: bun run tauri:renderer && cargo build --release --manifest-path desktop-rs/Cargo.toml" >&2; exit 1; }
 [[ -f $host ]] || { echo "build the host first: cargo build --release in host-rs" >&2; exit 1; }
 
+# Paths for Windows programs (node, makensis): Windows form under Git Bash.
+native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+
 # Neither may need the Visual C++ Redistributable: a clean Windows doesn't have it
 # (.cargo/config.toml builds it in).
 for exe in "$app" "$host"; do
-  dlls=$(LC_ALL=C grep -aoiE '(msvcp|vcruntime|concrt|vcomp)[0-9]+[a-z0-9_]*\.dll' "$exe" | sort -u | tr '\n' ' ' || true)
-  [[ -z $dlls ]] || { echo "$exe needs the Visual C++ runtime: $dlls" >&2; exit 1; }
+  imports=$(node "$(native "$here/pe-imports.mjs")" "$(native "$exe")")
+  if grep -iE '^(msvcp|vcruntime|concrt|vcomp)[0-9]' <<<"$imports"; then
+    echo "$exe needs the Visual C++ runtime (above)" >&2
+    exit 1
+  fi
 done
 
 makensis=$(command -v makensis || true)
@@ -34,8 +40,6 @@ for p in "/c/Program Files (x86)/NSIS/makensis.exe" "/c/Program Files/NSIS/maken
   if [[ -z $makensis && -f $p ]]; then makensis=$p; fi
 done
 [[ -n $makensis ]] || { echo "makensis not found: install NSIS 3" >&2; exit 1; }
-# Paths for makensis: Windows form under Git Bash.
-native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 
 rm -rf "$stage"
 mkdir -p "$stage/resources" "$out"
