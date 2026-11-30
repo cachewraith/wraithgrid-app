@@ -1,4 +1,16 @@
-# What's new in 2.8.2: a tidy chat box
+# What's new in 2.8.3: no more missing MSVCP140.dll
+
+*v2.8.3 · 2026-11-30*
+
+On some Windows PCs Wraithgrid didn't open and asked for a missing file. This update builds that file in. Linux and macOS work as before.
+
+| Fix | What changed |
+|---|---|
+| "MSVCP140.dll was not found" on Windows | Wraithgrid no longer needs the Visual C++ Redistributable; you don't have to install it first |
+
+---
+
+## Previously, in 2.8.2: a tidy chat box
 
 *v2.8.2 · 2026-11-30*
 
