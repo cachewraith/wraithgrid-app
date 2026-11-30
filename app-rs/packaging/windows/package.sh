@@ -22,6 +22,13 @@ host="$repo/host-rs/target/release/wraithgrid-host.exe"
 [[ -f $app ]] || { echo "build the app first: bun run tauri:renderer && cargo build --release --manifest-path desktop-rs/Cargo.toml" >&2; exit 1; }
 [[ -f $host ]] || { echo "build the host first: cargo build --release in host-rs" >&2; exit 1; }
 
+# Neither may need the Visual C++ Redistributable: a clean Windows doesn't have it
+# (.cargo/config.toml builds it in).
+for exe in "$app" "$host"; do
+  dlls=$(LC_ALL=C grep -aoiE '(msvcp|vcruntime|concrt|vcomp)[0-9]+[a-z0-9_]*\.dll' "$exe" | sort -u | tr '\n' ' ' || true)
+  [[ -z $dlls ]] || { echo "$exe needs the Visual C++ runtime: $dlls" >&2; exit 1; }
+done
+
 makensis=$(command -v makensis || true)
 for p in "/c/Program Files (x86)/NSIS/makensis.exe" "/c/Program Files/NSIS/makensis.exe"; do
   if [[ -z $makensis && -f $p ]]; then makensis=$p; fi

@@ -6,3 +6,9 @@
 # model. Found from any cargo run under this repo (root with --manifest-path, or desktop-rs).
 [env]
 GGML_NATIVE = "OFF"
+
+# Windows: the Visual C++ runtime is built into the app and the host. Without this they need
+# MSVCP140.dll / VCRUNTIME140.dll, which a clean Windows doesn't have and the installer doesn't
+# bring (2.6.0 to 2.8.2 didn't start there). The cmake and cc crates follow it (/MT).
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

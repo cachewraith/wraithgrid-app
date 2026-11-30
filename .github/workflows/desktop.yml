@@ -166,6 +166,9 @@ jobs:
           cargo build --release --locked --manifest-path desktop-rs/Cargo.toml
       - name: Package
         run: app-rs/packaging/windows/package.sh
+      - name: Starts on a PC without the Visual C++ runtime
+        shell: powershell
+        run: app-rs/packaging/windows/clean-pc.ps1 -Stage app-rs\target\package\windows
       - name: Upload to the release
         if: inputs.release_tag != ''
         shell: bash
