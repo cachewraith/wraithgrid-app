@@ -107,7 +107,7 @@ test('usage: limits from claude fill the button and panel; turns are recorded', 
     await expect(page).toBeVisible()
     await expect(row).toHaveAttribute('aria-current', 'page')
     await win.locator('.u-pill').click()
-    await side.getByRole('button', { name: /Switch account/ }).click()
+    await side.getByRole('button', { name: /Account menu/ }).click()
     await win.getByRole('menuitem', { name: 'Usage' }).click()
     await expect(page).toBeVisible()
 
@@ -240,12 +240,11 @@ test("usage: the pill follows the focused chat's account and names it", async ()
     })
     expect(fit).toEqual({ sameHeight: true, cut: true, pctWhole: true, pctInside: true })
 
-    // The account menu says who new chats use and which accounts have open panes (#49).
-    await side.getByRole('button', { name: /Switch account/ }).click()
+    // The account menu counts the agent accounts; their screen says who has open panes (#174).
+    await side.getByRole('button', { name: /Account menu/ }).click()
     const menu = win.getByRole('menu', { name: 'Accounts' })
-    await expect(menu).toContainText('New chats use')
-    await expect(menu.getByRole('menuitemradio', { name: /^home/ })).toContainText('1 pane open')
-    await expect(menu.getByRole('menuitemradio', { name: /^work/ })).toContainText('1 pane open')
+    await expect(menu.getByRole('menuitem', { name: /^Manage accounts/ })).toContainText('2')
+    await expect(menu.getByRole('menuitemradio')).toHaveCount(0)
     await win.keyboard.press('Escape')
     // Usage lists the accounts in use with their pane counts.
     await win.locator('.u-pill').click()

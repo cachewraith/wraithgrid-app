@@ -247,7 +247,7 @@ test('README screenshots', async () => {
     await shot('new-pane.png')
     await win.keyboard.press('Escape')
 
-    await side.getByRole('button', { name: /Switch account/ }).click()
+    await side.getByRole('button', { name: /Account menu/ }).click()
     await win.getByRole('menuitem', { name: 'Manage accounts' }).click()
     await expect(win.getByRole('row', { name: /^work claude/ })).toBeVisible()
     await win.waitForTimeout(300)

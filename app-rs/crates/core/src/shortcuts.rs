@@ -39,6 +39,9 @@ pub fn default_binding(id: ShortcutId) -> Binding {
         ShortcutId::Palette => "KeyP",
         ShortcutId::Diff => "KeyD",
         ShortcutId::Shortcuts => "Slash",
+        ShortcutId::Settings => "Comma",
+        ShortcutId::NextApproval => "KeyA",
+        ShortcutId::Feedback => "KeyF",
     };
     Binding {
         shift: true,
@@ -55,6 +58,9 @@ pub fn label(id: ShortcutId) -> &'static str {
         ShortcutId::Palette => "Search panes and commands",
         ShortcutId::Diff => "Show / hide the git diff",
         ShortcutId::Shortcuts => "Show the shortcuts sheet",
+        ShortcutId::Settings => "Open settings",
+        ShortcutId::NextApproval => "Go to the next chat that needs approval",
+        ShortcutId::Feedback => "Send feedback",
     }
 }
 

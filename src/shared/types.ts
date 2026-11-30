@@ -98,7 +98,10 @@ export const SHORTCUT_IDS = [
   'toggleZoom',
   'palette',
   'diff',
-  'shortcuts'
+  'shortcuts',
+  'settings',
+  'nextApproval',
+  'feedback'
 ] as const
 export type ShortcutId = (typeof SHORTCUT_IDS)[number]
 

@@ -52,7 +52,6 @@ export const PREFS = {
   notifyApproval: bool(true),
   notifyLogin: bool(true),
   notifyLimit: bool(true),
-  notifyScheduled: bool(false),
   notifySound: one('none', 'soft', 'chime'),
   notifyBackgroundOnly: bool(false),
   quietHours: one('off', 'on'),
@@ -76,7 +75,7 @@ export const PREFS = {
   modsAutoUpdate: bool(false),
   cliUpdateNotice: bool(true),
   // Terminal
-  termLineHeight: int(100, 200, 120),
+  termLineHeight: int(100, 200, 115),
   termCursor: one('block', 'bar', 'underline'),
   termBlink: bool(true),
   termScrollback: num(5000, 1000, 5000, 20000, 50000),

@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN } from '@shared/types'
 import type { GitCommit, GitDiffResult, GitShowResult } from '@shared/ipc-contract'
-import { useActions, useApp, useServices } from '../app/services'
+import { useActions, useApp, useServices, usePref } from '../app/services'
 import { findPane, type GitAsk } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { parsePatch, sameDiff, type DiffFile } from '../lib/diff'
@@ -14,6 +14,50 @@ import { layoutGraph, refLabels, type GraphRow } from '../lib/commit-graph'
 import { ago } from '../lib/time'
 import { EdgeResizer } from './EdgeResizer'
 import { IconBranch, IconChevron, IconClose, IconRestart } from './icons'
+
+/** Old on the left, new on the right; a run of changes lines up row by row. */
+function SplitBody({ lines }: { lines: DiffFile['lines'] }) {
+  const rows: { left: string | null; right: string | null; full?: string }[] = []
+  let del: string[] = []
+  let add: string[] = []
+  const flush = (): void => {
+    for (let i = 0; i < Math.max(del.length, add.length); i++)
+      rows.push({ left: del[i] ?? null, right: add[i] ?? null })
+    del = []
+    add = []
+  }
+  for (const l of lines) {
+    if (l.kind === 'del') del.push(l.text)
+    else if (l.kind === 'add') add.push(l.text)
+    else {
+      flush()
+      if (l.kind === 'hunk' || l.kind === 'meta')
+        rows.push({ left: null, right: null, full: l.text })
+      else rows.push({ left: l.text, right: l.text })
+    }
+  }
+  flush()
+  return (
+    <div className="df-body df-split">
+      {rows.map((r, i) =>
+        r.full !== undefined ? (
+          <div key={i} className="dl dl-hunk">
+            {r.full}
+          </div>
+        ) : (
+          <div key={i} className="df-pair">
+            <div className={r.left !== null && r.left !== r.right ? 'dl dl-del' : 'dl'}>
+              {r.left}
+            </div>
+            <div className={r.right !== null && r.left !== r.right ? 'dl dl-add' : 'dl'}>
+              {r.right}
+            </div>
+          </div>
+        )
+      )}
+    </div>
+  )
+}
 
 export function FileDiff({
   file,
@@ -23,6 +67,7 @@ export function FileDiff({
   initiallyOpen?: boolean
 }) {
   const [open, setOpen] = useState(initiallyOpen)
+  const split = usePref('diffLayout') === 'split'
   const name = file.path.split('/').pop() ?? file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   return (
@@ -44,6 +89,8 @@ export function FileDiff({
       {open ? (
         file.binary ? (
           <div className="df-note">Binary file</div>
+        ) : split ? (
+          <SplitBody lines={file.lines} />
         ) : (
           <pre className="df-body">
             {file.lines.map((l, i) => (
@@ -91,6 +138,7 @@ function GitActions({
   const actions = useActions()
   const [message, setMessage] = useState('')
   const [asking, setAsking] = useState<Asked | null>(null)
+  const confirmPush = usePref('confirmPush')
   const [busy, setBusy] = useState<GitAction | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const msgRef = useRef<HTMLTextAreaElement>(null)
@@ -175,7 +223,7 @@ function GitActions({
           <button
             className="btn sm"
             disabled={!branch || !!busy}
-            onClick={() => setAsking('push')}
+            onClick={() => (confirmPush ? setAsking('push') : void run('push'))}
             title={ahead ? `${ahead} commits not pushed` : 'Push the branch'}
           >
             {busy === 'push' ? 'Pushing…' : `Push${ahead ? ` (${ahead})` : ''}`}

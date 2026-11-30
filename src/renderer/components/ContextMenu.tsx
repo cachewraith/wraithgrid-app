@@ -21,6 +21,10 @@ export interface MenuItem {
   heading?: string
   /** The item's shortcut, at the end. */
   kbd?: string
+  /** A quiet word at the end (a count, an email). */
+  note?: string
+  /** Draws `note` in the warning color. */
+  noteWarn?: boolean
   /** A line drawn above this item. */
   divider?: boolean
   /** Return false to keep the menu open (a two-step delete). */
@@ -146,6 +150,9 @@ export function ContextMenu({
               ) : (
                 it.label
               )}
+              {it.note ? (
+                <span className={`cm-note${it.noteWarn ? ' warn' : ''}`}>{it.note}</span>
+              ) : null}
               {it.kbd ? <kbd className="cm-kbd">{it.kbd}</kbd> : null}
               {it.checked ? <IconCheck small className="cm-ck" /> : null}
             </button>

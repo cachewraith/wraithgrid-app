@@ -1,7 +1,6 @@
 import {
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -21,9 +20,9 @@ import { accountById, activeWorkspace } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { AccountAvatar, ProviderLogo } from './ProviderLogo'
 import { ProjectIcon } from './ProjectIcon'
+import { UserAvatar, useUserPhoto } from './UserAvatar'
 import { ContextMenu, menuPoint, type MenuPoint } from './ContextMenu'
 import { EdgeResizer } from './EdgeResizer'
-import { Initial } from './AccountIcon'
 import { useCloud } from '../app/cloud'
 import {
   IconChevron,
@@ -32,8 +31,6 @@ import {
   IconCompose,
   IconGauge,
   IconLogin,
-  IconMods,
-  IconServer,
   IconMonitor,
   IconPlus,
   IconRename,
@@ -41,13 +38,14 @@ import {
   IconSettings,
   IconSidebar,
   IconTrash,
+  IconFeedback,
+  IconUser,
   IconUserPlus,
   IconUsers,
   IconPlay,
   IconStop
 } from './icons'
 import { ago } from '../lib/time'
-import { panesOpen, panesPerAccount } from '../lib/usage-format'
 import { useNow } from './ProjectView'
 import { sessionLimitLabel, useSessionLimit, useTicker } from './UsageView'
 import { nextAccount } from '../lib/auto-switch'
@@ -78,6 +76,7 @@ const SIDE_MOVE_MS = 260
 
 /** One project (workspace): click to switch, right-click to rename, re-icon or delete. */
 function WorkspaceRow({ w, index }: { w: Workspace; index: number }) {
+  const counts = usePref('showChatCounts')
   const actions = useActions()
   const config = useApp((s) => s.config)
   // Highlighted on its own screen; in the grid the focused chat's row is.
@@ -208,7 +207,7 @@ function WorkspaceRow({ w, index }: { w: Workspace; index: number }) {
           {/* A closed project says it's working; approvals show on the chat only (#75). */}
           {!open && (running || background) ? (
             <span className="sch-st working">working</span>
-          ) : panes ? (
+          ) : panes && counts ? (
             <span className="ws-n">{panes}</span>
           ) : null}
         </button>
@@ -411,12 +410,13 @@ function SidebarUsage() {
   const limits = useApp((s) => s.usage.limits)
   const auto = useApp((s) => s.config.settings.autoSwitchMode !== 'off')
   const at = useApp((s) => s.config.settings.autoSwitchAt)
+  const order = usePref('switchOrder')
   const now = useTicker(60_000)
   const account = accounts.find((a) => a.id === limit.account?.id) ?? null
   const lim = account ? limits[account.id] : undefined
   const five = liveWindow(lim?.fiveHour ?? null, now)
   const week = liveWindow(lim?.sevenDay ?? null, now)
-  const next = account && auto ? nextAccount(accounts, account, limits, now, at) : null
+  const next = account && auto ? nextAccount(accounts, account, limits, now, at, order) : null
   return (
     <button
       className={`side-use${on ? ' on' : ''}`}
@@ -456,14 +456,14 @@ function AccountSwitcher({ compact }: { compact: boolean }) {
   const actions = useActions()
   const cloudAccount = useCloud()
   const me = cloudAccount?.status?.user ?? null
+  const photo = useUserPhoto()
+  const folders = useApp((s) => s.config.accountFolders.length > 0)
   const accounts = useApp((s) => s.config.accounts)
   const defaultId = useApp((s) => s.config.settings.defaultAccountId)
   const [menu, setMenu] = useState<{ at: MenuPoint; width: number } | null>(null)
   const current = accounts.find((a) => a.id === defaultId) ?? accounts[0]
   const plans = useApp((s) => s.accountInfo)
   const plan = (current ? plans[current.id]?.info?.plan : null) ?? null
-  const workspaces = useApp((s) => s.config.workspaces)
-  const inUse = useMemo(() => panesPerAccount({ workspaces }), [workspaces])
   const open = (e: MouseEvent<HTMLButtonElement>): void => {
     const r = e.currentTarget.getBoundingClientRect()
     // Sits on top of the button, as wide as it (a little wider than the icon rail's).
@@ -475,16 +475,14 @@ function AccountSwitcher({ compact }: { compact: boolean }) {
       <button
         className={`acct-sw${compact ? ' compact' : ''}${menu ? ' open' : ''}`}
         aria-label={
-          me
-            ? `${me.name}, ${PLAN_LABEL[me.plan]} plan. Account menu`
-            : `New chats use: ${label}. Switch account`
+          me ? `${me.name}, ${PLAN_LABEL[me.plan]} plan. Account menu` : `${label}. Account menu`
         }
         aria-haspopup="menu"
-        title={compact ? (me ? `${me.name} · ${me.email}` : `New chats use ${label}`) : undefined}
+        title={compact ? (me ? `${me.name} · ${me.email}` : label) : undefined}
         onClick={open}
       >
         {me ? (
-          <Initial name={me.name} size={26} />
+          <UserAvatar name={me.name} size={26} photo={photo} />
         ) : current ? (
           <AccountAvatar cli={current.cli} name={current.name} size={26} />
         ) : (
@@ -515,7 +513,7 @@ function AccountSwitcher({ compact }: { compact: boolean }) {
                     ? 'Add one to start'
                     : current && !current.signedIn
                       ? 'Login needed'
-                      : `${plan ?? `${accounts.length} account${accounts.length === 1 ? '' : 's'}`} · new chats`}
+                      : `${plan ?? `${accounts.length} account${accounts.length === 1 ? '' : 's'}`}`}
                 </span>
               </span>
             </span>
@@ -535,63 +533,53 @@ function AccountSwitcher({ compact }: { compact: boolean }) {
             ...(me
               ? [
                   {
-                    label: me.name,
-                    sub: me.email,
-                    heading: 'Wraithgrid account',
-                    icon: <Initial name={me.name} size={26} />,
-                    onSelect: () => actions.setView('settings')
+                    label: 'Edit profile',
+                    icon: <IconUser small />,
+                    onSelect: () => actions.openModal({ kind: 'profile' })
                   }
                 ]
               : []),
-            ...accounts.map((a, i) => ({
-              label: a.name,
-              // Each pane runs its own account (#49): the tick only says who new chats use.
-              sub: [
-                a.signedIn ? (plans[a.id]?.info?.plan ?? 'Signed in') : 'Login needed',
-                inUse[a.id] ? panesOpen(inUse[a.id]!) : null
-              ]
-                .filter(Boolean)
-                .join(' · '),
-              subWarn: !a.signedIn,
-              checked: a.id === current?.id,
-              heading: i === 0 ? 'New chats use' : undefined,
-              icon: <AccountAvatar cli={a.cli} name={a.name} size={26} />,
-              onSelect: () => actions.updateSettings({ defaultAccountId: a.id })
-            })),
-            {
-              label: me ? 'Add agent account' : 'New account',
-              icon: <IconUserPlus small />,
-              heading: me && accounts.length === 0 ? 'Agent CLI accounts' : undefined,
-              onSelect: () => actions.setAccountsMode('add')
-            },
+            accounts.length || folders
+              ? {
+                  label: me ? 'Agent accounts' : 'Manage accounts',
+                  icon: <IconUsers small />,
+                  note: accounts.some((a) => !a.signedIn)
+                    ? 'Login needed'
+                    : String(accounts.length),
+                  noteWarn: accounts.some((a) => !a.signedIn),
+                  onSelect: () => actions.setView('accounts')
+                }
+              : {
+                  label: me ? 'Add an agent account' : 'New account',
+                  icon: <IconUserPlus small />,
+                  onSelect: () => actions.setAccountsMode('add')
+                },
             {
               label: 'Usage',
               icon: <IconGauge small />,
-              divider: true,
               onSelect: () => actions.setView('usage')
-            },
-            {
-              label: me ? 'Manage agent accounts' : 'Manage accounts',
-              icon: <IconUsers small />,
-              onSelect: () => actions.setView('accounts')
-            },
-            { label: 'Mods', icon: <IconMods small />, onSelect: () => actions.setView('mods') },
-            {
-              label: 'MCP servers',
-              icon: <IconServer small />,
-              onSelect: () => actions.setView('mcp')
             },
             {
               label: 'Settings',
               icon: <IconSettings small />,
               onSelect: () => actions.setView('settings')
             },
+            ...(cloudAccount
+              ? [
+                  {
+                    label: 'Send feedback',
+                    icon: <IconFeedback small />,
+                    onSelect: () => actions.openModal({ kind: 'feedback' })
+                  }
+                ]
+              : []),
             ...(me && cloudAccount
               ? [
                   {
                     label: 'Sign out',
                     icon: <IconLogin small />,
                     divider: true,
+                    note: me.email,
                     onSelect: () => void cloudAccount.cloud.signOut()
                   }
                 ]

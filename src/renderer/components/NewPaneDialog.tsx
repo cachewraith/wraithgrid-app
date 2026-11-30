@@ -21,9 +21,9 @@ const cliEnvPrefix = (cli: AgentCli, dir: string): string => {
 }
 
 /** A branch name to start from, free in practice: `task-1105-0942` (month, day, time). */
-function suggestBranch(now = new Date()): string {
+function suggestBranch(prefix: string, now = new Date()): string {
   const two = (n: number): string => String(n).padStart(2, '0')
-  return `task-${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`
+  return `${prefix}task-${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`
 }
 
 export function NewPaneDialog({
@@ -70,7 +70,7 @@ export function NewPaneDialog({
   const [shell, setShell] = useState(accounts.length === 0 || !!from?.shell)
   const [worktree, setWorktree] = useState(!!from || !!project?.worktreePanes)
   const [branch, setBranch] = useState(() =>
-    from || project?.worktreePanes ? suggestBranch() : ''
+    from || project?.worktreePanes ? suggestBranch(settings.prefs.branchPrefix) : ''
   )
   const [busy, setBusy] = useState(false)
   // Opens as a chat: the dialog says so (a shell is a pane).
@@ -158,6 +158,8 @@ export function NewPaneDialog({
         workspaces: c.workspaces.map((w) => (w.id === id ? { ...w, worktreePanes: worktree } : w))
       }))
     }
+    // The next chat without a project account starts with the one used last (#174).
+    if (!shell && accountId) actions.updateSettings({ defaultAccountId: accountId })
     actions.createPane({
       accountId: shell ? null : accountId,
       cwd,
@@ -386,7 +388,8 @@ export function NewPaneDialog({
                   aria-checked={worktree}
                   aria-label="Work on a new branch (git worktree)"
                   onClick={() => {
-                    if (!worktree && !branch.trim()) setBranch(suggestBranch())
+                    if (!worktree && !branch.trim())
+                      setBranch(suggestBranch(settings.prefs.branchPrefix))
                     setWorktree((v) => !v)
                     setError(null)
                   }}

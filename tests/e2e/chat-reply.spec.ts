@@ -96,6 +96,8 @@ test('select → Reply quotes the selection; several quotes, ×, the shortcut, c
     await expect(quotes).toHaveCount(1)
 
     // Code keeps its fence; the card opens to the whole text.
+    await agent.last().locator('pre').scrollIntoViewIfNeeded()
+    await win.waitForTimeout(150) // scrolling hides the button
     await agent.last().locator('pre').selectText()
     await replyBtn.click()
     await expect(quotes).toHaveCount(2)

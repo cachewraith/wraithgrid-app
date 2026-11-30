@@ -102,7 +102,7 @@ test('the wraithgrid command lists, reads, types into, waits on and opens panes'
     await win.getByRole('button', { name: 'More' }).click()
 
     await win.getByRole('menuitem', { name: 'Settings' }).click()
-    await win.getByRole('tab', { name: 'Advanced' }).click()
+    await win.getByRole('tab', { name: 'Machines and CLI' }).click()
     await win.getByRole('switch', { name: 'Allow wraithgrid commands' }).click()
     await win.locator('header.top button.gh').first().click() // back to the grid
 

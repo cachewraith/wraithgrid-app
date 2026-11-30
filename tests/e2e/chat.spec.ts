@@ -125,7 +125,7 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await expect(pane(win).locator('.cturn')).toContainText('1s')
     // The account's models, from the CLI's own list; Default reads as the model it means.
     await expect(pane(win).getByRole('button', { name: /^Model:/ })).toHaveText(/Opus 5\.5/)
-    await expect(win.locator('.acct-sub')).toHaveText('Claude Pro · new chats')
+    await expect(win.locator('.acct-sub')).toHaveText('Claude Pro')
 
     // ---- Switch model mid-chat (no restart), then effort (restart, same conversation).
     await pane(win)

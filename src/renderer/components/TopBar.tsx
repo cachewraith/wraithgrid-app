@@ -1,11 +1,12 @@
 import { useRef, useState, type MouseEvent } from 'react'
-import { useActions, useApp } from '../app/services'
+import { useActions, useApp, useServices } from '../app/services'
 import { activeWorkspace, soloPaneId } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { PRESETS, detectPreset, type PresetId } from '../layout/presets'
 import { paneIds } from '../layout/tree'
 import {
   IconBack,
+  IconFeedback,
   IconKeyboard,
   IconPreset1,
   IconPreset2,
@@ -216,8 +217,20 @@ export function LayoutPresets({ children }: { children?: React.ReactNode }) {
 }
 
 /** Shortcuts, Mods and Settings: the More menu's items (also the lone chat's ⋯, #89). */
-export function utilityItems(actions: ReturnType<typeof useActions>): MenuItem[] {
+export function utilityItems(
+  actions: ReturnType<typeof useActions>,
+  feedback: boolean
+): MenuItem[] {
   return [
+    ...(feedback
+      ? [
+          {
+            label: 'Send feedback',
+            icon: <IconFeedback small />,
+            onSelect: () => actions.openModal({ kind: 'feedback' })
+          }
+        ]
+      : []),
     {
       label: 'Keyboard shortcuts',
       kbd: SHORTCUT_HINT.shortcuts,
@@ -237,6 +250,7 @@ export function utilityItems(actions: ReturnType<typeof useActions>): MenuItem[]
 /** Shortcuts, Mods and Settings behind one button: they are also in the account menu. */
 function UtilityButtons() {
   const actions = useActions()
+  const { api } = useServices()
   const [menu, setMenu] = useState<{ at: MenuPoint; width: number } | null>(null)
   const open = (e: MouseEvent<HTMLButtonElement>): void => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -262,7 +276,7 @@ function UtilityButtons() {
           className="top-menu"
           label="More"
           onClose={() => setMenu(null)}
-          items={utilityItems(actions)}
+          items={utilityItems(actions, !!api.cloud)}
         />
       ) : null}
       <WindowControls />

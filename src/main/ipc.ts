@@ -78,6 +78,10 @@ import {
   type ProjectMcpResult,
   themesDeleteArgs,
   themesExportArgs,
+  BACKUP_MAX,
+  backupOpenArgs,
+  backupSaveArgs,
+  type BackupOpenResult,
   themesSaveArgs,
   communityRepoArgs,
   communityIdArgs,
@@ -767,6 +771,42 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       return { ok: true }
     },
     fail('Could not export the theme')
+  )
+  handle(
+    IPC.backupSave,
+    backupSaveArgs,
+    async (a): Promise<SimpleResult | null> => {
+      const win = deps.getWindow()
+      if (!win) return null
+      const res = await dialog.showSaveDialog(win, {
+        title: 'Export settings',
+        defaultPath: path.join(homeDir, 'wraithgrid-settings.json'),
+        filters: [{ name: 'Wraithgrid settings', extensions: ['json'] }]
+      })
+      if (res.canceled || !res.filePath) return null
+      await writeFileAtomic(res.filePath, a.text)
+      return { ok: true }
+    },
+    fail('Could not save the settings')
+  )
+  handle(
+    IPC.backupOpen,
+    backupOpenArgs,
+    async (): Promise<BackupOpenResult> => {
+      const win = deps.getWindow()
+      if (!win) return null
+      const res = await dialog.showOpenDialog(win, {
+        title: 'Import settings',
+        defaultPath: homeDir,
+        filters: [{ name: 'Wraithgrid settings', extensions: ['json'] }],
+        properties: ['openFile']
+      })
+      const file = res.filePaths[0]
+      if (res.canceled || !file) return null
+      if ((await stat(file)).size > BACKUP_MAX) return fail('That file is too large.')
+      return { ok: true, text: await readFile(file, 'utf8') }
+    },
+    fail('Could not read that file')
   )
   handle(
     IPC.themesCommunity,

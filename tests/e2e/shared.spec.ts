@@ -59,7 +59,7 @@ test('overall mode gives each provider one shared brain', async () => {
     const win = await app.firstWindow()
     await win.getByRole('button', { name: 'More' }).click()
     await win.getByRole('menuitem', { name: 'Settings' }).click()
-    await win.getByRole('tab', { name: 'Agents & CLIs' }).click()
+    await win.getByRole('tab', { name: 'Agent CLIs' }).click()
     const group = win.getByRole('radiogroup', { name: 'Shared instructions and skills' })
 
     // Overall: work links to the claude brain (seeded from ~/.claude), its own file kept aside.
@@ -82,8 +82,9 @@ test('overall mode gives each provider one shared brain', async () => {
 
     // An account added later is linked as soon as it signs in (the dialog runs `claude auth login`).
     await win.locator('.top .btn.gh').click()
-    await win.getByRole('button', { name: /Switch account/ }).click()
-    await win.getByRole('menuitem', { name: 'New account' }).click()
+    await win.getByRole('button', { name: /Account menu/ }).click()
+    await win.getByRole('menuitem', { name: 'Manage accounts' }).click()
+    await win.getByRole('button', { name: 'Add account' }).first().click()
     const add = win.getByRole('dialog', { name: 'Add account' })
     await expect(add.getByRole('radio', { name: /Claude Code/ })).toBeChecked()
     await add.getByRole('button', { name: 'Continue' }).click()
@@ -122,7 +123,7 @@ test('overall mode gives each provider one shared brain', async () => {
     // Each account its own: links go, and work gets its own CLAUDE.md back.
     await win.getByRole('button', { name: 'More' }).click()
     await win.getByRole('menuitem', { name: 'Settings' }).click()
-    await win.getByRole('tab', { name: 'Agents & CLIs' }).click()
+    await win.getByRole('tab', { name: 'Agent CLIs' }).click()
     await group.getByRole('radio', { name: 'Each account its own' }).click()
     // Accounts are unlinked one after another: wait for each, not just the first.
     await expect.poll(() => fs.lstatSync(path.join(work, 'CLAUDE.md')).isSymbolicLink()).toBe(false)

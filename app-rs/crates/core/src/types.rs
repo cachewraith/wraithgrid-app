@@ -106,6 +106,9 @@ str_enum!(ShortcutId {
     Palette = "palette",
     Diff = "diff",
     Shortcuts = "shortcuts",
+    Settings = "settings",
+    NextApproval = "nextApproval",
+    Feedback = "feedback",
 });
 
 pub const FONT_SIZE_MIN: i64 = 10;

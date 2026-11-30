@@ -81,6 +81,28 @@ export const IconPreset3 = make(
     <path d="M6 3v10M10 3v10" />
   </>
 )
+export const IconUser = make(
+  <>
+    <circle cx="8" cy="5.5" r="2.6" />
+    <path d="M3 13.5c.6-2.7 2.5-4 5-4s4.4 1.3 5 4" />
+  </>
+)
+export const IconBell = make(<path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3zM6.8 14.2h2.4" />)
+export const IconData = make(
+  <>
+    <ellipse cx="8" cy="4" rx="5" ry="1.8" />
+    <path d="M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8S13 9 13 8" />
+  </>
+)
+export const IconFeedback = make(
+  <>
+    <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7.5l-3 2.5V11A1.5 1.5 0 0 1 3 9.5z" />
+    <path d="M8 5v2.5M8 9v.1" />
+  </>
+)
+export const IconStar = make(
+  <path d="M8 2.2l1.8 3.7 4 .5-2.9 2.8.7 4L8 11.3l-3.600 1.900.7-4L2.200 6.400l4-.5z" />
+)
 export const IconPreset6 = make(
   <>
     <rect x="2" y="3" width="12" height="10" rx="1.5" />

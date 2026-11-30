@@ -272,6 +272,11 @@ export const themesNoArgs = z.object({})
 /** A theme file's id (its name in ~/.wraithgrid/themes); main builds the path. */
 export const themesDeleteArgs = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/) })
 export const themesExportArgs = z.object({ theme: themeFileSchema })
+export const BACKUP_MAX = 256 * 1024
+export const backupSaveArgs = z.object({ text: z.string().max(BACKUP_MAX) })
+export const backupOpenArgs = z.object({})
+/** A settings file the user picked, as text; the renderer checks what is in it. */
+export type BackupOpenResult = { ok: true; text: string } | { ok: false; error: string } | null
 /** The editor's theme; main checks it again with parseThemeFile before writing. */
 export const themesSaveArgs = z.object({ theme: z.unknown() })
 const cliArgs = z
@@ -856,6 +861,11 @@ export interface WraithApi {
     onLimits(cb: (e: UsageLimitsEvent) => void): () => void
   }
   /** Theme files in ~/.wraithgrid/themes. Import and export ask for a file; null = canceled. */
+  /** A copy of the settings as a file the user picks (#174). null: cancelled. */
+  backup: {
+    save(text: string): Promise<SimpleResult | null>
+    open(): Promise<BackupOpenResult>
+  }
   themes: {
     list(): Promise<ThemeListResult>
     import(): Promise<ThemeImportResult | null>
@@ -1002,6 +1012,12 @@ export interface WraithApi {
     /** Reloads the profile and plan from the server. */
     refresh(): Promise<CloudStatus>
     onChanged(cb: (s: CloudStatus) => void): () => void
+    /** The profile picture as a data URL; null without one, or when it can't be loaded. */
+    photo(): Promise<string | null>
+    /** A cropped image, base64 (PNG, JPEG or WebP, at most 1 MB). */
+    photoSet(data: string): Promise<CloudSignInResult>
+    photoRemove(): Promise<CloudSignInResult>
+    feedback(form: FeedbackForm, files: FeedbackUpload[]): Promise<CloudResult>
     /**
      * The relay to a paired web app (src/renderer/lib/relay/host.ts): a pending pairing
      * with its one-time code (plus the server and the web app's URL for the pairing link).
@@ -1056,6 +1072,26 @@ export type CloudSignInResult =
 export interface CloudConfig {
   /** Browser sign-ins the server has set up (missing on older servers = none). */
   providers?: ('google' | 'github')[]
+  /** What this server can store (missing on older servers = nothing). */
+  uploads?: { photos: boolean; feedbackFiles: boolean }
+}
+
+/** wraithgrid-protocol `FeedbackCreate`, as the desktop sends it. */
+export interface FeedbackForm {
+  source: 'desktop'
+  type: 'bug' | 'ui' | 'idea' | 'other'
+  title: string
+  details: string
+  rating?: number
+  version?: string
+  os?: string
+}
+
+/** A file sent with it, base64. */
+export interface FeedbackUpload {
+  name: string
+  type: string
+  data: string
 }
 
 /** Ways to sign in to a Wraithgrid account (wraithgrid-protocol `Provider`). */

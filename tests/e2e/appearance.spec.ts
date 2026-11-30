@@ -43,9 +43,10 @@ test('themes, accent and terminal colors apply live and persist; themes import a
     await win.getByRole('tab', { name: 'Appearance' }).click()
 
     const themes = win.getByRole('radiogroup', { name: 'Theme' })
-    for (const name of ['Wraith', 'Midnight', 'Clay', 'Daylight', 'Paper'])
+    for (const name of ['Wraith', 'Midnight', 'Clay', 'Daylight', 'Paper', 'Iris Light'])
       await expect(themes.getByRole('radio', { name })).toBeVisible()
-    await expect(themes.getByRole('radio', { name: 'Wraith' })).toHaveAttribute(
+    // A new install starts on Graphite (#175).
+    await expect(themes.getByRole('radio', { name: 'Graphite', exact: true })).toHaveAttribute(
       'aria-checked',
       'true'
     )
@@ -75,10 +76,12 @@ test('themes, accent and terminal colors apply live and persist; themes import a
     await expect(root).toHaveAttribute('data-accent', 'amber')
     expect(await cssVar('--acc')).toBe('#f59e0b')
 
+    await win.getByRole('tab', { name: 'Terminal' }).click()
     await win
       .getByRole('radiogroup', { name: 'Terminal colors' })
       .getByRole('radio', { name: /Nord/ })
       .click()
+    await win.getByRole('tab', { name: 'Appearance' }).click()
     expect(
       await win.evaluate(() => document.documentElement.style.getPropertyValue('--term-bg'))
     ).toBe('#2e3440')

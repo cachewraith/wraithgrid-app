@@ -10,7 +10,7 @@ import {
 } from 'react'
 import { AGENT_CLI_LABEL, AGENT_PROVIDER_LABEL } from '@shared/agent-clis'
 import { baseName, contractHome, expandHome } from '@shared/paths'
-import { useActions, useApp, useServices } from '../../app/services'
+import { useActions, useApp, useServices, usePref } from '../../app/services'
 import { accountById, findPane } from '../../app/store'
 import { pendingApproval, type ChatItem, type ChatThread } from '../../lib/chat-thread'
 import { buildSlashItems, leadingCommand, splitMentions, type SlashItem } from '../../lib/slash'
@@ -244,6 +244,7 @@ const Item = memo(function Item({
   visible: boolean
   cwd: string
 }) {
+  const thinkingView = usePref('thinkingView')
   switch (item.kind) {
     case 'user':
       return (
@@ -275,8 +276,8 @@ const Item = memo(function Item({
         </>
       )
     case 'thinking':
-      return item.text.trim() ? (
-        <details className="cthink">
+      return item.text.trim() && thinkingView !== 'hidden' ? (
+        <details className="cthink" open={thinkingView === 'open'}>
           <summary>Thought process</summary>
           <div className="cthink-body">{item.text}</div>
         </details>
@@ -704,6 +705,22 @@ const ChatFoot = memo(function ChatFoot({
               <span className="mono"> {exit.message}</span>
             ) : null}
           </span>
+          {api.cloud && !exit.spawnError ? (
+            <button
+              className="btn gh"
+              onClick={() =>
+                actions.openModal({
+                  kind: 'feedback',
+                  report: {
+                    title: `${cliLabel} stopped`,
+                    log: `${cliLabel} stopped\n${exit.message ?? 'No message.'}`
+                  }
+                })
+              }
+            >
+              Report this
+            </button>
+          ) : null}
           <button className="btn" onClick={() => actions.restartPane(paneId)}>
             <IconRestart small /> Restart
           </button>

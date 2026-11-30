@@ -1,3 +1,4 @@
+import { playSound } from '../lib/sounds'
 import { memo, useEffect, useRef } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -34,6 +35,12 @@ function TerminalBody({ paneId, visible, focused, fontFamily, fontSize }: Props)
   // Cached by terminalTheme, so this is a stable reference between unrelated renders.
   const theme = useApp((s) => terminalTheme(s.config.settings.terminalPalette, drawnTheme(s)))
   const gpu = useApp((s) => s.config.settings.gpuTerminal)
+  const saved = useApp((s) => s.config.settings.prefs)
+  // The mount effect runs once per pane; it reads the options of that moment.
+  const prefs = useRef(saved)
+  useEffect(() => {
+    prefs.current = saved
+  }, [saved])
   const canTakeFocus = useApp(
     (s) => s.view === 'grid' && s.modal === null && s.closingPaneId !== paneId
   )
@@ -45,12 +52,13 @@ function TerminalBody({ paneId, visible, focused, fontFamily, fontSize }: Props)
     const open = (uri: string): void => void api.shell.openExternal(uri)
 
     const term = new XTerm({
-      scrollback: 5000,
+      scrollback: prefs.current.termScrollback,
       fontFamily: terminalFontStack(fontFamily),
       fontSize,
-      lineHeight: 1.15,
+      lineHeight: prefs.current.termLineHeight / 100,
       theme,
-      cursorBlink: true,
+      cursorBlink: prefs.current.termBlink,
+      cursorStyle: prefs.current.termCursor,
       allowProposedApi: true, // unicode11
       drawBoldTextInBrightColors: false,
       rightClickSelectsWord: true,
@@ -93,6 +101,16 @@ function TerminalBody({ paneId, visible, focused, fontFamily, fontSize }: Props)
       if (text) term.paste(text)
       return !!text
     }
+
+    term.onSelectionChange(() => {
+      const text = prefs.current.termCopyOnSelect ? term.getSelection() : ''
+      if (text) void navigator.clipboard.writeText(text).catch(() => undefined)
+    })
+    term.onBell(() => {
+      if (prefs.current.termBell === 'sound') playSound('soft')
+      if (prefs.current.termBell === 'visual')
+        host.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 160 })
+    })
 
     // App shortcuts never reach the process; everything else (Ctrl+C, arrows) does.
     term.attachCustomKeyEventHandler((e) => {
@@ -200,6 +218,9 @@ function TerminalBody({ paneId, visible, focused, fontFamily, fontSize }: Props)
   useEffect(() => {
     const term = termRef.current
     if (!term) return
+    term.options.lineHeight = saved.termLineHeight / 100
+    term.options.cursorStyle = saved.termCursor
+    term.options.cursorBlink = saved.termBlink
     term.options.fontFamily = terminalFontStack(fontFamily)
     term.options.fontSize = fontSize
     const host = hostRef.current
@@ -211,7 +232,7 @@ function TerminalBody({ paneId, visible, focused, fontFamily, fontSize }: Props)
         // Not laid out yet.
       }
     }
-  }, [fontFamily, fontSize, bus, paneId])
+  }, [fontFamily, fontSize, bus, paneId, saved.termLineHeight, saved.termCursor, saved.termBlink])
 
   useEffect(() => {
     if (termRef.current) termRef.current.options.theme = theme

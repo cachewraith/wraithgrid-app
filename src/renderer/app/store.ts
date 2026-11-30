@@ -1,4 +1,7 @@
+import { playSound } from '../lib/sounds'
+import { crossedLimit, mayNotify } from '../lib/notify-rules'
 import type { PrefKey, Prefs } from '@shared/prefs'
+import type { SettingsPageId } from '../lib/settings-page'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type {
   AccountMods,
@@ -37,7 +40,7 @@ import type {
 import { baseName, contractHome, slugify } from '@shared/paths'
 import { PROJECT_ICON_ID } from '@shared/project-icons'
 import { defaultConfig } from '@shared/schema'
-import { EMPTY_USAGE, type UsageData } from '@shared/usage'
+import { type AccountLimits, EMPTY_USAGE, type UsageData } from '@shared/usage'
 import {
   BUILT_IN_THEMES,
   pickTheme,
@@ -164,6 +167,9 @@ export type Modal =
   /** `accountId`: open with this account picked (the Accounts page's "Open a pane"). */
   | { kind: 'newPane'; slotId: string | null; branchFrom?: string; accountId?: string }
   | { kind: 'shortcuts' }
+  /** Send feedback (server#46); `report` fills it in for a chat that crashed. */
+  | { kind: 'feedback'; report?: { title: string; log: string } }
+  | { kind: 'profile' }
   | { kind: 'workspaces' }
   /** `git`: open on Git repository, filled in from a `wraithgrid://clone` link. */
   | { kind: 'newProject'; git?: NewProjectGit }
@@ -303,6 +309,8 @@ export interface AppState {
   }
   /** A Settings section to scroll to once, then cleared. */
   settingsAnchor: 'updates' | null
+  /** The settings page shown (#174). */
+  settingsPage: SettingsPageId
   /** Branch and change count per pane, polled for the active workspace. */
   git: Record<string, GitStatus>
   /** The diff panel beside the grid, showing the focused pane's folder. */
@@ -561,6 +569,10 @@ export interface AppState {
 
   // ui
   setView(view: View): void
+  /** Shows the next chat waiting for an answer, after the focused one. */
+  revealNextApproval(): void
+  /** Settings on one page; Accounts, MCP servers and Mods are their own views. */
+  openSettings(page: SettingsPageId): void
   setAccountsMode(mode: AccountsMode): void
   openModal(modal: Modal): void
   closeModal(): void
@@ -1169,7 +1181,8 @@ export function createAppStore({
                 account,
                 s.usage.limits,
                 at,
-                s.config.settings.autoSwitchAt
+                s.config.settings.autoSwitchAt,
+                s.config.settings.prefs.switchOrder
               )
             : null
         if (!other)
@@ -1246,12 +1259,38 @@ export function createAppStore({
         ...j,
         runs: [{ ...run, result: end.result, note: end.note }, ...j.runs.slice(1)]
       }))
-      if (end.notify && found)
+      const rules = get().config.settings
+      if (end.notify && found && mayNotify('scheduled', rules, new Date(now()), windowFocused())) {
+        playSound(rules.prefs.notifySound)
         api.notify.pane(
           run.paneId,
           `Scheduled run done · ${found.ws.name}`.slice(0, 120),
           job.prompt.slice(0, 200)
         )
+      }
+    }
+
+    /** Limits from any source: kept, and one notification when an account nears one (#174). */
+    const takeLimits = (accountId: string, limits: AccountLimits): void => {
+      const s = get()
+      const before = peakUse(s.usage.limits[accountId], now())?.pct ?? null
+      set({ usage: { ...s.usage, limits: { ...s.usage.limits, [accountId]: limits } } })
+      const after = peakUse(limits, now())?.pct ?? null
+      const { prefs } = s.config.settings
+      // A first reading says nothing new: the app just started.
+      if (before === null || !crossedLimit(before, after, prefs.warnAt)) return
+      if (!mayNotify('limit', s.config.settings, new Date(now()), windowFocused())) return
+      const account = accountById(s.config, accountId)
+      const pane = s.config.workspaces
+        .flatMap((w) => w.panes)
+        .find((p) => p.accountId === accountId)
+      if (!account || !pane) return
+      playSound(prefs.notifySound)
+      api.notify.pane(
+        pane.id,
+        `${account.name} is at ${Math.round(after!)}%`,
+        'It nears one of its limits.'
+      )
     }
 
     /** Removes a pane; `archive` keeps it (and its saved chat view) in the project's History. */
@@ -1310,14 +1349,19 @@ export function createAppStore({
       const asks = to === 'approval' && from !== 'approval'
       const done = to === 'done' && from !== 'done'
       const s = get()
-      if ((!asks && !done) || !s.config.settings.notifyPanes) return
+      const login = to === 'login' && from !== 'login'
+      const kind = asks ? 'approval' : done ? 'finished' : login ? 'login' : null
+      if (!kind || !mayNotify(kind, s.config.settings, new Date(now()), windowFocused())) return
       const found = findPane(s.config, paneId)
       if (!found || found.pane.shell) return
       const bin = AGENT_CLI_SPECS[accountById(s.config, found.pane.accountId)?.cli ?? 'claude'].bin
       const where = `${found.pane.title} · ${found.ws.name}`
       if (asks)
         api.notify.pane(paneId, `${where} needs approval`, `${bin} is waiting for your answer.`)
-      else api.notify.pane(paneId, `${where} is done`, `${bin} finished and is waiting for you.`)
+      else if (done)
+        api.notify.pane(paneId, `${where} is done`, `${bin} finished and is waiting for you.`)
+      else api.notify.pane(paneId, `${where} needs a login`, `${bin} is signed out.`)
+      playSound(s.config.settings.prefs.notifySound)
     }
 
     /**
@@ -1425,6 +1469,7 @@ export function createAppStore({
         updatedTo: null
       },
       settingsAnchor: null,
+      settingsPage: 'general',
       git: {},
       diffOpen: false,
       gitAsk: null,
@@ -1458,16 +1503,14 @@ export function createAppStore({
         })
         // Limits main polls from the provider (claude): live, no chat turn needed.
         api.usage.onLimits(({ accountId, limits }) => {
-          const usage = get().usage
-          set({ usage: { ...usage, limits: { ...usage.limits, [accountId]: limits } } })
+          takeLimits(accountId, limits)
         })
         let usageTimer: ReturnType<typeof setTimeout> | null = null
         chat.onUsage((paneId, e) => {
           if (e.t === 'limits') {
             const accountId = findPane(get().config, paneId)?.pane.accountId
             if (!accountId) return
-            const usage = get().usage
-            set({ usage: { ...usage, limits: { ...usage.limits, [accountId]: e.limits } } })
+            takeLimits(accountId, e.limits)
             return
           }
           if (e.usage && !usageTimer) {
@@ -1631,6 +1674,7 @@ export function createAppStore({
         const rt = get().runtime[paneId]
         if (
           !force &&
+          get().config.settings.prefs.confirmCloseRunning &&
           rt &&
           (rt.status === 'running' || rt.status === 'approval' || rt.status === 'background')
         ) {
@@ -3149,7 +3193,14 @@ export function createAppStore({
         const to =
           asked && room(asked)
             ? asked
-            : nextAccount(s.config.accounts, from, s.usage.limits, now(), at)
+            : nextAccount(
+                s.config.accounts,
+                from,
+                s.usage.limits,
+                now(),
+                at,
+                s.config.settings.prefs.switchOrder
+              )
         if (!to) {
           askSwitch({ ...ask, toId: null })
           return
@@ -3193,6 +3244,8 @@ export function createAppStore({
             result: result.status === 'skipped' ? get().update.result : result
           }
         })
+        if (result.status === 'available' && get().config.settings.prefs.backgroundDownload)
+          void get().installUpdate()
       },
 
       async installUpdate() {
@@ -3235,6 +3288,26 @@ export function createAppStore({
         set({ view, modal: null, accountsMode: 'list' })
       },
 
+      revealNextApproval() {
+        const s = get()
+        const all = s.config.workspaces.flatMap((w) => w.panes.map((p) => p.id))
+        const at = s.focusedPaneId ? all.indexOf(s.focusedPaneId) : -1
+        const next = [...all.slice(at + 1), ...all.slice(0, at + 1)].find(
+          (id) => s.runtime[id]?.status === 'approval'
+        )
+        if (next) get().revealPane(next)
+      },
+
+      openSettings(page) {
+        const own = page === 'accounts' || page === 'mcp' || page === 'mods'
+        set({
+          view: own ? page : 'settings',
+          modal: null,
+          accountsMode: 'list',
+          ...(own ? {} : { settingsPage: page })
+        })
+      },
+
       setAccountsMode(mode) {
         set({ view: 'accounts', accountsMode: mode, modal: null })
       },
@@ -3252,7 +3325,13 @@ export function createAppStore({
       },
 
       showUpdates() {
-        set({ view: 'settings', modal: null, accountsMode: 'list', settingsAnchor: 'updates' })
+        set({
+          view: 'settings',
+          modal: null,
+          accountsMode: 'list',
+          settingsAnchor: 'updates',
+          settingsPage: 'about'
+        })
       },
 
       clearSettingsAnchor() {

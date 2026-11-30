@@ -3,7 +3,7 @@ import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { contractHome, expandHome } from '@shared/paths'
 import { AGENT_CLI_SPECS } from '@shared/agent-clis'
 import { DENSE_FONT_SIZE, PANE_STATUS_LABEL } from '@shared/types'
-import { useActions, useApp } from '../app/services'
+import { useActions, useApp, useServices } from '../app/services'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import {
   accountById,
@@ -72,6 +72,7 @@ const PREVIEW_WORD: Record<PreviewState['state'], { word: string; tone: string }
 }
 
 export const Pane = memo(function Pane({ paneId, rect, dense, zoomed, dragDisabled }: Props) {
+  const { api } = useServices()
   const pane = useApp((s) => findPane(s.config, paneId)?.pane)
   const account = useApp((s) => accountById(s.config, pane?.accountId ?? null))
   const rt = useApp((s) => s.runtime[paneId])
@@ -280,7 +281,9 @@ export const Pane = memo(function Pane({ paneId, rect, dense, zoomed, dragDisabl
               onSelect: () => actions.closePane(paneId)
             },
             // Alone, this ⋯ is the app's More menu too (#89).
-            ...(solo ? utilityItems(actions).map((it, i) => ({ ...it, divider: i === 0 })) : [])
+            ...(solo
+              ? utilityItems(actions, !!api.cloud).map((it, i) => ({ ...it, divider: i === 0 }))
+              : [])
           ]}
         />
       ) : null}

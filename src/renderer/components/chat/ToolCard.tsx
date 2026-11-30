@@ -1,6 +1,7 @@
 import { memo, useState, type ReactNode } from 'react'
 import type { ApprovalDecision, ToolKind, ToolPreview } from '@shared/chat'
 import type { ChatItem } from '../../lib/chat-thread'
+import { usePref } from '../../app/services'
 import { plainFirstLine } from '../../lib/markdown'
 import { Markdown } from './Markdown'
 import {
@@ -104,7 +105,8 @@ export const ToolCard = memo(function ToolCard({
   /** The pane's folder: paths inside it are shown relative. */
   cwd: string
 }) {
-  const [open, setOpen] = useState(item.toolKind === 'todo')
+  const openByDefault = usePref('toolView') === 'open'
+  const [open, setOpen] = useState(item.toolKind === 'todo' || openByDefault)
   const Icon = KIND_ICON[item.toolKind]
   const waiting = !!item.approval && item.approval.decided === null && live
   const denied = item.approval?.decided === 'deny'

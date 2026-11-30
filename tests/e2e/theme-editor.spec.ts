@@ -28,7 +28,7 @@ test('theme editor: live edits, contrast fix, undo, cancel, save as a new theme'
     await win.getByRole('tab', { name: 'Appearance' }).click()
     await win.getByRole('button', { name: 'Customize…' }).click()
     const ed = win.getByRole('region', { name: 'Theme editor' })
-    await expect(ed.getByLabel('Theme name')).toHaveValue('Wraith custom')
+    await expect(ed.getByLabel('Theme name')).toHaveValue('Graphite custom')
 
     // A color: the whole app follows at once.
     await ed.getByLabel('Accent hex', { exact: true }).fill('#ff8800')
@@ -55,7 +55,7 @@ test('theme editor: live edits, contrast fix, undo, cancel, save as a new theme'
     await ed.getByRole('button', { name: 'Undo' }).click()
     await expect(warn).toBeVisible()
     await ed.getByRole('button', { name: 'Cancel' }).click()
-    await expect.poll(() => cssVar('--acc')).toBe('#7c5cff')
+    await expect.poll(() => cssVar('--acc')).toBe('#3874cc')
     await expect(win.locator('html')).toHaveAttribute('data-motion', 'on')
 
     // Save as a new theme: written to the themes folder, listed, and in use.

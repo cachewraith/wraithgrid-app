@@ -176,7 +176,7 @@ test('a workspace on another machine runs its panes there, over ssh, and they ou
     // Settings → Machines → Test reaches it.
     await win.getByRole('button', { name: 'More' }).click()
     await win.getByRole('menuitem', { name: 'Settings' }).click()
-    await win.getByRole('tab', { name: 'Advanced' }).click()
+    await win.getByRole('tab', { name: 'Machines and CLI' }).click()
     await win.getByRole('button', { name: 'Test' }).click()
     await expect(win.getByText(/Connected: Wraithgrid .*, 1 agent running/)).toBeVisible({
       timeout: 20_000

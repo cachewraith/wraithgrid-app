@@ -231,6 +231,10 @@ const api: WraithApi = {
     get: () => call(IPC.usageGet, {}),
     onLimits: (cb) => subscribe<UsageLimitsEvent>(IPC.usageLimits, cb)
   },
+  backup: {
+    save: (text) => call(IPC.backupSave, { text }),
+    open: () => call(IPC.backupOpen, {})
+  },
   themes: {
     list: () => call(IPC.themesList, {}),
     import: () => call(IPC.themesImport, {}),
@@ -324,6 +328,10 @@ const api: WraithApi = {
     signOut: () => call(IPC.cloudSignOut, {}),
     refresh: () => call(IPC.cloudRefresh, {}),
     onChanged: (cb) => subscribe<CloudStatus>(IPC.cloudChanged, cb),
+    photo: () => call(IPC.cloudPhoto, {}),
+    photoSet: (data) => call(IPC.cloudPhotoSet, { data }),
+    photoRemove: () => call(IPC.cloudPhotoRemove, {}),
+    feedback: (feedback, files) => call(IPC.cloudFeedback, { feedback, files }),
     relayPair: () => call(IPC.cloudRelayPair, {}),
     relayPairings: () => call(IPC.cloudRelayPairings, {}),
     relayUnpair: (id) => call(IPC.cloudRelayUnpair, { id }),

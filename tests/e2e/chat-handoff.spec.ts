@@ -244,6 +244,11 @@ for (const theme of ['dark', 'light'] as const) {
       const workChip = win.getByRole('button', {
         name: 'Account: work. Continue as another account'
       })
+      // A pane you aren't using shows its message box as one line (#175): use it first.
+      for (const box of await win.getByLabel('Message', { exact: true }).all()) {
+        await box.click()
+        if (await workChip.isVisible()) break
+      }
       await workChip.click()
       const pop = (await picker.boundingBox())!
       const chipTop = (await workChip.boundingBox())!.y

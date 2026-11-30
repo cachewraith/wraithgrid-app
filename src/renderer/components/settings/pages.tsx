@@ -1,0 +1,793 @@
+// The settings screen's pages (#174). An option is listed here once it does something.
+import { useId, useMemo, useState, type FC } from 'react'
+import {
+  CHAT_EFFORTS,
+  CHAT_MODE_HINT,
+  CHAT_MODE_LABEL,
+  EFFORT_LABEL,
+  type ChatEffort,
+  type ChatMode
+} from '@shared/chat'
+import { contractHome } from '@shared/paths'
+import { UI_ZOOM_STEPS, stepZoom, type AutoSwitchMode, type CloseMode } from '@shared/types'
+import { chord } from '../../app/shortcuts'
+import { useActions, useApp, useServices } from '../../app/services'
+import { useCloud } from '../../app/cloud'
+import { playSound } from '../../lib/sounds'
+import { UpdatesCard, WhatsNew } from '../AboutView'
+import { AccountsView } from '../AccountsView'
+import { CloudAccountRow } from '../CloudAccountRow'
+import { McpView } from '../McpView'
+import { ModsView } from '../ModsView'
+import { RelayAccessRow } from '../RelayAccessRow'
+import { Select } from '../Select'
+import {
+  IconBell,
+  IconBranch,
+  IconChat,
+  IconClose,
+  IconData,
+  IconFolder,
+  IconGauge,
+  IconGlobe,
+  IconInfo,
+  IconKeyboard,
+  IconMods,
+  IconMonitor,
+  IconServer,
+  IconSettings,
+  IconSun,
+  IconTerminal,
+  IconTool,
+  IconUser,
+  IconUsers
+} from '../icons'
+import {
+  AccentRow,
+  ClaudeBinaryRow,
+  CliPathsRow,
+  CliRow,
+  FALLBACK_MODELS,
+  FontRow,
+  MachinesRow,
+  PaletteRow,
+  SharedRow,
+  ShellRow,
+  ShortcutsRow,
+  ThemeRow
+} from './OldRows'
+import type { SettingsPageId } from '../../lib/settings-page'
+import { Row, Stepper, Switch, item, prefPick, prefStep, prefSwitch, type Item } from './rows'
+import { ExportRow, ImportRow, LocationRow, ResetRow, SystemDetailsRow } from './DataRows'
+
+export interface SettingsPage {
+  id: SettingsPageId
+  group: string
+  label: string
+  desc: string
+  icon: FC<{ small?: boolean }>
+  sections?: { title?: string; items: Item[] }[]
+  /** A screen of its own, shown in place of rows. */
+  View?: FC
+  /** Only where there is a Wraithgrid account to show (the Tauri app). */
+  cloud?: boolean
+}
+
+// ---- rows of settings outside prefs ------------------------------------------------------
+
+const CLOSE: { value: CloseMode; label: string }[] = [
+  { value: 'ask', label: 'Ask each time' },
+  { value: 'keep', label: 'Keep agents running' },
+  { value: 'stop', label: 'Stop agents and quit' }
+]
+function CloseRow() {
+  const actions = useActions()
+  const mode = useApp((s) => s.config.settings.onWindowClose)
+  return (
+    <Row
+      title="When the window closes"
+      desc="Kept agents go on using CPU and your plan. The tray icon brings them back."
+    >
+      <Select
+        label="When the window closes"
+        value={mode}
+        options={CLOSE}
+        onChange={(v) => actions.updateSettings({ onWindowClose: v as CloseMode })}
+      />
+    </Row>
+  )
+}
+
+function FolderRow() {
+  const { api } = useServices()
+  const actions = useActions()
+  const saved = useApp((s) => s.config.settings.defaultCwd)
+  const home = useApp((s) => s.info.homeDir)
+  const [dir, setDir] = useState(saved)
+  const set = (v: string): void => {
+    setDir(v)
+    if (v.trim()) actions.updateSettings({ defaultCwd: v.trim() })
+  }
+  const browse = async (): Promise<void> => {
+    const picked = await api.dialog.pickFolder(dir || '~')
+    if (picked) set(contractHome(picked, home))
+  }
+  return (
+    <Row title="Default working directory" desc="Where the folder picker opens.">
+      <input
+        className="inpt"
+        aria-label="Default working directory"
+        value={dir}
+        onChange={(e) => set(e.target.value)}
+        spellCheck={false}
+      />
+      <button className="btn" onClick={() => void browse()}>
+        <IconFolder />
+        Browse…
+      </button>
+    </Row>
+  )
+}
+
+function PinnedRow() {
+  const { api } = useServices()
+  const actions = useActions()
+  const pins = useApp((s) => s.config.settings.pinnedFolders)
+  const home = useApp((s) => s.info.homeDir)
+  const add = async (): Promise<void> => {
+    const picked = await api.dialog.pickFolder('~')
+    const dir = picked ? contractHome(picked, home) : null
+    if (dir && !pins.includes(dir) && pins.length < 20)
+      actions.updateSettings({ pinnedFolders: [...pins, dir] })
+  }
+  return (
+    <Row title="Pinned folders" desc="Shown first in the New chat folder picker." stack>
+      <ul className="set-list" aria-label="Pinned folders">
+        {pins.map((p) => (
+          <li key={p}>
+            <IconFolder small />
+            <span className="mono">{p}</span>
+            <button
+              className="icon-btn"
+              aria-label={`Unpin ${p}`}
+              title="Unpin"
+              onClick={() => actions.updateSettings({ pinnedFolders: pins.filter((x) => x !== p) })}
+            >
+              <IconClose small />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button className="btn" onClick={() => void add()} disabled={pins.length >= 20}>
+        Pin a folder…
+      </button>
+    </Row>
+  )
+}
+
+function ZoomRow() {
+  const actions = useActions()
+  const zoom = useApp((s) => s.config.settings.uiZoom)
+  return (
+    <Row
+      title="Interface size"
+      desc={`${chord(['mod', '+'])} and ${chord(['mod', '-'])} change it anywhere.`}
+    >
+      <Stepper
+        label="Interface size"
+        text={`${Math.round(zoom * 100)}%`}
+        min={zoom <= UI_ZOOM_STEPS[0]}
+        max={zoom >= UI_ZOOM_STEPS[UI_ZOOM_STEPS.length - 1]!}
+        onStep={(d) => actions.updateSettings({ uiZoom: stepZoom(zoom, d) })}
+      />
+    </Row>
+  )
+}
+
+function NotifyRow() {
+  const id = useId()
+  const actions = useActions()
+  const on = useApp((s) => s.config.settings.notifyPanes)
+  return (
+    <Row
+      title="Show notifications"
+      desc="Desktop notifications for chats you aren't looking at. Click one to open it."
+      id={id}
+    >
+      <Switch
+        on={on}
+        labelledBy={id}
+        onChange={(v) => actions.updateSettings({ notifyPanes: v })}
+      />
+    </Row>
+  )
+}
+
+function SoundRow() {
+  const actions = useActions()
+  const sound = useApp((s) => s.config.settings.prefs.notifySound)
+  const off = useApp((s) => !s.config.settings.notifyPanes)
+  return (
+    <Row title="Sound" off={off}>
+      <Select
+        label="Sound"
+        value={sound}
+        options={[
+          { value: 'none', label: 'None' },
+          { value: 'soft', label: 'Soft' },
+          { value: 'chime', label: 'Chime' }
+        ]}
+        onChange={(v) => {
+          const next = v as typeof sound
+          actions.setPref('notifySound', next)
+          playSound(next)
+        }}
+      />
+    </Row>
+  )
+}
+
+function QuietRow() {
+  const id = useId()
+  const actions = useActions()
+  const prefs = useApp((s) => s.config.settings.prefs)
+  const off = useApp((s) => !s.config.settings.notifyPanes)
+  const on = prefs.quietHours === 'on'
+  return (
+    <Row title="Quiet hours" desc="Approvals still come through." off={off} id={id}>
+      {on ? (
+        <>
+          <input
+            type="time"
+            className="inpt time"
+            aria-label="Quiet from"
+            value={prefs.quietFrom}
+            onChange={(e) => e.target.value && actions.setPref('quietFrom', e.target.value)}
+          />
+          <input
+            type="time"
+            className="inpt time"
+            aria-label="Quiet until"
+            value={prefs.quietTo}
+            onChange={(e) => e.target.value && actions.setPref('quietTo', e.target.value)}
+          />
+        </>
+      ) : null}
+      <Switch
+        on={on}
+        labelledBy={id}
+        onChange={(v) => actions.setPref('quietHours', v ? 'on' : 'off')}
+      />
+    </Row>
+  )
+}
+
+function ModelRow() {
+  const actions = useActions()
+  const model = useApp((s) => s.config.settings.chatModel)
+  // The first account's own list, once one of its chats has started.
+  const known = useApp((s) => {
+    const id = s.config.settings.defaultAccountId ?? s.config.accounts[0]?.id
+    return (id ? s.accountInfo[id]?.models : undefined) ?? null
+  })
+  const models = (known?.length ? known : FALLBACK_MODELS).filter((m) => m.value !== 'default')
+  return (
+    <Row title="Model" desc="Each chat can switch from its message box.">
+      <Select
+        label="Model"
+        value={model ?? ''}
+        options={[
+          { value: '', label: 'Account default' },
+          ...models.map((m) => ({ value: m.value, label: m.label }))
+        ]}
+        onChange={(v) => actions.updateSettings({ chatModel: v || null })}
+      />
+    </Row>
+  )
+}
+
+function EffortRow() {
+  const actions = useActions()
+  const effort = useApp((s) => s.config.settings.chatEffort)
+  return (
+    <Row title="Effort" desc="Higher is slower and uses more of your plan.">
+      <Select
+        label="Effort"
+        value={effort ?? ''}
+        options={[
+          { value: '', label: 'Default' },
+          ...CHAT_EFFORTS.map((e) => ({ value: e, label: EFFORT_LABEL[e] }))
+        ]}
+        onChange={(v) => actions.updateSettings({ chatEffort: (v || null) as ChatEffort | null })}
+      />
+    </Row>
+  )
+}
+
+const MODES = ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk'] as const
+function ModeRow() {
+  const actions = useActions()
+  const mode = useApp((s) => s.config.settings.chatMode) ?? 'default'
+  return (
+    <Row title="Mode" desc={`${CHAT_MODE_HINT[mode]}. Full access is only offered per chat.`}>
+      <Select
+        label="Mode"
+        value={mode}
+        options={MODES.map((m) => ({ value: m, label: CHAT_MODE_LABEL[m] }))}
+        onChange={(v) =>
+          actions.updateSettings({ chatMode: v === 'default' ? null : (v as ChatMode) })
+        }
+      />
+    </Row>
+  )
+}
+
+const SWITCH: { value: AutoSwitchMode; label: string }[] = [
+  { value: 'ask', label: 'Ask first' },
+  { value: 'auto', label: 'Automatically' },
+  { value: 'off', label: 'Off' }
+]
+function AutoSwitchRow() {
+  const actions = useActions()
+  const mode = useApp((s) => s.config.settings.autoSwitchMode)
+  return (
+    <Row
+      title="Switch account"
+      desc="The chat carries on, with the whole conversation, as the next account of the same CLI with room."
+    >
+      <Select
+        label="Switch account"
+        value={mode}
+        options={SWITCH}
+        onChange={(v) => actions.updateSettings({ autoSwitchMode: v as AutoSwitchMode })}
+      />
+    </Row>
+  )
+}
+
+function SwitchAtRow() {
+  const actions = useActions()
+  const at = useApp((s) => s.config.settings.autoSwitchAt)
+  const off = useApp((s) => s.config.settings.autoSwitchMode === 'off')
+  return (
+    <Row title="Counts as reached at" off={off}>
+      <Select
+        label="Counts as reached at"
+        value={String(at)}
+        options={[...new Set([80, 90, 95, 100, at])]
+          .sort((a, b) => a - b)
+          .map((p) => ({ value: String(p), label: `${p}%` }))}
+        onChange={(v) => actions.updateSettings({ autoSwitchAt: Number(v) })}
+      />
+    </Row>
+  )
+}
+
+function UsageLinkRow() {
+  const actions = useActions()
+  return (
+    <Row title="Limits and spend" desc="Every account's windows, and what chats used.">
+      <button className="btn" onClick={() => actions.setView('usage')}>
+        Open usage
+      </button>
+    </Row>
+  )
+}
+
+function GpuRow() {
+  const id = useId()
+  const actions = useActions()
+  const on = useApp((s) => s.config.settings.gpuTerminal)
+  return (
+    <Row title="Draw with the GPU" desc="Keeps mods that animate all the time smooth." id={id}>
+      <Switch
+        on={on}
+        labelledBy={id}
+        onChange={(v) => actions.updateSettings({ gpuTerminal: v })}
+      />
+    </Row>
+  )
+}
+
+function BranchPrefixRow() {
+  const actions = useActions()
+  const prefix = useApp((s) => s.config.settings.prefs.branchPrefix)
+  return (
+    <Row title="Branch name prefix" desc="Put before the branch of a new worktree, like feat/.">
+      <input
+        className="inpt"
+        aria-label="Branch name prefix"
+        value={prefix}
+        maxLength={40}
+        placeholder="none"
+        spellCheck={false}
+        onChange={(e) => actions.setPref('branchPrefix', e.target.value.replace(/\s/g, ''))}
+      />
+    </Row>
+  )
+}
+
+function UpdateCheckRow() {
+  const id = useId()
+  const actions = useActions()
+  const on = useApp((s) => s.config.settings.checkUpdatesOnLaunch)
+  return (
+    <Row title="Check for updates at startup" id={id}>
+      <Switch
+        on={on}
+        labelledBy={id}
+        onChange={(v) => actions.updateSettings({ checkUpdatesOnLaunch: v })}
+      />
+    </Row>
+  )
+}
+
+function FeedbackRow() {
+  const actions = useActions()
+  const { api } = useServices()
+  if (!api.cloud) return null
+  return (
+    <Row title="Send feedback" desc="Report a bug or share an idea, with files.">
+      <button className="btn" onClick={() => actions.openModal({ kind: 'feedback' })}>
+        Send feedback
+      </button>
+    </Row>
+  )
+}
+
+function Updates() {
+  return <UpdatesCard />
+}
+
+function Profile() {
+  const account = useCloud()
+  return account?.status?.user ? <CloudAccountRow /> : null
+}
+
+const notify = (p: unknown, on: boolean): boolean => on
+
+// ---- the pages ---------------------------------------------------------------------------
+
+export const SETTINGS_PAGES: readonly SettingsPage[] = [
+  {
+    id: 'profile',
+    group: '',
+    label: 'Profile',
+    desc: 'Your Wraithgrid sign-in on this computer.',
+    icon: IconUser,
+    cloud: true,
+    sections: [{ items: [item('Profile', Profile, 'photo name password plan sign out email')] }]
+  },
+  {
+    id: 'general',
+    group: 'App',
+    label: 'General',
+    desc: 'Closing and folders.',
+    icon: IconSettings,
+    sections: [
+      {
+        title: 'While agents run',
+        items: [
+          item('When the window closes', CloseRow, 'quit keep agents running tray'),
+          prefSwitch('confirmCloseRunning', 'Confirm before closing a running chat')
+        ]
+      },
+      {
+        title: 'Folders',
+        items: [
+          item('Default working directory', FolderRow, 'folder cwd'),
+          item('Pinned folders', PinnedRow)
+        ]
+      }
+    ]
+  },
+  {
+    id: 'appearance',
+    group: 'App',
+    label: 'Appearance',
+    desc: 'Color, size and motion.',
+    icon: IconSun,
+    sections: [
+      {
+        items: [
+          item('Theme', ThemeRow, 'color dark light import community customize os system'),
+          item('Accent color', AccentRow)
+        ]
+      },
+      {
+        title: 'Interface',
+        items: [
+          item('Interface size', ZoomRow, 'zoom'),
+          prefPick('uiFont', 'Interface font', ['From theme']),
+          prefPick('uiDensity', 'Density', ['From theme', 'Compact', 'Comfortable', 'Spacious']),
+          prefPick('uiCorners', 'Corners', ['From theme', 'Small', 'Medium', 'Large']),
+          prefPick('paneStyle', 'Panes', ['One sheet', 'Separate cards']),
+          prefPick('uiMotion', 'Animations', ['From theme', 'On', 'Faster', 'Off']),
+          prefSwitch('translucentMenus', 'Translucent menus', 'Can be slow on some graphics.')
+        ]
+      },
+      {
+        title: 'Around the chats',
+        items: [
+          prefSwitch('showUsageCard', 'Usage in the sidebar'),
+          prefSwitch('showChatCounts', 'Chat counts on projects'),
+          prefSwitch('statusBar', 'Status bar', 'Counts, version and shortcuts.')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'notifications',
+    group: 'App',
+    label: 'Notifications',
+    desc: 'When Wraithgrid may interrupt you.',
+    icon: IconBell,
+    sections: [
+      { items: [item('Show notifications', NotifyRow)] },
+      {
+        title: 'Notify me when',
+        items: [
+          prefSwitch('notifyFinished', 'A chat finishes', undefined, notify),
+          prefSwitch('notifyApproval', 'A chat needs approval', undefined, notify),
+          prefSwitch('notifyLimit', 'An account nears its limit', undefined, notify),
+          prefSwitch('notifyLogin', 'An account needs a login', undefined, notify)
+        ]
+      },
+      {
+        title: 'Delivery',
+        items: [
+          item('Sound', SoundRow, 'chime'),
+          prefSwitch(
+            'notifyBackgroundOnly',
+            'Only when the window is in the background',
+            undefined,
+            notify
+          ),
+          item('Quiet hours', QuietRow, 'night do not disturb')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'keyboard',
+    group: 'App',
+    label: 'Keyboard',
+    desc: 'Change the keys of an app shortcut.',
+    icon: IconKeyboard,
+    sections: [{ items: [item('Keyboard shortcuts', ShortcutsRow, 'keys binding')] }]
+  },
+  {
+    id: 'accounts',
+    group: 'Agents',
+    label: 'Accounts',
+    desc: 'Agent CLI accounts on this computer.',
+    icon: IconUsers,
+    View: AccountsView
+  },
+  {
+    id: 'chat',
+    group: 'Agents',
+    label: 'Chat',
+    desc: 'What new chats start with and how they read.',
+    icon: IconChat,
+    sections: [
+      {
+        title: 'New chats',
+        items: [
+          item('Model', ModelRow),
+          item('Effort', EffortRow, 'thinking'),
+          item('Mode', ModeRow, 'permission approval plan')
+        ]
+      },
+      {
+        title: 'Message box',
+        items: [
+          prefPick(
+            'sendWith',
+            'Send with',
+            ['Enter', chord(['mod', 'Enter'])],
+            'The other one starts a new line.'
+          )
+        ]
+      },
+      {
+        title: 'Conversation',
+        items: [
+          prefPick('chatTextSize', 'Text size', [
+            'From theme',
+            '13 px',
+            '14 px',
+            '15 px',
+            '16 px',
+            '17 px'
+          ]),
+          prefPick('thinkingView', 'Thinking', ['Collapsed', 'Hidden', 'Open']),
+          prefPick('toolView', 'Tool calls', ['Collapsed', 'Open']),
+          prefSwitch('wrapCode', 'Wrap long code lines')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'limits',
+    group: 'Agents',
+    label: 'Usage and limits',
+    desc: 'What happens when an account reaches its limit.',
+    icon: IconGauge,
+    sections: [
+      { items: [item('Limits and spend', UsageLinkRow, 'cost tokens usage')] },
+      {
+        title: 'At the limit',
+        items: [
+          item('Switch account', AutoSwitchRow, 'auto'),
+          item('Counts as reached at', SwitchAtRow, 'percent threshold'),
+          prefPick('switchOrder', 'Switch order', ['Order in Accounts', 'Most room left']),
+          prefPick(
+            'warnAt',
+            'Warn me at',
+            ['Off', '70%', '80%', '90%'],
+            'One notification.',
+            notify
+          )
+        ]
+      }
+    ]
+  },
+  {
+    id: 'mcp',
+    group: 'Agents',
+    label: 'MCP servers',
+    desc: 'Tools your agents can call.',
+    icon: IconServer,
+    View: McpView
+  },
+  {
+    id: 'mods',
+    group: 'Agents',
+    label: 'Mods',
+    desc: "Plugins that change claude's screen.",
+    icon: IconMods,
+    View: ModsView
+  },
+  {
+    id: 'clis',
+    group: 'Agents',
+    label: 'Agent CLIs',
+    desc: 'Where each CLI is found, and what accounts share.',
+    icon: IconTool,
+    sections: [
+      {
+        items: [
+          item('claude binary', ClaudeBinaryRow, 'path override'),
+          item('Other agent CLIs', CliPathsRow, 'codex gemini agy opencode cursor copilot path'),
+          item('Shared instructions and skills', SharedRow, 'CLAUDE.md AGENTS.md brain')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'terminal',
+    group: 'Workspace',
+    label: 'Terminal',
+    desc: 'Colors, text and behavior of terminals.',
+    icon: IconTerminal,
+    sections: [
+      {
+        items: [
+          item('Terminal colors', PaletteRow, 'palette dracula nord solarized'),
+          item('Terminal font', FontRow, 'size mono')
+        ]
+      },
+      {
+        title: 'Text and cursor',
+        items: [
+          prefStep('termLineHeight', 'Line height', 5, (n) => (n / 100).toFixed(2)),
+          prefPick('termCursor', 'Cursor', ['Block', 'Bar', 'Underline']),
+          prefSwitch('termBlink', 'Blinking cursor')
+        ]
+      },
+      {
+        title: 'Behavior',
+        items: [
+          item('Shell for plain panes', ShellRow, 'bash zsh fish powershell'),
+          prefPick(
+            'termScrollback',
+            'Scrollback',
+            ['1,000 lines', '5,000 lines', '20,000 lines', '50,000 lines'],
+            'For terminals opened from now on.'
+          ),
+          prefSwitch('termCopyOnSelect', 'Copy on select'),
+          prefPick('termBell', 'Bell', ['Off', 'Visual', 'Sound']),
+          item('Draw with the GPU', GpuRow, 'webgl')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'git',
+    group: 'Workspace',
+    label: 'Git and worktrees',
+    desc: 'Branches, worktree chats and the Changes panel.',
+    icon: IconBranch,
+    sections: [
+      { title: 'Worktrees', items: [item('Branch name prefix', BranchPrefixRow)] },
+      {
+        title: 'Changes panel',
+        items: [
+          prefPick('diffLayout', 'Diff layout', ['Unified', 'Split']),
+          prefSwitch('confirmPush', 'Confirm before push')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'web',
+    group: 'Connections',
+    label: 'Web access',
+    desc: "Use this computer's projects from a browser.",
+    icon: IconGlobe,
+    cloud: true,
+    sections: [{ items: [item('Web access', RelayAccessRow, 'browser pair relay remote phone')] }]
+  },
+  {
+    id: 'machines',
+    group: 'Connections',
+    label: 'Machines and CLI',
+    desc: 'Other computers over SSH, and the wraithgrid command.',
+    icon: IconMonitor,
+    sections: [
+      {
+        items: [
+          item('Machines', MachinesRow, 'ssh remote'),
+          item('Command line', CliRow, 'wraithgrid command')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'data',
+    group: 'System',
+    label: 'Data and storage',
+    desc: 'Where settings live, and a copy of them.',
+    icon: IconData,
+    sections: [
+      {
+        items: [
+          item('Settings file', LocationRow, 'config.json path'),
+          item('Export settings', ExportRow, 'back up backup'),
+          item('Import settings', ImportRow, 'restore backup'),
+          item('Reset all settings', ResetRow, 'defaults')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'about',
+    group: 'System',
+    label: 'Updates and about',
+    desc: 'Versions, and how to reach us.',
+    icon: IconInfo,
+    sections: [
+      {
+        items: [
+          item('Updates', Updates, 'version release'),
+          item('Check for updates at startup', UpdateCheckRow),
+          prefSwitch(
+            'backgroundDownload',
+            'Download updates in the background',
+            'Installed when you restart.'
+          ),
+          item('Send feedback', FeedbackRow, 'bug idea report attach'),
+          item('System details', SystemDetailsRow, 'report problem copy'),
+          item("What's new", WhatsNew, 'release notes changelog')
+        ]
+      }
+    ]
+  }
+]
+
+/** The pages this build has. */
+export function useSettingsPages(): readonly SettingsPage[] {
+  const cloud = useCloud() !== null
+  return useMemo(() => SETTINGS_PAGES.filter((p) => cloud || !p.cloud), [cloud])
+}

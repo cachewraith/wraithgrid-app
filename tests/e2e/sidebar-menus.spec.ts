@@ -40,7 +40,7 @@ test('right-click edits folders and workspaces; the sidebar collapses smoothly',
     const side = win.getByRole('complementary', { name: 'Sidebar' })
 
     // Folder (on the Accounts page): rename from the menu.
-    await side.getByRole('button', { name: /Switch account/ }).click()
+    await side.getByRole('button', { name: /Account menu/ }).click()
     await win.getByRole('menuitem', { name: 'Manage accounts' }).click()
     const org = win.getByRole('table', { name: 'Accounts' })
     await org.locator('.acc-grp-hd', { hasText: 'Folder 1' }).click({ button: 'right' })

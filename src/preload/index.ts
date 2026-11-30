@@ -144,6 +144,10 @@ const api: WraithApi = {
     get: () => ipcRenderer.invoke(IPC.usageGet, {}),
     onLimits: (cb) => subscribe<UsageLimitsEvent>(IPC.usageLimits, cb)
   },
+  backup: {
+    save: (text) => ipcRenderer.invoke(IPC.backupSave, { text }),
+    open: () => ipcRenderer.invoke(IPC.backupOpen, {})
+  },
   themes: {
     list: () => ipcRenderer.invoke(IPC.themesList, {}),
     import: () => ipcRenderer.invoke(IPC.themesImport, {}),
