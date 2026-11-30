@@ -90,6 +90,7 @@ react-resizable-panels, @dnd-kit. Tests: Vitest (unit), Playwright (Electron e2e
 
 ## Known gotchas
 - Headless e2e on a Wayland session: `env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a -s "-screen 0 1280x1024x24" …` (plain `xvfb-run` opens Electron on the real screen)
+- Windows: `.cargo/config.toml` builds the Visual C++ runtime in (`crt-static`); a `RUSTFLAGS` env would override it and bring the DLLs back (package.sh and clean-pc.ps1 catch that). choco's NSIS install in CI can fail quietly ("makensis not found"): rerun the job
 - CSS is global: scope page-level rules (`.race-page > .race`, not `.race`), since short names also match modifier classes like `.cc-btn.race`; each new `.cc-btn.<x>` needs its own background/color/disabled style
 - Commands run on an ssh machine go through the user's own shell and config (sh or fish): call tools as `command find` etc., since a fish function can shadow them (remote-bin.ts).
 - Unpackaged (e2e), `app.getVersion()` is Electron's version (44.x), so the remote Rust host is copied as `wraithgrid-host-44.x`. A process the host starts detached must not keep inherited fds (Playwright's pipes, sshd's): app.close/ssh then never finish (host-start.ts masks them; bridge.rs marks them CLOEXEC).
