@@ -168,7 +168,13 @@ jobs:
         run: app-rs/packaging/windows/package.sh
       - name: Starts on a PC without the Visual C++ runtime
         shell: powershell
-        run: app-rs/packaging/windows/clean-pc.ps1 -Stage app-rs\target\package\windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.8.2 -R cachewraith/wraithgrid -p '*.exe' -D old
+          7z x -y -oold\x old\Wraithgrid-Setup-2.8.2-x64.exe | Out-Null
+          $old = (Get-ChildItem old\x -Recurse -Filter Wraithgrid.exe | Select-Object -First 1).FullName
+          app-rs/packaging/windows/clean-pc.ps1 -Stage (Resolve-Path app-rs\target\package\windows).Path -Control $old
       - name: Upload to the release
         if: inputs.release_tag != ''
         shell: bash
