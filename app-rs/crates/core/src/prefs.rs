@@ -1,0 +1,138 @@
+//! The options of the settings screen (#174): the same table as src/shared/prefs.ts
+//! (tests/unit/prefs.test.ts compares them). An unknown or invalid value falls back to its
+//! default, so a config from another version always loads.
+use serde_json::{Map, Value};
+
+#[derive(Clone, Copy, Debug)]
+pub enum Pref {
+    Bool(bool),
+    /// One of these; the first is the default.
+    One(&'static [&'static str]),
+    /// The default, and the numbers allowed.
+    Num(i64, &'static [i64]),
+    /// Lowest, highest, default.
+    Int(i64, i64, i64),
+    /// Longest (UTF-16 units, as zod counts), default.
+    Text(usize, &'static str),
+}
+use Pref::*;
+
+#[rustfmt::skip]
+pub const PREFS: &[(&str, Pref)] = &[
+    ("openAtLogin", Bool(false)),
+    ("startInTray", Bool(false)),
+    ("confirmCloseRunning", Bool(true)),
+    ("keepAwake", Bool(false)),
+    ("paneStyle", One(&["sheet", "cards"])),
+    ("translucentMenus", Bool(false)),
+    ("statusBar", Bool(false)),
+    ("uiFont", One(&["theme", "Geist", "System", "Inter", "IBM Plex Sans", "Noto Sans"])),
+    ("uiDensity", One(&["theme", "compact", "comfortable", "spacious"])),
+    ("uiCorners", One(&["theme", "small", "medium", "large"])),
+    ("uiMotion", One(&["theme", "on", "faster", "off"])),
+    ("showUsageCard", Bool(true)),
+    ("showChatCounts", Bool(true)),
+    ("notifyFinished", Bool(true)),
+    ("notifyApproval", Bool(true)),
+    ("notifyLogin", Bool(true)),
+    ("notifyLimit", Bool(true)),
+    ("notifyScheduled", Bool(false)),
+    ("notifySound", One(&["none", "soft", "chime"])),
+    ("notifyBackgroundOnly", Bool(false)),
+    ("quietHours", One(&["off", "on"])),
+    ("quietFrom", Text(5, "22:00")),
+    ("quietTo", Text(5, "07:00")),
+    ("sendWith", One(&["enter", "ctrl-enter"])),
+    ("whileWorking", One(&["queue", "steer"])),
+    ("voiceLanguage", One(&["detect", "en", "km", "fr", "de", "es", "ja", "zh"])),
+    ("chatTextSize", Num(0, &[0, 13, 14, 15, 16, 17])),
+    ("thinkingView", One(&["collapsed", "hidden", "open"])),
+    ("toolView", One(&["collapsed", "open"])),
+    ("wrapCode", Bool(false)),
+    ("showTimes", Bool(false)),
+    ("switchOrder", One(&["list", "room"])),
+    ("warnAt", Num(80, &[0, 70, 80, 90])),
+    ("mcpAddTo", One(&["ask", "all"])),
+    ("mcpTimeout", Int(5, 120, 30)),
+    ("modsAutoUpdate", Bool(false)),
+    ("cliUpdateNotice", Bool(true)),
+    ("termLineHeight", Int(100, 200, 120)),
+    ("termCursor", One(&["block", "bar", "underline"])),
+    ("termBlink", Bool(true)),
+    ("termScrollback", Num(5000, &[1000, 5000, 20000, 50000])),
+    ("termCopyOnSelect", Bool(false)),
+    ("termBell", One(&["off", "visual", "sound"])),
+    ("worktreeFolder", Text(1024, "")),
+    ("branchPrefix", Text(40, "")),
+    ("worktreeOnDelete", One(&["ask", "keep", "remove"])),
+    ("diffLayout", One(&["unified", "split"])),
+    ("diffIgnoreWhitespace", Bool(false)),
+    ("confirmPush", Bool(true)),
+    ("unpairIdleDays", Num(0, &[0, 30, 90])),
+    ("usageKeepDays", Num(0, &[0, 30, 90, 365])),
+    ("checkpointKeepDays", Num(0, &[0, 7, 30])),
+    ("channel", One(&["stable", "beta"])),
+    ("backgroundDownload", Bool(false)),
+];
+
+impl Pref {
+    fn default_value(self) -> Value {
+        match self {
+            Bool(d) => d.into(),
+            One(of) => of[0].into(),
+            Num(d, _) | Int(_, _, d) => d.into(),
+            Text(_, d) => d.into(),
+        }
+    }
+
+    fn accepts(self, v: &Value) -> bool {
+        match self {
+            Bool(_) => v.is_boolean(),
+            One(of) => v.as_str().is_some_and(|s| of.contains(&s)),
+            Num(_, of) => v.as_i64().is_some_and(|n| of.contains(&n)),
+            Int(min, max, _) => v.as_i64().is_some_and(|n| (min..=max).contains(&n)),
+            Text(max, _) => v
+                .as_str()
+                .is_some_and(|s| s.encode_utf16().count() <= max && !s.contains('\0')),
+        }
+    }
+}
+
+/// Every option, with the saved value where it is allowed.
+pub fn parse_prefs(raw: Option<&Value>) -> Map<String, Value> {
+    PREFS
+        .iter()
+        .map(|(key, pref)| {
+            let v = raw
+                .and_then(|r| r.get(*key))
+                .filter(|v| pref.accepts(v))
+                .cloned()
+                .unwrap_or_else(|| pref.default_value());
+            ((*key).to_string(), v)
+        })
+        .collect()
+}
+
+/// One option that is a yes/no, for the Rust side.
+pub fn flag(prefs: &Map<String, Value>, key: &str) -> bool {
+    prefs.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_allowed_values_and_defaults_the_rest() {
+        let p = parse_prefs(Some(&json!({
+            "paneStyle": "cards", "warnAt": 81, "statusBar": "yes", "mcpTimeout": 120, "other": 1
+        })));
+        assert_eq!(p["paneStyle"], "cards");
+        assert_eq!(p["warnAt"], 80);
+        assert_eq!(p["statusBar"], false);
+        assert_eq!(p["mcpTimeout"], 120);
+        assert_eq!(p.len(), PREFS.len());
+        assert_eq!(parse_prefs(None), parse_prefs(Some(&json!([]))));
+    }
+}

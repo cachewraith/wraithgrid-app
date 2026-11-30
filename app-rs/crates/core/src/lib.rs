@@ -15,6 +15,7 @@ pub mod login;
 pub mod pane_env;
 pub mod paths;
 pub mod platform;
+pub mod prefs;
 pub mod preview;
 pub mod release_notes;
 pub mod shortcuts;

@@ -383,6 +383,8 @@ pub struct Settings {
     pub cli_paths: Vec<(AgentCli, String)>,
     #[serde(serialize_with = "ordered_map")]
     pub shortcuts: Vec<(ShortcutId, String)>,
+    /// The settings screen's options (#174), see prefs.rs.
+    pub prefs: serde_json::Map<String, Value>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -423,6 +425,7 @@ impl Default for Settings {
             chat_mode: None,
             cli_paths: vec![],
             shortcuts: vec![],
+            prefs: crate::prefs::parse_prefs(None),
             extra: Extra::new(),
         }
     }
@@ -1056,6 +1059,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "chatMode",
     "cliPaths",
     "shortcuts",
+    "prefs",
     // Dropped by zod as unknown after migrate_settings has read it.
     "autoSwitchAtLimit",
 ];
@@ -1163,6 +1167,7 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
                 .map(|(k, x)| Some((ShortcutId::parse(k)?, str_where(x, is_shortcut)?)))
                 .collect()
         }),
+        prefs: crate::prefs::parse_prefs(o.get("prefs")),
         extra: o
             .extra(SETTINGS_KEYS)
             .into_iter()

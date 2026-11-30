@@ -1,6 +1,7 @@
 import type { AgentCli } from './agent-clis'
 import type { ChatEffort, ChatMode } from './chat'
 import type { ScheduledJob } from './schedule'
+import type { Prefs } from './prefs'
 import type { WorktreePort, WorktreeSetup } from './worktree-setup'
 
 // Domain model shared by main, preload and renderer. Persisted shape lives in schema.ts.
@@ -351,6 +352,8 @@ export interface Settings {
   chatEffort: ChatEffort | null
   /** Permission mode for new chats; null: ask before edits. */
   chatMode: ChatMode | null
+  /** The settings screen's options (#174): a table of simple values, src/shared/prefs.ts. */
+  prefs: Prefs
 }
 
 export const CONFIG_VERSION = 1

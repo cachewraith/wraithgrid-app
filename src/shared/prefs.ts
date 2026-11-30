@@ -1,0 +1,142 @@
+// The options of the settings screen (#174, #175), as one table: each key with its kind and
+// default. Kept under `settings.prefs`; an unknown or invalid value falls back to its default,
+// so a config from another version always loads. app-rs/crates/core/src/prefs.rs holds the
+// same table (tests/unit/prefs.test.ts compares them).
+import { z } from 'zod'
+
+type Bool = { readonly kind: 'bool'; readonly def: boolean }
+type One<T extends string> = { readonly kind: 'one'; readonly of: readonly T[]; readonly def: T }
+type Num<T extends number> = { readonly kind: 'num'; readonly of: readonly T[]; readonly def: T }
+type Int = {
+  readonly kind: 'int'
+  readonly min: number
+  readonly max: number
+  readonly def: number
+}
+type Text = { readonly kind: 'text'; readonly max: number; readonly def: string }
+
+const bool = (def: boolean): Bool => ({ kind: 'bool', def })
+/** The first one is the default. */
+const one = <const T extends readonly [string, ...string[]]>(...of: T): One<T[number]> => ({
+  kind: 'one',
+  of,
+  def: of[0]
+})
+const num = <const T extends readonly number[]>(def: T[number], ...of: T): Num<T[number]> => ({
+  kind: 'num',
+  of,
+  def
+})
+const int = (min: number, max: number, def: number): Int => ({ kind: 'int', min, max, def })
+const text = (max: number, def = ''): Text => ({ kind: 'text', max, def })
+
+// prettier-ignore
+export const PREFS = {
+  // General
+  openAtLogin: bool(false),
+  startInTray: bool(false),
+  confirmCloseRunning: bool(true),
+  keepAwake: bool(false),
+  // Appearance: "theme" leaves it to the theme's own style
+  paneStyle: one('sheet', 'cards'),
+  translucentMenus: bool(false),
+  statusBar: bool(false),
+  uiFont: one('theme', 'Geist', 'System', 'Inter', 'IBM Plex Sans', 'Noto Sans'),
+  uiDensity: one('theme', 'compact', 'comfortable', 'spacious'),
+  uiCorners: one('theme', 'small', 'medium', 'large'),
+  uiMotion: one('theme', 'on', 'faster', 'off'),
+  showUsageCard: bool(true),
+  showChatCounts: bool(true),
+  // Notifications (settings.notifyPanes is the main switch)
+  notifyFinished: bool(true),
+  notifyApproval: bool(true),
+  notifyLogin: bool(true),
+  notifyLimit: bool(true),
+  notifyScheduled: bool(false),
+  notifySound: one('none', 'soft', 'chime'),
+  notifyBackgroundOnly: bool(false),
+  quietHours: one('off', 'on'),
+  quietFrom: text(5, '22:00'),
+  quietTo: text(5, '07:00'),
+  // Chat
+  sendWith: one('enter', 'ctrl-enter'),
+  whileWorking: one('queue', 'steer'),
+  voiceLanguage: one('detect', 'en', 'km', 'fr', 'de', 'es', 'ja', 'zh'),
+  chatTextSize: num(0, 0, 13, 14, 15, 16, 17),
+  thinkingView: one('collapsed', 'hidden', 'open'),
+  toolView: one('collapsed', 'open'),
+  wrapCode: bool(false),
+  showTimes: bool(false),
+  // Usage and limits
+  switchOrder: one('list', 'room'),
+  warnAt: num(80, 0, 70, 80, 90),
+  // MCP, mods, CLIs
+  mcpAddTo: one('ask', 'all'),
+  mcpTimeout: int(5, 120, 30),
+  modsAutoUpdate: bool(false),
+  cliUpdateNotice: bool(true),
+  // Terminal
+  termLineHeight: int(100, 200, 120),
+  termCursor: one('block', 'bar', 'underline'),
+  termBlink: bool(true),
+  termScrollback: num(5000, 1000, 5000, 20000, 50000),
+  termCopyOnSelect: bool(false),
+  termBell: one('off', 'visual', 'sound'),
+  // Git and worktrees
+  worktreeFolder: text(1024),
+  branchPrefix: text(40),
+  worktreeOnDelete: one('ask', 'keep', 'remove'),
+  diffLayout: one('unified', 'split'),
+  diffIgnoreWhitespace: bool(false),
+  confirmPush: bool(true),
+  // Web access, data, updates (0: never / forever)
+  unpairIdleDays: num(0, 0, 30, 90),
+  usageKeepDays: num(0, 0, 30, 90, 365),
+  checkpointKeepDays: num(0, 0, 7, 30),
+  channel: one('stable', 'beta'),
+  backgroundDownload: bool(false)
+} as const
+
+type Value<S> = S extends Bool
+  ? boolean
+  : S extends One<infer T>
+    ? T
+    : S extends Num<infer T>
+      ? T
+      : S extends Int
+        ? number
+        : string
+
+export type PrefKey = keyof typeof PREFS
+export type Prefs = { [K in PrefKey]: Value<(typeof PREFS)[K]> }
+
+/** One value, or its default when it is missing or not allowed. */
+export function prefValue<K extends PrefKey>(key: K, v: unknown): Prefs[K] {
+  const p = PREFS[key] as Bool | One<string> | Num<number> | Int | Text
+  const ok =
+    p.kind === 'bool'
+      ? typeof v === 'boolean'
+      : p.kind === 'one'
+        ? typeof v === 'string' && p.of.includes(v)
+        : p.kind === 'num'
+          ? typeof v === 'number' && p.of.includes(v)
+          : p.kind === 'int'
+            ? typeof v === 'number' && Number.isInteger(v) && v >= p.min && v <= p.max
+            : typeof v === 'string' && v.length <= p.max && !v.includes('\0')
+  return (ok ? v : p.def) as Prefs[K]
+}
+
+export function parsePrefs(raw: unknown): Prefs {
+  const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
+  return Object.fromEntries(
+    (Object.keys(PREFS) as PrefKey[]).map((k) => [k, prefValue(k, o[k])])
+  ) as unknown as Prefs
+}
+
+export const DEFAULT_PREFS: Prefs = parsePrefs({})
+
+/** Never fails: whatever is there becomes a complete set. */
+export const prefsSchema = z
+  .unknown()
+  .transform(parsePrefs)
+  .prefault({}) as unknown as z.ZodType<Prefs>
