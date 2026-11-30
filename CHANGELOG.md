@@ -2,6 +2,7 @@
 
 ## 2026-11-30
 
+- [windows] Fix: the app didn't start on a Windows without the Visual C++ Redistributable (`MSVCP140.dll` since 2.6.0's whisper.cpp, the host `VCRUNTIME140.dll`): both built with `crt-static`; package.sh refuses a program that needs those DLLs; CI starts both with the runtime's files moved out of System32 (2.8.2 fails there, 0xC0000135) (files: .cargo/config.toml, app-rs/packaging/windows/{package.sh,clean-pc.ps1}, .github/workflows/desktop.yml)
 - [preview] Fix: Annotate's hover highlight came back after the pointer left the page: any frame from the page (a new note's box, a layout shift) ended `away`; now only frames sent on a real pointermove (`moved`) do, as Chromium's layout-shift `pointerover` fires at a stale spot. Was the red `build` CI since 2.8.0 (files: src/shared/annotate.ts, src/renderer/lib/annotate-page.ts, src/renderer/components/PreviewAnnotate.tsx, tests/unit/annotate-page.test.ts, tests/e2e/preview-annotate.spec.ts)
 - [release] 2.8.2: composer buttons back in one row, Annotate highlight fix (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)
 - [chat] Fix: composer buttons out of line: the Race page's `.race` margin/padding also hit the composer's `.cc-btn.race` (now `.race-page > .race`), and `.cc-btn.later` had no base style so the clock showed the browser's grey button; e2e checks the row (files: src/renderer/styles/ui.css, tests/e2e/race.spec.ts)
