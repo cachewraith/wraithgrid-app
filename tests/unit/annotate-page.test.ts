@@ -12,7 +12,12 @@ import {
   pickerInjection,
   pickerSource
 } from '../../src/renderer/lib/annotate-page'
-import { PICKER_CONSOLE_PREFIX, pickerConsoleMessage, type PickerMessage } from '@shared/annotate'
+import {
+  PICKER_CONSOLE_PREFIX,
+  parsePickerMessage,
+  pickerConsoleMessage,
+  type PickerMessage
+} from '@shared/annotate'
 
 const PAGE = `
 <header id="top"><nav><a href="/">Home</a><a href="/two" id="two">Two</a></nav></header>
@@ -188,6 +193,29 @@ describe('the injected picker', () => {
     link.dispatchEvent(again)
     expect(clicks).toBe(1)
     expect(again.defaultPrevented).toBe(false)
+  })
+
+  it('says when a frame is the pointer moving over the page, not a box changing', () => {
+    const { msgs, handle, doc } = inject(page())
+    handle({ type: 'start' })
+    const W = win as unknown as { PointerEvent: typeof PointerEvent }
+    const last = () => parsePickerMessage(msgs.filter((m) => m.type === 'frame').pop())
+    const send = (type: string) =>
+      doc
+        .getElementById('two')!
+        .dispatchEvent(new W.PointerEvent(type, { bubbles: true, composed: true }))
+    send('pointermove')
+    expect(last()).toMatchObject({ moved: true, hover: { label: expect.stringMatching(/#two/) } })
+    handle({ type: 'track', items: [{ key: 'k1', selector: 'button.btn.primary' }] })
+    expect(last()).toMatchObject({ hover: { label: expect.stringMatching(/#two/) } })
+    expect(last()).not.toHaveProperty('moved')
+    // Back onto the same element counts too; a layout shift's pointerover doesn't.
+    send('pointermove')
+    expect(last()).toHaveProperty('moved', true)
+    handle({ type: 'measure' })
+    send('pointerover')
+    expect(last()).not.toHaveProperty('moved')
+    handle({ type: 'stop' })
   })
 
   it('tracks notes by selector across a new document', () => {

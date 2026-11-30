@@ -2,12 +2,13 @@
 
 *v2.8.2 · 2026-11-30*
 
-The buttons in the chat box were out of place since 2.8.0. This update puts them back.
+The buttons in the chat box were out of place since 2.8.0. This update puts them back, and fixes the preview's Annotate highlight.
 
 | Fix | What changed |
 |---|---|
 | Race button floating out of line and a too-tall chat box | The chat box's buttons sit in one row again, and the box is its normal height |
 | Grey circle behind the Send later clock | Send later looks like the other buttons, also when there is nothing to send yet |
+| Annotate's highlight stayed after the pointer left the preview | It goes away when you leave the page, and comes back when you return |
 
 ---
 

@@ -89,7 +89,9 @@ export function useAnnotate(send: (cmd: PickerCommand) => void) {
         setS((y) => ({ ...y, status: 'starting', frame: null }))
         begin()
       } else if (m.type === 'started') setS((y) => ({ ...y, status: 'ready' }))
-      else if (m.type === 'frame') setS((y) => ({ ...y, frame: m, away: false }))
+      // Only the pointer moving over the page ends `away`: a late frame (a box moved, a note was
+      // added) must not bring back the highlight of an element the pointer has left.
+      else if (m.type === 'frame') setS((y) => ({ ...y, frame: m, away: m.moved ? false : y.away }))
       else if (m.type === 'escape') {
         if (x.open) setS((y) => ({ ...y, open: null }))
         else setOn(false)
