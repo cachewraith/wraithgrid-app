@@ -14,7 +14,16 @@ const fits = async (page: Page, selector: string): Promise<void> => {
   }
 }
 
-for (const theme of ['wraith', 'midnight', 'clay', 'daylight', 'paper', 'community']) {
+for (const theme of [
+  'wg-graphite-dark',
+  'wg-sand-light',
+  'wraith',
+  'midnight',
+  'clay',
+  'daylight',
+  'paper',
+  'community'
+]) {
   test(`whole-app design: ${theme}, pages, controls, rail and reduced motion`, async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wg-ui-75-'))
     const data = path.join(tmp, 'data')
@@ -38,7 +47,7 @@ for (const theme of ['wraith', 'midnight', 'clay', 'daylight', 'paper', 'communi
         })
       )
     }
-    const light = theme === 'daylight' || theme === 'paper'
+    const light = theme === 'daylight' || theme === 'paper' || theme.endsWith('-light')
     fs.writeFileSync(
       path.join(data, 'config.json'),
       JSON.stringify({
@@ -85,6 +94,8 @@ for (const theme of ['wraith', 'midnight', 'clay', 'daylight', 'paper', 'communi
           themeDark: theme,
           themeLight: theme,
           sidebarWidth: 264,
+          // The counts and version are part of the status bar, off by default (#175).
+          prefs: { statusBar: true },
           checkUpdatesOnLaunch: false
         }
       })
@@ -240,25 +251,25 @@ for (const theme of ['wraith', 'midnight', 'clay', 'daylight', 'paper', 'communi
           'none'
         )
       }
-      // Rounded panels on the frame, split by a gap instead of edge lines (#88).
+      // One rounded sheet on the window; the sidebar is the window itself (#175).
       const panels = await win.evaluate(() => {
         const box = (s: string): DOMRect => document.querySelector(s)!.getBoundingClientRect()
         const css = (s: string): CSSStyleDeclaration => getComputedStyle(document.querySelector(s)!)
         return {
-          gap: box('.main').left - box('.side').right,
+          gap: box('.work').left - box('.side').right,
           bottom: window.innerHeight - box('.main').bottom,
-          radius: parseFloat(css('.main').borderTopLeftRadius),
-          sideRadius: parseFloat(css('.side').borderTopRightRadius),
+          radius: parseFloat(css('.work').borderTopLeftRadius),
+          side: css('.side').backgroundColor,
           sideEdge: css('.side').borderRightWidth,
-          frame: css('.app').backgroundColor !== css('.main').backgroundColor
+          sheet: css('.app').backgroundColor !== css('.work').backgroundColor
         }
       })
       expect(panels.gap).toBeGreaterThanOrEqual(5)
       expect(panels.bottom).toBeGreaterThanOrEqual(5)
       expect(panels.radius).toBeGreaterThan(4)
-      expect(panels.sideRadius).toBeGreaterThan(4)
+      expect(panels.side).toBe('rgba(0, 0, 0, 0)')
       expect(panels.sideEdge).toBe('0px')
-      expect(panels.frame).toBe(true)
+      expect(panels.sheet).toBe(true)
       await shot(win, 'chat')
       // An empty project opens to a "New chat" row (#87).
       const empty = side.locator('.proj-empty').first()
@@ -282,12 +293,12 @@ for (const theme of ['wraith', 'midnight', 'clay', 'daylight', 'paper', 'communi
       await expect(win.getByRole('heading', { name: 'Usage', exact: true })).toBeVisible()
       await fits(win, '.page, .page-in')
       await shot(win, 'usage')
-      await side.getByRole('button', { name: /Switch account/ }).click()
+      await side.getByRole('button', { name: /Account menu/ }).click()
       await win.getByRole('menuitem', { name: 'Manage accounts' }).click()
       await expect(win.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible()
       await fits(win, '.page, .page-in')
       await shot(win, 'accounts')
-      await side.getByRole('button', { name: /Switch account/ }).click()
+      await win.getByRole('button', { name: 'More', exact: true }).click()
       await win.getByRole('menuitem', { name: 'Mods', exact: true }).click()
       await expect(win.getByRole('heading', { name: 'Mods', exact: true })).toBeVisible()
       await fits(win, '.page, .page > .set')
@@ -334,8 +345,8 @@ for (const theme of ['wraith', 'midnight', 'clay', 'daylight', 'paper', 'communi
       // Arrow keys move between linked settings tabs, including the remounted reading panel.
       await win.getByRole('tab', { name: 'General', exact: true }).click()
       await win.getByRole('tab', { name: 'General', exact: true }).press('ArrowDown')
-      await expect(win.getByRole('tabpanel', { name: 'Chat', exact: true })).toBeVisible()
-      for (const name of ['Agents & CLIs', 'Advanced', 'Keyboard', 'About']) {
+      await expect(win.getByRole('tabpanel', { name: 'Appearance', exact: true })).toBeVisible()
+      for (const name of ['Agent CLIs', 'Machines and CLI', 'Keyboard', 'Updates and about']) {
         await win.getByRole('tab', { name, exact: true }).click()
         await fits(win, '.set')
       }
@@ -348,7 +359,7 @@ for (const theme of ['wraith', 'midnight', 'clay', 'daylight', 'paper', 'communi
       await expect(win.getByRole('dialog', { name: 'Search panes and commands' })).toBeVisible()
       await shot(win, 'palette')
       await win.keyboard.press('Escape')
-      await side.getByRole('button', { name: /Switch account/ }).click()
+      await side.getByRole('button', { name: /Account menu/ }).click()
       await shot(win, 'menu')
       await win.keyboard.press('Escape')
       await win

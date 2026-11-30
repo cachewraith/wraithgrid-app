@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::files::{list_changes, GitChange};
 use crate::runner::{GitError, GitRunner};
 
 pub const COMMIT_MESSAGE_MAX: usize = 5000;
@@ -36,8 +37,8 @@ pub struct GitStatus {
 pub struct GitDiff {
     pub patch: String,
     pub truncated: bool,
-    /// Untracked files (not in the patch), at most 500.
-    pub untracked: Vec<String>,
+    /// The changed files, untracked ones (not in the patch, at most 500) last.
+    pub changes: Vec<GitChange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,30 +161,42 @@ pub fn git_status(run: &dyn GitRunner, cwd: &Path) -> GitStatus {
     }
 }
 
-pub fn git_diff(run: &dyn GitRunner, cwd: &Path) -> Result<GitDiff, String> {
-    let (patch, over) = match run.run(&["diff", "HEAD", "--no-color", "--no-ext-diff"], cwd, false)
-    {
+/// The folder's changes; `ignore_whitespace`: `git diff -w` (settings, Changes panel).
+pub fn git_diff(
+    run: &dyn GitRunner,
+    cwd: &Path,
+    ignore_whitespace: bool,
+) -> Result<GitDiff, String> {
+    // Listed before the diff is read: a file edited in between has an old stamp, and a discard
+    // of it is refused rather than losing what was not shown. Without the list there is no
+    // choosing files; the diff still stands.
+    let changes = list_changes(run, cwd).map_or_else(|_| Vec::new(), |l| l.changes);
+    // The prefixes and renames as the panel reads them, whatever the user's git config says.
+    let mut how = vec![
+        "--no-color",
+        "--no-ext-diff",
+        "-M",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ];
+    if ignore_whitespace {
+        how.push("-w");
+    }
+    let head = [&["diff", "HEAD"][..], &how].concat();
+    let (patch, over) = match run.run(&head, cwd, false) {
         Ok(p) => (p, false),
         // Bigger than the buffer: what came first, marked cut (#140), not the unstaged-only diff.
         Err(e) if e.overflowed => (e.stdout, true),
         // No commits yet: there is no HEAD to compare against.
-        Err(_) => match run.run(&["diff", "--no-color", "--no-ext-diff"], cwd, false) {
-            Ok(p) => (p, false),
-            Err(e) if e.overflowed => (e.stdout, true),
-            Err(e) => return Err(e.first_line()),
-        },
+        Err(_) => {
+            let index = [&["diff"][..], &how].concat();
+            match run.run(&index, cwd, false) {
+                Ok(p) => (p, false),
+                Err(e) if e.overflowed => (e.stdout, true),
+                Err(e) => return Err(e.first_line()),
+            }
+        }
     };
-    // Listing untracked files is a nicety; the diff still stands without it.
-    let untracked = run
-        .run(&["ls-files", "--others", "--exclude-standard"], cwd, false)
-        .map(|out| {
-            out.split('\n')
-                .filter(|l| !l.is_empty())
-                .take(500)
-                .map(String::from)
-                .collect()
-        })
-        .unwrap_or_default();
     let truncated = over || patch.len() > DIFF_MAX_BYTES;
     Ok(GitDiff {
         patch: if truncated {
@@ -192,7 +205,7 @@ pub fn git_diff(run: &dyn GitRunner, cwd: &Path) -> Result<GitDiff, String> {
             patch
         },
         truncated,
-        untracked,
+        changes,
     })
 }
 
@@ -210,6 +223,33 @@ pub fn worktree_dir(worktrees_root: &Path, repo_root: &Path, branch: &str) -> Pa
     worktrees_root
         .join(repo_root.file_name().unwrap_or_default())
         .join(branch.replace('/', "-"))
+}
+
+/// Where git keeps a linked worktree's own files: what its `.git` file names.
+fn worktree_git_dir(dir: &Path) -> Option<PathBuf> {
+    let link = dir.join(".git");
+    if !std::fs::symlink_metadata(&link).ok()?.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&link).ok()?;
+    let target = Path::new(text.trim().strip_prefix("gitdir:")?.trim());
+    Some(dir.join(target))
+}
+
+/// The file in a worktree's git dir that says Wraithgrid made it. It goes with the worktree, so
+/// one made in a folder of the user's choice is still known when that choice changes, and the
+/// user's own worktrees beside it are never taken for ours.
+const OWN_MARK: &str = "wraithgrid";
+
+fn mark_own_worktree(dir: &Path) {
+    if let Some(git_dir) = worktree_git_dir(dir) {
+        let _ = std::fs::write(git_dir.join(OWN_MARK), "made by Wraithgrid\n");
+    }
+}
+
+/// Wraithgrid made this worktree (its top folder).
+pub fn is_own_worktree(dir: &Path) -> bool {
+    worktree_git_dir(dir).is_some_and(|d| d.join(OWN_MARK).is_file())
 }
 
 /// `path.resolve`: absolute, `.` and `..` folded, the platform's own separators (git prints
@@ -337,6 +377,13 @@ pub fn add_worktree_from(
         }
     }
     let dir = worktree_dir(worktrees_root, &root, local);
+    // A chosen folder that holds the project itself: the worktree would land in the checkout.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if dir.parent().is_some_and(|p| real(p) == real(&root)) {
+        return Err(
+            "The worktree folder in Settings holds this project. Pick another folder.".into(),
+        );
+    }
     let has_git = dir.join(".git").exists();
     if reuse && has_git {
         return Ok(dir);
@@ -371,18 +418,24 @@ pub fn add_worktree_from(
             return Err(err.first_line());
         }
     }
+    mark_own_worktree(&dir);
     Ok(dir)
+}
+
+/// Why git would not take this commit message, or None.
+pub(crate) fn message_problem(msg: &str) -> Option<&'static str> {
+    if msg.is_empty() {
+        return Some("Write a commit message first.");
+    }
+    // UTF-16 units, as the UI counts them.
+    (msg.encode_utf16().count() > COMMIT_MESSAGE_MAX).then_some("The message is too long.")
 }
 
 /// Stages everything in the pane's folder and commits it with the user's message.
 pub fn commit_all(run: &dyn GitRunner, cwd: &Path, message: &str) -> Result<String, String> {
     let msg = message.trim();
-    if msg.is_empty() {
-        return Err("Write a commit message first.".into());
-    }
-    // UTF-16 units, as the UI counts them.
-    if msg.encode_utf16().count() > COMMIT_MESSAGE_MAX {
-        return Err("The message is too long.".into());
+    if let Some(problem) = message_problem(msg) {
+        return Err(problem.into());
     }
     let commit = || -> Result<String, GitError> {
         run.run(&["add", "-A"], cwd, false)?;
@@ -865,7 +918,7 @@ mod tests {
                 String::new()
             })
         };
-        let d = git_diff(&run, Path::new("/r")).unwrap();
+        let d = git_diff(&run, Path::new("/r"), false).unwrap();
         assert!(d.truncated);
         assert_eq!(d.patch.len(), DIFF_MAX_BYTES);
     }

@@ -45,7 +45,7 @@ test('accounts drag into folders on the Accounts page; no icons', async () => {
     const win = await app.firstWindow()
     const side = win.getByRole('complementary', { name: 'Sidebar' })
     // Folders live on the Accounts page, reached from the sidebar's account switcher.
-    await side.getByRole('button', { name: /Switch account/ }).click()
+    await side.getByRole('button', { name: /Account menu/ }).click()
     await win.getByRole('menuitem', { name: 'Manage accounts' }).click()
     const org = win.getByRole('table', { name: 'Accounts' })
     await win.getByRole('button', { name: 'New folder' }).click()

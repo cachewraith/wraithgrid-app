@@ -29,7 +29,8 @@ describe('git output past the buffer', () => {
     })
     const r = await gitDiff(run, '/repo')
     expect(r).toMatchObject({ ok: true, truncated: true, patch: 'diff --git a/x b/x\n+one\n' })
-    expect(run.mock.calls.filter((c) => c[0][0] === 'diff')).toHaveLength(1)
+    const diffs = run.mock.calls.map((c) => c[0]).filter((a) => a[0] === 'diff')
+    expect(diffs.filter((a) => !a.includes('--name-status'))).toHaveLength(1)
   })
 
   it('too many changes to list is still a repo, counted from the whole lines', async () => {

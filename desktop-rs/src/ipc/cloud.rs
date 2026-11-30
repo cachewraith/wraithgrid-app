@@ -9,12 +9,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use wraithgrid_cloud::{
-    authorize_url, device_name, install_id, platform, server_url, write_private, ApiError,
-    Callback, Client, DeviceInfo, Listener, Pkce, SavedSession, TokenGrant, PROVIDERS,
-    SESSION_FILE,
+    authorize_url, device_name, fetch_photo, image_kind, install_id, platform, server_url,
+    write_private, ApiError, Callback, Client, DeviceInfo, Listener, Pkce, SavedSession,
+    TokenGrant, UploadFile, PROVIDERS, SESSION_FILE,
 };
 use wraithgrid_core::paths::current_user_data_dir;
 
@@ -43,6 +45,8 @@ pub struct Cloud {
     client: Client,
     file: PathBuf,
     session: Mutex<Option<SavedSession>>,
+    /// The last profile picture fetched: its URL and data URL.
+    photo: Mutex<Option<(String, String)>>,
     /// The open sign-in's cancel flag.
     pending: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -104,6 +108,7 @@ pub fn setup(app: &AppHandle) {
         client: Client::live(server, APP_VERSION.to_owned()),
         file,
         session: Mutex::new(session),
+        photo: Mutex::new(None),
         pending: Mutex::new(None),
     });
 
@@ -269,6 +274,51 @@ async fn authed(
     }
 }
 
+const PHOTO_BASE64_MAX: usize = 1_400_000;
+const FEEDBACK_FILES_MAX: usize = 5;
+const FEEDBACK_FILE_BYTES: usize = 5 * 1024 * 1024;
+
+fn upload_file(v: &Value) -> Option<UploadFile> {
+    let bytes = BASE64.decode(v["data"].as_str()?).ok()?;
+    if bytes.is_empty() || bytes.len() > FEEDBACK_FILE_BYTES {
+        return None;
+    }
+    Some(UploadFile {
+        name: v["name"].as_str()?.to_owned(),
+        kind: v["type"]
+            .as_str()
+            .filter(|t| !t.is_empty())
+            .unwrap_or("application/octet-stream")
+            .to_owned(),
+        bytes,
+    })
+}
+
+/// A change to the signed-in user that answers the new one: kept, and told to the window.
+async fn user_change(
+    app: &AppHandle,
+    call: impl FnOnce(&Client, &str) -> Result<Value, ApiError> + Send + 'static,
+) -> Value {
+    let cloud = app.state::<Cloud>();
+    let Some(token) = cloud.token() else {
+        return super::fail("Not signed in.");
+    };
+    let task_app = app.clone();
+    let (token, result) = blocking(move || {
+        let r = call(&task_app.state::<Cloud>().client, &token);
+        (token, r)
+    })
+    .await;
+    match result {
+        Ok(user) => {
+            cloud.update_if(&token, |s| s.user = user);
+            changed(app);
+            json!({ "ok": true, "status": cloud.status() })
+        }
+        Err(e) => json!({ "ok": false, "error": e.message, "code": e.code }),
+    }
+}
+
 /// Runs a call with nothing to keep; `{ ok }` or `{ ok: false, error, code }`.
 async fn simple(
     app: &AppHandle,
@@ -363,25 +413,54 @@ pub async fn handle(
             let email = text(&payload, "email");
             simple(app, move |c| c.email_reset(&email)).await
         }
+        // The profile picture as a data URL (the page may load nothing from the network).
+        "cloud:photo" => {
+            let url = cloud.status()["user"]["image"].as_str().map(str::to_owned);
+            let Some(url) = url else {
+                return Some(Ok(Value::Null));
+            };
+            if let Some((at, data)) = cloud.photo.lock().unwrap().as_ref() {
+                if *at == url {
+                    return Some(Ok(json!(data)));
+                }
+            }
+            let from = url.clone();
+            let Some((kind, bytes)) = blocking(move || fetch_photo(&from)).await else {
+                return Some(Ok(Value::Null));
+            };
+            let data = format!("data:{kind};base64,{}", BASE64.encode(bytes));
+            *cloud.photo.lock().unwrap() = Some((url, data.clone()));
+            json!(data)
+        }
+        "cloud:photoSet" => {
+            let bytes = payload["data"]
+                .as_str()
+                .filter(|d| d.len() <= PHOTO_BASE64_MAX)
+                .and_then(|d| BASE64.decode(d).ok());
+            let Some((kind, bytes)) = bytes.and_then(|b| Some((image_kind(&b)?, b))) else {
+                return Some(Ok(super::fail("That is not an image.")));
+            };
+            user_change(app, move |c, token| c.set_photo(token, kind, &bytes)).await
+        }
+        "cloud:photoRemove" => user_change(app, |c, token| c.remove_photo(token)).await,
+        "cloud:feedback" => {
+            let files: Option<Vec<UploadFile>> = payload["files"]
+                .as_array()
+                .filter(|f| f.len() <= FEEDBACK_FILES_MAX)
+                .and_then(|f| f.iter().map(upload_file).collect());
+            let Some(files) = files else {
+                return Some(Ok(super::fail("The attached files are not valid.")));
+            };
+            let feedback = payload["feedback"].clone();
+            let token = cloud.token();
+            simple(app, move |c| {
+                c.send_feedback(token.as_deref(), &feedback, &files)
+            })
+            .await
+        }
         "cloud:updateName" => {
             let name = text(&payload, "name");
-            let Some(token) = cloud.token() else {
-                return Some(Ok(super::fail("Not signed in.")));
-            };
-            let task_app = app.clone();
-            let (token, result) = blocking(move || {
-                let r = task_app.state::<Cloud>().client.update_name(&token, &name);
-                (token, r)
-            })
-            .await;
-            match result {
-                Ok(user) => {
-                    cloud.update_if(&token, |s| s.user = user);
-                    changed(app);
-                    json!({ "ok": true, "status": cloud.status() })
-                }
-                Err(e) => json!({ "ok": false, "error": e.message, "code": e.code }),
-            }
+            user_change(app, move |c, token| c.update_name(token, &name)).await
         }
         "cloud:changePassword" => {
             let (current, next) = (raw(&payload, "current"), raw(&payload, "next"));
@@ -395,6 +474,21 @@ pub async fn handle(
                 flag.store(true, Ordering::Relaxed);
             }
             super::ok()
+        }
+        "cloud:devices" => authed(app, |c, t| c.devices(t)).await,
+        "cloud:deviceSignOut" => {
+            let id = text(&payload, "id");
+            if !id.starts_with("dev_") || id.len() > 100 {
+                return Some(Ok(super::fail("No such computer.")));
+            }
+            // This one signs out with cloud:signOut, which also forgets the session here.
+            if cloud.status()["deviceId"] == json!(id) {
+                return Some(Ok(super::fail("That is this computer.")));
+            }
+            authed(app, move |c, t| {
+                c.revoke_device(t, &id).map(|_| Value::Null)
+            })
+            .await
         }
         "cloud:relayPair" => {
             let server = cloud.client.server.clone();

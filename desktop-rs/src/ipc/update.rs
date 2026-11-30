@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use wraithgrid_core::paths::current_user_data_dir;
+use wraithgrid_core::prefs;
 use wraithgrid_core::release_notes::{self, parse_whats_new, ReleaseNote};
 use wraithgrid_core::update::{self, CheckResult, PackageKind, ReleaseInfo};
 
@@ -22,7 +23,8 @@ const PACKAGED: bool = !cfg!(debug_assertions);
 
 #[derive(Default)]
 struct State {
-    last: Option<(Value, i64, Option<ReleaseInfo>)>,
+    /// The answer, when it came, and whether it was the beta channel's.
+    last: Option<(Value, i64, bool)>,
     /// The downloaded release and its file, waiting for Restart now.
     ready: Option<(ReleaseInfo, PathBuf)>,
     downloading: bool,
@@ -54,6 +56,13 @@ fn note_json(n: &ReleaseNote) -> Value {
 
 fn release_json(r: &ReleaseInfo) -> Value {
     json!({ "version": r.version, "url": r.url, "notes": r.notes, "publishedAt": r.published_at })
+}
+
+/// The beta channel is chosen in Settings.
+fn beta(app: &AppHandle) -> bool {
+    let store = app.state::<super::config::Store>();
+    let store = store.0.lock().unwrap();
+    prefs::text(&store.get().settings.prefs, "channel") == "beta"
 }
 
 fn progress(app: &AppHandle, p: Value) {
@@ -92,14 +101,15 @@ pub fn setup(app: &AppHandle) {
 async fn check(app: &AppHandle, notify: bool) -> Value {
     let updates = app.state::<Updates>();
     let _busy = updates.busy.lock().await;
-    if let Some((answer, at, _)) = &updates.state.lock().unwrap().last {
-        if now_ms() - at < MIN_CHECK_MS {
+    let beta = beta(app);
+    if let Some((answer, at, of)) = &updates.state.lock().unwrap().last {
+        if *of == beta && now_ms() - at < MIN_CHECK_MS {
             return answer.clone();
         }
     }
-    let result = tauri::async_runtime::spawn_blocking(|| {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let ua = user_agent();
-        update::check(VERSION, &|url| update::fetch(url, &ua))
+        update::check(VERSION, beta, &|url| update::fetch(url, &ua))
     })
     .await
     .unwrap_or(CheckResult::Error {
@@ -133,7 +143,7 @@ async fn check(app: &AppHandle, notify: bool) -> Value {
             }
         }
     }
-    updates.state.lock().unwrap().last = Some((answer.clone(), checked_at, latest));
+    updates.state.lock().unwrap().last = Some((answer.clone(), checked_at, beta));
     answer
 }
 
@@ -173,9 +183,10 @@ async fn download(app: &AppHandle) -> Value {
     if kind == PackageKind::Manual {
         return fail(update::MANUAL, true);
     }
-    let checked = tauri::async_runtime::spawn_blocking(|| {
+    let beta = beta(app);
+    let checked = tauri::async_runtime::spawn_blocking(move || {
         let ua = user_agent();
-        update::check(VERSION, &|url| update::fetch(url, &ua))
+        update::check(VERSION, beta, &|url| update::fetch(url, &ua))
     })
     .await;
     let release = match checked {

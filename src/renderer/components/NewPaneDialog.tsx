@@ -13,6 +13,7 @@ import { IconBranch, IconCheck, IconChevron, IconClose, IconFolder } from './ico
 import { FolderPicker } from './FolderPicker'
 import { IS_MAC } from '../app/shortcuts'
 import { middleTruncate, splitFolder } from '../lib/folder-path'
+import { worktreeRootLabel } from '../lib/team'
 
 /** How the preview shows the CLI's config dir variable (some CLIs have none). */
 const cliEnvPrefix = (cli: AgentCli, dir: string): string => {
@@ -21,9 +22,9 @@ const cliEnvPrefix = (cli: AgentCli, dir: string): string => {
 }
 
 /** A branch name to start from, free in practice: `task-1105-0942` (month, day, time). */
-function suggestBranch(now = new Date()): string {
+function suggestBranch(prefix: string, now = new Date()): string {
   const two = (n: number): string => String(n).padStart(2, '0')
-  return `task-${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`
+  return `${prefix}task-${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`
 }
 
 export function NewPaneDialog({
@@ -70,7 +71,7 @@ export function NewPaneDialog({
   const [shell, setShell] = useState(accounts.length === 0 || !!from?.shell)
   const [worktree, setWorktree] = useState(!!from || !!project?.worktreePanes)
   const [branch, setBranch] = useState(() =>
-    from || project?.worktreePanes ? suggestBranch() : ''
+    from || project?.worktreePanes ? suggestBranch(settings.prefs.branchPrefix) : ''
   )
   const [busy, setBusy] = useState(false)
   // Opens as a chat: the dialog says so (a shell is a pane).
@@ -115,7 +116,8 @@ export function NewPaneDialog({
     (shell || !!account) &&
     (!worktree || branch.trim() !== '') &&
     !busy
-  const runIn = worktree && branch.trim() ? `~/.wraithgrid/worktrees/…/${branch.trim()}` : folder
+  const worktreeRoot = worktreeRootLabel(settings.prefs.worktreeFolder)
+  const runIn = worktree && branch.trim() ? `${worktreeRoot}/…/${branch.trim()}` : folder
   const willRun = shell
     ? `cd ${folder || '<folder>'} && ${shellName}`
     : `${cliEnvPrefix(cli, account?.configDir ?? '<account>')}${AGENT_CLI_SPECS[cli].bin}${args.length ? ` ${formatArgs(args)}` : ''}   (in ${runIn || '<folder>'})`
@@ -158,6 +160,8 @@ export function NewPaneDialog({
         workspaces: c.workspaces.map((w) => (w.id === id ? { ...w, worktreePanes: worktree } : w))
       }))
     }
+    // The next chat without a project account starts with the one used last (#174).
+    if (!shell && accountId) actions.updateSettings({ defaultAccountId: accountId })
     actions.createPane({
       accountId: shell ? null : accountId,
       cwd,
@@ -386,7 +390,8 @@ export function NewPaneDialog({
                   aria-checked={worktree}
                   aria-label="Work on a new branch (git worktree)"
                   onClick={() => {
-                    if (!worktree && !branch.trim()) setBranch(suggestBranch())
+                    if (!worktree && !branch.trim())
+                      setBranch(suggestBranch(settings.prefs.branchPrefix))
                     setWorktree((v) => !v)
                     setError(null)
                   }}
@@ -412,7 +417,7 @@ export function NewPaneDialog({
                   />
                   <span className="hint">
                     Branches off the folder's current commit, in{' '}
-                    <span className="mono">~/.wraithgrid/worktrees</span>.
+                    <span className="mono">{worktreeRoot}</span>.
                     {from
                       ? null
                       : ' New panes in this project start this way until you turn it off.'}

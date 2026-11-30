@@ -23,8 +23,14 @@ const minimal = {
 }
 
 describe('built-in themes', () => {
-  it('are five, with every color and all terminal colors set', () => {
+  it('have every color and all terminal colors set', () => {
     expect(BUILT_IN_THEMES.map((t) => t.id)).toEqual([
+      'wg-graphite-dark',
+      'wg-graphite-light',
+      'wg-iris-dark',
+      'wg-iris-light',
+      'wg-sand-dark',
+      'wg-sand-light',
       'wraith',
       'midnight',
       'clay',

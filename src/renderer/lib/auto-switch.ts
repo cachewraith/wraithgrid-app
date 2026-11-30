@@ -2,6 +2,7 @@
 // 5-hour or weekly limit carries on as the next account of the same CLI that still has room.
 // The conversation is copied as with "Continue as…", so the next account has all of it.
 // Pure: the store decides when to ask and does the switch.
+import type { Prefs } from '@shared/prefs'
 import { CONTINUE_AS_CLIS } from '@shared/agent-clis'
 import type { Account } from '@shared/types'
 import { liveWindow, type AccountLimits } from '@shared/usage'
@@ -44,20 +45,19 @@ export function nextAccount(
   from: Account,
   limits: Record<string, AccountLimits>,
   now: number,
-  threshold: number
+  threshold: number,
+  switchOrder: Prefs['switchOrder'] = 'list'
 ): Account | null {
   if (!CONTINUE_AS_CLIS.includes(from.cli)) return null
   const at = accounts.findIndex((a) => a.id === from.id)
   const order = [...accounts.slice(at + 1), ...accounts.slice(0, Math.max(at, 0))]
-  return (
-    order.find(
-      (a) =>
-        a.id !== from.id &&
-        a.cli === from.cli &&
-        a.signedIn &&
-        (peakUse(limits[a.id], now)?.pct ?? 0) < threshold
-    ) ?? null
+  const use = (a: Account): number => peakUse(limits[a.id], now)?.pct ?? 0
+  const room = order.filter(
+    (a) => a.id !== from.id && a.cli === from.cli && a.signedIn && use(a) < threshold
   )
+  // Stable: accounts with the same room keep their order.
+  if (switchOrder === 'room') room.sort((a, b) => use(a) - use(b))
+  return room[0] ?? null
 }
 
 export type SwitchDecision =
@@ -72,7 +72,8 @@ export function decideSwitch(
   limits: Record<string, AccountLimits>,
   now: number,
   threshold: number,
-  error: string | null
+  error: string | null,
+  switchOrder: Prefs['switchOrder'] = 'list'
 ): SwitchDecision {
   if (!CONTINUE_AS_CLIS.includes(from.cli)) return { kind: 'stay' }
   const hitError = isLimitError(error)
@@ -81,6 +82,6 @@ export function decideSwitch(
   const reason = hitError
     ? `${from.name} hit its usage limit`
     : `${from.name} reached ${peak!.pct}% of its ${peak!.window} limit`
-  const to = nextAccount(accounts, from, limits, now, threshold)
+  const to = nextAccount(accounts, from, limits, now, threshold, switchOrder)
   return to ? { kind: 'switch', to, reason, resend: hitError } : { kind: 'none-left', reason }
 }

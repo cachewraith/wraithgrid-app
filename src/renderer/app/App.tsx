@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AccountsView, RemoveAccountDialog } from '../components/AccountsView'
+import { RemoveAccountDialog } from '../components/AccountsView'
 import { CommandPalette } from '../components/CommandPalette'
 import { RemoveWorktreeDialog } from '../components/RemoveWorktreeDialog'
 import { DeleteChatDialog } from '../components/DeleteChatDialog'
@@ -12,13 +12,13 @@ import { DiffPanel } from '../components/DiffPanel'
 import { NewPaneDialog } from '../components/NewPaneDialog'
 import { PaneGrid } from '../components/PaneGrid'
 import { ProjectView } from '../components/ProjectView'
-import { McpView } from '../components/McpView'
-import { ModsView } from '../components/ModsView'
 import { SettingsView } from '../components/SettingsView'
 import { ShortcutsSheet } from '../components/ShortcutsSheet'
 import { UsageView } from '../components/UsageView'
 import { Sidebar } from '../components/Sidebar'
 import { StatusBar } from '../components/StatusBar'
+import { FeedbackDialog } from '../components/FeedbackDialog'
+import { ProfileDialog } from '../components/ProfileDialog'
 import { RaceDialog } from '../components/RaceDialog'
 import { RaceKeepDialog } from '../components/RaceKeepDialog'
 import { RaceBar, RaceView } from '../components/RaceView'
@@ -26,9 +26,10 @@ import { JobDialog, ScheduledView } from '../components/ScheduledView'
 import { StartTeamDialog, StopTeamDialog } from '../components/TeamSection'
 import { TitleBar } from '../components/TitleBar'
 import { TopBar } from '../components/TopBar'
+import { UndoNotice } from '../components/UndoNotice'
 import { WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
 import { NewProjectDialog } from '../components/NewProjectDialog'
-import { useApp, useServices } from './services'
+import { useApp, usePref, useServices } from './services'
 import { matchShortcut } from './shortcuts'
 import { paneIds } from '../layout/tree'
 import { terminalTheme } from '../lib/term-theme'
@@ -39,11 +40,14 @@ import { isGated, useCloud } from './cloud'
 import { DENSE_PANE_COUNT, activeWorkspace, currentTheme, drawnTheme } from './store'
 import { stepZoom } from '@shared/types'
 import { parseDeepLink } from '../lib/deep-link'
-import { themeVars } from '@shared/themes'
+import { MOTION_TIME, styleOverrides, themeVars } from '@shared/themes'
+
+/** Settings and the pages in it that have their own view (#174). */
+const SETTINGS_VIEWS: ReadonlySet<string> = new Set(['settings', 'accounts', 'mods', 'mcp'])
 
 /** App shortcuts, caught in the capture phase so a focused terminal never sees them. */
 function useGlobalShortcuts(): void {
-  const { store } = useServices()
+  const { api, store } = useServices()
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const action = matchShortcut(e)
@@ -85,6 +89,15 @@ function useGlobalShortcuts(): void {
         case 'diff':
           s.toggleDiff()
           break
+        case 'settings':
+          s.openSettings(s.settingsPage)
+          break
+        case 'nextApproval':
+          s.revealNextApproval()
+          break
+        case 'feedback':
+          if (api.cloud) s.openModal({ kind: 'feedback' })
+          break
         case 'uiZoom':
           s.updateSettings({ uiZoom: stepZoom(s.config.settings.uiZoom, action.delta) })
           break
@@ -92,7 +105,7 @@ function useGlobalShortcuts(): void {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [store])
+  }, [api, store])
 }
 
 /** Many panes: the sidebar folds away once when the grid gets dense (8-pane density). */
@@ -116,6 +129,7 @@ function useAppearance(): void {
   const accent = useApp((s) => s.config.settings.accent)
   const palette = useApp((s) => s.config.settings.terminalPalette)
   const zoom = useApp((s) => s.config.settings.uiZoom)
+  const prefs = useApp((s) => s.config.settings.prefs)
 
   useEffect(() => api.app.setZoom(zoom), [api, zoom])
 
@@ -132,14 +146,19 @@ function useAppearance(): void {
     const root = document.documentElement
     root.dataset.theme = theme
     root.dataset.accent = accent
-    root.dataset.motion = drawn.style?.motion ?? 'on'
+    const motion = prefs.uiMotion === 'theme' ? (drawn.style?.motion ?? 'on') : prefs.uiMotion
+    root.dataset.motion = motion === 'faster' ? 'on' : motion
+    root.dataset.panes = prefs.paneStyle
+    root.dataset.wrap = prefs.wrapCode ? 'on' : 'off'
+    root.dataset.menus = prefs.translucentMenus ? 'clear' : 'solid'
     // Theme colors are hex values checked by the theme schema, set as CSS variables.
-    for (const [name, value] of Object.entries(themeVars(drawn)))
-      root.style.setProperty(name, value)
+    const vars = { ...themeVars(drawn), ...styleOverrides(prefs) }
+    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value)
+    root.style.setProperty('--motion-x', motion === 'faster' ? MOTION_TIME.faster : MOTION_TIME.on)
     // A fixed terminal palette also colors the pane around the terminal.
     if (palette === 'match') root.style.removeProperty('--term-bg')
     else root.style.setProperty('--term-bg', terminalTheme(palette, drawn).background!)
-  }, [theme, accent, palette, drawn])
+  }, [theme, accent, palette, drawn, prefs])
 }
 
 /** "110%" for a moment after the zoom changes, like a browser. */
@@ -164,6 +183,23 @@ function ZoomBadge() {
   )
 }
 
+/** A file dropped anywhere but a drop target must not replace the app with that file (#175). */
+function useNoStrayDrops(): void {
+  useEffect(() => {
+    const stop = (e: DragEvent): void => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      if (e.type === 'dragover') e.dataTransfer.dropEffect = 'none'
+    }
+    window.addEventListener('dragover', stop)
+    window.addEventListener('drop', stop)
+    return () => {
+      window.removeEventListener('dragover', stop)
+      window.removeEventListener('drop', stop)
+    }
+  }, [])
+}
+
 function Modals() {
   const modal = useApp((s) => s.modal)
   if (!modal) return null
@@ -176,6 +212,10 @@ function Modals() {
           presetAccount={modal.accountId ?? null}
         />
       )
+    case 'feedback':
+      return <FeedbackDialog report={modal.report} />
+    case 'profile':
+      return <ProfileDialog />
     case 'shortcuts':
       return <ShortcutsSheet />
     case 'workspaces':
@@ -250,9 +290,11 @@ export function App() {
   const ready = useApp((s) => s.ready)
   const view = useApp((s) => s.view)
   const diffOpen = useApp((s) => s.diffOpen && s.view === 'grid')
+  const statusBar = usePref('statusBar')
   useGlobalShortcuts()
   useDenseSidebar()
   useAppearance()
+  useNoStrayDrops()
 
   const account = useCloud()
   // Until signed in (or while that's not known yet) the account gate covers everything.
@@ -273,20 +315,18 @@ export function App() {
               <div className="content">
                 <PaneGrid />
                 {view === 'project' ? <ProjectView /> : null}
-                {view === 'accounts' ? <AccountsView /> : null}
-                {view === 'mods' ? <ModsView /> : null}
-                {view === 'mcp' ? <McpView /> : null}
                 {view === 'usage' ? <UsageView /> : null}
                 {view === 'scheduled' ? <ScheduledView /> : null}
-                {view === 'settings' ? <SettingsView /> : null}
+                {SETTINGS_VIEWS.has(view) ? <SettingsView /> : null}
                 {view === 'race' ? <RaceView /> : null}
               </div>
+              {diffOpen ? <DiffPanel /> : null}
             </div>
-            <StatusBar />
+            {statusBar ? <StatusBar /> : null}
           </main>
-          {diffOpen ? <DiffPanel /> : null}
         </div>
         <ZoomBadge />
+        <UndoNotice />
         <Modals />
         <AutoSwitchDialog />
         <RelayRequestDialog />

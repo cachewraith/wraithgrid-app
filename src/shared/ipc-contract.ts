@@ -216,7 +216,14 @@ export const gitCloneArgs = z.object({
 export const appTakeLinkArgs = z.object({})
 export const gitCommitArgs = z.object({
   paneId: idSchema,
-  message: z.string().min(1).max(5000)
+  message: z.string().min(1).max(5000),
+  /** Only these files (as the diff lists them); null commits everything. */
+  files: z.array(z.string().min(1).max(4096)).min(1).max(5000).nullable().default(null)
+})
+export const gitDiscardArgs = z.object({
+  paneId: idSchema,
+  path: z.string().min(1).max(4096),
+  stamp: z.string().min(1).max(100)
 })
 /** A worktree folder under ~/.wraithgrid/worktrees; main checks that before touching it. */
 export const gitWorktreeArgs = z.object({ cwd: z.string().min(1).max(4096) })
@@ -272,6 +279,11 @@ export const themesNoArgs = z.object({})
 /** A theme file's id (its name in ~/.wraithgrid/themes); main builds the path. */
 export const themesDeleteArgs = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/) })
 export const themesExportArgs = z.object({ theme: themeFileSchema })
+export const BACKUP_MAX = 256 * 1024
+export const backupSaveArgs = z.object({ text: z.string().max(BACKUP_MAX) })
+export const backupOpenArgs = z.object({})
+/** A settings file the user picked, as text; the renderer checks what is in it. */
+export type BackupOpenResult = { ok: true; text: string } | { ok: false; error: string } | null
 /** The editor's theme; main checks it again with parseThemeFile before writing. */
 export const themesSaveArgs = z.object({ theme: z.unknown() })
 const cliArgs = z
@@ -471,8 +483,18 @@ export interface GitStatus {
   changed: number
 }
 
+/** A changed file, by its path from the repo's top. */
+export interface GitChange {
+  path: string
+  /** Where a renamed file was. */
+  from: string | null
+  /** git's letter (M, A, D, R, T, U), or `?` for an untracked file. */
+  status: string
+  /** What the file on disk looked like when listed; `gone` or `dir` when it is not a file. */
+  stamp: string
+}
 export type GitDiffResult =
-  | { ok: true; patch: string; truncated: boolean; untracked: string[] }
+  | { ok: true; patch: string; truncated: boolean; changes: GitChange[] }
   | { ok: false; error: string }
 
 export type GitWorktreeResult = { ok: true; dir: string } | { ok: false; error: string }
@@ -728,6 +750,8 @@ export interface WraithApi {
     minimize(): void
     maximize(): void
     close(): void
+    /** Chats work, or none does: main holds sleep off when Settings says so (Tauri only). */
+    keepAwake?(on: boolean): void
     /** Main saved a "remember my choice" from the close dialog. */
     onCloseMode(cb: (mode: CloseMode) => void): () => void
   }
@@ -818,8 +842,10 @@ export interface WraithApi {
       kind: 'local' | 'remote' | 'create',
       name: string
     ): Promise<GitActionResult>
-    /** Stages everything in the pane's folder and commits it. */
-    commit(paneId: string, message: string): Promise<GitActionResult>
+    /** Commits the chosen files (paths of the diff's list), or everything (`files` null). */
+    commit(paneId: string, message: string, files?: string[] | null): Promise<GitActionResult>
+    /** Throws one listed file's changes away, if it is still as listed (`stamp`). */
+    discard(paneId: string, path: string, stamp: string): Promise<GitActionResult>
     /** Pushes the pane's branch (sets the upstream on the first push). */
     push(paneId: string): Promise<GitActionResult>
     /** Fetches and pulls the pane's branch from its upstream (git's own merge/rebase setting). */
@@ -856,6 +882,11 @@ export interface WraithApi {
     onLimits(cb: (e: UsageLimitsEvent) => void): () => void
   }
   /** Theme files in ~/.wraithgrid/themes. Import and export ask for a file; null = canceled. */
+  /** A copy of the settings as a file the user picks (#174). null: cancelled. */
+  backup: {
+    save(text: string): Promise<SimpleResult | null>
+    open(): Promise<BackupOpenResult>
+  }
   themes: {
     list(): Promise<ThemeListResult>
     import(): Promise<ThemeImportResult | null>
@@ -1002,6 +1033,16 @@ export interface WraithApi {
     /** Reloads the profile and plan from the server. */
     refresh(): Promise<CloudStatus>
     onChanged(cb: (s: CloudStatus) => void): () => void
+    /** The profile picture as a data URL; null without one, or when it can't be loaded. */
+    photo(): Promise<string | null>
+    /** A cropped image, base64 (PNG, JPEG or WebP, at most 1 MB). */
+    photoSet(data: string): Promise<CloudSignInResult>
+    photoRemove(): Promise<CloudSignInResult>
+    feedback(form: FeedbackForm, files: FeedbackUpload[]): Promise<CloudResult>
+    /** The computers signed in to this account, last seen first. */
+    devices(): Promise<{ ok: true; devices: CloudDevice[] } | { ok: false; error: string }>
+    /** Signs another computer out on the server (this one: `signOut`). */
+    signOutDevice(id: string): Promise<SimpleResult>
     /**
      * The relay to a paired web app (src/renderer/lib/relay/host.ts): a pending pairing
      * with its one-time code (plus the server and the web app's URL for the pairing link).
@@ -1047,6 +1088,16 @@ export interface WraithApi {
   }
 }
 
+/** A computer signed in to the Wraithgrid account. */
+export interface CloudDevice {
+  id: string
+  name: string
+  platform: 'linux' | 'macos' | 'windows'
+  appVersion: string
+  /** ISO time. */
+  lastSeenAt: string
+}
+
 /** `code` is the server's error code (`invalid_code`, `code_expired`, `email_not_verified`…). */
 export type CloudResult = { ok: true } | { ok: false; error: string; code?: string }
 export type CloudSignInResult =
@@ -1056,6 +1107,26 @@ export type CloudSignInResult =
 export interface CloudConfig {
   /** Browser sign-ins the server has set up (missing on older servers = none). */
   providers?: ('google' | 'github')[]
+  /** What this server can store (missing on older servers = nothing). */
+  uploads?: { photos: boolean; feedbackFiles: boolean }
+}
+
+/** wraithgrid-protocol `FeedbackCreate`, as the desktop sends it. */
+export interface FeedbackForm {
+  source: 'desktop'
+  type: 'bug' | 'ui' | 'idea' | 'other'
+  title: string
+  details: string
+  rating?: number
+  version?: string
+  os?: string
+}
+
+/** A file sent with it, base64. */
+export interface FeedbackUpload {
+  name: string
+  type: string
+  data: string
 }
 
 /** Ways to sign in to a Wraithgrid account (wraithgrid-protocol `Provider`). */

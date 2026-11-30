@@ -1,0 +1,37 @@
+// What was just removed, in one line with Undo: shown only when the app can truly put it back.
+// It goes after a few seconds, but never while the pointer or the keyboard is on it.
+import { useEffect, useState } from 'react'
+import { useActions, useApp } from '../app/services'
+
+const UNDO_MS = 6000
+
+function Notice({ id, text }: { id: string; text: string }) {
+  const actions = useActions()
+  const [hover, setHover] = useState(false)
+  const [focus, setFocus] = useState(false)
+  useEffect(() => {
+    if (hover || focus) return
+    const t = setTimeout(() => actions.closeUndo(id, false), UNDO_MS)
+    return () => clearTimeout(t)
+  }, [actions, id, hover, focus])
+  return (
+    <div
+      className="undo"
+      role="status"
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      onFocus={() => setFocus(true)}
+      onBlur={() => setFocus(false)}
+    >
+      <span className="undo-t">{text}</span>
+      <button className="btn gh sm" onClick={() => actions.closeUndo(id, true)}>
+        Undo
+      </button>
+    </div>
+  )
+}
+
+export function UndoNotice() {
+  const undo = useApp((s) => s.undo)
+  return undo ? <Notice key={undo.id} id={undo.id} text={undo.text} /> : null
+}

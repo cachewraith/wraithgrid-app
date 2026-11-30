@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use wraithgrid_git::{
-    delete_checkpoints, mark_turn_end, rewind_files, rewind_preview, snapshot, GitCli, Snapshot,
-    Unavailable,
+    delete_checkpoints, mark_turn_end, prune_checkpoints_before, rewind_files, rewind_preview,
+    snapshot, GitCli, Snapshot, Unavailable,
 };
 
 type Job = Box<dyn FnOnce(&GitCli) + Send>;
@@ -160,6 +160,26 @@ impl Checkpoints {
                 json!({ "ok": false, "error": v["error"] })
             }
             Err(_) => json!({ "ok": false, "error": "Could not rewind the files" }),
+        }
+    }
+
+    /// Deletes checkpoints made before `before` (Unix seconds) in these folders' repos, one
+    /// folder per job so a message being sent never waits for all of them.
+    pub fn prune_before(&self, cwds: Vec<PathBuf>, before: i64) {
+        for cwd in cwds {
+            drop(self.queue(
+                move |git| match prune_checkpoints_before(git, &cwd, before) {
+                    Ok(0) => {}
+                    Ok(n) => eprintln!(
+                        "[wraithgrid] deleted {n} old checkpoints in {}",
+                        cwd.display()
+                    ),
+                    Err(e) => eprintln!(
+                        "[wraithgrid] could not delete old checkpoints in {}: {e}",
+                        cwd.display()
+                    ),
+                },
+            ));
         }
     }
 

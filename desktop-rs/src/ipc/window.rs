@@ -12,9 +12,11 @@ use tauri::{AppHandle, Manager, WebviewWindowBuilder, WindowEvent};
 use wraithgrid_core::pane_env::Os;
 use wraithgrid_core::paths::{config_file_path, contract_home, current_user_data_dir, home_dir};
 use wraithgrid_core::platform::{detect_desktop, Chrome};
+use wraithgrid_core::prefs;
 use wraithgrid_core::types::CloseMode;
 
 use super::config;
+use crate::sys::awake::Awake;
 use crate::sys::native::{message_box, MessageBox};
 use crate::sys::notify::show_window;
 use crate::sys::panes::Panes;
@@ -27,6 +29,8 @@ pub struct Closing {
     deciding: AtomicBool,
     /// Quitting: the window may go.
     quitting: AtomicBool,
+    /// Started in the tray (`startInTray`) and not opened yet: stays, with nothing running.
+    in_tray: AtomicBool,
     tray: tray::Slot,
 }
 
@@ -39,6 +43,7 @@ enum Intent {
 pub fn setup(app: &AppHandle) {
     single_instance(app);
     app.manage(Arc::new(Closing::default()));
+    app.manage(Arc::new(Awake::default()));
     let Some(conf) = app
         .config()
         .app
@@ -50,10 +55,14 @@ pub fn setup(app: &AppHandle) {
         eprintln!("wraithgrid: no main window in tauri.conf.json");
         return;
     };
+    // A `wraithgrid://` link wants the window.
+    let hidden = prefs::flag(&config_of(app).settings.prefs, "startInTray")
+        && super::links::from_args(std::env::args()).is_none();
     // The window follows the page's title (TitleBar sets it), as Electron's does.
     let built = WebviewWindowBuilder::from_config(app, &conf).and_then(|b| {
         b.inner_size(1440.0, 900.0)
             .min_inner_size(640.0, 420.0)
+            .visible(!hidden)
             .on_document_title_changed(|w, title| {
                 let _ = w.set_title(&title);
             })
@@ -68,6 +77,10 @@ pub fn setup(app: &AppHandle) {
             return;
         }
     };
+    if hidden {
+        let app = app.clone();
+        std::thread::spawn(move || start_in_tray(&app));
+    }
     let handle = app.clone();
     window.on_window_event(move |e| {
         if let WindowEvent::CloseRequested { api, .. } = e {
@@ -202,12 +215,45 @@ fn choose_on_close(app: &AppHandle) -> Option<Intent> {
     Some(choice)
 }
 
+/// Starts with only the tray icon (`startInTray`). At login the desktop's tray may come up after
+/// us: waited for a little, and the window opens after all when there is none to come back from.
+fn start_in_tray(app: &AppHandle) {
+    let closing = app.state::<Arc<Closing>>().inner().clone();
+    closing.in_tray.store(true, Ordering::SeqCst);
+    for _ in 0..20 {
+        // Opened meanwhile (a second launch, a link).
+        if !closing.in_tray.load(Ordering::SeqCst) {
+            return;
+        }
+        if tray::available() {
+            if !show_tray(app) {
+                break;
+            }
+            // Opened in this very moment: the icon is not for an open window.
+            if !closing.in_tray.load(Ordering::SeqCst) {
+                tray::hide(app, &closing.tray);
+            }
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    reopen_window(app);
+}
+
 /// Hides the window but keeps this process (and a tray icon) while agents run. The page
 /// stays loaded, so its panes and chats are as they were when it comes back.
 fn keep_in_tray(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }
+    if !show_tray(app) {
+        // No tray to come back through: leave with the agents running.
+        quit(app, Intent::Keep);
+    }
+}
+
+/// Puts the tray icon up (once) and watches what it keeps running; false: there is no tray.
+fn show_tray(app: &AppHandle) -> bool {
     let closing = app.state::<Arc<Closing>>().inner().clone();
     {
         let mut slot = closing.tray.lock().unwrap();
@@ -225,12 +271,10 @@ fn keep_in_tray(app: &AppHandle) {
                 }),
             );
             if slot.is_none() {
-                // No tray to come back through: leave with the agents running.
-                drop(slot);
-                return quit(app, Intent::Keep);
+                return false;
             }
         } else {
-            return;
+            return true;
         }
     }
     let app = app.clone();
@@ -244,17 +288,23 @@ fn keep_in_tray(app: &AppHandle) {
         let shown = app
             .get_webview_window("main")
             .is_some_and(|w| w.is_visible().unwrap_or(false));
+        if shown {
+            closing.in_tray.store(false, Ordering::SeqCst);
+        }
+        let waiting = closing.in_tray.load(Ordering::SeqCst);
         let jobs = config_of(&app).schedules.iter().any(|j| j.enabled);
-        if live == 0 && !shown && !jobs {
+        if live == 0 && !shown && !jobs && !waiting {
             // Nothing left to keep running: leave quietly.
             return quit(&app, Intent::Stop);
         }
         std::thread::sleep(Duration::from_secs(5));
     });
+    true
 }
 
 pub(super) fn reopen_window(app: &AppHandle) {
     let closing = app.state::<Arc<Closing>>();
+    closing.in_tray.store(false, Ordering::SeqCst);
     tray::hide(app, &closing.tray);
     show_window(app);
 }
@@ -316,6 +366,14 @@ pub async fn handle(
 ) -> Option<Result<Value, String>> {
     if channel == "app:info" {
         return Some(Ok(app_info()));
+    }
+    if channel == "window:keepAwake" {
+        // The window knows which chats run; whether that counts is the option's say.
+        let on = payload.get("on").and_then(Value::as_bool).unwrap_or(false)
+            && prefs::flag(&config_of(app).settings.prefs, "keepAwake");
+        let awake = app.state::<Arc<Awake>>().inner().clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || awake.set(on)).await;
+        return Some(Ok(Value::Null));
     }
     let window = app.get_webview_window("main")?;
     Some(match channel {

@@ -1,3 +1,7 @@
+import { playSound } from '../lib/sounds'
+import { crossedLimit, mayNotify } from '../lib/notify-rules'
+import type { PrefKey, Prefs } from '@shared/prefs'
+import type { SettingsPageId } from '../lib/settings-page'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type {
   AccountMods,
@@ -36,7 +40,7 @@ import type {
 import { baseName, contractHome, slugify } from '@shared/paths'
 import { PROJECT_ICON_ID } from '@shared/project-icons'
 import { defaultConfig } from '@shared/schema'
-import { EMPTY_USAGE, type UsageData } from '@shared/usage'
+import { type AccountLimits, EMPTY_USAGE, type UsageData } from '@shared/usage'
 import {
   BUILT_IN_THEMES,
   pickTheme,
@@ -83,6 +87,7 @@ import {
 const SCHEDULE_TICK_MS = 15_000
 import {
   isWorktreeCwd,
+  maybeWorktreeCwd,
   planTeam,
   projectFolder,
   teamBranch,
@@ -126,6 +131,8 @@ import type { ChatBus } from '../lib/chat-bus'
 import type { PtyBus } from '../lib/pty-bus'
 import type { RectRegistry } from '../lib/scheduling'
 import { StaggeredQueue } from '../lib/scheduling'
+import { turnFailed, waitsItsTurn, type QueuedMessage } from '../lib/chat-queue'
+import { KeepAwake, isWorking } from '../lib/keep-awake'
 import { deriveStatus, lastErrorLine } from '../lib/status'
 import { setShortcutBindings } from './shortcuts'
 
@@ -163,6 +170,9 @@ export type Modal =
   /** `accountId`: open with this account picked (the Accounts page's "Open a pane"). */
   | { kind: 'newPane'; slotId: string | null; branchFrom?: string; accountId?: string }
   | { kind: 'shortcuts' }
+  /** Send feedback (server#46); `report` fills it in for a chat that crashed. */
+  | { kind: 'feedback'; report?: { title: string; log: string } }
+  | { kind: 'profile' }
   | { kind: 'workspaces' }
   /** `git`: open on Git repository, filled in from a `wraithgrid://clone` link. */
   | { kind: 'newProject'; git?: NewProjectGit }
@@ -275,6 +285,8 @@ export interface AppState {
   previews: Record<string, PreviewState>
   /** Reports handed to a chat's box (a preview's), by chat pane id, until the box takes them. */
   chatDrops: Record<string, ChatDrop>
+  /** Messages waiting for a chat's turn to end, oldest first (`whileWorking`). */
+  chatQueue: Record<string, QueuedMessage[]>
   view: View
   /** The race the Race view shows (#168). */
   raceId: string | null
@@ -282,6 +294,8 @@ export interface AppState {
   modal: Modal | null
   /** Switches waiting for an answer, one dialog at a time, oldest first (#161). */
   switchAsks: SwitchAsk[]
+  /** What was just removed and can be put back, for a few seconds; only the latest. */
+  undo: { id: string; text: string; run: () => void } | null
   focusedPaneId: string | null
   zoomedPaneId: string | null
   closingPaneId: string | null
@@ -302,6 +316,8 @@ export interface AppState {
   }
   /** A Settings section to scroll to once, then cleared. */
   settingsAnchor: 'updates' | null
+  /** The settings page shown (#174). */
+  settingsPage: SettingsPageId
   /** Branch and change count per pane, polled for the active workspace. */
   git: Record<string, GitStatus>
   /** The diff panel beside the grid, showing the focused pane's folder. */
@@ -329,6 +345,8 @@ export interface AppState {
   createPane(input: NewPaneInput): string
   closePane(paneId: string, force?: boolean): void
   cancelClose(): void
+  /** Hides the Undo notice, and puts back what it offers if asked. */
+  closeUndo(id: string, putBack: boolean): void
   /** Adds or replaces an agent of a project's team (#79); it applies from its next start. */
   saveTeamAgent(wsId: string, agent: TeamAgent): void
   removeTeamAgent(wsId: string, agentId: string): void
@@ -388,6 +406,11 @@ export interface AppState {
   /** Chat or terminal (ADR 0002): stops the pane's process and starts it in the other view. */
   setPaneView(paneId: string, view: PaneView): void
   chatSend(paneId: string, text: string, images: ChatImage[]): void
+  /** From the message box: sent, or kept until the running turn ends (`whileWorking`). */
+  chatSubmit(paneId: string, text: string, images: ChatImage[]): void
+  /** A waiting message: sent now, or dropped. */
+  sendQueued(paneId: string, id: number): void
+  dropQueued(paneId: string, id: number): void
   chatApprove(
     paneId: string,
     reqId: string,
@@ -544,6 +567,8 @@ export interface AppState {
 
   // settings
   updateSettings(patch: Partial<Settings>): void
+  /** One option of the settings screen (src/shared/prefs.ts). */
+  setPref<K extends PrefKey>(key: K, value: Prefs[K]): void
   setClaudePath(path: string): void
   detectClaude(): Promise<void>
   setSystemTheme(theme: ThemeName): void
@@ -558,6 +583,10 @@ export interface AppState {
 
   // ui
   setView(view: View): void
+  /** Shows the next chat waiting for an answer, after the focused one. */
+  revealNextApproval(): void
+  /** Settings on one page; Accounts, MCP servers and Mods are their own views. */
+  openSettings(page: SettingsPageId): void
   setAccountsMode(mode: AccountsMode): void
   openModal(modal: Modal): void
   closeModal(): void
@@ -659,13 +688,16 @@ export function autoTitle(pane: Pick<Pane, 'shell' | 'cwd'>): string {
   return pane.shell ? 'shell' : baseName(pane.cwd) === '~' ? 'home' : baseName(pane.cwd)
 }
 
-/** A chat's name from its first message, like a chat app's history: one line, ~6 words. */
+/**
+ * A chat's name from its first message, like a chat app's history: one line, long enough to
+ * fill a header alone on screen; narrower places cut it themselves.
+ */
 export function titleFromMessage(text: string): string {
   const line = text.replace(/\s+/g, ' ').trim()
-  if (line.length <= 48) return line
-  const cut = line.slice(0, 48)
+  if (line.length <= 100) return line
+  const cut = line.slice(0, 100)
   const word = cut.lastIndexOf(' ')
-  return `${(word > 24 ? cut.slice(0, word) : cut).replace(/[\s,.;:!?-]+$/, '')}…`
+  return `${(word > 50 ? cut.slice(0, word) : cut).replace(/[\s,.;:!?-]+$/, '')}…`
 }
 
 /** Six or more visible panes switch to the compact 8-pane density. */
@@ -761,6 +793,10 @@ export function createAppStore({
   const signInPanes = new Set<string>()
   /** Each project's last focused chat: where a preview's report goes (#74). */
   const lastChat = new Map<string, string>()
+  /** Chats stopped by the user: what waits for them stays until the next turn ends well. */
+  const stoppedTurns = new Set<string>()
+  let queuedIds = 0
+  const awake = new KeepAwake((on) => api.window.keepAwake?.(on))
   /** Worktree setups still running (#168), by folder: a chat's first message waits for its own. */
   const setups = new Map<string, Promise<void>>()
 
@@ -1092,6 +1128,13 @@ export function createAppStore({
       return id
     }
 
+    /** Only for what can truly be put back: `run` restores it exactly. */
+    const offerUndo = (text: string, run: () => void): void =>
+      set({ undo: { id: newId('u'), text, run } })
+
+    const dropJob = (id: string): void =>
+      get().updateConfig((c) => ({ ...c, schedules: c.schedules.filter((j) => j.id !== id) }))
+
     /** A History chat back into its project, without switching to it (a scheduled run). */
     const reopenQuiet = (wsId: string, paneId: string): boolean => {
       const s = get()
@@ -1166,7 +1209,8 @@ export function createAppStore({
                 account,
                 s.usage.limits,
                 at,
-                s.config.settings.autoSwitchAt
+                s.config.settings.autoSwitchAt,
+                s.config.settings.prefs.switchOrder
               )
             : null
         if (!other)
@@ -1243,12 +1287,38 @@ export function createAppStore({
         ...j,
         runs: [{ ...run, result: end.result, note: end.note }, ...j.runs.slice(1)]
       }))
-      if (end.notify && found)
+      const rules = get().config.settings
+      if (end.notify && found && mayNotify('scheduled', rules, new Date(now()), windowFocused())) {
+        playSound(rules.prefs.notifySound)
         api.notify.pane(
           run.paneId,
           `Scheduled run done · ${found.ws.name}`.slice(0, 120),
           job.prompt.slice(0, 200)
         )
+      }
+    }
+
+    /** Limits from any source: kept, and one notification when an account nears one (#174). */
+    const takeLimits = (accountId: string, limits: AccountLimits): void => {
+      const s = get()
+      const before = peakUse(s.usage.limits[accountId], now())?.pct ?? null
+      set({ usage: { ...s.usage, limits: { ...s.usage.limits, [accountId]: limits } } })
+      const after = peakUse(limits, now())?.pct ?? null
+      const { prefs } = s.config.settings
+      // A first reading says nothing new: the app just started.
+      if (before === null || !crossedLimit(before, after, prefs.warnAt)) return
+      if (!mayNotify('limit', s.config.settings, new Date(now()), windowFocused())) return
+      const account = accountById(s.config, accountId)
+      const pane = s.config.workspaces
+        .flatMap((w) => w.panes)
+        .find((p) => p.accountId === accountId)
+      if (!account || !pane) return
+      playSound(prefs.notifySound)
+      api.notify.pane(
+        pane.id,
+        `${account.name} is at ${Math.round(after!)}%`,
+        'It nears one of its limits.'
+      )
     }
 
     /** Removes a pane; `archive` keeps it (and its saved chat view) in the project's History. */
@@ -1261,6 +1331,11 @@ export function createAppStore({
         set({ previews })
       }
       chat.forget(paneId, archive)
+      stoppedTurns.delete(paneId)
+      if (get().chatQueue[paneId]) {
+        const { [paneId]: _unsent, ...chatQueue } = get().chatQueue
+        set({ chatQueue })
+      }
       bus.forget(paneId)
       const s = get()
       const found = findPane(s.config, paneId)
@@ -1307,14 +1382,19 @@ export function createAppStore({
       const asks = to === 'approval' && from !== 'approval'
       const done = to === 'done' && from !== 'done'
       const s = get()
-      if ((!asks && !done) || !s.config.settings.notifyPanes) return
+      const login = to === 'login' && from !== 'login'
+      const kind = asks ? 'approval' : done ? 'finished' : login ? 'login' : null
+      if (!kind || !mayNotify(kind, s.config.settings, new Date(now()), windowFocused())) return
       const found = findPane(s.config, paneId)
       if (!found || found.pane.shell) return
       const bin = AGENT_CLI_SPECS[accountById(s.config, found.pane.accountId)?.cli ?? 'claude'].bin
       const where = `${found.pane.title} · ${found.ws.name}`
       if (asks)
         api.notify.pane(paneId, `${where} needs approval`, `${bin} is waiting for your answer.`)
-      else api.notify.pane(paneId, `${where} is done`, `${bin} finished and is waiting for you.`)
+      else if (done)
+        api.notify.pane(paneId, `${where} is done`, `${bin} finished and is waiting for you.`)
+      else api.notify.pane(paneId, `${where} needs a login`, `${bin} is signed out.`)
+      playSound(s.config.settings.prefs.notifySound)
     }
 
     /**
@@ -1353,6 +1433,7 @@ export function createAppStore({
       const s = get()
       const t = now()
       let changed = false
+      let working = false
       const runtime: Record<string, PaneRuntime> = {}
       for (const [paneId, rt] of Object.entries(s.runtime)) {
         const found = findPane(s.config, paneId)
@@ -1371,6 +1452,7 @@ export function createAppStore({
                 now: t
               })
         const status = withDone(paneId, rt.status, derived, t)
+        if (isWorking(status) && !found?.pane.shell) working = true
         // Minute precision is all the sidebar shows: refresh it every few seconds, not ticks.
         const activeAt =
           status === 'running' && (rt.activeAt === null || t - rt.activeAt >= 5000)
@@ -1384,6 +1466,7 @@ export function createAppStore({
           if (!attending(paneId)) maybeNotify(paneId, rt.status, status)
         }
       }
+      awake.update(s.config.settings.prefs.keepAwake, working, t)
       if (changed) set({ runtime })
     }
 
@@ -1403,11 +1486,13 @@ export function createAppStore({
       runtime: {},
       previews: {},
       chatDrops: {},
+      chatQueue: {},
       view: 'grid',
       raceId: null,
       accountsMode: 'list',
       modal: null,
       switchAsks: [],
+      undo: null,
       focusedPaneId: null,
       zoomedPaneId: null,
       closingPaneId: null,
@@ -1422,6 +1507,7 @@ export function createAppStore({
         updatedTo: null
       },
       settingsAnchor: null,
+      settingsPage: 'general',
       git: {},
       diffOpen: false,
       gitAsk: null,
@@ -1455,16 +1541,14 @@ export function createAppStore({
         })
         // Limits main polls from the provider (claude): live, no chat turn needed.
         api.usage.onLimits(({ accountId, limits }) => {
-          const usage = get().usage
-          set({ usage: { ...usage, limits: { ...usage.limits, [accountId]: limits } } })
+          takeLimits(accountId, limits)
         })
         let usageTimer: ReturnType<typeof setTimeout> | null = null
         chat.onUsage((paneId, e) => {
           if (e.t === 'limits') {
             const accountId = findPane(get().config, paneId)?.pane.accountId
             if (!accountId) return
-            const usage = get().usage
-            set({ usage: { ...usage, limits: { ...usage.limits, [accountId]: e.limits } } })
+            takeLimits(accountId, e.limits)
             return
           }
           if (e.usage && !usageTimer) {
@@ -1539,6 +1623,11 @@ export function createAppStore({
           const pane = findPane(get().config, paneId)?.pane
           const want = mode === 'default' ? null : mode
           if (pane && pane.chatMode !== want) patchPane(paneId, { chatMode: want })
+        })
+        chat.onIdle((paneId) => {
+          if (stoppedTurns.delete(paneId) || turnFailed(chat.thread(paneId))) return
+          const next = get().chatQueue[paneId]?.[0]
+          if (next) get().sendQueued(paneId, next.id)
         })
         chat.onExit((paneId, e) => {
           if (!get().runtime[paneId] || paneView(get().config, paneId) !== 'chat') return
@@ -1628,24 +1717,69 @@ export function createAppStore({
         const rt = get().runtime[paneId]
         if (
           !force &&
+          get().config.settings.prefs.confirmCloseRunning &&
           rt &&
           (rt.status === 'running' || rt.status === 'approval' || rt.status === 'background')
         ) {
           set({ closingPaneId: paneId, focusedPaneId: paneId })
           return
         }
-        const pane = findPane(get().config, paneId)?.pane
+        const found = findPane(get().config, paneId)
+        const pane = found?.pane
         // A conversation is kept in the project's History; an unused pane or a shell is not.
-        dropPane(paneId, !!pane && !pane.shell && pane.hasConversation)
-        // The last pane on a Wraithgrid worktree: offer to remove its folder.
-        if (pane && isWorktreeCwd(pane.cwd) && !get().modal) {
-          const used = get().config.workspaces.some((w) => w.panes.some((p) => p.cwd === pane.cwd))
-          if (!used) set({ modal: { kind: 'removeWorktree', cwd: pane.cwd, title: pane.title } })
+        const kept = !!pane && !pane.shell && pane.hasConversation
+        dropPane(paneId, kept)
+        // The last pane on a Wraithgrid worktree: offer to remove its folder. One in a folder
+        // chosen in Settings may be the user's own: main says.
+        const { worktreeFolder, worktreeOnDelete: onDelete } = get().config.settings.prefs
+        const known =
+          !!pane && get().config.workspaces.some((w) => isWorktreeCwd(pane.cwd, w.worktreePorts))
+        const lastOnWorktree =
+          !!pane &&
+          (known || maybeWorktreeCwd(pane.cwd, worktreeFolder, get().info.homeDir)) &&
+          !get().config.workspaces.some((w) => w.panes.some((p) => p.cwd === pane.cwd))
+        const folderGoes = lastOnWorktree && onDelete !== 'keep'
+        if (found && kept && !folderGoes) {
+          const layoutOf = (): LayoutNode | null | undefined =>
+            get().config.workspaces.find((w) => w.id === found.ws.id)?.layout
+          const closed = layoutOf()
+          offerUndo(`Closed “${found.pane.title}”`, () => {
+            const same = layoutOf() === closed && paneIds(found.ws.layout).includes(paneId)
+            get().reopenChat(found.ws.id, paneId)
+            // Nothing moved meanwhile: back in its old place.
+            if (same && findPane(get().config, paneId))
+              get().updateConfig((c) =>
+                withWorkspace(c, found.ws.id, (w) => ({ ...w, layout: found.ws.layout }))
+              )
+          })
+        }
+        if (pane && folderGoes && !get().modal) {
+          const ask = (): void => {
+            if (!get().modal)
+              set({ modal: { kind: 'removeWorktree', cwd: pane.cwd, title: pane.title } })
+          }
+          if (onDelete === 'ask' && known) return ask()
+          // Never forced: git refuses when files changed after the check, and then it asks.
+          void (async () => {
+            const check = await api.git.checkWorktree(pane.cwd)
+            if (!check.ok && !known) return
+            if (onDelete === 'ask' || !check.ok || check.changed > 0) return ask()
+            const r = await api.git.removeWorktree(pane.cwd, false)
+            if (r.ok) get().forgetWorktree(pane.cwd)
+            else ask()
+          })()
         }
       },
 
       cancelClose() {
         set({ closingPaneId: null })
+      },
+
+      closeUndo(id, putBack) {
+        const undo = get().undo
+        if (undo?.id !== id) return
+        set({ undo: null })
+        if (putBack) undo.run()
       },
 
       saveTeamAgent(wsId, agent) {
@@ -1678,7 +1812,17 @@ export function createAppStore({
       },
 
       deleteJob(id) {
-        get().updateConfig((c) => ({ ...c, schedules: c.schedules.filter((j) => j.id !== id) }))
+        const at = get().config.schedules.findIndex((j) => j.id === id)
+        const job = get().config.schedules[at]
+        if (!job) return
+        dropJob(id)
+        offerUndo(job.oneShot ? 'Queued message canceled' : 'Scheduled chat deleted', () =>
+          get().updateConfig((c) =>
+            c.schedules.some((j) => j.id === id)
+              ? c
+              : { ...c, schedules: [...c.schedules.slice(0, at), job, ...c.schedules.slice(at)] }
+          )
+        )
       },
 
       setJobEnabled(id, enabled) {
@@ -1689,7 +1833,7 @@ export function createAppStore({
         const job = get().config.schedules.find((j) => j.id === id)
         if (!job) return
         const run = startJobRun(job)
-        if (job.oneShot && run.result === 'running') return get().deleteJob(id)
+        if (job.oneShot && run.result === 'running') return dropJob(id)
         patchJob(id, (j) => withRun(j, run))
       },
 
@@ -1755,7 +1899,7 @@ export function createAppStore({
           }
           // A queued message is done once sent (or when its chat is gone).
           if (cur.oneShot && run.result !== 'skipped') {
-            get().deleteJob(cur.id)
+            dropJob(cur.id)
             continue
           }
           patchJob(cur.id, (j) =>
@@ -2161,6 +2305,30 @@ export function createAppStore({
         get().markConversation(paneId)
       },
 
+      chatSubmit(paneId, text, images) {
+        const pane = findPane(get().config, paneId)?.pane
+        const cli = accountById(get().config, pane?.accountId ?? null)?.cli ?? null
+        const queue = get().chatQueue[paneId] ?? []
+        const mode = get().config.settings.prefs.whileWorking
+        if (!waitsItsTurn(mode, cli, chat.thread(paneId).busy, queue.length))
+          return get().chatSend(paneId, text, images)
+        const message = { id: ++queuedIds, text, images }
+        set({ chatQueue: { ...get().chatQueue, [paneId]: [...queue, message] } })
+      },
+
+      sendQueued(paneId, id) {
+        const m = get().chatQueue[paneId]?.find((x) => x.id === id)
+        if (!m || !get().runtime[paneId]?.started || get().runtime[paneId]?.exit) return
+        get().dropQueued(paneId, id)
+        get().chatSend(paneId, m.text, m.images)
+      },
+
+      dropQueued(paneId, id) {
+        const { [paneId]: queue = [], ...rest } = get().chatQueue
+        const left = queue.filter((x) => x.id !== id)
+        set({ chatQueue: left.length ? { ...rest, [paneId]: left } : rest })
+      },
+
       chatSetModel(paneId, model) {
         patchPane(paneId, { model })
         if (chat.thread(paneId).controls?.live.model === false) return restartChatQuietly(paneId)
@@ -2348,6 +2516,7 @@ export function createAppStore({
           chat.settle(paneId, 'Interrupted')
           return restartChatQuietly(paneId)
         }
+        if (chat.thread(paneId).busy) stoppedTurns.add(paneId)
         chat.interrupt(paneId)
       },
 
@@ -3146,7 +3315,14 @@ export function createAppStore({
         const to =
           asked && room(asked)
             ? asked
-            : nextAccount(s.config.accounts, from, s.usage.limits, now(), at)
+            : nextAccount(
+                s.config.accounts,
+                from,
+                s.usage.limits,
+                now(),
+                at,
+                s.config.settings.prefs.switchOrder
+              )
         if (!to) {
           askSwitch({ ...ask, toId: null })
           return
@@ -3156,6 +3332,13 @@ export function createAppStore({
 
       updateSettings(patch) {
         get().updateConfig((c) => ({ ...c, settings: { ...c.settings, ...patch } }))
+      },
+
+      setPref(key, value) {
+        get().updateConfig((c) => ({
+          ...c,
+          settings: { ...c.settings, prefs: { ...c.settings.prefs, [key]: value } }
+        }))
       },
 
       setClaudePath(path) {
@@ -3183,6 +3366,8 @@ export function createAppStore({
             result: result.status === 'skipped' ? get().update.result : result
           }
         })
+        if (result.status === 'available' && get().config.settings.prefs.backgroundDownload)
+          void get().installUpdate()
       },
 
       async installUpdate() {
@@ -3225,6 +3410,26 @@ export function createAppStore({
         set({ view, modal: null, accountsMode: 'list' })
       },
 
+      revealNextApproval() {
+        const s = get()
+        const all = s.config.workspaces.flatMap((w) => w.panes.map((p) => p.id))
+        const at = s.focusedPaneId ? all.indexOf(s.focusedPaneId) : -1
+        const next = [...all.slice(at + 1), ...all.slice(0, at + 1)].find(
+          (id) => s.runtime[id]?.status === 'approval'
+        )
+        if (next) get().revealPane(next)
+      },
+
+      openSettings(page) {
+        const own = page === 'accounts' || page === 'mcp' || page === 'mods'
+        set({
+          view: own ? page : 'settings',
+          modal: null,
+          accountsMode: 'list',
+          ...(own ? {} : { settingsPage: page })
+        })
+      },
+
       setAccountsMode(mode) {
         set({ view: 'accounts', accountsMode: mode, modal: null })
       },
@@ -3242,7 +3447,13 @@ export function createAppStore({
       },
 
       showUpdates() {
-        set({ view: 'settings', modal: null, accountsMode: 'list', settingsAnchor: 'updates' })
+        set({
+          view: 'settings',
+          modal: null,
+          accountsMode: 'list',
+          settingsAnchor: 'updates',
+          settingsPage: 'about'
+        })
       },
 
       clearSettingsAnchor() {

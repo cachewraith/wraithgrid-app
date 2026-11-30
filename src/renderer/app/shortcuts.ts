@@ -14,6 +14,9 @@ export type ShortcutAction =
   | { type: 'focus'; dir: Direction }
   | { type: 'workspace'; index: number }
   | { type: 'shortcuts' }
+  | { type: 'settings' }
+  | { type: 'nextApproval' }
+  | { type: 'feedback' }
   | { type: 'palette' }
   | { type: 'diff' }
   /** +1 / -1 zooms the whole app a step; 0 resets it to 100%. */
@@ -48,7 +51,10 @@ const DEFAULT_BINDINGS: Record<ShortcutId, Binding> = {
   toggleZoom: { shift: true, alt: false, code: 'KeyZ' },
   palette: { shift: true, alt: false, code: 'KeyP' },
   diff: { shift: true, alt: false, code: 'KeyD' },
-  shortcuts: { shift: true, alt: false, code: 'Slash' }
+  shortcuts: { shift: true, alt: false, code: 'Slash' },
+  settings: { shift: true, alt: false, code: 'Comma' },
+  nextApproval: { shift: true, alt: false, code: 'KeyA' },
+  feedback: { shift: true, alt: false, code: 'KeyF' }
 }
 
 /** `mod+shift+KeyN`, as saved in settings. */
@@ -131,7 +137,10 @@ export const SHORTCUT_LABEL: Record<ShortcutId, string> = {
   toggleZoom: 'Zoom pane / back to grid',
   palette: 'Search panes and commands',
   diff: 'Show / hide the git diff',
-  shortcuts: 'Show the shortcuts sheet'
+  shortcuts: 'Show the shortcuts sheet',
+  settings: 'Open settings',
+  nextApproval: 'Go to the next chat that needs approval',
+  feedback: 'Send feedback'
 }
 
 /** What a key code shows as: KeyN → N, Digit3 → 3, Slash → /. */

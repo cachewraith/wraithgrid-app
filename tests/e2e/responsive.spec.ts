@@ -119,16 +119,17 @@ test('app zoom keys, and the layout adapts to a small window', async () => {
       await expect(p.locator('.ph-title')).toBeVisible()
     }
 
-    // Settings: tabs on top, one column, nothing wider than the panel.
+    // Settings: a section picker on top, one column, nothing wider than the panel.
     await win.getByRole('button', { name: 'More' }).click()
     await win.getByRole('menuitem', { name: 'Settings' }).click()
-    await win.getByRole('tab', { name: 'Appearance' }).click()
+    await win.getByRole('combobox', { name: 'Settings section' }).click()
+    await win.getByRole('option', { name: 'Appearance' }).click()
     const overflow = await win.evaluate(() => {
       const e = document.querySelector('.set-page .set')!
       return e.scrollWidth - e.clientWidth
     })
     expect(overflow).toBeLessThanOrEqual(0)
-    await expect(win.locator('.set-nav h1')).toBeHidden()
+    await expect(win.locator('.set-tabs')).toBeHidden()
 
     // Back to a wide window: the saved (expanded) sidebar returns.
     await resize(app, 1300, 800)

@@ -125,7 +125,7 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await expect(pane(win).locator('.cturn')).toContainText('1s')
     // The account's models, from the CLI's own list; Default reads as the model it means.
     await expect(pane(win).getByRole('button', { name: /^Model:/ })).toHaveText(/Opus 5\.5/)
-    await expect(win.locator('.acct-sub')).toHaveText('Claude Pro · new chats')
+    await expect(win.locator('.acct-sub')).toHaveText('Claude Pro')
 
     // ---- Switch model mid-chat (no restart), then effort (restart, same conversation).
     await pane(win)
@@ -302,6 +302,8 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await scroll.hover()
     await win.mouse.wheel(0, -12)
     await expect(latest).toBeVisible()
+    // The button shows on the wheel event; the 12px themselves are scrolled a moment later.
+    await win.waitForTimeout(150)
     const paused = await scroll.evaluate((el) => ({ top: el.scrollTop, height: el.scrollHeight }))
     await expect
       .poll(() => scroll.evaluate((el) => el.scrollHeight))

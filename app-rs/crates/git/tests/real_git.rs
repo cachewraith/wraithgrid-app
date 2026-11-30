@@ -90,6 +90,13 @@ fn repo() -> Repo {
     }
 }
 
+fn listed(changes: &[GitChange]) -> Vec<String> {
+    changes
+        .iter()
+        .map(|c| format!("{} {}", c.status, c.path))
+        .collect()
+}
+
 #[test]
 fn reads_status_and_diff_and_adds_a_worktree_on_a_new_branch() {
     let Repo { git, dir, wt, .. } = &repo();
@@ -106,8 +113,8 @@ fn reads_status_and_diff_and_adds_a_worktree_on_a_new_branch() {
             changed: 2
         }
     );
-    let d = git_diff(run, dir).unwrap();
-    assert_eq!(d.untracked, ["new.txt"]);
+    let d = git_diff(run, dir, false).unwrap();
+    assert_eq!(listed(&d.changes), ["M a.txt", "? new.txt"]);
     let files = parse_patch(&d.patch);
     assert_eq!(files.len(), 1);
     assert_eq!(
@@ -341,6 +348,69 @@ fn removes_only_linked_worktrees_and_dirty_ones_only_when_forced() {
     );
 }
 
+#[test]
+fn a_worktree_in_a_chosen_folder_is_known_as_ours_and_the_users_own_is_not() {
+    let Repo { git, dir, wt, .. } = &repo();
+    let run = &git.cli;
+    let ours = add_worktree(run, dir, "feat/z", wt, false, WorktreeFrom::New).unwrap();
+    assert!(is_own_worktree(&ours));
+    assert!(!is_own_worktree(dir));
+    let theirs = wt.join("theirs");
+    git.run(
+        &["worktree", "add", "-b", "own", &theirs.to_string_lossy()],
+        dir,
+    );
+    assert!(!is_own_worktree(&theirs));
+    // A folder that holds the project would put the worktree inside the checkout.
+    let parent = dir.parent().unwrap();
+    let e = add_worktree(run, dir, "feat/in", parent, false, WorktreeFrom::New).unwrap_err();
+    assert!(e.contains("Pick another folder"), "{e}");
+}
+
+#[test]
+fn the_diff_can_leave_whitespace_out() {
+    let Repo { git, dir, .. } = &repo();
+    fs::write(dir.join("a.txt"), "  one\n").unwrap();
+    assert_ne!(git_diff(&git.cli, dir, false).unwrap().patch, "");
+    assert_eq!(git_diff(&git.cli, dir, true).unwrap().patch, "");
+}
+
+#[test]
+fn old_checkpoints_go_and_everything_else_stays() {
+    let Repo { git, dir, .. } = &repo();
+    let refs = || git.run(&["for-each-ref", "--format=%(refname)"], dir);
+    let at = |secs: i64| {
+        let mut old = git.cli.clone();
+        old.env
+            .push(("GIT_COMMITTER_DATE".into(), format!("{secs} +0000")));
+        old
+    };
+    snapshot(&at(1_000_000_000), dir, "p-1", "u-1").unwrap();
+    mark_turn_end(&at(1_000_000_000), dir, "p-1", "u-1").unwrap();
+    snapshot(&at(2_000_000_000), dir, "p-1", "u-2").unwrap();
+    git.run(&["update-ref", "refs/wraithgrid/other/x", "HEAD"], dir);
+    git.run(&["branch", "keep"], dir);
+    assert_eq!(
+        prune_checkpoints_before(&git.cli, dir, 1_500_000_000),
+        Ok(2)
+    );
+    let left = refs();
+    let mut left: Vec<&str> = left.lines().collect();
+    left.sort_unstable();
+    assert_eq!(
+        left,
+        [
+            "refs/heads/keep",
+            "refs/heads/main",
+            "refs/wraithgrid/checkpoints/p-1/u-2",
+            "refs/wraithgrid/other/x"
+        ]
+    );
+    // A folder that is no repository has none.
+    let (_t, plain) = temp();
+    assert_eq!(prune_checkpoints_before(&git.cli, &plain, i64::MAX), Ok(0));
+}
+
 /// A bare remote on `main`, a clone of it with one pushed commit, and a second clone.
 struct Pull {
     git: Git,
@@ -480,8 +550,8 @@ fn an_empty_repository_has_no_history() {
     assert_eq!(git_log(&git.cli, &dir, 0), Ok(GitLog::default()));
     // No HEAD yet: the diff falls back to the unstaged one.
     fs::write(dir.join("a.txt"), "a\n").unwrap();
-    let d = git_diff(&git.cli, &dir).unwrap();
-    assert_eq!(d.untracked, ["a.txt"]);
+    let d = git_diff(&git.cli, &dir, false).unwrap();
+    assert_eq!(listed(&d.changes), ["? a.txt"]);
 }
 
 #[test]
@@ -698,4 +768,223 @@ fn cherry_pick_takes_the_runners_commits_and_undoes_a_conflict() {
     .unwrap();
     let e = keep_runner(run, &three, dir, "main", &base, KeepHow::Merge, "m").unwrap_err();
     assert!(e.contains("nothing to keep"), "{e}");
+}
+
+fn status(git: &Git, dir: &Path) -> Vec<String> {
+    git.run(
+        &["status", "--porcelain", "-z", "--untracked-files=all"],
+        dir,
+    )
+    .split('\0')
+    .filter(|l| !l.is_empty())
+    .map(String::from)
+    .collect()
+}
+
+/// a.txt edited, b partly staged, c.txt → d.txt, gone.txt deleted, two new files.
+fn messy() -> Repo {
+    let r = repo();
+    let (git, dir) = (&r.git, &r.dir);
+    let write = |f: &str, text: &str| fs::write(dir.join(f), text).unwrap();
+    fs::create_dir(dir.join("sub")).unwrap();
+    for f in ["b.txt", "gone.txt", "sub/t[1].txt", "sub/t1.txt"] {
+        write(f, "x\n");
+    }
+    write("c.txt", "c1\nc2\nc3\n");
+    commit_all(&git.cli, dir, "base").unwrap();
+    write("a.txt", "two\n");
+    write("b.txt", "staged\n");
+    git.run(&["add", "b.txt"], dir);
+    write("b.txt", "unstaged\n");
+    git.run(&["mv", "c.txt", "d.txt"], dir);
+    fs::remove_file(dir.join("gone.txt")).unwrap();
+    write("sub/t[1].txt", "y\n");
+    write("sub/t1.txt", "y\n");
+    write("n ü.txt", "new\n");
+    write("other.txt", "other\n");
+    r
+}
+
+fn discard(r: &Repo, file: &str) -> Result<String, String> {
+    let changes = git_diff(&r.git.cli, &r.dir, false).unwrap().changes;
+    let stamp = changes
+        .iter()
+        .find(|c| c.path == file)
+        .map_or("", |c| c.stamp.as_str());
+    discard_file(&r.git.cli, &r.dir.join("sub"), file, stamp)
+}
+
+#[test]
+fn commits_only_the_chosen_files_and_leaves_the_others_as_they_were() {
+    let r = messy();
+    let (git, dir) = (&r.git, &r.dir);
+    let changes = git_diff(&git.cli, dir, false).unwrap().changes;
+    assert_eq!(
+        listed(&changes),
+        [
+            "M a.txt",
+            "M b.txt",
+            "R d.txt",
+            "D gone.txt",
+            "M sub/t1.txt",
+            "M sub/t[1].txt",
+            "? n ü.txt",
+            "? other.txt"
+        ]
+    );
+    assert_eq!(changes[2].from.as_deref(), Some("c.txt"));
+    // From a subfolder too: paths are the repo's. `t[1].txt` is a name, not a pattern.
+    let files = ["d.txt", "gone.txt", "sub/t[1].txt", "n ü.txt"].map(String::from);
+    let done = commit_files(&git.cli, &dir.join("sub"), "some", &files).unwrap();
+    assert!(done.starts_with("Committed "), "{done}");
+    let shown = git.run(
+        &["show", "--name-status", "-M", "-z", "--format=", "HEAD"],
+        dir,
+    );
+    let shown: Vec<&str> = shown.split('\0').filter(|p| !p.is_empty()).collect();
+    assert_eq!(
+        shown,
+        [
+            "R100",
+            "c.txt",
+            "d.txt",
+            "D",
+            "gone.txt",
+            "A",
+            "n ü.txt",
+            "M",
+            "sub/t[1].txt"
+        ]
+    );
+    assert_eq!(
+        status(git, dir),
+        [" M a.txt", "MM b.txt", " M sub/t1.txt", "?? other.txt"]
+    );
+    assert_eq!(git.run(&["show", ":b.txt"], dir), "staged\n");
+    assert_eq!(fs::read_to_string(dir.join("b.txt")).unwrap(), "unstaged\n");
+}
+
+#[test]
+fn refuses_paths_git_does_not_list_and_puts_new_files_back_when_a_commit_fails() {
+    let r = messy();
+    let (git, dir) = (&r.git, &r.dir);
+    let before = status(git, dir);
+    for bad in ["../x", "/etc/passwd", "--amend", ":/", ".", ".git/config"] {
+        let files = ["a.txt", bad].map(String::from);
+        assert_eq!(
+            commit_files(&git.cli, dir, "m", &files),
+            Err(format!("{bad} has no changes any more."))
+        );
+    }
+    assert!(commit_files(&git.cli, dir, "m", &[]).is_err());
+    assert!(commit_files(&git.cli, dir, " ", &["a.txt".into()]).is_err());
+    let hook = dir.join(".git/hooks/pre-commit");
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let files = ["a.txt", "other.txt"].map(String::from);
+    assert!(commit_files(&git.cli, dir, "m", &files).is_err());
+    assert_eq!(status(git, dir), before);
+}
+
+#[test]
+fn discards_one_file_of_any_kind_and_touches_nothing_else() {
+    let r = messy();
+    let (git, dir) = (&r.git, &r.dir);
+    fs::write(dir.join("added.txt"), "a\n").unwrap();
+    git.run(&["add", "added.txt"], dir);
+    let kinds = [
+        "a.txt",
+        "b.txt",
+        "d.txt",
+        "gone.txt",
+        "sub/t[1].txt",
+        "added.txt",
+    ];
+    for f in kinds {
+        assert_eq!(discard(&r, f), Ok(format!("Discarded {f}")));
+    }
+    assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "one\n");
+    assert_eq!(
+        fs::read_to_string(dir.join("c.txt")).unwrap(),
+        "c1\nc2\nc3\n"
+    );
+    assert_eq!(discard(&r, "n ü.txt"), Ok("Deleted n ü.txt".into()));
+    assert_eq!(status(git, dir), [" M sub/t1.txt", "?? other.txt"]);
+}
+
+#[test]
+fn discards_nothing_that_was_not_shown() {
+    let r = messy();
+    let (git, dir) = (&r.git, &r.dir);
+    let changes = git_diff(&git.cli, dir, false).unwrap().changes;
+    fs::write(dir.join("a.txt"), "six\n").unwrap();
+    fs::write(dir.join("other.txt"), "more\n").unwrap();
+    for f in ["a.txt", "other.txt"] {
+        let stamp = &changes.iter().find(|c| c.path == f).unwrap().stamp;
+        assert_eq!(
+            discard_file(&git.cli, dir, f, stamp),
+            Err(format!("{f} changed just now. Look at it again first."))
+        );
+    }
+    for bad in ["../x", "/etc/passwd", "--", ".git/config", "sub", ""] {
+        assert!(discard_file(&git.cli, dir, bad, "gone").is_err(), "{bad}");
+    }
+    // A new file where the renamed one was, or a deleted one put back, is not overwritten.
+    fs::write(dir.join("c.txt"), "mine\n").unwrap();
+    assert!(discard(&r, "d.txt").is_err());
+    git.run(&["rm", "-q", "--cached", "a.txt"], dir);
+    assert!(discard(&r, "a.txt").is_err());
+    assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "six\n");
+    assert_eq!(fs::read_to_string(dir.join("c.txt")).unwrap(), "mine\n");
+}
+
+#[test]
+fn leaves_a_conflicted_file_alone() {
+    let r = repo();
+    let (git, dir) = (&r.git, &r.dir);
+    git.run(&["checkout", "-qb", "feat"], dir);
+    fs::write(dir.join("a.txt"), "feat\n").unwrap();
+    commit_all(&git.cli, dir, "feat").unwrap();
+    git.run(&["checkout", "-q", "main"], dir);
+    fs::write(dir.join("a.txt"), "main\n").unwrap();
+    commit_all(&git.cli, dir, "main").unwrap();
+    assert!(git.cli.run(&["merge", "feat"], dir, true).is_err());
+    let stamp = git_diff(&git.cli, dir, false).unwrap().changes[0]
+        .stamp
+        .clone();
+    assert_eq!(
+        discard_file(&git.cli, dir, "a.txt", &stamp),
+        Err("a.txt is in conflict: resolve it first.".into())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn never_follows_a_symlink_out_of_the_repo() {
+    use std::os::unix::fs::symlink;
+    let r = repo();
+    let (git, dir, out) = (&r.git, &r.dir, &r.wt);
+    fs::write(out.join("f.txt"), "outside\n").unwrap();
+    fs::create_dir(dir.join("sub")).unwrap();
+    for f in ["sub/f.txt", "sub/g.txt"] {
+        fs::write(dir.join(f), "in\n").unwrap();
+    }
+    commit_all(&git.cli, dir, "sub").unwrap();
+    // An untracked link goes; what it points at stays.
+    symlink(out.join("f.txt"), dir.join("link")).unwrap();
+    assert!(discard(&r, "link").is_ok());
+    // A tracked folder swapped for a link: its files are listed as deleted.
+    fs::remove_dir_all(dir.join("sub")).unwrap();
+    symlink(out, dir.join("sub")).unwrap();
+    let changes = git_diff(&git.cli, dir, false).unwrap().changes;
+    for f in ["sub/f.txt", "sub/g.txt"] {
+        let stamp = &changes.iter().find(|c| c.path == f).unwrap().stamp;
+        assert!(discard_file(&git.cli, dir, f, stamp).is_err(), "{f}");
+    }
+    assert_eq!(fs::read_to_string(out.join("f.txt")).unwrap(), "outside\n");
+    assert!(!out.join("g.txt").exists());
 }

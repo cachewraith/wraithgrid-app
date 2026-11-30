@@ -446,6 +446,8 @@ Section "Uninstall"
     DeleteRegKey SHCTX "Software\Classes\wraithgrid"
     ; What the app registers for its toasts at run time (sys/notify.rs), per user.
     DeleteRegKey HKCU "Software\Classes\AppUserModelId\${AUMID}"
+    ; Open at login (sys/autostart.rs), per user too.
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "WraithgridOpenAtLogin"
     SetShellVarContext current
     RMDir /r "$LOCALAPPDATA\${PRODUCT_NAME}\notify"
     RMDir "$LOCALAPPDATA\${PRODUCT_NAME}"

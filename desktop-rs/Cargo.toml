@@ -1,6 +1,6 @@
 [package]
 name = "wraithgrid-desktop"
-version = "2.8.3"
+version = "2.9.0"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -48,8 +48,9 @@ sha2 = "=0.11.1"
 base64 = "=0.22.1"
 
 [target.'cfg(windows)'.dependencies]
-# The process's AppUserModelID and its HKCU registration, so toasts show Wraithgrid (sys/notify.rs).
-windows-sys = { version = "=0.61.2", features = ["Win32_UI_Shell", "Win32_System_Registry"] }
+# The process's AppUserModelID and its HKCU registration, so toasts show Wraithgrid
+# (sys/notify.rs); open at login (sys/autostart.rs) and keep awake (sys/awake.rs).
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_System_Power", "Win32_System_Registry"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Message boxes and the clipboard's image, on the GTK main loop Tauri runs (same version as wry's).

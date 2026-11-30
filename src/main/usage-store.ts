@@ -1,5 +1,5 @@
 // Records chat-turn usage and plan limits as the chat events pass through main, into
-// userData/usage.json (90 days, written a moment after the last change). Nothing is sent
+// userData/usage.json (as long as Settings says, written a moment after the last change). Nothing is sent
 // anywhere: the CLI reported these numbers, or main polled the limits (usage-poll.ts).
 import { readFile } from 'node:fs/promises'
 import type { ChatEvent } from '@shared/chat'
@@ -23,6 +23,8 @@ export interface UsageStoreDeps {
   file: string
   /** Who a pane belongs to right now, from main's config copy. */
   owner(paneId: string): PaneOwner | null
+  /** `usageKeepDays`; 0: everything. Not set: USAGE_DAYS. */
+  keepDays?: () => number
   now?: () => number
   saveDelayMs?: number
   write?: (file: string, text: string) => Promise<void>
@@ -41,14 +43,15 @@ export class UsageStore {
     try {
       const raw: unknown = JSON.parse(await readFile(this.deps.file, 'utf8'))
       const r = usageDataSchema.safeParse(raw)
-      if (r.success) this.data = pruneUsage(r.data, this.now())
+      // Pruned as it is read and saved, not here: the config may not be loaded yet.
+      if (r.success) this.data = r.data
     } catch {
       // No file yet, or a broken one: start empty (the next save replaces it).
     }
   }
 
   get(): UsageData {
-    return pruneUsage(this.data, this.now())
+    return pruneUsage(this.data, this.now(), this.deps.keepDays?.())
   }
 
   /** An account's limits from elsewhere than a chat turn (main's poll). */
@@ -94,7 +97,7 @@ export class UsageStore {
   }
 
   private async save(): Promise<void> {
-    const text = JSON.stringify(pruneUsage(this.data, this.now()))
+    const text = JSON.stringify(this.get())
     await (this.deps.write ?? writeFileAtomic)(this.deps.file, text).catch(() => {})
   }
 }

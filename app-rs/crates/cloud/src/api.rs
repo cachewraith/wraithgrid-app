@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 pub const TIMEOUT: Duration = Duration::from_secs(20);
 /// Sent on every request so the server keeps this device's version current.
 pub const VERSION_HEADER: &str = "x-wraithgrid-version";
@@ -15,6 +16,8 @@ pub struct HttpRequest<'a> {
     pub url: String,
     pub headers: Vec<(&'static str, String)>,
     pub body: Option<String>,
+    /// A binary body (a photo, a feedback upload) in place of `body`.
+    pub bytes: Option<&'a [u8]>,
 }
 
 pub struct HttpResponse {
@@ -108,13 +111,44 @@ impl Client {
         if body.is_some() {
             headers.push(("content-type", "application/json".to_owned()));
         }
-        let req = HttpRequest {
+        self.answer(&HttpRequest {
             method,
             url: format!("{}{path}", self.server),
             headers,
             body: body.map(|b| b.to_string()),
-        };
-        let res = (self.http)(&req).map_err(|e| ApiError {
+            bytes: None,
+        })
+    }
+
+    /// As `call`, with a binary body.
+    fn call_bytes(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> Result<Value, ApiError> {
+        let mut headers = vec![
+            ("accept", "application/json".to_owned()),
+            ("user-agent", format!("Wraithgrid/{}", self.app_version)),
+            (VERSION_HEADER, self.app_version.clone()),
+            ("content-type", content_type.to_owned()),
+        ];
+        if let Some(t) = token {
+            headers.push(("authorization", format!("Bearer {t}")));
+        }
+        self.answer(&HttpRequest {
+            method,
+            url: format!("{}{path}", self.server),
+            headers,
+            body: None,
+            bytes: Some(bytes),
+        })
+    }
+
+    fn answer(&self, req: &HttpRequest<'_>) -> Result<Value, ApiError> {
+        let res = (self.http)(req).map_err(|e| ApiError {
             status: 0,
             code: "network".into(),
             message: format!("Can't reach the Wraithgrid server ({e})"),
@@ -230,6 +264,34 @@ impl Client {
         Ok(self.call("PATCH", "/v1/me", Some(token), Some(body))?["user"].clone())
     }
 
+    /// `PUT /v1/me/photo` → the updated `User`. The server checks and re-encodes the image.
+    pub fn set_photo(&self, token: &str, kind: &str, bytes: &[u8]) -> Result<Value, ApiError> {
+        let v = self.call_bytes("PUT", "/v1/me/photo", Some(token), kind, bytes)?;
+        Ok(v["user"].clone())
+    }
+
+    /// `DELETE /v1/me/photo` → the updated `User`.
+    pub fn remove_photo(&self, token: &str) -> Result<Value, ApiError> {
+        Ok(self.call("DELETE", "/v1/me/photo", Some(token), None)?["user"].clone())
+    }
+
+    /// `POST /v1/feedback`: the form as JSON, then its files. Works signed out too.
+    pub fn send_feedback(
+        &self,
+        token: Option<&str>,
+        feedback: &Value,
+        files: &[UploadFile],
+    ) -> Result<(), ApiError> {
+        let mut random = [0u8; 16];
+        getrandom::fill(&mut random).map_err(bad_answer)?;
+        let boundary: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let boundary = format!("wraithgrid{boundary}");
+        let body = multipart(&boundary, feedback, files);
+        let kind = format!("multipart/form-data; boundary={boundary}");
+        self.call_bytes("POST", "/v1/feedback", token, &kind, &body)
+            .map(|_| ())
+    }
+
     /// Needs the current password; the server signs every other device out.
     pub fn change_password(&self, token: &str, current: &str, new: &str) -> Result<(), ApiError> {
         let body = json!({ "currentPassword": current, "newPassword": new });
@@ -258,6 +320,11 @@ impl Client {
     /// `GET /v1/me` → the `User`.
     pub fn me(&self, token: &str) -> Result<Value, ApiError> {
         Ok(self.call("GET", "/v1/me", Some(token), None)?["user"].clone())
+    }
+
+    /// `GET /v1/devices`: the computers signed in to this account, last seen first.
+    pub fn devices(&self, token: &str) -> Result<Value, ApiError> {
+        self.call("GET", "/v1/devices", Some(token), None)
     }
 
     /// Revokes a device and its session (sign out).
@@ -355,6 +422,76 @@ fn grant(v: Value) -> Result<TokenGrant, ApiError> {
     })
 }
 
+/// A file sent with feedback.
+pub struct UploadFile {
+    pub name: String,
+    pub kind: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A quoted header value can't hold these; the server cleans names again.
+fn header_safe(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_control() && *c != '"' && *c != '\\')
+        .take(200)
+        .collect()
+}
+
+fn multipart(boundary: &str, feedback: &Value, files: &[UploadFile]) -> Vec<u8> {
+    let mut out = format!(
+        "--{boundary}\r\ncontent-disposition: form-data; name=\"feedback\"\r\n\r\n{feedback}\r\n"
+    )
+    .into_bytes();
+    for f in files {
+        let head = format!(
+            "--{boundary}\r\ncontent-disposition: form-data; name=\"files\"; filename=\"{}\"\r\ncontent-type: {}\r\n\r\n",
+            header_safe(&f.name),
+            header_safe(&f.kind),
+        );
+        out.extend_from_slice(head.as_bytes());
+        out.extend_from_slice(&f.bytes);
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    out
+}
+
+/// The image's type by its first bytes; None for anything a profile picture can't be.
+pub fn image_kind(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+const PHOTO_MAX: u64 = 2 * 1024 * 1024;
+
+/// A profile picture by its URL: https only, no redirects, no session, a small image or nothing.
+pub fn fetch_photo(url: &str) -> Option<(&'static str, Vec<u8>)> {
+    if !url.starts_with("https://") {
+        return None;
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(TIMEOUT))
+        .max_redirects(0)
+        .https_only(true)
+        .build()
+        .into();
+    let mut res = agent.get(url).call().ok()?;
+    if res.status().as_u16() != 200 {
+        return None;
+    }
+    let bytes = res
+        .body_mut()
+        .with_config()
+        .limit(PHOTO_MAX)
+        .read_to_vec()
+        .ok()?;
+    Some((image_kind(&bytes)?, bytes))
+}
+
 fn bad_answer(e: impl std::fmt::Display) -> ApiError {
     ApiError {
         status: 0,
@@ -364,27 +501,34 @@ fn bad_answer(e: impl std::fmt::Display) -> ApiError {
 }
 
 pub fn ureq_http(req: &HttpRequest<'_>) -> anyhow::Result<HttpResponse> {
+    // An upload may be 25 MB on a slow line.
+    let timeout = if req.bytes.is_some() {
+        UPLOAD_TIMEOUT
+    } else {
+        TIMEOUT
+    };
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
+        .timeout_global(Some(timeout))
         .http_status_as_error(false)
         .build()
         .into();
-    let mut res = match (req.method, &req.body) {
-        (method @ ("POST" | "PATCH"), body) => {
-            let mut r = if method == "PATCH" {
-                agent.patch(&req.url)
-            } else {
-                agent.post(&req.url)
+    let mut res = match req.method {
+        "POST" | "PATCH" | "PUT" => {
+            let mut r = match req.method {
+                "PATCH" => agent.patch(&req.url),
+                "PUT" => agent.put(&req.url),
+                _ => agent.post(&req.url),
             };
             for (k, v) in &req.headers {
                 r = r.header(*k, v.as_str());
             }
-            match body {
-                Some(b) => r.send(b.as_str())?,
-                None => r.send_empty()?,
+            match (req.bytes, &req.body) {
+                (Some(b), _) => r.send(b)?,
+                (None, Some(b)) => r.send(b.as_str())?,
+                (None, None) => r.send_empty()?,
             }
         }
-        (method, _) => {
+        method => {
             let mut r = match method {
                 "DELETE" => agent.delete(&req.url),
                 _ => agent.get(&req.url),
@@ -403,6 +547,31 @@ pub fn ureq_http(req: &HttpRequest<'_>) -> anyhow::Result<HttpResponse> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_feedback_upload_is_one_form_and_its_names_cannot_break_out() {
+        let files = [UploadFile {
+            name: "a\"\r\nx: y.png".into(),
+            kind: "image/png".into(),
+            bytes: vec![0, 255, 10],
+        }];
+        let body = multipart("B", &json!({ "title": "t" }), &files);
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.starts_with("--B\r\ncontent-disposition: form-data; name=\"feedback\"\r\n\r\n{\"title\":\"t\"}\r\n--B\r\n"));
+        assert!(text.contains("filename=\"ax: y.png\"\r\n"));
+        assert!(body.windows(5).any(|w| w == [0, 255, 10, 13, 10]));
+        assert!(text.ends_with("\r\n--B--\r\n"));
+    }
+
+    #[test]
+    fn a_photo_is_an_image_by_its_bytes() {
+        assert_eq!(image_kind(b"\x89PNG\r\n"), Some("image/png"));
+        assert_eq!(image_kind(b"<svg xmlns"), None);
+        assert_eq!(image_kind(b""), None);
+        assert_eq!(fetch_photo("http://x/y.png"), None);
+        assert_eq!(fetch_photo("file:///etc/passwd"), None);
+    }
+
     use std::sync::{Arc, Mutex};
 
     type Seen = Arc<Mutex<Vec<(String, String, Vec<(&'static str, String)>, Option<String>)>>>;
@@ -552,6 +721,25 @@ mod tests {
         let seen2 = seen2.lock().unwrap();
         assert_eq!(seen2[0].1, "http://srv/v1/me/password");
         assert!(seen2[0].2.contains(&("authorization", "Bearer tok".into())));
+    }
+
+    #[test]
+    fn devices_are_listed_and_signed_out_by_id() {
+        let (c, seen) = client(200, r#"{"devices":[{"id":"dev_1"}]}"#);
+        assert_eq!(c.devices("tok").unwrap()["devices"][0]["id"], "dev_1");
+        let (c2, seen2) = client(204, "");
+        c2.revoke_device("tok", "dev_2/../x").unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            (seen[0].0.as_str(), seen[0].1.as_str()),
+            ("GET", "http://srv/v1/devices")
+        );
+        assert!(seen[0].2.contains(&("authorization", "Bearer tok".into())));
+        let seen2 = seen2.lock().unwrap();
+        assert_eq!(
+            (seen2[0].0.as_str(), seen2[0].1.as_str()),
+            ("DELETE", "http://srv/v1/devices/dev_2%2F..%2Fx")
+        );
     }
 
     #[test]

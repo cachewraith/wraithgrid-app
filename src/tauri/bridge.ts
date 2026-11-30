@@ -153,6 +153,7 @@ const api: WraithApi = {
     minimize: () => send(IPC.windowMinimize),
     maximize: () => send(IPC.windowMaximize),
     close: () => send(IPC.windowClose),
+    keepAwake: (on) => send(IPC.windowKeepAwake, { on }),
     onCloseMode: (cb) => subscribe<CloseMode>(IPC.windowCloseMode, cb)
   },
   claude: {
@@ -207,7 +208,8 @@ const api: WraithApi = {
     raceDiscard: (cwd, force) => call(IPC.gitRaceDiscard, { cwd, force }),
     branches: (paneId) => call(IPC.gitBranches, { paneId }),
     switchBranch: (paneId, kind, name) => call(IPC.gitSwitch, { paneId, kind, name }),
-    commit: (paneId, message) => call(IPC.gitCommit, { paneId, message }),
+    commit: (paneId, message, files = null) => call(IPC.gitCommit, { paneId, message, files }),
+    discard: (paneId, path, stamp) => call(IPC.gitDiscard, { paneId, path, stamp }),
     push: (paneId) => call(IPC.gitPush, { paneId }),
     pull: (paneId) => call(IPC.gitPull, { paneId }),
     log: (paneId, skip) => call(IPC.gitLog, { paneId, skip }),
@@ -230,6 +232,10 @@ const api: WraithApi = {
   usage: {
     get: () => call(IPC.usageGet, {}),
     onLimits: (cb) => subscribe<UsageLimitsEvent>(IPC.usageLimits, cb)
+  },
+  backup: {
+    save: (text) => call(IPC.backupSave, { text }),
+    open: () => call(IPC.backupOpen, {})
   },
   themes: {
     list: () => call(IPC.themesList, {}),
@@ -324,6 +330,12 @@ const api: WraithApi = {
     signOut: () => call(IPC.cloudSignOut, {}),
     refresh: () => call(IPC.cloudRefresh, {}),
     onChanged: (cb) => subscribe<CloudStatus>(IPC.cloudChanged, cb),
+    photo: () => call(IPC.cloudPhoto, {}),
+    photoSet: (data) => call(IPC.cloudPhotoSet, { data }),
+    photoRemove: () => call(IPC.cloudPhotoRemove, {}),
+    feedback: (feedback, files) => call(IPC.cloudFeedback, { feedback, files }),
+    devices: () => call(IPC.cloudDevices, {}),
+    signOutDevice: (id) => call(IPC.cloudDeviceSignOut, { id }),
     relayPair: () => call(IPC.cloudRelayPair, {}),
     relayPairings: () => call(IPC.cloudRelayPairings, {}),
     relayUnpair: (id) => call(IPC.cloudRelayUnpair, { id }),

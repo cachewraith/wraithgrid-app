@@ -3,10 +3,10 @@ import { useState, type MouseEvent } from 'react'
 import { AGENT_CLI_SPECS } from '@shared/agent-clis'
 import { CHAT_EFFORTS, CHAT_MODES, CHAT_MODE_LABEL, CHAT_MODEL_PATTERN } from '@shared/chat'
 import { TEAM_MAX, type TeamAgent, type Workspace } from '@shared/types'
-import { useActions, useApp } from '../app/services'
+import { useActions, useApp, usePref } from '../app/services'
 import { newId } from '../lib/ids'
 import { peakUse } from '../lib/auto-switch'
-import { planTeam, sharedAccounts, teamBranch, teamWarnings } from '../lib/team'
+import { planTeam, sharedAccounts, teamBranch, teamWarnings, worktreeRootLabel } from '../lib/team'
 import { fmtUntil } from '../lib/usage-format'
 import { liveWindow, type AccountLimits } from '@shared/usage'
 import { ContextMenu, menuPoint, type MenuPoint } from './ContextMenu'
@@ -236,6 +236,7 @@ function AgentForm({
   onRemove?: () => void
 }) {
   const accounts = useApp((s) => s.config.accounts)
+  const worktreeRoot = worktreeRootLabel(usePref('worktreeFolder'))
   const [a, setA] = useState(agent)
   const set = (patch: Partial<TeamAgent>): void => setA((cur) => ({ ...cur, ...patch }))
   const modelOk = !a.model || CHAT_MODEL_PATTERN.test(a.model)
@@ -349,8 +350,8 @@ function AgentForm({
           <span>
             Its own branch folder <code>{teamBranch(a.role)}</code>
             <small>
-              A git worktree under ~/.wraithgrid/worktrees, so agents can't overwrite each other.
-              Not a git repo: the project folder, with a notice.
+              A git worktree under {worktreeRoot}, so agents can't overwrite each other. Not a git
+              repo: the project folder, with a notice.
             </small>
           </span>
         </label>

@@ -92,6 +92,19 @@ test('a due job starts its chat, a late one is missed, a new one is saved', asyn
     const saved = () => JSON.parse(fs.readFileSync(path.join(data, 'config.json'), 'utf8'))
     await expect.poll(() => saved().schedules.length).toBe(3)
     expect(saved().schedules.find((j: { id: string }) => j.id === 'j-late').enabled).toBe(false)
+
+    // A deleted job can be put back as it was, where it was.
+    const before = saved().schedules
+    await late.getByRole('button', { name: /^Job actions/ }).click()
+    await win.getByRole('menuitem', { name: 'Delete' }).click()
+    await expect(list.getByRole('listitem')).toHaveCount(2)
+    await win
+      .getByRole('status')
+      .filter({ hasText: 'Scheduled chat deleted' })
+      .getByRole('button', { name: 'Undo' })
+      .click()
+    await expect(list.getByRole('listitem')).toHaveCount(3)
+    await expect.poll(() => saved().schedules).toEqual(before)
   } finally {
     await app.close()
     fs.rmSync(tmp, { recursive: true, force: true })

@@ -9,6 +9,8 @@ import {
   defaultWorktreeSetup,
   validCopyPattern
 } from './worktree-setup'
+import { NEW_INSTALL_THEME_ID } from './themes'
+import { prefsSchema } from './prefs'
 import { LOCAL_DATETIME_PATTERN, SCHEDULE_RUNS_MAX, SCHEDULES_MAX, TIME_PATTERN } from './schedule'
 import {
   ACCENTS,
@@ -277,7 +279,8 @@ export const settingsSchema = z.object({
       z.string().regex(/^(?:mod\+)(?:shift\+)?(?:alt\+)?[A-Za-z0-9]{1,24}$/)
     )
     .default({})
-    .catch({})
+    .catch({}),
+  prefs: prefsSchema
 })
 
 const scheduleWhenSchema = z.discriminatedUnion('kind', [
@@ -387,7 +390,11 @@ export function defaultConfig(): Config {
     machines: [],
     activeWorkspace: 'ws-default',
     recentFolders: [],
-    settings: settingsSchema.parse({}),
+    settings: {
+      ...settingsSchema.parse({}),
+      themeDark: NEW_INSTALL_THEME_ID.dark,
+      themeLight: NEW_INSTALL_THEME_ID.light
+    },
     schedules: []
   }
 }

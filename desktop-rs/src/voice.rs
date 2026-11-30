@@ -232,6 +232,14 @@ const CUT_TO: usize = RATE as usize * 11;
 /// stays fixed for the recording.
 const FIRST_PASS_AT: usize = RATE as usize;
 
+/// The languages offered in Settings (`voiceLanguage`); anything else is detected.
+const LANGUAGES: &[&str] = &["en", "km", "fr", "de", "es", "ja", "zh"];
+
+/// The chosen language as Whisper names it; None: detect what is spoken.
+pub fn language(choice: &str) -> Option<&'static str> {
+    LANGUAGES.iter().copied().find(|l| *l == choice)
+}
+
 /// What `Live` wrote down for good: the text, the raw sample it ends at (the rest is still to be
 /// read) and the language spoken, once known.
 #[derive(Default)]
@@ -243,14 +251,19 @@ pub struct Written {
 
 /// The live transcript while recording: a thread that keeps re-reading the audio heard so far
 /// and calls `partial` with the text. Long speech is written down for good in pieces, cut at a
-/// pause, so a pass never reads more than ~12 s. The language is detected once (it costs a pass
-/// of its own), then kept. `finish` gives back what was written down.
+/// pause, so a pass never reads more than ~12 s. Without `chosen` the language is detected once
+/// (it costs a pass of its own), then kept. `finish` gives back what was written down.
 pub struct Live {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<Written>>,
 }
 
-pub fn live(engine: Arc<Engine>, tap: Tap, partial: impl Fn(&str) + Send + 'static) -> Live {
+pub fn live(
+    engine: Arc<Engine>,
+    tap: Tap,
+    chosen: Option<&'static str>,
+    partial: impl Fn(&str) + Send + 'static,
+) -> Live {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let thread = std::thread::Builder::new()
@@ -259,7 +272,7 @@ pub fn live(engine: Arc<Engine>, tap: Tap, partial: impl Fn(&str) + Send + 'stat
             let mut done = String::new();
             let mut from = 0usize;
             let mut seen = 0usize;
-            let mut lang: Option<&'static str> = None;
+            let mut lang = chosen;
             let mut shown = String::new();
             'passes: loop {
                 let waited = Instant::now();
@@ -618,6 +631,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_offered_languages_are_passed_on() {
+        assert_eq!(language("km"), Some("km"));
+        assert_eq!(language("detect"), None);
+        assert_eq!(language("xx"), None);
+        for l in LANGUAGES {
+            assert!(whisper_rs::get_lang_id(l).is_some(), "{l}");
+        }
+    }
+
+    #[test]
     fn resample_halves_and_keeps_the_shape() {
         let input: Vec<f32> = (0..8).map(|i| i as f32).collect();
         assert_eq!(resample(&input, 32_000, 16_000), vec![0.0, 2.0, 4.0, 6.0]);
@@ -730,7 +753,7 @@ mod tests {
         let t = Instant::now();
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let s2 = seen.clone();
-        let l = live(engine.clone(), tap, move |p| {
+        let l = live(engine.clone(), tap, None, move |p| {
             eprintln!("{:>6.2}s  {p}", t.elapsed().as_secs_f32());
             s2.lock().unwrap().push(p.to_string());
         });

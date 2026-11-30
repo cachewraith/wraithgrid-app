@@ -18,7 +18,8 @@ import { EmptyState } from './EmptyState'
 import { IconPlus } from './icons'
 import { Pane } from './Pane'
 
-const GRID_PAD = 6
+/** The zoomed pane fills the sheet (#175). */
+const GRID_PAD = 0
 
 function childId(node: LayoutNode, path: Path, i: number): string {
   return node.type === 'split' ? `s${[...path, i].join('-')}` : leafKey(node)

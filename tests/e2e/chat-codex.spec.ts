@@ -69,7 +69,7 @@ test('codex: sign in from the dialog, then chat with approvals, stop, model and 
 
     // ---- Sign in: the dialog shows codex's link and one-time code, then who is signed in.
     const side = win.getByRole('complementary', { name: 'Sidebar' })
-    await side.getByRole('button', { name: /Switch account/ }).click()
+    await side.getByRole('button', { name: /Account menu/ }).click()
     await win.getByRole('menuitem', { name: 'Manage accounts' }).click()
     await win.locator('.acc-tr', { hasText: 'cx' }).getByRole('button', { name: 'Sign in' }).click()
     const login = win.getByRole('dialog', { name: 'Sign in to ChatGPT (Codex) as cx' })

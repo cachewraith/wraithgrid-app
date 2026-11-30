@@ -40,6 +40,7 @@ export class ChatBus {
   private readonly exitListeners = new Set<
     (paneId: string, e: Extract<ChatEvent, { t: 'exit' }>) => void
   >()
+  private readonly idleListeners = new Set<(paneId: string) => void>()
   private readonly usageListeners = new Set<
     (paneId: string, e: Extract<ChatEvent, { t: 'limits' | 'turnEnd' }>) => void
   >()
@@ -72,6 +73,7 @@ export class ChatBus {
     if (e.t === 'exit') this.exitListeners.forEach((cb) => cb(paneId, e))
     if (e.t === 'capabilities') this.capabilityListeners.forEach((cb) => cb(paneId, e))
     if (e.t === 'mode') this.modeListeners.forEach((cb) => cb(paneId, e.mode))
+    if (e.t === 'busy' && !e.busy) this.idleListeners.forEach((cb) => cb(paneId))
     if (e.t === 'limits' || e.t === 'turnEnd') this.usageListeners.forEach((cb) => cb(paneId, e))
     // Streaming text is saved once the turn settles, not on every delta.
     if (e.t !== 'text' && e.t !== 'thinking') this.scheduleSave(paneId)
@@ -125,6 +127,12 @@ export class ChatBus {
   ): () => void {
     this.usageListeners.add(cb)
     return () => this.usageListeners.delete(cb)
+  }
+
+  /** A chat's turn is over, with none after it. */
+  onIdle(cb: (paneId: string) => void): () => void {
+    this.idleListeners.add(cb)
+    return () => this.idleListeners.delete(cb)
   }
 
   onExit(cb: (paneId: string, e: Extract<ChatEvent, { t: 'exit' }>) => void): () => void {

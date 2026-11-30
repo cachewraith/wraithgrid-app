@@ -166,6 +166,9 @@ test('README screenshots', async () => {
         sharedMode: 'overall',
         checkUpdatesOnLaunch: false,
         theme: 'dark',
+        chatOnlyMigrated: true,
+        themeDark: 'wg-graphite-dark',
+        themeLight: 'wg-graphite-light',
         defaultAccountId: 'a-work'
       }
     })
@@ -228,8 +231,8 @@ test('README screenshots', async () => {
     await win.keyboard.press('Control+Shift+2')
     await expect(pane('mobile').locator('.xterm-rows')).toContainText('11 tests')
     await expect(pane('web-app').locator('.xterm-rows')).toContainText('first paint.')
-    await expect(pane('infra')).toContainText('needs approval')
-    await expect(pane('api-server')).toContainText('running')
+    await expect(pane('infra')).toContainText('approve')
+    await expect(pane('api-server')).toContainText('working')
     await expect(pane('web-app')).toContainText('idle', { timeout: 15_000 })
     await expect(pane('mobile')).toContainText('idle', { timeout: 15_000 })
     await pane('api-server').locator('.xterm-screen').click()
@@ -247,24 +250,18 @@ test('README screenshots', async () => {
     await shot('new-pane.png')
     await win.keyboard.press('Escape')
 
-    await side.getByRole('button', { name: /Switch account/ }).click()
+    await side.getByRole('button', { name: /Account menu/ }).click()
     await win.getByRole('menuitem', { name: 'Manage accounts' }).click()
-    await expect(win.getByRole('row', { name: /^work claude/ })).toBeVisible()
+    await expect(win.getByText('client-acme').last()).toBeVisible()
     await win.waitForTimeout(300)
     await shot('accounts.png')
 
-    await win.getByRole('button', { name: 'More' }).click()
-    await win.getByRole('menuitem', { name: 'Settings' }).click()
     await win.getByRole('tab', { name: 'Appearance' }).click()
     await win.getByRole('radio', { name: 'teal' }).click()
-    // The demo's temp config path is noise in a README.
-    await win
-      .getByText(/^Saved to /)
-      .evaluate((el) => ((el as HTMLElement).style.visibility = 'hidden'))
     await win.waitForTimeout(300)
     await shot('settings.png')
 
-    await win.getByRole('radio', { name: 'Daylight', exact: true }).click()
+    await win.getByRole('radio', { name: 'Graphite Light', exact: true }).click()
     await expect(win.locator('html')).toHaveAttribute('data-theme', 'light')
     await side.locator('.ws-row', { hasText: 'shop' }).click()
     await win.getByRole('button', { name: /Open chats/ }).click()

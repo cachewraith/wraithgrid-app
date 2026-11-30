@@ -1,6 +1,7 @@
 //! The IPC surface (src/shared/ipc-channels.ts), one module per channel group. Each module
 //! has `setup` (its managed state, background work) and `handle` (its channels).
 
+mod backup;
 mod chat;
 mod cloud;
 mod config;
@@ -56,6 +57,7 @@ pub async fn route(app: &AppHandle, channel: &str, payload: Value) -> Result<Val
         "usage" => usage::handle(app, channel, payload).await,
         "update" => update::handle(app, channel, payload).await,
         "themes" => themes::handle(app, channel, payload).await,
+        "backup" => backup::handle(app, channel, payload).await,
         "mods" => mods::handle(app, channel, payload).await,
         "mcp" => mcp::handle(app, channel, payload).await,
         "preview" => preview::handle(app, channel, payload).await,

@@ -478,6 +478,126 @@ fn built_in(
 #[rustfmt::skip]
 static BUILT_IN_THEMES: LazyLock<Vec<AppTheme>> = LazyLock::new(|| vec![
     built_in(
+        "wg-graphite-dark", "Graphite", ThemeName::Dark,
+        ThemeStyle {
+            radius: Some(ThemeRadius::Medium), depth: Some(ThemeDepth::Soft),
+            density: Some(ThemeDensity::Comfortable), ..Default::default()
+        },
+        [
+            "#1f2021", "#151516", "#2a2b2c", "#323334",
+            "#313233", "#434445", "#f2f3f5", "#b9babc", "#9c9d9f",
+            "#3874cc", "#92b9f3", "#3874cc", "#3064af",
+            "#ffffff", "#19191a", "#5cd786", "#f4be4f", "#fd7277",
+            "#7dd3fc", "#2c2c2d", "#222223", "#151516",
+            "#2a2b2c", "#19191a", "#4dc17421", "#f0646c21",
+        ],
+        ["#19191a", "#f2f3f5", "#92b9f3", "#3874cc61"],
+        [
+            "#2b2b2b", "#fd7277", "#5cd786", "#f4be4f", "#8ab4ff", "#b5aaff", "#7dd3fc", "#f2f3f5",
+            "#9c9d9f", "#fda4af", "#86efac", "#fde68a", "#b4ccff", "#c4b8ff", "#bae6fd", "#ffffff",
+        ],
+    ),
+    built_in(
+        "wg-graphite-light", "Graphite Light", ThemeName::Light,
+        ThemeStyle {
+            radius: Some(ThemeRadius::Medium), depth: Some(ThemeDepth::Soft),
+            density: Some(ThemeDensity::Comfortable), ..Default::default()
+        },
+        [
+            "#fdfdfd", "#eaeaec", "#ffffff", "#f0f0f0",
+            "#e7e7e7", "#d5d5d5", "#1d1e1f", "#4c4d4f", "#626365",
+            "#3370c7", "#215db3", "#3370c7", "#2c60ab",
+            "#ffffff", "#f5f5f6", "#04773b", "#905c08", "#c12535",
+            "#0369a1", "#d6d6d8", "#f1f1f1", "#eaeaec",
+            "#f0f0f0", "#f5f5f6", "#44c17029", "#f0646c21",
+        ],
+        ["#f5f5f6", "#1d1e1f", "#215db3", "#3370c738"],
+        [
+            "#1d1e1f", "#c12535", "#04773b", "#905c08", "#1d4ed8", "#5a3de0", "#0369a1", "#d4d4d0",
+            "#626365", "#e11d48", "#16a34a", "#ca8a04", "#2563eb", "#6d4cf0", "#0284c7", "#4c4d4f",
+        ],
+    ),
+    built_in(
+        "wg-iris-dark", "Iris", ThemeName::Dark,
+        ThemeStyle {
+            radius: Some(ThemeRadius::Medium), depth: Some(ThemeDepth::Soft),
+            density: Some(ThemeDensity::Comfortable), ..Default::default()
+        },
+        [
+            "#201f24", "#151419", "#2b2a30", "#333237",
+            "#323136", "#444347", "#f3f3f5", "#bab9c2", "#9c9ca5",
+            "#7757e1", "#b5aaff", "#7757e1", "#664bc2",
+            "#ffffff", "#19191d", "#5cd786", "#f4be4f", "#fd7277",
+            "#7dd3fc", "#2c2c30", "#222126", "#151419",
+            "#2b2a30", "#19191d", "#4dc17421", "#f0646c21",
+        ],
+        ["#19191d", "#f3f3f5", "#b5aaff", "#7757e161"],
+        [
+            "#2b2b2b", "#fd7277", "#5cd786", "#f4be4f", "#8ab4ff", "#b5aaff", "#7dd3fc", "#f3f3f5",
+            "#9c9ca5", "#fda4af", "#86efac", "#fde68a", "#b4ccff", "#c4b8ff", "#bae6fd", "#ffffff",
+        ],
+    ),
+    built_in(
+        "wg-iris-light", "Iris Light", ThemeName::Light,
+        ThemeStyle {
+            radius: Some(ThemeRadius::Medium), depth: Some(ThemeDepth::Soft),
+            density: Some(ThemeDensity::Comfortable), ..Default::default()
+        },
+        [
+            "#fdfdff", "#eae9f1", "#ffffff", "#f0f0f2",
+            "#e7e7e9", "#d5d5d8", "#1e1d24", "#4d4c55", "#63626c",
+            "#7352dc", "#633fc7", "#7352dc", "#6347bd",
+            "#ffffff", "#f5f5f8", "#04773b", "#905c08", "#c12535",
+            "#0369a1", "#d6d5dc", "#f1f1f3", "#eae9f1",
+            "#f0f0f2", "#f5f5f8", "#44c17029", "#f0646c21",
+        ],
+        ["#f5f5f8", "#1e1d24", "#633fc7", "#7352dc38"],
+        [
+            "#1e1d24", "#c12535", "#04773b", "#905c08", "#1d4ed8", "#5a3de0", "#0369a1", "#d4d4d0",
+            "#63626c", "#e11d48", "#16a34a", "#ca8a04", "#2563eb", "#6d4cf0", "#0284c7", "#4d4c55",
+        ],
+    ),
+    built_in(
+        "wg-sand-dark", "Sand", ThemeName::Dark,
+        ThemeStyle {
+            radius: Some(ThemeRadius::Medium), depth: Some(ThemeDepth::Soft),
+            density: Some(ThemeDensity::Comfortable), ..Default::default()
+        },
+        [
+            "#241f1a", "#191410", "#302924", "#37322d",
+            "#36312c", "#47433f", "#f5f3f1", "#c2b9b1", "#a59b92",
+            "#b8542a", "#e8a58c", "#b8542a", "#9e4824",
+            "#ffffff", "#1d1814", "#5cd786", "#f4be4f", "#fd7277",
+            "#7dd3fc", "#302c28", "#26211d", "#191410",
+            "#302924", "#1d1814", "#4dc17421", "#f0646c21",
+        ],
+        ["#1d1814", "#f5f3f1", "#e8a58c", "#b8542a61"],
+        [
+            "#302924", "#fd7277", "#5cd786", "#f4be4f", "#8ab4ff", "#e8a58c", "#7dd3fc", "#f5f3f1",
+            "#a59b92", "#fda4af", "#86efac", "#fde68a", "#b4ccff", "#c4b8ff", "#bae6fd", "#ffffff",
+        ],
+    ),
+    built_in(
+        "wg-sand-light", "Sand Light", ThemeName::Light,
+        ThemeStyle {
+            radius: Some(ThemeRadius::Medium), depth: Some(ThemeDepth::Soft),
+            density: Some(ThemeDensity::Comfortable), ..Default::default()
+        },
+        [
+            "#fefdfb", "#f0e9e3", "#ffffff", "#f1f0ed",
+            "#e8e7e4", "#d7d5d2", "#231d17", "#554b43", "#6b6158",
+            "#b35025", "#9e3e0e", "#b35025", "#9a4520",
+            "#ffffff", "#f8f4f1", "#04773b", "#905c08", "#c12535",
+            "#0369a1", "#dcd5cf", "#f2f1ee", "#f0e9e3",
+            "#f1f0ed", "#f8f4f1", "#44c17029", "#f0646c21",
+        ],
+        ["#f8f4f1", "#231d17", "#9e3e0e", "#b3502538"],
+        [
+            "#231d17", "#c12535", "#04773b", "#905c08", "#1d4ed8", "#5a3de0", "#0369a1", "#d4d4d0",
+            "#6b6158", "#e11d48", "#16a34a", "#ca8a04", "#2563eb", "#6d4cf0", "#0284c7", "#554b43",
+        ],
+    ),
+    built_in(
         "wraith", "Wraith", ThemeName::Dark,
         ThemeStyle {
             radius: Some(ThemeRadius::Medium), depth: Some(ThemeDepth::Soft),
@@ -579,7 +699,8 @@ static BUILT_IN_THEMES: LazyLock<Vec<AppTheme>> = LazyLock::new(|| vec![
     ),
 ]);
 
-/// The five built-in themes: wraith, midnight, clay (dark), daylight, paper (light).
+/// The built-in themes: Graphite, Iris and Sand (dark and light, #175), then wraith, midnight,
+/// clay (dark), daylight, paper (light).
 pub fn built_in_themes() -> &'static [AppTheme] {
     &BUILT_IN_THEMES
 }

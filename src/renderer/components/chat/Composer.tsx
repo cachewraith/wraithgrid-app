@@ -1,3 +1,4 @@
+import { usePref } from '../../app/services'
 import {
   useEffect,
   useId,
@@ -5,7 +6,6 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type DragEvent,
   type ReactNode
 } from 'react'
 import {
@@ -55,6 +55,8 @@ interface Props {
   /** The process is up; before that (and after it ended) nothing can be sent. */
   ready: boolean
   busy: boolean
+  /** A message sent while it works joins the running turn, rather than waiting for its end. */
+  steer?: boolean
   /** Prompts sent in this chat, oldest first: ↑/↓ step through them (#132). */
   history?: readonly string[]
   /** Claude's questions are open above (#127): the box dims; it still works. */
@@ -117,6 +119,7 @@ export function Composer({
   placeholder,
   ready,
   busy,
+  steer = false,
   waiting = false,
   history = [],
   autoFocus,
@@ -140,6 +143,10 @@ export function Composer({
   const [laterMenu, setLaterMenu] = useState<MenuPoint | null>(null)
   /** "At a time…": the date field in place of the menu. */
   const [laterAt, setLaterAt] = useState<string | null>(null)
+  const sendWith = usePref('sendWith')
+  /** Enter or Ctrl+Enter (⌘Enter) sends, as set; the other one starts a new line. */
+  const sends = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean =>
+    sendWith === 'enter' ? !e.shiftKey : e.ctrlKey || e.metaKey
   const [text, setText] = useState('')
   const [images, setImages] = useState<ChatImage[]>([])
   /** The pasted image open full size before sending (#163). */
@@ -152,7 +159,6 @@ export function Composer({
   const [quotes, setQuotes] = useState<Quote[]>([])
   /** The quote card shown whole. */
   const [quoteOpen, setQuoteOpen] = useState<number | null>(null)
-  const [dragging, setDragging] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   const listId = useId().replace(/:/g, '')
 
@@ -359,11 +365,7 @@ export function Composer({
   }
 
   // Dropped images are read here, like a paste; other files (and too-big images) go as paths.
-  const onDrop = (e: DragEvent<HTMLDivElement>): void => {
-    setDragging(false)
-    const dropped = [...e.dataTransfer.files]
-    if (!dropped.length) return
-    e.preventDefault()
+  const takeDropped = (dropped: File[]): void => {
     void Promise.all(
       dropped.map(async (f) => ({ image: await readImage(f), path: filePath?.(f) ?? '' }))
     ).then((read) =>
@@ -373,6 +375,44 @@ export function Composer({
       })
     )
   }
+
+  // The whole chat takes them, not only the box (#175).
+  const takeRef = useRef(takeDropped)
+  useEffect(() => {
+    takeRef.current = takeDropped
+  })
+  useEffect(() => {
+    const root = ref.current?.closest<HTMLElement>('.chat')
+    if (!root) return
+    const show = (on: boolean): void => {
+      root.classList.toggle('filed', on)
+    }
+    const over = (e: globalThis.DragEvent): void => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+      show(true)
+    }
+    const leave = (e: globalThis.DragEvent): void => {
+      if (!root.contains(e.relatedTarget as Node | null)) show(false)
+    }
+    const drop = (e: globalThis.DragEvent): void => {
+      show(false)
+      const files = [...(e.dataTransfer?.files ?? [])]
+      if (!files.length) return
+      e.preventDefault()
+      takeRef.current(files)
+    }
+    root.addEventListener('dragover', over)
+    root.addEventListener('dragleave', leave)
+    root.addEventListener('drop', drop)
+    return () => {
+      show(false)
+      root.removeEventListener('dragover', over)
+      root.removeEventListener('dragleave', leave)
+      root.removeEventListener('drop', drop)
+    }
+  }, [])
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>): void => {
     const files = [...e.clipboardData.items]
@@ -389,7 +429,7 @@ export function Composer({
   }
 
   return (
-    <div className={`cc${busy ? ' busy' : ''}${dragging ? ' drop' : ''}${waiting ? ' wait' : ''}`}>
+    <div className={`cc${busy ? ' busy' : ''}${waiting ? ' wait' : ''}`}>
       {open ? (
         <SlashMenu
           id={listId}
@@ -401,19 +441,7 @@ export function Composer({
           onHover={setActive}
         />
       ) : null}
-      <div
-        className={`cc-box${listening ? ' listening' : ''}`}
-        onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes('Files')) return
-          e.preventDefault()
-          e.dataTransfer.dropEffect = 'copy'
-          setDragging(true)
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
-        }}
-        onDrop={onDrop}
-      >
+      <div className={`cc-box${listening ? ' listening' : ''}`}>
         {quotes.length ? (
           <div className="cc-quotes" aria-label="Quoted">
             {quotes.map((q, i) => (
@@ -626,7 +654,7 @@ export function Composer({
               setDismissed(text)
               return
             }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && sends(e)) {
               e.preventDefault()
               send()
             } else if (e.key === 'Escape' && busy) {
@@ -637,6 +665,13 @@ export function Composer({
         />
         <div className="cc-row">
           <div className="cc-meta">{model}</div>
+          <div className="cc-folder">
+            {meta.filter(Boolean).map((m) => (
+              <span key={m} title={m}>
+                {m}
+              </span>
+            ))}
+          </div>
           {onPickFiles ? (
             <button
               className="cc-btn attach"
@@ -706,7 +741,7 @@ export function Composer({
           <button
             className="cc-btn send"
             aria-label="Send (Enter)"
-            title={busy ? 'Queue message (Enter)' : 'Send (Enter)'}
+            title={busy && !steer ? 'Queue message (Enter)' : 'Send (Enter)'}
             disabled={!canSend}
             onClick={send}
           >
@@ -784,13 +819,6 @@ export function Composer({
           </button>
         </form>
       ) : null}
-      <div className="cc-folder">
-        {meta.filter(Boolean).map((m) => (
-          <span key={m} title={m}>
-            {m}
-          </span>
-        ))}
-      </div>
     </div>
   )
 }

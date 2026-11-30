@@ -470,6 +470,58 @@ pub fn prune_checkpoints(
     }
 }
 
+/// One of our refs: `<CHECKPOINT_NS>/<pane>/<turn>[.end]` or `<UNDO_NS>/<pane>`, nothing else.
+fn is_our_ref(name: &str) -> bool {
+    if let Some(pane) = name.strip_prefix(UNDO_NS).and_then(|r| r.strip_prefix('/')) {
+        return is_checkpoint_key(pane);
+    }
+    name.strip_prefix(CHECKPOINT_NS)
+        .and_then(|r| r.strip_prefix('/'))
+        .and_then(|r| r.split_once('/'))
+        .is_some_and(|(pane, turn)| {
+            is_checkpoint_key(pane) && is_checkpoint_key(turn.strip_suffix(END).unwrap_or(turn))
+        })
+}
+
+/// Deletes every chat's checkpoints and undo refs made before `before` (Unix seconds) in the
+/// repo `cwd` is in (settings, `checkpointKeepDays`); returns how many refs went. Only refs of
+/// ours, each only while it still points at the old commit.
+pub fn prune_checkpoints_before(git: &GitCli, cwd: &Path, before: i64) -> Result<usize, String> {
+    let Some(repo) = open(git, cwd)? else {
+        return Ok(0);
+    };
+    let out = git
+        .run(
+            &[
+                "for-each-ref",
+                "--format=%(refname)%00%(objectname)%00%(creatordate:unix)",
+                CHECKPOINT_NS,
+                UNDO_NS,
+            ],
+            &repo.top,
+            false,
+        )
+        .map_err(git_err)?;
+    let mut gone = 0;
+    for line in out.lines() {
+        let mut f = line.split('\0');
+        let (Some(name), Some(commit), Some(time)) = (f.next(), f.next(), f.next()) else {
+            continue;
+        };
+        // A date git could not give is never old.
+        if !is_our_ref(name) || time.trim().parse::<i64>().map_or(true, |t| t >= before) {
+            continue;
+        }
+        if git
+            .run(&["update-ref", "-d", name, commit], &repo.top, false)
+            .is_ok()
+        {
+            gone += 1;
+        }
+    }
+    Ok(gone)
+}
+
 /// The chat was deleted: all its checkpoints and its undo ref go.
 pub fn delete_checkpoints(git: &GitCli, cwd: &Path, pane: &str) -> Result<usize, String> {
     if !is_checkpoint_key(pane) {
@@ -726,6 +778,29 @@ mod tests {
         for bad in ["", "a/b", "..", "u.end", "a b", "x:y", &"x".repeat(65)] {
             assert_eq!(checkpoint_ref("p", bad), None, "{bad}");
             assert_eq!(checkpoint_ref(bad, "u-1"), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_our_own_refs_are_ours() {
+        for ok in [
+            "refs/wraithgrid/checkpoints/p-1/u-3",
+            "refs/wraithgrid/checkpoints/p-1/u-3.end",
+            "refs/wraithgrid/undo/p-1",
+        ] {
+            assert!(is_our_ref(ok), "{ok}");
+        }
+        for no in [
+            "refs/heads/main",
+            "refs/tags/v1",
+            "refs/wraithgrid/checkpoints",
+            "refs/wraithgrid/checkpoints/p-1",
+            "refs/wraithgrid/checkpoints/p-1/u-3/x",
+            "refs/wraithgrid/checkpointsx/p-1/u-3",
+            "refs/wraithgrid/undo/p-1/x",
+            "refs/wraithgrid/other/p-1",
+        ] {
+            assert!(!is_our_ref(no), "{no}");
         }
     }
 

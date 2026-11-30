@@ -3,11 +3,13 @@
 //! the claudemod.com community list, and downloaded mods in ~/.wraithgrid/mods.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use wraithgrid_core::config::Config;
-use wraithgrid_core::paths::home_dir;
+use wraithgrid_core::paths::{current_user_data_dir, home_dir};
+use wraithgrid_core::prefs;
 use wraithgrid_mods::catalog::{clone_mod, pull_mod};
 use wraithgrid_mods::mods::ClaudeCli;
 use wraithgrid_mods::{
@@ -31,6 +33,95 @@ pub fn setup(app: &AppHandle) {
         )),
         community: Arc::default(),
     });
+    let app = app.clone();
+    std::thread::Builder::new()
+        .name("mods-update".into())
+        .spawn(move || {
+            std::thread::sleep(UPDATE_FIRST);
+            loop {
+                update_all(&app);
+                std::thread::sleep(UPDATE_LOOK);
+            }
+        })
+        .expect("mods update thread");
+}
+
+/// After a start, and between looks at whether a day has passed.
+const UPDATE_FIRST: Duration = Duration::from_secs(2 * 60);
+const UPDATE_LOOK: Duration = Duration::from_secs(60 * 60);
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// A day since the last time (Unix seconds, as saved); never, or a clock set back: now.
+fn update_due(last: Option<&str>, now: u64) -> bool {
+    last.and_then(|t| t.trim().parse::<u64>().ok())
+        .is_none_or(|t| t > now || now - t >= DAY.as_secs())
+}
+
+/// The folder of a mod downloaded by us, as Settings saves it (`modDirName` of mods.ts).
+fn downloaded_name(dir: &str) -> Option<&str> {
+    let dir = dir.trim_end_matches(['/', '\\']);
+    let name = dir
+        .strip_prefix("~/.wraithgrid/mods/")
+        .or_else(|| dir.strip_prefix("~\\.wraithgrid\\mods\\"))?;
+    (!name.contains(['/', '\\'])).then_some(name)
+}
+
+/// Once a day (`modsAutoUpdate`): what the Update button of each installed mod does.
+fn update_all(app: &AppHandle) {
+    let cfg = config(app);
+    if !prefs::flag(&cfg.settings.prefs, "modsAutoUpdate") {
+        return;
+    }
+    let stamp = current_user_data_dir().join("mods-updated");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    if !update_due(std::fs::read_to_string(&stamp).ok().as_deref(), now) {
+        return;
+    }
+    // Before the work: one that fails is tried again tomorrow, not every hour.
+    if std::fs::write(&stamp, now.to_string()).is_err() {
+        return;
+    }
+    let manager = app.state::<Mods>().manager.clone();
+    with_deps(&cfg, |d| {
+        let mut ids: Vec<String> = manager
+            .list(d)
+            .into_iter()
+            .filter_map(|a| a.mods.ok())
+            .flatten()
+            .map(|m| m.id)
+            .collect();
+        ids.sort();
+        ids.dedup();
+        for id in ids {
+            match manager.change(d, &id, ModChange::Update) {
+                Ok(failed) => {
+                    for f in failed {
+                        eprintln!(
+                            "wraithgrid: mod {id} not updated for {}: {}",
+                            f.account, f.error
+                        );
+                    }
+                }
+                Err(e) => eprintln!("wraithgrid: mod {id} not updated: {e}"),
+            }
+        }
+    });
+    let env = env::spawn_env().into_iter().collect();
+    for name in cfg
+        .settings
+        .mod_dirs
+        .iter()
+        .filter_map(|d| downloaded_name(d))
+    {
+        match pull_mod(&home_dir(), name, &env) {
+            Ok(true) => eprintln!("wraithgrid: updated mod {name}"),
+            Ok(false) => {}
+            Err(e) => eprintln!("wraithgrid: mod {name} not updated: {e}"),
+        }
+    }
 }
 
 fn config(app: &AppHandle) -> Config {
@@ -239,4 +330,32 @@ pub async fn handle(
     Some(Ok(tauri::async_runtime::spawn_blocking(job)
         .await
         .unwrap_or(rejected)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mods_update_once_a_day() {
+        assert!(update_due(None, 5));
+        assert!(update_due(Some("junk"), 5));
+        assert!(!update_due(Some("1000\n"), 1000 + 86_399));
+        assert!(update_due(Some("1000"), 1000 + 86_400));
+        // The clock was set back.
+        assert!(update_due(Some("5000"), 10));
+    }
+
+    #[test]
+    fn only_mods_we_downloaded_are_pulled() {
+        assert_eq!(downloaded_name("~/.wraithgrid/mods/band/"), Some("band"));
+        assert_eq!(downloaded_name("~\\.wraithgrid\\mods\\band"), Some("band"));
+        for no in [
+            "~/code/band",
+            "~/.wraithgrid/mods/a/b",
+            "/x/.wraithgrid/mods/a",
+        ] {
+            assert_eq!(downloaded_name(no), None, "{no}");
+        }
+    }
 }

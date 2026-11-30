@@ -54,6 +54,7 @@ import {
   gitRaceKeepArgs,
   gitRaceDiscardArgs,
   gitCommitArgs,
+  gitDiscardArgs,
   gitLogArgs,
   gitShowArgs,
   gitSwitchArgs,
@@ -78,6 +79,10 @@ import {
   type ProjectMcpResult,
   themesDeleteArgs,
   themesExportArgs,
+  BACKUP_MAX,
+  backupOpenArgs,
+  backupSaveArgs,
+  type BackupOpenResult,
   themesSaveArgs,
   communityRepoArgs,
   communityIdArgs,
@@ -182,7 +187,10 @@ import {
   snapshotTree,
   cloneRepo,
   commitAll,
+  commitFiles,
+  discardFile,
   gitDiff,
+  isOwnWorktree,
   gitStatus,
   listBranches,
   pullRequestLink,
@@ -194,7 +202,14 @@ import {
   switchBranch,
   type GitRunner
 } from './git'
-import { accountsRoot, isStrictlyInside, resolveUserPath, themesRoot, worktreesRoot } from './paths'
+import {
+  accountsRoot,
+  isStrictlyInside,
+  newWorktreesRoot,
+  resolveUserPath,
+  themesRoot,
+  worktreesRoot
+} from './paths'
 import { deleteTheme, importTheme, listThemes, saveTheme } from './themes'
 import { CommunityThemes, repoFromUrl } from './community-themes'
 import type { Fetch } from './update-check'
@@ -769,6 +784,42 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     fail('Could not export the theme')
   )
   handle(
+    IPC.backupSave,
+    backupSaveArgs,
+    async (a): Promise<SimpleResult | null> => {
+      const win = deps.getWindow()
+      if (!win) return null
+      const res = await dialog.showSaveDialog(win, {
+        title: 'Export settings',
+        defaultPath: path.join(homeDir, 'wraithgrid-settings.json'),
+        filters: [{ name: 'Wraithgrid settings', extensions: ['json'] }]
+      })
+      if (res.canceled || !res.filePath) return null
+      await writeFileAtomic(res.filePath, a.text)
+      return { ok: true }
+    },
+    fail('Could not save the settings')
+  )
+  handle(
+    IPC.backupOpen,
+    backupOpenArgs,
+    async (): Promise<BackupOpenResult> => {
+      const win = deps.getWindow()
+      if (!win) return null
+      const res = await dialog.showOpenDialog(win, {
+        title: 'Import settings',
+        defaultPath: homeDir,
+        filters: [{ name: 'Wraithgrid settings', extensions: ['json'] }],
+        properties: ['openFile']
+      })
+      const file = res.filePaths[0]
+      if (res.canceled || !file) return null
+      if ((await stat(file)).size > BACKUP_MAX) return fail('That file is too large.')
+      return { ok: true, text: await readFile(file, 'utf8') }
+    },
+    fail('Could not read that file')
+  )
+  handle(
     IPC.themesCommunity,
     themesNoArgs,
     async (): Promise<CommunityThemesResult> => {
@@ -1226,7 +1277,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       const cwd = paneCwd(a.paneId)
       if (!cwd) return fail('That pane is gone.')
       await deps.envReady
-      return gitDiff(deps.git, cwd)
+      return gitDiff(deps.git, cwd, store.get().settings.prefs.diffIgnoreWhitespace)
     },
     fail('Could not read the diff')
   )
@@ -1241,16 +1292,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       } catch {
         return fail(`Folder not found: ${a.cwd}`)
       }
+      const root = newWorktreesRoot(homeDir, store.get().settings.prefs.worktreeFolder)
+      if (!root) return fail('The worktree folder in Settings must be a full path.')
       await deps.envReady
-      const r = await addWorktree(
-        deps.git,
-        cwd,
-        a.branch,
-        worktreesRoot(homeDir),
-        a.reuse,
-        a.from,
-        a.base
-      )
+      const r = await addWorktree(deps.git, cwd, a.branch, root, a.reuse, a.from, a.base)
       if (!r.ok) return r
       log(
         `created worktree ${contractHome(r.dir, homeDir)} on ${a.from === 'new' ? 'new ' : ''}branch ${a.branch}`
@@ -1282,12 +1327,16 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     fail('Could not clone the repository')
   )
 
-  /** A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees), or null. */
+  /**
+   * A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees, or one made in the
+   * folder chosen in Settings, which git's own dir says we made), or null.
+   */
   const ownWorktree = async (cwd: string): Promise<string | null> => {
     try {
       const dir = await realpath(resolveUserPath(cwd, homeDir))
-      const root = await realpath(worktreesRoot(homeDir))
-      return isStrictlyInside(dir, root) ? dir : null
+      const root = await realpath(worktreesRoot(homeDir)).catch(() => null)
+      if (root && isStrictlyInside(dir, root)) return dir
+      return (await isOwnWorktree(dir)) ? dir : null
     } catch {
       return null
     }
@@ -1320,8 +1369,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     fail('Could not remove the worktree')
   )
 
-  // ---- Worktree setup and races (#168): only folders under ~/.wraithgrid/worktrees, and the
-  // race's own source folder for Keep; the setup command is the project's, from main's config.
+  // ---- Worktree setup and races (#168): only worktrees Wraithgrid made, and the race's own source folder for Keep; the setup command is the project's, from main's config.
 
   handle(
     IPC.gitHead,
@@ -1436,6 +1484,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   )
 
   /** Git runs here: a pane on another machine has its folder there (H5). */
+  const NO_REMOTE_FILES = 'Files of panes on another machine can’t be chosen from here yet.'
   const remoteFail = (paneId: string): { ok: false; error: string } | null =>
     machineOfPane(store.get(), paneId)
       ? fail('Branches of panes on another machine can’t be switched from here yet.')
@@ -1476,9 +1525,26 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       const cwd = paneCwd(a.paneId)
       if (!cwd) return fail('That pane is gone.')
       await deps.envReady
-      return commitAll(deps.git, cwd, a.message)
+      if (!a.files) return commitAll(deps.git, cwd, a.message)
+      if (machineOfPane(store.get(), a.paneId)) return fail(NO_REMOTE_FILES)
+      return commitFiles(deps.git, cwd, a.message, a.files)
     },
     fail('Could not commit')
+  )
+
+  handle(
+    IPC.gitDiscard,
+    gitDiscardArgs,
+    async (a): Promise<GitActionResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      if (machineOfPane(store.get(), a.paneId)) return fail(NO_REMOTE_FILES)
+      await deps.envReady
+      const r = await discardFile(deps.git, cwd, a.path, a.stamp)
+      if (r.ok) log(`discarded a file's changes in ${contractHome(cwd, homeDir)}`)
+      return r
+    },
+    fail('Could not discard it')
   )
 
   handle(
@@ -1989,7 +2055,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         homeDir
       }),
     homeDir,
-    log
+    log,
+    listTimeoutMs: () => store.get().settings.prefs.mcpTimeout * 1000
   })
 
   /** A project's folder from the config: its own, else the one folder all its chats use. */

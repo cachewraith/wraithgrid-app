@@ -53,6 +53,8 @@ export interface UsageData {
 }
 
 export const USAGE_DAYS = 90
+/** More than this in usage.json and it isn't read at all. */
+export const USAGE_BUCKETS_MAX = 50_000
 export const EMPTY_USAGE: UsageData = { buckets: [], limits: {} }
 
 const num = z.number().finite().min(0).catch(0)
@@ -78,7 +80,7 @@ export const usageDataSchema = z.object({
         unpriced: num
       })
     )
-    .max(50_000)
+    .max(USAGE_BUCKETS_MAX)
     .catch([]),
   limits: z
     .record(
@@ -160,10 +162,11 @@ export function addTurn(
   return { ...data, buckets }
 }
 
-/** Drops days older than USAGE_DAYS. */
-export function pruneUsage(data: UsageData, now: number): UsageData {
-  const oldest = dayKeyBefore(now, USAGE_DAYS - 1)
-  return { ...data, buckets: data.buckets.filter((b) => b.day >= oldest) }
+/** Drops days older than `keepDays` (0: none), and the oldest past what a file may hold. */
+export function pruneUsage(data: UsageData, now: number, keepDays = USAGE_DAYS): UsageData {
+  const oldest = keepDays > 0 ? dayKeyBefore(now, keepDays - 1) : ''
+  const buckets = data.buckets.filter((b) => b.day >= oldest).slice(-USAGE_BUCKETS_MAX)
+  return { ...data, buckets }
 }
 
 export type UsageRange = 'today' | '7d' | '30d'

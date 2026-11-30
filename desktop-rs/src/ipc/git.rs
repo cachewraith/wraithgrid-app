@@ -2,8 +2,8 @@
 //! crate. Git runs in the pane's folder as this process's config has it, never a renderer
 //! path; every git call is blocking, so it runs on the blocking pool. `git:clone` is the one
 //! that takes a folder from the renderer: the parent the user picked for a new project.
-//! Worktree setup and races (#168) touch only folders under ~/.wraithgrid/worktrees (checked
-//! here), plus the race's own source folder for Keep; the setup command is the project's,
+//! Worktree setup and races (#168) touch only worktrees Wraithgrid made (under
+//! ~/.wraithgrid/worktrees, or marked as ours elsewhere; checked here), plus the race's own source folder for Keep; the setup command is the project's,
 //! from this process's config.
 
 use std::path::PathBuf;
@@ -13,14 +13,16 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use wraithgrid_core::config::Config;
 use wraithgrid_core::paths::{
-    contract_home, home_dir, is_strictly_inside, resolve_user_path, worktrees_root,
+    contract_home, home_dir, is_strictly_inside, new_worktrees_root, resolve_user_path,
+    worktrees_root,
 };
+use wraithgrid_core::prefs;
 use wraithgrid_git::{
-    add_worktree_from, check_worktree, clone_repo, commit_all, compare_trees, copy_setup_files,
-    discard_runner, git_diff, git_log, git_show, git_status, head_commit, keep_runner,
-    list_branches, pull_branch, pull_request_link, push_branch, remove_worktree, snapshot_tree,
-    suggest_setup_command, switch_branch, top_level_names, valid_commit_id, GitCli, GitStatus,
-    KeepHow, SwitchTarget, WorktreeFrom,
+    add_worktree_from, check_worktree, clone_repo, commit_all, commit_files, compare_trees,
+    copy_setup_files, discard_file, discard_runner, git_diff, git_log, git_show, git_status,
+    head_commit, is_own_worktree, keep_runner, list_branches, pull_branch, pull_request_link,
+    push_branch, remove_worktree, snapshot_tree, suggest_setup_command, switch_branch,
+    top_level_names, valid_commit_id, GitCli, GitStatus, KeepHow, SwitchTarget, WorktreeFrom,
 };
 
 use super::fail;
@@ -59,6 +61,23 @@ fn str_arg<'a>(payload: &'a Value, key: &str, max: usize) -> Option<&'a str> {
         .filter(|s| !s.is_empty() && s.len() <= max)
 }
 
+const NO_REMOTE_FILES: &str =
+    "Files of panes on another machine can\u{2019}t be chosen from here yet.";
+/// Bytes of a repository path (the contract counts 4096 characters).
+const FILE_PATH_MAX: usize = 4 * 4096;
+
+/// The files to commit, as the diff lists them (`gitCommitArgs`).
+fn file_list(list: &Value) -> Option<Vec<String>> {
+    let list = list.as_array().filter(|l| (1..=5000).contains(&l.len()))?;
+    list.iter()
+        .map(|f| {
+            f.as_str()
+                .filter(|s| !s.is_empty() && s.len() <= FILE_PATH_MAX)
+        })
+        .map(|f| f.map(String::from))
+        .collect()
+}
+
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     tauri::async_runtime::spawn_blocking(f)
         .await
@@ -72,13 +91,14 @@ fn action(r: Result<String, String>) -> Value {
     }
 }
 
-/// A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees), or None. The path
-/// goes to git, so dunce keeps it plain on Windows (git cannot use std's \\?\C:\ form).
+/// A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees, or one made in the
+/// folder chosen in Settings, which git's own dir says we made), or None. The path goes to git, so dunce keeps it plain on Windows (git cannot use std's \\?\C:\ form).
 fn own_worktree(cwd: &str) -> Option<PathBuf> {
     let home = home_dir();
     let dir = dunce::canonicalize(resolve_user_path(cwd, &home)).ok()?;
-    let root = dunce::canonicalize(worktrees_root(&home)).ok()?;
-    is_strictly_inside(&dir, &root).then_some(dir)
+    let inside = dunce::canonicalize(worktrees_root(&home))
+        .is_ok_and(|root| is_strictly_inside(&dir, &root));
+    (inside || is_own_worktree(&dir)).then_some(dir)
 }
 
 /// The git for a clone: a big repository takes far longer than a push, and ssh must fail
@@ -219,14 +239,18 @@ pub async fn handle(
             let Some(pane) = str_arg(&payload, "paneId", 200) else {
                 return invalid(fail("Could not read the diff"));
             };
-            match pane_cwd(&config(app), pane) {
+            let cfg = config(app);
+            let plain = prefs::flag(&cfg.settings.prefs, "diffIgnoreWhitespace");
+            match pane_cwd(&cfg, pane) {
                 None => gone(),
-                Some(cwd) => match blocking(move || git_diff(&GitCli::default(), &cwd)).await {
-                    Ok(d) => {
-                        json!({ "ok": true, "patch": d.patch, "truncated": d.truncated, "untracked": d.untracked })
+                Some(cwd) => {
+                    match blocking(move || git_diff(&GitCli::default(), &cwd, plain)).await {
+                        Ok(d) => {
+                            json!({ "ok": true, "patch": d.patch, "truncated": d.truncated, "changes": d.changes })
+                        }
+                        Err(e) => fail(e),
                     }
-                    Err(e) => fail(e),
-                },
+                }
             }
         }
         "git:worktreeAdd" => {
@@ -252,6 +276,12 @@ pub async fn handle(
                 Some(_) => return invalid(fail("Could not create the worktree")),
             };
             let home = home_dir();
+            let chosen = config(app);
+            let chosen = prefs::text(&chosen.settings.prefs, "worktreeFolder");
+            let root = match new_worktrees_root(&home, chosen) {
+                Ok(root) => root,
+                Err(e) => return Some(Ok(fail(e))),
+            };
             let cwd = resolve_user_path(cwd_arg, &home);
             match std::fs::metadata(&cwd) {
                 Err(_) => fail(format!("Folder not found: {cwd_arg}")),
@@ -259,7 +289,6 @@ pub async fn handle(
                 Ok(_) => {
                     let branch = branch.to_string();
                     let b = branch.clone();
-                    let root = worktrees_root(&home);
                     let r = blocking(move || {
                         add_worktree_from(
                             &GitCli::default(),
@@ -574,13 +603,51 @@ pub async fn handle(
             ) else {
                 return invalid(fail("Could not commit"));
             };
+            let files: Option<Vec<String>> = match payload.get("files") {
+                None | Some(Value::Null) => None,
+                Some(list) => match file_list(list) {
+                    Some(files) => Some(files),
+                    None => return invalid(fail("Could not commit")),
+                },
+            };
             let message = message.to_string();
-            match pane_cwd(&config(app), pane) {
-                None => gone(),
-                Some(cwd) => {
+            let cfg = config(app);
+            let Some(cwd) = pane_cwd(&cfg, pane) else {
+                return Some(Ok(gone()));
+            };
+            match files {
+                None => {
                     action(blocking(move || commit_all(&GitCli::default(), &cwd, &message)).await)
                 }
+                Some(_) if machine_of_pane(&cfg, pane).is_some() => fail(NO_REMOTE_FILES),
+                Some(files) => action(
+                    blocking(move || commit_files(&GitCli::default(), &cwd, &message, &files))
+                        .await,
+                ),
             }
+        }
+        "git:discard" => {
+            let (Some(pane), Some(path), Some(stamp)) = (
+                str_arg(&payload, "paneId", 200),
+                str_arg(&payload, "path", FILE_PATH_MAX),
+                str_arg(&payload, "stamp", 100),
+            ) else {
+                return invalid(fail("Could not discard it"));
+            };
+            let cfg = config(app);
+            let Some(cwd) = pane_cwd(&cfg, pane) else {
+                return Some(Ok(gone()));
+            };
+            if machine_of_pane(&cfg, pane).is_some() {
+                return Some(Ok(fail(NO_REMOTE_FILES)));
+            }
+            let (path, stamp) = (path.to_string(), stamp.to_string());
+            let shown = contract_home(&cwd.to_string_lossy(), &home_dir().to_string_lossy());
+            let r = blocking(move || discard_file(&GitCli::default(), &cwd, &path, &stamp)).await;
+            if r.is_ok() {
+                eprintln!("wraithgrid: discarded a file's changes in {shown}");
+            }
+            action(r)
         }
         "git:push" | "git:pull" | "git:openPr" => {
             let rejected = match channel {

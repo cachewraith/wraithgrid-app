@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
+use wraithgrid_core::prefs;
+
 use crate::voice::{self, Engine, Live, Recording};
 
 #[derive(Default)]
@@ -22,6 +24,13 @@ pub struct Voice {
 
 pub fn setup(app: &AppHandle) {
     app.manage(Voice::default());
+}
+
+/// The language chosen in Settings; None: detected.
+fn chosen_language(app: &AppHandle) -> Option<&'static str> {
+    let store = app.state::<super::config::Store>();
+    let store = store.0.lock().unwrap();
+    voice::language(prefs::text(&store.get().settings.prefs, "voiceLanguage"))
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
@@ -103,9 +112,12 @@ pub async fn handle(
                         let _ = engine.warm();
                     });
                     let a3 = app.clone();
-                    let live = voice::live(v.engine.clone(), rec.tap(), move |text| {
-                        super::emit(&a3, "voice:partial", json!({ "text": text }))
-                    });
+                    let live = voice::live(
+                        v.engine.clone(),
+                        rec.tap(),
+                        chosen_language(app),
+                        move |text| super::emit(&a3, "voice:partial", json!({ "text": text })),
+                    );
                     *v.live.lock().unwrap() = Some(live);
                     *v.rec.lock().unwrap() = Some(rec);
                     super::ok()
@@ -119,10 +131,12 @@ pub async fn handle(
             };
             let live = v.live.lock().unwrap().take();
             let engine = v.engine.clone();
+            let chosen = chosen_language(app);
             // What the live pass wrote down for good, plus the rest read properly now.
             let r = blocking(move || {
                 let done = live.map(Live::finish).unwrap_or_default();
-                let rest = engine.transcribe_in(&rec.finish_since(done.until), done.lang)?;
+                let rest =
+                    engine.transcribe_in(&rec.finish_since(done.until), done.lang.or(chosen))?;
                 Ok::<_, String>(voice::joined(&done.text, &rest))
             });
             match r.await {

@@ -1,3 +1,4 @@
+import type { PrefKey, Prefs } from '@shared/prefs'
 import { createContext, useContext, type ReactNode } from 'react'
 import { useStore, type StoreApi } from 'zustand'
 import type { WraithApi } from '@shared/ipc-contract'
@@ -44,4 +45,9 @@ export function useApp<T>(selector: (s: AppState) => T): T {
 /** Actions never change identity, so components can grab them without re-rendering. */
 export function useActions(): AppState {
   return useServices().store.getState()
+}
+
+/** One option of the settings screen. */
+export function usePref<K extends PrefKey>(key: K): Prefs[K] {
+  return useApp((s) => s.config.settings.prefs[key])
 }

@@ -156,6 +156,8 @@ describe('usage data', () => {
   it('keeps 90 days, and a passed limit window reads as empty', () => {
     const d = addTurn(EMPTY_USAGE, { ...owner, at: NOW - 95 * DAY, usage: turn(1) })
     expect(pruneUsage(d, NOW).buckets).toEqual([])
+    expect(pruneUsage(d, NOW, 365)).toEqual(d)
+    expect(pruneUsage(d, NOW, 0)).toEqual(d)
     expect(liveWindow({ utilization: 0.8, resetsAt: NOW - 1 }, NOW)).toEqual({
       utilization: 0,
       resetsAt: NOW - 1

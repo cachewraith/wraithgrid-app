@@ -1,16 +1,18 @@
-import { useState, type MouseEvent } from 'react'
-import { useActions, useApp } from '../app/services'
+import { useRef, useState, type MouseEvent } from 'react'
+import { useActions, useApp, useServices } from '../app/services'
 import { activeWorkspace, soloPaneId } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { PRESETS, detectPreset, type PresetId } from '../layout/presets'
 import { paneIds } from '../layout/tree'
 import {
   IconBack,
+  IconFeedback,
   IconKeyboard,
   IconPreset1,
   IconPreset2,
   IconPreset3,
   IconPreset4,
+  IconPreset6,
   IconMods,
   IconServer,
   IconMore,
@@ -22,12 +24,14 @@ import { ContextMenu, type MenuItem, type MenuPoint } from './ContextMenu'
 import { GitButton } from './GitButton'
 import { useTitleDoubleClick, WindowControls } from './TitleBar'
 import { UsageButton } from './UsageView'
+import { useSegThumb } from '../lib/seg-thumb'
 
-const PRESET_ICON: Record<PresetId, () => React.JSX.Element> = {
+export const PRESET_ICON: Record<PresetId, () => React.JSX.Element> = {
   '1': () => <IconPreset1 />,
   '2': () => <IconPreset2 />,
   '4': () => <IconPreset4 />,
-  '3': () => <IconPreset3 />
+  '3': () => <IconPreset3 />,
+  '6': () => <IconPreset6 />
 }
 
 export function TopBar() {
@@ -191,8 +195,10 @@ export function HiddenChip({ count }: { count: number }) {
 export function LayoutPresets({ children }: { children?: React.ReactNode }) {
   const actions = useActions()
   const preset = useApp((s) => detectPreset(activeWorkspace(s).layout))
+  const ref = useRef<HTMLDivElement>(null)
+  useSegThumb(ref, preset)
   return (
-    <div className="seg" role="group" aria-label="Layout preset">
+    <div className="seg thumb" role="group" aria-label="Layout preset" ref={ref}>
       {PRESETS.map((p) => (
         <button
           key={p.id}
@@ -211,8 +217,20 @@ export function LayoutPresets({ children }: { children?: React.ReactNode }) {
 }
 
 /** Shortcuts, Mods and Settings: the More menu's items (also the lone chat's ⋯, #89). */
-export function utilityItems(actions: ReturnType<typeof useActions>): MenuItem[] {
+export function utilityItems(
+  actions: ReturnType<typeof useActions>,
+  feedback: boolean
+): MenuItem[] {
   return [
+    ...(feedback
+      ? [
+          {
+            label: 'Send feedback',
+            icon: <IconFeedback small />,
+            onSelect: () => actions.openModal({ kind: 'feedback' })
+          }
+        ]
+      : []),
     {
       label: 'Keyboard shortcuts',
       kbd: SHORTCUT_HINT.shortcuts,
@@ -232,6 +250,7 @@ export function utilityItems(actions: ReturnType<typeof useActions>): MenuItem[]
 /** Shortcuts, Mods and Settings behind one button: they are also in the account menu. */
 function UtilityButtons() {
   const actions = useActions()
+  const { api } = useServices()
   const [menu, setMenu] = useState<{ at: MenuPoint; width: number } | null>(null)
   const open = (e: MouseEvent<HTMLButtonElement>): void => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -257,7 +276,7 @@ function UtilityButtons() {
           className="top-menu"
           label="More"
           onClose={() => setMenu(null)}
-          items={utilityItems(actions)}
+          items={utilityItems(actions, !!api.cloud)}
         />
       ) : null}
       <WindowControls />

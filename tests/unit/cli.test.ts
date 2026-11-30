@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IPty } from '../support/node-host/pty-types'
 import { AGENT_CLI_SPECS } from '@shared/agent-clis'
 import { parseConfig } from '@shared/schema'
@@ -293,7 +293,7 @@ describe('wraithgrid command', () => {
       onResize: (cb) => ((resized = cb), () => (resized = () => {}))
     }
     const done = run(['attach', 'alpha'], true, tty)
-    await tick(30)
+    await vi.waitFor(() => expect(written.length).toBeGreaterThan(0))
     expect(written[0]!.startsWith('\x1b[H\x1b[2J')).toBe(true)
     expect(written[0]).toContain('before attach')
     expect(ptys.get('p1')!.size).toEqual({ cols: 120, rows: 40 })

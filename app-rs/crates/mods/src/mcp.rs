@@ -26,7 +26,6 @@ use crate::util::{js_len, js_slice};
 /// The CLIs this version manages servers for; the others are left out (no command to check).
 pub const MCP_CLIS: [&str; 3] = ["claude", "codex", "agy"];
 /// `claude mcp list` health-checks every server.
-pub const LIST_TIMEOUT: Duration = Duration::from_millis(60_000);
 pub const CHANGE_TIMEOUT: Duration = Duration::from_millis(30_000);
 /// What a masked value reads as.
 pub const MASK: &str = "•••";

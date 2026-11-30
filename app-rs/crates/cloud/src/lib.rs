@@ -10,7 +10,10 @@ pub mod loopback;
 pub mod pkce;
 pub mod session;
 
-pub use api::{ApiError, Client, DeviceInfo, HttpFn, HttpRequest, HttpResponse, TokenGrant};
+pub use api::{
+    fetch_photo, image_kind, ApiError, Client, DeviceInfo, HttpFn, HttpRequest, HttpResponse,
+    TokenGrant, UploadFile,
+};
 pub use loopback::{Callback, Listener};
 pub use pkce::Pkce;
 pub use session::{install_id, write_private, SavedSession, INSTALL_ID_FILE, SESSION_FILE};
