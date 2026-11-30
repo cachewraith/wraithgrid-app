@@ -35,6 +35,9 @@ import { newWorktreesRoot } from '../../src/main/paths'
 import { lineNumbers, parsePatch, sameDiff } from '../../src/renderer/lib/diff'
 import { matches } from '../../src/renderer/lib/search'
 
+/** A name that needs quoting; Windows allows no `"` in one. */
+const ODD = process.platform === 'win32' ? 'n ü.txt' : 'n ü".txt'
+
 // An empty global git config, so the user's own config can't change results. Not
 // os.devNull: on Windows that is \\.\nul, which git refuses to open.
 const EMPTY_GITCONFIG = path.join(os.tmpdir(), `wg-empty-gitconfig-${process.pid}`)
@@ -294,7 +297,7 @@ describe('with a real repository', { timeout: REAL_GIT_TIMEOUT }, () => {
     await rm(path.join(dir, 'gone.txt'))
     await write('sub/t[1].txt', 'y\n')
     await write('sub/t1.txt', 'y\n')
-    await write('n ü".txt', 'new\n')
+    await write(ODD, 'new\n')
     await write('other.txt', 'other\n')
   }
 
@@ -307,18 +310,18 @@ describe('with a real repository', { timeout: REAL_GIT_TIMEOUT }, () => {
       ['D', null, 'gone.txt'],
       ['M', null, 'sub/t1.txt'],
       ['M', null, 'sub/t[1].txt'],
-      ['?', null, 'n ü".txt'],
+      ['?', null, ODD],
       ['?', null, 'other.txt']
     ])
     // From a subfolder too: paths are the repo's. `t[1].txt` is a name, not a pattern.
-    const files = ['d.txt', 'gone.txt', 'sub/t[1].txt', 'n ü".txt']
+    const files = ['d.txt', 'gone.txt', 'sub/t[1].txt', ODD]
     const r = await commitFiles(realGit, path.join(dir, 'sub'), 'some', files)
     expect(r.ok && r.detail).toMatch(/^Committed [0-9a-f]+$/)
     expect(
       (await realGit(['show', '--name-status', '-M', '-z', '--format=', 'HEAD'], dir))
         .split('\0')
         .filter(Boolean)
-    ).toEqual(['R100', 'c.txt', 'd.txt', 'D', 'gone.txt', 'A', 'n ü".txt', 'M', 'sub/t[1].txt'])
+    ).toEqual(['R100', 'c.txt', 'd.txt', 'D', 'gone.txt', 'A', ODD, 'M', 'sub/t[1].txt'])
     expect(await status()).toEqual([' M a.txt', 'MM b.txt', ' M sub/t1.txt', '?? other.txt'])
     expect(await realGit(['show', ':b.txt'], dir)).toBe('staged\n')
     expect(await read('b.txt')).toBe('unstaged\n')
@@ -364,7 +367,7 @@ describe('with a real repository', { timeout: REAL_GIT_TIMEOUT }, () => {
       })
     expect(await read('c.txt')).toBe('c1\nc2\nc3\n')
     expect(await read('gone.txt')).toBe('g\n')
-    expect(await discard('n ü".txt')).toEqual({ ok: true, detail: 'Deleted n ü".txt' })
+    expect(await discard(ODD)).toEqual({ ok: true, detail: `Deleted ${ODD}` })
     expect(await status()).toEqual([' M sub/t1.txt', '?? other.txt'])
   })
 
