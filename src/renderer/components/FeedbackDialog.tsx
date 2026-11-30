@@ -85,7 +85,15 @@ function Form({
   // Kept on every change, so closing the dialog any way keeps it too.
   useEffect(() => keepDraft(sent ? null : draft), [draft, sent])
 
-  const set = (next: Partial<Draft>): void => setDraft((d) => ({ ...d, ...next }))
+  const set = (next: Partial<Draft>): void => {
+    setDraft((d) => ({ ...d, ...next }))
+    setError((e) => ({
+      ...e,
+      ...('title' in next ? { title: undefined } : {}),
+      ...('details' in next ? { details: undefined } : {}),
+      ...('files' in next ? { files: undefined } : {})
+    }))
+  }
   const system = `Wraithgrid ${info.version}\n${info.platform}`
   const images = draft.files.filter((f) => isImage(f.type))
 
@@ -371,7 +379,7 @@ export function FeedbackDialog({ report }: { report?: { title: string; log: stri
   const account = useCloud()
   if (!account) return null
   return (
-    <Dialog onClose={actions.closeModal} labelledBy="fb-t" className="fb-dlg">
+    <Dialog onClose={actions.closeModal} labelledBy="fb-t" className="fb-dlg pinned">
       <Form cloud={account.cloud} report={report} onClose={actions.closeModal} />
     </Dialog>
   )

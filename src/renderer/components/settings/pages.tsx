@@ -407,21 +407,6 @@ function BranchPrefixRow() {
   )
 }
 
-function UpdateCheckRow() {
-  const id = useId()
-  const actions = useActions()
-  const on = useApp((s) => s.config.settings.checkUpdatesOnLaunch)
-  return (
-    <Row title="Check for updates at startup" id={id}>
-      <Switch
-        on={on}
-        labelledBy={id}
-        onChange={(v) => actions.updateSettings({ checkUpdatesOnLaunch: v })}
-      />
-    </Row>
-  )
-}
-
 function FeedbackRow() {
   const actions = useActions()
   const { api } = useServices()
@@ -710,7 +695,18 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     desc: 'Branches, worktree chats and the Changes panel.',
     icon: IconBranch,
     sections: [
-      { title: 'Worktrees', items: [item('Branch name prefix', BranchPrefixRow)] },
+      {
+        title: 'Worktrees',
+        items: [
+          item('Branch name prefix', BranchPrefixRow),
+          prefPick(
+            'worktreeOnDelete',
+            'When the last chat on a worktree closes',
+            ['Ask', 'Keep the folder', 'Remove the folder'],
+            'The branch and its commits stay. Uncommitted work is never removed without asking.'
+          )
+        ]
+      },
       {
         title: 'Changes panel',
         items: [
@@ -771,7 +767,6 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
       {
         items: [
           item('Updates', Updates, 'version release'),
-          item('Check for updates at startup', UpdateCheckRow),
           prefSwitch(
             'backgroundDownload',
             'Download updates in the background',

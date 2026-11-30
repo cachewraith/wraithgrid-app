@@ -766,10 +766,15 @@
 .dlg {
   animation: refresh-dlg calc(200ms * var(--motion-x)) var(--ui-ease);
 }
+/* Their own padding is even; a scrollbar takes its place only when there is one. */
+.cm,
+.dlg.pinned {
+  scrollbar-gutter: auto;
+}
 @keyframes refresh-pop {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    translate: 0 4px;
   }
 }
 @keyframes refresh-dlg {
@@ -1346,4 +1351,56 @@ button.fb-th {
 .df-pair .dl {
   min-width: 0;
   min-height: 1.55em;
+}
+.set-prof {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0 18px;
+}
+.set-prof strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.set-val {
+  color: var(--mu);
+}
+/* An empty project: text and buttons, where the first message box will be. */
+.empty {
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 24px;
+  text-align: left;
+}
+.empty-in {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  max-width: 748px;
+  margin: 0 auto;
+  padding-bottom: 12px;
+}
+.empty h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+.empty p {
+  margin: 0 0 12px;
+  color: var(--fa);
+  font-size: 13px;
+}
+.empty-lay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  margin-top: 14px;
+  color: var(--fa);
+  font-size: 13px;
+}
+.empty-lay > span {
+  margin-right: 6px;
 }

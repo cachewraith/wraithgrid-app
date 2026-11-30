@@ -302,6 +302,8 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await scroll.hover()
     await win.mouse.wheel(0, -12)
     await expect(latest).toBeVisible()
+    // The button shows on the wheel event; the 12px themselves are scrolled a moment later.
+    await win.waitForTimeout(150)
     const paused = await scroll.evaluate((el) => ({ top: el.scrollTop, height: el.scrollHeight }))
     await expect
       .poll(() => scroll.evaluate((el) => el.scrollHeight))

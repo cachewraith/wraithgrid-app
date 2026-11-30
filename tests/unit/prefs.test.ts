@@ -10,11 +10,16 @@ describe('settings options (#174)', () => {
       paneStyle: 'cards',
       warnAt: 81,
       statusBar: 'yes',
-      mcpTimeout: 120,
+      termLineHeight: 120,
       quietFrom: 'much too long',
       other: 1
     })
-    expect(p).toMatchObject({ paneStyle: 'cards', warnAt: 80, statusBar: false, mcpTimeout: 120 })
+    expect(p).toMatchObject({
+      paneStyle: 'cards',
+      warnAt: 80,
+      statusBar: false,
+      termLineHeight: 120
+    })
     expect(p.quietFrom).toBe('22:00')
     expect(p).not.toHaveProperty('other')
     for (const bad of [undefined, null, 3, [], 'x']) expect(parsePrefs(bad)).toEqual(DEFAULT_PREFS)

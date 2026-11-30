@@ -112,8 +112,7 @@ export function ThemeRow() {
         <div>
           <h3 id="theme-h">Theme</h3>
           <p className="ex">
-            Five built in, or your own: a theme is a small JSON file of colors you can import and
-            share.
+            Built in, or your own: a theme is a small JSON file of colors you can import and share.
           </p>
         </div>
         <div className="thm-acts">

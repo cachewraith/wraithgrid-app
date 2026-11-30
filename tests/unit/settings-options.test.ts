@@ -47,7 +47,6 @@ describe('notifications (#174)', () => {
 
 describe('switch order', () => {
   it('follows the list, or the most room', () => {
-    const base = defaultConfig()
     const acc = (id: string) => ({
       id,
       name: id,
@@ -59,7 +58,9 @@ describe('switch order', () => {
       icon: '',
       folderId: null
     })
-    const accounts = [acc('a'), acc('b'), acc('c')] as unknown as typeof base.accounts
+    const accounts = [acc('a'), acc('b'), acc('c')] as unknown as ReturnType<
+      typeof defaultConfig
+    >['accounts']
     const use = (u: number) => ({
       fiveHour: { utilization: u, resetsAt: 2e12 },
       sevenDay: null,

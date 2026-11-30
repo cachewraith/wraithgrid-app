@@ -1,187 +1,144 @@
-// Settings → General: the signed-in Wraithgrid account (wraithgrid-server), not the agent CLIs'
-// accounts. Signing in happens on the account gate (AuthGate); this edits the name, changes the
-// password (email accounts) and signs out.
+// Settings → Profile: the signed-in Wraithgrid account (wraithgrid-server), not the agent CLIs'
+// accounts. Signing in happens on the account gate (AuthGate); the name and picture are edited
+// in ProfileDialog, the password (email accounts) here.
 import { useState, type FormEvent } from 'react'
 import { useCloud } from '../app/cloud'
-import { nameProblem, newPasswordProblem } from '../lib/auth-forms'
-import { Initial } from './AccountIcon'
+import { useActions } from '../app/services'
+import { newPasswordProblem } from '../lib/auth-forms'
+import { Row } from './settings/rows'
+import { UserAvatar, useUserPhoto } from './UserAvatar'
 
 const PLAN_LABEL = { free: 'Free', pro: 'Pro', team: 'Team' } as const
 const PROVIDER_LABEL = { google: 'Google', github: 'GitHub', email: 'Email' } as const
 
-export function CloudAccountRow() {
+function PasswordRow() {
   const account = useCloud()
-  const [editing, setEditing] = useState<'name' | 'password' | null>(null)
-  const [name, setName] = useState('')
+  const [open, setOpen] = useState(false)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [done, setDone] = useState(false)
   const [busy, setBusy] = useState(false)
-
-  const user = account?.status?.user
-  if (!account || !user) return null
-  const { cloud } = account
+  if (!account) return null
 
   const close = (): void => {
-    setEditing(null)
+    setOpen(false)
     setError(null)
     setCurrent('')
     setNext('')
     setConfirm('')
   }
-  const open = (what: 'name' | 'password'): void => {
-    close()
-    setNotice(null)
-    setEditing(what)
-    if (what === 'name') setName(user.name)
-  }
-
   const save = (e: FormEvent): void => {
     e.preventDefault()
-    const problem =
-      editing === 'name'
-        ? nameProblem(name)
-        : current
-          ? newPasswordProblem(next, confirm)
-          : 'Enter your current password.'
+    const problem = current ? newPasswordProblem(next, confirm) : 'Enter your current password.'
     setError(problem)
     if (problem) return
     setBusy(true)
-    void (editing === 'name' ? cloud.updateName(name.trim()) : cloud.changePassword(current, next))
+    void account.cloud
+      .changePassword(current, next)
       .then((r) => {
         if (!r.ok) return setError(r.error)
-        setNotice(
-          editing === 'name'
-            ? 'Name saved.'
-            : 'Password changed. Your other computers were signed out.'
-        )
+        setDone(true)
         close()
       })
       .finally(() => setBusy(false))
   }
+  const field = (
+    label: string,
+    value: string,
+    set: (v: string) => void,
+    complete: 'current-password' | 'new-password'
+  ) => (
+    <label>
+      {label}
+      <input
+        className="inpt sans"
+        type="password"
+        value={value}
+        onChange={(e) => set(e.target.value)}
+        autoComplete={complete}
+        maxLength={128}
+        disabled={busy}
+      />
+    </label>
+  )
 
-  const signOut = (): void => {
-    setBusy(true)
-    void cloud.signOut().finally(() => setBusy(false))
-  }
-
+  if (!open)
+    return (
+      <Row
+        title="Password"
+        desc={done ? 'Changed. Your other computers were signed out.' : undefined}
+      >
+        <button className="btn" onClick={() => setOpen(true)}>
+          Change password
+        </button>
+      </Row>
+    )
   return (
-    <div className="srow">
-      <div>
-        <h3 id="cloud-h">Wraithgrid account</h3>
-        <p className="ex">
-          Your Wraithgrid sign-in on this computer. Agent CLI accounts are separate and stay on your
-          computer.
-        </p>
-      </div>
-      <div className="ctl" aria-labelledby="cloud-h">
-        <div className="acct-profile">
-          <Initial name={user.name} size={36} />
-          <span className="who">
-            <strong>{user.name}</strong>
-            <span className="hint">
-              {user.email} · {PLAN_LABEL[user.plan]} plan
-              {user.status === 'past_due' ? ' · payment due' : ''}
-            </span>
-            <span className="hint">
-              Signs in with {user.providers.map((p) => PROVIDER_LABEL[p]).join(', ') || 'email'}
-            </span>
-          </span>
-        </div>
-
-        {editing ? (
-          <form className="acct-forms" onSubmit={save} noValidate>
-            {editing === 'name' ? (
-              <label>
-                Name
-                <input
-                  className="inpt sans"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={100}
-                  autoComplete="name"
-                  autoFocus
-                  disabled={busy}
-                />
-              </label>
-            ) : (
-              <>
-                <label>
-                  Current password
-                  <input
-                    className="inpt sans"
-                    type="password"
-                    value={current}
-                    onChange={(e) => setCurrent(e.target.value)}
-                    autoComplete="current-password"
-                    maxLength={128}
-                    autoFocus
-                    disabled={busy}
-                  />
-                </label>
-                <label>
-                  New password (12+ characters)
-                  <input
-                    className="inpt sans"
-                    type="password"
-                    value={next}
-                    onChange={(e) => setNext(e.target.value)}
-                    autoComplete="new-password"
-                    maxLength={128}
-                    disabled={busy}
-                  />
-                </label>
-                <label>
-                  Confirm new password
-                  <input
-                    className="inpt sans"
-                    type="password"
-                    value={confirm}
-                    onChange={(e) => setConfirm(e.target.value)}
-                    autoComplete="new-password"
-                    maxLength={128}
-                    disabled={busy}
-                  />
-                </label>
-              </>
-            )}
-            {error ? (
-              <span className="hint warn" role="alert">
-                {error}
-              </span>
-            ) : null}
-            <div className="inrow">
-              <button className="btn pri" type="submit" disabled={busy}>
-                {busy ? 'Saving…' : editing === 'name' ? 'Save name' : 'Change password'}
-              </button>
-              <button className="btn gh" type="button" onClick={close} disabled={busy}>
-                Cancel
-              </button>
-            </div>
-          </form>
-        ) : (
-          <div className="inrow" style={{ marginTop: 10 }}>
-            <button className="btn" onClick={() => open('name')} disabled={busy}>
-              Edit name
-            </button>
-            {user.providers.includes('email') ? (
-              <button className="btn" onClick={() => open('password')} disabled={busy}>
-                Change password
-              </button>
-            ) : null}
-            <button className="btn" onClick={signOut} disabled={busy}>
-              Sign out
-            </button>
-          </div>
-        )}
-        {notice ? (
-          <span className="hint" role="status">
-            {notice}
+    <Row title="Password" stack>
+      <form className="acct-forms" onSubmit={save} noValidate>
+        {field('Current password', current, setCurrent, 'current-password')}
+        {field('New password (12+ characters)', next, setNext, 'new-password')}
+        {field('Confirm new password', confirm, setConfirm, 'new-password')}
+        {error ? (
+          <span className="hint warn" role="alert">
+            {error}
           </span>
         ) : null}
+        <div className="inrow">
+          <button className="btn pri" type="submit" disabled={busy}>
+            {busy ? 'Saving…' : 'Change password'}
+          </button>
+          <button className="btn gh" type="button" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </Row>
+  )
+}
+
+export function CloudAccountRow() {
+  const actions = useActions()
+  const account = useCloud()
+  const photo = useUserPhoto()
+  const [busy, setBusy] = useState(false)
+  const user = account?.status?.user
+  if (!account || !user) return null
+  const signOut = (): void => {
+    setBusy(true)
+    void account.cloud.signOut().finally(() => setBusy(false))
+  }
+  return (
+    <>
+      <div className="set-prof">
+        <UserAvatar name={user.name} size={56} photo={photo} />
+        <div className="set-tx">
+          <strong>{user.name}</strong>
+          <div className="set-d">{user.email}</div>
+        </div>
+        <button className="btn" onClick={() => actions.openModal({ kind: 'profile' })}>
+          Edit profile
+        </button>
       </div>
-    </div>
+      <Row title="Plan">
+        <span className="set-val">
+          {PLAN_LABEL[user.plan]}
+          {user.status === 'past_due' ? ' · payment due' : ''}
+        </span>
+      </Row>
+      <Row title="Signs in with">
+        <span className="set-val">
+          {user.providers.map((p) => PROVIDER_LABEL[p]).join(', ') || 'Email'}
+        </span>
+      </Row>
+      {user.providers.includes('email') ? <PasswordRow /> : null}
+      <Row title="Sign out" desc="Agent accounts on this computer keep their own logins.">
+        <button className="btn" onClick={signOut} disabled={busy}>
+          Sign out
+        </button>
+      </Row>
+    </>
   )
 }

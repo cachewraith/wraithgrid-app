@@ -1687,7 +1687,21 @@ export function createAppStore({
         // The last pane on a Wraithgrid worktree: offer to remove its folder.
         if (pane && isWorktreeCwd(pane.cwd) && !get().modal) {
           const used = get().config.workspaces.some((w) => w.panes.some((p) => p.cwd === pane.cwd))
-          if (!used) set({ modal: { kind: 'removeWorktree', cwd: pane.cwd, title: pane.title } })
+          const onDelete = get().config.settings.prefs.worktreeOnDelete
+          if (used || onDelete === 'keep') return
+          const ask = (): void => {
+            if (!get().modal)
+              set({ modal: { kind: 'removeWorktree', cwd: pane.cwd, title: pane.title } })
+          }
+          if (onDelete === 'ask') return ask()
+          // Never forced: git refuses when files changed after the check, and then it asks.
+          void (async () => {
+            const check = await api.git.checkWorktree(pane.cwd)
+            if (!check.ok || check.changed > 0) return ask()
+            const r = await api.git.removeWorktree(pane.cwd, false)
+            if (r.ok) get().forgetWorktree(pane.cwd)
+            else ask()
+          })()
         }
       },
 

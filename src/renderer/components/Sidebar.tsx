@@ -467,7 +467,7 @@ function AccountSwitcher({ compact }: { compact: boolean }) {
   const open = (e: MouseEvent<HTMLButtonElement>): void => {
     const r = e.currentTarget.getBoundingClientRect()
     // Sits on top of the button, as wide as it (a little wider than the icon rail's).
-    setMenu({ at: { x: r.left, y: r.top - 6 }, width: Math.max(r.width, 240) })
+    setMenu({ at: { x: r.left, y: r.top - 6 }, width: Math.max(r.width, 270) })
   }
   const label = current ? current.name : 'No account'
   return (

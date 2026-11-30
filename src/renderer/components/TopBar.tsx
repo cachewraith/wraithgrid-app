@@ -26,7 +26,7 @@ import { useTitleDoubleClick, WindowControls } from './TitleBar'
 import { UsageButton } from './UsageView'
 import { useSegThumb } from '../lib/seg-thumb'
 
-const PRESET_ICON: Record<PresetId, () => React.JSX.Element> = {
+export const PRESET_ICON: Record<PresetId, () => React.JSX.Element> = {
   '1': () => <IconPreset1 />,
   '2': () => <IconPreset2 />,
   '4': () => <IconPreset4 />,
