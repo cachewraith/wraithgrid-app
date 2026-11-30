@@ -1,4 +1,17 @@
-# What's new in 2.8.1: no more empty window
+# What's new in 2.8.2: a tidy chat box
+
+*v2.8.2 · 2026-11-30*
+
+The buttons in the chat box were out of place since 2.8.0. This update puts them back.
+
+| Fix | What changed |
+|---|---|
+| Race button floating out of line and a too-tall chat box | The chat box's buttons sit in one row again, and the box is its normal height |
+| Grey circle behind the Send later clock | Send later looks like the other buttons, also when there is nothing to send yet |
+
+---
+
+## Previously, in 2.8.1: no more empty window
 
 *v2.8.1 · 2026-11-29*
 

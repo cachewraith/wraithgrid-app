@@ -2,6 +2,7 @@
 
 ## 2026-11-30
 
+- [release] 2.8.2: composer buttons back in one row (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)
 - [chat] Fix: composer buttons out of line: the Race page's `.race` margin/padding also hit the composer's `.cc-btn.race` (now `.race-page > .race`), and `.cc-btn.later` had no base style so the clock showed the browser's grey button; e2e checks the row (files: src/renderer/styles/ui.css, tests/e2e/race.spec.ts)
 
 ## 2026-11-29
