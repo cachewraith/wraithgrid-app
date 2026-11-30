@@ -1,4 +1,31 @@
-# What's new in 2.8.3: no more missing MSVCP140.dll
+# What's new in 2.9.0: a new look, your profile and feedback
+
+*v2.9.0 · 2026-11-30*
+
+Wraithgrid looks and feels new: one calm sheet instead of boxes, softer controls and three new themes. Settings are sorted into pages you can search, you can set a profile photo, and send feedback from the app. Your theme, projects, chats and accounts stay as they are; new installs start on Graphite.
+
+| New | What it does |
+|---|---|
+| A new look | One sheet split by thin lines, soft buttons and fields, a roomier sidebar and message box, plain scrollbars. The Working animation is the same |
+| Graphite, Iris and Sand | Three new themes, dark and light, in Settings → Appearance |
+| Settings you can search | Pages in groups, a search over all of them, and export, import or reset of your settings |
+| Your profile | Edit your name and photo (crop, zoom, drop or pick a picture), and sign out other computers from Settings → Profile |
+| Send feedback | From the account menu, search, About or Ctrl+Shift+F, with a rating. A chat that stopped can be reported with its log |
+| Choose what to commit | The Changes panel has line numbers, a checkbox per file and discard per file |
+| Undo | Closed chats, deleted scheduled chats and canceled queued messages come back with one click |
+| 3×2 layout | Six chats side by side |
+| Notifications your way | Switch each kind on or off, pick a sound, set quiet hours, warn before a limit |
+| More options | Open at login, start in the tray, keep the computer awake, queue messages until a turn ends, voice language, message times, worktree folder, ignore whitespace, terminal cursor, bell and scrollback, beta updates and more |
+
+| Fix | What changed |
+|---|---|
+| Usage showed "–" for accounts with only a weekly limit | It shows the weekly percent |
+| Chat names were cut at 48 characters | New chats keep up to 100 |
+| New chats used a default account you had to manage | A new chat takes the project's account, or the one you used last |
+
+---
+
+## Previously, in 2.8.3: no more missing MSVCP140.dll
 
 *v2.8.3 · 2026-11-30*
 

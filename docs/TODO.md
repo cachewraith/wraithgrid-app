@@ -1,7 +1,7 @@
 # TODO
 
 ## Now
-- #174/#175/server#46/#47/admin#5 built on feature branches, nothing pushed. Order: (owner) make a public photos bucket with a custom domain and a private feedback bucket in R2, set `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`, `R2_FEEDBACK_BUCKET`, `R2_FEEDBACK_ACCESS_KEY_ID`, `R2_FEEDBACK_SECRET_ACCESS_KEY`, `WEBSITE_ORIGINS` on the VPS → push protocol → server (deploys) → admin, website, app. Without R2 the app hides photo upload and Attach
+- #174/#175 released in 2.9.0; server, admin and website halves are live. Profile photos are on in R2; feedback files wait for a private bucket (`R2_FEEDBACK_*` on the VPS), until then the app hides Attach
 - #174 not built: CLI update notice (the app has no source for an agent CLI's newest version). To try on real machines: open at login and keep awake on Windows/macOS, start in tray on GNOME/KDE/Windows/macOS, voice language with a mic, mods auto-update with the real claude, the beta channel once a prerelease exists; the Electron main has no open at login, tray start, keep awake, beta, mods auto-update or checkpoint pruning
 - #175: Changes (line numbers, include, discard), Undo and signed-in devices not yet clicked through in the real Tauri app, on Windows or macOS, or against the real server; no Undo where the app can't (MCP servers, browsers, deleted chats and projects)
 - #174/#175 to try: the real R2 buckets, real accounts, Windows (Tauri `dragDropEnabled` may keep dropped files from the page), macOS; the updated app over a real config (never start it on the real one)

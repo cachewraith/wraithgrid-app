@@ -2,6 +2,7 @@
 
 ## 2026-11-30
 
+- [release] 2.9.0: new look (#175), settings, profile and feedback (#174), Changes per file, Undo (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)
 - [docs] README screenshots retaken; readme-shots.spec follows the app again (files: docs/screenshots/*, tests/e2e/readme-shots.spec.ts)
 - [ui] The parts restyled after the prototype (#175): soft-fill buttons, fields, lists and dialogs, folder and branch inside the message box, no tree lines, boxes or mono labels, outline folder icon, plain scrollbars, pages on one edge, race/rewind/theme editor/add account too (files: src/renderer/styles/parts.css, src/renderer/components/{ProjectIcon.tsx,chat/Composer.tsx})
 - [settings] 14 more options: open at login, start in tray, keep awake, message while it works, voice language, message times, MCP add-to and list time, mods auto-update, worktree folder, ignore whitespace, unpair idle browsers, keep usage/checkpoints, beta channel (files: src/shared/prefs.ts, app-rs/crates/core/src/{prefs,paths,update}.rs, app-rs/crates/{git,usage,mods}, desktop-rs/src/sys/{autostart,awake,tray}.rs, desktop-rs/src/ipc/{window,config,chat,git,mcp,mods,update,usage,voice}.rs, src/renderer/lib/{chat-queue,keep-awake,team,time}.ts, src/renderer/lib/relay/host.ts, src/renderer/app/store.ts, src/renderer/components/settings/pages.tsx)
