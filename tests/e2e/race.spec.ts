@@ -85,7 +85,31 @@ test('race: start three runners, compare them, keep one, clean up the rest', asy
     await win.waitForSelector('.app .tb')
     const src = win.locator('section.pane').first()
     const box = src.getByLabel('Message', { exact: true })
+    // The composer's buttons sit in one tight, level row, with no browser button background.
+    await expect(src.locator('.cc-btn.race')).toBeVisible({ timeout: 15_000 })
+    await shot('composer-empty.png')
+    const btns = await src.locator('.cc-row > .cc-btn').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect()
+        return {
+          cls: el.className,
+          left: r.left,
+          right: r.right,
+          mid: r.top + r.height / 2,
+          w: r.width,
+          bg: getComputedStyle(el).backgroundColor
+        }
+      })
+    )
+    expect(btns.length).toBeGreaterThan(3)
+    for (const [i, b] of btns.entries()) {
+      expect(b.w, b.cls).toBe(30)
+      expect(Math.abs(b.mid - btns[0]!.mid), b.cls).toBeLessThan(1)
+      if (i) expect(b.left - btns[i - 1]!.right, b.cls).toBeLessThan(10)
+      if (!b.cls.includes('send')) expect(b.bg, b.cls).toBe('rgba(0, 0, 0, 0)')
+    }
     await box.fill('Add a greeting file')
+    await shot('composer-typed.png')
     // ---- Race this prompt: the box's text, two runners suggested, a third added.
     const raceBtn = src.getByRole('button', { name: 'Race this prompt…' })
     await expect(raceBtn).toBeEnabled({ timeout: 15_000 })
