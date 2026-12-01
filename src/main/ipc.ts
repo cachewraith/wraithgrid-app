@@ -109,6 +109,7 @@ import {
   type AccountMods,
   type AppInfo,
   type CreateDirResult,
+  type FolderFacts,
   type GitDiffResult,
   type GitStatus,
   type GitWorktreeResult,
@@ -202,6 +203,7 @@ import {
   switchBranch,
   type GitRunner
 } from './git'
+import { folderFacts, NO_FOLDER } from './git-folder'
 import {
   accountsRoot,
   isStrictlyInside,
@@ -1268,6 +1270,19 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       return gitStatus(deps.git, cwd)
     },
     noRepo
+  )
+
+  handle(
+    IPC.gitFolder,
+    gitPaneArgs,
+    async (a): Promise<FolderFacts> => {
+      const cwd = paneCwd(a.paneId)
+      const ws = store.get().workspaces.find((w) => w.panes.some((p) => p.id === a.paneId))
+      if (!cwd || ws?.machineId) return NO_FOLDER
+      await deps.envReady
+      return folderFacts(deps.git, cwd)
+    },
+    NO_FOLDER
   )
 
   handle(

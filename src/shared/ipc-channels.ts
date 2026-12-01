@@ -56,6 +56,7 @@ export const IPC = {
   gitStatus: 'git:status',
   projectSuggestIcons: 'project:suggestIcons',
   gitDiff: 'git:diff',
+  gitFolder: 'git:folder',
   gitWorktreeAdd: 'git:worktreeAdd',
   gitWorktreeCheck: 'git:worktreeCheck',
   gitWorktreeRemove: 'git:worktreeRemove',
