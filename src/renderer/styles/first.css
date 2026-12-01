@@ -94,8 +94,10 @@ button.fs-dim:hover {
   color: var(--tx);
   text-overflow: ellipsis;
 }
+/* The path's parent gives way first, then a very long branch. */
 .fs-br {
   display: flex;
+  flex: 0 0.01 auto;
   align-items: center;
   gap: 5px;
   min-width: 0;

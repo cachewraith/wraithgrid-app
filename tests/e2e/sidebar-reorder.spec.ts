@@ -87,6 +87,23 @@ test('projects are reordered by dragging, the menu and the keyboard', async () =
     await expect(row('omega')).toBeVisible()
     expect(await names()).toEqual(NAMES)
 
+    // ---- Opened projects: their panes stay mounted, and arranging never moves one in the page.
+    for (const name of ['omega', 'beta', 'alpha']) {
+      await row(name).click()
+      await win.locator('.side-chat', { hasText: `chat ${name}` }).click()
+      await expect(win.locator('section.pane:not(.hidden) .ph-title')).toHaveText(`chat ${name}`)
+    }
+    await win.evaluate(() => {
+      const layer = document.querySelector('.pane-layer')!
+      const w = window as unknown as { moved: number }
+      w.moved = 0
+      new MutationObserver((l) => l.forEach((m) => (w.moved += m.removedNodes.length))).observe(
+        layer,
+        { childList: true }
+      )
+    })
+    await win.mouse.move(700, 600)
+
     // ---- To the top: follows the pointer, the others make room, its place is kept.
     let top = (await row('alpha').boundingBox())!
     await pick(row('delta'), top.y - 4)
@@ -163,6 +180,8 @@ test('projects are reordered by dragging, the menu and the keyboard', async () =
     await win.keyboard.press('Alt+ArrowUp')
     expect(await names()).toEqual(['omega', 'beta', 'alpha', 'delta', 'gamma'])
     await settled()
+
+    expect(await win.evaluate(() => (window as unknown as { moved: number }).moved)).toBe(0)
 
     // ---- Ctrl/⌘+Shift+1 opens the new first.
     await win.keyboard.press('ControlOrMeta+Shift+1')

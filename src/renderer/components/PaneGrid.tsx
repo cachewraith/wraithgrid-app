@@ -143,11 +143,14 @@ export function PaneGrid() {
   const ws = useApp(activeWorkspace)
   const zoomedPaneId = useApp((s) => s.zoomedPaneId)
   const view = useApp((s) => s.view)
-  // Panes of every workspace opened this session stay mounted, so their sessions live on.
+  // Panes of every workspace opened this session stay mounted, so their sessions live on. In an
+  // order of their own: arranging projects (#179) must not move a pane in the document, which
+  // resets its scroll, reloads a preview and restarts its animations.
   const mountedIds = useApp(
     useShallow((s) =>
       s.config.workspaces
         .filter((w) => w.id === s.config.activeWorkspace || s.activated[w.id])
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
         .flatMap((w) => w.panes.map((p) => p.id))
     )
   )
