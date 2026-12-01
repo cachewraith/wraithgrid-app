@@ -21,6 +21,7 @@ import {
   limitAccountId,
   limitAccounts,
   limitIsFocused,
+  sideAccount,
   panesOpen,
   panesPerAccount,
   severity
@@ -420,22 +421,31 @@ export interface SessionLimit {
   /** The account the limit belongs to; named when there is more than one claude account. */
   account: { id: string; name: string } | null
   named: boolean
-  /** It is the focused chat's account; else the one new chats use (no claude chat focused). */
-  focused: boolean
+  /** The account of the chat under the pointer, of the focused one, or the one new chats use. */
+  focused: 'hover' | 'focus' | 'new'
   /** The session limit, or the weekly one when the account has only that. */
   window: 'session' | 'week'
   pct: number | null
   sev: ReturnType<typeof severity>
 }
 
-/** The session (else weekly) limit of the focused chat's account (else the default one). */
-export function useSessionLimit(newChats = false): SessionLimit {
+/**
+ * The session (else weekly) limit of the focused chat's account (else the default one). `side`:
+ * the sidebar's, which also follows the pointer over a chat.
+ */
+export function useSessionLimit(side = false): SessionLimit {
   const id = useApp((s) =>
-    newChats
-      ? (s.config.settings.defaultAccountId ?? s.config.accounts[0]?.id ?? null)
+    side
+      ? sideAccount(s.config, s.hoverPaneId, s.focusedPaneId).id
       : limitAccountId(s.config, s.focusedPaneId)
   )
-  const focused = useApp((s) => !newChats && limitIsFocused(s.config, s.focusedPaneId))
+  const focused = useApp((s): SessionLimit['focused'] =>
+    side
+      ? sideAccount(s.config, s.hoverPaneId, s.focusedPaneId).from
+      : limitIsFocused(s.config, s.focusedPaneId)
+        ? 'focus'
+        : 'new'
+  )
   const name = useApp((s) => s.config.accounts.find((a) => a.id === id)?.name ?? null)
   const named = useApp((s) => limitAccounts(s.config.accounts).length > 1)
   const lim = useApp((s) => (id ? s.usage.limits[id] : undefined))
@@ -458,8 +468,8 @@ export function sessionLimitLabel(l: SessionLimit): string {
   // With several accounts, say whose this is (#49): panes can each run another one.
   const whose =
     l.named && l.account
-      ? l.focused
-        ? ' (the focused chat’s account)'
+      ? l.focused !== 'new'
+        ? ` (the ${l.focused === 'hover' ? 'pointed-at' : 'focused'} chat’s account)`
         : ' (the account new chats use)'
       : ''
   if (l.pct !== null)

@@ -21,6 +21,7 @@ import {
   fmtUntil,
   limitAccountId,
   limitIsFocused,
+  sideAccount,
   panesOpen,
   panesPerAccount,
   severity
@@ -274,6 +275,16 @@ describe('whose limits the pill shows', () => {
     expect(limitIsFocused(config('work'), 'p-home')).toBe(true)
     expect(limitIsFocused(config('work'), 'p-gem')).toBe(false)
     expect(limitIsFocused(config('work'), null)).toBe(false)
+  })
+  it("the sidebar's: the chat under the pointer, then the focused one, then new chats'", () => {
+    const c = config('work')
+    expect(sideAccount(c, null, null)).toEqual({ id: 'work', from: 'new' })
+    expect(sideAccount(c, null, 'p-home')).toEqual({ id: 'home', from: 'focus' })
+    expect(sideAccount(c, 'p-gem', 'p-home')).toEqual({ id: 'gem', from: 'hover' })
+    // A shell runs no account, a closed pane is gone.
+    expect(sideAccount(c, 'p-sh', 'p-home')).toEqual({ id: 'home', from: 'focus' })
+    expect(sideAccount(c, 'gone', 'p-sh')).toEqual({ id: 'work', from: 'new' })
+    expect(sideAccount(config(null), null, null).id).toBe('gem')
   })
 })
 

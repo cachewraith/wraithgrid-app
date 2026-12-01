@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useActions, useApp } from '../app/services'
 import { chordKeys } from '../app/shortcuts'
 import { Dialog } from './Dialog'
+import { ProjectIcon } from './ProjectIcon'
 import { IconPlus, IconRename, IconSearch, IconTrash } from './icons'
 
 type RowMode = { kind: 'rename'; id: string; name: string } | { kind: 'delete'; id: string } | null
@@ -152,6 +153,7 @@ export function WorkspaceSwitcher() {
                   aria-selected={selected?.w.id === w.id}
                   onClick={() => actions.switchWorkspace(w.id)}
                 >
+                  <ProjectIcon icon={w.icon} />
                   <span className="tx">
                     <span className="nm">
                       {w.name} {current ? <span className="cur-tag">current</span> : null}

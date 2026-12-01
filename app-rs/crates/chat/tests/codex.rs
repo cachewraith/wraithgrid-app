@@ -447,6 +447,29 @@ fn a_resolved_request_takes_its_approval_bar_away() {
 }
 
 #[test]
+fn keeps_the_exit_code_of_a_failed_command_with_its_output() {
+    for (code, out, text, failed) in [
+        (2, json!("oh no\n"), "Exit code 2\noh no\n", true),
+        (2, json!(null), "Exit code 2", true),
+        (0, json!("fine"), "fine", false),
+        (0, json!(null), "Exit code 0", false),
+    ] {
+        let decoded = CodexAdapter::new().decode(&json!({
+            "method": "item/completed",
+            "params": { "item": {
+                "id": "c1", "type": "commandExecution", "command": "x",
+                "exitCode": code, "aggregatedOutput": out
+            } }
+        }));
+        let last = decoded.events.last().expect("a result");
+        assert_matches(
+            last,
+            json!({ "t": "toolResult", "output": text, "isError": failed }),
+        );
+    }
+}
+
+#[test]
 fn draws_edits_with_their_diff_and_hides_hidden_models() {
     let d = describe_codex_item(&json!({
         "type": "fileChange",

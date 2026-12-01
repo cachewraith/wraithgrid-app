@@ -137,6 +137,25 @@ while IFS= read -r line; do
       say '{"type":"assistant","message":{"id":"me","content":[{"type":"tool_use","id":"toolu_e","name":"Edit","input":{"file_path":"a.txt","old_string":"alpha","new_string":"alpha, edited"}}]},"parent_tool_use_id":null}'
       say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_e","content":"edited"}]},"parent_tool_use_id":null}'
       text "Edited 4 files." && result ;;
+    # #181: seven steps (a leading cd, no description; one fails, one edits), then text.
+    *'"type":"user"'*'many steps'*)
+      keep
+      here=$(pwd)
+      step() {
+        say "{\"type\":\"assistant\",\"message\":{\"id\":\"ms$1\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_s$n$1\",\"name\":\"$2\",\"input\":$3}]},\"parent_tool_use_id\":null}"
+        sleep 0.25
+        [ "$4" = wait ] && sleep 2.6
+        say "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_s$n$1\",\"is_error\":${6:-false},\"content\":\"$5\"}]},\"parent_tool_use_id\":null}"
+      }
+      n=$((n + 1))
+      step 1 Bash "{\"command\":\"cd $here && head -40 CHANGELOG.md\"}" - 'changes'
+      step 2 Bash "{\"command\":\"cd $here && git log --oneline -8\"}" - '4be19c2 feat'
+      step 3 Read "{\"file_path\":\"$here/src/app.ts\"}" - 'const a = 1'
+      step 4 Bash "{\"command\":\"cd /srv/client/backend/database && psql -c x\"}" - 'ok'
+      step 5 Bash "{\"command\":\"cd $here && bun test\"}" - 'Exit code 1\nrunning\nerror: expected 200, got 500' true
+      step 6 Edit "{\"file_path\":\"$here/src/app.ts\",\"old_string\":\"a\\nb\\nc\",\"new_string\":\"a\\nx\\ny\\nc\"}" - 'edited'
+      step 7 Bash "{\"command\":\"cd $here && bun test --again\"}" wait 'needle in the output'
+      text "All seven are done." && result ;;
     *'"type":"user"'*'slow'*)
       text "Working" "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." ;;
     *'"type":"user"'*)

@@ -2,6 +2,12 @@
 
 ## 2026-12-01
 
+- [release] 2.11.0: tool steps (#181), project icons in search (#180), sidebar usage follows the chat (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)
+- [sidebar] Usage follows the chat under the pointer, else the focused one, whatever its agent; new chats' account only without one (files: usage-format.ts, UsageView.tsx, Sidebar.tsx, Pane.tsx, store.ts)
+- [chat] Tool steps (#181): leading `cd` dropped or shown as "in …", verb column, no ticks, exit code and why, times, +/− per edit, Copy; a finished run folds to one line, the last three stay while working, nothing folds while reading further up (files: chat-steps.ts, RunLine.tsx, useFold.ts, ToolCard.tsx, ChatView.tsx, useFollow.ts, chat-thread.ts, chat.css)
+- [chat] Fix: a step left unfinished by an earlier turn showed as running again in the next one; codex failures keep their exit code when there is output (files: chat-steps.ts, src/main/chat/codex.ts, app-rs/crates/chat/src/codex.rs)
+- [search] Each project's own icon in search and Switch project (#180) (files: CommandPalette.tsx, WorkspaceSwitcher.tsx)
+- [mockup] Cleaner tool steps (folder dropped, quiet success, finished runs folded to one line), approved as B Folded in #181; no app code changed (files: ../mockups/tool-rows.html, docs/TODO.md, docs/DECISIONS.md)
 - [fix] Arranging projects no longer moves panes in the page (it reset a chat's scroll); the branch on the first screen is cut last (files: PaneGrid.tsx, first.css, sidebar-reorder.spec.ts)
 - [release] 2.10.0: first chat screen (#176), Jump to latest (#177), fast long chats (#178), drag projects (#179) (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)
 - [chat] A new chat's first screen (#176): box on top, rows from the folder (`git:folder`, Rust + Electron), starters that never send, move into a repository, worktree on send, limit and start errors, the box glides down (files: FirstScreen.tsx, first-screen.ts, first.css, ChatView.tsx, Composer.tsx, Pane.tsx, store.ts, git-folder.ts, folder.rs, desktop-rs/src/ipc/git.rs, ipc-contract.ts)

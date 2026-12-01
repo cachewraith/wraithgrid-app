@@ -1,0 +1,30 @@
+import { memo } from 'react'
+import { formatDuration, type RunHead } from '../../lib/chat-steps'
+import { IconChevron } from '../icons'
+
+/** A run of steps as one line (#181): what it did, opening to the steps. */
+export const RunLine = memo(function RunLine({
+  run,
+  label,
+  failed,
+  ms,
+  open,
+  onToggle
+}: RunHead & { run: string; onToggle: (run: string) => void }) {
+  return (
+    <div className="chat-it run-line">
+      <button className="ct-run" aria-expanded={open} onClick={() => onToggle(run)}>
+        <IconChevron small className="ct-chev" />
+        <span className="ct-sum">
+          {label}
+          {failed ? (
+            <>
+              , <em>{failed}</em>
+            </>
+          ) : null}
+        </span>
+        {ms ? <span className="ct-time">{formatDuration(ms)}</span> : null}
+      </button>
+    </div>
+  )
+})

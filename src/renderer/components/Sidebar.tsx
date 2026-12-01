@@ -51,6 +51,7 @@ import {
 } from './icons'
 import { ago } from '../lib/time'
 import { useNow } from './ProjectView'
+import { limitAccounts } from '../lib/usage-format'
 import { sessionLimitLabel, useSessionLimit, useTicker } from './UsageView'
 import { nextAccount } from '../lib/auto-switch'
 import { liveWindow, type UsageWindow as UsageWin } from '@shared/usage'
@@ -444,7 +445,8 @@ function UsageWindow({
 }
 
 /**
- * Usage under New chat and Search (#75): the account whose limits these are, a line per
+ * Usage under New chat and Search (#75): the account of the chat under the pointer, else of the
+ * focused one, else the one new chats use. A line per
  * window (5-hour, week) with its reset, colour only near the limit, and where auto-switch
  * (#61) would go. Opens the Usage screen.
  */
@@ -482,7 +484,13 @@ function SidebarUsage() {
       </span>
       {five ? <UsageWindow name="5h" w={five} now={now} mark={at} /> : null}
       {week ? <UsageWindow name="week" w={week} now={now} mark={at} /> : null}
-      {!five && !week ? <span className="su-ft">no limits yet</span> : null}
+      {!five && !week ? (
+        <span className="su-ft">
+          {account && !limitAccounts([account]).length
+            ? 'no limits from this agent'
+            : 'no limits yet'}
+        </span>
+      ) : null}
       {(five || week) && next ? (
         <span className="su-ft">
           at {at}% switches to <b>{next.name}</b>

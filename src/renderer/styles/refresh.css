@@ -359,65 +359,6 @@
     transform: translateY(4px);
   }
 }
-/* Tool steps: plain lines, one after another. */
-.chat-it.tool {
-  margin-left: 0;
-  padding-left: 0;
-  border-left: 0;
-}
-.chat-it.tool + .chat-it.tool,
-.chat-it.tool + .chat-it.tool:not(:first-child) {
-  margin-top: -6px;
-  padding-top: 0;
-}
-.ct,
-.ct.open {
-  border-color: transparent;
-  border-radius: calc(6px * var(--rs, 1));
-  background: none;
-}
-.ct-h {
-  min-height: calc(28px * var(--dens, 1));
-  padding: calc(3px * var(--dens, 1)) 6px;
-  font-size: 13px;
-}
-.ct-ic {
-  width: 16px;
-  height: 16px;
-  background: none;
-}
-.ct-state {
-  font-size: 12px;
-}
-.ct-done .ct-state {
-  color: var(--fa);
-}
-.ct-chev {
-  opacity: 0;
-}
-.ct-h:hover .ct-chev,
-.ct-h:focus-visible .ct-chev,
-.ct.open .ct-chev {
-  opacity: 1;
-}
-.ct-waiting {
-  border-color: transparent;
-  animation: none;
-}
-.ct.open .ct-inner {
-  border-top: 0;
-}
-.ct-inner > * {
-  margin-left: 30px;
-}
-.ct-code,
-.ct-diff,
-.ct-out {
-  border-radius: calc(6px * var(--rs, 1));
-}
-.ct-res {
-  padding-left: 30px;
-}
 .ct-todos {
   margin: 0;
   padding: 2px 6px 6px;
@@ -786,9 +727,7 @@
   border: 0;
 }
 .ca-preview .ct-code,
-.ca-preview .ct-diff,
-.ct-code,
-.ct-diff {
+.ca-preview .ct-diff {
   background: var(--code-bg, var(--bg2));
 }
 :root[data-theme='light'] .ca {

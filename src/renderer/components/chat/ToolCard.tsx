@@ -1,13 +1,22 @@
 import { memo, useState, type ReactNode } from 'react'
 import type { ApprovalDecision, ToolKind, ToolPreview } from '@shared/chat'
-import type { ChatItem } from '../../lib/chat-thread'
 import { usePref } from '../../app/services'
 import { plainFirstLine } from '../../lib/markdown'
-import { Markdown } from './Markdown'
+import {
+  SHOW_TIME_MS,
+  editCounts,
+  failure,
+  formatDuration,
+  stepMs,
+  stepState,
+  stepTextOf,
+  type ToolItem
+} from '../../lib/chat-steps'
+import { useTicker } from '../UsageView'
+import { CopyButton, Markdown } from './Markdown'
 import {
   IconCheck,
   IconChevron,
-  IconClose,
   IconFile,
   IconGlobe,
   IconList,
@@ -17,8 +26,6 @@ import {
   IconTerminal,
   IconTool
 } from '../icons'
-
-type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 
 const KIND_ICON: Record<ToolKind, (p: { small?: boolean }) => ReactNode> = {
   shell: IconTerminal,
@@ -40,7 +47,19 @@ const KIND_LABEL: Record<ToolKind, string> = {
   web: 'Fetched',
   agent: 'Agent',
   todo: 'Tasks',
-  other: ''
+  other: 'Used'
+}
+
+/** Asked about and not answered yet: it hasn't happened. */
+const KIND_WAITING: Record<ToolKind, string> = {
+  shell: 'Run',
+  edit: 'Edit',
+  read: 'Read',
+  search: 'Search',
+  web: 'Fetch',
+  agent: 'Agent',
+  todo: 'Tasks',
+  other: 'Use'
 }
 
 /** While it runs: the word with light passing over it, no spinner (#175). */
@@ -52,7 +71,7 @@ const KIND_RUNNING: Record<ToolKind, string> = {
   web: 'Fetching',
   agent: 'Agent',
   todo: 'Tasks',
-  other: ''
+  other: 'Using'
 }
 
 export function Preview({ preview, live = false }: { preview: ToolPreview; live?: boolean }) {
@@ -93,41 +112,37 @@ export function Preview({ preview, live = false }: { preview: ToolPreview; live?
   }
 }
 
-/** One tool call: a line that opens to its input and output. */
+/** How long a step has been running, once that is worth saying. */
+function StepClock({ since }: { since: number }) {
+  const now = useTicker(1000)
+  const ms = now - since
+  return ms >= SHOW_TIME_MS ? <span className="ct-time">{formatDuration(ms)}</span> : null
+}
+
+/** One tool call: a line that opens to its input and output (#181). */
 export const ToolCard = memo(function ToolCard({
   item,
   live,
-  cwd
+  cwd,
+  home,
+  dir
 }: {
   item: ToolItem
   /** The turn is still running, so a tool without output is still working. */
   live: boolean
   /** The pane's folder: paths inside it are shown relative. */
   cwd: string
+  home: string
+  /** Where it ran, when the row before it ran elsewhere. */
+  dir: string
 }) {
   const openByDefault = usePref('toolView') === 'open'
   const [open, setOpen] = useState(item.toolKind === 'todo' || openByDefault)
   // Input and output are drawn when it opens, and stay for the closing animation (#178).
   const [drawn, setDrawn] = useState(open)
   if (open && !drawn) setDrawn(true)
-  const Icon = KIND_ICON[item.toolKind]
-  const waiting = !!item.approval && item.approval.decided === null && live
-  const denied = item.approval?.decided === 'deny'
-  const state = waiting
-    ? 'waiting'
-    : denied
-      ? 'denied'
-      : item.output === null
-        ? live
-          ? 'running'
-          : 'stopped'
-        : item.isError
-          ? 'error'
-          : 'done'
-  const subtitle =
-    cwd && item.subtitle.startsWith(`${cwd}/`) ? item.subtitle.slice(cwd.length + 1) : item.subtitle
+  const state = stepState(item, live)
   const running = state === 'running'
-  const verb = (running ? KIND_RUNNING : KIND_LABEL)[item.toolKind]
   const hasBody = !!item.preview || !!item.output || !!item.result
   // Claude's questions (#127): one quiet line; the questions themselves are in the card below.
   const asked = item.approval?.questions?.length ?? 0
@@ -143,10 +158,7 @@ export const ToolCard = memo(function ToolCard({
     return (
       <div className={`ct ct-ask ct-${state}`}>
         <div className="ct-h">
-          <span className="ct-ic">
-            <Icon small />
-          </span>
-          <span className="ct-name">
+          <span className="ct-q">
             Claude {state === 'waiting' ? 'asks' : 'asked'} {asked}{' '}
             {asked === 1 ? 'question' : 'questions'}
           </span>
@@ -156,32 +168,54 @@ export const ToolCard = memo(function ToolCard({
       </div>
     )
   }
+  const { text, full } = stepTextOf(item, cwd, home)
+  const counts = editCounts(item)
+  const failed = state === 'error' ? failure(item) : null
+  const ms = state === 'done' || state === 'error' ? stepMs(item) : 0
+  // A task list's own answer says nothing the list doesn't.
+  const output = item.toolKind === 'todo' && !item.isError ? null : item.output
+  const copy = [
+    item.toolKind === 'shell' && item.preview?.type === 'code' ? item.preview.text : '',
+    output ?? ''
+  ]
+    .filter(Boolean)
+    .join('\n')
   return (
     <div className={`ct ct-${state}${open ? ' open' : ''}`}>
       <button
         className="ct-h"
+        title={full}
         onClick={() => hasBody && setOpen(!open)}
         aria-expanded={hasBody ? open : undefined}
         disabled={!hasBody}
       >
-        <span className="ct-ic">
-          <Icon small />
-        </span>
         <span className={`ct-name${running ? ' sweep' : ''}`}>
-          {verb && item.toolKind !== 'other' ? verb : item.name}
+          {
+            (running ? KIND_RUNNING : state === 'waiting' ? KIND_WAITING : KIND_LABEL)[
+              item.toolKind
+            ]
+          }
         </span>
-        <span className="ct-sub" title={item.subtitle}>
-          {subtitle}
+        <span className="ct-what">
+          <span className={`ct-sub${item.toolKind === 'todo' ? ' ui' : ''}`}>{text}</span>
+          {dir ? <span className="ct-dir">in {dir}</span> : null}
+          {counts ? (
+            <span className="ct-dif">
+              {counts.add ? <b>+{counts.add}</b> : null}
+              {counts.del ? <i>−{counts.del}</i> : null}
+            </span>
+          ) : null}
         </span>
-        <span className="ct-state" aria-label={state}>
-          {state === 'done' ? <IconCheck small /> : null}
-          {state === 'error' || state === 'denied' ? <IconClose small /> : null}
-          {state === 'waiting' ? 'needs approval' : null}
-          {state === 'stopped' ? 'stopped' : null}
-          {state === 'denied' ? 'denied' : null}
-        </span>
-        {hasBody ? <IconChevron small className="ct-chev" /> : null}
+        {failed ? <span className="ct-state">{failed.label}</span> : null}
+        {state === 'waiting' ? <span className="ct-state">Needs approval</span> : null}
+        {state === 'stopped' || state === 'denied' ? (
+          <span className="ct-state">{state}</span>
+        ) : null}
+        {running && item.at !== undefined ? <StepClock since={item.at} /> : null}
+        {ms >= SHOW_TIME_MS ? <span className="ct-time">{formatDuration(ms)}</span> : null}
+        {hasBody ? <IconChevron small className="ct-chev" /> : <span className="ct-nochev" />}
       </button>
+      {failed?.why && !open ? <div className="ct-why">{failed.why}</div> : null}
       {item.result && !open ? (
         <button
           className={`ct-res${item.result.ok ? '' : ' err'}`}
@@ -200,13 +234,21 @@ export const ToolCard = memo(function ToolCard({
       >
         {drawn ? (
           <div className="ct-inner">
-            {item.preview ? <Preview preview={item.preview} live={live} /> : null}
-            {item.output ? (
-              <pre className={`ct-out${item.isError ? ' err' : ''}`}>{item.output}</pre>
-            ) : null}
-            {item.result ? (
-              <div className={`ct-md${item.result.ok ? '' : ' err'}`}>
-                <Markdown text={item.result.text} />
+            {item.preview?.type === 'todos' ? <Preview preview={item.preview} live={live} /> : null}
+            {(item.preview && item.preview.type !== 'todos') || output || item.result ? (
+              <div className={`ct-det${item.preview?.type === 'todos' ? ' todo' : ''}`}>
+                {item.preview && item.preview.type !== 'todos' ? (
+                  <Preview preview={item.preview} live={live} />
+                ) : null}
+                {output ? (
+                  <pre className={`ct-out${item.isError ? ' err' : ''}`}>{output}</pre>
+                ) : null}
+                {item.result ? (
+                  <div className={`ct-md${item.result.ok ? '' : ' err'}`}>
+                    <Markdown text={item.result.text} />
+                  </div>
+                ) : null}
+                {copy ? <CopyButton text={copy} label="Copy step" /> : null}
               </div>
             ) : null}
           </div>

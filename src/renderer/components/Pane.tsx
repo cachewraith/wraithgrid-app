@@ -1,4 +1,4 @@
-import { Component, memo, useCallback, useRef, useState, type ReactNode } from 'react'
+import { Component, memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { contractHome, expandHome } from '@shared/paths'
 import { AGENT_CLI_SPECS } from '@shared/agent-clis'
@@ -109,6 +109,12 @@ export const Pane = memo(function Pane({ paneId, rect, dense, zoomed, dragDisabl
     },
     [setDropRef, setDragRef]
   )
+  // Out of sight with the pointer over it, no leave event comes.
+  const shown = !!rect
+  useEffect(() => {
+    if (!shown) return
+    return () => actions.hoverPane(paneId, false)
+  }, [actions, paneId, shown])
   // After a banner button, typing should go straight to the process.
   const focusTerminal = (): void => {
     sectionRef.current?.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')?.focus()
@@ -151,6 +157,8 @@ export const Pane = memo(function Pane({ paneId, rect, dense, zoomed, dragDisabl
       aria-label={`${pane.title} pane, ${account ? `account ${account.name}` : 'plain shell'}, ${PANE_STATUS_LABEL[status]}`}
       aria-hidden={rect ? undefined : true}
       onMouseDownCapture={() => actions.focusPane(paneId)}
+      onPointerEnter={() => actions.hoverPane(paneId, true)}
+      onPointerLeave={() => actions.hoverPane(paneId, false)}
     >
       <PaneHeader
         // Named by its first message (#176); until then its folder is over the message box.

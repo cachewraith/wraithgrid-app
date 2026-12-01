@@ -1,6 +1,8 @@
 # TODO
 
 ## Now
+- #180, #181 and the sidebar usage following the chat are released in 2.11.0. Seen headless in the Tauri app (all 11 built-in themes, 125/150%); 420 px in Electron only. Not tried: Windows, macOS, real CLIs, real long chats, a community theme. Web app rows are a follow-up (#181)
+- `git-palette.spec.ts` "sidebar pane list…" is flaky at the Remove-worktree dialog (1 in 10 on 2.10.0 too)
 - #176–#179 released in 2.10.0 (issues still open). Seen headless in the Tauri app on Linux (dark, light; fake CLIs, scratch profile). Not done: every built-in + a community theme, 125/150% zoom, a 420 px window, Windows/macOS, real CLIs and accounts; the limit state was not seen (no fake limit at 100%). Reopened chats' last line is left out (not cheap to read)
 - #178 not measured: a copy of a real long conversation in the Tauri app, 6 panes with two streaming, memory after 20 long chats against 2.9.0
 - #174/#175 released in 2.9.0; server, admin and website halves are live. Profile photos are on in R2; feedback files wait for a private bucket (`R2_FEEDBACK_*` on the VPS), until then the app hides Attach

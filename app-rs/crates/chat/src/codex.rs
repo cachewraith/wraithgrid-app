@@ -323,7 +323,11 @@ fn result_of(item: &Value) -> (String, bool) {
         "commandExecution" => {
             let code = item.get("exitCode").filter(|c| c.is_number());
             let out = s(item, "aggregatedOutput");
-            let output = if !out.is_empty() {
+            let nonzero = code.is_some_and(|c| c.as_f64() != Some(0.0));
+            let output = if !out.is_empty() && nonzero {
+                // The code first, as claude says it: the row shows it (#181).
+                format!("Exit code {}\n{out}", js_string(code))
+            } else if !out.is_empty() {
                 out.to_string()
             } else if status == "declined" {
                 "Declined".to_string()
@@ -332,7 +336,6 @@ fn result_of(item: &Value) -> (String, bool) {
             } else {
                 String::new()
             };
-            let nonzero = code.is_some_and(|c| c.as_f64() != Some(0.0));
             (output, failed || nonzero)
         }
         "mcpToolCall" => {

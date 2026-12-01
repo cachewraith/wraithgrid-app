@@ -201,9 +201,12 @@ function resultOf(item: Obj): { output: string; isError: boolean } {
     case 'commandExecution': {
       const code = typeof item.exitCode === 'number' ? item.exitCode : null
       const out = str(item.aggregatedOutput)
+      // The code first, as claude says it: the row shows it (#181).
+      const exit = code ? `Exit code ${code}` : ''
       return {
         output:
-          out || (status === 'declined' ? 'Declined' : code !== null ? `Exit code ${code}` : ''),
+          [exit, out].filter(Boolean).join('\n') ||
+          (status === 'declined' ? 'Declined' : code !== null ? `Exit code ${code}` : ''),
         isError: failed || (code !== null && code !== 0)
       }
     }

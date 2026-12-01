@@ -59,6 +59,9 @@ export type ChatItem =
       output: string | null
       isError: boolean
       approval: ToolApproval | null
+      /** When it started (after its approval) and returned (ms, #181); unset on older views. */
+      at?: number
+      endAt?: number
       /** What the task it started reported when it ended (#63), e.g. a sub-agent's answer. */
       result?: { ok: boolean; text: string }
     }
@@ -165,6 +168,10 @@ function settleApprovals(items: ChatItem[]): ChatItem[] {
       : it
   )
 }
+
+/** A step asked about starts once it is answered, not when it was asked. */
+const startedAt = (it: Extract<ChatItem, { kind: 'tool' }>, now: number): { at?: number } =>
+  it.output === null && it.at !== undefined ? { at: now } : {}
 
 const nextId = (t: ChatThread, prefix: string): [string, number] => [
   `${prefix}-${t.seq + 1}`,
@@ -288,13 +295,28 @@ export function applyChatEvent(t: ChatThread, e: ChatEvent, now: number): ChatTh
         ...t,
         items: [
           ...t.items,
-          { kind: 'tool', id: e.id, ...fields, output: null, isError: false, approval: null }
+          {
+            kind: 'tool',
+            id: e.id,
+            ...fields,
+            output: null,
+            isError: false,
+            approval: null,
+            at: now
+          }
         ]
       }
     }
     case 'toolResult': {
       const updated = updateItem(t.items, e.id, (it) =>
-        it.kind === 'tool' ? { ...it, output: e.output, isError: e.isError } : it
+        it.kind === 'tool'
+          ? {
+              ...it,
+              output: e.output,
+              isError: e.isError,
+              ...(it.at === undefined ? {} : { endAt: now })
+            }
+          : it
       )
       return updated ? { ...t, items: updated } : t
     }
@@ -332,7 +354,8 @@ export function applyChatEvent(t: ChatThread, e: ChatEvent, now: number): ChatTh
             preview: e.preview,
             output: null,
             isError: false,
-            approval
+            approval,
+            at: now
           }
         ]
       }
@@ -344,6 +367,8 @@ export function applyChatEvent(t: ChatThread, e: ChatEvent, now: number): ChatTh
         changed = true
         return {
           ...it,
+          // The wait for the answer isn't the step's time; answered here it already started.
+          ...(it.approval.decided === null ? startedAt(it, now) : {}),
           approval: {
             ...it.approval,
             decided: e.decision,
@@ -406,7 +431,7 @@ export function markAnswered(
     if (hit || it.kind !== 'tool' || it.approval?.reqId !== reqId || it.approval.decided !== null)
       return it
     hit = true
-    return { ...it, approval: { ...it.approval, decided: decision, on } }
+    return { ...it, ...startedAt(it, now), approval: { ...it.approval, decided: decision, on } }
   })
   if (!hit) return t
   const next = { ...t, items }
@@ -483,7 +508,12 @@ export function parseThread(raw: string | null): ChatThread {
       })
       .map((it): ChatItem => {
         if (it.kind === 'tool') {
-          const { result, ...rest } = it
+          const { result, at, endAt, ...fields } = it
+          const rest = {
+            ...fields,
+            ...(Number.isFinite(at) ? { at } : {}),
+            ...(Number.isFinite(endAt) ? { endAt } : {})
+          }
           const tool =
             result && typeof result.text === 'string' && typeof result.ok === 'boolean'
               ? { ...rest, result: { ok: result.ok, text: result.text } }

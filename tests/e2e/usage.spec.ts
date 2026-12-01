@@ -209,14 +209,23 @@ test("usage: the pill follows the focused chat's account and names it", async ()
     await composer.press('Enter')
     await expect(homePane.locator('.cmsg.agent').first()).toContainText('Hello from fake claude')
     await expect(pill).toHaveText('home·42%')
-    await expect(side.locator('.su-nm')).toHaveText('work')
-    await expect(side.locator('.su-win').first()).toContainText('13%')
+    await expect(side.locator('.su-nm')).toHaveText('home')
+    await expect(side.locator('.su-win').first()).toContainText('42%')
     await expect(pill).toHaveAttribute(
       'aria-label',
       'Usage: home: 42% of the current session limit (the focused chat’s account)'
     )
 
-    // The top bar follows focus; the sidebar always shows the new-chat account (#75).
+    // The sidebar also follows the pointer: over work's chat it is work's, away it is the
+    // focused chat's again. The top bar stays with the focus.
+    await workPane.hover()
+    await expect(side.locator('.su-nm')).toHaveText('work')
+    await expect(side.locator('.su-win').first()).toContainText('13%')
+    await expect(pill).toHaveText('home·42%')
+    await side.locator('.side-use').hover()
+    await expect(side.locator('.su-nm')).toHaveText('home')
+    await expect(side.locator('.su-win').first()).toContainText('42%')
+
     await workPane.getByLabel('Message', { exact: true }).click()
     await expect(pill).toHaveText('work·13%')
     await expect(side.locator('.su-nm')).toHaveText('work')

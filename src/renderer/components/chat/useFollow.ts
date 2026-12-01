@@ -227,6 +227,19 @@ export function useFollow(
     window.addEventListener('pointercancel', release)
   }, [scrollRef, unstick, toEnd])
 
+  /** Something is opened by hand: it stays where it is, however much it shows below. */
+  const hold = useCallback((): void => {
+    const el = scrollRef.current
+    if (!el || !stick.current) return
+    unstick()
+    window.clearTimeout(settle.current)
+    pausedAt.current = performance.now()
+    // What fits after all follows again.
+    settle.current = window.setTimeout(() => {
+      if (!stick.current && el.clientHeight > 0 && !showJump(false, el)) restick()
+    }, SETTLE_MS)
+  }, [scrollRef, unstick, restick])
+
   const following = useCallback((): boolean => stick.current, [])
 
   return {
@@ -240,6 +253,7 @@ export function useFollow(
     sideways,
     touchStart,
     touchMove,
-    holdScrollbar
+    holdScrollbar,
+    hold
   }
 }

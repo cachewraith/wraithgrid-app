@@ -67,6 +67,18 @@ describe('codex chat adapter (#40)', () => {
     expect(sum).toBe(44916)
   })
 
+  it('keeps the exit code of a failed command with its output (#181)', () => {
+    const done = (exitCode: number, aggregatedOutput: string | null): unknown => {
+      const item = { id: 'c1', type: 'commandExecution', command: 'x', exitCode, aggregatedOutput }
+      const out = createCodexAdapter().decode({ method: 'item/completed', params: { item } })
+      return out.events.find((e) => e.t === 'toolResult')
+    }
+    expect(done(2, 'oh no\n')).toMatchObject({ output: 'Exit code 2\noh no\n', isError: true })
+    expect(done(2, null)).toMatchObject({ output: 'Exit code 2', isError: true })
+    expect(done(0, 'fine')).toMatchObject({ output: 'fine', isError: false })
+    expect(done(0, null)).toMatchObject({ output: 'Exit code 0', isError: false })
+  })
+
   it('a resumed thread counts from its first report, not its whole history (#53)', () => {
     const a = createCodexAdapter()
     const tok = (n: number) => ({ inputTokens: n, cachedInputTokens: 0, outputTokens: 1 })
