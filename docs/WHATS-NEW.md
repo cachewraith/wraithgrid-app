@@ -1,4 +1,28 @@
-# What's new in 2.9.0: a new look, your profile and feedback
+# What's new in 2.10.0: a better first chat and fast long ones
+
+*v2.10.0 · 2026-12-01*
+
+A new chat now starts from what is in its folder, long conversations open and switch right away, and you can arrange your projects by hand. Your projects, chats and accounts stay as they are.
+
+| New | What it does |
+|---|---|
+| A new first screen | The message box is near the top, with rows from the folder itself: its repositories, or your uncommitted files and latest commits, and earlier chats |
+| Work in one of the repositories | In a folder of repositories, click one and the chat moves there before its first message. Click the folder over the box to go back |
+| Starters only fill the box | A starter, Review, Commit or a file adds to your message and never sends it. What you typed is never replaced |
+| A worktree when another agent is there | If another chat is working in the same folder, one click gives this chat its own worktree, made when you send |
+| What to do at a limit or a failed start | The first screen says what happened and offers the next step. Your draft stays |
+| Drag projects | Hold a project in the sidebar and drag it anywhere in the list. Also in its menu, or with Alt+↑ and Alt+↓ |
+| Jump to latest | A labeled button, in every pane, that says New messages when something arrived while you read further up |
+
+| Fix | What changed |
+|---|---|
+| Switching to a long chat lagged | Long chats switch about as fast as short ones, and open with their newest messages first |
+| The jump arrow showed with nothing to jump to | It shows only when the newest message is out of view |
+| A tap, or a key that scrolled nothing, stopped the chat from following | Only a real scroll up does |
+
+---
+
+## Previously, in 2.9.0: a new look, your profile and feedback
 
 *v2.9.0 · 2026-11-30*
 
