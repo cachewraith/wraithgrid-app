@@ -124,12 +124,14 @@ test("search and Switch project show each project's own icon (#180)", async () =
 
     await win.keyboard.press('Control+Shift+P')
     const search = win.getByRole('dialog', { name: 'Search panes and commands' })
-    const left: number[] = []
     for (const name of ['shop', 'api', 'notes']) {
       const row = search.getByRole('option', { name: new RegExp(`^${name}`) })
       expect(await body(row)).toBe(own[name])
-      left.push((await row.locator('.cp-tx').boundingBox())!.x)
     }
+    // At one moment: the dialog may still be coming in.
+    const left = await search
+      .locator('.cp-tx')
+      .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
     expect(new Set(left).size).toBe(1)
     await search.getByRole('option', { name: 'Switch project…' }).click()
     const list = win.getByRole('dialog', { name: 'Switch project' })
