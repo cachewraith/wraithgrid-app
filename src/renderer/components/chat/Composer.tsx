@@ -2,11 +2,13 @@ import { usePref } from '../../app/services'
 import {
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
-  type ReactNode
+  type ReactNode,
+  type RefObject
 } from 'react'
 import {
   CHAT_FILES_MAX,
@@ -48,6 +50,7 @@ import { QUOTES_MAX, makeQuote, withQuotes, type Quote } from '../../lib/quotes'
 import { NOT_BROWSING, atEdge, historyStep, type HistoryNav } from '../../lib/prompt-history'
 import { clock, insertSpoken, megabytes, percent } from '../../lib/voice'
 import type { VoiceApi } from '@shared/ipc-contract'
+import { addToDraft } from '../../lib/first-screen'
 import { useTypewriter, useVoiceTyping } from './useVoiceTyping'
 
 interface Props {
@@ -93,8 +96,20 @@ interface Props {
   }
   /** Voice typing (Tauri): the mic button; what's said goes into the box, never sent. */
   voice?: VoiceApi
+  handle?: RefObject<ComposerHandle | null>
+  /** Text came or went (the first screen steps back while there is some). */
+  onDraft?: (has: boolean) => void
+  /** ↓ in the empty box: to the rows under it; false when there are none. */
+  onDown?: () => boolean
   /** "Race this prompt…" (#168): the box's text to several agents at once; no prop, no button. */
   onRace?: (text: string) => void
+}
+
+/** What the first screen's rows do to the box (#176): add to it, queue it, focus it. */
+export interface ComposerHandle {
+  add: (text: string) => void
+  queue: (when: number | 'reset') => void
+  focus: () => void
 }
 
 const hm = (ms: number): string => toLocal(ms).slice(11)
@@ -138,6 +153,9 @@ export function Composer({
   onDropTaken,
   quote,
   voice: voiceApi,
+  handle,
+  onDraft,
+  onDown,
   onRace
 }: Props) {
   const [laterMenu, setLaterMenu] = useState<MenuPoint | null>(null)
@@ -358,6 +376,28 @@ export function Composer({
     setFiles([])
     clearParts()
   }
+
+  useImperativeHandle(handle, () => ({
+    add: (more) => {
+      const next = addToDraft(text, more)
+      nav.current = NOT_BROWSING
+      setText(next)
+      setCaret(next.length)
+      // An added `@path` is complete: no menu over it.
+      setDismissed(next)
+      placeCaret.current = { text: next, at: next.length, focus: true }
+      if (next === text) ref.current?.focus()
+    },
+    queue: (when) => {
+      if (!text.trim() || !sendLater) return
+      sendLater.onQueue(withNotes(text), when)
+      setText('')
+      clearParts()
+    },
+    focus: () => ref.current?.focus({ preventScroll: true })
+  }))
+  const hasText = text.trim().length > 0
+  useEffect(() => onDraft?.(hasText), [hasText, onDraft])
 
   const attach = (add: ChatPickResult): void => {
     setImages((cur) => [...cur, ...add.images].slice(0, CHAT_IMAGES_MAX))
@@ -639,6 +679,20 @@ export function Composer({
               !e.metaKey &&
               !e.nativeEvent.isComposing &&
               recall(e.key === 'ArrowUp' ? -1 : 1, e.currentTarget)
+            ) {
+              e.preventDefault()
+              return
+            }
+            if (
+              e.key === 'ArrowDown' &&
+              !text &&
+              !open &&
+              !e.shiftKey &&
+              !e.altKey &&
+              !e.ctrlKey &&
+              !e.metaKey &&
+              !e.nativeEvent.isComposing &&
+              onDown?.()
             ) {
               e.preventDefault()
               return

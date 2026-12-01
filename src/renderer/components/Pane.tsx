@@ -8,6 +8,7 @@ import { SHORTCUT_HINT } from '../app/shortcuts'
 import {
   accountById,
   activeWorkspace,
+  autoTitle,
   canChat,
   findPane,
   paneView,
@@ -152,7 +153,12 @@ export const Pane = memo(function Pane({ paneId, rect, dense, zoomed, dragDisabl
       onMouseDownCapture={() => actions.focusPane(paneId)}
     >
       <PaneHeader
-        title={pane.title}
+        // Named by its first message (#176); until then its folder is over the message box.
+        title={
+          isChat && !pane.hasConversation && pane.title === autoTitle(pane)
+            ? 'New chat'
+            : pane.title
+        }
         cli={pane.shell ? null : cli}
         accountName={account?.name ?? null}
         status={status}

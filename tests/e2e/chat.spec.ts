@@ -94,7 +94,7 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
 
   try {
     let { app, win } = await launch(home, userData)
-    await expect(pane(win).locator('.chat-hello')).toBeVisible()
+    await expect(pane(win).locator('.chat.first')).toBeVisible()
     await expect(composer(win)).toHaveAttribute('placeholder', /Message Claude Code/)
 
     // ---- A streamed answer, rendered as markdown, from this account's config dir.
@@ -270,7 +270,7 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await expect
       .poll(() => scroll.evaluate((el) => el.scrollHeight - el.clientHeight))
       .toBeGreaterThan(700)
-    const latest = pane(win).getByRole('button', { name: 'Scroll to the latest message' })
+    const latest = pane(win).getByRole('button', { name: /^(Jump to latest|New messages)$/ })
     if (await latest.isVisible()) await latest.click()
     // Large content growth (e.g. a tool result or loaded image) follows in one frame,
     // without an animated tail that keeps moving toward the bottom.
@@ -438,7 +438,7 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     // In the ⋯ menu now (#89); the lone chat's ⋯ is "More".
     await pane(win).getByRole('button', { name: 'More' }).click()
     await win.getByRole('menuitem', { name: 'New conversation' }).click()
-    await expect(pane(win).locator('.chat-hello')).toBeVisible()
+    await expect(pane(win).locator('.chat.first')).toBeVisible()
     await composer(win).fill('fresh')
     await composer(win).press('Enter')
     await expect(pane(win).locator('.cmsg.agent').last()).toContainText('session fake-new')

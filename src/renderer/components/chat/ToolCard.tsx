@@ -107,6 +107,9 @@ export const ToolCard = memo(function ToolCard({
 }) {
   const openByDefault = usePref('toolView') === 'open'
   const [open, setOpen] = useState(item.toolKind === 'todo' || openByDefault)
+  // Input and output are drawn when it opens, and stay for the closing animation (#178).
+  const [drawn, setDrawn] = useState(open)
+  if (open && !drawn) setDrawn(true)
   const Icon = KIND_ICON[item.toolKind]
   const waiting = !!item.approval && item.approval.decided === null && live
   const denied = item.approval?.decided === 'deny'
@@ -189,18 +192,25 @@ export const ToolCard = memo(function ToolCard({
           {plainFirstLine(item.result.text)}
         </button>
       ) : null}
-      <div className="ct-body">
-        <div className="ct-inner">
-          {item.preview ? <Preview preview={item.preview} live={live} /> : null}
-          {item.output ? (
-            <pre className={`ct-out${item.isError ? ' err' : ''}`}>{item.output}</pre>
-          ) : null}
-          {item.result ? (
-            <div className={`ct-md${item.result.ok ? '' : ' err'}`}>
-              <Markdown text={item.result.text} />
-            </div>
-          ) : null}
-        </div>
+      <div
+        className="ct-body"
+        onTransitionEnd={(e) => {
+          if (!open && e.target === e.currentTarget) setDrawn(false)
+        }}
+      >
+        {drawn ? (
+          <div className="ct-inner">
+            {item.preview ? <Preview preview={item.preview} live={live} /> : null}
+            {item.output ? (
+              <pre className={`ct-out${item.isError ? ' err' : ''}`}>{item.output}</pre>
+            ) : null}
+            {item.result ? (
+              <div className={`ct-md${item.result.ok ? '' : ' err'}`}>
+                <Markdown text={item.result.text} />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   )

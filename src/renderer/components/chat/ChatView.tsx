@@ -6,20 +6,22 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore
+  useSyncExternalStore,
+  type RefObject
 } from 'react'
 import { AGENT_CLI_LABEL, AGENT_PROVIDER_LABEL } from '@shared/agent-clis'
-import { baseName, contractHome, expandHome } from '@shared/paths'
+import { contractHome, expandHome } from '@shared/paths'
 import { useActions, useApp, useServices, usePref } from '../../app/services'
 import { accountById, findPane } from '../../app/store'
-import { pendingApproval, type ChatItem, type ChatThread } from '../../lib/chat-thread'
+import { newThread, pendingApproval, type ChatItem, type ChatThread } from '../../lib/chat-thread'
 import { buildSlashItems, leadingCommand, splitMentions, type SlashItem } from '../../lib/slash'
-import { IconArrowDown, IconClock, IconReply, IconRestart, IconRewind } from '../icons'
+import { IconClock, IconReply, IconRestart, IconRewind } from '../icons'
 import { messageTime } from '../../lib/time'
 import { fmtUntil } from '../../lib/usage-format'
 import { fmtWhen } from '@shared/schedule'
 import { useShallow } from 'zustand/react/shallow'
-import { Composer } from './Composer'
+import { Composer, type ComposerHandle } from './Composer'
+import { FirstRows, FirstWhere, useFolderFacts } from './FirstScreen'
 import { ProviderLogo } from '../ProviderLogo'
 import { cycleModes, type ChatBackgroundTask } from '@shared/chat'
 import {
@@ -32,7 +34,12 @@ import {
 import { liveWindow } from '@shared/usage'
 import { useTicker } from '../UsageView'
 import { CopyButton, Markdown } from './Markdown'
+import { useFollow, innerScrollsUp } from './useFollow'
+import { useDrawn } from './useDrawn'
+import { rowState } from '../../lib/chat-rows'
+import { JumpToLatest } from './JumpToLatest'
 import { paceStep, revealedWords } from '../../lib/stream-pace'
+import { motionMs, motionReduced } from '../../lib/motion'
 import { panelDragging } from '../../lib/panel-drag'
 import { promptHistory } from '../../lib/prompt-history'
 import { ImageViewer } from './ImageViewer'
@@ -47,17 +54,6 @@ interface Props {
   visible: boolean
   focused: boolean
 }
-
-/** Starters on a new chat's first screen: what is sent, and a line on what it does. */
-const SUGGESTIONS: { text: string; hint: string }[] = [
-  {
-    text: 'Explain how this project is put together',
-    hint: 'A map of its folders and how they fit'
-  },
-  { text: 'Review my uncommitted changes', hint: 'Before you commit them' },
-  { text: 'Find and fix a bug', hint: 'Say what goes wrong; it reproduces it first' },
-  { text: 'Write tests for the latest change', hint: 'Reads the last commit and covers it' }
-]
 
 function formatDuration(ms: number): string {
   const s = Math.round(ms / 1000)
@@ -133,7 +129,7 @@ function UserImages({
             aria-label={`Open image ${i + 1} of ${thumbs.length}`}
             onClick={() => setOpen(i)}
           >
-            <img src={src} alt="" draggable={false} />
+            <img src={src} alt="" draggable={false} decoding="async" />
           </button>
         ))}
       </div>
@@ -149,12 +145,6 @@ function UserImages({
   )
 }
 
-/** The theme or the system asks for no motion: text then appears as it arrives. */
-const motionReduced = (): boolean =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-  document.documentElement.dataset.motion === 'reduced' ||
-  document.documentElement.dataset.motion === 'off'
-
 /**
  * Streamed text revealed at a steady pace (#52), a whole word at a time (#62), instead of in the
  * bursts it arrives in. Once
@@ -162,8 +152,6 @@ const motionReduced = (): boolean =>
  */
 /** How long text must stop growing before the working line shows under it again (#129). */
 const TEXT_QUIET_MS = 1200
-/** How long after a sideways wheel the chat's own upward scroll is taken as its noise. */
-const SIDEWAYS_MS = 150
 
 function usePacedText(text: string, streaming: boolean, visible: boolean): string {
   const [paced] = useState(() => streaming && !motionReduced())
@@ -244,7 +232,22 @@ function RewindButton({ paneId, itemId }: { paneId: string; itemId: string }) {
   )
 }
 
-const Item = memo(function Item({
+/**
+ * One item with its row. Memoized, and given only what it uses (`rowState`): a switch or a turn's
+ * start renders no settled message again (#178).
+ */
+export const Row = memo(function Row({
+  enter,
+  ...item
+}: Parameters<typeof Item>[0] & { enter: boolean }) {
+  return (
+    <div className={`chat-it ${item.item.kind}${enter ? ' enter' : ''}`}>
+      <Item {...item} />
+    </div>
+  )
+})
+
+function Item({
   paneId,
   item,
   live,
@@ -327,7 +330,7 @@ const Item = memo(function Item({
         </div>
       ) : null
   }
-})
+}
 
 /**
  * A chat pane (ADR 0002): the conversation with the pane's CLI running headless. It never
@@ -355,64 +358,14 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
 
   // Follow new output while the view is at the bottom; leave it alone once scrolled up.
   const scrollRef = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  const lastScrollTop = useRef(0)
-  const [atBottom, setAtBottom] = useState(true)
-  useLayoutEffect(() => {
-    const el = scrollRef.current
-    if (el && stick.current) {
-      el.scrollTop = el.scrollHeight
-      lastScrollTop.current = el.scrollTop
-    }
-  }, [thread, visible])
-  // Paced text, images and tool details can resize between thread updates. Follow
-  // immediately: a catch-up animation makes the chat keep moving after output arrives.
-  const colRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = scrollRef.current
-    const col = colRef.current
-    if (!el || !col) return
-    const ro = new ResizeObserver(() => {
-      if (stick.current) {
-        el.scrollTop = el.scrollHeight
-        lastScrollTop.current = el.scrollTop
-      }
-    })
-    ro.observe(col)
-    // The viewport shrinks too (composer grows, approval bar, pane resize).
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const pauseFollow = (): void => {
-    stick.current = false
-    setAtBottom(false)
-  }
-  // A sideways swipe (over a wide code block) still scrolls the chat by its few px of vertical
-  // noise, sometimes: that upward move is not the reader going back.
-  const sidewaysAt = useRef(0)
-  const onScroll = (): void => {
-    const el = scrollRef.current
-    if (!el) return
-    // Content growing can increase the bottom gap before its resize callback runs.
-    // Only upward movement pauses follow; a gap by itself is not user input.
-    const maxTop = el.scrollHeight - el.clientHeight
-    const sideways = performance.now() - sidewaysAt.current < SIDEWAYS_MS
-    if (!sideways && el.scrollTop < Math.min(lastScrollTop.current, maxTop) - 0.5)
-      stick.current = false
-    lastScrollTop.current = el.scrollTop
-    // A small upward movement remains paused until the actual bottom is reached.
-    if (maxTop - el.scrollTop < 1) stick.current = true
-    if (stick.current !== atBottom) setAtBottom(stick.current)
-  }
+  const follow = useFollow(scrollRef, thread.items, visible)
+  const { colRef, onScroll, pause, toEnd } = follow
 
-  const jump = (): void => {
-    const el = scrollRef.current
-    if (!el) return
-    stick.current = true
-    setAtBottom(true)
-    el.scrollTop = el.scrollHeight
-    lastScrollTop.current = el.scrollTop
-  }
+  const {
+    first: from,
+    drawn,
+    touched
+  } = useDrawn(scrollRef, thread.items, visible, follow.following)
 
   // Items already there when the view opened, or read from disk, appear at once; new ones
   // animate in.
@@ -441,84 +394,150 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
   // Select → Reply (#164): the selection goes to the message box as a quote, once per id.
   const [quote, setQuote] = useState<{ id: number; text: string } | null>(null)
   const reply = useCallback((text: string) => setQuote((q) => ({ id: (q?.id ?? 0) + 1, text })), [])
+  // The first screen (#176): nothing was said yet. A chat reopened from disk waits for its view.
+  const [loaded, setLoaded] = useState(!pane?.hasConversation)
+  useEffect(() => {
+    let live = true
+    void chat.load(paneId).then(() => live && setLoaded(true))
+    return () => {
+      live = false
+    }
+  }, [chat, paneId])
+  const first =
+    loaded &&
+    newThread(thread) &&
+    (thread.items.length === 0 ||
+      (!pane?.hasConversation &&
+        (!!exit?.spawnError ||
+          !thread.items.some((it) => it.kind === 'notice' && it.level === 'error'))))
+  const branch = useApp((s) => s.git[paneId]?.branch ?? '')
+  const cwdAbs = expandHome(pane?.cwd ?? '', home)
+  const remote = useApp((s) => !!findPane(s.config, paneId)?.ws.machineId)
+  const facts = useFolderFacts(paneId, cwdAbs, first && visible && !remote, focused)
+  const boxRef = useRef<ComposerHandle>(null)
+  const [hasDraft, setHasDraft] = useState(false)
+  const [worktree, setWorktree] = useState(false)
+  const [making, setMaking] = useState(false)
+  const [madeError, setMadeError] = useState<string | null>(null)
+  // Another folder: what was chosen for the last one is over.
+  const [lastCwd, setLastCwd] = useState(cwdAbs)
+  if (lastCwd !== cwdAbs) {
+    setLastCwd(cwdAbs)
+    setWorktree(false)
+    setMadeError(null)
+  }
+  if (making && !first) setMaking(false)
+  const glideFrom = useRef<number | null>(null)
+  const leave = useCallback((): void => {
+    const root = scrollRef.current?.closest<HTMLElement>('.chat')
+    const box = root?.querySelector('.cc-box')
+    if (!root || !box) return
+    glideFrom.current = box.getBoundingClientRect().bottom
+    const rows = root.querySelector<HTMLElement>('.fs-rows')
+    const ms = motionMs(190)
+    if (!rows || !ms) return
+    // The rows fade where they were while the box glides past them.
+    const at = rows.getBoundingClientRect()
+    const base = root.getBoundingClientRect()
+    const ghost = rows.cloneNode(true) as HTMLElement
+    ghost.inert = true
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.classList.add('ghost')
+    ghost.style.cssText = `top:${at.top - base.top}px;left:${at.left - base.left}px;width:${at.width}px;height:${at.height}px`
+    root.append(ghost)
+    window.setTimeout(() => ghost.remove(), ms + 30)
+  }, [])
+  const firstRef = useRef(first)
+  useLayoutEffect(() => {
+    const was = firstRef.current
+    firstRef.current = first
+    const from = glideFrom.current
+    if (first || !was || from === null) return
+    glideFrom.current = null
+    const foot = scrollRef.current?.closest('.chat')?.querySelector<HTMLElement>('.chat-foot')
+    const box = foot?.querySelector('.cc-box')
+    const ms = motionMs(300)
+    if (!foot || !box || !ms) return
+    const dy = from - box.getBoundingClientRect().bottom
+    if (Math.abs(dy) > 1)
+      foot.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
+        duration: ms,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+      })
+  }, [first])
   const send = useCallback(
     (text: string, images: Parameters<typeof actions.chatSend>[2]): void => {
-      stick.current = true
-      setAtBottom(true)
+      toEnd()
+      if (firstRef.current) leave()
+      if (firstRef.current && worktree) {
+        setMaking(true)
+        setMadeError(null)
+        void actions.chatSendInWorktree(paneId, text, images).then((err) => {
+          // Until its message shows, the screen says what it waits for.
+          if (err !== null) setMaking(false)
+          setMadeError(err)
+        })
+        return
+      }
       actions.chatSubmit(paneId, text, images)
     },
-    [actions, paneId]
+    [actions, paneId, toEnd, leave, worktree]
   )
+  const toRows = useCallback((): boolean => {
+    const root = scrollRef.current?.closest('.chat')
+    const row = [
+      ...(root?.querySelectorAll<HTMLElement>('.fs-r, .fs-tb, .fs-start button') ?? [])
+    ].find((x) => x.tagName === 'BUTTON' && x.offsetParent && !(x as HTMLButtonElement).disabled)
+    row?.focus()
+    return !!row
+  }, [])
   if (!pane) return null
 
-  const cwdAbs = expandHome(pane.cwd, home)
   const cwdLabel = contractHome(cwdAbs, home)
   const cliLabel = account ? AGENT_CLI_LABEL[account.cli] : 'agent'
   const approval = thread.busy ? pendingApproval(thread) : null
   const last = thread.items[thread.items.length - 1]
   const streamingId = thread.busy && last?.kind === 'assistant' ? last.id : null
-  const ready = started && !exit
+  const ready = started && !exit && !making
 
   return (
-    <div className="chat">
+    <div className={`chat${first ? ' first' : ''}${first && hasDraft ? ' typing' : ''}`}>
       <div
         className="chat-scroll"
         ref={scrollRef}
         onScroll={onScroll}
         onWheelCapture={(e) => {
-          if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) sidewaysAt.current = performance.now()
-          else if (wheelScrollsUp(e.nativeEvent, scrollRef.current)) pauseFollow()
+          if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) follow.sideways()
+          else if (wheelScrollsUp(e.nativeEvent, scrollRef.current)) pause(true)
         }}
-        onTouchStartCapture={pauseFollow}
+        onTouchStartCapture={follow.touchStart}
+        onTouchMoveCapture={follow.touchMove}
         onPointerDown={(e) => {
           // Only a press on the scrollbar; the empty margins beside the column are not input.
           const el = e.currentTarget
-          if (e.target === el && e.nativeEvent.offsetX >= el.clientWidth) pauseFollow()
+          if (e.target === el && e.nativeEvent.offsetX >= el.clientWidth) follow.holdScrollbar()
         }}
         onKeyDownCapture={(e) => {
-          if (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey))
-            pauseFollow()
+          if (
+            (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)) &&
+            !innerScrollsUp(e.target, scrollRef.current)
+          )
+            pause()
         }}
       >
-        <div className="chat-col" ref={colRef}>
-          {thread.items.length === 0 ? (
-            <div className="chat-hello">
-              <h2>{baseName(cwdLabel) || 'This folder'}</h2>
-              <p>
-                {cliLabel}
-                {account ? ` · ${account.name}` : ''} · <span className="mono">{cwdLabel}</span>
-              </p>
-              <div className="chat-sugs">
-                {SUGGESTIONS.map((s, i) => (
-                  <button
-                    key={s.text}
-                    className="chat-sug"
-                    style={{ animationDelay: `${80 + i * 50}ms` }}
-                    disabled={!ready}
-                    onClick={() => send(s.text, [])}
-                  >
-                    {s.text}
-                    <span>{s.hint}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            thread.items.map((it, i) => {
-              return (
-                <div key={it.id} className={`chat-it ${it.kind}${i >= still ? ' enter' : ''}`}>
-                  <Item
-                    paneId={paneId}
-                    item={it}
-                    live={thread.busy}
-                    streaming={it.id === streamingId}
-                    visible={visible}
-                    cwd={cwdAbs}
-                  />
-                </div>
-              )
-            })
-          )}
+        <div className="chat-col" ref={colRef} onClickCapture={touched}>
+          {first
+            ? null
+            : drawn.map((it, i) => (
+                <Row
+                  key={it.id}
+                  paneId={paneId}
+                  item={it}
+                  enter={from + i >= still}
+                  {...rowState(it, streamingId, thread.busy, visible)}
+                  cwd={cwdAbs}
+                />
+              ))}
           {thread.busy && !approval && (!streamingId || quietKey === textKey) ? (
             <div className="chat-working" aria-live="polite">
               {account ? (
@@ -536,13 +555,21 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
         </div>
       </div>
       <ReplyButton root={scrollRef} onReply={reply} />
-      {atBottom ? null : (
-        <button className="chat-jump" aria-label="Scroll to the latest message" onClick={jump}>
-          <IconArrowDown small />
-        </button>
-      )}
+      <JumpToLatest show={follow.away} fresh={follow.fresh} onJump={toEnd} />
+      {first ? (
+        <FirstWhere
+          paneId={paneId}
+          cwdLabel={cwdLabel}
+          branch={facts === undefined ? '' : facts ? (facts.branch ?? '') : branch}
+          worktree={worktree}
+        />
+      ) : null}
       <ChatFoot
         paneId={paneId}
+        first={first}
+        box={boxRef}
+        onDraft={setHasDraft}
+        onDown={toRows}
         cliLabel={cliLabel}
         cwdLabel={cwdLabel}
         ready={ready}
@@ -558,12 +585,31 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
         quote={quote}
         onSend={send}
       />
+      {first ? (
+        <FirstRows
+          paneId={paneId}
+          cwdAbs={cwdAbs}
+          cli={account?.cli ?? null}
+          facts={remote ? null : facts}
+          box={boxRef}
+          hasDraft={hasDraft}
+          worktree={worktree}
+          making={making}
+          error={madeError}
+          onWorktree={setWorktree}
+        />
+      ) : null}
     </div>
   )
 }
 
 interface FootProps {
   paneId: string
+  /** The first screen says where it works and what is wrong; the box then doesn't. */
+  first: boolean
+  box: RefObject<ComposerHandle | null>
+  onDraft: (has: boolean) => void
+  onDown: () => boolean
   cliLabel: string
   cwdLabel: string
   ready: boolean
@@ -587,6 +633,10 @@ interface FootProps {
  */
 const ChatFoot = memo(function ChatFoot({
   paneId,
+  first,
+  box,
+  onDraft,
+  onDown,
   cliLabel,
   cwdLabel,
   ready,
@@ -738,7 +788,7 @@ const ChatFoot = memo(function ChatFoot({
           onDecide={(d) => actions.chatApprove(paneId, approval.approval!.reqId, d)}
         />
       ) : null}
-      {exit ? (
+      {exit && !(first && exit.spawnError) ? (
         <div className="chat-bar err">
           <span>
             {exit.spawnError
@@ -790,7 +840,10 @@ const ChatFoot = memo(function ChatFoot({
         autoFocus={autoFocus}
         quote={quote}
         voice={api.voice}
-        meta={[cwdLabel, branch]}
+        meta={first ? [] : [cwdLabel, branch]}
+        handle={box}
+        onDraft={onDraft}
+        onDown={first ? onDown : undefined}
         model={
           // Any CLI whose adapter reports models gets the controls.
           currentChoice || models.length || pane.model ? (
@@ -955,11 +1008,7 @@ function UserText({ text: whole }: { text: string }) {
  */
 function wheelScrollsUp(e: WheelEvent, chat: HTMLElement | null): boolean {
   if (!chat || e.deltaY >= 0 || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return false
-  for (let n = e.target as HTMLElement | null; n && n !== chat; n = n.parentElement) {
-    const y = getComputedStyle(n).overflowY
-    if ((y === 'auto' || y === 'scroll') && n.scrollTop > 0) return false
-  }
-  return true
+  return !innerScrollsUp(e.target, chat)
 }
 
 /** Memoized: a pane re-renders on every frame its box moves (a panel drag, #126); its body

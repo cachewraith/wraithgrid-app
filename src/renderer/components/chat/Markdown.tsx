@@ -11,6 +11,7 @@ import {
 import { useServices } from '../../app/services'
 import {
   isDiagram,
+  parsedMarkdown,
   parseMarkdown,
   SettleTracker,
   type Block,
@@ -215,7 +216,7 @@ function BlockView({ b, fresh = false }: { b: Block; fresh?: boolean }): ReactNo
  * (the streaming tail) ease in as they appear and fade their words in.
  */
 const Blocks = memo(function Blocks({ text, fresh = false }: { text: string; fresh?: boolean }) {
-  const blocks = useMemo(() => parseMarkdown(text), [text])
+  const blocks = useMemo(() => (fresh ? parseMarkdown(text) : parsedMarkdown(text)), [text, fresh])
   return blocks.map((b, i) => (fresh ? <FreshBlock key={i} b={b} /> : <BlockView key={i} b={b} />))
 })
 

@@ -81,7 +81,7 @@ test('New project: folder suggests the name, taken names refuse, the first chat 
     // The project exists, is active, and its first chat opened in its folder.
     await expect(dlg).toHaveCount(0)
     await expect(side.locator('.ws-row', { hasText: 'api' })).toBeVisible()
-    await expect(win.locator('section.pane .chat-hello')).toBeVisible()
+    await expect(win.locator('section.pane .chat.first')).toBeVisible()
     await expect
       .poll(() => saved()?.workspaces?.[1] ?? null)
       .toMatchObject({ name: 'api', folder: '~/code/api', accountId: 'a-work' })

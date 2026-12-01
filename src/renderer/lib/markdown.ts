@@ -300,3 +300,28 @@ export function plainFirstLine(src: string): string {
   }
   return ''
 }
+
+/** Finished text parsed before, so reopening a chat doesn't parse it again (#178); bounded. */
+const PARSED_CHARS = 3_000_000
+const parsed = new Map<string, Block[]>()
+let parsedChars = 0
+
+export function parsedMarkdown(text: string): Block[] {
+  let blocks = parsed.get(text)
+  if (blocks) {
+    // Used again: last to go.
+    parsed.delete(text)
+    parsed.set(text, blocks)
+    return blocks
+  }
+  blocks = parseMarkdown(text)
+  if (text.length > PARSED_CHARS / 4) return blocks
+  parsed.set(text, blocks)
+  parsedChars += text.length
+  for (const old of parsed.keys()) {
+    if (parsedChars <= PARSED_CHARS) break
+    parsed.delete(old)
+    parsedChars -= old.length
+  }
+  return blocks
+}
