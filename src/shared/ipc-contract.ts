@@ -538,6 +538,41 @@ export type FolderListResult =
     }
   | { ok: false; path: string; parent: string | null; error: string }
 
+/** A changed file for the first screen: path from the pane's folder; -1 lines: binary or new. */
+export interface FolderFile {
+  path: string
+  status: string
+  added: number
+  removed: number
+}
+/** A repository directly inside a pane's folder. */
+export interface FolderRepo {
+  name: string
+  branch: string | null
+  changed: number
+  added: number
+  removed: number
+  /** Its last commit; '' and 0 when it has none. */
+  subject: string
+  time: number
+}
+/**
+ * What a new chat's first screen says about its folder (#176), read only. `repo`: the folder is
+ * in one; `folder`: it isn't (its `repos` are the ones directly inside); `none`: not readable.
+ */
+export interface FolderFacts {
+  kind: 'repo' | 'folder' | 'empty' | 'none'
+  /** The folder that was read: a pane that just moved is read again. */
+  path: string
+  branch: string | null
+  changed: number
+  added: number
+  removed: number
+  files: FolderFile[]
+  commits: { sha: string; subject: string; time: number }[]
+  repos: FolderRepo[]
+}
+
 export type GitActionResult = { ok: true; detail: string } | { ok: false; error: string }
 /** `existing`: the folder already held a clone of that repository and is used as it is. */
 export type GitCloneResult =
@@ -806,6 +841,8 @@ export interface WraithApi {
   git: {
     status(paneId: string): Promise<GitStatus>
     diff(paneId: string): Promise<GitDiffResult>
+    /** The pane's folder for a new chat's first screen (#176): never a path from the renderer. */
+    folder(paneId: string): Promise<FolderFacts>
     /**
      * Creates a worktree for `cwd`'s repo on a new branch, or on one it has (`from`, #162);
      * returns its folder.

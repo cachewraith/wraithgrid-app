@@ -197,6 +197,7 @@ const api: WraithApi = {
   git: {
     status: (paneId) => call(IPC.gitStatus, { paneId }),
     diff: (paneId) => call(IPC.gitDiff, { paneId }),
+    folder: (paneId) => call(IPC.gitFolder, { paneId }),
     addWorktree: (cwd, branch, reuse = false, from = 'new', base = null) =>
       call(IPC.gitWorktreeAdd, { cwd, branch, reuse, from, base }),
     head: (cwd) => call(IPC.gitHead, { cwd }),

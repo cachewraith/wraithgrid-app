@@ -108,7 +108,7 @@ test('New project from a Git repository: checks the URL, clones it, opens the fi
     await expect(dlg).toHaveCount(0, { timeout: 30_000 })
     expect(fs.existsSync(path.join(home, 'demo', 'README.md'))).toBe(true)
     await expect(side.locator('.ws-row', { hasText: 'demo' })).toBeVisible()
-    await expect(win.locator('section.pane .chat-hello')).toBeVisible()
+    await expect(win.locator('section.pane .chat.first')).toBeVisible()
     await expect
       .poll(() => saved(userData)?.workspaces?.find((w) => w.name === 'demo') ?? null)
       .toMatchObject({ folder: '~/demo' })
@@ -155,7 +155,7 @@ test('A wraithgrid://clone link fills in New project and puts its question in th
     // The question waits in the box; the chat has no message of the user's yet.
     const box = win.locator('section.pane').getByLabel('Message', { exact: true })
     await expect(box).toHaveValue(question)
-    await expect(win.locator('section.pane .chat-hello')).toBeVisible()
+    await expect(win.locator('section.pane .chat.first')).toBeVisible()
 
     // A second launch with a link hands it to this window and exits.
     const electronBin = (await import('electron')).default as unknown as string

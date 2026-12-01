@@ -629,14 +629,6 @@ input[type='range'] {
   border-color: var(--hover-line);
   box-shadow: none;
 }
-.chat-sug {
-  border-color: transparent;
-  background: transparent;
-}
-.chat-sug:hover {
-  border-color: transparent;
-  background: var(--hover);
-}
 .chat-bg,
 .chat-bar {
   border-radius: calc(8px * var(--rs, 1));

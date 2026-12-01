@@ -73,7 +73,7 @@ test('agy chat: answer, models with effort, refused tool, stop and mode restart 
   try {
     const win = await app.firstWindow()
     await win.waitForSelector('.app .tb')
-    await expect(pane(win).locator('.chat-hello')).toBeVisible()
+    await expect(pane(win).locator('.chat.first')).toBeVisible()
     await expect(composer(win)).toHaveAttribute('placeholder', /Message Antigravity CLI/)
 
     // ---- A streamed answer, as markdown.

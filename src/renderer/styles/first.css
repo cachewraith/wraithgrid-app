@@ -1,0 +1,443 @@
+/* A new chat's first screen (#176). Reference: mockups/first-chat.html. The message box about a
+   fifth down, the rows under it; groups split by one inset hairline, rows by nothing. */
+
+.chat.first::before {
+  content: '';
+  position: static;
+  flex: 0 1 17%;
+  order: 0;
+  height: auto;
+  background: none;
+}
+.chat.first > .chat-foot::before {
+  content: none;
+}
+.chat.first > .chat-scroll,
+.chat.first > .chat-jump-at {
+  display: none;
+}
+.chat.first > .fs-where {
+  order: 1;
+}
+.chat.first > .chat-foot {
+  order: 2;
+  padding-bottom: 0;
+}
+.chat.first > .fs-rows {
+  order: 3;
+  flex: 1 1 0;
+  margin-top: 22px;
+}
+.chat.first .cc-box textarea {
+  min-height: 74px;
+}
+
+.fs-where,
+.fs-rows {
+  flex: none;
+  width: 100%;
+  max-width: calc(var(--chat-col) + 40px);
+  margin: 0 auto;
+  padding: 0 20px;
+}
+.fs-where {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 37px 2px;
+  font-size: 12.5px;
+  color: var(--fa);
+}
+.fs-where > svg,
+.fs-br > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.fs-path {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  font: 12.5px var(--font-mono, monospace);
+  white-space: nowrap;
+}
+.fs-dim {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+.fs-dim bdi {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+button.fs-dim {
+  cursor: pointer;
+}
+button.fs-dim:hover {
+  color: var(--tx);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.fs-leaf {
+  flex: none;
+  max-width: 46cqw;
+  overflow: hidden;
+  color: var(--tx);
+  text-overflow: ellipsis;
+}
+.fs-br {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-left: 8px;
+  color: var(--mu);
+}
+.ell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-rows {
+  min-height: 0;
+  padding-bottom: 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+  animation: ui-fade-in var(--ui-time) var(--ui-ease);
+}
+.fs-rows [hidden] {
+  display: none !important;
+}
+.fs-rows.ghost {
+  position: absolute;
+  z-index: 0;
+  max-width: none;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: fs-out var(--ui-time) var(--ui-ease) forwards;
+}
+@keyframes fs-out {
+  to {
+    opacity: 0;
+  }
+}
+.chat > .chat-foot {
+  position: relative;
+  z-index: 1;
+}
+
+.fs-grp + .fs-grp,
+.fs-say + .fs-grp {
+  position: relative;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.fs-grp + .fs-grp::before,
+.fs-say + .fs-grp::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 17px;
+  right: 17px;
+  height: 1px;
+  background: var(--hair);
+}
+.fs-gh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  padding: 0 9px 0 17px;
+  font-size: 12.5px;
+  color: var(--fa);
+}
+.fs-sp {
+  flex: 1;
+}
+.fs-gh button,
+.fs-start button,
+.fs-tb {
+  border: 0;
+  background: none;
+  color: var(--mu);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background var(--t-fast) var(--ui-ease),
+    color var(--t-fast) var(--ui-ease);
+}
+.fs-gh button {
+  padding: 3px 8px;
+  border-radius: calc(6px * var(--rs, 1));
+  white-space: nowrap;
+}
+.fs-gh button:hover,
+.fs-start button:hover,
+.fs-start button:focus-visible,
+.fs-tb:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tx) 5.5%, transparent);
+  color: var(--tx);
+}
+.fs-r {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto 44px;
+  align-items: center;
+  gap: 0 11px;
+  width: 100%;
+  height: calc(34px * var(--dens, 1));
+  padding: 0 17px;
+  border: 0;
+  border-radius: calc(9px * var(--rs, 1));
+  background: none;
+  color: var(--tx);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  transition: background var(--t-fast) var(--ui-ease);
+}
+button.fs-r {
+  cursor: pointer;
+}
+button.fs-r:hover {
+  background: color-mix(in srgb, var(--tx) 5.5%, transparent);
+}
+button.fs-r:focus-visible {
+  outline: 1.5px solid var(--mu);
+  outline-offset: -1.5px;
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+}
+.fs-ic {
+  display: grid;
+  place-items: center;
+  color: var(--fa);
+}
+.fs-m {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.fs-n {
+  flex: 0 1 auto;
+  min-width: 60px;
+  font-weight: 500;
+}
+.fs-n.mono {
+  font: 12.5px var(--font-mono, monospace);
+}
+.fs-d {
+  flex: 1 1 0;
+  color: var(--fa);
+  font-size: 13px;
+}
+.fs-r.repo .fs-m {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 14px;
+}
+.fs-e,
+.fs-w {
+  color: var(--fa);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fs-e .mono {
+  font: 12px var(--font-mono, monospace);
+}
+.fs-w {
+  text-align: right;
+}
+.fs-go {
+  display: none;
+  color: var(--mu);
+}
+button.fs-r:is(:hover, :focus-visible) .fs-go {
+  display: inline;
+}
+button.fs-r:is(:hover, :focus-visible) .fs-go ~ * {
+  display: none;
+}
+.fs-add,
+.fs-del {
+  margin-left: 6px;
+  font: 12px var(--font-mono, monospace);
+}
+.fs-add {
+  color: var(--ok);
+}
+.fs-del {
+  color: var(--err);
+}
+.fs-let {
+  font: 500 12px var(--font-mono, monospace);
+  color: var(--warn);
+}
+.fs-r.busy .provider-logo {
+  animation: ui-icon-pop 1600ms ease-in-out infinite;
+  transform-origin: center;
+}
+/* Its place is kept while git is read. */
+.fs-pend {
+  display: inline-block;
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+}
+.fs-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  padding: 0 9px;
+}
+.fs-start button {
+  padding: 5px 8px;
+  border-radius: calc(7px * var(--rs, 1));
+  font-size: 13px;
+}
+
+/* A sentence over the rows when something needs saying first. */
+.fs-say {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 7px 8px 7px 17px;
+  font-size: 13.5px;
+}
+.fs-say.in {
+  color: var(--fa);
+}
+.fs-t {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.fs-t small {
+  display: block;
+  color: var(--fa);
+  font-size: 12.5px;
+}
+.fs-t em {
+  font-style: normal;
+}
+.fs-say.warn em {
+  color: var(--warn);
+}
+.fs-say.err em {
+  color: var(--err);
+}
+.fs-acts {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+.fs-tb {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: calc(8px * var(--rs, 1));
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.fs-tb:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fs-tb.solid,
+.fs-tb.solid:hover:not(:disabled) {
+  background: var(--solid);
+  color: var(--on-solid);
+}
+.fs-tb.solid:hover:not(:disabled) {
+  background: var(--solid-h);
+}
+
+/* Typing: starters go and the rows step back, in quieter colors that still read (4.5:1). */
+.chat.typing .fs-starters {
+  visibility: hidden;
+}
+.fs-r,
+.fs-n,
+.fs-add,
+.fs-del,
+.fs-let {
+  transition:
+    color var(--ui-time) var(--ui-ease),
+    background var(--t-fast) var(--ui-ease);
+}
+.chat.typing .fs-rows:not(:hover, :focus-within) :is(.fs-n, .fs-add, .fs-del, .fs-let) {
+  color: var(--mu);
+}
+.chat.typing .fs-rows:not(:hover, :focus-within) .fs-n {
+  font-weight: 400;
+}
+
+/* ---- Less room -------------------------------------------------------------------- */
+
+/* The box keeps its ordinary place, and the list gives way from its end. */
+.chat.first.low::before {
+  flex: 1 1 8px;
+  min-height: 8px;
+}
+.chat.first.low > .fs-rows {
+  order: 1;
+  flex: 0 1 auto;
+  margin: 0 auto 12px;
+  padding-bottom: 0;
+}
+.chat.first.low > .fs-where {
+  order: 2;
+}
+.chat.first.low > .chat-foot {
+  order: 3;
+  padding-bottom: 14px;
+}
+.chat.first.low .cc-box textarea {
+  min-height: 0;
+}
+.pane.compact .chat.first.low > .chat-foot {
+  padding-bottom: 10px;
+}
+@container pane (max-width: 600px) {
+  .fs-rows {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+  .fs-where {
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+  .fs-r.repo .fs-m {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fs-d,
+  span.fs-dim {
+    display: none;
+  }
+  .fs-leaf {
+    flex: 0 1 auto;
+    max-width: none;
+  }
+}
+@container pane (max-width: 400px) {
+  .fs-r {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+  }
+  .fs-w {
+    display: none;
+  }
+}

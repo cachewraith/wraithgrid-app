@@ -1,4 +1,6 @@
 import { playSound } from '../lib/sounds'
+import { moveItem } from '../lib/reorder'
+import { newThread } from '../lib/chat-thread'
 import { crossedLimit, mayNotify } from '../lib/notify-rules'
 import type { PrefKey, Prefs } from '@shared/prefs'
 import type { SettingsPageId } from '../lib/settings-page'
@@ -285,6 +287,8 @@ export interface AppState {
   previews: Record<string, PreviewState>
   /** Reports handed to a chat's box (a preview's), by chat pane id, until the box takes them. */
   chatDrops: Record<string, ChatDrop>
+  /** Where a chat moved before its first message came from (#176). */
+  chatFrom: Record<string, string>
   /** Messages waiting for a chat's turn to end, oldest first (`whileWorking`). */
   chatQueue: Record<string, QueuedMessage[]>
   view: View
@@ -418,6 +422,18 @@ export interface AppState {
     answers?: ChatAnswers
   ): void
   chatInterrupt(paneId: string): void
+  /**
+   * Moves a chat that has no message yet to another folder and starts its agent there (#176);
+   * false once it has one.
+   */
+  chatMove(paneId: string, cwd: string): boolean
+  /** Starts a new chat's agent again after it could not start, on an empty view. */
+  chatRetry(paneId: string): void
+  /**
+   * Makes a worktree from the current branch, moves this new chat there and sends its first
+   * message once the agent runs; an error to show (the message is then back in the box), or null.
+   */
+  chatSendInWorktree(paneId: string, text: string, images: ChatImage[]): Promise<string | null>
   /** Starts a new conversation in a chat pane; the old one stays in the CLI's history. */
   chatNew(paneId: string): void
   /** Switches a chat's model; a running chat switches at once. */
@@ -489,6 +505,8 @@ export interface AppState {
   /** Creates a project (workspace) from the New project dialog; returns an error to show, or null. */
   createProject(input: NewProjectInput): string | null
   renameWorkspace(id: string, name: string): void
+  /** Puts a project at `index` in the list (#179); clamped, an unknown id does nothing. */
+  moveWorkspace(id: string, index: number): void
   /** A project's icon (#80): `set:name`, or '' for the plain folder. */
   setWorkspaceIcon(id: string, icon: string): void
   /** The project's folder, where its new chats start (#109); '' = none. */
@@ -785,6 +803,8 @@ export function createAppStore({
   const spawned = new Set<string>()
   /** Team agents' role prompts, sent when their chat has started. */
   const firstMessages = new Map<string, string>()
+  /** The pictures that go with one. */
+  const firstImages = new Map<string, ChatImage[]>()
   /** When each pane's last unseen run ended (its "done" status). */
   const doneAt = new Map<string, number>()
   /** Panes just switched between chat and terminal: the next start continues the conversation. */
@@ -913,7 +933,9 @@ export function createAppStore({
           // A new worktree's install first (#168): the agent may run what it needs.
           const setup = setups.get(pane.cwd)
           if (setup) await setup
-          if (get().runtime[paneId]?.started) get().chatSend(paneId, first, [])
+          const pictures = firstImages.get(paneId) ?? []
+          firstImages.delete(paneId)
+          if (get().runtime[paneId]?.started) get().chatSend(paneId, first, pictures)
         }
       } else {
         chat.notice(paneId, 'error', res.error)
@@ -1486,6 +1508,7 @@ export function createAppStore({
       runtime: {},
       previews: {},
       chatDrops: {},
+      chatFrom: {},
       chatQueue: {},
       view: 'grid',
       raceId: null,
@@ -2554,6 +2577,66 @@ export function createAppStore({
         return null
       },
 
+      chatMove(paneId, cwd) {
+        const found = findPane(get().config, paneId)
+        if (!found || found.ws.machineId || paneView(get().config, paneId) !== 'chat') return false
+        const { pane } = found
+        if (pane.hasConversation || chat.thread(paneId).busy || !newThread(chat.thread(paneId)))
+          return false
+        const from = get().chatFrom[paneId] ?? pane.cwd
+        const named = pane.title !== autoTitle(pane)
+        patchPane(paneId, {
+          cwd,
+          chatSessionId: null,
+          ...(named ? {} : { title: autoTitle({ shell: false, cwd }) })
+        })
+        set({ chatFrom: { ...get().chatFrom, [paneId]: from } })
+        chat.clear(paneId)
+        if (get().runtime[paneId]?.requested) restartChatQuietly(paneId)
+        return true
+      },
+
+      chatRetry(paneId) {
+        const pane = findPane(get().config, paneId)?.pane
+        if (!pane || pane.hasConversation) return get().restartPane(paneId)
+        chat.clear(paneId)
+        restartChatQuietly(paneId)
+      },
+
+      async chatSendInWorktree(paneId, text, images) {
+        const found = findPane(get().config, paneId)
+        if (!found) return 'That chat is gone.'
+        const back = (error: string): string => {
+          if (findPane(get().config, paneId))
+            set({
+              chatDrops: {
+                ...get().chatDrops,
+                [paneId]: { id: now(), label: '', text: '', images, prompt: text }
+              }
+            })
+          return error
+        }
+        const slug = raceSlug(text).replace(/^race$/, 'chat')
+        let made: GitWorktreeResult = { ok: false, error: 'Could not create the worktree.' }
+        for (let n = 1; n <= 20; n++) {
+          made = await get().makeWorktree(
+            found.ws.id,
+            found.pane.cwd,
+            `chat/${slug}${n > 1 ? `-${n}` : ''}`
+          )
+          if (made.ok || !/exist/i.test(made.error)) break
+        }
+        if (!made.ok) return back(made.error)
+        firstMessages.set(paneId, text)
+        firstImages.set(paneId, images)
+        if (!get().chatMove(paneId, made.dir)) {
+          firstMessages.delete(paneId)
+          firstImages.delete(paneId)
+          return back('This chat already has a message.')
+        }
+        return null
+      },
+
       chatNew(paneId) {
         if (paneView(get().config, paneId) !== 'chat') return
         const pane = findPane(get().config, paneId)?.pane
@@ -2932,6 +3015,13 @@ export function createAppStore({
         const trimmed = name.trim().slice(0, 64)
         if (!trimmed) return
         set({ config: withWorkspace(get().config, id, (w) => ({ ...w, name: trimmed })) })
+      },
+
+      moveWorkspace(id, index) {
+        const { config } = get()
+        const from = config.workspaces.findIndex((w) => w.id === id)
+        const workspaces = moveItem(config.workspaces, from, index)
+        if (workspaces !== config.workspaces) set({ config: { ...config, workspaces } })
       },
 
       setWorkspaceMachine(id, machineId) {

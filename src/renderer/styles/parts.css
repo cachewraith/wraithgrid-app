@@ -1014,15 +1014,6 @@ select.inpt option {
   }
 }
 
-.chat-sug,
-.chat-sug:hover:not(:disabled) {
-  overflow: hidden;
-  white-space: nowrap;
-}
-.chat-sug span {
-  min-width: 0;
-}
-
 /* ---- Forms and steps -------------------------------------------------------------------------------- */
 
 input[type='checkbox']:not(:checked) {

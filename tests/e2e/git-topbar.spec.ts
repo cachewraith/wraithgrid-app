@@ -96,11 +96,10 @@ test('Git button: follows the focus, its menu, worktree panes on new and existin
     await win.setViewportSize({ width: 1440, height: 860 })
     const top = win.locator('header.top')
     const gitBtn = top.getByRole('button', { name: /^Git: / })
-    const paneTitled = (t: string) =>
-      win.locator('section.pane', { has: win.locator('.ph-title', { hasText: t }) })
+    const paneTitled = (t: string) => win.locator(`section.pane[aria-label^="${t} pane"]`)
     const focus = async (t: string): Promise<void> => {
       await paneTitled(t).locator('.ph-title').click()
-      await expect(win.locator('section.pane.focused .ph-title')).toHaveText(t)
+      await expect(paneTitled(t)).toHaveClass(/focused/)
     }
     const menuItem = (name: string | RegExp) => win.getByRole('menuitem', { name })
 
@@ -145,7 +144,7 @@ test('Git button: follows the focus, its menu, worktree panes on new and existin
     await expect(opener.getByRole('option', { name: /origin\/remote-y/ })).toBeVisible()
     await opener.getByRole('option', { name: /^feature-x/ }).click()
     await expect(opener).toHaveCount(0)
-    await expect(win.locator('section.pane.focused .ph-title')).toHaveText('feature-x')
+    await expect(paneTitled('feature-x')).toHaveClass(/focused/)
     await expect(gitBtn).toHaveText('feature-x')
     const fx = path.join(home, '.wraithgrid', 'worktrees', 'api', 'feature-x')
     expect(git(fx, 'branch', '--show-current').trim()).toBe('feature-x')

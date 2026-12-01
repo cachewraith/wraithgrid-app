@@ -281,11 +281,9 @@ test('sidebar pane list, palette, git chip, diff panel and worktree panes', asyn
     await win.locator('#np-branch').fill('feat/limit')
     if (SHOTS) await win.screenshot({ path: path.join(SHOTS, 'new-pane-light.png') })
     await win.getByRole('button', { name: /Create pane|Start chat/ }).click()
-    const wtPane = win.locator('section.pane', {
-      has: win.locator('.ph-title', { hasText: 'feat-limit' })
-    })
-    // A chat shows its branch under the chat box, not in the header (#89).
-    await expect(wtPane.locator('.cc-folder')).toContainText('feat/limit')
+    const wtPane = win.locator('section.pane[aria-label^="feat-limit pane"]')
+    // A new chat shows its branch over the message box (#176), not in the header (#89).
+    await expect(wtPane.locator('.fs-where')).toContainText('feat/limit')
     const wtDir = path.join(home, '.wraithgrid', 'worktrees', 'api', 'feat-limit')
     expect(git(wtDir, 'branch', '--show-current').trim()).toBe('feat/limit')
 
@@ -576,7 +574,8 @@ test('New chat: the built-in folder picker browses, filters, jumps and picks by 
     await expect(field).toContainText('~/code')
     await expect(field).toContainText('trunk')
     await dlg.getByRole('button', { name: 'Start chat' }).click()
-    await expect(win.locator('section.pane .ph-title')).toHaveText('api')
+    await expect(win.locator('section.pane .ph-title')).toHaveText('New chat')
+    await expect(win.locator('section.pane .fs-leaf')).toHaveText('api')
   } finally {
     await app.close()
     fs.rmSync(tmp, { recursive: true, force: true })

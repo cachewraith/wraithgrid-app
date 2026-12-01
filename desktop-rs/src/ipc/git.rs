@@ -19,10 +19,11 @@ use wraithgrid_core::paths::{
 use wraithgrid_core::prefs;
 use wraithgrid_git::{
     add_worktree_from, check_worktree, clone_repo, commit_all, commit_files, compare_trees,
-    copy_setup_files, discard_file, discard_runner, git_diff, git_log, git_show, git_status,
-    head_commit, is_own_worktree, keep_runner, list_branches, pull_branch, pull_request_link,
-    push_branch, remove_worktree, snapshot_tree, suggest_setup_command, switch_branch,
-    top_level_names, valid_commit_id, GitCli, GitStatus, KeepHow, SwitchTarget, WorktreeFrom,
+    copy_setup_files, discard_file, discard_runner, folder_facts, git_diff, git_log, git_show,
+    git_status, head_commit, is_own_worktree, keep_runner, list_branches, pull_branch,
+    pull_request_link, push_branch, remove_worktree, snapshot_tree, suggest_setup_command,
+    switch_branch, top_level_names, valid_commit_id, FolderFacts, GitCli, GitStatus, KeepHow,
+    SwitchTarget, WorktreeFrom,
 };
 
 use super::fail;
@@ -233,6 +234,22 @@ pub async fn handle(
             match pane_cwd(&config(app), pane) {
                 None => json!(GitStatus::default()),
                 Some(cwd) => json!(blocking(move || git_status(&GitCli::default(), &cwd)).await),
+            }
+        }
+        "git:folder" => {
+            let Some(pane) = str_arg(&payload, "paneId", 200) else {
+                return invalid(json!(FolderFacts::none()));
+            };
+            let cfg = config(app);
+            match pane_cwd(&cfg, pane).filter(|_| machine_of_pane(&cfg, pane).is_none()) {
+                None => json!(FolderFacts::none()),
+                Some(cwd) => {
+                    let quick = GitCli {
+                        timeout: Duration::from_secs(4),
+                        ..GitCli::default()
+                    };
+                    json!(blocking(move || folder_facts(&GitCli::default(), &quick, &cwd)).await)
+                }
             }
         }
         "git:diff" => {

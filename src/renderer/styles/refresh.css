@@ -65,8 +65,7 @@
 .btn:active:not(:disabled),
 .icon-btn:active,
 .cc-btn.send:hover:not(:disabled),
-.cc-btn.send:active:not(:disabled),
-.chat-sug:hover:not(:disabled) {
+.cc-btn.send:active:not(:disabled) {
   transform: none;
 }
 
@@ -568,8 +567,7 @@
 .cc-btn.stop {
   animation: none;
 }
-/* Both are placed by a transform of their own, so they only fade. */
-.chat-jump,
+/* Placed by a transform of its own, so it only fades. */
 .chat-reply {
   animation: ui-fade-in var(--ui-time) var(--ui-ease);
 }
@@ -611,58 +609,6 @@
 .pane:not(.focused):not(.solo) .cc:not(:focus-within) .cc-under {
   display: none;
 }
-/* An empty chat: where it works, and ways to start, above the message box. */
-.chat-col:has(> .chat-hello) {
-  min-height: 100%;
-}
-.chat-hello {
-  flex: 1;
-  min-height: 0;
-  align-items: stretch;
-  justify-content: flex-end;
-  gap: 2px;
-  padding: 24px 6px 4px;
-  text-align: left;
-  animation: refresh-rise var(--ui-time) var(--ui-ease) both;
-}
-.chat-hello h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.chat-hello p {
-  font-size: 13px;
-}
-.chat-sugs {
-  grid-template-columns: 1fr;
-  gap: 0;
-  width: 100%;
-  margin: 12px 0 0 -8px;
-}
-.chat-sug,
-.chat-sug:hover:not(:disabled) {
-  display: flex;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: calc(6px * var(--rs, 1));
-  background: none;
-  color: var(--mu);
-  animation: none;
-}
-.chat-sug:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--tx) 5.5%, transparent);
-  color: var(--tx);
-}
-.chat-sug span {
-  margin: 0;
-  overflow: hidden;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ---- Changes --------------------------------------------------------------------------- */
 
 .work > .dp {

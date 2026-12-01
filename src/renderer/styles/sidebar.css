@@ -673,3 +673,65 @@
 .side-nav .nav-row:disabled:hover {
   background: transparent;
 }
+
+/* The press answers before the chat is drawn (#178). */
+.side-chat:active,
+.side-list .ws-wrap .ws-row:active,
+.rail-ws:active {
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+}
+
+/* ---- Arranging projects by hand (#179) ------------------------------------------------- */
+
+.rail {
+  position: relative;
+}
+.side-list.sortable .ws-wrap .ws-row {
+  cursor: grab;
+}
+:root[data-sorting],
+:root[data-sorting] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+/* Rows carry their own tint while they move; the marker takes over when they are at rest. */
+[data-sorting] > .side-ind {
+  opacity: 0 !important;
+  transition: none;
+}
+.side-list[data-sorting] .ws-wrap:has(> .ws-row.on) {
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+}
+[data-sorting] > [data-ws]:not([data-drag]) {
+  transition: transform var(--ui-time) var(--ui-ease);
+}
+[data-sorting] > [data-ws][data-drag] {
+  position: relative;
+  z-index: 3;
+  transition: none;
+  will-change: transform;
+}
+.proj[data-drag] > .side-chats {
+  display: none;
+}
+.proj[data-drag]::after,
+.rail-ws[data-drag]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: calc(8px * var(--rs, 1));
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 20px 46px -18px rgba(0, 0, 0, 0.45);
+  animation: ui-fade-in var(--t-fast) var(--ui-ease);
+}
+.rail-ws[data-drag] {
+  isolation: isolate;
+}
+/* Let go: the raised look fades while the row glides into the gap. */
+[data-drag='drop']::after {
+  opacity: 0;
+  transition: opacity var(--ui-time) var(--ui-ease);
+}

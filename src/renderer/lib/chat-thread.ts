@@ -122,6 +122,11 @@ export const EMPTY_THREAD: ChatThread = {
   seed: null
 }
 
+/** Nothing was said yet: at most the CLI's own notes (#176). */
+export function newThread(t: ChatThread): boolean {
+  return !t.busy && t.items.every((it) => it.kind === 'notice')
+}
+
 /** The saved view keeps this many items; older ones are dropped from the view only. */
 const KEEP_ITEMS = 400
 /** A live view grows to LIVE_MAX items, then drops its oldest down to LIVE_KEEP (#141). */
