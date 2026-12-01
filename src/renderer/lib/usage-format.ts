@@ -59,6 +59,31 @@ export function limitAccountId(config: LimitConfig, focusedPaneId: string | null
   return isClaude(def) ? def : (claude[0]?.id ?? null)
 }
 
+/**
+ * Whose usage the sidebar shows: the account of the chat under the pointer, else of the focused
+ * one, whatever its CLI reports; else the one new chats use. `from` says which it was.
+ */
+export function sideAccount(
+  config: LimitConfig,
+  hoverPaneId: string | null,
+  focusedPaneId: string | null
+): { id: string | null; from: 'hover' | 'focus' | 'new' } {
+  const of = (paneId: string | null): string | null => {
+    const p = paneId
+      ? config.workspaces.flatMap((w) => w.panes).find((x) => x.id === paneId)
+      : undefined
+    return p && !p.shell && config.accounts.some((a) => a.id === p.accountId) ? p.accountId : null
+  }
+  const hover = of(hoverPaneId)
+  if (hover) return { id: hover, from: 'hover' }
+  const focus = of(focusedPaneId)
+  if (focus) return { id: focus, from: 'focus' }
+  return {
+    id: config.settings.defaultAccountId ?? config.accounts[0]?.id ?? null,
+    from: 'new'
+  }
+}
+
 /** Whether the pill shows the focused chat's account or, with none, the one new chats use. */
 export function limitIsFocused(config: LimitConfig, focusedPaneId: string | null): boolean {
   const id = limitAccountId(config, focusedPaneId)

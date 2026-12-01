@@ -301,6 +301,8 @@ export interface AppState {
   /** What was just removed and can be put back, for a few seconds; only the latest. */
   undo: { id: string; text: string; run: () => void } | null
   focusedPaneId: string | null
+  /** The pane under the pointer (the sidebar's usage follows it). */
+  hoverPaneId: string | null
   zoomedPaneId: string | null
   closingPaneId: string | null
   /** Workspaces whose panes have been started this session. */
@@ -462,6 +464,8 @@ export interface AppState {
   /** The pane's name in its header and the sidebar; empty goes back to the folder name. */
   renamePane(paneId: string, title: string): void
   focusPane(paneId: string | null): void
+  /** The pointer came over a pane (`on`) or left it. */
+  hoverPane(paneId: string, on: boolean): void
   focusDirection(dir: Direction): void
   toggleZoom(paneId?: string): void
   /** Types into a terminal pane as if from the keyboard. */
@@ -1517,6 +1521,7 @@ export function createAppStore({
       switchAsks: [],
       undo: null,
       focusedPaneId: null,
+      hoverPaneId: null,
       zoomedPaneId: null,
       closingPaneId: null,
       activated: {},
@@ -2649,6 +2654,11 @@ export function createAppStore({
         get().restartPane(paneId)
         // After the restart's own notice: a new conversation starts on an empty view.
         chat.clear(paneId)
+      },
+
+      hoverPane(paneId, on) {
+        if (on ? get().hoverPaneId !== paneId : get().hoverPaneId === paneId)
+          set({ hoverPaneId: on ? paneId : null })
       },
 
       focusPane(paneId) {
