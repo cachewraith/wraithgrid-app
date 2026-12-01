@@ -8,6 +8,7 @@ import { SHORTCUT_HINT } from '../app/shortcuts'
 import { matches } from '../lib/search'
 import { Initial } from './AccountIcon'
 import { Dialog } from './Dialog'
+import { ProjectIcon } from './ProjectIcon'
 import {
   IconBranch,
   IconCompose,
@@ -263,7 +264,7 @@ function buildItems(s: AppState): Item[] {
       group: 'Projects',
       label: w.name,
       sub: `${w.panes.length} ${w.panes.length === 1 ? 'pane' : 'panes'}`,
-      icon: <IconFolder />,
+      icon: <ProjectIcon icon={w.icon} />,
       hint: i < 9 ? SHORTCUT_HINT.workspaceN(i + 1) : undefined,
       run: () => s.switchWorkspace(w.id)
     })
