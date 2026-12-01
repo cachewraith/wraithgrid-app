@@ -2,6 +2,7 @@
 
 ## 2026-12-01
 
+- [release] 2.10.0: first chat screen (#176), Jump to latest (#177), fast long chats (#178), drag projects (#179) (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)
 - [chat] A new chat's first screen (#176): box on top, rows from the folder (`git:folder`, Rust + Electron), starters that never send, move into a repository, worktree on send, limit and start errors, the box glides down (files: FirstScreen.tsx, first-screen.ts, first.css, ChatView.tsx, Composer.tsx, Pane.tsx, store.ts, git-folder.ts, folder.rs, desktop-rs/src/ipc/git.rs, ipc-contract.ts)
 - [perf] Long chats (#178): settled messages don't render on a switch or a turn's start, offscreen ones cost no layout, newest first on opening, tool bodies drawn when opened, parsed text kept; 1000 items switch in 32 ms (was 421) (files: ChatView.tsx, useDrawn.ts, chat-rows.ts, ToolCard.tsx, Markdown.tsx, markdown.ts, chat.css, chat-perf.spec.ts)
 - [sidebar] Drag projects to reorder (#179), also in the rail, the menu and with Alt+↑/↓; everything glides (files: useReorder.ts, reorder.ts, motion.ts, Sidebar.tsx, store.ts, sidebar.css)

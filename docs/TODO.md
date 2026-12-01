@@ -1,7 +1,7 @@
 # TODO
 
 ## Now
-- #176–#179 built on feat/issues-176-179-20261201, not merged or released. Seen headless in the Tauri app on Linux (dark, light; fake CLIs, scratch profile). Not done: every built-in + a community theme, 125/150% zoom, a 420 px window, Windows/macOS, real CLIs and accounts; the limit state was not seen (no fake limit at 100%). Reopened chats' last line is left out (not cheap to read)
+- #176–#179 released in 2.10.0 (issues still open). Seen headless in the Tauri app on Linux (dark, light; fake CLIs, scratch profile). Not done: every built-in + a community theme, 125/150% zoom, a 420 px window, Windows/macOS, real CLIs and accounts; the limit state was not seen (no fake limit at 100%). Reopened chats' last line is left out (not cheap to read)
 - #178 not measured: a copy of a real long conversation in the Tauri app, 6 panes with two streaming, memory after 20 long chats against 2.9.0
 - #174/#175 released in 2.9.0; server, admin and website halves are live. Profile photos are on in R2; feedback files wait for a private bucket (`R2_FEEDBACK_*` on the VPS), until then the app hides Attach
 - #174 not built: CLI update notice (the app has no source for an agent CLI's newest version). To try on real machines: open at login and keep awake on Windows/macOS, start in tray on GNOME/KDE/Windows/macOS, voice language with a mic, mods auto-update with the real claude, the beta channel once a prerelease exists; the Electron main has no open at login, tray start, keep awake, beta, mods auto-update or checkpoint pruning
