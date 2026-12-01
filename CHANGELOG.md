@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-01
+
+- [chat] A new chat's first screen (#176): box on top, rows from the folder (`git:folder`, Rust + Electron), starters that never send, move into a repository, worktree on send, limit and start errors, the box glides down (files: FirstScreen.tsx, first-screen.ts, first.css, ChatView.tsx, Composer.tsx, Pane.tsx, store.ts, git-folder.ts, folder.rs, desktop-rs/src/ipc/git.rs, ipc-contract.ts)
+- [perf] Long chats (#178): settled messages don't render on a switch or a turn's start, offscreen ones cost no layout, newest first on opening, tool bodies drawn when opened, parsed text kept; 1000 items switch in 32 ms (was 421) (files: ChatView.tsx, useDrawn.ts, chat-rows.ts, ToolCard.tsx, Markdown.tsx, markdown.ts, chat.css, chat-perf.spec.ts)
+- [sidebar] Drag projects to reorder (#179), also in the rail, the menu and with Alt+↑/↓; everything glides (files: useReorder.ts, reorder.ts, motion.ts, Sidebar.tsx, store.ts, sidebar.css)
+- [chat] Jump to latest / New messages (#177), only with something to jump to; a tap or a key that scrolls nothing no longer stops following (files: useFollow.ts, JumpToLatest.tsx, chat-jump.ts, chat.css)
+- [docs] Long-chat performance filed as #178, dragging projects as #179; no app code changed (files: docs/TODO.md)
+- [docs] Jump to latest on desktop filed as #177; no app code changed (files: docs/TODO.md)
+- [mockup] First chat screen (message box on top, rows from the folder itself, starters fill the box and never send, typing to answer), approved and filed as #176; no app code changed (files: ../mockups/first-chat.html)
+
 ## 2026-11-30
 
 - [release] 2.9.0: new look (#175), settings, profile and feedback (#174), Changes per file, Undo (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)
