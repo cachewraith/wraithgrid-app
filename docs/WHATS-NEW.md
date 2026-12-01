@@ -1,4 +1,27 @@
-# What's new in 2.10.0: a better first chat and fast long ones
+# What's new in 2.11.0: steps you can read at a glance
+
+*v2.11.0 · 2026-12-01*
+
+What an agent does in a chat is now short and quiet: steps are easy to read, and a finished run folds to one line. The sidebar's usage follows the chat you are on. To keep every step in view, set Settings → Chat → Tool calls to Open. Your projects, chats and accounts stay as they are.
+
+| New | What it does |
+|---|---|
+| Finished steps fold to one line | `Ran 7 commands, read 1 file, 1 failed`. Click it to see every step. While the agent works, the last three stay in view. Edited files and task lists stay visible |
+| Cleaner steps | No repeated folder in front of commands, no ticks. Only what went wrong is marked, with its exit code and the line that says why |
+| Times and changed lines | A step says how long it took from 2 seconds, and an edit how many lines it added and removed |
+| A whole step, with Copy | Open a step for its command and output together, and copy both |
+| Nothing moves while you read | Steps don't fold while you are further up in the chat |
+| Usage follows your chat | The sidebar shows the usage of the chat under your mouse, or the one you have open |
+
+| Fix | What changed |
+|---|---|
+| Search showed a folder for every project | Search and Switch project show each project's own icon |
+| A step from a stopped turn showed as running again | Only steps of the turn that is running do |
+| Codex failures lost their exit code | The code is kept with the output |
+
+---
+
+## Previously, in 2.10.0: a better first chat and fast long ones
 
 *v2.10.0 · 2026-12-01*
 
