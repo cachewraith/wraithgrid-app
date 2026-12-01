@@ -1,4 +1,5 @@
 import { playSound } from '../lib/sounds'
+import { moveItem } from '../lib/reorder'
 import { crossedLimit, mayNotify } from '../lib/notify-rules'
 import type { PrefKey, Prefs } from '@shared/prefs'
 import type { SettingsPageId } from '../lib/settings-page'
@@ -489,6 +490,8 @@ export interface AppState {
   /** Creates a project (workspace) from the New project dialog; returns an error to show, or null. */
   createProject(input: NewProjectInput): string | null
   renameWorkspace(id: string, name: string): void
+  /** Puts a project at `index` in the list (#179); clamped, an unknown id does nothing. */
+  moveWorkspace(id: string, index: number): void
   /** A project's icon (#80): `set:name`, or '' for the plain folder. */
   setWorkspaceIcon(id: string, icon: string): void
   /** The project's folder, where its new chats start (#109); '' = none. */
@@ -2932,6 +2935,13 @@ export function createAppStore({
         const trimmed = name.trim().slice(0, 64)
         if (!trimmed) return
         set({ config: withWorkspace(get().config, id, (w) => ({ ...w, name: trimmed })) })
+      },
+
+      moveWorkspace(id, index) {
+        const { config } = get()
+        const from = config.workspaces.findIndex((w) => w.id === id)
+        const workspaces = moveItem(config.workspaces, from, index)
+        if (workspaces !== config.workspaces) set({ config: { ...config, workspaces } })
       },
 
       setWorkspaceMachine(id, machineId) {

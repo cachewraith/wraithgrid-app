@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type DragEvent,
   type MouseEvent
 } from 'react'
 import {
@@ -23,8 +24,11 @@ import { ProjectIcon } from './ProjectIcon'
 import { UserAvatar, useUserPhoto } from './UserAvatar'
 import { ContextMenu, menuPoint, type MenuPoint } from './ContextMenu'
 import { EdgeResizer } from './EdgeResizer'
+import { useReorder } from './useReorder'
 import { useCloud } from '../app/cloud'
 import {
+  IconArrowDown,
+  IconArrowUp,
   IconChevron,
   IconClock,
   IconGlobe,
@@ -75,7 +79,15 @@ function useNarrow(): boolean {
 const SIDE_MOVE_MS = 260
 
 /** One project (workspace): click to switch, right-click to rename, re-icon or delete. */
-function WorkspaceRow({ w, index }: { w: Workspace; index: number }) {
+function WorkspaceRow({
+  w,
+  index,
+  onMove
+}: {
+  w: Workspace
+  index: number
+  onMove: (id: string, index: number) => void
+}) {
   const counts = usePref('showChatCounts')
   const actions = useActions()
   const config = useApp((s) => s.config)
@@ -167,6 +179,7 @@ function WorkspaceRow({ w, index }: { w: Workspace; index: number }) {
   return (
     <div
       className={`proj${panes ? '' : ' proj-empty'}${!open && (running || background) ? ' working' : ''}`}
+      data-ws={w.id}
     >
       <div className={`ws-wrap${menu ? ' menu' : ''}`}>
         <button
@@ -185,8 +198,13 @@ function WorkspaceRow({ w, index }: { w: Workspace; index: number }) {
           title={[w.name, count, busy ? state : null].filter(Boolean).join(' · ') + hint}
           onMouseDown={keepFocus}
           onClick={() => actions.openProject(w.id)}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
           onKeyDown={(e) => {
-            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+              e.preventDefault()
+              onMove(w.id, index + (e.key === 'ArrowUp' ? -1 : 1))
+            } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
               e.preventDefault()
               setOpen(e.key === 'ArrowRight')
             }
@@ -258,6 +276,31 @@ function WorkspaceRow({ w, index }: { w: Workspace; index: number }) {
               icon: <ProjectIcon icon={w.icon} size={14} />,
               onSelect: () => actions.openModal({ kind: 'projectIcon', wsId: w.id })
             },
+            ...(config.workspaces.length > 1
+              ? [
+                  {
+                    label: 'Move to top',
+                    icon: <IconArrowUp small />,
+                    divider: true,
+                    disabled: index === 0,
+                    onSelect: () => onMove(w.id, 0)
+                  },
+                  {
+                    label: 'Move up',
+                    icon: <IconArrowUp small />,
+                    kbd: SHORTCUT_HINT.moveProjectUp,
+                    disabled: index === 0,
+                    onSelect: () => onMove(w.id, index - 1)
+                  },
+                  {
+                    label: 'Move down',
+                    icon: <IconArrowDown small />,
+                    kbd: SHORTCUT_HINT.moveProjectDown,
+                    disabled: index === config.workspaces.length - 1,
+                    onSelect: () => onMove(w.id, index + 1)
+                  }
+                ]
+              : []),
             ...(config.machines.length ? runOn : []),
             {
               label: !canDelete
@@ -289,6 +332,9 @@ function WorkspaceRow({ w, index }: { w: Workspace; index: number }) {
 function folderName(cwd: string): string {
   return cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
 }
+
+/** A row's icon is never dragged as a picture. */
+const noDrag = (e: DragEvent): void => e.preventDefault()
 
 /** Clicks don't move keyboard focus onto sidebar rows, so a later key press shows no ring. */
 const keepFocus = (e: MouseEvent): void => e.preventDefault()
@@ -603,6 +649,7 @@ function RailProject({ w }: { w: Workspace }) {
   return (
     <button
       className={`rail-ws${on ? ' on' : ''}${working ? ' working' : ''}`}
+      data-ws={w.id}
       aria-label={`Open project ${w.name}${working ? ', working' : ''}`}
       aria-current={on ? 'page' : undefined}
       title={`${w.name}${working ? ' · working' : ''}`}
@@ -734,6 +781,7 @@ export function Sidebar() {
 
   // One highlight that slides to the selected row: the focused chat if its project is open,
   // else the active project. Moved by style, not state, so it never re-renders the list.
+  const placeMarker = useRef<() => void>(() => {})
   useLayoutEffect(() => {
     const list = listRef.current
     const ind = indRef.current
@@ -754,10 +802,34 @@ export function Sidebar() {
       ind.style.width = `${row.offsetWidth}px`
     }
     place()
+    placeMarker.current = place
     const ro = new ResizeObserver(place)
     ro.observe(list)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      placeMarker.current = () => {}
+    }
   }, [view, config, collapsed, width])
+
+  // Arranged by hand (#179): drag, menu or keyboard; said aloud once it is done.
+  const [said, setSaid] = useState('')
+  const ids = workspaces.map((w) => w.id)
+  const { onPointerDown, move } = useReorder({
+    listRef,
+    ids,
+    stamp: `${collapsed}:${workspaces
+      .map((w) => `${w.id}=${w.name}`)
+      .sort()
+      .join()}`,
+    onMove: (id, to) => {
+      actions.moveWorkspace(id, to)
+      const after = store.getState().config.workspaces
+      const at = after.findIndex((w) => w.id === id)
+      if (at !== ids.indexOf(id))
+        setSaid(`Moved ${after[at]!.name} to ${at + 1} of ${after.length}`)
+    },
+    onSettled: () => placeMarker.current()
+  })
 
   return (
     <>
@@ -779,9 +851,12 @@ export function Sidebar() {
           </button>
         </div>
 
+        <span className="sr-only" role="status" aria-label="Project order">
+          {said}
+        </span>
         {collapsed ? (
           <>
-            <div className="rail">
+            <div className="rail" ref={listRef} onPointerDown={onPointerDown} onDragStart={noDrag}>
               <button
                 className="icon-btn"
                 aria-label={`${newLabel} (${SHORTCUT_HINT.newPane})`}
@@ -846,7 +921,12 @@ export function Sidebar() {
                 <span>Scheduled</span>
               </button>
             </nav>
-            <div className="sec side-list" ref={listRef}>
+            <div
+              className={`sec side-list${workspaces.length > 1 ? ' sortable' : ''}`}
+              ref={listRef}
+              onPointerDown={onPointerDown}
+              onDragStart={noDrag}
+            >
               <div className="side-ind" ref={indRef} aria-hidden="true" />
               <div className="sec-hd">
                 <span>Projects</span>
@@ -859,7 +939,7 @@ export function Sidebar() {
                 </button>
               </div>
               {workspaces.map((w, i) => (
-                <WorkspaceRow key={w.id} w={w} index={i} />
+                <WorkspaceRow key={w.id} w={w} index={i} onMove={move} />
               ))}
             </div>
             {usageCard ? <SidebarUsage /> : null}

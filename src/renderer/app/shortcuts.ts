@@ -256,6 +256,8 @@ export const SHORTCUT_HINT = {
   get diff() {
     return bindingHint(bindings.diff)
   },
+  moveProjectUp: chord(['alt', '↑']),
+  moveProjectDown: chord(['alt', '↓']),
   reply: chord(['mod', 'shift', 'R']),
   fontSize: IS_MAC ? '⌘= / ⌘- / ⌘0' : 'Ctrl+= / Ctrl+- / Ctrl+0',
   /** Ctrl+Shift+3 or ⌘⇧3: switch to workspace n. */

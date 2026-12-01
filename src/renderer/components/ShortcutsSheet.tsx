@@ -15,6 +15,7 @@ const ROWS: { label: string; id?: ShortcutId; keys?: string[] }[] = [
     keys: chordKeys(['mod', 'alt', '←', '↑', '→', '↓'])
   },
   { label: 'Switch project', keys: chordKeys(['mod', 'shift', '1', '…', '9']) },
+  { label: 'Move the focused project up / down', keys: chordKeys(['alt', '↑', '/', '↓']) },
   { label: 'Show / hide the git diff', id: 'diff' },
   { label: 'Next chat that needs approval', id: 'nextApproval' },
   { label: 'Open settings', id: 'settings' },
