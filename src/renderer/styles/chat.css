@@ -49,24 +49,13 @@
 }
 /* Offscreen messages cost no layout or paint (#178): their last height stands in for them. The
    newest ones are always laid out, so the end is exact when a chat shows. */
-.chat-it:not(:nth-last-child(-n + 24)) {
+.chat-it:not(.folded):not(:nth-last-child(-n + 24 of .chat-it:not(.folded))) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 72px;
 }
 .chat-it.enter {
   animation: chat-rise 0.22s var(--ease-out) both;
 }
-/* Tool calls read as one quiet timeline (#21): a rail on the left joins a run of them. */
-.chat-it.tool {
-  margin-left: 4px;
-  padding-left: 10px;
-  border-left: 1.5px solid var(--line);
-}
-.chat-it.tool + .chat-it.tool {
-  margin-top: -6px;
-  padding-top: 6px;
-}
-
 /* ---- Messages ------------------------------------------------------------------------ */
 
 .cmsg {
@@ -707,130 +696,254 @@ li.done > .md-box,
   margin: -2px 0 6px;
 }
 
-/* ---- Tool calls ---------------------------------------------------------------------- */
+/* ---- Tool calls (#181) ---------------------------------------------------------------- */
 
-.ct {
-  border: 1px solid transparent;
-  border-radius: calc(10px * var(--rs, 1));
-  background: none;
-  overflow: hidden;
+/* A row of a run. It folds by closing its one grid row, so nothing is measured in JS. */
+.chat-it.cstep {
+  --step-x: 8px;
+  --verb: 68px;
+  display: grid;
+  grid-template-rows: 1fr;
+  margin: calc(6px * var(--dens, 1)) calc(-1 * var(--step-x)) 0;
   transition:
-    border-color 0.2s,
-    background 0.2s;
+    grid-template-rows var(--ui-time) var(--ui-ease),
+    opacity var(--ui-time) var(--ui-ease);
 }
-/* One line until opened; a card only when it has something to show. */
-.ct:hover {
-  background: var(--hover);
+.chat-it.run-line {
+  margin: calc(6px * var(--dens, 1)) -8px 0;
 }
-.ct.open {
-  border-color: var(--line);
-  background: color-mix(in srgb, var(--panel) 70%, var(--bg));
+.chat-it.cstep.thinking {
+  padding: 0 var(--step-x);
 }
-.ct-h {
+/* Inside a run the column's gap is taken back: one row height, no uneven space. */
+.chat-it.cstep.cont {
+  margin-top: calc(-6px * var(--dens, 1));
+}
+.chat-it.cstep.under {
+  padding-left: 20px;
+}
+.chat-it.cstep.under.thinking {
+  padding-left: 28px;
+}
+.chat-it.cstep.folded {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--ui-time) var(--ui-ease),
+    opacity var(--t-fast) var(--ui-ease),
+    visibility 0s var(--ui-time);
+}
+.chat-it.cstep + .chat-it:not(.cstep),
+.chat-it.run-line + .chat-it:not(.cstep) {
+  margin-top: calc(8px * var(--dens, 1));
+}
+.cstep-in {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.ct-h,
+.ct-run {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
   width: 100%;
-  min-height: calc(32px * var(--dens, 1));
-  padding: calc(5px * var(--dens, 1)) 10px;
+  padding: calc(4px * var(--dens, 1)) 8px;
   border: 0;
+  border-radius: calc(7px * var(--rs, 1));
   background: none;
   color: var(--mu);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
+  line-height: 20px;
   text-align: left;
   cursor: pointer;
+  transition: background var(--t-fast);
 }
 .ct-h:disabled {
+  color: var(--mu);
   cursor: default;
 }
-.ct-ic {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: calc(6px * var(--rs, 1));
-  background: var(--raise);
-  color: var(--mu);
-  flex: none;
+.ct-h:not(:disabled):hover,
+.ct-run:hover {
+  background: var(--fill);
+}
+.ct-h:focus-visible,
+.ct-run:focus-visible {
+  background: var(--fill2);
+  outline-offset: -2px;
 }
 .ct-name {
-  flex: none;
-  color: var(--mu);
-}
-.ct-sub {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--tx);
-  white-space: nowrap;
+  flex: 0 0 var(--verb);
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.ct-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  font-size: 11px;
+  white-space: nowrap;
   color: var(--fa);
 }
-.ct-done .ct-state {
+.ct-what {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.ct-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 12px/20px var(--font-mono);
+}
+.ct-sub.ui {
+  font-family: var(--font-ui);
+}
+.ct-dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--fa);
+}
+.ct-dif {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  font: 12px/20px var(--font-mono);
+}
+.ct-dif b {
+  font-weight: 400;
   color: var(--ok);
+}
+.ct-dif i {
+  font-style: normal;
+  color: var(--err);
+}
+.ct-state,
+.ct-time {
+  flex: none;
+  margin-left: 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fa);
 }
 .ct-error .ct-state,
 .ct-denied .ct-state {
   color: var(--err);
 }
-.ct-waiting {
-  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
-  animation: chat-glow 2s ease-in-out infinite;
-}
 .ct-waiting .ct-state {
   color: var(--warn);
 }
-.ct-spin {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  border: 1.5px solid var(--line2);
-  border-top-color: var(--tx);
-  animation: wg-spin 0.8s linear infinite;
-}
 .ct-chev {
+  flex: none;
+  align-self: center;
+  width: 12px;
+  height: 12px;
+  margin-left: 6px;
   color: var(--fa);
-  transition: transform 0.22s var(--ease-out);
+  opacity: 0;
+  transition:
+    transform var(--ui-time) var(--ui-ease),
+    opacity var(--t-fast);
 }
+.ct-nochev {
+  flex: none;
+  width: 18px;
+}
+.ct-h:hover .ct-chev,
+.ct-h:focus-visible .ct-chev,
 .ct.open .ct-chev {
+  opacity: 1;
+}
+.ct.open .ct-chev,
+.ct-run[aria-expanded='true'] .ct-chev {
   transform: rotate(90deg);
+}
+.ct.open .ct-sub {
+  color: var(--tx);
+}
+.ct-why,
+.ct-res {
+  display: block;
+  width: 100%;
+  margin-top: -2px;
+  padding: 0 8px calc(4px * var(--dens, 1)) calc(8px + var(--verb));
+  border: 0;
+  background: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.ct-why {
+  font: 12px/18px var(--font-mono);
+  color: var(--err);
+}
+/* A task's result under its row (#63): one quiet plain line while closed, markdown when open. */
+.ct-res {
+  color: var(--fa);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.ct-res.err {
+  color: var(--err);
+}
+/* A folded run's line. */
+.ct-run .ct-chev {
+  margin: 0 8px 0 0;
+  opacity: 1;
+}
+.ct-sum {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ct-sum em {
+  font-style: normal;
+  color: var(--err);
+}
+.ct-run:hover .ct-sum,
+.ct-run[aria-expanded='true'] .ct-sum {
+  color: var(--tx);
 }
 /* Opens by animating the row height from 0fr to 1fr: no measuring in JS. */
 .ct-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.26s var(--ease-out);
+  transition: grid-template-rows var(--ui-time) var(--ui-ease);
 }
 .ct.open .ct-body {
   grid-template-rows: 1fr;
 }
 .ct-inner {
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
-.ct.open .ct-inner {
-  border-top: 1px solid var(--line);
+/* An open step: what it was given and what came back, on one surface. */
+.ct-det {
+  position: relative;
+  margin: 2px 8px 8px calc(8px + var(--verb));
+  border-radius: calc(7px * var(--rs, 1));
+  background: var(--code-bg, var(--bg2));
+  overflow: hidden;
+}
+.ct-det.todo {
+  margin-top: 0;
 }
 .ct-code,
 .ct-out,
 .ct-diff {
   margin: 0;
-  padding: 10px 12px;
-  max-height: 300px;
+  padding: 9px 12px;
+  max-height: 260px;
   overflow: auto;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
+  font: 12px/18px var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--mu);
@@ -838,36 +951,32 @@ li.done > .md-box,
 }
 .ct-code {
   color: var(--tx);
-  background: var(--bg2);
 }
-.ct-out + .ct-out,
-.ct-code + .ct-out,
-.ct-diff + .ct-out {
-  border-top: 1px solid var(--line);
+.ct-det > :first-child {
+  padding-right: 44px;
+}
+.ct-det > .ct-diff:first-child {
+  padding-right: 0;
+}
+.ct-det > * + .ct-out,
+.ct-det > * + .ct-md {
+  border-top: 1px solid var(--hair, var(--line));
 }
 .ct-out.err {
   color: var(--err);
 }
-/* A task's result under its row (#63): one quiet plain line while closed (lined up with the
-   row's text, no box), the answer as markdown when open. */
-.ct-res {
-  display: block;
-  width: 100%;
-  margin-top: -4px;
-  padding: 0 10px calc(6px * var(--dens, 1)) 40px;
-  border: 0;
-  background: none;
-  color: var(--fa);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
+.ct-det > .md-copy {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  background: var(--code-bg, var(--bg2));
+  opacity: 0;
+  transition: opacity var(--t-fast);
 }
-.ct-res.err {
-  color: var(--err);
+.ct-det:hover > .md-copy,
+.ct-det > .md-copy:focus-visible,
+.ct-det > .md-copy.done {
+  opacity: 1;
 }
 .ct-md {
   padding: 10px 14px;
@@ -880,13 +989,8 @@ li.done > .md-box,
 .ct-md.err {
   color: var(--err);
 }
-.ct-code + .ct-md,
-.ct-out + .ct-md {
-  border-top: 1px solid var(--line);
-}
 .ct-diff {
   padding: 6px 0;
-  background: var(--bg2);
 }
 .ct-diff > div {
   padding: 0 12px;
@@ -922,6 +1026,20 @@ li.done > .md-box,
 .ct-todos li.done {
   color: var(--fa);
   text-decoration: line-through;
+}
+@container pane (max-width: 520px) {
+  .chat-it.cstep {
+    --verb: 60px;
+  }
+  .chat-it.cstep.under {
+    padding-left: 0;
+  }
+  .ct-dir {
+    display: none;
+  }
+  .ct-det {
+    margin-left: 8px;
+  }
 }
 
 /* ---- Working indicator --------------------------------------------------------------- */
@@ -1705,11 +1823,6 @@ li.done > .md-box,
     opacity: 1;
   }
 }
-@keyframes chat-glow {
-  50% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 14%, transparent);
-  }
-}
 @keyframes chat-pop {
   50% {
     transform: scale(1.25);
@@ -1751,7 +1864,6 @@ li.done > .md-box,
   .chat-bg .pn-spin,
   .cw-logo .provider-logo,
   .cw-label,
-  .ct-waiting,
   .ca,
   .chat-bar,
   .cc-btn.stop,
@@ -1767,8 +1879,12 @@ li.done > .md-box,
   .md-in {
     animation: none;
   }
+  .chat-it.cstep,
+  .chat-it.cstep.folded,
   .ct-body,
   .ct-chev,
+  .ct-h,
+  .ct-run,
   .cc-btn,
   .chat-jump {
     transition: none;

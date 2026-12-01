@@ -1,4 +1,5 @@
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -7,6 +8,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
   type RefObject
 } from 'react'
 import { AGENT_CLI_LABEL, AGENT_PROVIDER_LABEL } from '@shared/agent-clis'
@@ -37,6 +39,7 @@ import { CopyButton, Markdown } from './Markdown'
 import { useFollow, innerScrollsUp } from './useFollow'
 import { useDrawn } from './useDrawn'
 import { rowState } from '../../lib/chat-rows'
+import { formatDuration, planSteps, type RowPlan } from '../../lib/chat-steps'
 import { JumpToLatest } from './JumpToLatest'
 import { paceStep, revealedWords } from '../../lib/stream-pace'
 import { motionMs, motionReduced } from '../../lib/motion'
@@ -47,17 +50,14 @@ import { QuestionCard } from './QuestionCard'
 import { ReplyButton } from './ReplyButton'
 import { quoteSnippet, quotedCode, splitQuotes } from '../../lib/quotes'
 import { waitsItsTurn } from '../../lib/chat-queue'
+import { RunLine } from './RunLine'
 import { ApprovalBar, ToolCard } from './ToolCard'
+import { useFold } from './useFold'
 
 interface Props {
   paneId: string
   visible: boolean
   focused: boolean
-}
-
-function formatDuration(ms: number): string {
-  const s = Math.round(ms / 1000)
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
 }
 
 /** Seconds since `since`, ticking while it is set. */
@@ -234,26 +234,69 @@ function RewindButton({ paneId, itemId }: { paneId: string; itemId: string }) {
 
 /**
  * One item with its row. Memoized, and given only what it uses (`rowState`): a switch or a turn's
- * start renders no settled message again (#178).
+ * start renders no settled message again (#178). Folding changes the row around the item, never
+ * the item (#181).
  */
 export const Row = memo(function Row({
   enter,
+  run,
+  cont,
+  under,
+  folded,
   ...item
-}: Parameters<typeof Item>[0] & { enter: boolean }) {
+}: Parameters<typeof Item>[0] & { enter: boolean } & Pick<
+    RowPlan,
+    'run' | 'cont' | 'under' | 'folded'
+  >) {
+  const cls = `chat-it ${item.item.kind}${enter ? ' enter' : ''}`
+  if (!run)
+    return (
+      <div className={cls}>
+        <Item {...item} />
+      </div>
+    )
   return (
-    <div className={`chat-it ${item.item.kind}${enter ? ' enter' : ''}`}>
+    <FoldRow
+      className={`${cls} cstep${cont ? ' cont' : ''}${under ? ' under' : ''}${folded ? ' folded' : ''}`}
+      run={run}
+      folded={folded}
+    >
       <Item {...item} />
-    </div>
+    </FoldRow>
   )
 })
 
-function Item({
+/** A row of a run: closes to nothing when its run folds (#181). */
+function FoldRow({
+  className,
+  run,
+  folded,
+  children
+}: {
+  className: string
+  run: string
+  folded: boolean
+  children: ReactNode
+}) {
+  const ref = useFold(folded)
+  return (
+    <div className={className} data-run={run}>
+      <div className="cstep-in" ref={ref}>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+const Item = memo(function Item({
   paneId,
   item,
   live,
   streaming,
   visible,
-  cwd
+  cwd,
+  home,
+  dir
 }: {
   paneId: string
   item: ChatItem
@@ -261,6 +304,9 @@ function Item({
   streaming: boolean
   visible: boolean
   cwd: string
+  home: string
+  /** The folder a step ran in, when it is worth saying. */
+  dir: string
 }) {
   const thinkingView = usePref('thinkingView')
   const showTimes = usePref('showTimes')
@@ -307,7 +353,7 @@ function Item({
         </details>
       ) : null
     case 'tool':
-      return <ToolCard item={item} live={live} cwd={cwd} />
+      return <ToolCard item={item} live={live} cwd={cwd} home={home} dir={dir} />
     case 'notice':
       return item.level === 'divider' ? (
         <div className="cdiv" role="separator" aria-label={item.text}>
@@ -330,7 +376,7 @@ function Item({
         </div>
       ) : null
   }
-}
+})
 
 /**
  * A chat pane (ADR 0002): the conversation with the pane's CLI running headless. It never
@@ -359,7 +405,7 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
   // Follow new output while the view is at the bottom; leave it alone once scrolled up.
   const scrollRef = useRef<HTMLDivElement>(null)
   const follow = useFollow(scrollRef, thread.items, visible)
-  const { colRef, onScroll, pause, toEnd } = follow
+  const { colRef, onScroll, pause, toEnd, hold } = follow
 
   const {
     first: from,
@@ -491,6 +537,51 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
     row?.focus()
     return !!row
   }, [])
+  // Runs of steps (#181): which are folded, and what their lines say.
+  const thinking = usePref('thinkingView')
+  const fold = usePref('toolView') === 'collapsed'
+  const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(() => new Set())
+  const [held, setHeld] = useState<ReadonlySet<string> | null>(null)
+  const { items: all, busy, turnStartedAt } = thread
+  const plan = useMemo(
+    () =>
+      planSteps(all, {
+        busy,
+        turnStartedAt,
+        thinking,
+        fold,
+        open: openRuns,
+        held,
+        cwd: cwdAbs,
+        home
+      }),
+    [all, busy, turnStartedAt, thinking, fold, openRuns, held, cwdAbs, home]
+  )
+  // Up in the chat, nothing more folds until the reader is back at its end.
+  if (follow.away && held === null) setHeld(plan.folds)
+  else if (!follow.away && held !== null) setHeld(null)
+  const toggleRun = useCallback(
+    (run: string): void => {
+      hold()
+      setOpenRuns((was) => {
+        const next = new Set(was)
+        if (!next.delete(run)) next.add(run)
+        return next
+      })
+    },
+    [hold]
+  )
+  // The browser found text in a folded step: its run opens.
+  useEffect(() => {
+    const col = colRef.current
+    if (!col) return
+    const found = (e: Event): void => {
+      const run = (e.target as HTMLElement).closest<HTMLElement>('[data-run]')?.dataset.run
+      if (run) setOpenRuns((was) => new Set(was).add(run))
+    }
+    col.addEventListener('beforematch', found)
+    return () => col.removeEventListener('beforematch', found)
+  }, [colRef])
   if (!pane) return null
 
   const cwdLabel = contractHome(cwdAbs, home)
@@ -528,16 +619,30 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
         <div className="chat-col" ref={colRef} onClickCapture={touched}>
           {first
             ? null
-            : drawn.map((it, i) => (
-                <Row
-                  key={it.id}
-                  paneId={paneId}
-                  item={it}
-                  enter={from + i >= still}
-                  {...rowState(it, streamingId, thread.busy, visible)}
-                  cwd={cwdAbs}
-                />
-              ))}
+            : drawn.map((it, i) => {
+                const row = plan.rows[from + i]!
+                if (row.skip) return null
+                const { run, cont, under, folded, dir } = row
+                const head = run && (row.lead || i === 0) ? plan.heads.get(run) : undefined
+                return (
+                  <Fragment key={it.id}>
+                    {head ? <RunLine run={run} {...head} onToggle={toggleRun} /> : null}
+                    <Row
+                      paneId={paneId}
+                      item={it}
+                      enter={from + i >= still}
+                      {...rowState(it, streamingId, row.current, visible)}
+                      cwd={cwdAbs}
+                      home={home}
+                      run={run}
+                      cont={cont}
+                      under={under}
+                      folded={folded}
+                      dir={dir}
+                    />
+                  </Fragment>
+                )
+              })}
           {thread.busy && !approval && (!streamingId || quietKey === textKey) ? (
             <div className="chat-working" aria-live="polite">
               {account ? (

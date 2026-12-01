@@ -1302,22 +1302,14 @@ input[type='color']::-webkit-color-swatch {
     max-width: 100%;
   }
 }
-/* The tool row of a question: one quiet line, amber word while it waits (no border). */
-.ct.ct-ask,
-.ct.ct-ask.ct-waiting {
-  border-color: transparent;
-  background: none;
-  animation: none;
-}
+/* The tool row of a question: one quiet line, amber word while it waits. */
 .ct-ask .ct-h {
   cursor: default;
 }
-.ct-ask .ct-state {
-  font-family: var(--font-mono);
+.ct-ask .ct-sub {
+  flex: 1;
 }
-.ct-ask.ct-done .ct-state {
-  color: var(--fa);
-}
+
 /* The message box while the questions wait: dimmed, still usable. */
 .cc.wait .cc-box {
   opacity: 0.55;

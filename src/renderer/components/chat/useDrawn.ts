@@ -86,7 +86,9 @@ export function useDrawn(
   }, [visible, following, scrollRef])
 
   const touched = useCallback((e: MouseEvent): void => {
-    const at = (e.target as HTMLElement).closest('.ct-h, .ct-res, summary, .cmsg-quote-more')
+    const at = (e.target as HTMLElement).closest(
+      '.ct-h, .ct-res, .ct-run, summary, .cmsg-quote-more'
+    )
     at?.closest('.chat-it')?.setAttribute('data-touched', '')
   }, [])
 
