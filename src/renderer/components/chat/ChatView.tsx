@@ -152,6 +152,8 @@ function UserImages({
  */
 /** How long text must stop growing before the working line shows under it again (#129). */
 const TEXT_QUIET_MS = 1200
+/** How often streamed text shows more: about as often as claude sends it. */
+const REVEAL_MS = 50
 
 function usePacedText(text: string, streaming: boolean, visible: boolean): string {
   const [paced] = useState(() => streaming && !motionReduced())
@@ -169,9 +171,13 @@ function usePacedText(text: string, streaming: boolean, visible: boolean): strin
     let last = performance.now()
     const tick = (now: number): void => {
       const dt = now - last
-      last = now
+      // At most REVEAL_MS apart: each step restyles and lays out the growing message, and at
+      // every frame that alone kept WebKitGTK's main thread busy while a chat streamed (#178).
       // A panel drag gets the frames; the reveal catches up after the release (#126).
-      if (!panelDragging()) setShown((n) => paceStep(n, target.current, dt))
+      if (dt >= REVEAL_MS - 2 && !panelDragging()) {
+        last = now
+        setShown((n) => paceStep(n, target.current, dt))
+      }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)

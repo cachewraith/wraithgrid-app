@@ -119,11 +119,15 @@ export function useFollow(
     if (mark.current && !stick.current) setFresh(hasNewSince(items, mark.current))
   }, [items])
 
+  // Shown: at the newest before the first paint. Growth while shown is the ResizeObserver's
+  // below: it runs once a frame after layout, where reading the height is free. Doing it here
+  // on every update forced a full layout per streamed word, a third of the main thread with
+  // two panes streaming (#178).
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el || !visible) return
     if (stick.current) place(el)
-  }, [scrollRef, items, visible, place])
+  }, [scrollRef, visible, place])
 
   // Back on screen: where it was left, whatever the browser kept of it.
   useLayoutEffect(() => {

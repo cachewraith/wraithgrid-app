@@ -10,8 +10,12 @@ import {
 import type { ChatItem } from '../../lib/chat-thread'
 import { FIRST_ROWS, earlier } from '../../lib/chat-rows'
 
-/** A pane out of sight this long gives up its older drawn messages. */
-const AWAY_MS = 5 * 60_000
+/**
+ * A pane out of sight this long gives up its older drawn messages. Hidden chats still cost
+ * every other one: with 20 long ones opened earlier, a streaming chat drew at half the rate
+ * (#178). Back on screen, its newest messages are there at once and the rest come while idle.
+ */
+export const AWAY_MS = 30_000
 
 /** Leaves the frame to the window first: WebKit has no requestIdleCallback. */
 function whenIdle(run: () => void): () => void {

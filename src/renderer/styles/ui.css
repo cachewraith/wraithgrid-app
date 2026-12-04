@@ -158,12 +158,21 @@ kbd,
 }
 /* Working icons pop and turn (#121): a running chat's logo, a closed project's icon and the
    rail's project icon; the chat's Thinking/Working logo uses the same keyframes (#120).
-   Motion off/reduced turns it off with every other animation. */
+   Motion off/reduced turns it off with every other animation.
+   Each part of the mark turns about the mark's centre, not the <svg> itself: WebKitGTK
+   composites a transform animation on an element, every frame, and without a GPU that held a
+   whole core for as long as a chat worked (#178). Inside an SVG it only redraws the icon. */
 .side-chat.busy .provider-logo,
 .proj.working .ws-row .pj-icon,
 .rail-ws.working .pj-icon {
+  overflow: visible;
+}
+.side-chat.busy .provider-logo > *,
+.proj.working .ws-row .pj-icon > *,
+.rail-ws.working .pj-icon > * {
   animation: ui-icon-pop 1600ms ease-in-out infinite;
-  transform-origin: center;
+  transform-box: view-box;
+  transform-origin: 50% 50%;
 }
 @keyframes ui-icon-pop {
   0%,
