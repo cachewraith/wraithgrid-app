@@ -170,6 +170,10 @@ export function createClaudeAdapter(): ChatAdapter {
   /** Tasks that ran in the background. claude also reports a long foreground command as a
    *  task (`is_backgrounded: false`), and its end is just the tool finishing (#51). */
   const backgrounded = new Set<string>()
+  /** This chat's own tool calls (not a subagent's), newest last: only their background tasks
+   *  make claude start a turn of its own when they end. */
+  const ownTools = new Set<string>()
+  const OWN_TOOLS_MAX = 2000
 
   const decode = (msg: unknown): Decoded => {
     const out: Decoded = { events: [], replies: [] }
@@ -223,12 +227,15 @@ export function createClaudeAdapter(): ChatAdapter {
           backgrounded.add(str(msg.task_id))
         // A background task ended: claude reads its result in a turn of its own, unasked. A
         // foreground one (no output file, never backgrounded) ended with its tool: nothing to say.
+        // A subagent's task is its own business: claude starts no turn for it, so taking it for
+        // one left the chat on Thinking for good. Its Agent row stands for it.
+        const toolId = str(msg.tool_use_id)
         if (
           msg.subtype === 'task_notification' &&
-          (backgrounded.delete(str(msg.task_id)) || str(msg.output_file) !== '')
+          (backgrounded.delete(str(msg.task_id)) || str(msg.output_file) !== '') &&
+          (!toolId || ownTools.has(toolId))
         ) {
           const ok = str(msg.status) === 'completed'
-          const toolId = str(msg.tool_use_id)
           const text = str(msg.summary).slice(0, toolId ? 20_000 : 300)
           // Shown under the tool that started it (#63); a notice only when there is none.
           if (text && toolId) push({ t: 'taskResult', toolId, ok, text })
@@ -259,6 +266,8 @@ export function createClaudeAdapter(): ChatAdapter {
         const blocks = Array.isArray(m.content) ? m.content.filter(isObj) : []
         blocks.forEach((b, n) => {
           if (b.type === 'tool_use') {
+            ownTools.add(str(b.id))
+            if (ownTools.size > OWN_TOOLS_MAX) ownTools.delete(ownTools.values().next().value!)
             push({
               t: 'tool',
               id: str(b.id),

@@ -4,7 +4,7 @@
 //! claude 2.1.306 output (tests/fixtures/claude-chat.ndjson). Decoding is pure: a line in,
 //! events and replies out, so it is tested without a process.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::{json, Map, Value};
 
@@ -205,6 +205,9 @@ struct Pending {
     suggestions: Vec<Value>,
 }
 
+/// How many of a chat's own tool calls are remembered for their background tasks.
+const OWN_TOOLS_MAX: usize = 2000;
+
 /// The claude adapter for one process.
 pub struct ClaudeAdapter {
     seq: u64,
@@ -226,6 +229,10 @@ pub struct ClaudeAdapter {
     /// Tasks that ran in the background. claude also reports a long foreground command as a
     /// task (`is_backgrounded: false`), and its end is just the tool finishing (#51).
     backgrounded: HashSet<String>,
+    /// This chat's own tool calls (not a subagent's), oldest first: only their background
+    /// tasks make claude start a turn of its own when they end.
+    own_tools: HashSet<String>,
+    own_order: VecDeque<String>,
     now: Box<dyn Fn() -> i64 + Send>,
 }
 
@@ -255,6 +262,8 @@ impl ClaudeAdapter {
             mode_reqs: HashSet::new(),
             task_since: HashMap::new(),
             backgrounded: HashSet::new(),
+            own_tools: HashSet::new(),
+            own_order: VecDeque::new(),
             now,
         }
     }
@@ -324,11 +333,14 @@ impl ClaudeAdapter {
         }
         // A background task ended: claude reads its result in a turn of its own, unasked. A
         // foreground one (no output file, never backgrounded) ended with its tool: nothing to say.
+        // A subagent's task is its own business: claude starts no turn for it, so taking it for
+        // one left the chat on Thinking for good. Its Agent row stands for it.
+        let tool_id = s(msg, "tool_use_id");
         if subtype == "task_notification"
             && (self.backgrounded.remove(s(msg, "task_id")) || !s(msg, "output_file").is_empty())
+            && (tool_id.is_empty() || self.own_tools.contains(tool_id))
         {
             let ok = s(msg, "status") == "completed";
-            let tool_id = s(msg, "tool_use_id");
             let max = if tool_id.is_empty() { 300 } else { 20_000 };
             let text = take_chars(s(msg, "summary"), max).to_string();
             // Shown under the tool that started it (#63); a notice only when there is none.
@@ -385,12 +397,26 @@ impl ClaudeAdapter {
         }
     }
 
+    /// Remembers one of this chat's own tool calls, the newest `OWN_TOOLS_MAX`.
+    fn own_tool(&mut self, id: &str) {
+        if id.is_empty() || !self.own_tools.insert(id.to_string()) {
+            return;
+        }
+        self.own_order.push_back(id.to_string());
+        if self.own_order.len() > OWN_TOOLS_MAX {
+            if let Some(old) = self.own_order.pop_front() {
+                self.own_tools.remove(&old);
+            }
+        }
+    }
+
     fn assistant(&mut self, msg: &Value, push: &mut Vec<ChatEvent>) {
         let m = get(msg, "message");
         let mid = s(m, "id");
         for (n, b) in objects(m, "content").into_iter().enumerate() {
             match s(b, "type") {
                 "tool_use" => {
+                    self.own_tool(s(b, "id"));
                     let name = s(b, "name");
                     let d = describe_claude_tool(name, get(b, "input"));
                     push.push(ChatEvent::Tool {
