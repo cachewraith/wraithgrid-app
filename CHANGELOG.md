@@ -2,6 +2,8 @@
 
 ## 2026-12-04
 
+- [perf] Long chats (#178): no forced layout per streamed word (follow only on resize), hidden chats drop older rows after 30 s (was 5 min), streamed text shows at most every 50 ms, word fade by colour (no blur, no opacity), working logo turns its parts not the <svg> (WebKitGTK composited it every frame: Thinking alone held 92% of a core, now 28%) (files: useFollow.ts, useDrawn.ts, ChatView.tsx, chat.css, ui.css, first.css, chat-perf.spec.ts, chat.spec.ts, chat-steps.spec.ts, fake-claude-chat.sh)
+
 - [chat] `/new`, `/clear` and New conversation keep the old conversation in the project's History (new pane id in the same place, like a cross-CLI switch); an empty chat adds nothing; refused with a notice while an answer runs (#182) (files: store.ts, chat-new.test.ts, slash.spec.ts, chat.spec.ts)
 
 ## 2026-12-01

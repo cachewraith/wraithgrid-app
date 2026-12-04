@@ -289,9 +289,14 @@ button.fs-r:is(:hover, :focus-visible) .fs-go ~ * {
   font: 500 12px var(--font-mono, monospace);
   color: var(--warn);
 }
+/* Its parts turn, not the <svg>: see ui-icon-pop in ui.css (#178). */
 .fs-r.busy .provider-logo {
+  overflow: visible;
+}
+.fs-r.busy .provider-logo > * {
   animation: ui-icon-pop 1600ms ease-in-out infinite;
-  transform-origin: center;
+  transform-box: view-box;
+  transform-origin: 50% 50%;
 }
 /* Its place is kept while git is read. */
 .fs-pend {

@@ -120,6 +120,14 @@ while IFS= read -r line; do
       parts=()
       for i in $(seq 1 120); do parts+=("Paragraph $i of the live answer. Reading earlier output must stay possible.\n\n"); done
       text "${parts[@]}" && result ;;
+    # #178: an answer that streams for over two minutes, a word every 50 ms (chat-perf.spec.ts).
+    *'"type":"user"'*'long stream'*)
+      parts=()
+      for i in $(seq 1 3000); do
+        parts+=("word $i with **bold** and \`code\` ")
+        [ $((i % 40)) = 0 ] && parts+=("\n\n")
+      done
+      text "${parts[@]}" && result ;;
     # #129: text, then a long silence while the next tool call is generated, then the tool.
     *'"type":"user"'*'template file'*)
       keep
@@ -156,6 +164,8 @@ while IFS= read -r line; do
       step 6 Edit "{\"file_path\":\"$here/src/app.ts\",\"old_string\":\"a\\nb\\nc\",\"new_string\":\"a\\nx\\ny\\nc\"}" - 'edited'
       step 7 Bash "{\"command\":\"cd $here && bun test --again\"}" wait 'needle in the output'
       text "All seven are done." && result ;;
+    # #178: thinking with nothing to show, until stopped (the Working line alone, measured).
+    *'"type":"user"'*'think long'*) ;;
     *'"type":"user"'*'slow'*)
       text "Working" "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." ;;
     *'"type":"user"'*)

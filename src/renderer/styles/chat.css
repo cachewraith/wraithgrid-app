@@ -453,8 +453,10 @@
   font-size: 12px;
   color: var(--fa);
 }
-/* Streaming text (#62, #120): each new word comes in from a slight blur, each new block eases
-   up 2px as it starts; nothing trails the last word. */
+/* Streaming text (#62, #120): each new word fades in, each new block eases up 2px as it starts;
+   nothing trails the last word. A word fades its colour, not its opacity, and has no blur: a
+   dozen words fading at once are composited every frame in WebKitGTK, and without a GPU that
+   held a whole core while a chat streamed; a colour only redraws the word (#178). */
 .md-w {
   animation: md-word 380ms ease-out both;
 }
@@ -1059,9 +1061,14 @@ li.done > .md-box,
   width: 15px;
   height: 15px;
 }
+/* Its parts turn, not the <svg>: see ui-icon-pop in ui.css (#178). */
 .cw-logo .provider-logo {
+  overflow: visible;
+}
+.cw-logo .provider-logo > * {
   animation: ui-icon-pop 1600ms ease-in-out infinite;
-  transform-origin: center;
+  transform-box: view-box;
+  transform-origin: 50% 50%;
 }
 /* A light passing over the label, like Claude's "thinking" shimmer. */
 .cw-label {
@@ -1799,8 +1806,7 @@ li.done > .md-box,
 }
 @keyframes md-word {
   from {
-    opacity: 0;
-    filter: blur(4px);
+    color: transparent;
   }
 }
 @keyframes md-block {
@@ -1862,7 +1868,7 @@ li.done > .md-box,
   .chat-working,
   .chat-bg,
   .chat-bg .pn-spin,
-  .cw-logo .provider-logo,
+  .cw-logo .provider-logo > *,
   .cw-label,
   .ca,
   .chat-bar,

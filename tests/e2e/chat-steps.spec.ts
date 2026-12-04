@@ -201,7 +201,19 @@ test('steps: nothing folds while the reader is up in the chat, and settled ones 
     await scroll.hover()
     await win.mouse.wheel(0, -700)
     await expect(pane.getByRole('button', { name: /Jump to latest|New messages/ })).toBeVisible()
-    const top = await scroll.evaluate((el) => el.scrollTop)
+    // The button can show before the wheel's own scroll lands: read where it came to rest.
+    const rest = () =>
+      scroll.evaluate(async (el) => {
+        const frame = () => new Promise((r) => requestAnimationFrame(r))
+        let last = -1
+        while (last !== el.scrollTop) {
+          last = el.scrollTop
+          await frame()
+          await frame()
+        }
+        return last
+      })
+    const top = await rest()
     const before = await pane.locator('.chat-it.folded').count()
     await expect(pane.locator('.cmsg.agent').last()).toContainText('All seven are done.', {
       timeout: 10_000
