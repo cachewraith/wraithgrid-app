@@ -434,7 +434,8 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
       'session resumed-resumed-fake-new'
     )
 
-    // ---- New conversation empties the view and starts a fresh session.
+    // ---- New conversation empties the view and starts a fresh session; the old one is kept in
+    // History under its own id (#182), so its saved view stays.
     // In the ⋯ menu now (#89); the lone chat's ⋯ is "More".
     await pane(win).getByRole('button', { name: 'More' }).click()
     await win.getByRole('menuitem', { name: 'New conversation' }).click()
@@ -449,12 +450,17 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await pane(win).getByRole('button', { name: 'More' }).click()
     await win.getByRole('menuitem', { name: 'Close pane' }).click()
     await expect.poll(() => chatPids()).toHaveLength(0)
-    const saved = path.join(userData, 'chats', 'p-chat.json')
-    await expect.poll(() => fs.existsSync(saved)).toBe(true)
+    const chats = path.join(userData, 'chats')
+    const old = path.join(chats, 'p-chat.json')
+    const others = (): string[] => fs.readdirSync(chats).filter((f) => f !== 'p-chat.json')
+    await expect.poll(others).toHaveLength(1)
+    const saved = path.join(chats, others()[0]!)
+    expect(fs.existsSync(old)).toBe(true)
     const side = win.getByRole('complementary', { name: 'Sidebar' })
     await side.locator('.ws-row', { hasText: 'main' }).click()
     const history = win.getByRole('region', { name: 'History' })
     await expect(history.locator('.pj-row', { hasText: 'fresh' })).toBeVisible()
+    await expect(history.locator('.pj-row')).toHaveCount(2)
 
     // ---- Reopening from History carries on the conversation, view and all.
     await history.locator('.pj-row', { hasText: 'fresh' }).click()
@@ -483,9 +489,11 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await win.getByRole('menuitem', { name: 'Delete chat…' }).click()
     await confirm.getByRole('button', { name: 'Delete chat' }).click()
     await expect(openChats).toHaveCount(0)
-    await expect(history).toHaveCount(0)
+    await expect(history.locator('.pj-row', { hasText: 'fresh' })).toHaveCount(0)
+    await expect(history.locator('.pj-row')).toHaveCount(1)
     await expect.poll(() => chatPids()).toHaveLength(0)
     await expect.poll(() => fs.existsSync(saved)).toBe(false)
+    expect(fs.existsSync(old)).toBe(true)
     await app.close()
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
