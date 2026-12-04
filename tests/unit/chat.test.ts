@@ -436,6 +436,62 @@ describe('background work (#39)', () => {
     ].flatMap((m) => a.decode(m).events)
     expect(events).toEqual([])
   })
+
+  it("a subagent's background task ending starts no turn; the chat's own one does", () => {
+    // Four background agents each ran shell commands in the background: every one that ended
+    // was taken for a turn claude would start, and the chat stayed on Thinking for hours.
+    const a = createClaudeAdapter()
+    const decode = (m: Record<string, unknown>): ChatEvent[] => a.decode(m).events
+    decode({
+      type: 'assistant',
+      message: { id: 'm1', content: [{ type: 'tool_use', id: 'toolu_agent', name: 'Agent' }] }
+    })
+    // The subagent's own step (filtered) and its shell task (reported at the top level).
+    decode({
+      type: 'assistant',
+      parent_tool_use_id: 'toolu_agent',
+      message: { id: 'm2', content: [{ type: 'tool_use', id: 'toolu_sub', name: 'Bash' }] }
+    })
+    const sub = [
+      {
+        type: 'system',
+        subtype: 'task_started',
+        task_id: 'bsub',
+        tool_use_id: 'toolu_sub',
+        is_backgrounded: true,
+        task_type: 'local_bash'
+      },
+      {
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: [{ task_id: 'bsub', task_type: 'local_bash', description: 'Build' }]
+      },
+      {
+        type: 'system',
+        subtype: 'task_notification',
+        task_id: 'bsub',
+        tool_use_id: 'toolu_sub',
+        status: 'killed',
+        output_file: '/tmp/bsub.output',
+        summary: 'Background command "Build" was stopped'
+      }
+    ].flatMap(decode)
+    expect(sub.filter((e) => e.t !== 'background')).toEqual([])
+
+    const own = decode({
+      type: 'system',
+      subtype: 'task_notification',
+      task_id: 'bagent',
+      tool_use_id: 'toolu_agent',
+      status: 'completed',
+      output_file: '/tmp/bagent.output',
+      summary: 'Agent "Check" completed'
+    })
+    expect(own).toEqual([
+      { t: 'taskResult', toolId: 'toolu_agent', ok: true, text: 'Agent "Check" completed' },
+      { t: 'busy', busy: true }
+    ])
+  })
 })
 
 describe('chat thread', () => {

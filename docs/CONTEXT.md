@@ -93,6 +93,7 @@ react-resizable-panels, @dnd-kit. Tests: Vitest (unit), Playwright (Electron e2e
 - `src/renderer/lib/{ansi,ids,scheduling}.ts`, `src/renderer/layout/presets.ts`
 
 ## Known gotchas
+- claude's stream reports a background subagent's own background tasks (`task_notification`) at the top level, with a `tool_use_id` of the subagent's tool call. Claude starts no turn for those: only a task whose tool call is the chat's own may set busy (both adapters keep their own tool ids).
 - Headless e2e on a Wayland session: `env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a -s "-screen 0 1280x1024x24" …` (plain `xvfb-run` opens Electron on the real screen)
 - Windows: `.cargo/config.toml` builds the Visual C++ runtime in (`crt-static`); a `RUSTFLAGS` env would override it and bring the DLLs back (package.sh and clean-pc.ps1 catch that). choco's NSIS install in CI can fail quietly ("makensis not found"): rerun the job
 - CSS is global: scope page-level rules (`.race-page > .race`, not `.race`), since short names also match modifier classes like `.cc-btn.race`; each new `.cc-btn.<x>` needs its own background/color/disabled style

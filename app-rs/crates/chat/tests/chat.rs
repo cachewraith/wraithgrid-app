@@ -669,6 +669,54 @@ fn a_long_foreground_command_is_a_task_too_but_its_end_is_no_notice() {
     assert!(events.is_empty());
 }
 
+#[test]
+fn a_subagents_background_task_ending_starts_no_turn_the_chats_own_one_does() {
+    // Four background agents each ran shell commands in the background: every one that ended
+    // was taken for a turn claude would start, and the chat stayed on Thinking for hours.
+    let mut a = ClaudeAdapter::new();
+    a.decode(&json!({ "type": "assistant", "message": { "id": "m1",
+        "content": [{ "type": "tool_use", "id": "toolu_agent", "name": "Agent" }] } }));
+    // The subagent's own step (filtered) and its shell task (reported at the top level).
+    a.decode(
+        &json!({ "type": "assistant", "parent_tool_use_id": "toolu_agent",
+        "message": { "id": "m2",
+        "content": [{ "type": "tool_use", "id": "toolu_sub", "name": "Bash" }] } }),
+    );
+    let sub: Vec<ChatEvent> = [
+        json!({ "type": "system", "subtype": "task_started", "task_id": "bsub",
+                "tool_use_id": "toolu_sub", "is_backgrounded": true, "task_type": "local_bash" }),
+        json!({ "type": "system", "subtype": "background_tasks_changed",
+                "tasks": [{ "task_id": "bsub", "task_type": "local_bash", "description": "Build" }] }),
+        json!({ "type": "system", "subtype": "task_notification", "task_id": "bsub",
+                "tool_use_id": "toolu_sub", "status": "killed", "output_file": "/tmp/bsub.output",
+                "summary": "Background command \"Build\" was stopped" }),
+    ]
+    .iter()
+    .flat_map(|m| a.decode(m).events)
+    .filter(|e| !matches!(e, ChatEvent::Background { .. }))
+    .collect();
+    assert!(sub.is_empty(), "{sub:?}");
+
+    let own = a
+        .decode(
+            &json!({ "type": "system", "subtype": "task_notification", "task_id": "bagent",
+            "tool_use_id": "toolu_agent", "status": "completed",
+            "output_file": "/tmp/bagent.output", "summary": "Agent \"Check\" completed" }),
+        )
+        .events;
+    assert_eq!(
+        own,
+        vec![
+            ChatEvent::TaskResult {
+                tool_id: "toolu_agent".into(),
+                ok: true,
+                text: "Agent \"Check\" completed".into(),
+            },
+            ChatEvent::Busy { busy: true },
+        ]
+    );
+}
+
 // ---- chat thread -------------------------------------------------------------------------
 
 fn bash_tool(id: &str, subtitle: &str) -> ChatEvent {
