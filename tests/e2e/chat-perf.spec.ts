@@ -331,7 +331,11 @@ test('a switch to a long chat costs about what a short one does', async () => {
   }
 })
 
-test('six long panes, two of them streaming, stay smooth', async () => {
+// Heavy measurements (minutes each, six panes streaming): run with WG_PERF=1, not in every CI
+// run, where a busy runner times out clicks rather than measuring anything (#178).
+const heavy = process.env.WG_PERF ? test : test.skip
+
+heavy('six long panes, two of them streaming, stay smooth', async () => {
   test.setTimeout(240_000)
   const six = Array.from({ length: 6 }, (_, i) => ({ title: `chat s${i + 1}`, n: 1000 }))
   const { app, tmp } = await launch({
@@ -422,7 +426,7 @@ test('six long panes, two of them streaming, stay smooth', async () => {
   }
 })
 
-test('memory after opening 20 long chats', async () => {
+heavy('memory after opening 20 long chats', async () => {
   test.setTimeout(240_000)
   const projects: Projects = { base: [{ title: 'chat base', n: 0 }] }
   for (let i = 1; i <= 20; i++) projects[`p${i}`] = [{ title: `chat m${i}.`, n: 400 }]
@@ -493,7 +497,7 @@ const frames = (win: Page) =>
 
 // The everyday case: one chat answering, with other projects' long chats opened earlier.
 for (const others of [0, 20]) {
-  test(`one long chat streaming, ${others} other long chats opened before`, async () => {
+  heavy(`one long chat streaming, ${others} other long chats opened before`, async () => {
     test.setTimeout(240_000)
     const projects: Projects = { base: [{ title: 'chat base', n: 0 }] }
     for (let i = 1; i <= others; i++) projects[`p${i}`] = [{ title: `chat m${i}.`, n: 400 }]
