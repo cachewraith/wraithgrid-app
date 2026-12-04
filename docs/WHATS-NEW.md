@@ -1,4 +1,25 @@
-# What's new in 2.11.0: steps you can read at a glance
+# What's new in 2.12.0: smooth long chats, and /new keeps your history
+
+*v2.12.0 · 2026-12-04*
+
+Long chats and working agents no longer keep a processor core busy, and starting a new conversation no longer throws the old one away. Your projects, chats and accounts stay as they are.
+
+| New | What it does |
+|---|---|
+| /new keeps the old conversation | `/new`, `/clear` and New conversation put the chat you had in the project's History, where it reopens with its messages. An empty chat adds nothing |
+| Lighter while an agent works | The moving logo and the Working line look the same but cost a fraction of what they did, most of all on computers where the window is drawn without the graphics card |
+| Smoother streaming | Answers appear in steady steps instead of on every frame, and new words fade in without a blur |
+| Chats you left cost nothing | A chat out of sight for 30 seconds lets go of its older messages; it shows its newest ones at once when you come back |
+
+| Fix | What changed |
+|---|---|
+| A chat stayed on Thinking for hours | When an agent's own background helpers finished, the chat waited for a turn that never came. It now only waits for its own tasks |
+| Streaming forced a full layout per word | Following the newest text no longer measures the whole chat on every update |
+| /new during an answer | It asks you to stop the answer first, instead of losing it |
+
+---
+
+## Previously, in 2.11.0: steps you can read at a glance
 
 *v2.11.0 · 2026-12-01*
 

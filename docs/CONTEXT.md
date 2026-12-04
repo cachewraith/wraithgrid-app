@@ -3,7 +3,7 @@
 ## Purpose
 Desktop app that runs many official agent CLI sessions side by side, one per pane,
 each with its own account and project folder: `claude`, `gemini`, `agy`, `codex`, `opencode`,
-`cursor-agent`, `copilot` (config-dir variables and sign-in isolation in `src/shared/agent-clis.ts`). Windows, Linux and macOS. v2.11.0.
+`cursor-agent`, `copilot` (config-dir variables and sign-in isolation in `src/shared/agent-clis.ts`). Windows, Linux and macOS. v2.12.0.
 Since v2.2.0 the shipped app is **Tauri** (`desktop-rs/`): the React UI of `src/renderer` over `src/tauri/bridge.ts` + Rust IPC on the app-rs crates. The Electron main (`src/main`, `src/preload`) stays in the tree; parts below still describe it.
 
 ## Stack

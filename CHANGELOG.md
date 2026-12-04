@@ -2,6 +2,7 @@
 
 ## 2026-12-04
 
+- [release] 2.12.0: /new keeps History (#182), long chats and the working line stop holding a core (#178), no endless Thinking after subagents' background tasks (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)
 - [chat] Fix: a chat stayed on Thinking for hours after its background agents' own shell commands ended; only the chat's own background tasks now start a turn, a subagent's say nothing (its Agent row stands for it) (files: src/main/chat/claude.ts, app-rs/crates/chat/src/claude.rs, chat.test.ts, tests/chat.rs)
 - [perf] Long chats (#178): no forced layout per streamed word (follow only on resize), hidden chats drop older rows after 30 s (was 5 min), streamed text shows at most every 50 ms, word fade by colour (no blur, no opacity), working logo turns its parts not the <svg> (WebKitGTK composited it every frame: Thinking alone held 92% of a core, now 28%) (files: useFollow.ts, useDrawn.ts, ChatView.tsx, chat.css, ui.css, first.css, chat-perf.spec.ts, chat.spec.ts, chat-steps.spec.ts, fake-claude-chat.sh)
 
