@@ -436,8 +436,12 @@ export interface AppState {
    * message once the agent runs; an error to show (the message is then back in the box), or null.
    */
   chatSendInWorktree(paneId: string, text: string, images: ChatImage[]): Promise<string | null>
-  /** Starts a new conversation in a chat pane; the old one stays in the CLI's history. */
-  chatNew(paneId: string): void
+  /**
+   * Starts a new conversation in a chat pane (#182). One with messages goes to the project's
+   * History, and the chat carries on under a new pane id in the same place. Returns the id the
+   * chat now has, or null when an answer is still running (it says so in the chat).
+   */
+  chatNew(paneId: string): string | null
   /** Switches a chat's model; a running chat switches at once. */
   chatSetModel(paneId: string, model: string | null): void
   /** Switches a chat's permission mode; live when it runs, else at its next start. */
@@ -1389,6 +1393,57 @@ export function createAppStore({
         focusedPaneId: nextFocus,
         zoomedPaneId: s.zoomedPaneId === paneId ? null : s.zoomedPaneId,
         closingPaneId: s.closingPaneId === paneId ? null : s.closingPaneId
+      })
+    }
+
+    /**
+     * Archives a chat to its project's History and puts `next` (a new id) in its place: layout,
+     * runtime, focus, zoom and waiting messages follow. The old id keeps its session and saved
+     * view, so History reopens it on its own, and late events of its process can't reach the
+     * new one. The caller starts `next` (its runtime is already marked requested).
+     */
+    const archiveAndReplace = (paneId: string, next: Pane): void => {
+      const found = findPane(get().config, paneId)
+      if (!found) return
+      const id = next.id
+      api.chat.stop(paneId, false)
+      chat.forget(paneId, true)
+      api.pty.kill(paneId)
+      bus.forget(paneId)
+      stoppedTurns.delete(paneId)
+      if (get().previews[paneId]) {
+        api.preview.stop(paneId)
+        const { [paneId]: _gone, ...previews } = get().previews
+        set({ previews })
+      }
+      const s = get()
+      const history = [{ pane: found.pane, closedAt: now() }, ...found.ws.history]
+      // Past the limit, the oldest entries go, with their saved views.
+      history.slice(HISTORY_MAX).forEach((h) => api.chat.stop(h.pane.id, true))
+      const replace = (node: LayoutNode | null): LayoutNode | null => {
+        if (!node) return null
+        if (node.type === 'empty') return node
+        if (node.type === 'pane') return node.paneId === paneId ? { ...node, paneId: id } : node
+        return { ...node, children: node.children.map((child) => replace(child)!) }
+      }
+      const runtime = { ...s.runtime }
+      delete runtime[paneId]
+      runtime[id] = freshRuntime({ requested: true })
+      const { [paneId]: waiting, ...chatQueue } = s.chatQueue
+      if (waiting) chatQueue[id] = waiting
+      if (lastChat.get(found.ws.id) === paneId) lastChat.set(found.ws.id, id)
+      set({
+        config: withWorkspace(s.config, found.ws.id, (w) => ({
+          ...w,
+          panes: w.panes.map((p) => (p.id === paneId ? next : p)),
+          layout: replace(w.layout),
+          history: history.slice(0, HISTORY_MAX)
+        })),
+        runtime,
+        chatQueue,
+        focusedPaneId: s.focusedPaneId === paneId ? id : s.focusedPaneId,
+        zoomedPaneId: s.zoomedPaneId === paneId ? id : s.zoomedPaneId,
+        hoverPaneId: s.hoverPaneId === paneId ? id : s.hoverPaneId
       })
     }
 
@@ -2400,10 +2455,9 @@ export function createAppStore({
             })
             return null
           }
-          const found = findPane(get().config, paneId)!
           const handoff = buildHandoff(chat.thread(paneId).items, from.cli, from.name)
           const id = newId('p')
-          const next: Pane = {
+          archiveAndReplace(paneId, {
             ...pane,
             id,
             accountId,
@@ -2415,35 +2469,6 @@ export function createAppStore({
             model: null,
             effort: null,
             chatMode: null
-          }
-          // Preserve the original session and saved view under its original id. A new id also
-          // isolates late process events and lets History reopen the source independently.
-          api.chat.stop(paneId, false)
-          chat.forget(paneId, true)
-          api.pty.kill(paneId)
-          bus.forget(paneId)
-          const s = get()
-          const history = [{ pane, closedAt: now() }, ...found.ws.history]
-          history.slice(HISTORY_MAX).forEach((h) => api.chat.stop(h.pane.id, true))
-          const replace = (node: LayoutNode | null): LayoutNode | null => {
-            if (!node) return null
-            if (node.type === 'empty') return node
-            if (node.type === 'pane') return node.paneId === paneId ? { ...node, paneId: id } : node
-            return { ...node, children: node.children.map((child) => replace(child)!) }
-          }
-          const runtime = { ...s.runtime }
-          delete runtime[paneId]
-          runtime[id] = freshRuntime({ requested: true })
-          set({
-            config: withWorkspace(s.config, found.ws.id, (w) => ({
-              ...w,
-              panes: w.panes.map((p) => (p.id === paneId ? next : p)),
-              layout: replace(w.layout),
-              history: history.slice(0, HISTORY_MAX)
-            })),
-            runtime,
-            focusedPaneId: s.focusedPaneId === paneId ? id : s.focusedPaneId,
-            zoomedPaneId: s.zoomedPaneId === paneId ? id : s.zoomedPaneId
           })
           const at = new Date(now()).toLocaleTimeString(undefined, {
             hour: '2-digit',
@@ -2643,17 +2668,34 @@ export function createAppStore({
       },
 
       chatNew(paneId) {
-        if (paneView(get().config, paneId) !== 'chat') return
+        if (paneView(get().config, paneId) !== 'chat') return null
         const pane = findPane(get().config, paneId)?.pane
-        // A new conversation is named by its own first message.
-        patchPane(paneId, {
-          chatSessionId: null,
-          hasConversation: false,
-          ...(pane ? { title: autoTitle(pane) } : {})
-        })
+        if (!pane) return null
+        // Never archive a half-written turn: the user stops it first.
+        if (chat.thread(paneId).busy) {
+          chat.notice(paneId, 'info', 'Stop the answer first, then start a new conversation.')
+          return null
+        }
+        if (pane.hasConversation) {
+          // The old conversation goes to History under its own id, the way closing it would;
+          // this chat carries on as a new pane in the same place (#182).
+          const id = newId('p')
+          archiveAndReplace(paneId, {
+            ...pane,
+            id,
+            hasConversation: false,
+            chatSessionId: null,
+            title: autoTitle(pane)
+          })
+          void spawn(id)
+          return id
+        }
+        // Nothing said yet: nothing for History. A new conversation is named by its first message.
+        patchPane(paneId, { chatSessionId: null, hasConversation: false, title: autoTitle(pane) })
         get().restartPane(paneId)
         // After the restart's own notice: a new conversation starts on an empty view.
         chat.clear(paneId)
+        return paneId
       },
 
       hoverPane(paneId, on) {

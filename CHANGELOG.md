@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04
+
+- [chat] `/new`, `/clear` and New conversation keep the old conversation in the project's History (new pane id in the same place, like a cross-CLI switch); an empty chat adds nothing; refused with a notice while an answer runs (#182) (files: store.ts, chat-new.test.ts, slash.spec.ts, chat.spec.ts)
+
 ## 2026-12-01
 
 - [release] 2.11.0: tool steps (#181), project icons in search (#180), sidebar usage follows the chat (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)

@@ -1,6 +1,7 @@
 # TODO
 
 ## Now
+- #182 (`/new` keeps History) on fix/chat-new-keeps-history-20261204: unit + e2e (Electron); not yet seen in the built Tauri app or released
 - #180, #181 and the sidebar usage following the chat are released in 2.11.0. Seen headless in the Tauri app (all 11 built-in themes, 125/150%); 420 px in Electron only. Not tried: Windows, macOS, real CLIs, real long chats, a community theme. Web app rows are a follow-up (#181)
 - `git-palette.spec.ts` "sidebar pane list…" is flaky at the Remove-worktree dialog (1 in 10 on 2.10.0 too)
 - #176–#179 released in 2.10.0 (issues still open). Seen headless in the Tauri app on Linux (dark, light; fake CLIs, scratch profile). Not done: every built-in + a community theme, 125/150% zoom, a 420 px window, Windows/macOS, real CLIs and accounts; the limit state was not seen (no fake limit at 100%). Reopened chats' last line is left out (not cheap to read)
