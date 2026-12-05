@@ -121,6 +121,7 @@ export function bindingProblem(
   if (b.shift && b.code === 'KeyC') return 'Reserved for copy.'
   if (b.shift && b.code === 'KeyV') return 'Reserved for paste.'
   if (b.shift && !b.alt && b.code === 'KeyR') return 'Reserved for replying to chat text.'
+  if (b.shift && !b.alt && b.code === 'KeyM') return 'Reserved for voice typing.'
   const taken = SHORTCUT_IDS.find(
     (other) =>
       other !== id &&
@@ -217,6 +218,13 @@ export function isReplyKey(e: KeyLike, mac = IS_MAC): boolean {
   return mod && !other && e.shiftKey && !e.altKey && e.code === 'KeyR' && !recording
 }
 
+/** Ctrl+Shift+M (⌘⇧M) in the message box: voice typing, start or done (#185). Fixed. */
+export function isVoiceKey(e: KeyLike, mac = IS_MAC): boolean {
+  const mod = mac ? e.metaKey : e.ctrlKey
+  const other = mac ? e.ctrlKey : e.metaKey
+  return mod && !other && e.shiftKey && !e.altKey && e.code === 'KeyM' && !recording
+}
+
 /** How a chord is written on this platform: "Ctrl+Shift+N", or "⌘⇧N" on macOS. */
 export function chord(keys: ('mod' | 'shift' | 'alt' | string)[], mac = IS_MAC): string {
   const glyph: Record<string, string> = mac
@@ -259,6 +267,7 @@ export const SHORTCUT_HINT = {
   moveProjectUp: chord(['alt', '↑']),
   moveProjectDown: chord(['alt', '↓']),
   reply: chord(['mod', 'shift', 'R']),
+  voice: chord(['mod', 'shift', 'M']),
   fontSize: IS_MAC ? '⌘= / ⌘- / ⌘0' : 'Ctrl+= / Ctrl+- / Ctrl+0',
   /** Ctrl+Shift+3 or ⌘⇧3: switch to workspace n. */
   workspaceN: (n: number) => chord(['mod', 'shift', String(n)])

@@ -52,3 +52,26 @@ export function typeAhead(shown: number, target: number, dtMs: number): number {
   const cps = Math.max(TYPE_MIN_CPS, ((target - shown) * 1000) / TYPE_CATCH_UP_MS)
   return Math.min(target, shown + (cps * Math.max(0, dtMs)) / 1000)
 }
+
+/** Bars the recording waveform keeps (#185): enough to fill a wide box; a narrow one shows the
+ *  newest that fit. */
+export const WAVE_BARS = 160
+
+/**
+ * The waveform after one more reading: the mic level (0–1, speech sits low, so it is lifted)
+ * joins at the right and the oldest drops off the left, so the bars scroll right to left.
+ */
+export function pushLevel(bars: readonly number[], level: number, max = WAVE_BARS): number[] {
+  const lifted = Math.min(1, Math.max(0, Math.sqrt(Math.max(0, level) * 4)))
+  const next = [...bars, Number.isFinite(lifted) ? lifted : 0]
+  return next.length > max ? next.slice(next.length - max) : next
+}
+
+/** The tail of the live words that fits one faint line above the waveform. */
+export function liveTail(text: string, max = 90): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  if (t.length <= max) return t
+  const cut = t.slice(t.length - max)
+  const space = cut.indexOf(' ')
+  return `…${space >= 0 && space < 20 ? cut.slice(space + 1) : cut}`
+}

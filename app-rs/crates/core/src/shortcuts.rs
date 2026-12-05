@@ -126,6 +126,9 @@ pub fn binding_problem(
     if b.shift && !b.alt && b.code == "KeyR" {
         return Some("Reserved for replying to chat text.".into());
     }
+    if b.shift && !b.alt && b.code == "KeyM" {
+        return Some("Reserved for voice typing.".into());
+    }
     all.iter()
         .find(|(other, ob)| *other != id && ob == b)
         .map(|(other, _)| format!("Already used by {}.", label(*other)))

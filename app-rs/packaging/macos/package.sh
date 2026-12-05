@@ -2,7 +2,7 @@
 # Builds the GPUI app's macOS packages as electron-builder's (electron-builder.yml `mac:`):
 # Wraithgrid.app with the same bundle id (dev.cachewraith.wraithgrid), executable name, icon
 # and the pty host in Contents/Resources (Electron's process.resourcesPath), then per CPU a dmg
-# (to install) and a zip (what electron-updater reads), Wraithgrid-<version>-mac-<arch>.<ext>,
+# (to install) and a zip (what the app's own updater installs, #188), Wraithgrid-<version>-mac-<arch>.<ext>,
 # plus latest-mac.yml (the bridge) and SHA256SUMS.txt. Run on a Mac.
 # Needs: the app built per arch (desktop-rs/target/<triple>/release/wraithgrid; for this Mac's
 # own arch desktop-rs/target/release/wraithgrid also works) and the universal host
@@ -117,7 +117,8 @@ for arch in "${archs[@]}"; do
 
   name="Wraithgrid-$version-mac-$arch"
   rm -f "$out/$name.zip" "$out/$name.dmg"
-  # ditto keeps the bundle's symlinks, modes and signature, as Squirrel.Mac expects.
+  # ditto keeps the bundle's symlinks, modes and signature: the updater unzips it with ditto -x -k
+  # and checks the signature before swapping it in (core/src/update_mac.rs).
   ditto -c -k --sequesterRsrc --keepParent "$work/$arch/Wraithgrid.app" "$out/$name.zip"
   dmgroot="$work/$arch/dmg"
   mkdir -p "$dmgroot"

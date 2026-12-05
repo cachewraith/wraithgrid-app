@@ -209,7 +209,8 @@ test('rows come from the folder, fill the box and never send; the chat moves int
     // It moves down only, in many small steps, and ends where it stays.
     expect(new Set(ys).size).toBeGreaterThan(6)
     expect(ys.every((y, i) => i === 0 || y >= ys[i - 1]! - 1)).toBe(true)
-    await expect(pane(win).locator('.ph-title')).toHaveText('hello from clean')
+    // Named from the reply once it ends (#183).
+    await expect(pane(win).locator('.ph-title')).toHaveText('Hello from fake claude')
     await expect(pane(win).locator('.fs-rows')).toHaveCount(0)
     await expect(pane(win).locator('.cmsg.agent').last()).toContainText('Hello from fake')
     await expect(box(win)).toBeFocused()
@@ -288,7 +289,7 @@ test('small panes never cut a row; an agent already here offers a worktree, made
       encoding: 'utf8'
     })
     expect(trees).toContain('chat/tidy-the-readme')
-    await expect(pane(win, 0).locator('.ph-title')).toHaveText('tidy the readme')
+    await expect(pane(win, 0).locator('.ph-title')).toHaveText('Hello from fake claude')
   } finally {
     await end(s)
   }

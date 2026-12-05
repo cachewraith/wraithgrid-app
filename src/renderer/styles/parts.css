@@ -412,8 +412,6 @@ a.link,
   border-radius: calc(16px * var(--rs, 1));
   border-bottom-right-radius: calc(16px * var(--rs, 1));
 }
-.cmsg-quote,
-.cc-quote,
 .rw-msg {
   border-left-color: var(--line2);
 }

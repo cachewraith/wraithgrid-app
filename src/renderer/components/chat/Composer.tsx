@@ -1,4 +1,18 @@
-import { usePref } from '../../app/services'
+import { useActions, usePref } from '../../app/services'
+import { IS_MAC, SHORTCUT_HINT, isVoiceKey } from '../../app/shortcuts'
+import {
+  EMPTY_HISTORY,
+  editKind,
+  endsWord,
+  isRedoKey,
+  isUndoKey,
+  record,
+  redo,
+  undo,
+  type EditKind,
+  type TextHistory,
+  type TextSnap
+} from '@shared/text-undo'
 import {
   useEffect,
   useId,
@@ -48,10 +62,11 @@ import { SlashMenu, slashOptionId } from './SlashMenu'
 import { ImageViewer } from './ImageViewer'
 import { QUOTES_MAX, makeQuote, withQuotes, type Quote } from '../../lib/quotes'
 import { NOT_BROWSING, atEdge, historyStep, type HistoryNav } from '../../lib/prompt-history'
-import { clock, insertSpoken, megabytes, percent } from '../../lib/voice'
+import { insertSpoken, megabytes, percent } from '../../lib/voice'
 import type { VoiceApi } from '@shared/ipc-contract'
 import { addToDraft } from '../../lib/first-screen'
 import { useTypewriter, useVoiceTyping } from './useVoiceTyping'
+import { VoiceRecorder } from './VoiceRecorder'
 
 interface Props {
   placeholder: string
@@ -218,36 +233,98 @@ export function Composer({
     setLastQuery(query)
     setActive(0)
   }
-  const syncCaret = (): void => setCaret(ref.current?.selectionStart ?? 0)
+  // Undo / redo (#187): the box's own history, since the app writes its value. `sel` is the
+  // selection as last seen, which a step goes back to.
+  const undoHistory = useRef<TextHistory>(EMPTY_HISTORY)
+  const sel = useRef({ start: 0, end: 0 })
+  const syncCaret = (): void => {
+    const box = ref.current
+    setCaret(box?.selectionStart ?? 0)
+    if (box) sel.current = { start: box.selectionStart, end: box.selectionEnd }
+  }
   // Where the caret goes once a recalled or picked text is in the box: right after React put
   // it there, in the same task as the key. A frame later could land between someone's select
   // all and their typing, and collapse the selection so the text is added, not replaced.
-  const placeCaret = useRef<{ text: string; at: number; focus?: boolean } | null>(null)
+  const placeCaret = useRef<{ text: string; at: number; end?: number; focus?: boolean } | null>(
+    null
+  )
   useLayoutEffect(() => {
     const p = placeCaret.current
     const box = ref.current
     placeCaret.current = null
     if (!p || !box || box.value !== p.text) return
     if (p.focus) box.focus()
-    box.setSelectionRange(p.at, p.at)
+    box.setSelectionRange(p.at, p.end ?? p.at)
+    sel.current = { start: p.at, end: p.end ?? p.at }
   })
-  // Voice typing: what was said goes where the caret is, for the user to edit and send.
+  // Voice typing (#185): the input row becomes a waveform, ✕ and ✓; what was said goes where the
+  // caret was, once, on ✓, for the user to edit and send.
   const voice = useVoiceTyping(voiceApi)
   const vs = voice?.state.kind ?? 'idle'
   const listening = vs === 'recording'
+  const recUi = listening || vs === 'transcribing'
   const heard = voice?.heard ?? null
-  // What's been heard, typed out as you talk rather than appearing in jumps.
+  const openSettings = useActions().openSettings
+  // What's been heard, typed out as you talk rather than appearing in jumps; shown faintly.
   const live = useTypewriter(voice?.live ?? '')
-  // The box as it was when recording started: the words heard go in at its caret, as they're
-  // said and then for good; Esc puts it back.
+  // The box as it was when recording started: the words go in at its caret on ✓; ✕ puts the
+  // caret back.
   const voiceAt = useRef<{ text: string; start: number; end: number } | null>(null)
   // ↑/↓ through sent prompts (#132); typing or sending ends browsing.
   const nav = useRef<HistoryNav>(NOT_BROWSING)
+  const setHistory = (h: TextHistory): void => {
+    undoHistory.current = h
+    // Read by the app's shortcut handler: Ctrl+Shift+Z redoes here only with something to redo.
+    ref.current?.toggleAttribute('data-redo', h.future.length > 0)
+  }
+  /** The box's text is about to become `next`: one undo step, or part of the typing before. */
+  const note = (next: string, kind: EditKind = 'step', boundary = false): void =>
+    setHistory(
+      record(undoHistory.current, { text, ...sel.current }, next, kind, Date.now(), boundary)
+    )
+  const restore = (r: { history: TextHistory; snap: TextSnap } | null): void => {
+    if (!r) return
+    setHistory(r.history)
+    nav.current = NOT_BROWSING
+    setText(r.snap.text)
+    setCaret(r.snap.start)
+    // A `/` or `@` brought back opens no menu over it.
+    setDismissed(r.snap.text)
+    sel.current = { start: r.snap.start, end: r.snap.end }
+    placeCaret.current = { text: r.snap.text, at: r.snap.start, end: r.snap.end }
+  }
+  const undoRedo = (again: boolean): void => {
+    const box = ref.current
+    const now: TextSnap = {
+      text,
+      start: box?.selectionStart ?? sel.current.start,
+      end: box?.selectionEnd ?? sel.current.end
+    }
+    restore(again ? redo(undoHistory.current, now) : undo(undoHistory.current, now))
+  }
+  // The Edit menu's Undo/Redo (macOS) or the engine's own: the same history, not the browser's,
+  // which lost track when the app wrote the value.
+  const undoRedoNow = useRef<(again: boolean) => void>(() => {})
+  useLayoutEffect(() => {
+    undoRedoNow.current = undoRedo
+  })
+  useEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const before = (e: InputEvent): void => {
+      if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return
+      e.preventDefault()
+      if (!box.readOnly) undoRedoNow.current(e.inputType === 'historyRedo')
+    }
+    box.addEventListener('beforeinput', before)
+    return () => box.removeEventListener('beforeinput', before)
+  }, [])
   const recall = (dir: -1 | 1, box: HTMLTextAreaElement): boolean => {
     if (!atEdge(text, box.selectionStart, box.selectionEnd, dir)) return false
     const step = historyStep(history, nav.current, dir, text)
     if (!step) return false
     nav.current = step.nav
+    note(step.text)
     setText(step.text)
     setCaret(step.text.length)
     // A recalled `/command` doesn't open the menu: ↑/↓ keep going through history.
@@ -259,22 +336,20 @@ export function Composer({
   const putSpoken = (r: { text: string; caret: number }, focus: boolean): void => {
     nav.current = NOT_BROWSING
     placeCaret.current = { text: r.text, at: r.caret, focus }
+    note(r.text)
     setText(r.text)
     setCaret(r.caret)
     setDismissed(r.text)
   }
-  // While recording: the words so far, at the caret where it started.
-  useEffect(() => {
+  // Recording: remember the caret, keep the keyboard in the box (Esc, Enter, the shortcut) and lay
+  // the recorder exactly over the input row, so nothing moves.
+  useLayoutEffect(() => {
     const box = ref.current
-    if (!listening || !box) return
-    const at = (voiceAt.current ??= {
-      text: box.value,
-      start: box.selectionStart,
-      end: box.selectionEnd
-    })
-    if (live || box.value !== at.text)
-      putSpoken(insertSpoken(at.text, at.start, at.end, live), false)
-  }, [listening, live])
+    if (!recUi || !box) return
+    voiceAt.current ??= { text: box.value, start: box.selectionStart, end: box.selectionEnd }
+    box.parentElement?.style.setProperty('--rec-top', `${box.offsetTop}px`)
+    if (listening) box.focus({ preventScroll: true })
+  }, [recUi, listening])
   // Stopped: the final text replaces the live words.
   useEffect(() => {
     const box = ref.current
@@ -283,21 +358,28 @@ export function Composer({
     voiceAt.current = null
     putSpoken(
       at
-        ? insertSpoken(at.text, at.start, at.end, heard.text)
+        ? insertSpoken(box.value, at.start, at.end, heard.text)
         : insertSpoken(box.value, box.selectionStart, box.selectionEnd, heard.text),
       true
     )
+    // Once per result: putSpoken reads the draft as it is now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heard])
-  // Cancelled, or nothing was said: the box goes back to how it was. (An error keeps the words.)
+  // Cancelled, or nothing was said: the box is as it was, caret and all. (Text never changed.)
   useEffect(() => {
     const at = voiceAt.current
-    if (!at || vs === 'recording' || vs === 'transcribing') return
+    const box = ref.current
+    if (!at || !box || vs === 'recording' || vs === 'transcribing') return
     voiceAt.current = null
-    if (vs === 'idle') putSpoken({ text: at.text, caret: at.end }, true)
+    if (vs === 'idle')
+      putSpoken({ text: box.value, caret: Math.min(at.end, box.value.length) }, true)
+    // Once per result: putSpoken reads the draft as it is now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vs])
 
   const pick = (item: SlashItem): void => {
     if (item.group === 'app') {
+      note('')
       setText('')
       onCommand?.(item)
       return
@@ -307,6 +389,7 @@ export function Composer({
       const dir = item.name.endsWith('/')
       const head = `${text.slice(0, at.start)}@${item.name}${dir ? '' : ' '}`
       const next = head + (dir ? text.slice(caret) : text.slice(caret).trimStart())
+      note(next)
       setText(next)
       setCaret(head.length)
       placeCaret.current = { text: next, at: head.length, focus: true }
@@ -316,6 +399,7 @@ export function Composer({
     const from = mention?.start ?? 0
     const head = item.sigil === '$' ? `${text.slice(0, from)}$${item.name} ` : `/${item.name} `
     const next = item.sigil === '$' ? head + text.slice(caret).trimStart() : head
+    note(next)
     setText(next)
     setCaret(head.length)
     placeCaret.current = { text: next, at: head.length, focus: true }
@@ -371,6 +455,8 @@ export function Composer({
     }
     onSend(withNotes(withAttachments(text.trim(), files)), images)
     nav.current = NOT_BROWSING
+    // Ctrl+Z right after sending puts the draft's text back.
+    note('')
     setText('')
     setImages([])
     setFiles([])
@@ -381,6 +467,7 @@ export function Composer({
     add: (more) => {
       const next = addToDraft(text, more)
       nav.current = NOT_BROWSING
+      note(next)
       setText(next)
       setCaret(next.length)
       // An added `@path` is complete: no menu over it.
@@ -391,6 +478,7 @@ export function Composer({
     queue: (when) => {
       if (!text.trim() || !sendLater) return
       sendLater.onQueue(withNotes(text), when)
+      note('')
       setText('')
       clearParts()
     },
@@ -481,38 +569,46 @@ export function Composer({
           onHover={setActive}
         />
       ) : null}
-      <div className={`cc-box${listening ? ' listening' : ''}`}>
+      <div className={`cc-box${recUi ? ' listening' : ''}`}>
         {quotes.length ? (
-          <div className="cc-quotes" aria-label="Quoted">
-            {quotes.map((q, i) => (
-              <div key={i} className={`cc-quote${quoteOpen === i ? ' open' : ''}`}>
-                <button
-                  className="cc-quote-t"
-                  aria-expanded={quoteOpen === i}
-                  title={quoteOpen === i ? 'Show less' : 'Show all'}
-                  onClick={() => setQuoteOpen(quoteOpen === i ? null : i)}
-                >
-                  <span className="cc-quote-hd">
-                    <IconQuote small />
-                    Replying to
-                  </span>
-                  <span className="cc-quote-body">{q.text}</span>
-                </button>
-                {q.trimmed ? <span className="cc-quote-cut">trimmed to fit</span> : null}
-                <button
-                  className="cc-quote-x"
-                  aria-label={`Remove quote ${i + 1}`}
-                  onClick={() => {
-                    setQuotes(quotes.filter((_, j) => j !== i))
-                    setQuoteOpen(null)
-                    ref.current?.focus()
-                  }}
-                >
-                  <IconClose small />
-                </button>
+          // Quotes the message replies to (#164, #184): cards in a row, the whole text on a click.
+          <>
+            <div className="cc-quotes" aria-label="Quoted">
+              {quotes.map((q, i) => (
+                <div key={i} className={`cc-quote${quoteOpen === i ? ' open' : ''}`}>
+                  <button
+                    className="cc-quote-t"
+                    aria-expanded={quoteOpen === i}
+                    title={quoteOpen === i ? 'Show less' : 'Show all'}
+                    onClick={() => setQuoteOpen(quoteOpen === i ? null : i)}
+                  >
+                    <span className="cc-quote-body">{q.text}</span>
+                    <span className="cc-quote-hd">
+                      <IconQuote small />
+                      Selection
+                      {q.trimmed ? <span className="cc-quote-cut">· trimmed</span> : null}
+                    </span>
+                  </button>
+                  <button
+                    className="cc-quote-x"
+                    aria-label={`Remove quote ${i + 1}`}
+                    onClick={() => {
+                      setQuotes(quotes.filter((_, j) => j !== i))
+                      setQuoteOpen(null)
+                      ref.current?.focus()
+                    }}
+                  >
+                    <IconClose small />
+                  </button>
+                </div>
+              ))}
+            </div>
+            {quoteOpen !== null && quotes[quoteOpen] ? (
+              <div className="cc-quote-full" role="region" aria-label="Quoted text">
+                {quotes[quoteOpen].text}
               </div>
-            ))}
-          </div>
+            ) : null}
+          </>
         ) : null}
         {notes.length ? (
           <div className="cc-files" aria-label="Attached reports">
@@ -580,7 +676,7 @@ export function Composer({
             onClose={() => setPreview(null)}
           />
         ) : null}
-        {voice && vs !== 'idle' ? (
+        {voice && (vs === 'offer' || vs === 'downloading' || vs === 'error') ? (
           <div className={`cc-voice ${vs}`} role="status" aria-live="polite">
             {voice.state.kind === 'offer' ? (
               <>
@@ -607,13 +703,14 @@ export function Composer({
                   Cancel
                 </button>
               </>
-            ) : voice.state.kind === 'recording' ? (
-              <VoiceClock since={voice.state.since} />
-            ) : voice.state.kind === 'transcribing' ? (
-              <span>Writing down what you said…</span>
             ) : voice.state.kind === 'error' ? (
               <>
                 <span className="cc-voice-err">{voice.state.message}</span>
+                {/microphone/i.test(voice.state.message) ? (
+                  <button className="btn sm gh" onClick={() => openSettings('chat')}>
+                    Settings
+                  </button>
+                ) : null}
                 <button className="btn sm gh" onClick={voice.cancel}>
                   Dismiss
                 </button>
@@ -627,8 +724,8 @@ export function Composer({
           value={text}
           placeholder={ready ? placeholder : 'Starting…'}
           aria-label="Message"
-          // The words heard are written in while recording: typing would be overwritten.
-          readOnly={listening}
+          // The box changes once, on ✓: typing meanwhile would be lost under the recorder.
+          readOnly={recUi}
           spellCheck
           role={menus ? 'combobox' : undefined}
           aria-expanded={menus ? open : undefined}
@@ -637,13 +734,26 @@ export function Composer({
           aria-activedescendant={open && items.length ? slashOptionId(listId, active) : undefined}
           onChange={(e) => {
             nav.current = NOT_BROWSING
+            const input = e.nativeEvent as InputEvent
+            note(e.target.value, editKind(input.inputType), endsWord(input.inputType, input.data))
             setText(e.target.value)
             setCaret(e.target.selectionStart)
+            sel.current = { start: e.target.selectionStart, end: e.target.selectionEnd }
           }}
           onSelect={syncCaret}
           onPaste={onPaste}
           onKeyDown={(e) => {
-            if (voice && vs !== 'idle' && vs !== 'transcribing') {
+            // The voice shortcut (Ctrl+Shift+M, ⌘⇧M): start, or done.
+            if (voice && isVoiceKey(e, IS_MAC)) {
+              e.preventDefault()
+              voice.toggle()
+              return
+            }
+            if (voice && vs === 'transcribing') {
+              e.preventDefault()
+              return
+            }
+            if (voice && vs !== 'idle') {
               if (e.key === 'Escape') {
                 e.preventDefault()
                 e.stopPropagation()
@@ -656,6 +766,13 @@ export function Composer({
                 voice.toggle()
                 return
               }
+            }
+            // Undo / redo (#187): the box's own steps; never the browser's, nor a shortcut's.
+            if (isUndoKey(e, IS_MAC) || isRedoKey(e, IS_MAC)) {
+              e.preventDefault()
+              e.stopPropagation()
+              if (!recUi) undoRedo(isRedoKey(e, IS_MAC))
+              return
             }
             if (open && items.length && !e.nativeEvent.isComposing) {
               const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
@@ -777,11 +894,7 @@ export function Composer({
               className={`cc-btn mic${listening ? ' on' : ''}${vs === 'transcribing' ? ' wait' : ''}`}
               aria-label={listening ? 'Stop voice typing' : 'Voice typing'}
               aria-pressed={listening}
-              title={
-                listening
-                  ? 'Stop and write it down (Enter) · Esc to cancel'
-                  : 'Voice typing: speak, and it’s written in the box'
-              }
+              title={`Voice typing (${SHORTCUT_HINT.voice}): speak, then ✓ to write it in the box`}
               disabled={vs === 'transcribing' || vs === 'downloading'}
               style={listening ? { ['--lvl' as string]: Math.min(1, voice.level * 4) } : undefined}
               onClick={voice.toggle}
@@ -802,6 +915,16 @@ export function Composer({
             <IconArrowUp small />
           </button>
         </div>
+        {voice && recUi && voice.state.kind !== 'idle' ? (
+          <VoiceRecorder
+            since={voice.state.kind === 'recording' ? voice.state.since : 0}
+            level={voice.level}
+            live={live}
+            transcribing={vs === 'transcribing'}
+            onCancel={voice.cancel}
+            onDone={voice.toggle}
+          />
+        ) : null}
       </div>
       {laterMenu && sendLater ? (
         <ContextMenu
@@ -851,6 +974,7 @@ export function Composer({
             const t = new Date(laterAt).getTime()
             if (!Number.isFinite(t) || !text.trim()) return
             sendLater.onQueue(withNotes(text), t)
+            note('')
             setText('')
             clearParts()
             setLaterAt(null)
@@ -874,21 +998,5 @@ export function Composer({
         </form>
       ) : null}
     </div>
-  )
-}
-
-/** "Listening… 0:07" above the box while recording, ticking each second; a light sweeps
- *  across "Listening…". */
-function VoiceClock({ since }: { since: number }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 500)
-    return () => clearInterval(t)
-  }, [])
-  return (
-    <span>
-      <span className="cc-voice-live">Listening…</span> {clock(now - since)} · click the mic or
-      press Enter to write it down, Esc to cancel
-    </span>
   )
 }

@@ -1,3 +1,24 @@
+# What's new in 2.13.0: chats name themselves, voice typing like a mic, and Mac updates
+
+*v2.13.0 · 2026-12-05*
+
+New chats get their name from the answer, the message box learns undo and Claude-style voice typing, and a chat keeps following the answer while it streams. On macOS, Wraithgrid can now update itself from About, like on Windows and Linux; this first time, download 2.13.0 yourself. Your projects, chats and accounts stay as they are.
+
+| New | What it does |
+|---|---|
+| Chats name themselves from the answer | A new chat takes a short name from the AI's first reply instead of your first message. A name you gave it yourself is kept |
+| Reply quotes as cards | Text you reply to shows as a small "Selection" card in the message box, and above your message once sent; your message shows only what you typed |
+| Voice typing like a mic | The mic turns the message box into a waveform with a timer, ✕ and ✓. The words go in once, on ✓, and are never sent by themselves. Ctrl+Shift+M (⌘⇧M) starts and finishes |
+| Undo and redo in the message box | Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes (⌘Z / ⌘⇧Z on a Mac): a word at a time, and a pasted text, a picked command or a sent message in one step |
+| Smooth Jump to latest | The ↓ button glides to the newest message, even while an answer is still coming in |
+| Mac updates itself | On macOS, Download and Restart now in About install the new version in place. In a shared Applications folder your password is asked once |
+
+| Fix | What changed |
+|---|---|
+| The chat stopped following the answer | While an answer streamed, the view could stop at the old bottom on zoomed screens. Only your own scrolling up stops it now |
+
+---
+
 # What's new in 2.12.0: smooth long chats, and /new keeps your history
 
 *v2.12.0 · 2026-12-04*

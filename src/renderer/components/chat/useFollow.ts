@@ -8,7 +8,17 @@ import {
   type TouchEvent
 } from 'react'
 import type { ChatItem } from '../../lib/chat-thread'
-import { END_SLACK, hasNewSince, jumpMark, showJump, type JumpMark } from '../../lib/chat-jump'
+import {
+  END_SLACK,
+  UP_SLACK,
+  hasNewSince,
+  jumpAt,
+  jumpMark,
+  jumpPlan,
+  showJump,
+  type JumpMark
+} from '../../lib/chat-jump'
+import { motionMs } from '../../lib/motion'
 
 /** How long after a sideways wheel the chat's own upward scroll is taken as its noise. */
 const SIDEWAYS_MS = 150
@@ -49,6 +59,8 @@ export function innerScrollsUp(target: EventTarget | null, chat: HTMLElement | n
  * Following the newest output, and leaving the reader alone once they go up. `away` is whether
  * the newest content is out of view (Jump to latest shows), `fresh` whether anything arrived
  * since. Layout is read in scroll and resize callbacks only, never per streamed word (#177).
+ * Only the reader's own input going up stops following: a scroll up nobody asked for (rounding
+ * under WebKit's zoom, a clamp as content shrinks and grows again) is put back (#186).
  */
 export function useFollow(
   scrollRef: RefObject<HTMLDivElement | null>,
@@ -66,6 +78,12 @@ export function useFollow(
   const anchor = useRef<{ el: HTMLElement; top: number } | null>(null)
   const touchY = useRef(0)
   const touchX = useRef(0)
+  /** When the reader last did something that goes up the chat (wheel, key, finger). */
+  const upAt = useRef(-Infinity)
+  /** A pointer is held in the box: the scrollbar may be dragged, either way. */
+  const pressed = useRef(false)
+  /** Jump to latest's smooth scroll running: its frame. */
+  const anim = useRef(0)
   const [away, setAway] = useState(false)
   const [fresh, setFresh] = useState(false)
 
@@ -74,22 +92,31 @@ export function useFollow(
     lastTop.current = el.scrollTop
   }, [])
 
+  const stopAnim = useCallback((): void => {
+    if (anim.current) cancelAnimationFrame(anim.current)
+    anim.current = 0
+  }, [])
+
   const toEnd = useCallback((): void => {
     const el = scrollRef.current
+    stopAnim()
     window.clearTimeout(settle.current)
     stick.current = true
     mark.current = null
     setAway(false)
     if (el) place(el)
-  }, [scrollRef, place])
+  }, [scrollRef, place, stopAnim])
 
   /** The reader goes up: what is there now is what they have seen. */
   const unstick = useCallback((): void => {
+    upAt.current = performance.now()
+    // The reader takes over from Jump to latest's scroll.
+    stopAnim()
     if (!stick.current) return
     stick.current = false
     mark.current = jumpMark(latest.current)
     setFresh(false)
-  }, [])
+  }, [stopAnim])
 
   const restick = useCallback((): void => {
     stick.current = true
@@ -127,7 +154,7 @@ export function useFollow(
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el || !visible) return
-    if (stick.current) place(el)
+    if (stick.current && !anim.current) place(el)
   }, [scrollRef, count, visible, place])
 
   // Back on screen: where it was left, whatever the browser kept of it.
@@ -146,8 +173,10 @@ export function useFollow(
     const ro = new ResizeObserver(() => {
       // A hidden pane has no size; what it shows is decided when it is back.
       if (el.clientHeight === 0) return
-      if (stick.current) place(el)
-      else {
+      // Jump to latest's scroll aims at the end each frame itself.
+      if (stick.current) {
+        if (!anim.current) place(el)
+      } else {
         const a = anchor.current
         if (a?.el.isConnected && Math.abs(a.el.offsetTop - a.top) > 0.5) {
           el.scrollTop += a.el.offsetTop - a.top
@@ -166,6 +195,7 @@ export function useFollow(
     return () => {
       ro.disconnect()
       window.clearTimeout(settle.current)
+      if (anim.current) cancelAnimationFrame(anim.current)
     }
   }, [scrollRef, place, restick])
 
@@ -178,10 +208,19 @@ export function useFollow(
     const sideways = performance.now() - sidewaysAt.current < SIDEWAYS_MS
     const top = el.scrollTop
     const from = lastTop.current
-    const up = top < Math.min(from, maxTop) - 0.5
+    const up = top < Math.min(from, maxTop) - UP_SLACK
     // The browser pulled it back because the content got shorter.
     const clamped = top < from && from > maxTop
-    if (up && !sideways) unstick()
+    if (up && !sideways) {
+      // Up with the reader's hand on it pauses; up with nobody asking, while following, is the
+      // layout (a clamp read after the content grew again): back to the end.
+      const asked = pressed.current || performance.now() - upAt.current < LATE_MS
+      if (asked) unstick()
+      else if (stick.current && !anim.current) {
+        place(el)
+        return
+      }
+    }
     // A smooth scroll starts with steps too small to tell: they add up.
     if (up || clamped || top > from) lastTop.current = top
     // Only getting to the end follows again: not standing there as a scroll up begins.
@@ -192,11 +231,60 @@ export function useFollow(
       if (row) anchor.current = { el: row, top: row.offsetTop }
     }
     setAway(showJump(stick.current, el))
-  }, [scrollRef, unstick, restick])
+  }, [scrollRef, unstick, restick, place])
 
   const sideways = useCallback((): void => {
     sidewaysAt.current = performance.now()
   }, [])
+  /** A pointer pressed in the box: until it is let go, a scroll may be the scrollbar's. */
+  const press = useCallback((): void => {
+    pressed.current = true
+    const release = (): void => {
+      pressed.current = false
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('pointercancel', release)
+    }
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
+  }, [])
+
+  /**
+   * Jump to latest (#186): a smooth scroll to the newest, aimed at the end as it moves during a
+   * stream, landing on it with following on. Following is on from its start, so output arriving
+   * meanwhile doesn't stop it; the reader's wheel or a key does. No motion: at once.
+   */
+  const jump = useCallback((): void => {
+    const el = scrollRef.current
+    if (!el || el.clientHeight === 0) return toEnd()
+    const max = el.scrollHeight - el.clientHeight
+    const plan = jumpPlan(el.scrollTop, max, el.clientHeight)
+    const ms = motionMs(plan.ms)
+    if (ms <= 0 || max - el.scrollTop < END_SLACK) return toEnd()
+    stopAnim()
+    window.clearTimeout(settle.current)
+    stick.current = true
+    mark.current = null
+    setAway(false)
+    el.scrollTop = plan.from
+    lastTop.current = el.scrollTop
+    const t0 = performance.now()
+    const step = (now: number): void => {
+      if (!stick.current || el.clientHeight === 0) {
+        anim.current = 0
+        return
+      }
+      const t = (now - t0) / ms
+      if (t >= 1) {
+        anim.current = 0
+        place(el)
+        return
+      }
+      el.scrollTop = jumpAt(plan.from, el.scrollHeight - el.clientHeight, t)
+      lastTop.current = el.scrollTop
+      anim.current = requestAnimationFrame(step)
+    }
+    anim.current = requestAnimationFrame(step)
+  }, [scrollRef, toEnd, stopAnim, place])
   const touchStart = useCallback((e: TouchEvent): void => {
     touchX.current = e.touches[0]?.clientX ?? 0
     touchY.current = e.touches[0]?.clientY ?? 0
@@ -253,6 +341,8 @@ export function useFollow(
     onScroll,
     pause,
     toEnd,
+    jump,
+    press,
     away,
     fresh,
     sideways,

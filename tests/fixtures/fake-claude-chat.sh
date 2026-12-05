@@ -168,6 +168,10 @@ while IFS= read -r line; do
     *'"type":"user"'*'think long'*) ;;
     *'"type":"user"'*'slow'*)
       text "Working" "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." ;;
+    # #183: a reply of its own, so the chat it starts gets its own name from it.
+    *'"type":"user"'*'"content":"fresh"'*)
+      keep
+      text "Starting fresh in session ${sid}." && result ;;
     *'"type":"user"'*)
       keep
       text "Hello from **fake** claude: " "$(field content "$line")" " (config ${CLAUDE_CONFIG_DIR}, session ${sid}, model ${model}, effort ${effort}, mode ${mode})" && result ;;

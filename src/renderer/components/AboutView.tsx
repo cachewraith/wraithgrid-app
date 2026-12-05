@@ -87,13 +87,18 @@ function Steps({
  * One clear state at a time: up to date · available (its headlines) · downloading ·
  * verifying · ready to restart (Restart now / Later) · restarting · failed.
  */
+/** Running in the Tauri app (not Electron). */
+const TAURI = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
 export function UpdatesCard() {
   const { api } = useServices()
   const actions = useActions()
   const version = useApp((s) => s.info.version)
   const onLaunch = useApp((s) => s.config.settings.checkUpdatesOnLaunch)
-  // macOS builds can't replace themselves (not Developer ID signed): straight to the page.
-  const manualOnly = useApp((s) => s.info.platform === 'darwin')
+  // The Electron build on macOS can't replace itself (Squirrel.Mac wants a Developer ID): straight
+  // to the page. The Tauri app updates itself there too, ad-hoc signed (#188).
+  const mac = useApp((s) => s.info.platform === 'darwin')
+  const manualOnly = mac && !TAURI
   const { checking, result, install, installError } = useApp((s) => s.update)
   const anchor = useApp((s) => s.settingsAnchor)
   const now = useNow()
@@ -327,7 +332,12 @@ export function UpdatesCard() {
         />
         <span id="upd-launch">Check when Wraithgrid starts</span>
         <span className="ab-m">
-          GitHub releases{manualOnly ? '' : ' · on Linux your password is asked for'}
+          GitHub releases
+          {manualOnly
+            ? ''
+            : mac
+              ? ' · in a shared Applications folder your password is asked for'
+              : ' · on Linux your password is asked for'}
         </span>
       </div>
     </section>

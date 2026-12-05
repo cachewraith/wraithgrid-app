@@ -13,6 +13,7 @@ use wraithgrid_core::paths::current_user_data_dir;
 use wraithgrid_core::prefs;
 use wraithgrid_core::release_notes::{self, parse_whats_new, ReleaseNote};
 use wraithgrid_core::update::{self, CheckResult, PackageKind, ReleaseInfo};
+use wraithgrid_core::update_mac;
 
 const WHATS_NEW: &str = include_str!("../../../docs/WHATS-NEW.md");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -183,6 +184,12 @@ async fn download(app: &AppHandle) -> Value {
     if kind == PackageKind::Manual {
         return fail(update::MANUAL, true);
     }
+    // Run from the dmg or Downloads (App Translocation): moving it comes first, nothing is fetched.
+    if kind == PackageKind::Mac
+        && update_mac::bundle_of(&exe).is_some_and(|b| update_mac::is_translocated(&b))
+    {
+        return fail(update_mac::MOVE_TO_APPLICATIONS, true);
+    }
     let beta = beta(app);
     let checked = tauri::async_runtime::spawn_blocking(move || {
         let ua = user_agent();
@@ -267,6 +274,14 @@ async fn restart(app: &AppHandle) -> Value {
     let kind = update::package_kind(&exe, |k| std::env::var(k).ok());
     let installed = tauri::async_runtime::spawn_blocking(move || {
         let appimage = std::env::var("APPIMAGE").ok().map(PathBuf::from);
+        // macOS (#188): the zip's app replaces this one, then it opens once this process quits.
+        if kind == PackageKind::Mac {
+            let bundle = update_mac::bundle_of(&exe).ok_or(update::MANUAL.to_string())?;
+            update_mac::install(&file, &bundle, &update_mac::run)?;
+            let (sh, args) = update_mac::relaunch_command(std::process::id(), &bundle);
+            let _ = std::process::Command::new(sh).args(args).spawn();
+            return Ok(());
+        }
         let r = match (kind, &appimage) {
             (PackageKind::AppImage, Some(target)) => {
                 update::install_appimage(&file, target).map_err(|e| e.to_string())
@@ -297,7 +312,18 @@ async fn restart(app: &AppHandle) -> Value {
         Err(e) => {
             eprintln!("wraithgrid: update install failed: {e}");
             progress(app, json!({ "phase": "ready", "version": version }));
-            install_fail("The update was cancelled or could not be installed.", false)
+            // macOS says what happened; the old app is in place and the page is the way on.
+            match [
+                update_mac::MOVE_TO_APPLICATIONS,
+                update_mac::ADMIN_REFUSED,
+                update_mac::SWAP_FAILED,
+            ]
+            .into_iter()
+            .find(|m| e.starts_with(m))
+            {
+                Some(shown) => install_fail(shown, true),
+                None => install_fail("The update was cancelled or could not be installed.", false),
+            }
         }
     }
 }

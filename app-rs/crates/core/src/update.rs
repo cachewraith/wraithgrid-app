@@ -273,7 +273,9 @@ pub enum PackageKind {
     Pacman,
     /// The Windows installer.
     Nsis,
-    /// macOS (ad-hoc signed) or a build from source: the release page opens instead.
+    /// An installed `Wraithgrid.app`: the release's zip replaces it (update_mac.rs, #188).
+    Mac,
+    /// A build from source: the release page opens instead.
     Manual,
 }
 
@@ -286,7 +288,12 @@ pub const NSIS_UNINSTALLER: &str = "Uninstall Wraithgrid.exe";
 /// uninstaller.
 pub fn package_kind(exe: &Path, env: impl Fn(&str) -> Option<String>) -> PackageKind {
     if cfg!(target_os = "macos") {
-        return PackageKind::Manual;
+        // Run from an .app (ad-hoc signed is enough, #188); from `target/` it stays manual.
+        return if crate::update_mac::bundle_of(exe).is_some() {
+            PackageKind::Mac
+        } else {
+            PackageKind::Manual
+        };
     }
     if cfg!(windows) {
         return if exe
@@ -337,6 +344,7 @@ pub fn asset_name(kind: PackageKind, version: &str, arm: bool) -> Option<String>
             "Wraithgrid-Setup-{version}-{}.exe",
             if arm { "arm64" } else { "x64" }
         ),
+        PackageKind::Mac => crate::update_mac::asset_name(version, arm),
         PackageKind::Manual => return None,
     })
 }
@@ -522,7 +530,7 @@ pub fn install_command(kind: PackageKind, file: &Path) -> Option<(String, Vec<St
             f,
             vec!["/S".into(), "--updated".into(), "--force-run".into()],
         )),
-        PackageKind::AppImage | PackageKind::Manual => None,
+        PackageKind::AppImage | PackageKind::Mac | PackageKind::Manual => None,
     }
 }
 
@@ -717,6 +725,14 @@ mod tests {
             "Wraithgrid-Setup-1.26.0-x64.exe"
         );
         assert_eq!(asset_name(PackageKind::Manual, "1.26.0", false), None);
+        assert_eq!(
+            asset_name(PackageKind::Mac, "1.26.0", true).unwrap(),
+            "Wraithgrid-1.26.0-mac-arm64.zip"
+        );
+        assert_eq!(
+            asset_name(PackageKind::Mac, "1.26.0", false).unwrap(),
+            "Wraithgrid-1.26.0-mac-x64.zip"
+        );
         let hash = "a".repeat(64);
         let sums = format!(
             "{hash}  wraithgrid-1.26.0-amd64.deb\n{}  *Wraithgrid-1.26.0-x86_64.AppImage\n",

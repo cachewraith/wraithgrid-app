@@ -84,67 +84,71 @@
   color: var(--fa);
   margin-bottom: 2px;
 }
-/* A quote the message replied to (#164): its own card on top of the bubble, apart from the text. */
-.cmsg-quote {
-  margin: 2px 0 8px;
-  padding: 6px 10px 7px;
-  border-left: 2px solid var(--acc);
-  border-radius: calc(4px * var(--rs, 1)) calc(10px * var(--rs, 1)) calc(10px * var(--rs, 1))
-    calc(4px * var(--rs, 1));
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
-  white-space: normal;
-}
-.cmsg-quote + .cmsg-quote {
-  margin-top: -2px;
-}
-.cmsg-quote-hd {
+/* Quotes the message replied to (#164, #184): quiet lines above the bubble, which holds only
+   what was typed. */
+.cmsg-col {
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+  max-width: min(85%, 600px);
+}
+.cmsg-col .cmsg-bubble {
+  max-width: 100%;
+}
+.cmsg-quotes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  max-width: 100%;
+}
+.cmsg-quote {
+  display: flex;
+  flex-direction: row-reverse;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 3px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--acct, var(--acc));
+  gap: 8px;
+  max-width: 100%;
 }
-.cmsg-quote-hd .i {
-  width: 11px;
-  height: 11px;
-}
-.cmsg-quote-go,
-.cmsg-quote-more {
-  padding: 0;
-  border: 0;
+.cmsg-quote-t {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: calc(10px * var(--rs, 1));
   background: none;
+  color: var(--mu);
   font: inherit;
-  font-size: 11.5px;
-  color: var(--fa);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
   cursor: pointer;
 }
-.cmsg-quote-go {
-  margin-left: auto;
-  opacity: 0;
-  transition: opacity var(--ui-time, 0.15s);
-}
-.cmsg-quote:hover .cmsg-quote-go,
-.cmsg-quote-go:focus-visible {
-  opacity: 1;
-}
-.cmsg-quote-go:hover,
-.cmsg-quote-more:hover {
+.cmsg-quote-t:hover {
   color: var(--tx);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+}
+.cmsg-quote-t:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+.cmsg-quote-t .i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-top: 3px;
+  color: var(--fa);
 }
 .cmsg-quote-tx {
   margin: 0;
-  color: var(--mu);
-  font-size: 0.93em;
-  line-height: 1.45;
+  min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   overflow: hidden;
 }
 .cmsg-quote-tx.code {
@@ -156,8 +160,26 @@
   max-height: 320px;
   overflow: auto;
 }
-.cmsg-quote-more {
-  margin-top: 2px;
+.cmsg-quote-go {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--fa);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--ui-time, 0.15s);
+}
+.cmsg-quote:hover .cmsg-quote-go,
+.cmsg-quote-go:focus-visible {
+  opacity: 1;
+}
+.cmsg-quote-go:hover {
+  color: var(--tx);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 /* "Show in chat" marks the message the quote came from for a moment. */
 .cmsg.quote-hit {
@@ -1540,30 +1562,117 @@ li.done > .md-box,
 .cc-box.listening textarea {
   cursor: default;
 }
-/* "Listening…": a light sweeps across the word. */
-.cc-voice-live {
-  background: linear-gradient(
-      100deg,
-      var(--fa) 0%,
-      var(--fa) 35%,
-      var(--err) 50%,
-      var(--fa) 65%,
-      var(--fa) 100%
-    )
-    0 0 / 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-weight: 500;
-  animation: cc-voice-shine 1.8s linear infinite;
+/* Recording (#185): the recorder lies over the input row (from --rec-top, set when it opens), so
+   the box keeps its height. Waveform bars in muted ink, newest on the right; colour only for the
+   state: the box edge while it listens. */
+.cc-rec {
+  position: absolute;
+  top: var(--rec-top, auto);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px 6px 14px;
+  /* The box's inner corners: it may cover the whole box. */
+  border-radius: calc(15px * var(--rs, 1));
+  background: var(--panel);
+  animation: ui-fade-in var(--ui-time, 0.15s) var(--ui-ease, ease-out);
 }
-@keyframes cc-voice-shine {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0% 0;
-  }
+.cc-rec-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+}
+.cc-rec-live {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--fa);
+}
+.cc-rec-wave {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 28px;
+  overflow: hidden;
+}
+.cc-rec-wave i {
+  flex: none;
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--mu);
+  transform-origin: center;
+  transition: transform 0.09s linear;
+}
+.cc-rec.settling .cc-rec-wave i {
+  transform: scaleY(0.08) !important;
+  transition: transform 0.4s var(--ui-ease, ease-out);
+}
+.cc-rec-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fa);
+  font-variant-numeric: tabular-nums;
+}
+.cc-rec-spin {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--line2);
+  border-top-color: var(--mu);
+  border-radius: 50%;
+  animation: cc-mic-orbit 0.8s linear infinite;
+}
+.cc-rec-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  background: none;
+  color: var(--mu);
+  cursor: pointer;
+}
+.cc-rec-btn:hover:not(:disabled) {
+  background: var(--raise);
+  color: var(--tx);
+}
+.cc-rec-btn.done {
+  border-color: transparent;
+  background: var(--tx);
+  color: var(--bg);
+}
+.cc-rec-btn.done:hover:not(:disabled) {
+  background: var(--tx);
+  color: var(--bg);
+  opacity: 0.85;
+}
+.cc-rec-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cc-rec-btn .i {
+  width: 12px;
+  height: 12px;
+}
+.cc-rec-btn:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
 }
 .cc-voice {
   display: flex;
@@ -1643,61 +1752,59 @@ li.done > .md-box,
   width: 11px;
   height: 11px;
 }
-/* Quotes the message replies to (#164): a few lines each, the whole text on a click. */
+/* Quotes the message replies to (#164, #184): small cards in a row above the text, "Selection" at
+   their foot; × on hover; a click shows the whole quote under the row. */
 .cc-quotes {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: 10px 12px 0;
+  overflow-x: auto;
 }
 .cc-quote {
   position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 2px 4px 2px 0;
+  flex: none;
+  width: 120px;
+  height: 120px;
   border: 1px solid var(--line2);
-  border-left: 2px solid var(--acc);
-  border-radius: calc(8px * var(--rs, 1));
+  border-radius: calc(12px * var(--rs, 1));
   background: var(--bg2);
   animation: chat-pop-in 0.25s var(--ease-spring);
 }
+.cc-quote.open {
+  border-color: var(--fa);
+}
 .cc-quote-t {
-  flex: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 5px 4px 5px 9px;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 9px 10px 8px;
   border: 0;
+  border-radius: inherit;
   background: none;
   color: var(--mu);
   font: inherit;
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 11.5px;
+  line-height: 1.4;
   text-align: left;
   cursor: pointer;
-}
-.cc-quote-hd {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--acct, var(--acc));
 }
 .cc-quote-body {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 5;
   overflow: hidden;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.cc-quote.open .cc-quote-body {
-  display: block;
-  max-height: 220px;
-  overflow: auto;
+.cc-quote-hd {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--fa);
 }
 .cc-quote-t .i {
   flex: none;
@@ -1707,34 +1814,49 @@ li.done > .md-box,
 .cc-quote-t:focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: -2px;
-  border-radius: calc(6px * var(--rs, 1));
 }
 .cc-quote-cut {
-  flex: none;
-  align-self: center;
-  font-size: 11px;
   color: var(--fa);
 }
 .cc-quote-x {
-  flex: none;
+  position: absolute;
+  top: 4px;
+  right: 4px;
   display: grid;
   place-items: center;
   width: 20px;
   height: 20px;
-  margin-top: 3px;
-  border: 0;
-  border-radius: calc(5px * var(--rs, 1));
-  background: none;
-  color: var(--fa);
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--mu);
   cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--ui-time, 0.15s);
+}
+.cc-quote:hover .cc-quote-x,
+.cc-quote:focus-within .cc-quote-x {
+  opacity: 1;
 }
 .cc-quote-x:hover {
-  background: var(--raise);
   color: var(--tx);
 }
 .cc-quote-x .i {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
+}
+.cc-quote-full {
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: calc(10px * var(--rs, 1));
+  color: var(--mu);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .cc-imgs {
   display: flex;
@@ -1857,10 +1979,6 @@ li.done > .md-box,
   .cc-btn.mic.wait::before {
     display: none;
   }
-  .cc-voice-live {
-    color: var(--err);
-    background: none;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-host,
@@ -1873,7 +1991,9 @@ li.done > .md-box,
   .ca,
   .chat-bar,
   .cc-btn.stop,
-  .cc-voice-live,
+  .cc-rec,
+  .cc-rec-wave i,
+  .cc-rec-spin,
   .cc-img,
   .cc-quote,
   .cmsg.quote-hit,

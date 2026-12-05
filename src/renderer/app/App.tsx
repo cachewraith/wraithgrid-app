@@ -30,7 +30,8 @@ import { UndoNotice } from '../components/UndoNotice'
 import { WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
 import { NewProjectDialog } from '../components/NewProjectDialog'
 import { useApp, usePref, useServices } from './services'
-import { matchShortcut } from './shortcuts'
+import { IS_MAC, matchShortcut } from './shortcuts'
+import { isRedoKey } from '@shared/text-undo'
 import { paneIds } from '../layout/tree'
 import { terminalTheme } from '../lib/term-theme'
 import { AutoSwitchDialog } from '../components/AutoSwitchDialog'
@@ -50,6 +51,10 @@ function useGlobalShortcuts(): void {
   const { api, store } = useServices()
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      // Redo in a message box with something to redo (#187) is the box's, even where it is also
+      // a shortcut (Ctrl+Shift+Z zooms a pane): with nothing to redo the shortcut still works.
+      if ((e.target as HTMLElement | null)?.hasAttribute?.('data-redo') && isRedoKey(e, IS_MAC))
+        return
       const action = matchShortcut(e)
       if (!action) return
       const s = store.getState()

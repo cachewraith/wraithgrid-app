@@ -18,5 +18,9 @@
     "tests/**/*"
   ],
   // DOM tests (happy-dom fixture pages) need the DOM types: tsconfig.web.json checks them.
-  "exclude": ["tests/unit/annotate-page.test.ts", "tests/unit/chat-renders.test.ts"]
+  "exclude": [
+    "tests/unit/annotate-page.test.ts",
+    "tests/unit/chat-renders.test.ts",
+    "tests/unit/voice-ui.test.ts"
+  ]
 }
