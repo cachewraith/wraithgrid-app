@@ -104,8 +104,13 @@
   background: var(--hover);
   color: var(--tx);
 }
-/* The selected chat is a soft tint, not a block: the bright title already marks it. */
-.side-chat.on {
+/* The selected chat is a soft tint, not a block: the bright title already marks it. Pressed
+   (#178), a row shows it at once, before its chat is drawn. */
+.side-chat.press {
+  transition: none;
+}
+.side-chat.on,
+.side-chat.press {
   background: color-mix(in srgb, var(--sel) 50%, transparent);
   color: var(--tx);
 }

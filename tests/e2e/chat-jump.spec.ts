@@ -22,6 +22,17 @@ const chat = (id: string, title: string) => ({
 
 const gap = (scroll: Locator): Promise<number> =>
   scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+/** The gap as the last frame painted it: following happens in the frame's ResizeObserver
+ *  pass (#178), so a read between frames can see text that is not placed yet. */
+const painted = (scroll: Locator): Promise<number> =>
+  scroll.evaluate(
+    (el) =>
+      new Promise<number>((r) =>
+        requestAnimationFrame(() =>
+          setTimeout(() => r(el.scrollHeight - el.clientHeight - el.scrollTop))
+        )
+      )
+  )
 
 test('Jump to latest: only with something to jump to, its words, its place, per pane', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wraithgrid-jump-'))
@@ -97,7 +108,7 @@ test('Jump to latest: only with something to jump to, its words, its place, per 
     await expect
       .poll(() => scroll(0).evaluate((el) => el.scrollHeight - el.clientHeight))
       .toBeGreaterThan(900)
-    expect(await gap(scroll(0))).toBeLessThan(60)
+    expect(await painted(scroll(0))).toBeLessThan(60)
 
     // ---- Up while it streams: the button, and it stays "Jump to latest" for more text.
     await scroll(0).hover()

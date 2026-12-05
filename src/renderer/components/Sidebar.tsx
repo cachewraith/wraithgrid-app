@@ -5,7 +5,8 @@ import {
   useState,
   type CSSProperties,
   type DragEvent,
-  type MouseEvent
+  type MouseEvent,
+  type PointerEvent
 } from 'react'
 import {
   SIDEBAR_WIDTH_DEFAULT,
@@ -341,6 +342,23 @@ const noDrag = (e: DragEvent): void => e.preventDefault()
 const keepFocus = (e: MouseEvent): void => e.preventDefault()
 
 /**
+ * A chat row looks chosen on press, before its chat is drawn (#178). On the element, not in
+ * state: nothing renders; choosing it renders the row's own class over this.
+ */
+function pressRow(e: PointerEvent<HTMLElement>): void {
+  if (e.button !== 0) return
+  const row = e.currentTarget
+  row.classList.add('press')
+  const up = (): void => {
+    row.classList.remove('press')
+    window.removeEventListener('pointerup', up, true)
+    window.removeEventListener('pointercancel', up, true)
+  }
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', up, true)
+}
+
+/**
  * One open chat as a plain row under its project: its title, and its time or state on the
  * right. Branch (or folder) and account are in its tooltip.
  */
@@ -360,6 +378,7 @@ function ChatRow({ pane, now }: { pane: Pane; now: number }) {
       className={`side-chat${on ? ' on' : ''}${busy ? ' busy' : ''}`}
       aria-current={on ? 'true' : undefined}
       title={tip.join(' · ')}
+      onPointerDown={pressRow}
       onMouseDown={keepFocus}
       onClick={() => actions.revealPane(pane.id)}
     >

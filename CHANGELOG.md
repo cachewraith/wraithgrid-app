@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-05
+
+- [sidebar] A chat row looks chosen on press, before its chat is drawn (#178): a class on the element, no render (files: Sidebar.tsx, sidebar.css, refresh.css, parts.css, chat-perf.spec.ts)
+- [test] Render count (#178): the real ChatView in happy-dom; hiding/showing a pane and a turn's start, stream and end draw no settled message (files: tests/unit/chat-renders.test.ts, tsconfig.web.json, tsconfig.node.json)
+- [test] `chat-jump.spec.ts` reads the streaming gap as the last frame painted it: following runs in the frame's ResizeObserver pass since 2.12.0, a read between frames saw 68 px not placed yet (files: chat-jump.spec.ts)
+- [perf] #178 measured against 2.9.0 (Electron, Xvfb, no GPU): 1000-item switch 468→37 ms, first opening 503→44 ms, 50 items 38→39 ms; heap after 20 long chats 179→102 MB, renderer 515→346 MB; six long panes, two streaming: switch 644→181 ms, back to the six 2755→256 ms; no app code changed (files: docs/TODO.md)
+
 ## 2026-12-04
 
 - [release] 2.12.0: /new keeps History (#182), long chats and the working line stop holding a core (#178), no endless Thinking after subagents' background tasks (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md)

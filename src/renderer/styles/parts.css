@@ -298,7 +298,8 @@ a.link,
   border-radius: var(--row-r);
   font-size: 13.5px;
 }
-.side-chat.on {
+.side-chat.on,
+.side-chat.press {
   color: var(--tx);
   font-weight: 500;
 }

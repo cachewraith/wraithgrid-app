@@ -307,6 +307,20 @@ test('a switch to a long chat costs about what a short one does', async () => {
     const gap = (): Promise<number> =>
       scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
     expect(await gap()).toBeLessThan(2)
+    // ---- A row answers on press, before its chat is drawn: in the same task, no render.
+    const press = await win.evaluate(() => {
+      const row = [...document.querySelectorAll<HTMLElement>('.side-chat')].find((r) =>
+        r.textContent!.includes('chat mid')
+      )!
+      const before = getComputedStyle(row).backgroundColor
+      row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+      const pressed = getComputedStyle(row).backgroundColor
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }))
+      // Let go without a click (dragged off), it fades back: the class is gone at once.
+      return { before, pressed, held: row.classList.contains('press') }
+    })
+    expect(press.pressed).not.toBe(press.before)
+    expect(press.held).toBe(false)
     // ---- Scrolling up through it, a frame at a time.
     const scrolling = await scrollUp(scroll)
     // ---- Typing.

@@ -9,6 +9,7 @@
     "src/renderer/**/*",
     "src/shared/**/*",
     "src/tauri/**/*",
-    "tests/unit/annotate-page.test.ts"
+    "tests/unit/annotate-page.test.ts",
+    "tests/unit/chat-renders.test.ts"
   ]
 }
