@@ -17,7 +17,7 @@ import { useActions, useApp } from '../app/services'
 import {
   fmtCost,
   fmtTokens,
-  fmtUntil,
+  resetLabel,
   limitAccountId,
   limitAccounts,
   limitIsFocused,
@@ -41,19 +41,6 @@ export function useTicker(ms: number): number {
     return () => clearInterval(t)
   }, [ms])
   return now
-}
-
-/** "resets in 2h 13m" (minutes only: the screen updates every 30s) within a day; else the day. */
-export function resetLabel(at: number, now: number): string {
-  const ms = at - now
-  if (ms < 3_600_000) return `resets in ${Math.max(1, Math.ceil(ms / 60_000))}m`
-  if (ms < 86_400_000) return `resets in ${fmtUntil(at, now)}`
-  const when = new Date(at).toLocaleString(undefined, {
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-  return `resets ${when}`
 }
 
 const turns = (n: number): string => `${n} ${n === 1 ? 'turn' : 'turns'}`

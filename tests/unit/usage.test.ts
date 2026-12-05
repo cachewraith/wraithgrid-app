@@ -17,6 +17,8 @@ import {
 } from '@shared/usage'
 import {
   fmtCost,
+  fmtDayMonth,
+  fmtResetAt,
   fmtTokens,
   fmtUntil,
   limitAccountId,
@@ -24,6 +26,7 @@ import {
   sideAccount,
   panesOpen,
   panesPerAccount,
+  resetLabel,
   severity
 } from '../../src/renderer/lib/usage-format'
 import { defaultConfig } from '../../src/shared/schema'
@@ -233,6 +236,19 @@ describe('usage formatting', () => {
     expect(fmtUntil(NOW + (3 * 86400 + 4 * 3600) * 1000, NOW)).toBe('3d 4h')
     expect(fmtUntil(NOW - 5, NOW)).toBe('now')
     expect([0.3, 0.75, 0.95].map(severity)).toEqual(['ok', 'warn', 'err'])
+  })
+
+  it('says the day and month of a reset, day first in every locale (#190)', () => {
+    const sat = new Date(2026, 11, 6, 14, 59).getTime()
+    expect(fmtDayMonth(sat, 'en-US')).toBe('06 Dec')
+    expect(fmtDayMonth(sat, 'en-GB')).toBe('06 Dec')
+    expect(fmtDayMonth(sat, 'de-DE')).toBe('06 Dez')
+    expect(fmtResetAt(sat, 'en-US')).toBe('06 Dec at 02:59 PM')
+    expect(fmtResetAt(sat, 'en-GB')).toBe('06 Dec at 14:59')
+    const now = sat - 3 * 86_400_000
+    expect(resetLabel(sat, now)).toMatch(/^resets 06 \S+ at /)
+    expect(resetLabel(now + 2 * 3_600_000 + 13 * 60_000, now)).toBe('resets in 2h 13m')
+    expect(resetLabel(now + 5 * 60_000, now)).toBe('resets in 5m')
   })
 })
 

@@ -10,7 +10,8 @@ import { accountById, findPane, type SwitchAsk } from '../app/store'
 import { peakUse } from '../lib/auto-switch'
 import { Dialog } from './Dialog'
 import { ProviderLogo } from './ProviderLogo'
-import { resetLabel, useTicker } from './UsageView'
+import { resetLabel } from '../lib/usage-format'
+import { useTicker } from './UsageView'
 
 export function AutoSwitchDialog() {
   const actions = useActions()

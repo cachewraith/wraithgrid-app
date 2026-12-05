@@ -222,6 +222,8 @@ export interface RowPlan {
   /** Its run has a line above it. */
   under: boolean
   folded: boolean
+  /** The last row of its run in view: the timeline stops at its dot (#191). */
+  end: boolean
   /** Its folder, when the row before it ran elsewhere. */
   dir: string
 }
@@ -232,6 +234,8 @@ export interface RunHead {
   /** All its folded steps together; 0 says no time. */
   ms: number
   open: boolean
+  /** Rows of its run are in view under it: the timeline goes on down (#191). */
+  down: boolean
 }
 
 export interface StepPlan {
@@ -300,6 +304,7 @@ export function planSteps(items: readonly ChatItem[], o: PlanOptions): StepPlan 
     cont: false,
     under: false,
     folded: false,
+    end: false,
     dir: ''
   }))
   const heads = new Map<string, RunHead>()
@@ -343,12 +348,13 @@ export function planSteps(items: readonly ChatItem[], o: PlanOptions): StepPlan 
         ? runSummary(hidden)
         : { label: plural(hidden.length, 'earlier step'), failed: '' }
       const ms = finished ? hidden.reduce((n, s) => n + stepMs(s), 0) : 0
-      heads.set(id, { ...sum, ms: ms >= SHOW_TIME_MS ? ms : 0, open })
+      heads.set(id, { ...sum, ms: ms >= SHOW_TIME_MS ? ms : 0, open, down: false })
     }
     const goes = new Set(folding ? gone : [])
     let before = folding
     let led = false
     let dir = ''
+    let shown = -1
     for (let i = start; i <= end; i++) {
       const row = rows[i]!
       const it = items[i]!
@@ -360,6 +366,7 @@ export function planSteps(items: readonly ChatItem[], o: PlanOptions): StepPlan 
       if (fold) folds.add(it.id)
       row.folded = fold && !open
       if (row.skip) continue
+      if (!row.folded) shown = i
       row.lead = !led
       led = true
       row.cont = before
@@ -369,5 +376,8 @@ export function planSteps(items: readonly ChatItem[], o: PlanOptions): StepPlan 
       row.dir = at === dir ? '' : at
       dir = at
     }
+    if (shown >= 0) rows[shown]!.end = true
+    const head = heads.get(id)
+    if (head) head.down = shown >= 0
   }
 }

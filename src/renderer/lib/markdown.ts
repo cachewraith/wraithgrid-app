@@ -10,17 +10,25 @@ export type Inline =
   | { t: 'a'; href: string; c: Inline[] }
 
 export interface ListItem {
-  depth: number
   /** A `[ ]` / `[x]` task box, or null for a plain item. */
   task: boolean | null
   c: Inline[]
+  /** A list indented under this item: numbered on its own, from its own start (#192). */
+  sub?: ListBlock
+}
+
+export interface ListBlock {
+  type: 'list'
+  ordered: boolean
+  start: number
+  items: ListItem[]
 }
 
 export type Block =
   | { type: 'code'; lang: string; text: string; open: boolean }
   | { type: 'heading'; level: number; c: Inline[] }
   | { type: 'para'; c: Inline[] }
-  | { type: 'list'; ordered: boolean; start: number; items: ListItem[] }
+  | ListBlock
   | { type: 'quote'; blocks: Block[] }
   | {
       type: 'table'
@@ -179,32 +187,61 @@ export function parseMarkdown(src: string): Block[] {
     const li = LIST.exec(line)
     if (li && (!para.length || li[1] === '')) {
       flush()
-      const ordered = /\d/.test(li[2]!)
-      const items: ListItem[] = []
-      const base = li[1]!.length
+      const entries: ListEntry[] = []
       for (; i < lines.length; i++) {
         const m = LIST.exec(lines[i]!)
         if (m) {
           const task = TASK.exec(m[3]!)
-          items.push({
-            depth: Math.max(0, Math.floor((m[1]!.length - base) / 2)),
-            task: task ? task[1] !== ' ' : null,
-            c: parseInline(task ? task[2]! : m[3]!)
+          entries.push({
+            indent: m[1]!.length,
+            marker: m[2]!,
+            item: { task: task ? task[1] !== ' ' : null, c: parseInline(task ? task[2]! : m[3]!) }
           })
-        } else if (lines[i]!.trim() && /^\s+/.test(lines[i]!) && items.length) {
+        } else if (lines[i]!.trim() && /^\s+/.test(lines[i]!) && entries.length) {
           // A wrapped line of the item above.
-          const last = items[items.length - 1]!
+          const last = entries[entries.length - 1]!.item
           last.c = [...last.c, { t: 'text', v: ' ' }, ...parseInline(lines[i]!.trim())]
         } else break
       }
       i--
-      blocks.push({ type: 'list', ordered, start: ordered ? parseInt(li[2]!, 10) : 1, items })
+      blocks.push(listTree(entries))
       continue
     }
     para.push(line)
   }
   flush()
   return blocks
+}
+
+interface ListEntry {
+  indent: number
+  marker: string
+  item: ListItem
+}
+
+const newList = (marker: string): ListBlock => {
+  const ordered = /\d/.test(marker)
+  return { type: 'list', ordered, start: ordered ? parseInt(marker, 10) : 1, items: [] }
+}
+
+/**
+ * The list's lines as a tree (#192): a line indented two or more spaces past the item above
+ * starts a list inside that item; a line back at an outer indent goes on with that list.
+ */
+function listTree(entries: ListEntry[]): ListBlock {
+  const root = newList(entries[0]!.marker)
+  const open: { indent: number; list: ListBlock }[] = [{ indent: entries[0]!.indent, list: root }]
+  for (const e of entries) {
+    while (open.length > 1 && e.indent < open[open.length - 1]!.indent) open.pop()
+    const top = open[open.length - 1]!
+    const parent = top.list.items[top.list.items.length - 1]
+    if (parent && e.indent >= top.indent + 2) {
+      parent.sub ??= newList(e.marker)
+      open.push({ indent: e.indent, list: parent.sub })
+    }
+    open[open.length - 1]!.list.items.push(e.item)
+  }
+  return root
 }
 
 const SAFE_URL = /^(https?:|mailto:)/i

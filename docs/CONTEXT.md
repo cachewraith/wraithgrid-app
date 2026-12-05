@@ -187,6 +187,7 @@ react-resizable-panels, @dnd-kit. Tests: Vitest (unit), Playwright (Electron e2e
 - Worktree PORT (#168) is only an env var: a dev server that ignores it (Vite) needs `--port $PORT` in the preview command. Race diffs come from `snapshot`/`snapshotTree` (throwaway GIT_INDEX_FILE): never stage in a runner's own index.
 - Tauri: the renderer gets config from Rust (`app-rs/crates/core/src/config.rs`), NOT through zod: every field `workspaceSchema`/`configSchema` defaults must also be emitted by Rust (parsed field or default), or the renderer sees `undefined` (2.8.0 black window: `races`). e2e runs Electron (zod) and can't catch this; run the built Tauri app on a fresh profile before a release.
 ## Current focus
+#189–#193 (2026-12-05, branch feat/desktop-issues-189-193-20261205): turn settle wait, Spine timeline, nested lists, reset dates, Warm sound.
 Usage statistics for the admin portal (2026-12-05, uncommitted): `POST /v1/usage`, Settings → Data and storage → Share usage statistics.
 v2.11.0 (2026-12-01): tool steps fold to one line (#181, `lib/chat-steps.ts`), project icons in search (#180), sidebar usage follows the chat under the pointer.
 v2.10.0 (2026-12-01): first chat screen (#176), Jump to latest (#177), long-chat speed (#178, `tests/e2e/chat-perf.spec.ts`, `WG_PERF=1` prints), dragging projects (#179, `components/useReorder.ts`).

@@ -860,13 +860,58 @@ describe('markdown', () => {
       ReturnType<typeof parseMarkdown>[number],
       { type: 'list' }
     >
-    expect(tasks.items.map((i) => [i.task, i.depth])).toEqual([
-      [true, 0],
-      [false, 0],
-      [null, 1]
-    ])
+    expect(tasks.items.map((i) => i.task)).toEqual([true, false])
+    expect(tasks.items[1]!.sub!.items.map((i) => i.task)).toEqual([null])
     const table = parseMarkdown(md)[5] as { align: unknown[] }
     expect(table.align).toEqual([null, 'right'])
+  })
+
+  describe('nested lists (#192)', () => {
+    type L = Extract<ReturnType<typeof parseMarkdown>[number], { type: 'list' }>
+    const list = (md: string): L => parseMarkdown(md)[0] as L
+    const text = (l: L): string[] => l.items.map((i) => (i.c[0] as { v: string }).v)
+
+    it('a numbered sub-list starts again and the main list goes on', () => {
+      const l = list(
+        [
+          '1. Open Firebase',
+          '2. Click Add fingerprint',
+          '   1. SHA-1: aa',
+          '   2. SHA-256: bb',
+          '3. Download the json',
+          '4. Uninstall the app'
+        ].join('\n')
+      )
+      expect(l).toMatchObject({ ordered: true, start: 1 })
+      expect(text(l)).toEqual([
+        'Open Firebase',
+        'Click Add fingerprint',
+        'Download the json',
+        'Uninstall the app'
+      ])
+      expect(l.items[1]!.sub).toMatchObject({ ordered: true, start: 1 })
+      expect(text(l.items[1]!.sub!)).toEqual(['SHA-1: aa', 'SHA-256: bb'])
+    })
+
+    it('bullets under numbers and numbers under bullets keep their own kind', () => {
+      const a = list('1. one\n  - dot\n2. two')
+      expect(a.items[0]!.sub).toMatchObject({ ordered: false })
+      expect(text(a)).toEqual(['one', 'two'])
+      const b = list('- a\n  1. x\n  2. y\n- b')
+      expect(b.ordered).toBe(false)
+      expect(b.items[0]!.sub).toMatchObject({ ordered: true, start: 1 })
+    })
+
+    it('three levels deep, a sub-list keeps its own start, wrapped lines stay with their item', () => {
+      const l = list('- a\n  - b\n    - c\n      more\n  - d\n- e\n  3. three\n  4. four')
+      expect(text(l)).toEqual(['a', 'e'])
+      const b = l.items[0]!.sub!
+      expect(text(b)).toEqual(['b', 'd'])
+      expect(b.items[0]!.sub!.items[0]!.c.map((n) => (n as { v: string }).v).join('')).toBe(
+        'c more'
+      )
+      expect(l.items[1]!.sub).toMatchObject({ ordered: true, start: 3 })
+    })
   })
 
   it('an unclosed fence while streaming is an open code block', () => {

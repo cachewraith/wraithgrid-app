@@ -30,6 +30,30 @@ export function fmtUntil(at: number, now: number): string {
   return `${m}m ${s % 60}s`
 }
 
+/** The day a window resets, day first whatever the locale (#190): `06 Dec`. */
+export function fmtDayMonth(at: number, locale?: string): string {
+  const parts = new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'short' }).formatToParts(
+    new Date(at)
+  )
+  const part = (t: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((p) => p.type === t)?.value.replace(/\.$/, '') ?? ''
+  return `${part('day')} ${part('month')}`
+}
+
+/** A reset more than a day away (#190): `06 Dec at 02:59 PM`, the clock as the locale writes it. */
+export function fmtResetAt(at: number, locale?: string): string {
+  const clock = new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+  return `${fmtDayMonth(at, locale)} at ${clock}`
+}
+
+/** "resets in 2h 13m" (minutes only: the screen updates every 30s) within a day; else "resets 06 Dec at 02:59 PM" (#190). */
+export function resetLabel(at: number, now: number): string {
+  const ms = at - now
+  if (ms < 3_600_000) return `resets in ${Math.max(1, Math.ceil(ms / 60_000))}m`
+  if (ms < 86_400_000) return `resets in ${fmtUntil(at, now)}`
+  return `resets ${fmtResetAt(at)}`
+}
+
 export type Severity = 'ok' | 'warn' | 'err'
 
 /** How full a limit is: under 70% fine, under 90% a warning, then serious. */

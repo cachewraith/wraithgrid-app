@@ -7,6 +7,7 @@ import {
   editCounts,
   failure,
   formatDuration,
+  splitCd,
   stepMs,
   stepState,
   stepTextOf,
@@ -169,6 +170,11 @@ export const ToolCard = memo(function ToolCard({
     )
   }
   const { text, full } = stepTextOf(item, cwd, home)
+  // While a described command runs, the command itself under its words (#191). No CLI streams
+  // a tool's output, so this is the line there is.
+  const cmd = running && item.toolKind === 'shell' ? (splitCd(full)?.rest ?? full) : ''
+  const liveLine = cmd.trimStart().split(/\r?\n/, 1)[0] ?? ''
+  const tail = liveLine && liveLine !== text ? liveLine : ''
   const counts = editCounts(item)
   const failed = state === 'error' ? failure(item) : null
   const ms = state === 'done' || state === 'error' ? stepMs(item) : 0
@@ -190,11 +196,11 @@ export const ToolCard = memo(function ToolCard({
         disabled={!hasBody}
       >
         <span className={`ct-name${running ? ' sweep' : ''}`}>
-          {
-            (running ? KIND_RUNNING : state === 'waiting' ? KIND_WAITING : KIND_LABEL)[
-              item.toolKind
-            ]
-          }
+          {state === 'error'
+            ? 'Failed'
+            : (running ? KIND_RUNNING : state === 'waiting' ? KIND_WAITING : KIND_LABEL)[
+                item.toolKind
+              ]}
         </span>
         <span className="ct-what">
           <span className={`ct-sub${item.toolKind === 'todo' ? ' ui' : ''}`}>{text}</span>
@@ -215,6 +221,11 @@ export const ToolCard = memo(function ToolCard({
         {ms >= SHOW_TIME_MS ? <span className="ct-time">{formatDuration(ms)}</span> : null}
         {hasBody ? <IconChevron small className="ct-chev" /> : <span className="ct-nochev" />}
       </button>
+      {tail && !open ? (
+        <div className="ct-live" title={full}>
+          $ {tail}
+        </div>
+      ) : null}
       {failed?.why && !open ? <div className="ct-why">{failed.why}</div> : null}
       {item.result && !open ? (
         <button

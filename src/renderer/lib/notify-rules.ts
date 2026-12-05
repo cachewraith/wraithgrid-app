@@ -1,5 +1,6 @@
 // When a notification may be shown (#174): the kind is on, the hours aren't quiet, and the window
-// isn't in front when only background ones are wanted.
+// isn't in front when only background ones are wanted. Its sound plays with the window in front
+// too (#193): an agent that finished or waits should be heard.
 import type { Prefs } from '@shared/prefs'
 
 export type NotifyKind = 'finished' | 'approval' | 'login' | 'limit' | 'scheduled'
@@ -40,6 +41,13 @@ export function mayNotify(
   // Approvals come through: an agent waits on them.
   return kind === 'approval' || !isQuiet(s.prefs, at)
 }
+
+/** Whether its sound plays (#193): as `mayNotify`, but "background only" is for the popup alone. */
+export const maySound = (
+  kind: NotifyKind,
+  s: { notifyPanes: boolean; prefs: Prefs },
+  at: Date
+): boolean => mayNotify(kind, s, at, false)
 
 /** The limits that went past `warnAt` percent with this reading. */
 export function crossedLimit(before: number | null, after: number | null, warnAt: number): boolean {
