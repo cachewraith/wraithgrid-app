@@ -28,7 +28,7 @@ import {
 } from '../../lib/first-screen'
 import { joinPath, splitFolder } from '../../lib/folder-path'
 import { ago } from '../../lib/time'
-import { fmtUntil } from '../../lib/usage-format'
+import { fmtDayMonth, fmtUntil } from '../../lib/usage-format'
 import { IconBranch, IconCommit, IconFile, IconFolder } from '../icons'
 import { ProviderLogo } from '../ProviderLogo'
 import { useNow } from '../ProjectView'
@@ -659,7 +659,7 @@ function Says({
     const day =
       back.toDateString() === new Date(now).toDateString()
         ? clock
-        : `${back.toLocaleDateString(undefined, { weekday: 'short' })} ${clock}`
+        : `${fmtDayMonth(out.w.resetsAt)} ${clock}`
     return (
       <div className="fs-say warn" role="status">
         <span className="fs-t">

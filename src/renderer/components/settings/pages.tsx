@@ -206,6 +206,7 @@ function NotifyRow() {
 function SoundRow() {
   const actions = useActions()
   const sound = useApp((s) => s.config.settings.prefs.notifySound)
+  const volume = useApp((s) => s.config.settings.prefs.notifyVolume)
   const off = useApp((s) => !s.config.settings.notifyPanes)
   return (
     <Row title="Sound" off={off}>
@@ -213,16 +214,54 @@ function SoundRow() {
         label="Sound"
         value={sound}
         options={[
-          { value: 'none', label: 'None' },
+          { value: 'warm', label: 'Warm' },
           { value: 'soft', label: 'Soft' },
-          { value: 'chime', label: 'Chime' }
+          { value: 'chime', label: 'Chime' },
+          { value: 'none', label: 'None' }
         ]}
         onChange={(v) => {
           const next = v as typeof sound
           actions.setPref('notifySound', next)
-          playSound(next)
+          playSound(next, 'done', volume)
         }}
       />
+    </Row>
+  )
+}
+
+/** How loud the sound is (#193): saved and played once the slider is let go. */
+function VolumeRow() {
+  const actions = useActions()
+  const prefs = useApp((s) => s.config.settings.prefs)
+  const off = useApp(
+    (s) => !s.config.settings.notifyPanes || s.config.settings.prefs.notifySound === 'none'
+  )
+  const [drag, setDrag] = useState<number | null>(null)
+  const value = drag ?? prefs.notifyVolume
+  const commit = (): void => {
+    if (drag === null) return
+    actions.setPref('notifyVolume', drag)
+    playSound(prefs.notifySound, 'done', drag)
+    setDrag(null)
+  }
+  return (
+    <Row title="Volume" off={off}>
+      <span className="set-volume">
+        <input
+          type="range"
+          aria-label="Volume"
+          min={0}
+          max={100}
+          step={5}
+          value={value}
+          disabled={off}
+          onChange={(e) => setDrag(Number(e.target.value))}
+          onPointerUp={commit}
+          onKeyUp={commit}
+          onBlur={commit}
+        />
+        <span className="set-volume-n">{value}%</span>
+      </span>
     </Row>
   )
 }
@@ -571,11 +610,12 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
       {
         title: 'Delivery',
         items: [
-          item('Sound', SoundRow, 'chime'),
+          item('Sound', SoundRow, 'chime warm'),
+          item('Volume', VolumeRow, 'sound loud quiet'),
           prefSwitch(
             'notifyBackgroundOnly',
             'Only when the window is in the background',
-            undefined,
+            "For the popups. The sound still plays for a chat that isn't in view.",
             notify
           ),
           item('Quiet hours', QuietRow, 'night do not disturb')

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_PREFS } from '@shared/prefs'
 import { defaultConfig } from '@shared/schema'
 import { nextAccount } from '../../src/renderer/lib/auto-switch'
-import { crossedLimit, isQuiet, mayNotify } from '../../src/renderer/lib/notify-rules'
+import { crossedLimit, isQuiet, mayNotify, maySound } from '../../src/renderer/lib/notify-rules'
+import { PATTERNS, playSound } from '../../src/renderer/lib/sounds'
 import {
   exportSettings,
   importSettings,
@@ -37,6 +38,29 @@ describe('notifications (#174)', () => {
     const off = { ...s, prefs: { ...p, notifyFinished: false, notifyBackgroundOnly: true } }
     expect(mayNotify('finished', off, at(12), false)).toBe(false)
     expect(mayNotify('approval', off, at(12), true)).toBe(false)
+  })
+  it('the sound plays with the window in front; background only is for the popup (#193)', () => {
+    const s = { notifyPanes: true, prefs: { ...DEFAULT_PREFS, notifyBackgroundOnly: true } }
+    expect(mayNotify('finished', s, at(12), true)).toBe(false)
+    expect(maySound('finished', s, at(12))).toBe(true)
+    expect(maySound('limit', s, at(12))).toBe(true)
+    // Quiet hours, the per-kind switches and the main switch still hold the sound too.
+    const quiet = { ...s, prefs: { ...s.prefs, quietHours: 'on' as const } }
+    expect(maySound('finished', quiet, at(23))).toBe(false)
+    expect(maySound('approval', quiet, at(23))).toBe(true)
+    expect(
+      maySound('finished', { ...s, prefs: { ...s.prefs, notifyFinished: false } }, at(12))
+    ).toBe(false)
+    expect(maySound('finished', { ...s, notifyPanes: false }, at(12))).toBe(false)
+  })
+  it('Warm at 60% is the default sound, with a version per event (#193)', () => {
+    expect(DEFAULT_PREFS.notifySound).toBe('warm')
+    expect(DEFAULT_PREFS.notifyVolume).toBe(60)
+    expect(PATTERNS.done.map(([st]) => st)).toEqual([0, 7])
+    expect(PATTERNS.ask.map(([st]) => st)).toEqual([5, 5])
+    expect(PATTERNS.limit.map(([st]) => st)).toEqual([0, -5])
+    // No AudioContext here: nothing plays and nothing throws.
+    expect(() => playSound('warm', 'ask', 60)).not.toThrow()
   })
   it('warns once, when a limit is crossed', () => {
     expect(crossedLimit(79, 80, 80)).toBe(true)

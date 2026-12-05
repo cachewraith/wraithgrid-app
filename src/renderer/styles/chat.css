@@ -525,6 +525,11 @@
 .md li {
   margin: 3px 0;
 }
+/* A list inside an item sits under its text, without the gap after a whole list (#192). */
+.md li > ul,
+.md li > ol {
+  margin: 3px 0 0;
+}
 .md li.task {
   list-style: none;
   margin-left: -20px;
@@ -916,6 +921,135 @@ li.done > .md-box,
 .ct-res.err {
   color: var(--err);
 }
+/* ---- The run's timeline (#191) ----------------------------------------------------------
+   A hairline down the gutter of a run, one dot per step: grey done, red failed, amber asked,
+   green blinking while it runs. A folded run's line is a hollow node; Working, right after the
+   run, is its tip. Drawn on the rows, so nothing is measured; a folded row hides its own. */
+.chat-it.cstep,
+.chat-it.run-line,
+.chat-working.sp-tip {
+  --sp-g: 20px;
+  --sp-x: 12px;
+  --sp-y: calc(4px * var(--dens, 1) + 10px);
+  position: relative;
+}
+.chat-it.cstep,
+.chat-it.cstep.under {
+  padding-left: var(--sp-g);
+}
+.chat-it.cstep.thinking,
+.chat-it.cstep.under.thinking {
+  --sp-y: 10px;
+  padding-left: calc(var(--sp-g) + var(--step-x));
+}
+.chat-it.run-line {
+  padding-left: var(--sp-g);
+}
+.chat-it.cstep::before,
+.chat-it.run-line::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--sp-x) - 2.5px);
+  top: calc(var(--sp-y) - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fa) 70%, transparent);
+}
+.chat-it.cstep::after,
+.chat-it.run-line.sp-down::after,
+.chat-working.sp-tip::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--sp-x) - 0.5px);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line2);
+}
+/* A folding row takes its dot and line with it at once, not after its height closes. */
+.chat-it.cstep.folded::before,
+.chat-it.cstep.folded::after {
+  opacity: 0;
+}
+.chat-it.cstep.sp-top::after {
+  top: var(--sp-y);
+}
+.chat-it.cstep.sp-end::after {
+  bottom: auto;
+  height: var(--sp-y);
+}
+.chat-it.cstep.sp-top.sp-end::after {
+  display: none;
+}
+.chat-it.cstep.sp-think::before {
+  left: calc(var(--sp-x) - 2px);
+  top: calc(var(--sp-y) - 2px);
+  width: 4px;
+  height: 4px;
+  background: var(--line2);
+}
+.chat-it.cstep.sp-error::before,
+.chat-it.cstep.sp-denied::before {
+  background: var(--err);
+}
+.chat-it.cstep.sp-waiting::before {
+  background: var(--warn);
+}
+.chat-it.cstep.sp-running::before {
+  background: var(--ok);
+  animation: sp-blink 1.2s ease-in-out infinite;
+}
+.chat-it.cstep.sp-stopped::before,
+.chat-it.run-line::before {
+  left: calc(var(--sp-x) - 3.5px);
+  top: calc(var(--sp-y) - 3.5px);
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--line2);
+  background: none;
+}
+.chat-it.run-line.sp-down::after {
+  top: calc(var(--sp-y) + 3.5px);
+}
+@keyframes sp-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+/* Working at the run's end: its logo is the last node, the line runs into it. */
+.chat-working.sp-tip {
+  margin: calc(-6px * var(--dens, 1)) -8px 0;
+  padding-left: calc(var(--sp-x) - 7.5px);
+}
+.chat-working.sp-tip::before {
+  bottom: auto;
+  height: 13.5px;
+}
+.chat-working.sp-tip .cw-logo {
+  position: relative;
+  z-index: 1;
+}
+/* The step that runs: its words in full color, its command under them. */
+.ct-running .ct-sub {
+  color: var(--tx);
+}
+.ct-error .ct-name {
+  color: var(--err);
+}
+.ct-live {
+  margin-top: -2px;
+  padding: 0 8px calc(4px * var(--dens, 1)) calc(8px + var(--verb));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11.5px/18px var(--font-mono);
+  color: var(--fa);
+  animation: chat-fade 0.3s var(--ease-out);
+}
+
 /* A folded run's line. */
 .ct-run .ct-chev {
   margin: 0 8px 0 0;
@@ -1054,9 +1188,6 @@ li.done > .md-box,
 @container pane (max-width: 520px) {
   .chat-it.cstep {
     --verb: 60px;
-  }
-  .chat-it.cstep.under {
-    padding-left: 0;
   }
   .ct-dir {
     display: none;
@@ -2002,7 +2133,9 @@ li.done > .md-box,
   .md-copy.done,
   .cc.busy .cc-box::before,
   .md-w,
-  .md-in {
+  .md-in,
+  .chat-it.cstep.sp-running::before,
+  .ct-live {
     animation: none;
   }
   .chat-it.cstep,

@@ -52,7 +52,7 @@ import {
 } from './icons'
 import { ago } from '../lib/time'
 import { useNow } from './ProjectView'
-import { limitAccounts } from '../lib/usage-format'
+import { fmtDayMonth, limitAccounts } from '../lib/usage-format'
 import { sessionLimitLabel, useSessionLimit, useTicker } from './UsageView'
 import { nextAccount } from '../lib/auto-switch'
 import { liveWindow, type UsageWindow as UsageWin } from '@shared/usage'
@@ -429,12 +429,12 @@ function ProjectChats({ w, id, onNewChat }: { w: Workspace; id: string; onNewCha
   )
 }
 
-/** When a window resets: the time today, else the weekday ("13:40", "Mon"). */
+/** When a window resets: the time today, else the day ("13:40", "06 Dec"; #190). */
 function resetLabel(at: number, now: number): string {
   const d = new Date(at)
   return at - now < 20 * 3_600_000
     ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    : d.toLocaleDateString(undefined, { weekday: 'short' })
+    : fmtDayMonth(at)
 }
 
 function UsageWindow({

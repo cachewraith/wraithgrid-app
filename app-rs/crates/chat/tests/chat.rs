@@ -1051,6 +1051,52 @@ fn a_message_queued_while_a_turn_runs_keeps_the_chat_busy() {
     assert!(!t.is_busy());
 }
 
+fn text(id: &str) -> ChatEvent {
+    ChatEvent::Text {
+        id: id.into(),
+        delta: "ok".into(),
+    }
+}
+
+#[test]
+fn a_message_claude_folds_into_the_running_turn_ends_busy_after_the_wait() {
+    // #189: sent mid-turn, claude answered both in one turn and sent one result.
+    let (mut a, mut t, mut ev) = (ClaudeAdapter::new(), TurnState::default(), Vec::new());
+    ev.push(t.sent());
+    ev.push(t.sent());
+    feed(&mut a, &mut t, &mut ev, &result_line(false));
+    assert_eq!(busy_flags(&ev), [true, true]);
+    let gen = t.take_settle().expect("a settle wait");
+    assert_eq!(t.take_settle(), None, "armed once");
+    // Nothing more came: idle.
+    assert_eq!(t.settled(gen), Some(ChatEvent::Busy { busy: false }));
+    assert!(!t.is_busy());
+    assert_eq!(t.settled(gen), None);
+    // It ran after all, only late: busy again, then idle at its end.
+    let mut late = t.filter(vec![text("t2")]);
+    assert_eq!(busy_flags(&late), [true]);
+    feed(&mut a, &mut t, &mut late, &result_line(false));
+    assert_eq!(busy_flags(&late), [true, false]);
+    assert_eq!(t.take_settle(), None);
+}
+
+#[test]
+fn a_queued_message_that_runs_as_its_own_turn_cancels_the_settle_wait() {
+    let (mut a, mut t, mut ev) = (ClaudeAdapter::new(), TurnState::default(), Vec::new());
+    ev.push(t.sent());
+    ev.push(t.sent());
+    feed(&mut a, &mut t, &mut ev, &result_line(false));
+    let gen = t.take_settle().expect("a settle wait");
+    // The queued turn starts answering before the wait runs out.
+    ev.extend(t.filter(vec![text("t2")]));
+    assert_eq!(t.settled(gen), None);
+    assert!(t.is_busy());
+    feed(&mut a, &mut t, &mut ev, &result_line(false));
+    assert_eq!(busy_flags(&ev), [true, true, false]);
+    // Text after a plain turn end (not a settle) never marks the chat busy.
+    assert_eq!(busy_flags(&t.filter(vec![text("t3")])), Vec::<bool>::new());
+}
+
 #[test]
 fn a_failed_turn_ends_the_queued_ones_too() {
     let (mut a, mut t, mut ev) = (ClaudeAdapter::new(), TurnState::default(), Vec::new());

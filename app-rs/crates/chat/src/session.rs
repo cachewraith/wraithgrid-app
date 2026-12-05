@@ -132,7 +132,19 @@ pub struct TurnState {
     /// The Stop wait running (by generation), ended early by a turn end.
     stop_wait: Option<u64>,
     stop_gen: u64,
+    /// A turn ended with messages still counted (#189): the wait for the next turn to start
+    /// (by generation). claude folds a message sent mid-turn into that turn, or runs it after;
+    /// only the second says anything more.
+    settle_wait: Option<u64>,
+    /// A settle wait just armed, for the caller to start its timer ([`TurnState::take_settle`]).
+    settle_new: bool,
+    /// The settle wait ran out and marked the chat idle: a turn that starts after all shows
+    /// it busy again.
+    settled_idle: bool,
 }
+
+/// How long a turn end with messages still counted waits for the next turn to start (#189).
+pub const SETTLE_WAIT: Duration = Duration::from_millis(2500);
 
 impl TurnState {
     /// Mid-turn or with background work: what a quit would cut short (#137).
@@ -143,6 +155,7 @@ impl TurnState {
     /// A message was sent: the event to show.
     pub fn sent(&mut self) -> ChatEvent {
         self.turns += 1;
+        self.settled_idle = false;
         ChatEvent::Busy { busy: true }
     }
 
@@ -150,9 +163,28 @@ impl TurnState {
     pub fn filter(&mut self, events: Vec<ChatEvent>) -> Vec<ChatEvent> {
         let mut out = Vec::with_capacity(events.len());
         for e in events {
+            let answer = matches!(
+                e,
+                ChatEvent::Text { .. }
+                    | ChatEvent::Thinking { .. }
+                    | ChatEvent::Tool { .. }
+                    | ChatEvent::Approval { .. }
+            );
+            if answer {
+                // The queued message's own turn started: no fold to wait for (#189).
+                self.settle_wait = None;
+                if self.settled_idle && self.turns == 0 {
+                    // The wait ran out before it started: busy again, until its end.
+                    self.settled_idle = false;
+                    self.turns = 1;
+                    out.push(ChatEvent::Busy { busy: true });
+                }
+            }
             match &e {
                 ChatEvent::Background { tasks } => self.background = !tasks.is_empty(),
                 ChatEvent::Busy { busy: true } => {
+                    self.settle_wait = None;
+                    self.settled_idle = false;
                     // A turn the CLI started on its own (background work ended, #39); one
                     // already running covers it.
                     if self.turns > 0 {
@@ -173,7 +205,12 @@ impl TurnState {
                     self.interrupted = false;
                     self.failed = false;
                     self.stop_wait = None;
+                    self.settle_wait = None;
                     if self.turns > 0 {
+                        // Folded, or the next one starts soon: wait and see (#189).
+                        self.stop_gen += 1;
+                        self.settle_wait = Some(self.stop_gen);
+                        self.settle_new = true;
                         continue;
                     }
                 }
@@ -182,6 +219,30 @@ impl TurnState {
             out.push(e);
         }
         out
+    }
+
+    /// A settle wait armed by the last [`TurnState::filter`]: its generation, for
+    /// [`TurnState::settled`] after [`SETTLE_WAIT`]. Once per wait.
+    pub fn take_settle(&mut self) -> Option<u64> {
+        if !std::mem::take(&mut self.settle_new) {
+            return None;
+        }
+        self.settle_wait
+    }
+
+    /// The settle wait `gen` ran out with no new turn started (#189): claude folded the
+    /// messages sent mid-turn into the one that ended. Then it is idle: the event to show.
+    pub fn settled(&mut self, gen: u64) -> Option<ChatEvent> {
+        if self.settle_wait != Some(gen) {
+            return None;
+        }
+        self.settle_wait = None;
+        if self.turns == 0 {
+            return None;
+        }
+        self.turns = 0;
+        self.settled_idle = true;
+        Some(ChatEvent::Busy { busy: false })
     }
 
     /// Stop was asked: returns the generation to hand to [`TurnState::stop_waited`] later.
@@ -653,7 +714,7 @@ fn read_lines(stream: impl Read, mut each: impl FnMut(&str)) {
     }
 }
 
-fn handle_line(sh: &Shared, line: &str) {
+fn handle_line(sh: &Arc<Shared>, line: &str) {
     let mut s = sh.lock();
     // A stopped process still talks until it exits: not into the view.
     if s.stopping {
@@ -666,6 +727,24 @@ fn handle_line(sh: &Shared, line: &str) {
     for e in s.turns.filter(decoded.events) {
         (sh.sink)(e);
     }
+    if let Some(gen) = s.turns.take_settle() {
+        settle_later(sh, gen);
+    }
+}
+
+/// After [`SETTLE_WAIT`], marks the chat idle if no new turn started (#189).
+fn settle_later(sh: &Arc<Shared>, gen: u64) {
+    let sh = sh.clone();
+    thread::spawn(move || {
+        thread::sleep(SETTLE_WAIT);
+        let mut s = sh.lock();
+        if s.exited || s.stopping {
+            return;
+        }
+        if let Some(e) = s.turns.settled(gen) {
+            (sh.sink)(e);
+        }
+    });
 }
 
 /// The signal numbers the view knows by name (`SIGNALS` in the TS).

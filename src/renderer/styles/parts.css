@@ -1044,6 +1044,22 @@ input[type='checkbox']:not(:checked) {
 input[type='range'] {
   accent-color: var(--tx);
 }
+/* Settings → Notifications → Volume (#193). */
+.set-volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.set-volume input {
+  width: 140px;
+}
+.set-volume-n {
+  min-width: 36px;
+  color: var(--fa);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
 /* Little room: the words stay, the chevrons and the rare buttons go. */
 @container ccrow (max-width: 560px) {
   .cc-meta .mp-chev {

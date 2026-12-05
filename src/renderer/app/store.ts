@@ -1,7 +1,7 @@
 import { playSound } from '../lib/sounds'
 import { moveItem } from '../lib/reorder'
 import { newThread } from '../lib/chat-thread'
-import { crossedLimit, mayNotify } from '../lib/notify-rules'
+import { crossedLimit, mayNotify, maySound } from '../lib/notify-rules'
 import type { PrefKey, Prefs } from '@shared/prefs'
 import type { SettingsPageId } from '../lib/settings-page'
 import { createStore, type StoreApi } from 'zustand/vanilla'
@@ -1330,13 +1330,15 @@ export function createAppStore({
         runs: [{ ...run, result: end.result, note: end.note }, ...j.runs.slice(1)]
       }))
       const rules = get().config.settings
-      if (end.notify && found && mayNotify('scheduled', rules, new Date(now()), windowFocused())) {
-        playSound(rules.prefs.notifySound)
-        api.notify.pane(
-          run.paneId,
-          `Scheduled run done · ${found.ws.name}`.slice(0, 120),
-          job.prompt.slice(0, 200)
-        )
+      const at = new Date(now())
+      if (end.notify && found && maySound('scheduled', rules, at)) {
+        playSound(rules.prefs.notifySound, 'done', rules.prefs.notifyVolume)
+        if (mayNotify('scheduled', rules, at, windowFocused()))
+          api.notify.pane(
+            run.paneId,
+            `Scheduled run done · ${found.ws.name}`.slice(0, 120),
+            job.prompt.slice(0, 200)
+          )
       }
     }
 
@@ -1349,13 +1351,15 @@ export function createAppStore({
       const { prefs } = s.config.settings
       // A first reading says nothing new: the app just started.
       if (before === null || !crossedLimit(before, after, prefs.warnAt)) return
-      if (!mayNotify('limit', s.config.settings, new Date(now()), windowFocused())) return
+      const at = new Date(now())
+      if (!maySound('limit', s.config.settings, at)) return
       const account = accountById(s.config, accountId)
       const pane = s.config.workspaces
         .flatMap((w) => w.panes)
         .find((p) => p.accountId === accountId)
       if (!account || !pane) return
-      playSound(prefs.notifySound)
+      playSound(prefs.notifySound, 'limit', prefs.notifyVolume)
+      if (!mayNotify('limit', s.config.settings, at, windowFocused())) return
       api.notify.pane(
         pane.id,
         `${account.name} is at ${Math.round(after!)}%`,
@@ -1477,9 +1481,13 @@ export function createAppStore({
       const s = get()
       const login = to === 'login' && from !== 'login'
       const kind = asks ? 'approval' : done ? 'finished' : login ? 'login' : null
-      if (!kind || !mayNotify(kind, s.config.settings, new Date(now()), windowFocused())) return
+      const at = new Date(now())
+      if (!kind || !maySound(kind, s.config.settings, at)) return
       const found = findPane(s.config, paneId)
       if (!found || found.pane.shell) return
+      const { prefs } = s.config.settings
+      playSound(prefs.notifySound, done ? 'done' : 'ask', prefs.notifyVolume)
+      if (!mayNotify(kind, s.config.settings, at, windowFocused())) return
       const bin = AGENT_CLI_SPECS[accountById(s.config, found.pane.accountId)?.cli ?? 'claude'].bin
       const where = `${found.pane.title} · ${found.ws.name}`
       if (asks)
@@ -1487,7 +1495,6 @@ export function createAppStore({
       else if (done)
         api.notify.pane(paneId, `${where} is done`, `${bin} finished and is waiting for you.`)
       else api.notify.pane(paneId, `${where} needs a login`, `${bin} is signed out.`)
-      playSound(s.config.settings.prefs.notifySound)
     }
 
     /**

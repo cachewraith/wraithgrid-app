@@ -15,7 +15,8 @@ import {
   parseMarkdown,
   SettleTracker,
   type Block,
-  type Inline
+  type Inline,
+  type ListBlock
 } from '../../lib/markdown'
 import { IconCheck, IconCopy } from '../icons'
 
@@ -132,6 +133,26 @@ function CodeBlock({
   )
 }
 
+/** A list, with each item's own sub-list inside it, so it numbers from 1 again (#192). */
+function ListView({ b, fresh }: { b: ListBlock; fresh: boolean }): ReactNode {
+  const Tag = b.ordered ? 'ol' : 'ul'
+  return (
+    <Tag start={b.ordered && b.start !== 1 ? b.start : undefined}>
+      {b.items.map((it, i) => (
+        <li key={i} className={it.task === null ? undefined : `task${it.task ? ' done' : ''}`}>
+          {it.task === null ? null : (
+            <span className="md-box" aria-label={it.task ? 'done' : 'to do'}>
+              {it.task ? <IconCheck small /> : null}
+            </span>
+          )}
+          <InlineView nodes={it.c} fresh={fresh} />
+          {it.sub ? <ListView b={it.sub} fresh={fresh} /> : null}
+        </li>
+      ))}
+    </Tag>
+  )
+}
+
 function BlockView({ b, fresh = false }: { b: Block; fresh?: boolean }): ReactNode {
   switch (b.type) {
     case 'code':
@@ -160,27 +181,8 @@ function BlockView({ b, fresh = false }: { b: Block; fresh?: boolean }): ReactNo
           ))}
         </blockquote>
       )
-    case 'list': {
-      const Tag = b.ordered ? 'ol' : 'ul'
-      return (
-        <Tag start={b.ordered && b.start !== 1 ? b.start : undefined}>
-          {b.items.map((it, i) => (
-            <li
-              key={i}
-              className={it.task === null ? undefined : `task${it.task ? ' done' : ''}`}
-              style={it.depth ? { marginLeft: it.depth * 18 } : undefined}
-            >
-              {it.task === null ? null : (
-                <span className="md-box" aria-label={it.task ? 'done' : 'to do'}>
-                  {it.task ? <IconCheck small /> : null}
-                </span>
-              )}
-              <InlineView nodes={it.c} fresh={fresh} />
-            </li>
-          ))}
-        </Tag>
-      )
-    }
+    case 'list':
+      return <ListView b={b} fresh={fresh} />
     case 'table':
       return (
         <div className="md-table">

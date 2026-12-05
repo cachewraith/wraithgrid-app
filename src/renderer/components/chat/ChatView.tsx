@@ -39,7 +39,7 @@ import { CopyButton, Markdown } from './Markdown'
 import { useFollow, innerScrollsUp } from './useFollow'
 import { useDrawn } from './useDrawn'
 import { rowState } from '../../lib/chat-rows'
-import { formatDuration, planSteps, type RowPlan } from '../../lib/chat-steps'
+import { formatDuration, planSteps, stepState, type RowPlan } from '../../lib/chat-steps'
 import { JumpToLatest } from './JumpToLatest'
 import { paceStep, revealedWords } from '../../lib/stream-pace'
 import { motionMs, motionReduced } from '../../lib/motion'
@@ -249,10 +249,11 @@ export const Row = memo(function Row({
   cont,
   under,
   folded,
+  end,
   ...item
 }: Parameters<typeof Item>[0] & { enter: boolean } & Pick<
     RowPlan,
-    'run' | 'cont' | 'under' | 'folded'
+    'run' | 'cont' | 'under' | 'folded' | 'end'
   >) {
   const cls = `chat-it ${item.item.kind}${enter ? ' enter' : ''}`
   if (!run)
@@ -261,9 +262,12 @@ export const Row = memo(function Row({
         <Item {...item} />
       </div>
     )
+  // Its dot on the run's timeline (#191): the step's state, where the line starts and stops.
+  const dot = item.item.kind === 'tool' ? stepState(item.item, item.live) : 'think'
+  const spine = ` sp-${dot}${cont ? '' : ' sp-top'}${end ? ' sp-end' : ''}`
   return (
     <FoldRow
-      className={`${cls} cstep${cont ? ' cont' : ''}${under ? ' under' : ''}${folded ? ' folded' : ''}`}
+      className={`${cls} cstep${spine}${cont ? ' cont' : ''}${under ? ' under' : ''}${folded ? ' folded' : ''}`}
       run={run}
       folded={folded}
     >
@@ -611,6 +615,11 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
   const last = thread.items[thread.items.length - 1]
   const streamingId = thread.busy && last?.kind === 'assistant' ? last.id : null
   const ready = started && !exit && !making
+  const working = thread.busy && !approval && (!streamingId || quietKey === textKey)
+  // The last row drawn; when it is a step, Working is the tip of its timeline (#191).
+  let lastShown = all.length - 1
+  while (lastShown >= 0 && plan.rows[lastShown]!.skip) lastShown--
+  const tip = working && lastShown >= from && !!plan.rows[lastShown]!.run
 
   return (
     <div className={`chat${first ? ' first' : ''}${first && hasDraft ? ' typing' : ''}`}>
@@ -646,6 +655,8 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
                 const row = plan.rows[from + i]!
                 if (row.skip) return null
                 const { run, cont, under, folded, dir } = row
+                // Working goes on from the run's last dot (#191).
+                const end = row.end && !(tip && from + i === lastShown)
                 const head = run && (row.lead || i === 0) ? plan.heads.get(run) : undefined
                 return (
                   <Fragment key={it.id}>
@@ -661,13 +672,14 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
                       cont={cont}
                       under={under}
                       folded={folded}
+                      end={end}
                       dir={dir}
                     />
                   </Fragment>
                 )
               })}
-          {thread.busy && !approval && (!streamingId || quietKey === textKey) ? (
-            <div className="chat-working" aria-live="polite">
+          {working ? (
+            <div className={`chat-working${tip ? ' sp-tip' : ''}`} aria-live="polite">
               {account ? (
                 <span className="cw-logo" aria-hidden="true">
                   <ProviderLogo cli={account.cli} size={15} fallbackName={account.name} />
