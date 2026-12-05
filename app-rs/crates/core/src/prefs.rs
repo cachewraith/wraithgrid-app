@@ -69,6 +69,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("unpairIdleDays", Num(0, &[0, 30, 90])),
     ("usageKeepDays", Num(90, &[0, 30, 90, 365])),
     ("checkpointKeepDays", Num(0, &[0, 7, 30])),
+    ("shareUsageStats", Bool(true)),
     ("channel", One(&["stable", "beta"])),
     ("backgroundDownload", Bool(false)),
 ];

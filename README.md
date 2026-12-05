@@ -70,7 +70,7 @@ the official CLI does the work, with the same account, folder, CLAUDE.md, skills
 | **Survives restarts**           | Workspaces, layouts, accounts and folders come back on the next launch.                                                                                                                                                                                                                                                                                                                          |
 | **Themes**                      | Five built-in themes that differ in type, shape and depth, an in-app editor with live preview and contrast checks, community themes from GitHub ([gallery list](https://github.com/cachewraith/wraithgrid-themes), [template](https://github.com/cachewraith/wraithgrid-theme-template)), your own theme files ([format](docs/THEMES.md)), follow the OS light/dark, accents, terminal palettes. |
 | **Native everywhere**           | macOS 12+ (Apple Silicon and Intel), Windows 10/11 and Linux (Ubuntu, Debian, Kali, Fedora, Arch) on X11 or Wayland, including Hyprland and sway.                                                                                                                                                                                                                                                |
-| **Private by design**           | No telemetry. The renderer is sandboxed and reaches the system only through a validated IPC surface.                                                                                                                                                                                                                                                                                             |
+| **Private by design**           | Usage statistics only (hours open, feature counts; never prompts, code, paths or output), and you can turn them off. The renderer is sandboxed and reaches the system only through a validated IPC surface.                                                                                                                                                                                      |
 
 ## Screenshots
 
@@ -417,7 +417,12 @@ bar, or the command palette) covers the rest:
 
 ## Privacy and security
 
-- **No telemetry.** The only network activity is opening links you click, in your browser
+- **Usage statistics, and you can turn them off.** Signed in to your Wraithgrid account, the
+  app sends the hours it was open each day and how often features, CLIs and screens were used
+  (counters such as `cli.claude` or `feature.chat.send`) plus how many agent accounts you have
+  per CLI. Never prompts, code, file paths, terminal output or error messages. Turn it off under
+  **Settings → Data and storage → Share usage statistics**: nothing is recorded or sent then.
+- **Little else on the network.** Besides your Wraithgrid account, the only network activity is opening links you click, in your browser
   (http and https only), the optional release check, which you can turn off, and the
   claudemod.com mod list, read from that site and from GitHub only when you pick it under
   **Mods → Browse**. Git pushes, mod downloads (`git clone` from GitHub) and mod installs run

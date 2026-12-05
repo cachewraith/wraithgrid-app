@@ -60,7 +60,7 @@ git status/diff/worktreeAdd, chat start/send/approve/interrupt/setModel/stop/loa
 ## External services
 - GitHub Releases API for `cachewraith/wraithgrid` (optional update check; fixed URL).
 - GitHub release assets `latest.yml` / `latest-linux.yml` + installers, read by electron-updater (repo fixed in `resources/app-update.yml`).
-- Nothing else. No telemetry.
+- wraithgrid-server (Tauri app): the Wraithgrid account, relay, feedback, and usage statistics (`POST /v1/usage` every 5 min + on quit: seconds open, opens and event counters per local day, agent accounts per CLI; only while signed in and `shareUsageStats` is on; `desktop-rs/src/ipc/stats.rs`, `app-rs/crates/cloud/src/stats.rs`, userData `usage-stats.json`).
 
 ## Persistence
 - `config.json` in userData: `~/.config/wraithgrid/` (Linux), `~/Library/Application Support/wraithgrid/` (macOS), `%APPDATA%\wraithgrid\` (Windows).

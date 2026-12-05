@@ -92,6 +92,8 @@ export const PREFS = {
   // Data and storage (0: keep all)
   usageKeepDays: num(90, 0, 30, 90, 365),
   checkpointKeepDays: num(0, 0, 7, 30),
+  // Usage statistics sent to the Wraithgrid server (hours open, feature counts)
+  shareUsageStats: bool(true),
   // Updates
   channel: one('stable', 'beta'),
   backgroundDownload: bool(false)

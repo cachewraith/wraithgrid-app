@@ -240,6 +240,18 @@ async fn sign_in_with(
     }
 }
 
+/// Sends usage statistics with this device's session (blocking; stats.rs calls it off the UI
+/// thread). None when signed out. A 401 is left to the rotation, which signs out.
+pub(super) fn usage_report(app: &AppHandle, body: Value) -> Option<Result<Value, ApiError>> {
+    let cloud = app.state::<Cloud>();
+    let token = cloud.token()?;
+    Some(cloud.client.usage_report(&token, body))
+}
+
+pub(super) fn signed_in(app: &AppHandle) -> bool {
+    app.state::<Cloud>().token().is_some()
+}
+
 /// A one-time relay ticket, as the WebSocket URL to open (relay.rs connects to it).
 pub(super) async fn relay_socket(app: &AppHandle) -> Result<String, String> {
     let Some(token) = app.state::<Cloud>().token() else {

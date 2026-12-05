@@ -89,9 +89,10 @@ function writeInOrder(paneId: string, data: string): void {
 }
 
 // Renderer errors land in the app's log (there are no DevTools in a release build).
-window.addEventListener('error', (e) =>
+window.addEventListener('error', (e) => {
   send('debug:log', { message: `${e.message} at ${e.filename}:${e.lineno}`, stack: e.error?.stack })
-)
+  send(IPC.usageTrack, { name: 'error.renderer.exception' })
+})
 window.addEventListener('unhandledrejection', (e) =>
   send('debug:log', { message: `unhandled: ${String(e.reason)}`, stack: e.reason?.stack })
 )
@@ -232,7 +233,8 @@ const api: WraithApi = {
   },
   usage: {
     get: () => call(IPC.usageGet, {}),
-    onLimits: (cb) => subscribe<UsageLimitsEvent>(IPC.usageLimits, cb)
+    onLimits: (cb) => subscribe<UsageLimitsEvent>(IPC.usageLimits, cb),
+    track: (name) => send(IPC.usageTrack, { name })
   },
   backup: {
     save: (text) => call(IPC.backupSave, { text }),

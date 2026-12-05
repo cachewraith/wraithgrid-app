@@ -317,6 +317,11 @@ impl Client {
         Ok((s.token, s.expires_at))
     }
 
+    /// `POST /v1/usage`: this device's usage statistics (`UsageReport`) → `{ stored }`.
+    pub fn usage_report(&self, token: &str, body: Value) -> Result<Value, ApiError> {
+        self.call("POST", "/v1/usage", Some(token), Some(body))
+    }
+
     /// `GET /v1/me` → the `User`.
     pub fn me(&self, token: &str) -> Result<Value, ApiError> {
         Ok(self.call("GET", "/v1/me", Some(token), None)?["user"].clone())
@@ -592,6 +597,32 @@ mod tests {
             })
         });
         (Client::new("http://srv".into(), "2.3.0".into(), http), seen)
+    }
+
+    #[test]
+    fn usage_report_posts_the_body_with_the_token() {
+        let (c, seen) = client(200, r#"{"stored":1}"#);
+        let body =
+            json!({ "days": [{ "day": "2026-12-05", "seconds": 60, "opens": 1, "events": {} }] });
+        assert_eq!(c.usage_report("tok", body.clone()).unwrap()["stored"], 1);
+        let seen = seen.lock().unwrap();
+        let (method, url, headers, sent) = &seen[0];
+        assert_eq!(
+            (method.as_str(), url.as_str()),
+            ("POST", "http://srv/v1/usage")
+        );
+        assert!(headers.contains(&("authorization", "Bearer tok".into())));
+        let sent: Value = serde_json::from_str(sent.as_ref().unwrap()).unwrap();
+        assert_eq!(sent, body);
+        drop(seen);
+        let (c, _) = client(
+            401,
+            r#"{"error":{"code":"unauthorized","message":"Sign in"}}"#,
+        );
+        assert!(c
+            .usage_report("tok", json!({}))
+            .unwrap_err()
+            .is_signed_out());
     }
 
     #[test]

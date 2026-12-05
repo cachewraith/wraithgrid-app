@@ -849,7 +849,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     id: 'data',
     group: 'System',
     label: 'Data and storage',
-    desc: 'Where settings live, a copy of them, and what is kept.',
+    desc: 'Where settings live, a copy of them, what is kept and what is sent.',
     icon: IconData,
     sections: [
       {
@@ -869,6 +869,16 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'Keep rewind checkpoints for',
             ['Always', '7 days', '30 days'],
             'The newest 50 of each chat at most. Older messages can no longer rewind files.'
+          )
+        ]
+      },
+      {
+        title: 'Sent to Wraithgrid',
+        items: [
+          prefSwitch(
+            'shareUsageStats',
+            'Share usage statistics',
+            'Sends hours used and feature counts to Wraithgrid. Never prompts, code, file paths or terminal output.'
           )
         ]
       }

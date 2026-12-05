@@ -44,6 +44,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while running Wraithgrid")
         .run(|_app, _event| {
+            // The last minute of use and one more report (waits at most a few seconds).
+            if let tauri::RunEvent::Exit = &_event {
+                ipc::stats::flush(_app);
+            }
             // macOS hands `wraithgrid://` links (Info.plist CFBundleURLTypes) over as an event,
             // not argv, both at launch and while running.
             #[cfg(target_os = "macos")]
