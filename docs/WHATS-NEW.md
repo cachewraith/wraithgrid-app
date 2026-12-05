@@ -1,3 +1,19 @@
+# What's new in 2.14.0: usage statistics you can turn off, and Antigravity accounts
+
+*v2.14.0 · 2026-12-05*
+
+Wraithgrid now tells us how long it is open each day and which features get used, so we can see what to improve. It sends counts only: never your prompts, code, file names or terminal output, and you can turn it off in Settings. Adding an Antigravity account no longer stops at the name. Your projects, chats and accounts stay as they are.
+
+| New | What it does |
+|---|---|
+| Share usage statistics | Settings → Data and storage → Share usage statistics, on by default. While signed in, it sends the time Wraithgrid was open each day, how often it started, how many accounts of each provider you have, and counts of the agents, features, screens and errors you used. Turn it off and nothing is recorded or sent |
+
+| Fix | What changed |
+|---|---|
+| Adding an Antigravity account | Add account for Antigravity, Gemini, Cursor, Copilot and opencode stopped at "Enter a name." The name now starts as the provider's, for example Antigravity, and you can change it |
+
+---
+
 # What's new in 2.13.0: chats name themselves, voice typing like a mic, and Mac updates
 
 *v2.13.0 · 2026-12-05*
