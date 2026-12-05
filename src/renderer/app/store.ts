@@ -134,6 +134,8 @@ import type { PtyBus } from '../lib/pty-bus'
 import type { RectRegistry } from '../lib/scheduling'
 import { StaggeredQueue } from '../lib/scheduling'
 import { turnFailed, waitsItsTurn, type QueuedMessage } from '../lib/chat-queue'
+import { lastReplyText, titleFromReply } from '../lib/chat-title'
+import { splitQuotes } from '../lib/quotes'
 import { KeepAwake, isWorking } from '../lib/keep-awake'
 import { deriveStatus, lastErrorLine } from '../lib/status'
 import { setShortcutBindings } from './shortcuts'
@@ -823,6 +825,8 @@ export function createAppStore({
   const lastChat = new Map<string, string>()
   /** Chats stopped by the user: what waits for them stays until the next turn ends well. */
   const stoppedTurns = new Set<string>()
+  /** Chats named from their first message, waiting for the first reply's name (#183): that name. */
+  const replyTitles = new Map<string, string>()
   let queuedIds = 0
   const awake = new KeepAwake((on) => api.window.keepAwake?.(on))
   /** Worktree setups still running (#168), by folder: a chat's first message waits for its own. */
@@ -1634,6 +1638,7 @@ export function createAppStore({
             takeLimits(accountId, e.limits)
             return
           }
+          nameFromReply(paneId, e.error)
           if (e.usage && !usageTimer) {
             // Main has recorded the turn by now; read it back once things settle.
             usageTimer = setTimeout(() => {
@@ -1643,6 +1648,19 @@ export function createAppStore({
           }
           void autoSwitch(paneId, e.error)
         })
+
+        // The first turn's reply names the chat, once (#183): only while it still has the name
+        // its first message gave it, and only from a reply that ended well.
+        const nameFromReply = (paneId: string, error: string | null): void => {
+          const placeholder = replyTitles.get(paneId)
+          if (placeholder === undefined) return
+          replyTitles.delete(paneId)
+          if (error || stoppedTurns.has(paneId)) return
+          const pane = findPane(get().config, paneId)?.pane
+          if (!pane || pane.title !== placeholder) return
+          const title = titleFromReply(lastReplyText(chat.thread(paneId).items))
+          if (title) patchPane(paneId, { title })
+        }
 
         // After a turn, a chat at its account's limit carries on as the next account of its CLI
         // with room (#61), once the user says so unless switching is set to happen on its own (#161).
@@ -2381,9 +2399,14 @@ export function createAppStore({
 
       chatSend(paneId, text, images) {
         const pane = findPane(get().config, paneId)?.pane
-        // The first message names a chat whose name was never changed.
-        if (pane && !pane.hasConversation && text.trim() && pane.title === autoTitle(pane))
-          patchPane(paneId, { title: titleFromMessage(text) })
+        // The first message names a chat whose name was never changed, until the first reply
+        // names it better (#183).
+        if (pane && !pane.hasConversation && text.trim() && pane.title === autoTitle(pane)) {
+          // A reply to a quote (#164) is named by what was typed, not the quote.
+          const title = titleFromMessage(splitQuotes(text).rest.trim() || text)
+          patchPane(paneId, { title })
+          replyTitles.set(paneId, title)
+        }
         chat.send(paneId, text, images)
         get().markConversation(paneId)
       },

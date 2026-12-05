@@ -140,8 +140,8 @@ test('/clear keeps the old conversation in History, and it reopens (#182)', asyn
     await expect(win.locator('section.pane')).toHaveCount(1)
     await win.locator('.ws-row').filter({ hasText: 'main' }).click()
     const history = win.getByRole('region', { name: 'History' })
-    // Named by its first message, as before.
-    await history.getByRole('button', { name: /^remember PEACH/i }).click()
+    // Named from its first reply (#183).
+    await history.getByRole('button', { name: /^Hello from fake claude/i }).click()
 
     // ---- Reopened beside the new one, with its messages.
     await expect(win.locator('section.pane')).toHaveCount(2)

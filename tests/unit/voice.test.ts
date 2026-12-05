@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   clock,
   insertSpoken,
+  liveTail,
   megabytes,
+  pushLevel,
+  WAVE_BARS,
   percent,
   typeAhead,
   TYPE_CATCH_UP_MS,
@@ -68,5 +71,29 @@ describe('typeAhead', () => {
   it('shows a shorter reading at once and stands still for a bad frame', () => {
     expect(typeAhead(40, 10, 16)).toBe(10)
     expect(typeAhead(5, 10, -50)).toBe(5)
+  })
+})
+
+describe('recording waveform (#185)', () => {
+  it('adds the newest level at the right and drops the oldest past the limit', () => {
+    let bars: number[] = []
+    for (let i = 0; i < WAVE_BARS + 5; i++) bars = pushLevel(bars, i === WAVE_BARS + 4 ? 1 : 0)
+    expect(bars).toHaveLength(WAVE_BARS)
+    expect(bars.at(-1)).toBe(1)
+    expect(bars.slice(0, -1).every((b) => b === 0)).toBe(true)
+  })
+
+  it('lifts quiet speech and keeps every bar in 0–1', () => {
+    expect(pushLevel([], 0.04)[0]).toBeCloseTo(0.4)
+    expect(pushLevel([], 5)[0]).toBe(1)
+    expect(pushLevel([], -1)[0]).toBe(0)
+    expect(pushLevel([], NaN)[0]).toBe(0)
+  })
+
+  it('shows the tail of long live words on one line', () => {
+    expect(liveTail('  fix   the\nbug ')).toBe('fix the bug')
+    const t = liveTail('word '.repeat(40))
+    expect(t.startsWith('…word')).toBe(true)
+    expect(t.length).toBeLessThanOrEqual(91)
   })
 })

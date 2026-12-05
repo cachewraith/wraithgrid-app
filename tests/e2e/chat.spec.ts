@@ -101,10 +101,12 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await composer(win).fill('hi there')
     await composer(win).press('Enter')
     await expect(pane(win).locator('.cmsg.user')).toHaveText('hi there')
-    // The first message names the chat, in its header and the sidebar.
-    await expect(pane(win).locator('.ph-title')).toHaveText('hi there')
     const answer = pane(win).locator('.cmsg.agent').first()
     await expect(answer).toContainText('Hello from fake claude: hi there')
+    // The first reply names the chat (#183), in its header and the sidebar: its first sentence,
+    // no markdown, nothing after the colon; never the raw prompt.
+    await expect(pane(win).locator('.ph-title')).toHaveText('Hello from fake claude')
+    await expect(win.locator('.side-chat').first()).toContainText('Hello from fake claude')
     await expect(answer.locator('strong')).toHaveText('fake')
     await expect(answer).toContainText(`config ${home}/.wraithgrid/accounts/work`)
     await expect(answer).not.toContainText('(full copy)')
@@ -444,6 +446,8 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await composer(win).fill('fresh')
     await composer(win).press('Enter')
     await expect(pane(win).locator('.cmsg.agent').last()).toContainText('session fake-new')
+    // Named from its reply (#183): "Starting fresh in session fake-new".
+    await expect(pane(win).locator('.ph-title')).toHaveText('Starting fresh in session fake-new')
 
     // ---- Closing stops its process; the chat goes to the project's History (while a turn
     // runs, closing asks first, as for a terminal).
@@ -475,8 +479,8 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     await pane(win).getByRole('button', { name: 'More' }).click()
     await win.getByRole('menuitem', { name: 'Close pane' }).click()
     await side.locator('.ws-row', { hasText: 'main' }).click()
-    await history.getByRole('button', { name: 'Delete fresh' }).click()
-    const confirm = win.getByRole('alertdialog', { name: 'Delete “fresh”?' })
+    await history.getByRole('button', { name: 'Delete Starting fresh' }).click()
+    const confirm = win.getByRole('alertdialog', { name: 'Delete “Starting fresh' })
     await confirm.getByRole('button', { name: 'Keep it' }).click()
     await expect(confirm).toBeHidden()
     await expect(history.locator('.pj-row', { hasText: 'fresh' })).toBeVisible()
@@ -706,7 +710,7 @@ test('at its limit a chat asks before switching: Stay, then Switch & resend, the
     // At 97% the chat stops and asks; nothing switches until it is answered.
     await box.fill('nearly out')
     await box.press('Enter')
-    await expect(ask).toContainText('home reached 97% of its 5-hour limit · in “nearly out”')
+    await expect(ask).toContainText('home reached 97% of its 5-hour limit · in “Noted”') // named from its reply (#183)
     await expect(ask).toContainText('Nothing is sent again')
     await expect(ask.getByRole('button', { name: 'Switch', exact: true })).toBeFocused()
     await expect(win.locator('.cnote', { hasText: 'switching to' })).toHaveCount(0)
@@ -743,5 +747,129 @@ test('at its limit a chat asks before switching: Stay, then Switch & resend, the
       .toBe('auto')
   } finally {
     await app.close()
+  }
+})
+
+test('undo / redo in the message box: words, a pick, history, a paste, send (#187)', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wraithgrid-undo-'))
+  const home = path.join(tmp, 'home')
+  const userData = path.join(tmp, 'userdata')
+  fs.mkdirSync(path.join(home, 'proj'), { recursive: true })
+  fs.mkdirSync(userData, { recursive: true })
+  fs.writeFileSync(
+    path.join(userData, 'config.json'),
+    JSON.stringify({
+      version: 1,
+      claudePath: FAKE_CLAUDE,
+      accounts: [
+        {
+          id: 'a-work',
+          name: 'work',
+          configDir: '~/.wraithgrid/accounts/work',
+          color: '#7c5cff',
+          signedIn: true,
+          imported: false
+        }
+      ],
+      workspaces: [
+        {
+          id: 'ws-main',
+          name: 'main',
+          panes: [
+            { id: 'p-chat', accountId: 'a-work', cwd: '~/proj', title: 'proj', view: 'chat' },
+            { id: 'p-two', accountId: 'a-work', cwd: '~/proj', title: 'two', view: 'chat' }
+          ],
+          layout: {
+            type: 'split',
+            dir: 'row',
+            sizes: [50, 50],
+            children: [
+              { type: 'pane', paneId: 'p-chat' },
+              { type: 'pane', paneId: 'p-two' }
+            ]
+          }
+        }
+      ],
+      activeWorkspace: 'ws-main',
+      recentFolders: [],
+      settings: { checkUpdatesOnLaunch: false }
+    })
+  )
+  const { app, win } = await launch(home, userData)
+  try {
+    const box = win.locator('section.pane').first().getByLabel('Message', { exact: true })
+    const other = win.locator('section.pane').nth(1).getByLabel('Message', { exact: true })
+    const sel = () =>
+      box.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])
+    const undoKey = 'ControlOrMeta+z'
+    const redoKey = 'ControlOrMeta+Shift+z'
+    await expect(win.getByRole('button', { name: /^Model:/ }).first()).toBeVisible()
+
+    // ---- Typing comes off a word at a time and back; the caret goes with it.
+    await box.click()
+    await box.pressSequentially('fix the bug', { delay: 20 })
+    await win.keyboard.press(undoKey)
+    await expect(box).toHaveValue('fix the')
+    await win.keyboard.press(undoKey)
+    await expect(box).toHaveValue('fix')
+    expect(await sel()).toEqual([3, 3])
+    await win.keyboard.press(redoKey)
+    await expect(box).toHaveValue('fix the')
+    if (process.platform !== 'darwin') {
+      await win.keyboard.press('Control+y')
+      await expect(box).toHaveValue('fix the bug')
+    } else await win.keyboard.press(redoKey)
+    // Redo in the box is the box's: Ctrl+Shift+Z (also Zoom pane) zoomed nothing.
+    await expect(win.locator('section.pane:not(.hidden)')).toHaveCount(2)
+
+    // ---- Select all + delete comes back whole, selected.
+    await win.keyboard.press('ControlOrMeta+a')
+    await win.keyboard.press('Backspace')
+    await expect(box).toHaveValue('')
+    await win.keyboard.press(undoKey)
+    await expect(box).toHaveValue('fix the bug')
+    expect(await sel()).toEqual([0, 11])
+
+    // ---- A paste is one step.
+    await app.evaluate(({ clipboard }) => clipboard.writeText(' and the tests'))
+    await win.keyboard.press('End')
+    await win.keyboard.press('ControlOrMeta+v')
+    await expect(box).toHaveValue('fix the bug and the tests')
+    await win.keyboard.press(undoKey)
+    await expect(box).toHaveValue('fix the bug')
+
+    // ---- A / menu pick is one step: back to what was typed.
+    await box.fill('')
+    await box.pressSequentially('/comp', { delay: 20 })
+    await expect(win.getByRole('listbox', { name: 'Commands' })).toBeVisible()
+    await win.keyboard.press('Enter')
+    await expect(box).toHaveValue('/compact ')
+    await win.keyboard.press(undoKey)
+    await expect(box).toHaveValue('/comp')
+    // Brought back, it opens no menu over it.
+    await expect(win.getByRole('listbox', { name: 'Commands' })).toHaveCount(0)
+
+    // ---- Send, then Ctrl+Z puts the draft back; a history step (↑) is one step too.
+    await box.fill('hi there')
+    await box.press('Enter')
+    await expect(win.locator('.cmsg.user').first()).toHaveText('hi there')
+    await expect(box).toHaveValue('')
+    await win.keyboard.press(undoKey)
+    await expect(box).toHaveValue('hi there')
+    await box.fill('')
+    await win.keyboard.press('ArrowUp')
+    await expect(box).toHaveValue('hi there')
+    await win.keyboard.press(undoKey)
+    await expect(box).toHaveValue('')
+
+    // ---- Each pane its own history; Ctrl+Z with nothing to undo does nothing anywhere.
+    await other.click()
+    await win.keyboard.press(undoKey)
+    await expect(other).toHaveValue('')
+    await expect(box).toHaveValue('')
+    await expect(win.locator('section.pane')).toHaveCount(2)
+  } finally {
+    await app.close()
+    fs.rmSync(tmp, { recursive: true, force: true })
   }
 })

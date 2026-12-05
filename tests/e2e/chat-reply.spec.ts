@@ -102,10 +102,26 @@ test('select → Reply quotes the selection; several quotes, ×, the shortcut, c
     await replyBtn.click()
     await expect(quotes).toHaveCount(2)
     const card = quotes.nth(1).locator('.cc-quote-t')
-    await expect(card.locator('.cc-quote-hd')).toHaveText('Replying to')
+    // #184: a small "Selection" card, side by side with the first; a click shows it whole.
+    await expect(card.locator('.cc-quote-hd')).toHaveText('Selection')
     await expect(card.locator('.cc-quote-body')).toHaveText('```js\nconst a = 1\n```')
+    // Read once the new card's pop-in is over.
+    await expect
+      .poll(async () => {
+        const [c1, c2] = [await quotes.nth(0).boundingBox(), await quotes.nth(1).boundingBox()]
+        return [
+          Math.round(c1!.width),
+          Math.round(c1!.height),
+          Math.round(c2!.y - c1!.y),
+          c2!.x > c1!.x + c1!.width
+        ]
+      })
+      .toEqual([120, 120, 0, true])
     await card.click()
     await expect(card).toHaveAttribute('aria-expanded', 'true')
+    await expect(win.locator('.cc-quote-full')).toHaveText('```js\nconst a = 1\n```')
+    await card.click()
+    await expect(win.locator('.cc-quote-full')).toHaveCount(0)
 
     // Send: the quotes first, as blockquotes, then the typed text.
     await box.fill('why this?')
@@ -116,9 +132,15 @@ test('select → Reply quotes the selection; several quotes, ×, the shortcut, c
     await expect(sent.locator('.cmsg-quote').first()).toContainText('first prompt')
     // A quoted code block shows as code; the CLI still gets the fence.
     await expect(sent.locator('.cmsg-quote-tx').nth(1)).toHaveText('const a = 1')
-    await expect(sent.locator('.cmsg-quote-hd').nth(1)).toContainText('Replying to · js')
+    await expect(sent.locator('.cmsg-quote-t').nth(1)).toHaveAttribute('title', 'Quoted js')
+    // #184: the quotes sit above the bubble, which holds only what was typed.
+    await expect(sent.locator('.cmsg-bubble')).toHaveText('why this?')
+    const [q, bubble] = [
+      await sent.locator('.cmsg-quotes').boundingBox(),
+      await sent.locator('.cmsg-bubble').boundingBox()
+    ]
+    expect(q!.y + q!.height).toBeLessThanOrEqual(bubble!.y + 1)
     // Each quote is its own card, and "Show in chat" marks the message it came from.
-    await expect(sent.locator('.cmsg-quote-hd').first()).toContainText('Replying to')
     await sent.locator('.cmsg-quote').first().hover()
     await sent.getByRole('button', { name: 'Show in chat' }).first().click()
     await expect(agent.first()).toHaveClass(/quote-hit/)

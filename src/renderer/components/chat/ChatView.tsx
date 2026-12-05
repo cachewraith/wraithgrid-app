@@ -17,7 +17,7 @@ import { useActions, useApp, useServices, usePref } from '../../app/services'
 import { accountById, findPane } from '../../app/store'
 import { newThread, pendingApproval, type ChatItem, type ChatThread } from '../../lib/chat-thread'
 import { buildSlashItems, leadingCommand, splitMentions, type SlashItem } from '../../lib/slash'
-import { IconClock, IconReply, IconRestart, IconRewind } from '../icons'
+import { IconClock, IconQuote, IconRestart, IconRewind } from '../icons'
 import { messageTime } from '../../lib/time'
 import { fmtUntil } from '../../lib/usage-format'
 import { fmtWhen } from '@shared/schedule'
@@ -317,17 +317,32 @@ const Item = memo(function Item({
   const thinkingView = usePref('thinkingView')
   const showTimes = usePref('showTimes')
   switch (item.kind) {
-    case 'user':
+    case 'user': {
+      // Quotes it replies to (#184) sit above the bubble; the bubble holds what was typed. Saved
+      // and old messages carry them as leading blockquotes, so both read the same.
+      const { quotes, rest } = splitQuotes(item.text)
       return (
         <div className="cmsg user">
           {showTimes ? <MessageTime at={item.at} /> : null}
           <RewindButton paneId={paneId} itemId={item.id} />
-          <div className="cmsg-bubble">
-            <UserImages paneId={paneId} item={item} />
-            <UserText text={item.text} />
+          <div className="cmsg-col">
+            {quotes.length ? (
+              <div className="cmsg-quotes">
+                {quotes.map((q, i) => (
+                  <QuoteCard key={i} text={q} />
+                ))}
+              </div>
+            ) : null}
+            {rest.trim() || item.images || !quotes.length ? (
+              <div className="cmsg-bubble">
+                <UserImages paneId={paneId} item={item} />
+                <UserText text={rest} />
+              </div>
+            ) : null}
           </div>
         </div>
       )
+    }
     case 'assistant':
       return (
         <>
@@ -610,6 +625,8 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
         onTouchStartCapture={follow.touchStart}
         onTouchMoveCapture={follow.touchMove}
         onPointerDown={(e) => {
+          // Held, a scroll up may be the scrollbar's, overlay ones included (WebKitGTK, #186).
+          follow.press()
           // Only a press on the scrollbar; the empty margins beside the column are not input.
           const el = e.currentTarget
           if (e.target === el && e.nativeEvent.offsetX >= el.clientWidth) follow.holdScrollbar()
@@ -666,7 +683,7 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
         </div>
       </div>
       <ReplyButton root={scrollRef} onReply={reply} />
-      <JumpToLatest show={follow.away} fresh={follow.fresh} onJump={toEnd} />
+      <JumpToLatest show={follow.away} fresh={follow.fresh} onJump={follow.jump} />
       {first ? (
         <FirstWhere
           paneId={paneId}
@@ -1028,8 +1045,8 @@ const ChatFoot = memo(function ChatFoot({
   )
 })
 
-/** Lines past which a sent quote is cut until "Show more". */
-const QUOTE_LINES = 3
+/** Lines past which a sent quote is cut until it is opened. */
+const QUOTE_LINES = 2
 
 /** The earlier message a quote came from: the latest one above `from` that contains its text. */
 function quoteSource(from: HTMLElement, text: string): HTMLElement | null {
@@ -1048,8 +1065,8 @@ function quoteSource(from: HTMLElement, text: string): HTMLElement | null {
 }
 
 /**
- * What a sent message replies to (#164): a card above its text, a few lines until "Show more",
- * and "Show in chat" scrolls to the message it came from and marks it for a moment.
+ * What a sent message replies to (#164, #184): a quiet line above the bubble, two lines until a
+ * click opens it whole; "Show in chat" scrolls to the message it came from and marks it.
  */
 function QuoteCard({ text }: { text: string }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -1068,36 +1085,29 @@ function QuoteCard({ text }: { text: string }) {
   }
   return (
     <div ref={ref} className={`cmsg-quote${open ? ' open' : ''}`}>
-      <div className="cmsg-quote-hd">
-        <IconReply small />
-        <span>Replying to{code?.lang ? ` · ${code.lang}` : ''}</span>
-        <button className="cmsg-quote-go" onClick={jump} title="Scroll to where this came from">
-          Show in chat
-        </button>
-      </div>
-      <blockquote className={`cmsg-quote-tx${code ? ' code' : ''}`}>{shown}</blockquote>
-      {long ? (
-        <button className="cmsg-quote-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show more'}
-        </button>
-      ) : null}
+      <button
+        className="cmsg-quote-t"
+        aria-expanded={long ? open : undefined}
+        aria-label={long ? (open ? 'Show less of the quote' : 'Show all of the quote') : 'Quote'}
+        title={code?.lang ? `Quoted ${code.lang}` : undefined}
+        onClick={long ? () => setOpen(!open) : jump}
+      >
+        <IconQuote small />
+        <blockquote className={`cmsg-quote-tx${code ? ' code' : ''}`}>{shown}</blockquote>
+      </button>
+      <button className="cmsg-quote-go" onClick={jump} title="Scroll to where this came from">
+        Show in chat
+      </button>
     </div>
   )
 }
 
-/**
- * A message that starts with `/command` shows the command as a chip; `@path` mentions too (#159);
- * quotes it replies to (#164) as blockquotes above it.
- */
-function UserText({ text: whole }: { text: string }) {
-  const { quotes, rest: text } = splitQuotes(whole)
+/** A message that starts with `/command` shows the command as a chip; `@path` mentions too (#159). */
+function UserText({ text }: { text: string }) {
   const cmd = leadingCommand(text)
   const rest = cmd ? cmd.rest : text
   return (
     <>
-      {quotes.map((q, i) => (
-        <QuoteCard key={i} text={q} />
-      ))}
       {cmd ? <span className="cmd-chip">/{cmd.name}</span> : null}
       {cmd && rest ? ' ' : null}
       {splitMentions(rest).map((part, i) =>

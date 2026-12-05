@@ -1,6 +1,10 @@
 # TODO
 
 ## Now
+- #188 (macOS in-app updates), uncommitted on main 2026-12-05: Rust unit tests on real folders (swap, failed unzip/signature/move-in, admin refused, translocation) on Linux; NOT yet tested on a Mac — the issue asks for a real run (older dmg in /Applications → update in-app → relaunches as the new version, arm64 and x64), to record in the PR
+- #187 (undo/redo in the box), uncommitted on main 2026-12-05: unit + e2e (Electron); wraithgrid-web composer wired + unit-tested only (no component/e2e test there); not tried in the Tauri app (WebKitGTK) or on macOS
+- #186 (follow while streaming, smooth Jump to latest), uncommitted on main 2026-12-05: unit + e2e (Electron, an unasked scroll up simulated); not yet seen in the built Tauri app (WebKitGTK) at 125/150%, dark/light
+- #183 (reply names), #184 (Selection quote cards), #185 (voice recorder) (uncommitted on main, 2026-12-05): unit + happy-dom (fake mic) + e2e (Electron); voice not yet clicked through in the built Tauri app with a real mic; hold-to-talk and "Send after dictation" not built
 - #182 (`/new` keeps History) on fix/chat-new-keeps-history-20261204: unit + e2e (Electron); not yet seen in the built Tauri app or released
 - #180, #181 and the sidebar usage following the chat are released in 2.11.0. Seen headless in the Tauri app (all 11 built-in themes, 125/150%); 420 px in Electron only. Not tried: Windows, macOS, real CLIs, real long chats, a community theme. Web app rows are a follow-up (#181)
 - `git-palette.spec.ts` "sidebar pane list…" is flaky at the Remove-worktree dialog (1 in 10 on 2.10.0 too)

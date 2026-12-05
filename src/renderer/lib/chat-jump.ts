@@ -2,8 +2,13 @@
 // without a window; ChatView feeds it what the scroll box already reports.
 import type { ChatItem } from './chat-thread'
 
-/** A gap to the end under this many px is the end (scaled displays round each side). */
-export const END_SLACK = 2
+/**
+ * A gap to the end under this many px is the end. WebKit's page zoom (the app's 67–200%) keeps
+ * scroll positions in device pixels, up to 1.5 CSS px apart, and each side rounds (#186).
+ */
+export const END_SLACK = 3
+/** Moving up less than this is rounding, not the reader going up (#186). */
+export const UP_SLACK = 2
 
 /** Where the conversation stood when the reader went up. */
 export interface JumpMark {
@@ -57,4 +62,29 @@ export function showJump(
 ): boolean {
   if (following || box.clientHeight === 0) return false
   return box.scrollHeight - box.clientHeight - box.scrollTop >= END_SLACK
+}
+
+/** Jump to latest's smooth scroll (#186): eased, ~250–400 ms, longer for longer ways. */
+export const JUMP_MIN_MS = 250
+export const JUMP_MAX_MS = 400
+
+/**
+ * Where the smooth scroll starts and how long it runs, from `top` to the end `max` in a box
+ * `view` px high. A long way goes most of the way at once: only the last screen moves.
+ */
+export function jumpPlan(top: number, max: number, view: number): { from: number; ms: number } {
+  const from = max - top > view * 1.5 ? Math.max(top, max - view) : top
+  const ms = Math.min(JUMP_MAX_MS, JUMP_MIN_MS + Math.max(0, max - from) / 8)
+  return { from, ms }
+}
+
+/** Ease out (cubic): fast away, gentle landing. */
+export const easeOut = (t: number): number => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3
+
+/**
+ * The scroll position `t` (0–1) of the way from `from` to an end that may have moved since it
+ * started (a stream): aimed at the end as it is now, so it lands on it exactly at t = 1.
+ */
+export function jumpAt(from: number, end: number, t: number): number {
+  return from + (end - from) * easeOut(t)
 }
