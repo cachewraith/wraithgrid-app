@@ -23,3 +23,4 @@ pub mod spawn;
 pub mod store;
 pub mod types;
 pub mod update;
+pub mod update_mac;
