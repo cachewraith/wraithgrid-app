@@ -260,6 +260,7 @@
   background: color-mix(in srgb, var(--tx) 9%, transparent);
 }
 .side-chat.on,
+.side-chat.press,
 .nav-row.on,
 .rail-ws.on {
   background: color-mix(in srgb, var(--tx) 9%, transparent);
@@ -271,7 +272,8 @@
 .side:not(.col) .acct-sw.open {
   background: color-mix(in srgb, var(--tx) 5.5%, transparent);
 }
-.side-chat.on:hover {
+.side-chat.on:hover,
+.side-chat.press:hover {
   background: color-mix(in srgb, var(--tx) 9%, transparent);
 }
 .sch-st,
