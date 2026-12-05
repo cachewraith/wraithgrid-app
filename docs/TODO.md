@@ -1,7 +1,7 @@
 # TODO
 
 ## Now
-- #189–#193 on feat/desktop-issues-189-193-20261205 (2026-12-05): unit + Rust + e2e (Electron); Spine, nested lists and Notifications seen headless in Electron (dark only; 420 px too). Not yet: the built Tauri app (WebKitGTK), Warm heard on real speakers (headless has no audio), #189 with the real claude CLI (settle wait from the unit tests only)
+- #189–#193 released in 2.15.0 (2026-12-05): unit + Rust + e2e (Electron); Spine, nested lists and Notifications seen headless in Electron (dark; 420 px); built Tauri app launched on Linux (fresh + real-config copy, no renderer errors). Not yet: light theme, Warm heard on real speakers (headless has no audio), #189 with the real claude CLI (settle wait from the unit tests only), Windows/macOS
 - Usage statistics (uncommitted on main, 2026-12-05): unit-tested only (Rust store/api, vitest helper); needs wraithgrid-server `POST /v1/usage` deployed, then one check against a local server in the built Tauri app (report body, toggle off = nothing sent). Desktop has no share-link UI, so no `feature.share.*` event
 - #188 (macOS in-app updates), uncommitted on main 2026-12-05: Rust unit tests on real folders (swap, failed unzip/signature/move-in, admin refused, translocation) on Linux; NOT yet tested on a Mac — the issue asks for a real run (older dmg in /Applications → update in-app → relaunches as the new version, arm64 and x64), to record in the PR
 - #187 (undo/redo in the box), uncommitted on main 2026-12-05: unit + e2e (Electron); wraithgrid-web composer wired + unit-tested only (no component/e2e test there); not tried in the Tauri app (WebKitGTK) or on macOS

@@ -1,3 +1,23 @@
+# What's new in 2.15.0: steps on a timeline, a Warm sound, and no more stuck Thinking
+
+*v2.15.0 · 2026-12-05*
+
+A chat's steps now run down a thin timeline while the agent works, notifications have a soft new sound you can hear, and a few things that read wrong now read right. Your projects, chats and accounts stay as they are.
+
+| New | What it does |
+|---|---|
+| Steps on a timeline | While an agent works, its steps sit on a thin line with a dot each: grey when done, red when a step failed, amber when it waits for you, blinking green while it runs. Working sits at the end of the line, and a running command shows under its description |
+| Warm notification sound | A soft, rounded sound, now the default: rising when a chat is done, two taps when one needs you, falling when an account nears its limit. Pick Warm, Soft, Chime or None and set the volume in Settings → Notifications |
+| Hear it while you work in Wraithgrid | The sound plays even with Wraithgrid in front, for chats you aren't looking at. "Only when the window is in the background" now applies to the popups only |
+
+| Fix | What changed |
+|---|---|
+| Stuck on Thinking | A message sent while the agent was working could leave the chat on Thinking after the answer was done. It now goes back to ready |
+| Numbered lists inside lists | A numbered list under a step went on counting from the main list (3, 4…). It now starts at 1, and the main list carries on |
+| Reset dates | A limit that resets more than a day away now says the date, "resets 06 Dec at 02:59 PM", instead of only the weekday |
+
+---
+
 # What's new in 2.14.0: usage statistics you can turn off, and Antigravity accounts
 
 *v2.14.0 · 2026-12-05*

@@ -2,6 +2,7 @@
 
 ## 2026-12-05
 
+- [release] 2.15.0: steps on a timeline (#191), Warm sound + volume (#193), no stuck Thinking (#189), nested lists (#192), reset dates (#190) (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md, docs/CONTEXT.md)
 - [chat] Chat no longer stays on Thinking when a message sent mid-turn is folded into that turn (#189): a turn end with messages still counted waits 2.5 s (`SETTLE_WAIT`) for the next turn's first text/thinking/tool, else marks the chat idle; a late start shows it busy again until its end (files: app-rs/crates/chat/src/session.rs, app-rs/crates/chat/tests/chat.rs)
 - [chat] Running steps as a timeline (Spine, #191): hairline down the run's gutter, a dot per step (grey done, red Failed, amber asked, green blinking running), a fold line is a hollow node, Working right after a run is its tip; a running described command shows `$ command` under it; RowPlan `end`, RunHead `down` (files: lib/chat-steps.ts, ChatView.tsx, RunLine.tsx, ToolCard.tsx, chat.css)
 - [chat] Nested lists number on their own (#192): list lines parse into a tree (`ListItem.sub`), sub-lists render inside their item; bullets under numbers keep their kind (files: lib/markdown.ts, Markdown.tsx, chat.css, tests/unit/chat.test.ts)
