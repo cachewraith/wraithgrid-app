@@ -128,6 +128,9 @@ export function AddAccountDialog({
   // "Import" picks reuse up front; with no login to reuse, a new one is the only choice.
   const pick = method === 'reuse' && !chosenReuse ? 'new' : method
 
+  // No email to name it from (agy, gemini, cursor…): the provider's name, free of clashes.
+  const defaultName = (): string => freeName(AGENT_PROVIDER_LABEL[cli], accounts, null)
+
   const goName = (n: string): void => {
     setName(n)
     setError(null)
@@ -140,7 +143,7 @@ export function AddAccountDialog({
     setMethod('new')
     // Nothing to choose: CLIs without the sign-in dialog and no login to reuse sign in later.
     if (canDialog || homeLogin) setStep('method')
-    else goName('')
+    else goName(defaultName())
   }
 
   const fromMethod = async (): Promise<void> => {
@@ -152,7 +155,7 @@ export function AddAccountDialog({
       setDraft({ id: res.id, madeDir: false })
       return goName(nameOf(res.id))
     }
-    if (!canDialog) return goName('')
+    if (!canDialog) return goName(defaultName())
     setBusy(true)
     const provisional = freeName(AGENT_PROVIDER_LABEL[cli], accounts, null)
     const res = await actions.createAccount(provisional, cli)
