@@ -14,6 +14,7 @@ mod mods;
 mod preview;
 mod pty;
 mod relay;
+pub mod stats;
 mod themes;
 mod update;
 mod usage;
@@ -40,6 +41,7 @@ pub fn setup(app: &AppHandle) {
     misc::setup(app);
     cloud::setup(app);
     relay::setup(app);
+    stats::setup(app);
     voice::setup(app);
 }
 
@@ -54,6 +56,7 @@ pub async fn route(app: &AppHandle, channel: &str, payload: Value) -> Result<Val
         "chat" => chat::handle(app, channel, payload).await,
         "dialog" | "fs" => files::handle(app, channel, payload).await,
         "git" | "project" => git::handle(app, channel, payload).await,
+        "usage" if channel == "usage:track" => Some(Ok(stats::track(app, &payload))),
         "usage" => usage::handle(app, channel, payload).await,
         "update" => update::handle(app, channel, payload).await,
         "themes" => themes::handle(app, channel, payload).await,

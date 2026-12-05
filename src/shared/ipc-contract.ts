@@ -917,6 +917,12 @@ export interface WraithApi {
     get(): Promise<UsageData>
     /** An account's limits as main polls them (#live usage): no chat turn needed. */
     onLimits(cb: (e: UsageLimitsEvent) => void): () => void
+    /**
+     * Counts one usage-statistics event (`cli.claude`, `feature.chat.send`, …) for the
+     * Wraithgrid server; dropped when signed out or Settings → Share usage statistics is off.
+     * Never pass user content in the name.
+     */
+    track(name: string): void
   }
   /** Theme files in ~/.wraithgrid/themes. Import and export ask for a file; null = canceled. */
   /** A copy of the settings as a file the user picks (#174). null: cancelled. */

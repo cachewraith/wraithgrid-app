@@ -1,6 +1,7 @@
 # TODO
 
 ## Now
+- Usage statistics (uncommitted on main, 2026-12-05): unit-tested only (Rust store/api, vitest helper); needs wraithgrid-server `POST /v1/usage` deployed, then one check against a local server in the built Tauri app (report body, toggle off = nothing sent). Desktop has no share-link UI, so no `feature.share.*` event
 - #188 (macOS in-app updates), uncommitted on main 2026-12-05: Rust unit tests on real folders (swap, failed unzip/signature/move-in, admin refused, translocation) on Linux; NOT yet tested on a Mac — the issue asks for a real run (older dmg in /Applications → update in-app → relaunches as the new version, arm64 and x64), to record in the PR
 - #187 (undo/redo in the box), uncommitted on main 2026-12-05: unit + e2e (Electron); wraithgrid-web composer wired + unit-tested only (no component/e2e test there); not tried in the Tauri app (WebKitGTK) or on macOS
 - #186 (follow while streaming, smooth Jump to latest), uncommitted on main 2026-12-05: unit + e2e (Electron, an unasked scroll up simulated); not yet seen in the built Tauri app (WebKitGTK) at 125/150%, dark/light

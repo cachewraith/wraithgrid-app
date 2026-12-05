@@ -9,6 +9,8 @@ publish.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Local calendar days of the usage statistics.
+chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
 getrandom = "=0.3.4"
 sha2 = "=0.11.1"
 ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }

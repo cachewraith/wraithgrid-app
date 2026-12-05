@@ -2,6 +2,7 @@ import type { AgentCli } from '@shared/agent-clis'
 import type { ChatHandoff } from './chat-handoff'
 import type { ApprovalDecision, ChatAnswers, ChatEvent, ChatImage, ChatMode } from '@shared/chat'
 import type { WraithApi } from '@shared/ipc-contract'
+import { track } from './usage-track'
 import {
   EMPTY_THREAD,
   addNotice,
@@ -260,6 +261,7 @@ export class ChatBus {
   }
 
   notice(paneId: string, level: 'info' | 'error' | 'divider', text: string): void {
+    if (level === 'error') track('error.chat.notice')
     this.set(paneId, addNotice(this.thread(paneId), level, text))
     this.scheduleSave(paneId)
   }

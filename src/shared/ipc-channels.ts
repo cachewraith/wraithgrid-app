@@ -116,6 +116,7 @@ export const IPC = {
   themesOpenFolder: 'themes:openFolder',
   usageGet: 'usage:get',
   usageLimits: 'usage:limits',
+  usageTrack: 'usage:track',
   previewDetect: 'preview:detect',
   previewStart: 'preview:start',
   previewStop: 'preview:stop',

@@ -37,6 +37,7 @@ import {
 import { findPane, paneView, type AppState } from '../../app/store'
 import type { ChatBus } from '../chat-bus'
 import { projectFolder } from '../team'
+import { track } from '../usage-track'
 import {
   markSent,
   newChatAccount,
@@ -531,6 +532,7 @@ export class RelayHost {
     const r = await this.deps.api.relayRequestAnswer(req.id, allow)
     const p = this.saved.pairings[req.id]
     if (allow && r.ok && p) {
+      track('feature.relay.pair')
       p.confirmed = true
       this.online.add(req.id)
       await this.persist()

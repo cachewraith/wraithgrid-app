@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { VoiceApi } from '@shared/ipc-contract'
 import { typeAhead } from '../../lib/voice'
+import { track } from '../../lib/usage-track'
 
 /**
  * `target` typed out a character at a time (`typeAhead`), so the live words appear as if
@@ -86,6 +87,13 @@ export function useVoiceTyping(api: VoiceApi | undefined): VoiceTyping | null {
     if (!api) return
     setLive('')
     const r = await api.start()
+    track(
+      r.ok
+        ? 'feature.voice.record'
+        : r.code === 'no_model'
+          ? 'error.voice.no-model'
+          : 'error.voice.start'
+    )
     if (r.ok) setState({ kind: 'recording', since: Date.now() })
     else if (r.code === 'no_model') {
       const s = await api.status()

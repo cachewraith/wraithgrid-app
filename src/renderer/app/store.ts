@@ -139,6 +139,7 @@ import { splitQuotes } from '../lib/quotes'
 import { KeepAwake, isWorking } from '../lib/keep-awake'
 import { deriveStatus, lastErrorLine } from '../lib/status'
 import { setShortcutBindings } from './shortcuts'
+import { eventName, track } from '../lib/usage-track'
 
 export interface ExitInfo {
   code: number
@@ -930,6 +931,7 @@ export function createAppStore({
       }
       if (res.ok) {
         patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
+        track(eventName('cli', accountById(get().config, pane.accountId)?.cli ?? 'claude'))
         if (
           !pane.hasConversation &&
           !chat.thread(paneId).seed &&
@@ -951,6 +953,7 @@ export function createAppStore({
         }
       } else {
         chat.notice(paneId, 'error', res.error)
+        track('error.chat.start')
         patchRuntime(paneId, {
           started: false,
           pid: null,
@@ -994,8 +997,11 @@ export function createAppStore({
         // Reattached to a pane that ended while Wraithgrid was closed.
         patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
         onExit({ paneId, exitCode: res.exit.exitCode, signal: res.exit.signal })
-      } else if (res.ok) patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
-      else {
+      } else if (res.ok) {
+        patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
+        track(pane.shell ? 'feature.terminal.shell' : eventName('cli', cli))
+      } else {
+        track('error.pane.start')
         bus.writeLocal(paneId, `\x1b[31m${res.error}\x1b[0m\r\n`)
         patchRuntime(paneId, {
           started: false,
@@ -1012,6 +1018,8 @@ export function createAppStore({
       if (paneView(get().config, e.paneId) === 'chat') return
       // The link to its machine dropped: Restart first tries to reattach, as at launch.
       if (e.disconnected) spawned.delete(e.paneId)
+      if (e.disconnected || e.error)
+        track(e.disconnected ? 'error.pane.disconnected' : 'error.pane.spawn')
       patchRuntime(e.paneId, {
         status: 'exited',
         exit: {
@@ -1880,6 +1888,7 @@ export function createAppStore({
         const undo = get().undo
         if (undo?.id !== id) return
         set({ undo: null })
+        if (putBack) track('feature.undo')
         if (putBack) undo.run()
       },
 
@@ -1901,6 +1910,11 @@ export function createAppStore({
       },
 
       saveJob(job) {
+        track(
+          get().config.schedules.some((j) => j.id === job.id)
+            ? 'feature.schedule.edit'
+            : 'feature.schedule.create'
+        )
         const t = now()
         const next = { ...job, nextAt: job.enabled ? nextOf(job, t) : null }
         get().updateConfig((c) => {
@@ -2408,6 +2422,7 @@ export function createAppStore({
           replyTitles.set(paneId, title)
         }
         chat.send(paneId, text, images)
+        track(images.length ? 'feature.chat.send.images' : 'feature.chat.send')
         get().markConversation(paneId)
       },
 
@@ -2456,6 +2471,7 @@ export function createAppStore({
       },
 
       async chatSwitchAccount(paneId, accountId) {
+        track('feature.chat.switch-account')
         const pane = findPane(get().config, paneId)?.pane
         if (!pane) return 'That chat is gone.'
         if (pane.accountId === accountId) return null
@@ -2566,6 +2582,7 @@ export function createAppStore({
       },
 
       deleteChat(wsId, paneId) {
+        track('feature.chat.delete')
         if (findPane(get().config, paneId)) return dropPane(paneId, false)
         get().updateConfig((c) =>
           withWorkspace(c, wsId, (w) => ({
@@ -2597,6 +2614,7 @@ export function createAppStore({
       },
 
       async chatRewind(paneId, itemId, mode) {
+        track('feature.chat.rewind')
         const t = chat.thread(paneId)
         const at = t.items.findIndex((it) => it.id === itemId && it.kind === 'user')
         const item = t.items[at]
@@ -2657,6 +2675,7 @@ export function createAppStore({
       },
 
       async chatSendInWorktree(paneId, text, images) {
+        track('feature.chat.send.worktree')
         const found = findPane(get().config, paneId)
         if (!found) return 'That chat is gone.'
         const back = (error: string): string => {
@@ -2692,6 +2711,7 @@ export function createAppStore({
 
       chatNew(paneId) {
         if (paneView(get().config, paneId) !== 'chat') return null
+        track('feature.chat.new')
         const pane = findPane(get().config, paneId)?.pane
         if (!pane) return null
         // Never archive a half-written turn: the user stops it first.
@@ -2973,6 +2993,7 @@ export function createAppStore({
               }
             })
         }
+        track('feature.project.create')
         return null
       },
 
@@ -3185,6 +3206,7 @@ export function createAppStore({
           accounts: [...c.accounts, account],
           settings: { ...c.settings, defaultAccountId: c.settings.defaultAccountId ?? account.id }
         }))
+        track(eventName('feature', `account.create.${cli}`))
         return { ok: true, id: account.id }
       },
 
@@ -3213,6 +3235,7 @@ export function createAppStore({
           accounts: [...c.accounts, account],
           settings: { ...c.settings, defaultAccountId: c.settings.defaultAccountId ?? account.id }
         }))
+        track(eventName('feature', `account.import.${cli}`))
         return { ok: true, id: account.id }
       },
 
@@ -3417,6 +3440,7 @@ export function createAppStore({
       },
 
       chooseTheme(id) {
+        track('feature.theme.choose')
         const t = get().themes.find((x) => x.id === id)
         if (!t) return
         const slot = t.mode === 'dark' ? 'themeDark' : 'themeLight'
@@ -3459,6 +3483,7 @@ export function createAppStore({
       // ---- settings ------------------------------------------------------------
 
       answerSwitch(paneId, answer, dontAsk = false) {
+        track(`feature.autoswitch.${answer}`)
         const ask = get().switchAsks.find((a) => a.paneId === paneId)
         set({ switchAsks: get().switchAsks.filter((a) => a.paneId !== paneId) })
         const s = get()
@@ -3500,6 +3525,7 @@ export function createAppStore({
       },
 
       setPref(key, value) {
+        track('feature.settings.change')
         get().updateConfig((c) => ({
           ...c,
           settings: { ...c.settings, prefs: { ...c.settings.prefs, [key]: value } }
@@ -3572,6 +3598,7 @@ export function createAppStore({
       // ---- ui ------------------------------------------------------------------
 
       setView(view) {
+        if (view !== get().view) track(eventName('screen', view))
         set({ view, modal: null, accountsMode: 'list' })
       },
 
@@ -3587,6 +3614,7 @@ export function createAppStore({
 
       openSettings(page) {
         const own = page === 'accounts' || page === 'mcp' || page === 'mods'
+        track(eventName('screen', own ? page : `settings.${page}`))
         set({
           view: own ? page : 'settings',
           modal: null,
@@ -3596,10 +3624,12 @@ export function createAppStore({
       },
 
       setAccountsMode(mode) {
+        if (mode !== 'list') track(eventName('screen', `accounts.${mode}`))
         set({ view: 'accounts', accountsMode: mode, modal: null })
       },
 
       openModal(modal) {
+        if (modal) track(eventName('screen', `modal.${modal.kind}`))
         set({ modal })
       },
 

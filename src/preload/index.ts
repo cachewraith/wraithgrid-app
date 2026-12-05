@@ -145,7 +145,9 @@ const api: WraithApi = {
   },
   usage: {
     get: () => ipcRenderer.invoke(IPC.usageGet, {}),
-    onLimits: (cb) => subscribe<UsageLimitsEvent>(IPC.usageLimits, cb)
+    onLimits: (cb) => subscribe<UsageLimitsEvent>(IPC.usageLimits, cb),
+    // Usage statistics are a Tauri feature; the Electron build sends nothing.
+    track: () => {}
   },
   backup: {
     save: (text) => ipcRenderer.invoke(IPC.backupSave, { text }),
