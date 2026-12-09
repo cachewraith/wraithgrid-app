@@ -2836,6 +2836,10 @@ input[type='color']::-webkit-color-swatch {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The age stays whole; the prompt is what shortens. */
+.stash-t .cm-note {
+  flex: none;
+}
 .stash-x {
   position: absolute;
   right: 4px;
