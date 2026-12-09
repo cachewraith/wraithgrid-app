@@ -47,7 +47,9 @@ const sample = (): Config => ({
           chatMode: null,
           teamAgentId: null,
           pinned: false,
-          drawer: null
+          drawer: null,
+          settled: false,
+          snoozeUntil: null
         }
       ],
       layout: { type: 'pane', paneId: 'p1' },

@@ -50,6 +50,8 @@ pub struct UsageBucket {
     pub pane_id: String,
     /// The chat's title when it last ran.
     pub title: String,
+    /// The model the CLI said it ran; None in buckets written before it was kept.
+    pub model: Option<String>,
     pub cost_usd: f64,
     pub input: u64,
     pub output: u64,
@@ -70,6 +72,14 @@ pub struct UsageData {
 pub const USAGE_DAYS: u64 = 90;
 /// More than this in usage.json and it isn't read at all.
 const USAGE_BUCKETS_MAX: usize = 50_000;
+/// `USAGE_MODEL_MAX`: a longer model id is kept as None (unknown).
+const USAGE_MODEL_MAX: usize = 100;
+
+/// `bucketModel`: the CLI's model id, or None when missing, empty or too long.
+fn bucket_model(m: Option<&str>) -> Option<String> {
+    m.filter(|m| (1..=USAGE_MODEL_MAX).contains(&js_len(m)))
+        .map(String::from)
+}
 
 // ---- Reading usage.json: the zod schema's rules, by hand ----
 //
@@ -142,6 +152,8 @@ fn parse_bucket(v: &Value) -> Option<UsageBucket> {
         workspace_id: nullable_id(o.get("workspaceId"), 64)?,
         pane_id: pane_id.to_owned(),
         title,
+        // `.nullable().catch(null)`: anything but a fitting string is None.
+        model: bucket_model(o.get("model").and_then(Value::as_str)),
         cost_usd: money(o.get("costUsd")),
         input: count(o.get("input")),
         output: count(o.get("output")),
@@ -246,16 +258,18 @@ pub struct Turn {
     pub usage: TurnUsage,
 }
 
-/// Adds one turn to its day/account/project/chat bucket.
+/// Adds one turn to its day/account/project/chat/model bucket.
 pub fn add_turn(data: &mut UsageData, t: &Turn) {
     let day = day_key(t.at);
     let u = &t.usage;
+    let model = bucket_model(u.model.as_deref());
     let unpriced = u64::from(u.cost_usd.is_none());
     let found = data.buckets.iter_mut().find(|b| {
         b.day == day
             && b.pane_id == t.pane_id
             && b.account_id == t.account_id
             && b.workspace_id == t.workspace_id
+            && b.model == model
     });
     match found {
         Some(b) => {
@@ -276,6 +290,7 @@ pub fn add_turn(data: &mut UsageData, t: &Turn) {
             workspace_id: t.workspace_id.clone(),
             pane_id: t.pane_id.clone(),
             title: t.title.clone(),
+            model,
             cost_usd: u.cost_usd.unwrap_or(0.0),
             input: u.input,
             output: u.output,
@@ -299,11 +314,13 @@ pub fn prune_usage(data: &mut UsageData, now: i64, keep_days: u64) {
 
 // ---- Summaries ----
 
+/// `UsageRange`: buckets are per local day, so `Today` is the TS `'24h'`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UsageRange {
     Today,
     Days7,
     Days30,
+    Days90,
 }
 
 impl UsageRange {
@@ -313,6 +330,7 @@ impl UsageRange {
             Self::Today => 1,
             Self::Days7 => 7,
             Self::Days30 => 30,
+            Self::Days90 => 90,
         }
     }
 }
@@ -479,6 +497,99 @@ pub fn summarize_usage(data: &UsageData, range: UsageRange, now: i64) -> UsageSu
         accounts,
         projects,
         chats,
+    }
+}
+
+/// `UsageRow`: one row of a range's breakdown (an account, a model, or everything).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct UsageRow {
+    /// The account id or model; None: none recorded (an old bucket, a shell).
+    pub key: Option<String>,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    /// All four added up.
+    pub tokens: u64,
+    pub cost_usd: f64,
+    pub turns: u64,
+    pub unpriced: u64,
+}
+
+impl UsageRow {
+    fn keyed(key: Option<String>) -> Self {
+        Self {
+            key,
+            ..Self::default()
+        }
+    }
+
+    fn add(&mut self, b: &UsageBucket) {
+        self.input += b.input;
+        self.output += b.output;
+        self.cache_read += b.cache_read;
+        self.cache_write += b.cache_write;
+        self.tokens += tokens_of(b);
+        self.cost_usd += b.cost_usd;
+        self.turns += b.turns;
+        self.unpriced += b.unpriced;
+    }
+
+    pub fn has_cost(&self) -> bool {
+        has_cost(self.turns, self.unpriced)
+    }
+
+    /// `cacheHitRate`: read / (fresh input + read + written), 0–1; None with no prompt tokens.
+    pub fn cache_hit_rate(&self) -> Option<f64> {
+        let prompt = self.input + self.cache_read + self.cache_write;
+        (prompt > 0).then(|| self.cache_read as f64 / prompt as f64)
+    }
+}
+
+/// `UsageBreakdown`: a range's totals with the token kinds apart, per account and per model.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsageBreakdown {
+    pub total: UsageRow,
+    /// Most expensive first, then most tokens.
+    pub accounts: Vec<UsageRow>,
+    pub models: Vec<UsageRow>,
+}
+
+/// Adds a bucket to the row with its key, or a new row at the end.
+fn add_keyed(rows: &mut Vec<UsageRow>, key: &Option<String>, b: &UsageBucket) {
+    match rows.iter_mut().find(|r| r.key == *key) {
+        Some(r) => r.add(b),
+        None => {
+            let mut r = UsageRow::keyed(key.clone());
+            r.add(b);
+            rows.push(r);
+        }
+    }
+}
+
+/// `usageBreakdown`: the range's totals, per account and per model.
+pub fn usage_breakdown(data: &UsageData, range: UsageRange, now: i64) -> UsageBreakdown {
+    let from = day_key_before(now, range.days() - 1);
+    let mut total = UsageRow::default();
+    // In first-seen order, as JS Maps keep it (the sort below is stable).
+    let mut accounts: Vec<UsageRow> = Vec::new();
+    let mut models: Vec<UsageRow> = Vec::new();
+    for b in data.buckets.iter().filter(|b| b.day >= from) {
+        total.add(b);
+        add_keyed(&mut accounts, &b.account_id, b);
+        add_keyed(&mut models, &b.model, b);
+    }
+    let order = |x: &UsageRow, y: &UsageRow| {
+        y.cost_usd
+            .total_cmp(&x.cost_usd)
+            .then(y.tokens.cmp(&x.tokens))
+    };
+    accounts.sort_by(order);
+    models.sort_by(order);
+    UsageBreakdown {
+        total,
+        accounts,
+        models,
     }
 }
 

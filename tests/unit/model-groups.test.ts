@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatModel } from '@shared/chat'
-import { modelFamily, modelTabs, tabOf } from '../../src/renderer/lib/model-groups'
+import { modelFamily, modelTabs, shortModelLabel, tabOf } from '../../src/renderer/lib/model-groups'
 
 const m = (value: string, label: string): ChatModel => ({
   value,
@@ -65,5 +65,17 @@ describe('model tabs (#160)', () => {
     const tabs = modelTabs(CLAUDE)!
     expect(tabOf(tabs, 'sonnet')).toBe('latest')
     expect(tabOf(tabs, 'claude-opus-4-7')).toBe('Opus')
+  })
+})
+
+describe('short model names for a narrow message box', () => {
+  it('keeps the family and version, drops notes and the vendor prefix', () => {
+    expect(shortModelLabel('Opus 4.7 (1M context)')).toBe('Opus 4.7')
+    expect(shortModelLabel('Sonnet 4.6')).toBe('Sonnet 4.6')
+    expect(shortModelLabel('Default')).toBe('Default')
+    expect(shortModelLabel('claude-sonnet-5')).toBe('sonnet-5')
+    expect(shortModelLabel('gemini-3.8-flash-lite')).toBe('gemini-3.8')
+    expect(shortModelLabel('Extraordinarily long model')).toBe('Extraordinar')
+    expect(shortModelLabel('(only a note)')).toBe('(only a note)')
   })
 })

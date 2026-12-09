@@ -51,7 +51,9 @@ import {
   IconStop,
   IconPin,
   IconClose,
-  IconTerminal
+  IconTerminal,
+  IconSettle,
+  IconSnooze
 } from './icons'
 import { ago } from '../lib/time'
 import { useNow } from './ProjectView'
@@ -60,6 +62,15 @@ import { sessionLimitLabel, useSessionLimit, useTicker } from './UsageView'
 import { nextAccount } from '../lib/auto-switch'
 import { liveWindow, type UsageWindow as UsageWin } from '@shared/usage'
 import { pinnedChats } from '../lib/project-actions'
+import {
+  chatPlace,
+  groupChats,
+  snoozeChoices,
+  snoozedUntil,
+  wakeLabel,
+  type ChatPlace
+} from '../lib/snooze'
+import type { MenuItem } from './ContextMenu'
 
 export function accountColorsFor(config: Config, wsId: string): string[] {
   const ws = config.workspaces.find((w) => w.id === wsId)
@@ -375,14 +386,43 @@ function pressRow(e: PointerEvent<HTMLElement>): void {
   window.addEventListener('pointercancel', up, true)
 }
 
+/** The snooze presets as menu items, each with its wake time at the end. */
+function snoozeItems(
+  paneId: string,
+  now: number,
+  snooze: (paneId: string, at: number) => void
+): MenuItem[] {
+  return snoozeChoices(now).map((c, i) => ({
+    label: c.label,
+    note: wakeLabel(c.at, now),
+    heading: i === 0 ? 'Snooze until' : undefined,
+    divider: i === 0,
+    onSelect: () => snooze(paneId, c.at)
+  }))
+}
+
 /**
  * One open chat as a plain row under its project: its title, and its time or state on the
  * right. Branch (or folder) and account are in its tooltip. In the Pinned section it also
- * names its project, muted. Pin/unpin on hover and in its menu.
+ * names its project, muted. On hover: settle, snooze and pin (in its menu too); a settled or
+ * snoozed one offers to come back instead, and a snoozed one shows when it wakes.
  */
-function ChatRow({ pane, now, project }: { pane: Pane; now: number; project?: string }) {
+function ChatRow({
+  pane,
+  now,
+  project,
+  place = 'main'
+}: {
+  pane: Pane
+  now: number
+  project?: string
+  place?: ChatPlace
+}) {
   const actions = useActions()
   const [menu, setMenu] = useState<MenuPoint | null>(null)
+  const [snoozeAt, setSnoozeAt] = useState<MenuPoint | null>(null)
+  /** When a menu opened: its snooze times count from then. */
+  const [openedAt, setOpenedAt] = useState(0)
   const account = useApp((s) => accountById(s.config, pane.accountId))
   const status = useApp((s) => s.runtime[pane.id]?.status ?? null)
   const activeAt = useApp((s) => s.runtime[pane.id]?.activeAt ?? null)
@@ -390,11 +430,28 @@ function ChatRow({ pane, now, project }: { pane: Pane; now: number; project?: st
   const on = useApp((s) => s.focusedPaneId === pane.id && s.view === 'grid')
   const busy = status === 'running' || status === 'starting' || status === 'background'
   const loud = status === 'approval' || status === 'login'
-  const when = activeAt ? ago(activeAt, now) : null
-  const tip = [pane.title, project, branch ?? folderName(pane.cwd), account?.name].filter(Boolean)
+  const until = place === 'snoozed' ? snoozedUntil(pane) : null
+  const when = until !== null ? wakeLabel(until, now) : activeAt ? ago(activeAt, now) : null
+  const tip = [
+    pane.title,
+    project,
+    branch ?? folderName(pane.cwd),
+    account?.name,
+    until !== null ? `snoozed until ${wakeLabel(until, now)}` : null,
+    place === 'settled' ? 'settled' : null
+  ].filter(Boolean)
   const pin = pane.pinned ? 'Unpin' : 'Pin to top'
+  const back = place === 'snoozed' ? 'Wake now' : 'Back to the list'
+  const openSnooze = (e: MouseEvent<HTMLButtonElement>): void => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setOpenedAt(Date.now())
+    setSnoozeAt({ x: r.left, y: r.bottom + 4 })
+  }
   return (
-    <div className={`sch-wrap${menu ? ' menu' : ''}`}>
+    <div
+      className={`sch-wrap${menu || snoozeAt ? ' menu' : ''}`}
+      style={{ '--sch-acts': place === 'main' ? 3 : 2 } as CSSProperties}
+    >
       <button
         className={`side-chat${on ? ' on' : ''}${busy ? ' busy' : ''}`}
         aria-current={on ? 'true' : undefined}
@@ -404,6 +461,7 @@ function ChatRow({ pane, now, project }: { pane: Pane; now: number; project?: st
         onClick={() => actions.revealPane(pane.id)}
         onContextMenu={(e) => {
           e.preventDefault()
+          setOpenedAt(Date.now())
           setMenu(menuPoint(e))
         }}
       >
@@ -427,17 +485,61 @@ function ChatRow({ pane, now, project }: { pane: Pane; now: number; project?: st
           <span className="sch-when">{when}</span>
         ) : null}
       </button>
-      <button
-        className={`sch-pin${pane.pinned ? ' on' : ''}`}
-        // Not named after the chat: a search by its title finds the row alone.
-        aria-label={pin}
-        aria-pressed={pane.pinned}
-        title={pin}
-        onMouseDown={keepFocus}
-        onClick={() => actions.togglePin(pane.id)}
-      >
-        <IconPin small />
-      </button>
+      {/* Not named after the chat: a search by its title finds the row alone. */}
+      <span className="sch-acts">
+        {place === 'main' ? (
+          <>
+            <button
+              className="sch-act"
+              aria-label="Settle"
+              title="Settle: done for now (it keeps running)"
+              onMouseDown={keepFocus}
+              onClick={() => actions.settlePane(pane.id)}
+            >
+              <IconSettle small />
+            </button>
+            <button
+              className={`sch-act${snoozeAt ? ' on' : ''}`}
+              aria-label="Snooze"
+              aria-haspopup="menu"
+              title="Snooze: hide it until later"
+              onMouseDown={keepFocus}
+              onClick={openSnooze}
+            >
+              <IconSnooze small />
+            </button>
+          </>
+        ) : (
+          <button
+            className="sch-act"
+            aria-label={back}
+            title={back}
+            onMouseDown={keepFocus}
+            onClick={() => actions.wakePane(pane.id)}
+          >
+            <IconArrowUp small />
+          </button>
+        )}
+        <button
+          className={`sch-pin${pane.pinned ? ' on' : ''}`}
+          aria-label={pin}
+          aria-pressed={pane.pinned}
+          title={pin}
+          onMouseDown={keepFocus}
+          onClick={() => actions.togglePin(pane.id)}
+        >
+          <IconPin small />
+        </button>
+      </span>
+      {snoozeAt ? (
+        <ContextMenu
+          at={snoozeAt}
+          width={240}
+          label={`Snooze ${pane.title}`}
+          onClose={() => setSnoozeAt(null)}
+          items={snoozeItems(pane.id, openedAt, actions.snoozePane)}
+        />
+      ) : null}
       {menu ? (
         <ContextMenu
           at={menu}
@@ -446,6 +548,18 @@ function ChatRow({ pane, now, project }: { pane: Pane; now: number; project?: st
           items={[
             { label: 'Open', onSelect: () => actions.revealPane(pane.id) },
             { label: pin, icon: <IconPin small />, onSelect: () => actions.togglePin(pane.id) },
+            place === 'main'
+              ? {
+                  label: 'Settle',
+                  icon: <IconSettle small />,
+                  onSelect: () => actions.settlePane(pane.id)
+                }
+              : {
+                  label: back,
+                  icon: <IconArrowUp small />,
+                  onSelect: () => actions.wakePane(pane.id)
+                },
+            ...(place === 'snoozed' ? [] : snoozeItems(pane.id, openedAt, actions.snoozePane)),
             {
               label: 'Close chat',
               icon: <IconClose small />,
@@ -459,11 +573,15 @@ function ChatRow({ pane, now, project }: { pane: Pane; now: number; project?: st
   )
 }
 
-/** Pinned chats from every project, above the projects; nothing when none is pinned. */
+/** Pinned chats from every project, above the projects; nothing when none is pinned. Settled
+    and snoozed ones wait in their project's groups instead. */
 function PinnedChats() {
   const workspaces = useApp((s) => s.config.workspaces)
+  const runtime = useApp((s) => s.runtime)
   const now = useNow()
-  const pins = pinnedChats({ workspaces })
+  const pins = pinnedChats({ workspaces }).filter(
+    ({ pane }) => chatPlace(pane, runtime[pane.id]?.status, now) === 'main'
+  )
   if (!pins.length) return null
   return (
     <>
@@ -479,27 +597,68 @@ function PinnedChats() {
   )
 }
 
+/** "Snoozed 1" / "Settled 2" under a project's chats: closed until clicked. */
+function ChatGroup({
+  label,
+  panes,
+  place,
+  now,
+  wsName
+}: {
+  label: string
+  panes: Pane[]
+  place: ChatPlace
+  now: number
+  wsName: string
+}) {
+  const [open, setOpen] = useState(false)
+  if (!panes.length) return null
+  return (
+    <>
+      <button
+        className="side-chat side-grp"
+        aria-expanded={open}
+        title={`${label} chats in ${wsName}`}
+        onMouseDown={keepFocus}
+        onClick={() => setOpen(!open)}
+      >
+        <IconChevron small className={`chev-i${open ? ' open' : ''}`} />
+        <span className="sch-t">
+          {label} ({panes.length})
+        </span>
+      </button>
+      {open
+        ? panes.map((pane) => <ChatRow key={pane.id} pane={pane} now={now} place={place} />)
+        : null}
+    </>
+  )
+}
+
 /**
- * A project's open chats, most recently active first (never-active ones keep their order);
- * an empty project offers "New chat" instead.
+ * A project's open chats, most recently active first (never-active ones keep their order),
+ * then its Snoozed and Settled groups; an empty project offers "New chat" instead.
  */
 function ProjectChats({ w, id, onNewChat }: { w: Workspace; id: string; onNewChat: () => void }) {
   const runtime = useApp((s) => s.runtime)
   const now = useNow()
-  const chats = w.panes
+  const sorted = w.panes
     .map((pane) => ({ pane, at: runtime[pane.id]?.activeAt ?? -1 }))
     .sort((a, b) => b.at - a.at)
+    .map(({ pane }) => pane)
+  const groups = groupChats(sorted, (paneId) => runtime[paneId]?.status, now)
   return (
     <div className="side-chats" id={id} role="group" aria-label={`Chats in ${w.name}`}>
-      {chats.map(({ pane }) => (
+      {groups.main.map((pane) => (
         <ChatRow key={pane.id} pane={pane} now={now} />
       ))}
-      {chats.length ? null : (
+      {sorted.length ? null : (
         <button className="side-chat side-new" onMouseDown={keepFocus} onClick={onNewChat}>
           <IconPlus small />
           <span className="sch-t">New chat</span>
         </button>
       )}
+      <ChatGroup label="Snoozed" panes={groups.snoozed} place="snoozed" now={now} wsName={w.name} />
+      <ChatGroup label="Settled" panes={groups.settled} place="settled" now={now} wsName={w.name} />
     </div>
   )
 }

@@ -1064,6 +1064,18 @@ const ChatFoot = memo(function ChatFoot({
                 running={running}
                 openSignal={modelSignal}
                 onModel={(m) => actions.chatSetModel(paneId, m)}
+                // The Race dialog (#168) with the box's text, its runner list in focus.
+                onSeveral={
+                  raceable
+                    ? () =>
+                        actions.openModal({
+                          kind: 'race',
+                          paneId,
+                          prompt: box.current?.text() ?? '',
+                          focus: 'runners'
+                        })
+                    : undefined
+                }
               />
               <EffortPicker
                 efforts={chosenModel?.efforts ?? []}

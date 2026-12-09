@@ -263,7 +263,7 @@ function Modals() {
     case 'job':
       return <JobDialog jobId={modal.jobId} />
     case 'race':
-      return <RaceDialog paneId={modal.paneId} prompt={modal.prompt} />
+      return <RaceDialog paneId={modal.paneId} prompt={modal.prompt} focus={modal.focus} />
     case 'raceKeep':
       return <RaceKeepDialog raceId={modal.raceId} runnerId={modal.runnerId} />
   }

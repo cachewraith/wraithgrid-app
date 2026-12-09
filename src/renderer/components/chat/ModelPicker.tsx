@@ -13,10 +13,64 @@ import {
   type ChatMode,
   type ChatModel
 } from '@shared/chat'
-import { IconCheck, IconChevron } from '../icons'
+import {
+  IconCheck,
+  IconChevron,
+  IconList,
+  IconPencil,
+  IconRace,
+  IconShield,
+  IconSkip,
+  IconSparkle,
+  IconWarn
+} from '../icons'
 import { AGENT_CLI_SPECS, AGENT_PROVIDER_LABEL, type AgentCli } from '@shared/agent-clis'
 import { ProviderLogo } from '../ProviderLogo'
-import { modelTabs, tabOf, type ModelTab } from '../../lib/model-groups'
+import { modelTabs, shortModelLabel, tabOf, type ModelTab } from '../../lib/model-groups'
+
+/**
+ * A chip's words, and what it shows in a narrow message box instead (parts.css: the box's row
+ * under a width). The chip's tooltip always has the whole text.
+ */
+function Fit({ full, short }: { full: ReactNode; short: ReactNode }) {
+  return (
+    <>
+      <span className="mp-full">{full}</span>
+      <span className="mp-short" aria-hidden="true">
+        {short}
+      </span>
+    </>
+  )
+}
+
+/** Effort as bars, one more per level; Auto: all faint. */
+function EffortGlyph({ effort }: { effort: ChatEffort | null }) {
+  const n = effort ? CHAT_EFFORTS.indexOf(effort) + 1 : 0
+  return (
+    <svg className="mp-glyph" viewBox="0 0 15 12" aria-hidden="true">
+      {CHAT_EFFORTS.map((e, i) => (
+        <rect
+          key={e}
+          x={i * 3}
+          y={10 - i * 2}
+          width={2}
+          height={2 + i * 2}
+          rx={0.5}
+          opacity={i < n ? 1 : 0.3}
+        />
+      ))}
+    </svg>
+  )
+}
+
+const MODE_ICON: Record<ChatMode, () => ReactNode> = {
+  default: () => <IconShield small />,
+  acceptEdits: () => <IconPencil small />,
+  plan: () => <IconList small />,
+  auto: () => <IconSparkle small />,
+  dontAsk: () => <IconSkip small />,
+  bypassPermissions: () => <IconWarn small />
+}
 
 /** A chip that opens a list above it; Esc or a click outside closes it. */
 function ChipMenu({
@@ -165,7 +219,8 @@ export function ModelPicker({
   model,
   running,
   openSignal,
-  onModel
+  onModel,
+  onSeveral
 }: {
   /** What the CLI offered; empty until the chat's process said. */
   models: ChatModel[]
@@ -175,6 +230,8 @@ export function ModelPicker({
   running: string | null
   openSignal?: number
   onModel: (model: string | null) => void
+  /** "Send to several models…": the Race dialog with the box's text; no prop, no entry. */
+  onSeveral?: () => void
 }) {
   // `default` is the CLI's own "Default (recommended)" entry; picking it clears the choice.
   const chosen = models.find((m) => m.value === (model ?? 'default'))
@@ -185,41 +242,60 @@ export function ModelPicker({
       : (chosen?.label ?? model ?? running ?? 'Model')
   return (
     <ChipMenu
-      label={<span>{label}</span>}
+      label={<Fit full={label} short={shortModelLabel(label)} />}
       ariaLabel={`Model: ${label}. Change`}
       popLabel="Model"
       openSignal={openSignal}
       width={tabs ? 440 : 320}
     >
-      {(close) =>
-        models.length === 0 ? (
-          <div className="mp-empty">The model list appears once the chat has started.</div>
-        ) : tabs ? (
-          <ModelTabs
-            tabs={tabs}
-            value={model ?? 'default'}
-            onPick={(v) => {
-              onModel(v === 'default' ? null : v)
-              close()
-            }}
-          />
-        ) : (
-          <div className="mp-list" role="listbox" aria-label="Models">
-            {models.map((m) => (
-              <Option
-                key={m.value}
-                on={m.value === (model ?? 'default')}
-                name={m.label}
-                hint={m.description}
-                onPick={() => {
-                  onModel(m.value === 'default' ? null : m.value)
-                  close()
-                }}
-              />
-            ))}
-          </div>
-        )
-      }
+      {(close) => (
+        <>
+          {models.length === 0 ? (
+            <div className="mp-empty">The model list appears once the chat has started.</div>
+          ) : tabs ? (
+            <ModelTabs
+              tabs={tabs}
+              value={model ?? 'default'}
+              onPick={(v) => {
+                onModel(v === 'default' ? null : v)
+                close()
+              }}
+            />
+          ) : (
+            <div className="mp-list" role="listbox" aria-label="Models">
+              {models.map((m) => (
+                <Option
+                  key={m.value}
+                  on={m.value === (model ?? 'default')}
+                  name={m.label}
+                  hint={m.description}
+                  onPick={() => {
+                    onModel(m.value === 'default' ? null : m.value)
+                    close()
+                  }}
+                />
+              ))}
+            </div>
+          )}
+          {onSeveral ? (
+            <button
+              className="mp-opt mp-several"
+              onClick={() => {
+                close()
+                onSeveral()
+              }}
+            >
+              <IconRace small />
+              <span className="mp-txt">
+                <span className="mp-nm">Send to several models…</span>
+                <span className="mp-ds">
+                  The same message to 2–4 agents, each on its own branch
+                </span>
+              </span>
+            </button>
+          ) : null}
+        </>
+      )}
     </ChipMenu>
   )
 }
@@ -304,7 +380,7 @@ export function EffortPicker({
   const label = effort ? EFFORT_LABEL[effort] : 'Auto effort'
   return (
     <ChipMenu
-      label={<span>{label}</span>}
+      label={<Fit full={label} short={<EffortGlyph effort={effort} />} />}
       ariaLabel={`Effort: ${label}. Change`}
       popLabel="Effort"
       openSignal={openSignal}
@@ -356,11 +432,7 @@ export function ModePicker({
 }) {
   return (
     <ChipMenu
-      label={
-        <>
-          <span>{CHAT_MODE_LABEL[mode]}</span>
-        </>
-      }
+      label={<Fit full={CHAT_MODE_LABEL[mode]} short={MODE_ICON[mode]()} />}
       ariaLabel={`Mode: ${CHAT_MODE_LABEL[mode]}. Change (Shift+Tab)`}
       popLabel="Mode"
       className={`mode-chip mode-${mode}`}

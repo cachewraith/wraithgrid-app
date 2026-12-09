@@ -30,6 +30,7 @@ import {
   DIFF_WIDTH_MAX,
   DIFF_WIDTH_MIN,
   DRAWER_HEIGHT_MIN,
+  SNOOZE_UNTIL_PATTERN,
   DRAWER_HEIGHT_SAVED_MAX,
   FONT_SIZE_DEFAULT,
   FONT_SIZE_MAX,
@@ -121,7 +122,9 @@ export const paneSchema = z.object({
     })
     .nullable()
     .default(null)
-    .catch(null)
+    .catch(null),
+  settled: z.boolean().default(false).catch(false),
+  snoozeUntil: z.string().regex(SNOOZE_UNTIL_PATTERN).nullable().default(null).catch(null)
 })
 
 export const teamAgentSchema = z.object({
