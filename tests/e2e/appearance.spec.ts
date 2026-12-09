@@ -45,8 +45,8 @@ test('themes, accent and terminal colors apply live and persist; themes import a
     const themes = win.getByRole('radiogroup', { name: 'Theme' })
     for (const name of ['Wraith', 'Midnight', 'Clay', 'Daylight', 'Paper', 'Iris Light'])
       await expect(themes.getByRole('radio', { name })).toBeVisible()
-    // A new install starts on Graphite (#175).
-    await expect(themes.getByRole('radio', { name: 'Graphite', exact: true })).toHaveAttribute(
+    // A new install starts on Carbon (Graphite in #175).
+    await expect(themes.getByRole('radio', { name: 'Carbon', exact: true })).toHaveAttribute(
       'aria-checked',
       'true'
     )

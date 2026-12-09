@@ -28,9 +28,9 @@ describe('contrast (#24 theme editor)', () => {
     expect(contrastRatio(issues[0]!.fix, '#1f1b18')).toBeGreaterThanOrEqual(4.5)
   })
 
-  it('the #175 themes pass every check', () => {
-    const own = BUILT_IN_THEMES.filter((t) => t.id.startsWith('wg-'))
-    expect(own).toHaveLength(6)
+  it('the #175 themes and Carbon pass every check', () => {
+    const own = BUILT_IN_THEMES.filter((t) => t.id.startsWith('wg-') || t.id.startsWith('carbon'))
+    expect(own).toHaveLength(8)
     for (const t of own) expect(contrastIssues(t), t.id).toEqual([])
   })
 

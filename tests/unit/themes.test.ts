@@ -25,6 +25,8 @@ const minimal = {
 describe('built-in themes', () => {
   it('have every color and all terminal colors set', () => {
     expect(BUILT_IN_THEMES.map((t) => t.id)).toEqual([
+      'carbon',
+      'carbon-light',
       'wg-graphite-dark',
       'wg-graphite-light',
       'wg-iris-dark',
@@ -226,7 +228,8 @@ describe('theme style (#24)', () => {
         depth: 'deep',
         density: 'compact',
         motion: 'reduced',
-        frameGradient: true
+        frameGradient: true,
+        layout: 'lane'
       }
     })
     expect(r.ok).toBe(true)
@@ -249,6 +252,7 @@ describe('theme style (#24)', () => {
       { font: 'Comic Sans MS' },
       { chatTextSize: 30 },
       { motion: 'wild' },
+      { layout: 'grid' },
       { css: 'body { display: none }' },
       { font: "Geist'; } body { x: y" }
     ]) {
