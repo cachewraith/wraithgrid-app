@@ -569,7 +569,7 @@ pub(crate) fn current_branch(run: &dyn GitRunner, cwd: &Path) -> Result<Option<S
 }
 
 /// `origin` when there is one, else the first remote.
-fn pick_remote(run: &dyn GitRunner, cwd: &Path) -> Result<Option<String>, GitError> {
+pub(crate) fn pick_remote(run: &dyn GitRunner, cwd: &Path) -> Result<Option<String>, GitError> {
     let out = run.run(&["remote"], cwd, false)?;
     let remotes: Vec<&str> = out
         .split('\n')
@@ -583,8 +583,9 @@ fn pick_remote(run: &dyn GitRunner, cwd: &Path) -> Result<Option<String>, GitErr
     })
 }
 
-const DETACHED: &str = "Not on a branch (detached HEAD).";
-const UPSTREAM_ARGS: [&str; 4] = ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"];
+pub(crate) const DETACHED: &str = "Not on a branch (detached HEAD).";
+pub(crate) const UPSTREAM_ARGS: [&str; 4] =
+    ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"];
 
 /// Pushes the current branch, setting its upstream on the first push.
 pub fn push_branch(run: &dyn GitRunner, cwd: &Path) -> Result<String, String> {
@@ -607,7 +608,7 @@ pub fn push_branch(run: &dyn GitRunner, cwd: &Path) -> Result<String, String> {
 
 /// `(ahead, behind)` of HEAD against its upstream, from `git rev-list --left-right --count`
 /// (which prints `behind ahead`).
-fn ahead_behind(run: &dyn GitRunner, cwd: &Path) -> Result<(usize, usize), GitError> {
+pub(crate) fn ahead_behind(run: &dyn GitRunner, cwd: &Path) -> Result<(usize, usize), GitError> {
     let out = run.run(
         &["rev-list", "--left-right", "--count", "@{u}...HEAD"],
         cwd,
@@ -660,7 +661,7 @@ pub fn pull_branch(run: &dyn GitRunner, cwd: &Path) -> Result<String, String> {
     pull().unwrap_or_else(|e| Err(e.first_line()))
 }
 
-static REMOTE_URL: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static REMOTE_URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^(?:https://(?:[^@/]+@)?|ssh://git@|git@)(github\.com|gitlab\.com)[:/]([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+)/?$",
     )

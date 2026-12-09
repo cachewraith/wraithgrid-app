@@ -21,7 +21,8 @@ fn markdown_name_ok(n: &str) -> bool {
     !b.is_empty()
         && b.len() <= 79
         && b[0] != b'-'
-        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
 pub async fn handle(
@@ -90,7 +91,9 @@ mod tests {
     fn markdown_names() {
         assert!(markdown_name_ok("plan.md"));
         assert!(markdown_name_ok("plan-fix-login-2.md"));
-        for bad in ["", ".md", "-x.md", "../x.md", "a/b.md", "Plan.md", "x.txt", "x.md.exe", "x .md"] {
+        for bad in [
+            "", ".md", "-x.md", "../x.md", "a/b.md", "Plan.md", "x.txt", "x.md.exe", "x .md",
+        ] {
             assert!(!markdown_name_ok(bad), "{bad}");
         }
         assert!(!markdown_name_ok(&format!("{}.md", "a".repeat(80))));

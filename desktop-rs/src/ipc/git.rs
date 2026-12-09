@@ -19,11 +19,12 @@ use wraithgrid_core::paths::{
 use wraithgrid_core::prefs;
 use wraithgrid_git::{
     add_worktree_from, check_worktree, clone_repo, commit_all, commit_files, compare_trees,
-    copy_setup_files, discard_file, discard_runner, folder_facts, git_diff, git_log, git_show,
-    git_status, head_commit, is_own_worktree, keep_runner, list_branches, pull_branch,
-    pull_request_link, push_branch, remove_worktree, snapshot_tree, suggest_setup_command,
-    switch_branch, top_level_names, valid_commit_id, FolderFacts, GitCli, GitStatus, KeepHow,
-    SwitchTarget, WorktreeFrom,
+    copy_setup_files, create_pull_request, discard_file, discard_runner, folder_facts, gh_cli,
+    git_diff, git_log, git_show, git_status, head_commit, is_own_worktree, keep_runner,
+    list_branches, pr_draft, pull_branch, pull_request_link, push_branch, remove_worktree,
+    snapshot_tree, suggest_setup_command, switch_branch, top_level_names, valid_commit_id,
+    FolderFacts, GitCli, GitStatus, KeepHow, PrRequest, SwitchTarget, WorktreeFrom, PR_BODY_MAX,
+    PR_TITLE_MAX,
 };
 
 use super::fail;
@@ -90,6 +91,12 @@ fn action(r: Result<String, String>) -> Value {
         Ok(detail) => json!({ "ok": true, "detail": detail }),
         Err(e) => fail(e),
     }
+}
+
+/// gh on the login shell's PATH, like the panes' CLIs. Blocks until that PATH is known: call
+/// inside `blocking`.
+fn gh() -> GitCli {
+    gh_cli(Some(crate::sys::env::process_path()))
 }
 
 /// A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees, or one made in the
@@ -688,6 +695,51 @@ pub async fn handle(
                     }
                     Err(e) => fail(e),
                 },
+            }
+        }
+        // Pull requests through gh (wraithgrid-git's pr.rs).
+        "git:prDraft" => {
+            let Some(pane) = str_arg(&payload, "paneId", 200) else {
+                return invalid(fail("Could not read the branch"));
+            };
+            let Some(cwd) = pane_cwd(&config(app), pane) else {
+                return Some(Ok(gone()));
+            };
+            match blocking(move || pr_draft(&GitCli::default(), &gh(), &cwd)).await {
+                Ok(d) => json!({ "ok": true, "draft": d }),
+                Err(e) => fail(e),
+            }
+        }
+        "git:createPr" => {
+            let text = |key: &str, max: usize| {
+                payload
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .filter(|s| s.chars().count() <= max)
+                    .map(String::from)
+            };
+            let (Some(pane), Some(title), Some(body), Some(base), Some(draft)) = (
+                str_arg(&payload, "paneId", 200),
+                text("title", PR_TITLE_MAX),
+                text("body", PR_BODY_MAX),
+                str_arg(&payload, "base", 255),
+                payload.get("draft").and_then(Value::as_bool),
+            ) else {
+                return invalid(fail("Could not create the pull request"));
+            };
+            let Some(cwd) = pane_cwd(&config(app), pane) else {
+                return Some(Ok(gone()));
+            };
+            let req = PrRequest {
+                title,
+                body,
+                base: base.to_string(),
+                draft,
+            };
+            match blocking(move || create_pull_request(&GitCli::default(), &gh(), &cwd, &req)).await
+            {
+                Ok(c) => json!({ "ok": true, "url": c.url, "existed": c.existed }),
+                Err(e) => fail(e),
             }
         }
         "git:log" => {

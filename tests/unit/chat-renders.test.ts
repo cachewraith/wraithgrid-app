@@ -81,7 +81,8 @@ const pane = (id: string): Pane => ({
   effort: 'high',
   chatMode: 'default',
   teamAgentId: null,
-  pinned: false
+  pinned: false,
+  drawer: null
 })
 
 /** Turns of an answer and a finished tool each, then the turn is over. */

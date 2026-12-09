@@ -4,6 +4,9 @@ import { contractHome, expandHome, slugify } from '@shared/paths'
 import { stripAnsi } from '../../src/renderer/lib/ansi'
 import { AGENT_CLI_SPECS } from '@shared/agent-clis'
 import { LOGIN_PATTERN, deriveStatus, lastErrorLine } from '../../src/renderer/lib/status'
+import { drawerHeight } from '../../src/renderer/lib/drawer'
+import { drawerOwnerId, drawerPaneId } from '@shared/types'
+import { idSchema } from '@shared/schema'
 
 describe('launch args', () => {
   it('splits like a shell without expanding anything', () => {
@@ -75,5 +78,24 @@ describe('pane status', () => {
     )
     expect(lastErrorLine('just\nlines\n')).toBe('lines')
     expect(lastErrorLine('')).toBeNull()
+  })
+})
+
+describe('terminal drawer', () => {
+  it('draws 180px at least and 75% of the pane at most', () => {
+    expect(drawerHeight(280, 800)).toBe(280)
+    expect(drawerHeight(100, 800)).toBe(180)
+    expect(drawerHeight(900, 800)).toBe(600)
+    // Too short a pane for both: the 75% wins, so the chat keeps a quarter.
+    expect(drawerHeight(280, 200)).toBe(150)
+    expect(drawerHeight(320, 0)).toBe(320)
+  })
+
+  it('runs its shell under an id derived from the chat, still a valid pane id', () => {
+    expect(drawerPaneId('p-0123456789')).toBe('p-0123456789-drawer')
+    expect(drawerOwnerId('p-0123456789-drawer')).toBe('p-0123456789')
+    expect(drawerOwnerId('p-0123456789')).toBe('p-0123456789')
+    const long = 'x'.repeat(64)
+    expect(idSchema.safeParse(drawerPaneId(long)).success).toBe(true)
   })
 })

@@ -59,7 +59,8 @@ function setup(): {
     effort: 'high',
     chatMode: 'plan',
     teamAgentId: null,
-    pinned: false
+    pinned: false,
+    drawer: null
   }
   const ws: Workspace = {
     ...base.workspaces[0]!,

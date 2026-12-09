@@ -1,6 +1,7 @@
 // Git facts for a pane's folder (branch, changed files, diff, branches) and the few writes the
 // user asks for: a worktree for a new pane (and removing it), switching branch, commit, push,
-// pull and a pull-request link; and the commit history (a page at a time) with each commit's diff.
+// pull, a pull-request link or a pull request made through gh; and the commit history (a page
+// at a time) with each commit's diff.
 // git runs through an injected runner (execFile, never a shell), so parsing and argument
 // building stay unit-testable.
 import { existsSync } from 'node:fs'
@@ -16,13 +17,18 @@ import type {
   GitChange,
   GitCloneResult,
   GitCommit,
+  GitCreatePrArgs,
+  GitCreatePrResult,
   GitDiffResult,
   GitLogResult,
+  GitPrDraftResult,
   GitShowResult,
   GitStatus,
   GitWorktreeCheck,
-  GitWorktreeResult
+  GitWorktreeResult,
+  PrDraft
 } from '@shared/ipc-contract'
+import { PR_BODY_MAX, PR_TITLE_MAX } from '@shared/ipc-contract'
 
 /**
  * `slow`: a commit (hooks) or push (network) may take minutes, not the polling timeout. `env`
@@ -743,6 +749,211 @@ export async function pullRequestLink(
     const url = pullRequestUrl(await run(['remote', 'get-url', remote], cwd), branch)
     if (!url) return { ok: false, error: 'Pull requests open for GitHub and GitLab remotes only.' }
     return { ok: true, url }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
+// ---- Pull requests through gh (app-rs/crates/git/src/pr.rs) ---------------------------
+// gh runs as an argv array through its own runner, never a shell; its output is only parsed for
+// the link, never logged (`gh auth status` prints part of the token). github.com remotes only.
+
+/** Commit subjects put in a new pull request's body, at most. */
+export const PR_COMMITS_MAX = 50
+
+/** The web host of a remote URL (`github.com`, `gitlab.com`), or null for any other. */
+export function remoteHost(remoteUrl: string): string | null {
+  return (
+    /^(?:https:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)(github\.com|gitlab\.com)[:/][\w.-]+(?:\/[\w.-]+)+\/?$/.exec(
+      remoteUrl.trim()
+    )?.[1] ?? null
+  )
+}
+
+/** `for-each-ref --format=%(refname) refs/remotes/<remote>` → branch names, minus HEAD/current. */
+export function parseRemoteBranches(out: string, remote: string, current: string): string[] {
+  const prefix = `refs/remotes/${remote}/`
+  return out
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith(prefix))
+    .map((l) => l.slice(prefix.length))
+    .filter((b) => b && b !== 'HEAD' && b !== current)
+}
+
+/** The remote's HEAD (`symbolic-ref` output) when listed, else main, master, or the first. */
+export function defaultBase(symbolic: string, remote: string, bases: string[]): string {
+  const prefix = `refs/remotes/${remote}/`
+  const s = symbolic.trim()
+  const head = s.startsWith(prefix) ? s.slice(prefix.length) : ''
+  return [head, 'main', 'master'].find((b) => b && bases.includes(b)) ?? bases[0] ?? 'main'
+}
+
+/** The form's body: the commit subjects since the base, oldest first, as a list. */
+export function prBody(subjects: string): string {
+  return subjects
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, PR_COMMITS_MAX)
+    .map((s) => `- ${s}`)
+    .join('\n')
+}
+
+/** Why a title/body can't be sent, or null. */
+export function prTextProblem(title: string, body: string): string | null {
+  const t = title.trim()
+  if (!t) return 'Give the pull request a title.'
+  if ([...t].length > PR_TITLE_MAX || [...body].length > PR_BODY_MAX)
+    return 'The title or description is too long.'
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(t) || body.includes('\0'))
+    return 'The title can only be one line of text.'
+  return null
+}
+
+/** `gh pr create`'s argv: each value in its own `--flag=value` word, so `-…` stays text. */
+export function prCreateArgs(req: Omit<GitCreatePrArgs, 'paneId'>): string[] {
+  return [
+    'pr',
+    'create',
+    `--title=${req.title.trim()}`,
+    `--body=${req.body}`,
+    `--base=${req.base}`,
+    ...(req.draft ? ['--draft'] : [])
+  ]
+}
+
+/** The pull request link gh printed (the last `https://…/pull/N` word), or null. */
+export function parsePrUrl(out: string): string | null {
+  const words = out.split(/\s+/).map((w) => w.replace(/[.,]+$/, ''))
+  return words.reverse().find((w) => /^https:\/\/\S+\/pull\/\d+$/.test(w)) ?? null
+}
+
+const spawnFailed = (err: unknown): boolean => (err as { code?: unknown })?.code === 'ENOENT'
+
+/** gh's error as one line: its last line says what failed (earlier ones are warnings). */
+function ghError(err: unknown): string {
+  if (spawnFailed(err)) return 'gh is not installed.'
+  const e = err as { stderr?: string; message?: string }
+  const text = e.stderr?.trim() ? e.stderr : (e.message ?? '')
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  return (lines[lines.length - 1] ?? 'gh failed').slice(0, 300)
+}
+
+async function prTarget(
+  run: GitRunner,
+  cwd: string
+): Promise<{ branch: string; remote: string; github: boolean } | { error: string }> {
+  const branch = await currentBranch(run, cwd)
+  if (!branch) return { error: 'Not on a branch (detached HEAD).' }
+  const remote = await pickRemote(run, cwd)
+  if (!remote) return { error: 'This repository has no remote.' }
+  const url = await run(['remote', 'get-url', remote], cwd)
+  return { branch, remote, github: remoteHost(url) === 'github.com' }
+}
+
+async function remoteBranches(
+  run: GitRunner,
+  cwd: string,
+  remote: string,
+  branch: string
+): Promise<string[]> {
+  const out = await run(['for-each-ref', '--format=%(refname)', `refs/remotes/${remote}`], cwd)
+  return parseRemoteBranches(out, remote, branch)
+}
+
+/** Whether gh can make the pull request, and the form's starting values when it can. */
+export async function prDraft(
+  run: GitRunner,
+  gh: GitRunner,
+  cwd: string
+): Promise<GitPrDraftResult> {
+  try {
+    const t = await prTarget(run, cwd)
+    if ('error' in t) return { ok: false, error: t.error }
+    const draft: PrDraft = {
+      gh: 'not-github',
+      branch: t.branch,
+      base: '',
+      bases: [],
+      title: '',
+      body: ''
+    }
+    if (!t.github) return { ok: true, draft }
+    try {
+      await gh(['auth', 'status', '--hostname', 'github.com'], cwd)
+      draft.gh = 'ready'
+    } catch (err) {
+      draft.gh = spawnFailed(err) ? 'missing' : 'signed-out'
+    }
+    if (draft.gh !== 'ready') return { ok: true, draft }
+    const quiet = (p: Promise<string>): Promise<string> => p.catch(() => '')
+    draft.bases = await remoteBranches(run, cwd, t.remote, t.branch).catch(() => [])
+    const head = await quiet(run(['symbolic-ref', '--quiet', `refs/remotes/${t.remote}/HEAD`], cwd))
+    draft.base = defaultBase(head, t.remote, draft.bases)
+    draft.title =
+      [...(await quiet(run(['log', '-1', '--format=%s'], cwd))).trim()]
+        .slice(0, PR_TITLE_MAX)
+        .join('') || t.branch
+    if (draft.bases.includes(draft.base)) {
+      const range = `refs/remotes/${t.remote}/${draft.base}..HEAD`
+      const args = [
+        'log',
+        '--format=%s',
+        '--no-merges',
+        '--reverse',
+        `--max-count=${PR_COMMITS_MAX}`
+      ]
+      draft.body = prBody(await quiet(run([...args, range], cwd)))
+    }
+    return { ok: true, draft }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
+/**
+ * Pushes the branch if the remote lacks some of it, then `gh pr create` in `cwd`. The base must
+ * be one of the remote's branches as git lists them.
+ */
+export async function createPullRequest(
+  run: GitRunner,
+  gh: GitRunner,
+  cwd: string,
+  req: Omit<GitCreatePrArgs, 'paneId'>
+): Promise<GitCreatePrResult> {
+  const problem = prTextProblem(req.title, req.body)
+  if (problem) return { ok: false, error: problem }
+  try {
+    const t = await prTarget(run, cwd)
+    if ('error' in t) return { ok: false, error: t.error }
+    if (!t.github)
+      return { ok: false, error: 'Pull requests are made in the app for GitHub remotes only.' }
+    if (!(await remoteBranches(run, cwd, t.remote, t.branch)).includes(req.base))
+      return { ok: false, error: `${t.remote} has no branch ${req.base}.` }
+    const unpushed = await run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], cwd)
+      .then(async () => (await aheadBehind(run, cwd)).ahead > 0)
+      .catch(() => true)
+    if (unpushed) {
+      const pushed = await pushBranch(run, cwd)
+      if (!pushed.ok) return pushed
+    }
+    try {
+      const url = parsePrUrl(await gh(prCreateArgs(req), cwd, { slow: true }))
+      return url
+        ? { ok: true, url, existed: false }
+        : { ok: false, error: 'gh made no pull request link.' }
+    } catch (err) {
+      // A second Create, or one made elsewhere: gh names the open one.
+      const stderr = String((err as { stderr?: unknown })?.stderr ?? '')
+      const url = parsePrUrl(stderr)
+      if (url && stderr.includes('already exists')) return { ok: true, url, existed: true }
+      return { ok: false, error: ghError(err) }
+    }
   } catch (err) {
     return { ok: false, error: firstLine(err) }
   }

@@ -1085,3 +1085,66 @@ input[type='range'] {
 .cmsg.user .cmsg-time {
   text-align: right;
 }
+
+/* ---- A chat's terminal drawer: docked under the chat, a 1px hairline on top, a
+   6px strip over it to resize. Color only while that strip is hovered or held. -------------- */
+.pdrawer {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+  background: var(--term-bg, var(--term));
+}
+.pdrawer[hidden] {
+  display: none;
+}
+.pdrawer-grip {
+  position: absolute;
+  z-index: 2;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.pdrawer-grip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: transparent;
+  transition: background-color var(--ui-time) var(--ui-ease);
+}
+.pdrawer-grip:hover::after,
+.pdrawer-grip:focus-visible::after,
+.pdrawer-grip.on::after {
+  background: var(--line2);
+}
+.pdrawer-grip:focus-visible {
+  outline: 0;
+}
+.pdrawer-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 6px 0 14px;
+  font-size: 11.5px;
+  color: var(--fa);
+}
+.pdrawer-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdrawer > .pdrawer-term {
+  padding: 0 4px 6px 14px;
+}

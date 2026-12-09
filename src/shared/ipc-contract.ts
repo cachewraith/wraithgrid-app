@@ -220,6 +220,17 @@ export const gitCommitArgs = z.object({
   /** Only these files (as the diff lists them); null commits everything. */
   files: z.array(z.string().min(1).max(4096)).min(1).max(5000).nullable().default(null)
 })
+/** A pull request made in the app through gh; main checks the base against git's own list. */
+export const PR_TITLE_MAX = 256
+export const PR_BODY_MAX = 65_536
+export const gitCreatePrArgs = z.object({
+  paneId: idSchema,
+  title: z.string().max(PR_TITLE_MAX),
+  body: z.string().max(PR_BODY_MAX),
+  base: z.string().min(1).max(255),
+  draft: z.boolean()
+})
+export type GitCreatePrArgs = z.infer<typeof gitCreatePrArgs>
 export const gitDiscardArgs = z.object({
   paneId: idSchema,
   path: z.string().min(1).max(4096),
@@ -579,6 +590,24 @@ export interface FolderFacts {
 }
 
 export type GitActionResult = { ok: true; detail: string } | { ok: false; error: string }
+/**
+ * Whether `gh` can make the pull request (else the compare page opens, saying why) and the
+ * form's starting values: title = last commit subject, body = commit subjects since `base`.
+ */
+export type GhState = 'ready' | 'missing' | 'signed-out' | 'not-github'
+export interface PrDraft {
+  gh: GhState
+  branch: string
+  /** The remote's default branch, one of `bases`. */
+  base: string
+  bases: string[]
+  title: string
+  body: string
+}
+export type GitPrDraftResult = { ok: true; draft: PrDraft } | { ok: false; error: string }
+/** `existed`: gh said the branch already had this open pull request. */
+export type GitCreatePrResult =
+  { ok: true; url: string; existed: boolean } | { ok: false; error: string }
 /** `existing`: the folder already held a clone of that repository and is used as it is. */
 export type GitCloneResult =
   { ok: true; dir: string; existing: boolean } | { ok: false; error: string }
@@ -898,6 +927,10 @@ export interface WraithApi {
     show(paneId: string, sha: string): Promise<GitShowResult>
     /** Opens the pull-request page for the pane's branch in the browser. */
     openPullRequest(paneId: string): Promise<GitActionResult>
+    /** Whether gh can make a pull request here, and the form's starting values. */
+    prDraft(paneId: string): Promise<GitPrDraftResult>
+    /** Pushes the branch if needed, then `gh pr create` in the pane's folder. */
+    createPullRequest(req: GitCreatePrArgs): Promise<GitCreatePrResult>
     /** Branch and uncommitted count of a Wraithgrid worktree, before removing it. */
     checkWorktree(
       cwd: string
