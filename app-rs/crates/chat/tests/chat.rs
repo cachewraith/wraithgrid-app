@@ -419,6 +419,15 @@ fn describes_tools_by_kind() {
         None
     );
     assert_eq!(describe_claude_tool("mcp__x__y", &json!({})).preview, None);
+    // A proposed plan goes as its markdown (the plan card), not as JSON.
+    let plan = describe_claude_tool("ExitPlanMode", &json!({ "plan": "# Fix\n- a \"b\"" }));
+    assert_eq!(plan.subtitle, "# Fix");
+    assert_eq!(
+        plan.preview,
+        Some(ToolPreview::Code {
+            text: "# Fix\n- a \"b\"".into()
+        })
+    );
 }
 
 #[test]

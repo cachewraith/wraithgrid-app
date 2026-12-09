@@ -5,6 +5,7 @@ import {
   bindingProblem,
   chord,
   chordKeys,
+  isFindKey,
   isReplyKey,
   isVoiceKey,
   matchShortcut,
@@ -176,5 +177,18 @@ describe('isVoiceKey (#185)', () => {
     expect(isVoiceKey(ctrlShift('KeyM', 'M'), true)).toBe(false)
     expect(isVoiceKey(key({ code: 'KeyM', metaKey: true, shiftKey: true }), true)).toBe(true)
     expect(match(ctrlShift('KeyM', 'M'))).toBeNull()
+  })
+})
+
+describe('isFindKey (find in chat)', () => {
+  it('is Ctrl+F, or ⌘F on macOS, and never an app shortcut (a terminal keeps it)', () => {
+    expect(isFindKey(key({ code: 'KeyF', key: 'f', ctrlKey: true }), false)).toBe(true)
+    expect(isFindKey(ctrlShift('KeyF', 'F'), false)).toBe(false)
+    expect(isFindKey(key({ code: 'KeyF', key: 'f', ctrlKey: true }), true)).toBe(false)
+    expect(isFindKey(key({ code: 'KeyF', key: 'f', metaKey: true }), true)).toBe(true)
+    expect(isFindKey(key({ code: 'KeyF', key: 'f', ctrlKey: true, altKey: true }), false)).toBe(
+      false
+    )
+    expect(match(key({ code: 'KeyF', key: 'f', ctrlKey: true }))).toBeNull()
   })
 })

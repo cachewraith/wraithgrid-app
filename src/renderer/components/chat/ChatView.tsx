@@ -53,6 +53,12 @@ import { waitsItsTurn } from '../../lib/chat-queue'
 import { RunLine } from './RunLine'
 import { ApprovalBar, ToolCard } from './ToolCard'
 import { useFold } from './useFold'
+import { PlanCard } from './PlanCard'
+import { TurnFiles } from './TurnFiles'
+import { FindBar } from './FindBar'
+import { planOf } from '../../lib/chat-plan'
+import { turnEdits, type TurnEdits } from '../../lib/turn-edits'
+import { IS_MAC, isFindKey } from '../../app/shortcuts'
 
 interface Props {
   paneId: string
@@ -306,7 +312,8 @@ const Item = memo(function Item({
   visible,
   cwd,
   home,
-  dir
+  dir,
+  edits
 }: {
   paneId: string
   item: ChatItem
@@ -317,6 +324,8 @@ const Item = memo(function Item({
   home: string
   /** The folder a step ran in, when it is worth saying. */
   dir: string
+  /** A finished turn's: the files it changed. */
+  edits?: TurnEdits
 }) {
   const thinkingView = usePref('thinkingView')
   const showTimes = usePref('showTimes')
@@ -377,8 +386,14 @@ const Item = memo(function Item({
           <div className="cthink-body">{item.text}</div>
         </details>
       ) : null
-    case 'tool':
-      return <ToolCard item={item} live={live} cwd={cwd} home={home} dir={dir} />
+    case 'tool': {
+      const plan = planOf(item)
+      return plan !== null ? (
+        <PlanCard paneId={paneId} item={item} plan={plan} live={live} />
+      ) : (
+        <ToolCard item={item} live={live} cwd={cwd} home={home} dir={dir} />
+      )
+    }
     case 'notice':
       return item.level === 'divider' ? (
         <div className="cdiv" role="separator" aria-label={item.text}>
@@ -387,8 +402,8 @@ const Item = memo(function Item({
       ) : (
         <div className={`cnote ${item.level}`}>{item.text}</div>
       )
-    case 'turn':
-      return item.error ? (
+    case 'turn': {
+      const foot = item.error ? (
         <div className="cnote error">{item.error}</div>
       ) : item.durationMs !== null || item.costUsd !== null ? (
         <div className="cturn">
@@ -400,6 +415,15 @@ const Item = memo(function Item({
             .join(' · ')}
         </div>
       ) : null
+      return edits ? (
+        <>
+          <TurnFiles paneId={paneId} edits={edits} />
+          {foot}
+        </>
+      ) : (
+        foot
+      )
+    }
   }
 })
 
@@ -565,6 +589,7 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
   // Runs of steps (#181): which are folded, and what their lines say.
   const thinking = usePref('thinkingView')
   const fold = usePref('toolView') === 'collapsed'
+  const toolCalls = usePref('chatToolCalls')
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(() => new Set())
   const [held, setHeld] = useState<ReadonlySet<string> | null>(null)
   const { items: all, busy, turnStartedAt } = thread
@@ -575,13 +600,36 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
         turnStartedAt,
         thinking,
         fold,
+        toolCalls,
         open: openRuns,
         held,
         cwd: cwdAbs,
         home
       }),
-    [all, busy, turnStartedAt, thinking, fold, openRuns, held, cwdAbs, home]
+    [all, busy, turnStartedAt, thinking, fold, toolCalls, openRuns, held, cwdAbs, home]
   )
+  // What each finished turn changed: the same objects while its steps are, so rows keep still.
+  const edits = useMemo(() => turnEdits(all, cwdAbs), [all, cwdAbs])
+  // Find in chat (Ctrl+F / ⌘F) while this chat is focused; a focused terminal keeps the key.
+  const [find, setFind] = useState(0)
+  useEffect(() => {
+    if (!focused || !visible || first) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (!isFindKey(e, IS_MAC)) return
+      const at = e.target instanceof Element ? e.target : null
+      if (at?.closest('.xterm') || store.getState().modal) return
+      e.preventDefault()
+      e.stopPropagation()
+      setFind((n) => n + 1)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [focused, visible, first, store])
+  const closeFind = useCallback((): void => {
+    setFind(0)
+    boxRef.current?.focus()
+  }, [])
+  const findAway = useCallback((): void => pause(true), [pause])
   // Up in the chat, nothing more folds until the reader is back at its end.
   if (follow.away && held === null) setHeld(plan.folds)
   else if (!follow.away && held !== null) setHeld(null)
@@ -674,6 +722,7 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
                       folded={folded}
                       end={end}
                       dir={dir}
+                      edits={it.kind === 'turn' ? edits.get(it.id) : undefined}
                     />
                   </Fragment>
                 )
@@ -694,6 +743,15 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
           {thread.background.length ? <BackgroundTasks tasks={thread.background} /> : null}
         </div>
       </div>
+      {find && !first ? (
+        <FindBar
+          scrollRef={scrollRef}
+          signal={find}
+          focused={focused}
+          onScrollAway={findAway}
+          onClose={closeFind}
+        />
+      ) : null}
       <ReplyButton root={scrollRef} onReply={reply} />
       <JumpToLatest show={follow.away} fresh={follow.fresh} onJump={follow.jump} />
       {first ? (

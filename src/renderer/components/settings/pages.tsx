@@ -690,6 +690,12 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           ]),
           prefPick('thinkingView', 'Thinking', ['Collapsed', 'Hidden', 'Open']),
           prefPick('toolView', 'Tool calls', ['Collapsed', 'Open']),
+          prefPick(
+            'chatToolCalls',
+            'Tool calls shown',
+            ['All', 'Hide successful', 'Zen'],
+            'Zen keeps only the answers, questions, failures and the files changed.'
+          ),
           prefSwitch('wrapCode', 'Wrap long code lines'),
           prefSwitch('showTimes', 'Show message times', 'For messages from now on.')
         ]

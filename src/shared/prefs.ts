@@ -65,6 +65,7 @@ export const PREFS = {
   chatTextSize: num(0, 0, 13, 14, 15, 16, 17),
   thinkingView: one('collapsed', 'hidden', 'open'),
   toolView: one('collapsed', 'open'),
+  chatToolCalls: one('all', 'hideSuccessful', 'zen'),
   wrapCode: bool(false),
   showTimes: bool(false),
   // Usage and limits
