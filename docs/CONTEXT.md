@@ -79,7 +79,7 @@ react-resizable-panels, @dnd-kit. Tests: Vitest (unit), Playwright (Electron e2e
 - `docs/REQUIREMENTS.md`: original requirements (FR-*/NFR-* IDs); `docs/screenshots/`
 
 
-- Carbon look + features (2026-12-09): `styles/lane.css` (lane layout, only under `:root[data-layout='lane']`); `chat/{PlanCard,TurnFiles,FindBar,StashMenu}.tsx` + `lib/{chat-plan,turn-edits,chat-find,drafts,stash,project-actions,drawer}.ts`; `TerminalDrawer.tsx` (host pty `<paneId>-drawer`, `drawerOwnerId` in types.ts + config.rs); `ProjectActionsSection.tsx` + `ActionsButton.tsx`; `app-rs/crates/git/src/pr.rs` (gh pull requests, `git:prDraft`/`git:createPr`)
+- Carbon look + features (2026-12-09): `styles/lane.css` (lane layout, only under `:root[data-layout='lane']`); `chat/{PlanCard,TurnFiles,FindBar,StashMenu}.tsx` + `lib/{chat-plan,turn-edits,chat-find,drafts,stash,project-actions,drawer}.ts`; `TerminalDrawer.tsx` (host pty `<paneId>-drawer`, `drawerOwnerId` in types.ts + config.rs); `ProjectActionsSection.tsx` + `ActionsButton.tsx`; `app-rs/crates/git/src/pr.rs` (gh pull requests, `git:prDraft`/`git:createPr`) + `review.rs` (diff sources, PR view, issues: `git:sourceDiff`/`git:prView`/`git:issues`/`git:issue`; `GitReview.tsx`); `chat/SideChat.tsx` (`<paneId>-side`, `ownerPaneId`/`pane_owner`), `lib/{fork,read-aloud,speech-player,snooze}.ts`, `desktop-rs/src/speech.rs` (`voice:speak`)
 
 ## Conventions
 - Conventional commits: `type(scope): summary`.
@@ -189,7 +189,7 @@ react-resizable-panels, @dnd-kit. Tests: Vitest (unit), Playwright (Electron e2e
 - Worktree PORT (#168) is only an env var: a dev server that ignores it (Vite) needs `--port $PORT` in the preview command. Race diffs come from `snapshot`/`snapshotTree` (throwaway GIT_INDEX_FILE): never stage in a runner's own index.
 - Tauri: the renderer gets config from Rust (`app-rs/crates/core/src/config.rs`), NOT through zod: every field `workspaceSchema`/`configSchema` defaults must also be emitted by Rust (parsed field or default), or the renderer sees `undefined` (2.8.0 black window: `races`). e2e runs Electron (zod) and can't catch this; run the built Tauri app on a fresh profile before a release.
 ## Current focus
-Carbon look + features (2026-12-09, branch feat/carbon-lane-features-20261209, unreleased): Carbon themes + lane layout, plan card, turn files row, find in chat, tool-call visibility, pinned chats, drafts, stash, project actions, gh pull requests, terminal drawer.
+Carbon look + features (2026-12-09, branch feat/carbon-lane-features-20261209, unreleased): Carbon themes + lane layout, plan card, turn files row, find in chat, tool-call visibility, pinned chats, drafts, stash, project actions, gh pull requests, terminal drawer; then diff sources + PR/Issues tabs, fork, side chats, read aloud, settle/snooze, usage ranges.
 v2.15.0 (2026-12-05): turn settle wait (#189), Spine timeline (#191), nested lists (#192), reset dates (#190), Warm sound (#193).
 Usage statistics for the admin portal (2026-12-05, uncommitted): `POST /v1/usage`, Settings → Data and storage → Share usage statistics.
 v2.11.0 (2026-12-01): tool steps fold to one line (#181, `lib/chat-steps.ts`), project icons in search (#180), sidebar usage follows the chat under the pointer.
