@@ -133,6 +133,52 @@ export function lineNumbers(lines: DiffLine[]): LineNos[] {
   })
 }
 
+/** One side of a split row: the line's text and its number in that version of the file. */
+export interface SplitSide {
+  text: string
+  n: number | null
+  /** Removed (left) or added (right); false for context, which both sides show. */
+  changed: boolean
+}
+
+/** A row of the split view: old on the left, new on the right, or a full-width header. */
+export type SplitRow =
+  | { kind: 'pair'; left: SplitSide | null; right: SplitSide | null }
+  | { kind: 'hunk' | 'meta'; text: string }
+
+/**
+ * The split view's rows: context lines on both sides with their own numbers; a run of removed
+ * lines and the added lines after it line up row by row (the longer run leaves the other side
+ * empty), so a changed line sits beside what replaced it.
+ */
+export function splitRows(lines: DiffLine[]): SplitRow[] {
+  const rows: SplitRow[] = []
+  const nos = lineNumbers(lines)
+  let del: SplitSide[] = []
+  let add: SplitSide[] = []
+  const flush = (): void => {
+    for (let i = 0; i < Math.max(del.length, add.length); i++)
+      rows.push({ kind: 'pair', left: del[i] ?? null, right: add[i] ?? null })
+    del = []
+    add = []
+  }
+  lines.forEach((l, i) => {
+    const no = nos[i]!
+    if (l.kind === 'del') return void del.push({ text: l.text, n: no.old, changed: true })
+    if (l.kind === 'add') return void add.push({ text: l.text, n: no.new, changed: true })
+    flush()
+    if (l.kind === 'hunk' || l.kind === 'meta') rows.push({ kind: l.kind, text: l.text })
+    else
+      rows.push({
+        kind: 'pair',
+        left: { text: l.text, n: no.old, changed: false },
+        right: { text: l.text, n: no.new, changed: false }
+      })
+  })
+  flush()
+  return rows
+}
+
 /** Two fetches of a folder's changes say the same: the panel keeps what it shows (#139). */
 export function sameDiff(a: GitDiffResult, b: GitDiffResult): boolean {
   if (!a.ok || !b.ok) return !a.ok && !b.ok && a.error === b.error

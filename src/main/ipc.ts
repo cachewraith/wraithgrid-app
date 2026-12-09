@@ -44,6 +44,13 @@ import {
   updateNotesArgs,
   gitPaneArgs,
   gitCreatePrArgs,
+  gitSourceDiffArgs,
+  gitIssuesArgs,
+  gitIssueArgs,
+  type GitSourceDiffResult,
+  type GitPrViewResult,
+  type GitIssuesResult,
+  type GitIssueResult,
   projectIconArgs,
   gitWorktreeAddArgs,
   gitCloneArgs,
@@ -209,6 +216,7 @@ import {
   type GitRunner
 } from './git'
 import { folderFacts, NO_FOLDER } from './git-folder'
+import { branchDiff, issueList, issueView, prView } from './git-review'
 import {
   accountsRoot,
   isStrictlyInside,
@@ -1665,6 +1673,60 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       return createPullRequest(deps.git, gh, cwd, req)
     },
     fail('Could not create the pull request')
+  )
+
+  // The Changes panel's read-only sources (git-review.ts; a turn's from the checkpoints).
+  handle(
+    IPC.gitSourceDiff,
+    gitSourceDiffArgs,
+    async (a): Promise<GitSourceDiffResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      const plain = store.get().settings.prefs.diffIgnoreWhitespace
+      if (a.source === 'branch') return branchDiff(deps.git, cwd, plain)
+      const here = localCwd(a.paneId)
+      if (!here || !deps.checkpoints) return fail('This chat’s turns have no checkpoints here.')
+      return deps.checkpoints.turnDiff(a.paneId, here, plain)
+    },
+    fail('Could not read the diff')
+  )
+
+  // Pull request review and issues through gh (git-review.ts).
+  handle(
+    IPC.gitPrView,
+    gitPaneArgs,
+    async (a): Promise<GitPrViewResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return prView(deps.git, gh, cwd)
+    },
+    fail('Could not read the pull request')
+  )
+
+  handle(
+    IPC.gitIssues,
+    gitIssuesArgs,
+    async (a): Promise<GitIssuesResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return issueList(deps.git, gh, cwd, a.state)
+    },
+    fail('Could not list the issues')
+  )
+
+  handle(
+    IPC.gitIssue,
+    gitIssueArgs,
+    async (a): Promise<GitIssueResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return issueView(deps.git, gh, cwd, a.number)
+    },
+    fail('Could not read the issue')
   )
 
   // ---- Shells ----------------------------------------------------------------------

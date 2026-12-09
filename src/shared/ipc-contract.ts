@@ -231,6 +231,16 @@ export const gitCreatePrArgs = z.object({
   draft: z.boolean()
 })
 export type GitCreatePrArgs = z.infer<typeof gitCreatePrArgs>
+/** The Changes panel's read-only sources: the chat's last turn, or the whole branch. */
+export const DIFF_SOURCES = ['turn', 'branch'] as const
+export type DiffSourceKind = (typeof DIFF_SOURCES)[number]
+export const gitSourceDiffArgs = z.object({ paneId: idSchema, source: z.enum(DIFF_SOURCES) })
+/** The repository's issues through gh (Issues tab). */
+export const gitIssuesArgs = z.object({ paneId: idSchema, state: z.enum(['open', 'closed']) })
+export const gitIssueArgs = z.object({
+  paneId: idSchema,
+  number: z.number().int().min(1).max(1_000_000_000)
+})
 export const gitDiscardArgs = z.object({
   paneId: idSchema,
   path: z.string().min(1).max(4096),
@@ -608,6 +618,59 @@ export type GitPrDraftResult = { ok: true; draft: PrDraft } | { ok: false; error
 /** `existed`: gh said the branch already had this open pull request. */
 export type GitCreatePrResult =
   { ok: true; url: string; existed: boolean } | { ok: false; error: string }
+/**
+ * A read-only patch for Last turn / Branch: `base` = the turn's id or `origin/main`; `live` =
+ * the new side is the work tree now (a running turn); `at` = the turn's checkpoint time (s).
+ */
+export type GitSourceDiffResult =
+  | { ok: true; patch: string; truncated: boolean; base: string; live: boolean; at: number | null }
+  | { ok: false; error: string }
+export type PrState = 'open' | 'draft' | 'merged' | 'closed'
+export type CheckState = 'pass' | 'fail' | 'pending' | 'skipped' | 'neutral'
+/** A comment on a pull request or issue; `at` is an ISO time or ''. */
+export interface GhComment {
+  author: string
+  body: string
+  at: string
+}
+/** The branch's pull request as gh reads it (links: https only, the page github.com only). */
+export interface PrView {
+  number: number
+  title: string
+  body: string
+  state: PrState
+  url: string
+  head: string
+  base: string
+  reviewDecision: 'approved' | 'changes-requested' | 'review-required' | null
+  mergeable: 'mergeable' | 'conflicting' | null
+  checks: { name: string; state: CheckState; url: string | null }[]
+  reviews: (GhComment & { state: string })[]
+  comments: GhComment[]
+}
+/** `pr` null: gh found no pull request for the branch, or `gh` says why it can't be asked. */
+export type GitPrViewResult =
+  { ok: true; gh: GhState; pr: PrView | null } | { ok: false; error: string }
+export interface IssueRow {
+  number: number
+  title: string
+  labels: string[]
+  author: string
+  updatedAt: string
+  url: string
+}
+export type GitIssuesResult =
+  { ok: true; gh: GhState; issues: IssueRow[] } | { ok: false; error: string }
+export interface IssueView {
+  number: number
+  title: string
+  body: string
+  author: string
+  labels: string[]
+  comments: GhComment[]
+  url: string
+}
+export type GitIssueResult = { ok: true; issue: IssueView } | { ok: false; error: string }
 /** `existing`: the folder already held a clone of that repository and is used as it is. */
 export type GitCloneResult =
   { ok: true; dir: string; existing: boolean } | { ok: false; error: string }
@@ -931,6 +994,14 @@ export interface WraithApi {
     prDraft(paneId: string): Promise<GitPrDraftResult>
     /** Pushes the branch if needed, then `gh pr create` in the pane's folder. */
     createPullRequest(req: GitCreatePrArgs): Promise<GitCreatePrResult>
+    /** The chat's last turn (its checkpoint against its end or now), or the whole branch. */
+    sourceDiff(paneId: string, source: DiffSourceKind): Promise<GitSourceDiffResult>
+    /** The branch's pull request through gh, with checks, reviews and comments. */
+    prView(paneId: string): Promise<GitPrViewResult>
+    /** The repository's open or closed issues through gh (50 at most). */
+    issues(paneId: string, state: 'open' | 'closed'): Promise<GitIssuesResult>
+    /** One issue with its comments. */
+    issue(paneId: string, number: number): Promise<GitIssueResult>
     /** Branch and uncommitted count of a Wraithgrid worktree, before removing it. */
     checkWorktree(
       cwd: string

@@ -1,6 +1,8 @@
 //! Git for Wraithgrid's panes (port of `src/main/git.ts` and the renderer's `diff.ts` and
 //! `commit-graph.ts`): status, diff, commit, push/pull, branches, worktrees and history, a
-//! clone for a new project, pull requests through `gh` (pr.rs), checkpoints to rewind a chat turn, what a new worktree is set up
+//! clone for a new project, pull requests through `gh` (pr.rs), the Changes panel's branch diff
+//! and its pull request / issues reading through `gh` (review.rs), checkpoints to rewind a chat
+//! turn (and its Last turn diff), what a new worktree is set up
 //! with and races across worktrees (#168), plus the pure parsing the Changes panel draws from. No UI here;
 //! every git call is blocking, so callers run it off the UI thread.
 
@@ -14,13 +16,14 @@ mod git;
 mod history;
 mod pr;
 mod race;
+mod review;
 mod runner;
 mod setup;
 
 pub use checkpoint::{
     checkpoint_ref, delete_checkpoints, mark_turn_end, prune_checkpoints, prune_checkpoints_before,
-    rewind_files, rewind_preview, snapshot, FileChange, RewindFile, RewindPlan, Snapshot,
-    Unavailable, CHECKPOINTS_KEPT,
+    rewind_files, rewind_preview, snapshot, turn_diff, FileChange, RewindFile, RewindPlan,
+    Snapshot, Unavailable, CHECKPOINTS_KEPT,
 };
 pub use clone::{clone_repo, repo_dir_name, valid_clone_url, Cloned, CLONE_URL_MAX};
 pub use commit_graph::{layout_graph, ref_labels, Edge, GraphCommit, GraphRow, RefKind, RefLabel};
@@ -39,6 +42,12 @@ pub use pr::{
 pub use race::{
     compare_trees, discard_runner, head_commit, keep_runner, parse_numstat, snapshot_tree,
     DiffStat, KeepHow, RaceDiff,
+};
+pub use review::{
+    branch_diff, github_repo, issue_list, issue_view, parse_check, parse_issue_list,
+    parse_issue_view, parse_pr_view, pr_view, safe_url, CheckState, GhComment, IssueList, IssueRow,
+    IssueView, PrCheck, PrLookup, PrReview, PrState, PrView, SourceDiff, GH_BODY_MAX,
+    GH_COMMENT_MAX, GH_ROWS_MAX, GH_TITLE_MAX, ISSUES_LIMIT,
 };
 pub use runner::{GitCli, GitError, GitRunner};
 pub use setup::{

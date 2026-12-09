@@ -171,17 +171,7 @@ pub fn git_diff(
     // of it is refused rather than losing what was not shown. Without the list there is no
     // choosing files; the diff still stands.
     let changes = list_changes(run, cwd).map_or_else(|_| Vec::new(), |l| l.changes);
-    // The prefixes and renames as the panel reads them, whatever the user's git config says.
-    let mut how = vec![
-        "--no-color",
-        "--no-ext-diff",
-        "-M",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-    ];
-    if ignore_whitespace {
-        how.push("-w");
-    }
+    let how = diff_args(ignore_whitespace);
     let head = [&["diff", "HEAD"][..], &how].concat();
     let (patch, over) = match run.run(&head, cwd, false) {
         Ok(p) => (p, false),
@@ -206,6 +196,42 @@ pub fn git_diff(
         },
         truncated,
         changes,
+    })
+}
+
+/// How every patch the Changes panel reads is made: the prefixes and renames as the panel
+/// parses them, whatever the user's git config says; `-w` when whitespace is hidden.
+pub(crate) fn diff_args(ignore_whitespace: bool) -> Vec<&'static str> {
+    let mut how = vec![
+        "--no-color",
+        "--no-ext-diff",
+        "-M",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ];
+    if ignore_whitespace {
+        how.push("-w");
+    }
+    how
+}
+
+/// A patch git prints, cut at [`DIFF_MAX_BYTES`] (or where the runner's buffer ran out),
+/// with whether it was cut.
+pub(crate) fn read_patch(
+    run: &dyn GitRunner,
+    args: &[&str],
+    cwd: &Path,
+) -> Result<(String, bool), GitError> {
+    let (patch, over) = match run.run(args, cwd, false) {
+        Ok(p) => (p, false),
+        Err(e) if e.overflowed => (e.stdout, true),
+        Err(e) => return Err(e),
+    };
+    let truncated = over || patch.len() > DIFF_MAX_BYTES;
+    Ok(if truncated {
+        (cut(&patch, DIFF_MAX_BYTES).to_string(), true)
+    } else {
+        (patch, false)
     })
 }
 

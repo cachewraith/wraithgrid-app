@@ -5,7 +5,7 @@ import { IconChevron } from '../icons'
 
 /**
  * Under a finished turn that edited files: "3 files changed +12 −4", opening to the files.
- * A file or "View diff" opens the Changes panel for this chat's folder (the panel has no
+ * A file or "View diff" opens the Changes panel on Last turn for this chat (the panel has no
  * per-file selection to open at).
  */
 export const TurnFiles = memo(function TurnFiles({
@@ -18,10 +18,8 @@ export const TurnFiles = memo(function TurnFiles({
   const actions = useActions()
   const [open, setOpen] = useState(false)
   const n = edits.files.length
-  const showDiff = (): void => {
-    actions.focusPane(paneId)
-    actions.toggleDiff(true)
-  }
+  // The chat's last turn, from its checkpoints (the panel can switch to Uncommitted).
+  const showDiff = (): void => actions.openDiffSource(paneId, 'turn')
   return (
     <div className={`cfiles${open ? ' open' : ''}`}>
       <div className="cfiles-h">

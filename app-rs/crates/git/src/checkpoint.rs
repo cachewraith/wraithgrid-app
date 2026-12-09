@@ -20,6 +20,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::git::{diff_args, read_patch};
+use crate::review::SourceDiff;
 use crate::runner::{GitCli, GitError, GitRunner};
 
 /// Where checkpoints live: `<NS>/<pane>/<turn>` and `<NS>/<pane>/<turn>.end`.
@@ -763,6 +765,38 @@ pub fn rewind_files(
         }
     }
     Ok(file_changes(&changes))
+}
+
+/// What the pane's latest turn changed, for the Changes panel's Last turn: its checkpoint
+/// against its end, or against the work tree as it is now while the turn runs (no end yet).
+/// Read-only: the work tree is read through a temporary index, refs are only listed.
+pub fn turn_diff(
+    git: &GitCli,
+    cwd: &Path,
+    pane: &str,
+    ignore_whitespace: bool,
+) -> Result<SourceDiff, Unavailable> {
+    if !is_checkpoint_key(pane) {
+        return Err(Unavailable::Missing);
+    }
+    let repo = open(git, cwd)?.ok_or(Unavailable::NotGit)?;
+    let entries = list(git, &repo.top, pane)?;
+    let last = entries.last().ok_or(Unavailable::Missing)?;
+    let (to, live) = match &last.end {
+        Some(end) => (end.clone(), false),
+        None => (tree_of_work_tree(git, &repo)?.0, true),
+    };
+    let mut args = vec!["diff"];
+    args.extend(diff_args(ignore_whitespace));
+    args.extend([last.commit.as_str(), to.as_str(), "--"]);
+    let (patch, truncated) = read_patch(git, &args, &repo.top).map_err(git_err)?;
+    Ok(SourceDiff {
+        patch,
+        truncated,
+        base: last.turn.clone(),
+        live,
+        at: Some(last.time),
+    })
 }
 
 #[cfg(test)]
