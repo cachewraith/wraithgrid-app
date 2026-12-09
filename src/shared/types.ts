@@ -231,6 +231,26 @@ export function drawerOwnerId(ptyId: string): string {
   return ptyId.endsWith(DRAWER_SUFFIX) ? ptyId.slice(0, -DRAWER_SUFFIX.length) : ptyId
 }
 
+const SIDE_SUFFIX = '-side'
+
+/** The chat session id of a pane's side chat (a temporary chat docked in it, never saved). */
+export function sidePaneId(paneId: string): string {
+  return `${paneId.slice(0, 64 - SIDE_SUFFIX.length)}${SIDE_SUFFIX}`
+}
+
+/** True for a side chat's session id: it has no saved view and no checkpoints. */
+export function isSidePaneId(id: string): boolean {
+  return id.endsWith(SIDE_SUFFIX)
+}
+
+/**
+ * The pane an id belongs to, for its account, folder, machine and PORT: a drawer's or side
+ * chat's pane, else the id itself. Same in Rust (`pane_owner` in config.rs).
+ */
+export function ownerPaneId(id: string): string {
+  return isSidePaneId(id) ? id.slice(0, -SIDE_SUFFIX.length) : drawerOwnerId(id)
+}
+
 /** Agents saved on a project and started together (#79). */
 export const TEAM_MAX = 8
 

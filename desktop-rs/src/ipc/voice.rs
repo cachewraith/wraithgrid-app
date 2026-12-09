@@ -2,6 +2,7 @@
 //! download, then record → stop → text. The work is in crate::voice; events go out as
 //! `voice:progress` (download), `voice:level` (how loud, while recording), `voice:partial` (the
 //! words so far, while recording) and `voice:ended` (a recording that hit its time limit).
+//! `voice:speak` / `voice:stopSpeaking`: Read aloud's OS speech (crate::speech), the other way.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,6 +12,7 @@ use tauri::{AppHandle, Manager};
 
 use wraithgrid_core::prefs;
 
+use crate::speech::{self, SpeakError, Speaker};
 use crate::voice::{self, Engine, Live, Recording};
 
 #[derive(Default)]
@@ -20,6 +22,12 @@ pub struct Voice {
     engine: Arc<Engine>,
     downloading: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
+    speaker: Arc<Speaker>,
+}
+
+/// Quitting: what Read aloud is saying stops with the app.
+pub fn stop_speaking(app: &AppHandle) {
+    app.state::<Voice>().speaker.stop();
 }
 
 pub fn setup(app: &AppHandle) {
@@ -42,7 +50,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 pub async fn handle(
     app: &AppHandle,
     channel: &str,
-    _payload: Value,
+    payload: Value,
 ) -> Option<Result<Value, String>> {
     let v = app.state::<Voice>();
     Some(Ok(match channel {
@@ -143,6 +151,30 @@ pub async fn handle(
                 Ok(Ok(text)) => json!({ "ok": true, "text": text }),
                 Ok(Err(e)) | Err(e) => super::fail(e),
             }
+        }
+        "voice:speak" => {
+            let Some(text) = payload
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|t| !t.trim().is_empty() && t.chars().count() <= speech::TEXT_MAX)
+                .map(String::from)
+            else {
+                return Some(Ok(super::fail("Invalid request")));
+            };
+            let speaker = v.speaker.clone();
+            match blocking(move || speaker.speak(speech::Os::current(), &text)).await {
+                Ok(Ok(stopped)) => json!({ "ok": true, "stopped": stopped }),
+                Ok(Err(SpeakError::Unavailable)) => json!({
+                    "ok": false,
+                    "code": "unavailable",
+                    "error": "No speech voice on this computer"
+                }),
+                Ok(Err(SpeakError::Failed(e))) | Err(e) => super::fail(e),
+            }
+        }
+        "voice:stopSpeaking" => {
+            v.speaker.stop();
+            super::ok()
         }
         "voice:cancel" => {
             v.live.lock().unwrap().take();

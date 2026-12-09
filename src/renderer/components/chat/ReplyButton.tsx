@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { IS_MAC, SHORTCUT_HINT, isReplyKey } from '../../app/shortcuts'
 import { fenceCode } from '../../lib/quotes'
-import { IconReply } from '../icons'
+import { IconReply, IconSideChat } from '../icons'
 
 // Select text in the chat, then Reply (#164): a small button over the selection hands it to
 // the message box as a quote. Copying the selection works as before; the button only adds.
+// Beside it, "Ask in side chat" opens the chat's side chat with the selection as its quote.
 
 const elOf = (n: Node): Element | null => (n.nodeType === 1 ? (n as Element) : n.parentElement)
 
@@ -46,17 +47,22 @@ function rangeText(r: Range): string {
 
 export function ReplyButton({
   root,
-  onReply
+  onReply,
+  onSide
 }: {
   /** The chat's scroll box: only selections in its messages count. */
   root: RefObject<HTMLElement | null>
   onReply: (text: string) => void
+  /** "Ask in side chat" with the selection; no prop, no button. */
+  onSide?: (text: string) => void
 }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
-  const btnRef = useRef<HTMLButtonElement>(null)
+  const btnRef = useRef<HTMLDivElement>(null)
   const replyRef = useRef(onReply)
+  const sideRef = useRef(onSide)
   useEffect(() => {
     replyRef.current = onReply
+    sideRef.current = onSide
   })
 
   useEffect(() => {
@@ -71,11 +77,13 @@ export function ReplyButton({
       // Under the chat's top edge even when the selection starts above it (button 28px + gap).
       setAt({ x: box.left + box.width / 2 - frame.left, y: Math.max(box.top - frame.top, 36) })
     }
-    const reply = (r: Range): void => {
+    const reply = (r: Range, side = false): void => {
       const text = rangeText(r)
       window.getSelection()?.removeAllRanges()
       setAt(null)
-      if (text.trim()) replyRef.current(text)
+      if (!text.trim()) return
+      if (side) sideRef.current?.(text)
+      else replyRef.current(text)
     }
     // Shown once the mouse lets go (not while dragging out the selection); a keyboard
     // selection (Shift+arrows) shows it as it changes.
@@ -102,9 +110,10 @@ export function ReplyButton({
         reply(r)
       }
     }
-    const onClick = (): void => {
-      const r = chatRange(scroller)
-      if (r) reply(r)
+    const onClick = (e: MouseEvent): void => {
+      const act = (e.target as Element | null)?.closest<HTMLElement>('[data-act]')?.dataset.act
+      const r = act ? chatRange(scroller) : null
+      if (r) reply(r, act === 'side')
     }
     const onScroll = (): void => setAt(null)
     const btn = btnRef.current
@@ -125,18 +134,34 @@ export function ReplyButton({
   }, [root])
 
   return (
-    <button
+    <div
       ref={btnRef}
       className="chat-reply"
-      aria-label="Reply to the selected text"
-      title={`Reply (${SHORTCUT_HINT.reply})`}
       hidden={!at}
       style={at ? { left: at.x, top: at.y } : undefined}
       // Keep the selection: a press would clear it before the click.
       onMouseDown={(e) => e.preventDefault()}
     >
-      <IconReply small />
-      Reply
-    </button>
+      <button
+        className="chat-reply-b"
+        data-act="reply"
+        aria-label="Reply to the selected text"
+        title={`Reply (${SHORTCUT_HINT.reply})`}
+      >
+        <IconReply small />
+        Reply
+      </button>
+      {onSide ? (
+        <button
+          className="chat-reply-b"
+          data-act="side"
+          aria-label="Ask about the selected text in a side chat"
+          title="Ask in side chat"
+        >
+          <IconSideChat small />
+          Ask in side chat
+        </button>
+      ) : null}
+    </div>
   )
 }

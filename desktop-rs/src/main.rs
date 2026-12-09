@@ -6,6 +6,7 @@
 
 mod ipc;
 mod panels;
+mod speech;
 mod sys;
 mod voice;
 

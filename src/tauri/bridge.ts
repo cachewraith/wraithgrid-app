@@ -305,6 +305,10 @@ const api: WraithApi = {
       subscribe<{ id: number; action: CliAction }>(IPC.cliAction, (m) => cb(m.id, m.action)),
     reply: (id, result) => send(IPC.cliResult, { id, result })
   },
+  speech: {
+    speak: (text) => call(IPC.voiceSpeak, { text }),
+    stop: () => call(IPC.voiceStopSpeaking, {})
+  },
   voice: {
     status: () => call(IPC.voiceStatus, {}),
     download: () => call(IPC.voiceDownload, {}),

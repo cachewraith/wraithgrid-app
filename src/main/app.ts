@@ -37,7 +37,13 @@ import { Logins } from './login'
 import { DevServers } from './preview'
 import { isLocalUrl, PREVIEW_PARTITION, type PreviewRequestFailure } from '@shared/preview'
 import type { GitRunner } from './git'
-import { resolveTheme, type CloseMode, type Machine, type ThemeName } from '@shared/types'
+import {
+  ownerPaneId,
+  resolveTheme,
+  type CloseMode,
+  type Machine,
+  type ThemeName
+} from '@shared/types'
 import { ConfigStore } from './config-store'
 import { machineOfPane, registerIpc, type IpcHandle } from './ipc'
 import { linkFromArgs, validLink } from './links'
@@ -118,7 +124,9 @@ function send(
 // What chat turns used and each account's plan limits, as the chat events pass by.
 const usage = new UsageStore({
   file: path.join(app.getPath('userData'), 'usage.json'),
-  owner: (paneId) => {
+  owner: (id) => {
+    // A side chat's turns count for its chat's account and project.
+    const paneId = ownerPaneId(id)
     for (const w of store.get().workspaces) {
       const p = w.panes.find((x) => x.id === paneId)
       if (p) return { accountId: p.accountId, workspaceId: w.id, title: p.title }

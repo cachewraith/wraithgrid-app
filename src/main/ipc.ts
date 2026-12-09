@@ -31,7 +31,10 @@ import {
   chatMoveAccountArgs,
   chatStopArgs,
   chatRewindArgs,
+  voiceSpeakArgs,
+  voiceStopSpeakingArgs,
   type ChatStartResult,
+  type SpeakResult,
   accountCreateDirArgs,
   accountDeleteDirArgs,
   loginAccountArgs,
@@ -150,7 +153,7 @@ import {
 } from './clipboard-image'
 import { detectClaude, findOnPath, resolveClaudePath } from './claude-detect'
 import { AGENT_CLI_BIN, CONTINUE_AS_CLIS, type AgentCli } from '@shared/agent-clis'
-import { drawerOwnerId, type Account, type Config } from '@shared/types'
+import { ownerPaneId, type Account, type Config } from '@shared/types'
 import type { ConfigStore } from './config-store'
 import {
   GITHUB_REPO,
@@ -307,7 +310,7 @@ export interface IpcDeps {
 
 /** The PORT of a pane on a Wraithgrid worktree (#168), from its project's saved ports. */
 export function panePort(cfg: Config, ptyId: string): number | null {
-  const paneId = drawerOwnerId(ptyId)
+  const paneId = ownerPaneId(ptyId)
   for (const ws of cfg.workspaces) {
     const pane = ws.panes.find((p) => p.id === paneId)
     if (pane) return worktreePortOf(ws.worktreePorts, pane.cwd)
@@ -319,8 +322,8 @@ const log = (msg: string): void => console.warn(`[wraithgrid] ${msg}`)
 
 /** The machine a pane's workspace runs on (H5); null: this computer. */
 export function machineOfPane(cfg: Config, ptyId: string): string | null {
-  // A chat's drawer shell runs where its chat's project runs.
-  const paneId = drawerOwnerId(ptyId)
+  // A chat's drawer shell and side chat run where its chat's project runs.
+  const paneId = ownerPaneId(ptyId)
   return cfg.workspaces.find((w) => w.panes.some((p) => p.id === paneId))?.machineId ?? null
 }
 const fileExists = (f: string): Promise<boolean> =>
@@ -2223,6 +2226,23 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         }
       : null
   )
+
+  // ---- Read aloud ------------------------------------------------------------------
+  // Chromium has voices of its own on every OS, so this build has no OS speech fallback.
+
+  handle(
+    IPC.voiceSpeak,
+    voiceSpeakArgs,
+    (): SpeakResult => ({
+      ok: false,
+      code: 'unavailable',
+      error: 'No speech voice on this computer'
+    }),
+    { ok: false, error: 'Invalid request' } as SpeakResult
+  )
+  handle(IPC.voiceStopSpeaking, voiceStopSpeakingArgs, () => ({ ok: true }) as const, {
+    ok: true
+  } as const)
 
   // ---- Machines (H5) -----------------------------------------------------------------
 

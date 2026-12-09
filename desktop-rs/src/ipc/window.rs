@@ -324,6 +324,7 @@ fn quit(app: &AppHandle, intent: Intent) {
     }
     panes.detach_remotes();
     app.state::<Arc<crate::sys::login::Logins>>().stop_all();
+    super::voice::stop_speaking(app);
     {
         let store = app.state::<config::Store>();
         let mut store = store.0.lock().unwrap();

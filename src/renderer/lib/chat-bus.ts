@@ -2,6 +2,7 @@ import type { AgentCli } from '@shared/agent-clis'
 import type { ChatHandoff } from './chat-handoff'
 import type { ApprovalDecision, ChatAnswers, ChatEvent, ChatImage, ChatMode } from '@shared/chat'
 import type { WraithApi } from '@shared/ipc-contract'
+import { isSidePaneId } from '@shared/types'
 import { track } from './usage-track'
 import {
   EMPTY_THREAD,
@@ -78,7 +79,7 @@ export class ChatBus {
     if (e.t === 'limits' || e.t === 'turnEnd') this.usageListeners.forEach((cb) => cb(paneId, e))
     // Streaming text is saved once the turn settles, not on every delta.
     if (e.t !== 'text' && e.t !== 'thinking') this.scheduleSave(paneId)
-    else this.unsaved.add(paneId)
+    else if (!isSidePaneId(paneId)) this.unsaved.add(paneId)
   }
 
   /** Saves every view with changes not saved yet, now: the window is going away (#136). */
@@ -145,6 +146,8 @@ export class ChatBus {
   load(paneId: string): Promise<void> {
     this.forgotten.delete(paneId)
     let p = this.loaded.get(paneId)
+    // A side chat is never saved: nothing to read.
+    if (!p && isSidePaneId(paneId)) this.loaded.set(paneId, (p = Promise.resolve()))
     if (!p) {
       const mine = (p = this.api.load(paneId).then((raw) => {
         // Forgotten (and maybe opened again) while reading: a newer load owns the view (#140).
@@ -189,6 +192,19 @@ export class ChatBus {
       this.set(paneId, setUserThumbs(this.thread(paneId), id, thumbs))
       this.scheduleSave(paneId)
     })
+  }
+
+  /**
+   * A new conversation that starts as `t` (a fork's copied messages, a side chat's seed): set
+   * before its CLI starts, so the first message carries `t.seed`.
+   */
+  begin(paneId: string, t: ChatThread): void {
+    this.forgotten.delete(paneId)
+    this.fullImages.delete(paneId)
+    // `t` is the whole view: a later `load` must not add a saved copy of it in front.
+    this.loaded.set(paneId, Promise.resolve())
+    this.set(paneId, t)
+    this.scheduleSave(paneId)
   }
 
   /** The first prompt of a cross-CLI chat is shown as a collapsed handoff, not a bubble. */
@@ -278,7 +294,7 @@ export class ChatBus {
     this.forgotten.add(paneId)
     const timer = this.saveTimers.get(paneId)
     if (timer) clearTimeout(timer)
-    if (keep && this.threads.has(paneId))
+    if (keep && this.threads.has(paneId) && !isSidePaneId(paneId))
       this.api.save(paneId, serializeThread(this.thread(paneId)))
     this.saveTimers.delete(paneId)
     this.unsaved.delete(paneId)
@@ -294,6 +310,8 @@ export class ChatBus {
   }
 
   private scheduleSave(paneId: string): void {
+    // Side chats are temporary: they end with their panel and are never written.
+    if (isSidePaneId(paneId)) return
     const prev = this.saveTimers.get(paneId)
     if (prev) clearTimeout(prev)
     this.saveTimers.set(

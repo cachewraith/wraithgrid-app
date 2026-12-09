@@ -221,6 +221,10 @@ const api: WraithApi = {
       subscribe<{ id: number; action: CliAction }>(IPC.cliAction, (m) => cb(m.id, m.action)),
     reply: (id, result) => ipcRenderer.send(IPC.cliResult, { id, result })
   },
+  speech: {
+    speak: (text) => ipcRenderer.invoke(IPC.voiceSpeak, { text }),
+    stop: () => ipcRenderer.invoke(IPC.voiceStopSpeaking, {})
+  },
   links: {
     take: () => ipcRenderer.invoke(IPC.appTakeLink, {}),
     onLink: (cb) => subscribe<void>(IPC.appLink, () => cb())
