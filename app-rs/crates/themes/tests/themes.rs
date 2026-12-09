@@ -39,6 +39,8 @@ fn built_ins_have_every_color_and_all_terminal_colors_set() {
     assert_eq!(
         ids,
         [
+            "carbon",
+            "carbon-light",
             "wg-graphite-dark",
             "wg-graphite-light",
             "wg-iris-dark",
@@ -479,7 +481,8 @@ fn takes_the_style_keys_and_the_new_chat_colors() {
                 "depth": "deep",
                 "density": "compact",
                 "motion": "reduced",
-                "frameGradient": true
+                "frameGradient": true,
+                "layout": "lane"
             }
         }),
     ))
@@ -503,6 +506,7 @@ fn refuses_values_outside_the_fixed_options_and_raw_css() {
         json!({ "font": "Comic Sans MS" }),
         json!({ "chatTextSize": 30 }),
         json!({ "motion": "wild" }),
+        json!({ "layout": "grid" }),
         json!({ "css": "body { display: none }" }),
         json!({ "font": "Geist'; } body { x: y" }),
     ] {

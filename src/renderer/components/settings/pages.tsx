@@ -577,6 +577,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           prefPick('uiCorners', 'Corners', ['From theme', 'Small', 'Medium', 'Large']),
           prefPick('paneStyle', 'Panes', ['One sheet', 'Separate cards']),
           prefPick('uiMotion', 'Animations', ['From theme', 'On', 'Faster', 'Off']),
+          prefPick('chatLayout', 'Chat layout', ['From theme', 'Centered lane', 'Classic']),
           prefSwitch('translucentMenus', 'Translucent menus', 'Can be slow on some graphics.')
         ]
       },

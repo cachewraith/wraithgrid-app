@@ -30,6 +30,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("uiDensity", One(&["theme", "compact", "comfortable", "spacious"])),
     ("uiCorners", One(&["theme", "small", "medium", "large"])),
     ("uiMotion", One(&["theme", "on", "faster", "off"])),
+    ("chatLayout", One(&["theme", "lane", "classic"])),
     ("showUsageCard", Bool(true)),
     ("showChatCounts", Bool(true)),
     ("notifyFinished", Bool(true)),

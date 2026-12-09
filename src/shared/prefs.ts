@@ -45,6 +45,7 @@ export const PREFS = {
   uiDensity: one('theme', 'compact', 'comfortable', 'spacious'),
   uiCorners: one('theme', 'small', 'medium', 'large'),
   uiMotion: one('theme', 'on', 'faster', 'off'),
+  chatLayout: one('theme', 'lane', 'classic'),
   showUsageCard: bool(true),
   showChatCounts: bool(true),
   // Notifications (settings.notifyPanes is the main switch)

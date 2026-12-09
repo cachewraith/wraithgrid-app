@@ -153,6 +153,8 @@ function useAppearance(): void {
     root.dataset.accent = accent
     const motion = prefs.uiMotion === 'theme' ? (drawn.style?.motion ?? 'on') : prefs.uiMotion
     root.dataset.motion = motion === 'faster' ? 'on' : motion
+    root.dataset.layout =
+      prefs.chatLayout === 'theme' ? (drawn.style?.layout ?? 'classic') : prefs.chatLayout
     root.dataset.panes = prefs.paneStyle
     root.dataset.wrap = prefs.wrapCode ? 'on' : 'off'
     root.dataset.menus = prefs.translucentMenus ? 'clear' : 'solid'

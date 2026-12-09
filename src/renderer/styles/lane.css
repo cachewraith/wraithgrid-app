@@ -1,0 +1,268 @@
+/* The lane layout (theme `style.layout: 'lane'`, or Appearance → Chat layout):
+   the chat in one centered reading column, your messages as right-hand bubbles, the answer as
+   plain prose, a rounded message box with a round accent Send. Opt-in: every rule is scoped to
+   `:root[data-layout='lane']`, so classic themes look as they did. Loaded last. The Working /
+   Thinking line, its shimmer, the logo pulse and the sidebar sweep are left exactly as they are. */
+
+:root[data-layout='lane'] {
+  /* 1 at the medium corner scale, so these radii are the lane values at medium and still follow a theme. */
+  --lane-r: calc(var(--rs, 1) / 1.2);
+  --lane-w: 46rem;
+  --lane-pad: 12px;
+  --ctl-r: calc(8px * var(--lane-r));
+  --row-r: calc(6px * var(--lane-r));
+  --pop-r: calc(8px * var(--lane-r));
+  --lane-edge: color-mix(in srgb, var(--tx) 5%, transparent);
+}
+:root[data-layout='lane'][data-theme='light'] {
+  --lane-edge: color-mix(in srgb, var(--tx) 8%, transparent);
+}
+
+/* ---- The column ------------------------------------------------------------------------ */
+
+@container pane (min-width: 640px) {
+  :root[data-layout='lane'] :is(.chat-col, .chat-foot, .fs-where, .fs-rows) {
+    --lane-pad: 48px;
+  }
+}
+:root[data-layout='lane'] :is(.chat-col, .chat-foot, .fs-where, .fs-rows) {
+  max-width: calc(var(--lane-w) + 2 * var(--lane-pad));
+  padding-left: var(--lane-pad);
+  padding-right: var(--lane-pad);
+}
+
+/* ---- Messages -------------------------------------------------------------------------- */
+
+/* Yours: a bubble on the right; its time and actions under it, shown on hover. */
+:root[data-layout='lane'] .cmsg.user {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  column-gap: 4px;
+  row-gap: 4px;
+  margin: 12px 0 4px;
+}
+:root[data-layout='lane'] .cmsg.user > .cmsg-col {
+  order: -1;
+  flex: 0 0 100%;
+  max-width: 100%;
+}
+:root[data-layout='lane'] .cmsg.user :is(.cmsg-bubble, .cmsg-quotes) {
+  max-width: 80%;
+}
+:root[data-layout='lane'] .cmsg-bubble {
+  padding: 12px;
+  border: 0;
+  border-radius: calc(16px * var(--lane-r));
+  background: var(--user-bg, var(--raise));
+  line-height: 1.625;
+}
+:root[data-layout='lane'] .cmsg.user .cmsg-tools {
+  margin: 0;
+}
+:root[data-layout='lane'] .cmsg.user > .cmsg-time {
+  margin: 0;
+}
+:root[data-layout='lane'] :is(.cmsg-tools, .cmsg.user > .cmsg-time) {
+  transition: opacity 200ms var(--ui-ease);
+}
+:root[data-layout='lane'] .cmsg.user > .cmsg-time {
+  opacity: 0;
+}
+:root[data-layout='lane'] .cmsg.user:hover > .cmsg-time,
+:root[data-layout='lane'] .cmsg.user:focus-within > .cmsg-time {
+  opacity: 1;
+}
+/* The answer: no bubble, full width, plain prose. */
+:root[data-layout='lane'] .cmsg.agent {
+  padding: 0;
+  font-size: var(--chat-size, 14px);
+  line-height: 1.625;
+}
+
+/* ---- Tool steps: one quiet line each ------------------------------------------------------ */
+
+:root[data-layout='lane'] :is(.chat-it.cstep, .chat-it.run-line, .chat-working.sp-tip) {
+  --sp-g: 24px;
+  --sp-y: calc(4px * var(--dens, 1) + 11px);
+}
+:root[data-layout='lane'] :is(.ct-h, .ct-run) {
+  font-size: 14px;
+  line-height: 22px;
+}
+:root[data-layout='lane'] :is(.ct-name, .ct-sub) {
+  color: var(--fa);
+}
+:root[data-layout='lane'] .ct-sub {
+  line-height: 22px;
+}
+
+/* ---- Code ------------------------------------------------------------------------------ */
+
+:root[data-layout='lane'] .md-code {
+  border: 1px solid var(--hair);
+  border-radius: calc(8px * var(--lane-r));
+}
+:root[data-layout='lane'] .md code {
+  border-radius: calc(4px * var(--lane-r));
+  background: color-mix(in srgb, var(--tx) 10%, transparent);
+}
+:root[data-layout='lane'] .md-code pre code {
+  background: none;
+}
+
+/* ---- The message box ------------------------------------------------------------------- */
+
+:root[data-layout='lane'] .cc-box,
+:root[data-layout='lane'] .cc-box:focus-within {
+  border-radius: calc(16px * var(--lane-r));
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--lane-edge);
+}
+:root[data-layout='lane'] .cc-box:focus-within {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tx) 16%, transparent);
+}
+:root[data-layout='lane'][data-theme='light'] .cc-box {
+  box-shadow:
+    0 0 0 1px var(--lane-edge),
+    0 1px 2px rgb(0 0 0 / 5%);
+}
+:root[data-layout='lane'][data-theme='light'] .cc-box:focus-within {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--tx) 20%, transparent),
+    0 1px 2px rgb(0 0 0 / 5%);
+}
+:root[data-layout='lane'] .cc.drop .cc-box {
+  box-shadow: 0 0 0 1.5px var(--fa);
+}
+/* Two lines at least, then it grows to about 208px and scrolls. */
+:root[data-layout='lane'] .cc textarea {
+  min-height: calc(3em + 18px);
+  max-height: 208px;
+  padding: 14px 16px 4px;
+  line-height: 1.5;
+}
+:root[data-layout='lane'] .chat.first .cc-box textarea {
+  min-height: 74px;
+}
+:root[data-layout='lane'] .cc-row {
+  gap: 4px;
+  padding: 4px 8px 8px 10px;
+}
+:root[data-layout='lane'] .cc-meta .mp-btn {
+  height: 28px;
+  font-weight: 500;
+}
+:root[data-layout='lane'] .cc-btn:is(.attach, .later, .race, .mic) {
+  width: 28px;
+  height: 28px;
+}
+/* Send: a round accent button with an arrow; a one-shot lift on hover. */
+:root[data-layout='lane'] .cc-btn.send {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accf);
+  color: var(--on-acc);
+  transition:
+    background var(--t-fast) var(--ui-ease),
+    opacity var(--t-fast) var(--ui-ease),
+    transform var(--t-fast) var(--ui-ease);
+}
+:root[data-layout='lane'] .cc-btn.send:hover:not(:disabled) {
+  background: var(--accf-h);
+  transform: scale(1.05);
+}
+:root[data-layout='lane'] .cc-btn.send:disabled {
+  background: var(--accf);
+  color: var(--on-acc);
+  opacity: 0.3;
+}
+/* Stop: a round red button with a small square. */
+:root[data-layout='lane'] .cc-btn.stop {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--err);
+  color: var(--bg);
+}
+:root[data-layout='lane'] .cc-btn.stop:hover {
+  background: color-mix(in srgb, var(--err) 85%, var(--bg));
+}
+:root[data-layout='lane'] .cc-btn.stop .i {
+  width: 10px;
+  height: 10px;
+}
+
+/* ---- A lone chat's header: a breadcrumb, project / chat ---------------------------------- */
+
+:root[data-layout='lane'] .ph.solo {
+  height: 52px;
+  border-bottom: 0;
+  box-shadow: none;
+}
+:root[data-layout='lane'] .ph.solo .top-title {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--mu);
+}
+:root[data-layout='lane'] .ph.solo .ph-slash {
+  color: var(--fa);
+}
+:root[data-layout='lane'] .ph.solo .ph-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--tx);
+}
+
+/* ---- Sidebar --------------------------------------------------------------------------- */
+
+:root[data-layout='lane'] .side-chat {
+  height: calc(32px * var(--dens, 1));
+  font-size: 13px;
+}
+:root[data-layout='lane'] .ws-row,
+:root[data-layout='lane'] .ws-wrap .ws-tg,
+:root[data-layout='lane'] .side-nav .nav-row {
+  height: calc(32px * var(--dens, 1));
+}
+:root[data-layout='lane'] :is(.ws-wrap, .ws-row, .side-chat, .side-ind, .side-nav .nav-row) {
+  border-radius: calc(7px * var(--lane-r));
+}
+:root[data-layout='lane'] :is(.nav-row, .side-chat, .rail-ws):hover {
+  background: color-mix(in srgb, var(--tx) 8%, transparent);
+}
+:root[data-layout='lane'] :is(.side-chat.on, .side-chat.press, .nav-row.on, .rail-ws.on),
+:root[data-layout='lane'] :is(.side-chat.on, .side-chat.press):hover,
+:root[data-layout='lane'] .side-ind {
+  background: color-mix(in srgb, var(--tx) 11%, transparent);
+}
+:root[data-layout='lane'] .side .sec-hd > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mu);
+}
+
+/* ---- Menus and buttons ----------------------------------------------------------------- */
+
+:root[data-layout='lane'] :is(.cm, .mp-pop, .ui-select-list, .slash) {
+  border-radius: var(--pop-r);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--tx) 10%, transparent),
+    0 16px 40px -18px rgb(0 0 0 / 80%);
+}
+:root[data-layout='lane'][data-theme='light'] :is(.cm, .mp-pop, .ui-select-list, .slash) {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--tx) 10%, transparent),
+    0 16px 40px -18px rgb(0 0 0 / 55%);
+}
+:root[data-layout='lane'] .cm-it {
+  min-height: 28px;
+  font-size: 13px;
+}
+:root[data-layout='lane'] :is(.ui-select-option, .mp-opt) {
+  min-height: 28px;
+}
+:root[data-layout='lane'] .btn:not(.sm) {
+  min-height: 32px;
+}
