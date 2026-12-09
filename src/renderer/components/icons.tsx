@@ -103,6 +103,8 @@ export const IconFeedback = make(
 export const IconStar = make(
   <path d="M8 2.2l1.8 3.7 4 .5-2.9 2.8.7 4L8 11.3l-3.600 1.900.7-4L2.200 6.400l4-.5z" />
 )
+/** A pushpin: pinned chats (sidebar). */
+export const IconPin = make(<path d="M6 2.5h4M6.6 2.5v4L4.5 9.5h7L9.4 6.5v-4M8 9.5v4" />)
 export const IconPreset6 = make(
   <>
     <rect x="2" y="3" width="12" height="10" rx="1.5" />

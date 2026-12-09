@@ -48,7 +48,10 @@ import {
   IconUserPlus,
   IconUsers,
   IconPlay,
-  IconStop
+  IconStop,
+  IconPin,
+  IconClose,
+  IconTerminal
 } from './icons'
 import { ago } from '../lib/time'
 import { useNow } from './ProjectView'
@@ -56,6 +59,7 @@ import { fmtDayMonth, limitAccounts } from '../lib/usage-format'
 import { sessionLimitLabel, useSessionLimit, useTicker } from './UsageView'
 import { nextAccount } from '../lib/auto-switch'
 import { liveWindow, type UsageWindow as UsageWin } from '@shared/usage'
+import { pinnedChats } from '../lib/project-actions'
 
 export function accountColorsFor(config: Config, wsId: string): string[] {
   const ws = config.workspaces.find((w) => w.id === wsId)
@@ -272,7 +276,20 @@ function WorkspaceRow({
                     onSelect: () => void actions.openPreview(w.id)
                   }
                 ]),
-            { label: 'Rename', icon: <IconRename small />, onSelect: () => setRenaming(w.name) },
+            // Project actions: each opens a terminal in the project's folder that runs it.
+            ...w.actions.map((a, i) => ({
+              label: a.name,
+              icon: <IconTerminal small />,
+              heading: i === 0 ? 'Actions' : undefined,
+              divider: i === 0,
+              onSelect: () => void actions.runProjectAction(w.id, a.id)
+            })),
+            {
+              label: 'Rename',
+              icon: <IconRename small />,
+              divider: w.actions.length > 0,
+              onSelect: () => setRenaming(w.name)
+            },
             {
               label: 'Change icon',
               icon: <ProjectIcon icon={w.icon} size={14} />,
@@ -360,10 +377,12 @@ function pressRow(e: PointerEvent<HTMLElement>): void {
 
 /**
  * One open chat as a plain row under its project: its title, and its time or state on the
- * right. Branch (or folder) and account are in its tooltip.
+ * right. Branch (or folder) and account are in its tooltip. In the Pinned section it also
+ * names its project, muted. Pin/unpin on hover and in its menu.
  */
-function ChatRow({ pane, now }: { pane: Pane; now: number }) {
+function ChatRow({ pane, now, project }: { pane: Pane; now: number; project?: string }) {
   const actions = useActions()
+  const [menu, setMenu] = useState<MenuPoint | null>(null)
   const account = useApp((s) => accountById(s.config, pane.accountId))
   const status = useApp((s) => s.runtime[pane.id]?.status ?? null)
   const activeAt = useApp((s) => s.runtime[pane.id]?.activeAt ?? null)
@@ -372,35 +391,91 @@ function ChatRow({ pane, now }: { pane: Pane; now: number }) {
   const busy = status === 'running' || status === 'starting' || status === 'background'
   const loud = status === 'approval' || status === 'login'
   const when = activeAt ? ago(activeAt, now) : null
-  const tip = [pane.title, branch ?? folderName(pane.cwd), account?.name].filter(Boolean)
+  const tip = [pane.title, project, branch ?? folderName(pane.cwd), account?.name].filter(Boolean)
+  const pin = pane.pinned ? 'Unpin' : 'Pin to top'
   return (
-    <button
-      className={`side-chat${on ? ' on' : ''}${busy ? ' busy' : ''}`}
-      aria-current={on ? 'true' : undefined}
-      title={tip.join(' · ')}
-      onPointerDown={pressRow}
-      onMouseDown={keepFocus}
-      onClick={() => actions.revealPane(pane.id)}
-    >
-      {account ? (
-        <ProviderLogo cli={account.cli} fallbackName={account.name} size={13} />
-      ) : (
-        <IconMonitor small />
-      )}
-      <span className="sch-t">{pane.title}</span>
-      {/* States as words (#75): a light sweeps across "working"; no spinners or dots. */}
-      {loud && status ? (
-        <span className="sch-st warn" title={PANE_STATUS_LABEL[status]}>
-          {status === 'login' ? 'sign in' : 'approve'}
-        </span>
-      ) : busy ? (
-        <span className="sch-st working" title={PANE_STATUS_LABEL[status!]}>
-          {status === 'background' ? 'background' : 'working'}
-        </span>
-      ) : when ? (
-        <span className="sch-when">{when}</span>
+    <div className={`sch-wrap${menu ? ' menu' : ''}`}>
+      <button
+        className={`side-chat${on ? ' on' : ''}${busy ? ' busy' : ''}`}
+        aria-current={on ? 'true' : undefined}
+        title={tip.join(' · ')}
+        onPointerDown={pressRow}
+        onMouseDown={keepFocus}
+        onClick={() => actions.revealPane(pane.id)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setMenu(menuPoint(e))
+        }}
+      >
+        {account ? (
+          <ProviderLogo cli={account.cli} fallbackName={account.name} size={13} />
+        ) : (
+          <IconMonitor small />
+        )}
+        <span className="sch-t">{pane.title}</span>
+        {project ? <span className="sch-pj">{project}</span> : null}
+        {/* States as words (#75): a light sweeps across "working"; no spinners or dots. */}
+        {loud && status ? (
+          <span className="sch-st warn" title={PANE_STATUS_LABEL[status]}>
+            {status === 'login' ? 'sign in' : 'approve'}
+          </span>
+        ) : busy ? (
+          <span className="sch-st working" title={PANE_STATUS_LABEL[status!]}>
+            {status === 'background' ? 'background' : 'working'}
+          </span>
+        ) : when ? (
+          <span className="sch-when">{when}</span>
+        ) : null}
+      </button>
+      <button
+        className={`sch-pin${pane.pinned ? ' on' : ''}`}
+        // Not named after the chat: a search by its title finds the row alone.
+        aria-label={pin}
+        aria-pressed={pane.pinned}
+        title={pin}
+        onMouseDown={keepFocus}
+        onClick={() => actions.togglePin(pane.id)}
+      >
+        <IconPin small />
+      </button>
+      {menu ? (
+        <ContextMenu
+          at={menu}
+          label={`Chat ${pane.title}`}
+          onClose={() => setMenu(null)}
+          items={[
+            { label: 'Open', onSelect: () => actions.revealPane(pane.id) },
+            { label: pin, icon: <IconPin small />, onSelect: () => actions.togglePin(pane.id) },
+            {
+              label: 'Close chat',
+              icon: <IconClose small />,
+              divider: true,
+              onSelect: () => actions.closePane(pane.id)
+            }
+          ]}
+        />
       ) : null}
-    </button>
+    </div>
+  )
+}
+
+/** Pinned chats from every project, above the projects; nothing when none is pinned. */
+function PinnedChats() {
+  const workspaces = useApp((s) => s.config.workspaces)
+  const now = useNow()
+  const pins = pinnedChats({ workspaces })
+  if (!pins.length) return null
+  return (
+    <>
+      <div className="sec-hd">
+        <span>Pinned</span>
+      </div>
+      <div className="side-chats side-pins" role="group" aria-label="Pinned chats">
+        {pins.map(({ pane, ws }) => (
+          <ChatRow key={pane.id} pane={pane} now={now} project={ws.name} />
+        ))}
+      </div>
+    </>
   )
 }
 
@@ -955,6 +1030,7 @@ export function Sidebar() {
               onDragStart={noDrag}
             >
               <div className="side-ind" ref={indRef} aria-hidden="true" />
+              <PinnedChats />
               <div className="sec-hd">
                 <span>Projects</span>
                 <button

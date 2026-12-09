@@ -7,6 +7,7 @@ import { ago } from '../lib/time'
 import { ContextMenu, menuPoint, type MenuPoint } from './ContextMenu'
 import { ProjectIcon } from './ProjectIcon'
 import { TeamSection } from './TeamSection'
+import { ProjectActionsSection } from './ProjectActionsSection'
 import { ProjectMcpSection } from './McpView'
 import { WorktreeSetupSection } from './WorktreeSetupSection'
 import { IconCompose, IconSearch, IconTrash } from './icons'
@@ -131,6 +132,7 @@ export function ProjectView() {
         </header>
 
         <TeamSection ws={ws} now={now} />
+        <ProjectActionsSection ws={ws} />
         <ProjectMcpSection ws={ws} />
         {ws.machineId ? null : <WorktreeSetupSection ws={ws} />}
 

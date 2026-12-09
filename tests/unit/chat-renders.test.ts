@@ -80,7 +80,8 @@ const pane = (id: string): Pane => ({
   model: 'opus',
   effort: 'high',
   chatMode: 'default',
-  teamAgentId: null
+  teamAgentId: null,
+  pinned: false
 })
 
 /** Turns of an answer and a finished tool each, then the turn is over. */

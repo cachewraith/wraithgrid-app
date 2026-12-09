@@ -92,6 +92,8 @@ pub struct Pane {
     pub chat_mode: Option<ChatMode>,
     /// The project team agent it was started as (#79).
     pub team_agent_id: Option<String>,
+    /// Shown in the sidebar's Pinned section; closing the chat unpins it.
+    pub pinned: bool,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -169,8 +171,19 @@ pub struct Workspace {
     /// Races started here (#168), as `raceSchema` checks them. Only the renderer reads them,
     /// but it reads `races` on every project: always an array, never missing.
     pub races: Vec<Value>,
+    /// Named commands run in a terminal in the project's folder.
+    pub actions: Vec<ProjectAction>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// `projectActionSchema`: a project's named command, typed into a new terminal in its folder.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ProjectAction {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub icon: String,
 }
 
 /// `src/shared/worktree-setup.ts`: paths copied from the main checkout, the command run in a
@@ -322,6 +335,38 @@ fn parse_race(v: &Value) -> Option<Value> {
         "runners": runners,
         "keptId": kept_id,
     }))
+}
+
+/// `PROJECT_ACTIONS_MAX`, `PROJECT_ACTION_NAME_MAX`, `PROJECT_ACTION_COMMAND_MAX` in
+/// src/shared/types.ts.
+const PROJECT_ACTIONS_MAX: usize = 20;
+const PROJECT_ACTION_NAME_MAX: usize = 40;
+const PROJECT_ACTION_COMMAND_MAX: usize = 2000;
+
+/// `actions` in `workspaceSchema`: more than the limit drops them all; a broken action is
+/// dropped on its own. Name and command are kept trimmed, as zod's `.trim()` does.
+fn parse_actions(v: &Value) -> Option<Vec<ProjectAction>> {
+    let a = v.as_array().filter(|a| a.len() <= PROJECT_ACTIONS_MAX)?;
+    Some(a.iter().filter_map(parse_action).collect())
+}
+
+fn parse_action(v: &Value) -> Option<ProjectAction> {
+    let o = v.as_object()?;
+    let trimmed = |k: &str, max: usize| {
+        o.get(k)?
+            .as_str()
+            .map(str::trim)
+            .filter(|s| (1..=max).contains(&len16(s)))
+            .map(String::from)
+    };
+    Some(ProjectAction {
+        id: str_where(o.get("id")?, is_id)?,
+        name: trimmed("name", PROJECT_ACTION_NAME_MAX)?,
+        command: trimmed("command", PROJECT_ACTION_COMMAND_MAX)?,
+        icon: catch(o.get("icon"), String::new(), |v| {
+            str_where(v, |s| len16(s) <= 64)
+        }),
+    })
 }
 
 impl Workspace {
@@ -839,6 +884,7 @@ const PANE_KEYS: &[&str] = &[
     "effort",
     "chatMode",
     "teamAgentId",
+    "pinned",
 ];
 
 fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
@@ -871,6 +917,7 @@ fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
         team_agent_id: catch(o.get("teamAgentId"), None, |v| {
             nullable(v, |v| str_where(v, is_id))
         }),
+        pinned: catch(o.get("pinned"), false, Value::as_bool),
         extra: o.extra(PANE_KEYS),
     })
 }
@@ -917,6 +964,7 @@ const WORKSPACE_KEYS: &[&str] = &[
     "worktreeSetup",
     "worktreePorts",
     "races",
+    "actions",
 ];
 
 fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
@@ -990,6 +1038,7 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
         ),
         worktree_ports: catch(o.get("worktreePorts"), vec![], parse_worktree_ports),
         races: catch(o.get("races"), vec![], parse_races),
+        actions: catch(o.get("actions"), vec![], parse_actions),
         extra: o.extra(WORKSPACE_KEYS),
     })
 }
@@ -1366,6 +1415,7 @@ pub fn default_workspace() -> Workspace {
         worktree_setup: WorktreeSetup::default(),
         worktree_ports: vec![],
         races: vec![],
+        actions: vec![],
         extra: Extra::new(),
     }
 }
@@ -1698,6 +1748,59 @@ mod tests {
         assert!(c.workspaces[0].worktree_ports.is_empty());
         assert!(valid_copy_pattern(".env*") && !valid_copy_pattern(".git/config"));
         assert!(!valid_copy_pattern("/etc/passwd") && !valid_copy_pattern("a//b"));
+    }
+
+    #[test]
+    fn pinned_chats_and_project_actions_round_trip() {
+        let mut raw = minimal();
+        let ws = &mut raw["workspaces"][0];
+        ws["panes"][0]["pinned"] = json!(true);
+        ws["history"] = json!([{ "pane": { "id": "p0", "accountId": "a1", "cwd": "~", "pinned": "yes" }, "closedAt": 1 }]);
+        ws["actions"] = json!([
+            { "id": "act1", "name": "  Dev server ", "command": " bun run dev ", "icon": "material:play" },
+            { "id": "bad id", "name": "x", "command": "y" },
+            { "id": "act2", "name": "", "command": "y" },
+            { "id": "act3", "name": "Test", "command": "bun run test" }
+        ]);
+        let c = parse_config(&raw, false).unwrap();
+        let w = &c.workspaces[0];
+        assert!(w.panes[0].pinned);
+        // A bad value falls back to unpinned, as `.catch(false)` does.
+        assert!(!w.history[0].pane.pinned);
+        assert_eq!(w.actions.len(), 2);
+        assert_eq!(w.actions[0].name, "Dev server");
+        assert_eq!(w.actions[0].command, "bun run dev");
+        assert_eq!(w.actions[0].icon, "material:play");
+        assert_eq!(w.actions[1].icon, "");
+        // Saved and read again: the same.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["pinned"], json!(true));
+        assert_eq!(
+            out["workspaces"][0]["actions"][0],
+            json!({ "id": "act1", "name": "Dev server", "command": "bun run dev", "icon": "material:play" })
+        );
+        let again = parse_config(&out, false).unwrap();
+        assert_eq!(again.workspaces[0], c.workspaces[0]);
+
+        // Missing: unpinned and `actions: []`, always sent to the renderer.
+        let c = parse_config(&minimal(), false).unwrap();
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["pinned"], json!(false));
+        assert_eq!(out["workspaces"][0]["actions"], json!([]));
+        assert_eq!(
+            serde_json::to_value(default_workspace()).unwrap()["actions"],
+            json!([])
+        );
+        // Over the limit: none, like `.max().catch([])`.
+        let mut raw = minimal();
+        raw["workspaces"][0]["actions"] = Value::Array(
+            (0..21)
+                .map(|i| json!({ "id": format!("a{i}"), "name": "n", "command": "c" }))
+                .collect(),
+        );
+        assert!(parse_config(&raw, false).unwrap().workspaces[0]
+            .actions
+            .is_empty());
     }
 
     fn minimal() -> Value {

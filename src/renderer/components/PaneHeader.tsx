@@ -8,6 +8,7 @@ import { ProviderLogo } from './ProviderLogo'
 import { useTitleDoubleClick, WindowControls } from './TitleBar'
 import { HiddenChip, LayoutPresets, ProjectLink } from './TopBar'
 import { GitButton } from './GitButton'
+import { ActionsButton } from './ActionsButton'
 import { UsageButton } from './UsageView'
 import { IconBranch, IconMonitor, IconMore, IconUnzoom, IconZoom } from './icons'
 
@@ -102,6 +103,7 @@ export function PaneHeader({ setDragHandle, dragListeners, ...p }: Props) {
       {p.solo && p.hiddenCount > 0 ? <HiddenChip count={p.hiddenCount} /> : null}
       {/* Alone, the row is the top bar: its Git button (#162) instead of the branch chip. */}
       {p.solo ? <GitButton /> : null}
+      {p.solo ? <ActionsButton /> : null}
       {!p.solo && p.view !== 'chat' && p.git?.repo ? (
         <button
           className={`gitc${p.git.changed ? ' dirty' : ''}`}

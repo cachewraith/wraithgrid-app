@@ -24,6 +24,7 @@ const ROWS: { label: string; id?: ShortcutId; keys?: string[] }[] = [
   { label: 'New line in claude', keys: ['Shift', 'Enter'] },
   { label: 'Reply to the selected chat text', keys: chordKeys(['mod', 'shift', 'R']) },
   { label: 'Find in the focused chat', keys: chordKeys(['mod', 'F']) },
+  { label: 'Stash the message / list stashed ones', keys: chordKeys(['mod', 'S']) },
   {
     label: 'Copy / paste in a terminal',
     keys: IS_MAC ? ['⌘', 'C', '/', 'V'] : ['Ctrl', 'Shift', 'C', '/', 'V']

@@ -45,7 +45,8 @@ const sample = (): Config => ({
           model: null,
           effort: null,
           chatMode: null,
-          teamAgentId: null
+          teamAgentId: null,
+          pinned: false
         }
       ],
       layout: { type: 'pane', paneId: 'p1' },
@@ -58,7 +59,8 @@ const sample = (): Config => ({
       worktreePanes: false,
       worktreeSetup: { copy: ['.env*'], command: null, basePort: 3000 },
       worktreePorts: [],
-      races: []
+      races: [],
+      actions: []
     }
   ],
   machines: [],

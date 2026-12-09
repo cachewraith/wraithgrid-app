@@ -19,6 +19,9 @@ import {
   SHORTCUT_IDS,
   TEAM_MAX,
   RACES_MAX,
+  PROJECT_ACTIONS_MAX,
+  PROJECT_ACTION_COMMAND_MAX,
+  PROJECT_ACTION_NAME_MAX,
   RACE_PROMPT_MAX,
   RACE_RUNNERS_MAX,
   RACE_RUNNERS_MIN,
@@ -107,7 +110,8 @@ export const paneSchema = z.object({
   model: z.string().regex(CHAT_MODEL_PATTERN).nullable().default(null).catch(null),
   effort: z.enum(CHAT_EFFORTS).nullable().default(null).catch(null),
   chatMode: z.enum(CHAT_MODES).nullable().default(null).catch(null),
-  teamAgentId: idSchema.nullable().default(null).catch(null)
+  teamAgentId: idSchema.nullable().default(null).catch(null),
+  pinned: z.boolean().default(false).catch(false)
 })
 
 export const teamAgentSchema = z.object({
@@ -155,6 +159,14 @@ export const raceSchema = z.object({
   keptId: idSchema.nullable().default(null)
 })
 
+/** A project's action: a named command run in a terminal in its folder. */
+export const projectActionSchema = z.object({
+  id: idSchema,
+  name: z.string().trim().min(1).max(PROJECT_ACTION_NAME_MAX),
+  command: z.string().trim().min(1).max(PROJECT_ACTION_COMMAND_MAX),
+  icon: iconSchema
+})
+
 export const workspaceSchema = z.object({
   id: idSchema,
   name: z.string().min(1).max(64),
@@ -190,6 +202,13 @@ export const workspaceSchema = z.object({
     .array(raceSchema.nullable().catch(null))
     .max(RACES_MAX)
     .transform((a) => a.filter((r) => r !== null))
+    .default([])
+    .catch([]),
+  /** A broken action is dropped on its own; more than the limit drops them all. */
+  actions: z
+    .array(projectActionSchema.nullable().catch(null))
+    .max(PROJECT_ACTIONS_MAX)
+    .transform((a) => a.filter((x) => x !== null))
     .default([])
     .catch([])
 })
@@ -384,7 +403,8 @@ export function defaultConfig(): Config {
         worktreePanes: false,
         worktreeSetup: defaultWorktreeSetup(),
         worktreePorts: [],
-        races: []
+        races: [],
+        actions: []
       }
     ],
     machines: [],

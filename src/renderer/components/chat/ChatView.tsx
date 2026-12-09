@@ -1025,6 +1025,7 @@ const ChatFoot = memo(function ChatFoot({
         </div>
       ) : null}
       <Composer
+        draftKey={paneId}
         drop={drop}
         onDropTaken={() => actions.takeChatDrop(paneId)}
         placeholder={
