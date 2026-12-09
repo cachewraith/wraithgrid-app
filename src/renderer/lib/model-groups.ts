@@ -47,3 +47,36 @@ export function modelTabs(models: ChatModel[]): ModelTab[] | null {
 export function tabOf(tabs: ModelTab[], value: string): string {
   return (tabs.find((t) => t.models.some((m) => m.value === value)) ?? tabs[0]!).id
 }
+
+/** Longer than this, a short model name is cut further. */
+const SHORT_MAX = 12
+
+/**
+ * A model's name for a narrow message box: `Opus 4.7 (1M context)` → `Opus 4.7`,
+ * `claude-sonnet-5` → `sonnet-5`, `gemini-3.8-flash-lite` → `gemini-3.8`. The chip's tooltip
+ * keeps the whole name.
+ */
+export function shortModelLabel(label: string): string {
+  const plain = label
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/^claude[\s-]+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!plain) return label.trim()
+  if (plain.length <= SHORT_MAX) return plain
+  const words = plain.split(' ')
+  if (words.length > 1) {
+    const [first, second] = words as [string, string]
+    return /^\d/.test(second) && first.length + second.length < SHORT_MAX
+      ? `${first} ${second}`
+      : first.slice(0, SHORT_MAX)
+  }
+  // One id: whole dash-separated parts while they fit.
+  let out = ''
+  for (const part of plain.split('-')) {
+    const next = out ? `${out}-${part}` : part
+    if (next.length > SHORT_MAX) break
+    out = next
+  }
+  return out || plain.slice(0, SHORT_MAX)
+}

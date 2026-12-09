@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import type { DraggableSyntheticListeners } from '@dnd-kit/core'
 import type { AgentCli } from '@shared/agent-clis'
 import type { GitStatus } from '@shared/ipc-contract'
@@ -6,7 +6,7 @@ import { PANE_STATUS_LABEL, type PaneStatus, type PaneView } from '@shared/types
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { ProviderLogo } from './ProviderLogo'
 import { useTitleDoubleClick, WindowControls } from './TitleBar'
-import { HiddenChip, LayoutPresets, ProjectLink } from './TopBar'
+import { HiddenChip, LayoutMenu, LayoutPresets, ProjectLink } from './TopBar'
 import { GitButton } from './GitButton'
 import { ActionsButton } from './ActionsButton'
 import { UsageButton } from './UsageView'
@@ -97,6 +97,8 @@ export function PaneHeader({ setDragHandle, dragListeners, ...p }: Props) {
         className="ph-title"
         onClick={p.onFocus}
         title={`${p.title} — focus pane (${SHORTCUT_HINT.focus})`}
+        // Alone in the row, it keeps about 16 characters in sight (refresh.css).
+        style={{ '--ph-min': Math.min(p.title.length, 16) } as CSSProperties}
       >
         {p.title}
       </button>
@@ -128,7 +130,8 @@ export function PaneHeader({ setDragHandle, dragListeners, ...p }: Props) {
       <div className="ph-tools">
         {p.solo ? (
           <>
-            <LayoutPresets />
+            <LayoutPresets className="lay-seg" />
+            <LayoutMenu />
             <UsageButton />
           </>
         ) : null}

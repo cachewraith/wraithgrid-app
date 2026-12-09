@@ -7,11 +7,13 @@ import { UsageStore } from '../../src/main/usage-store'
 import {
   EMPTY_USAGE,
   addTurn,
+  cacheHitRate,
   hasCost,
   dayKey,
   liveWindow,
   pruneUsage,
   summarizeUsage,
+  usageBreakdown,
   usageDataSchema,
   type TurnUsage
 } from '@shared/usage'
@@ -99,13 +101,13 @@ describe('usage data', () => {
     let d = addTurn(EMPTY_USAGE, { ...owner, accountId: 'cx', at: NOW, usage: tokensOnly })
     d = addTurn(d, { ...owner, accountId: 'cx', at: NOW + 1, usage: tokensOnly })
     expect(d.buckets[0]).toMatchObject({ costUsd: 0, turns: 2, unpriced: 2, input: 20 })
-    const sum = summarizeUsage(d, 'today', NOW)
+    const sum = summarizeUsage(d, '24h', NOW)
     expect(sum.accounts.cx).toMatchObject({ turns: 2, unpriced: 2 })
     expect(hasCost(sum.accounts.cx!)).toBe(false)
     expect(hasCost(sum.chats[0]!)).toBe(false)
     // Mixed with a priced claude turn: the total has a cost, codex's part adds nothing to it.
     d = addTurn(d, { ...owner, accountId: 'cl', at: NOW, usage: turn(0.5) })
-    const mixed = summarizeUsage(d, 'today', NOW)
+    const mixed = summarizeUsage(d, '24h', NOW)
     expect(mixed.total).toMatchObject({ costUsd: 0.5, turns: 3, unpriced: 2 })
     expect(hasCost(mixed.total)).toBe(true)
     // Files written before #53 have no `unpriced`: every turn there had a cost.
@@ -138,7 +140,7 @@ describe('usage data', () => {
     d = addTurn(d, { ...owner, at: NOW - 3 * DAY, usage: turn(2) })
     d = addTurn(d, { ...owner, accountId: 'a2', at: NOW - 20 * DAY, usage: turn(4) })
 
-    const today = summarizeUsage(d, 'today', NOW)
+    const today = summarizeUsage(d, '24h', NOW)
     expect(today.total.costUsd).toBeCloseTo(1.5)
     expect(today.accounts.a1!.daily).toHaveLength(7)
     // The week's trend is there even for "Today"; totals are today's only.
@@ -155,6 +157,68 @@ describe('usage data', () => {
     expect(month.total.costUsd).toBeCloseTo(7.5)
     expect(month.accounts.a2!.daily).toHaveLength(30)
     expect(month.total.tokens).toBe(4 * 115)
+  })
+
+  it('keeps each model apart; an old bucket without one reads as not recorded', () => {
+    let d = addTurn(EMPTY_USAGE, { ...owner, at: NOW, usage: turn(0.5) })
+    d = addTurn(d, { ...owner, at: NOW, usage: { ...turn(0.25), model: 'claude-sonnet-5' } })
+    d = addTurn(d, { ...owner, at: NOW, usage: { ...turn(0.25), model: 'x'.repeat(101) } })
+    expect(d.buckets.map((b) => b.model)).toEqual(['claude-opus-5-5', 'claude-sonnet-5', null])
+    const { model: _drop, ...old } = d.buckets[0]!
+    expect(usageDataSchema.parse({ buckets: [old] }).buckets[0]!.model).toBeNull()
+    expect(usageDataSchema.parse({ buckets: [{ ...old, model: 7 }] }).buckets[0]!.model).toBeNull()
+  })
+
+  it('breaks a range down: token kinds, cache hit rate, per account and per model', () => {
+    let d = EMPTY_USAGE
+    // Today: a1 on opus (priced), cx on a codex model (tokens only).
+    d = addTurn(d, { ...owner, at: NOW, usage: turn(0.5) })
+    d = addTurn(d, {
+      ...owner,
+      accountId: 'cx',
+      at: NOW,
+      usage: {
+        model: 'gpt-6-codex',
+        costUsd: null,
+        input: 300,
+        output: 40,
+        cacheRead: 700,
+        cacheWrite: 0
+      }
+    })
+    // 20 and 60 days ago: in 30d and 90d only.
+    d = addTurn(d, { ...owner, at: NOW - 20 * DAY, usage: turn(2) })
+    d = addTurn(d, { ...owner, accountId: 'a2', at: NOW - 60 * DAY, usage: turn(4) })
+
+    const day = usageBreakdown(d, '24h', NOW)
+    expect(day.total).toMatchObject({
+      input: 310,
+      output: 45,
+      cacheRead: 800,
+      cacheWrite: 0,
+      tokens: 1155,
+      costUsd: 0.5,
+      turns: 2,
+      unpriced: 1
+    })
+    expect(cacheHitRate(day.total)).toBeCloseTo(800 / 1110)
+    // Most expensive first; tokens break the tie.
+    expect(day.accounts.map((a) => a.key)).toEqual(['a1', 'cx'])
+    expect(day.models.map((m) => [m.key, m.turns])).toEqual([
+      ['claude-opus-5-5', 1],
+      ['gpt-6-codex', 1]
+    ])
+    expect(hasCost(day.models[1]!)).toBe(false)
+
+    expect(usageBreakdown(d, '7d', NOW).total.turns).toBe(2)
+    expect(usageBreakdown(d, '30d', NOW).total.costUsd).toBeCloseTo(2.5)
+    const quarter = usageBreakdown(d, '90d', NOW)
+    expect(quarter.total.costUsd).toBeCloseTo(6.5)
+    expect(quarter.accounts.map((a) => a.key)).toEqual(['a2', 'a1', 'cx'])
+    expect(quarter.models[0]).toMatchObject({ key: 'claude-opus-5-5', turns: 3 })
+
+    expect(usageBreakdown(EMPTY_USAGE, '90d', NOW).total.turns).toBe(0)
+    expect(cacheHitRate({ input: 0, cacheRead: 0, cacheWrite: 0 })).toBeNull()
   })
 
   it('keeps 90 days, and a passed limit window reads as empty', () => {

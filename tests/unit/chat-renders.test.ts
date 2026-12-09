@@ -82,7 +82,9 @@ const pane = (id: string): Pane => ({
   chatMode: 'default',
   teamAgentId: null,
   pinned: false,
-  drawer: null
+  drawer: null,
+  settled: false,
+  snoozeUntil: null
 })
 
 /** Turns of an answer and a finished tool each, then the turn is over. */

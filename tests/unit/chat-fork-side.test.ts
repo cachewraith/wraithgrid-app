@@ -199,7 +199,9 @@ function setup() {
     chatMode: 'acceptEdits',
     teamAgentId: null,
     pinned: true,
-    drawer: null
+    drawer: null,
+    settled: false,
+    snoozeUntil: null
   }
   const ws: Workspace = {
     ...base.workspaces[0]!,

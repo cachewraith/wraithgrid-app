@@ -350,3 +350,19 @@ export const IconAnnotate = make(
     <path d="M10 10.5h4M12 8.5v4" />
   </>
 )
+
+/** A tray with a tick: settle a chat (done for now). */
+export const IconSettle = make(
+  <path d="M2.5 9.5h3l1 1.5h3l1-1.5h3M2.5 9.5V13h11V9.5M5.5 4.8l1.8 1.8 3.2-3.6" />
+)
+/** A small "z" over a clock face: snooze a chat. */
+export const IconSnooze = make(
+  <>
+    <path d="M12.6 8.6A5 5 0 1 1 7.4 3.4" />
+    <path d="M8 5.6V8l1.6 1.2M10.3 2.5h3l-3 3.5h3" />
+  </>
+)
+/** Mode glyphs for a narrow message box: ask (a shield), edit (a pencil), skip asking (»). */
+export const IconShield = make(<path d="M8 2.3l4.8 1.8v3.6c0 3-2 5-4.8 6-2.8-1-4.8-3-4.8-6V4.1z" />)
+export const IconPencil = make(<path d="M3 13l.8-3.2L10.6 3l2.4 2.4-6.8 6.8zM9.4 4.2l2.4 2.4" />)
+export const IconSkip = make(<path d="M3.5 4l4 4-4 4M8.5 4l4 4-4 4" />)

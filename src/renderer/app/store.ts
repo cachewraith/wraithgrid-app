@@ -97,6 +97,10 @@ import {
 
 /** How often scheduled jobs are checked (#77). */
 const SCHEDULE_TICK_MS = 15_000
+/** Settle and snooze offer Undo for this long. */
+const HIDE_UNDO_MS = 5000
+/** A chat closed to History comes back unpinned, unsettled and awake. */
+const UNLISTED = { pinned: false, settled: false, snoozeUntil: null } as const
 import {
   isWorktreeCwd,
   maybeWorktreeCwd,
@@ -149,6 +153,7 @@ import { lastReplyText, titleFromReply } from '../lib/chat-title'
 import { makeQuote, splitQuotes, withQuotes } from '../lib/quotes'
 import { clearDraft, loadDraft, localStore, saveDraft } from '../lib/drafts'
 import { actionInput, upsertAction } from '../lib/project-actions'
+import { dueSnoozes, isWakeChange, wakeLabel, wakePatch } from '../lib/snooze'
 import { KeepAwake, isWorking } from '../lib/keep-awake'
 import { deriveStatus, lastErrorLine } from '../lib/status'
 import { setShortcutBindings } from './shortcuts'
@@ -220,7 +225,7 @@ export type Modal =
   /** New or edit a scheduled job (#77); null: new. */
   | { kind: 'job'; jobId: string | null }
   /** Race this prompt (#168): from a chat's box (`paneId`) or the palette (null). */
-  | { kind: 'race'; paneId: string | null; prompt: string }
+  | { kind: 'race'; paneId: string | null; prompt: string; focus?: 'runners' }
   /** Keep one runner of a race, then clean up the others. */
   | { kind: 'raceKeep'; raceId: string; runnerId: string }
 
@@ -336,7 +341,7 @@ export interface AppState {
   /** Switches waiting for an answer, one dialog at a time, oldest first (#161). */
   switchAsks: SwitchAsk[]
   /** What was just removed and can be put back, for a few seconds; only the latest. */
-  undo: { id: string; text: string; run: () => void } | null
+  undo: { id: string; text: string; run: () => void; ms?: number } | null
   focusedPaneId: string | null
   /** The pane under the pointer (the sidebar's usage follows it). */
   hoverPaneId: string | null
@@ -421,6 +426,14 @@ export interface AppState {
   setWorktreeSetup(wsId: string, setup: WorktreeSetup): void
   /** Shows a chat in the sidebar's Pinned section, or takes it out. */
   togglePin(paneId: string): void
+  /** Done for now: into its project's Settled group (it keeps running), with Undo. */
+  settlePane(paneId: string): void
+  /** Hidden in its project's Snoozed group until `at` (ms), with Undo. */
+  snoozePane(paneId: string, at: number): void
+  /** Back in the main list: unsettled and no longer snoozed. */
+  wakePane(paneId: string): void
+  /** Brings back the chats whose snooze has run out. */
+  tickSnoozes(): void
   /** Adds a project action, or replaces the one with its id (max PROJECT_ACTIONS_MAX). */
   saveProjectAction(wsId: string, action: ProjectAction): void
   removeProjectAction(wsId: string, actionId: string): void
@@ -1260,6 +1273,8 @@ export function createAppStore({
         teamAgentId: null,
         pinned: false,
         drawer: null,
+        settled: false,
+        snoozeUntil: null,
         ...input.team
       }
       spawned.add(id)
@@ -1283,8 +1298,21 @@ export function createAppStore({
     }
 
     /** Only for what can truly be put back: `run` restores it exactly. */
-    const offerUndo = (text: string, run: () => void): void =>
-      set({ undo: { id: newId('u'), text, run } })
+    const offerUndo = (text: string, run: () => void, ms?: number): void =>
+      set({ undo: { id: newId('u'), text, run, ms } })
+
+    /** Settle or snooze, with an Undo that puts both flags back as they were. */
+    const hidePane = (
+      paneId: string,
+      patch: Pick<Pane, 'settled' | 'snoozeUntil'>,
+      text: string
+    ): void => {
+      const pane = findPane(get().config, paneId)?.pane
+      if (!pane) return
+      const before = { settled: pane.settled, snoozeUntil: pane.snoozeUntil }
+      patchPane(paneId, patch)
+      offerUndo(text, () => patchPane(paneId, before), HIDE_UNDO_MS)
+    }
 
     const dropJob = (id: string): void =>
       get().updateConfig((c) => ({ ...c, schedules: c.schedules.filter((j) => j.id !== id) }))
@@ -1548,7 +1576,7 @@ export function createAppStore({
       if (found) {
         // Closing a chat unpins it; reopened from History it comes back unpinned.
         const kept = archive
-          ? [{ pane: { ...found.pane, pinned: false }, closedAt: now() }, ...found.ws.history]
+          ? [{ pane: { ...found.pane, ...UNLISTED }, closedAt: now() }, ...found.ws.history]
           : null
         // Past the limit, the oldest entries go, with their saved views.
         kept?.slice(HISTORY_MAX).forEach((h) => forgetChat(h.pane.id))
@@ -1601,7 +1629,7 @@ export function createAppStore({
       }
       const s = get()
       const history = [
-        { pane: { ...found.pane, pinned: false }, closedAt: now() },
+        { pane: { ...found.pane, ...UNLISTED }, closedAt: now() },
         ...found.ws.history
       ]
       // Past the limit, the oldest entries go, with their saved views.
@@ -1705,6 +1733,7 @@ export function createAppStore({
       let changed = false
       let working = false
       const runtime: Record<string, PaneRuntime> = {}
+      const woken: string[] = []
       for (const [paneId, rt] of Object.entries(s.runtime)) {
         const found = findPane(s.config, paneId)
         const account = found ? accountById(s.config, found.pane.accountId) : undefined
@@ -1734,10 +1763,13 @@ export function createAppStore({
         if (status !== rt.status) {
           changed = true
           if (!attending(paneId)) maybeNotify(paneId, rt.status, status)
+          if (found && isWakeChange(rt.status, status) && wakePatch(found.pane)) woken.push(paneId)
         }
       }
       awake.update(s.config.settings.prefs.keepAwake, working, t)
       if (changed) set({ runtime })
+      // A settled or snoozed chat that starts a turn or asks something is back in the list.
+      for (const id of woken) get().wakePane(id)
     }
 
     return {
@@ -1975,7 +2007,10 @@ export function createAppStore({
             .refreshGit()
             .finally(() => (gitPolling = false))
         }, GIT_POLL_MS)
-        setInterval(() => get().tickSchedules(), SCHEDULE_TICK_MS)
+        setInterval(() => {
+          get().tickSchedules()
+          get().tickSnoozes()
+        }, SCHEDULE_TICK_MS)
         set({
           config,
           info,
@@ -1985,7 +2020,10 @@ export function createAppStore({
         })
         void get().detectClaude()
         // Runs due while the app was closed: run (under an hour late) or record as missed.
-        setTimeout(() => get().tickSchedules(), 1500)
+        setTimeout(() => {
+          get().tickSchedules()
+          get().tickSnoozes()
+        }, 1500)
         void get().loadThemes()
         void get().loadUsage()
         void get().refreshGit()
@@ -2108,6 +2146,47 @@ export function createAppStore({
         if (!pane) return
         if (!pane.pinned) track('feature.chat.pin')
         patchPane(paneId, { pinned: !pane.pinned })
+      },
+
+      settlePane(paneId) {
+        const pane = findPane(get().config, paneId)?.pane
+        if (!pane || (pane.settled && pane.snoozeUntil === null)) return
+        track('feature.chat.settle')
+        hidePane(paneId, { settled: true, snoozeUntil: null }, `Settled “${pane.title}”`)
+      },
+
+      snoozePane(paneId, at) {
+        const pane = findPane(get().config, paneId)?.pane
+        if (!pane || !(at > now())) return
+        track('feature.chat.snooze')
+        hidePane(
+          paneId,
+          { settled: pane.settled, snoozeUntil: new Date(at).toISOString() },
+          `Snoozed “${pane.title}” until ${wakeLabel(at, now())}`
+        )
+      },
+
+      wakePane(paneId) {
+        const pane = findPane(get().config, paneId)?.pane
+        const patch = pane && wakePatch(pane)
+        if (patch) patchPane(paneId, patch)
+      },
+
+      tickSnoozes() {
+        const t = now()
+        const due = new Set(get().config.workspaces.flatMap((w) => dueSnoozes(w.panes, t)))
+        if (!due.size) return
+        get().updateConfig((c) => ({
+          ...c,
+          workspaces: c.workspaces.map((w) =>
+            w.panes.some((p) => due.has(p.id))
+              ? {
+                  ...w,
+                  panes: w.panes.map((p) => (due.has(p.id) ? { ...p, snoozeUntil: null } : p))
+                }
+              : w
+          )
+        }))
       },
 
       saveProjectAction(wsId, action) {

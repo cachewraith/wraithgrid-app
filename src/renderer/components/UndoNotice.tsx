@@ -5,15 +5,15 @@ import { useActions, useApp } from '../app/services'
 
 const UNDO_MS = 6000
 
-function Notice({ id, text }: { id: string; text: string }) {
+function Notice({ id, text, ms = UNDO_MS }: { id: string; text: string; ms?: number }) {
   const actions = useActions()
   const [hover, setHover] = useState(false)
   const [focus, setFocus] = useState(false)
   useEffect(() => {
     if (hover || focus) return
-    const t = setTimeout(() => actions.closeUndo(id, false), UNDO_MS)
+    const t = setTimeout(() => actions.closeUndo(id, false), ms)
     return () => clearTimeout(t)
-  }, [actions, id, hover, focus])
+  }, [actions, id, ms, hover, focus])
   return (
     <div
       className="undo"
@@ -33,5 +33,5 @@ function Notice({ id, text }: { id: string; text: string }) {
 
 export function UndoNotice() {
   const undo = useApp((s) => s.undo)
-  return undo ? <Notice key={undo.id} id={undo.id} text={undo.text} /> : null
+  return undo ? <Notice key={undo.id} id={undo.id} text={undo.text} ms={undo.ms} /> : null
 }

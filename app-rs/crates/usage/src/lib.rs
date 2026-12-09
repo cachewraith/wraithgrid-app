@@ -17,9 +17,9 @@ pub use auto_switch::{
 };
 pub use model::{
     add_turn, day_key, day_key_before, has_cost, live_window, parse_usage_data, prune_usage,
-    summarize_usage, AccountLimits, AccountUsage, ChatUsage, DailyCost, ProjectUsage, Turn,
-    TurnUsage, UsageBucket, UsageData, UsageRange, UsageSummary, UsageTotals, UsageWindow,
-    USAGE_DAYS,
+    summarize_usage, usage_breakdown, AccountLimits, AccountUsage, ChatUsage, DailyCost,
+    ProjectUsage, Turn, TurnUsage, UsageBreakdown, UsageBucket, UsageData, UsageRange, UsageRow,
+    UsageSummary, UsageTotals, UsageWindow, USAGE_DAYS,
 };
 pub use poll::{
     parse_oauth_usage, read_claude_token, ureq_fetch, FetchRequest, FetchResponse, OAuthToken,

@@ -131,6 +131,8 @@ export interface ComposerHandle {
   add: (text: string) => void
   queue: (when: number | 'reset') => void
   focus: () => void
+  /** What Send would send now (text, reports and quotes), left in the box. */
+  text: () => string
 }
 
 const hm = (ms: number): string => toLocal(ms).slice(11)
@@ -509,7 +511,8 @@ export function Composer({
       setText('')
       clearParts()
     },
-    focus: () => ref.current?.focus({ preventScroll: true })
+    focus: () => ref.current?.focus({ preventScroll: true }),
+    text: () => (text.trim() ? withNotes(text) : '')
   }))
   const hasText = text.trim().length > 0
   useEffect(() => onDraft?.(hasText), [hasText, onDraft])

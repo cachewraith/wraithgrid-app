@@ -96,6 +96,10 @@ pub struct Pane {
     pub pinned: bool,
     /// A chat's terminal drawer (shown, height); None: never opened. `paneSchema.drawer`.
     pub drawer: Option<PaneDrawer>,
+    /// Done for now: in its project's "Settled" group in the sidebar.
+    pub settled: bool,
+    /// Hidden in the "Snoozed" group until then (`SNOOZE_UNTIL_PATTERN`); None: not snoozed.
+    pub snooze_until: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -676,6 +680,27 @@ fn is_local_datetime(s: &str) -> bool {
         && is_hhmm(&s[11..])
 }
 
+/// `SNOOZE_UNTIL_PATTERN`: `YYYY-MM-DDTHH:MM:SS.mmmZ`, as `Date#toISOString` writes it.
+fn is_snooze_until(s: &str) -> bool {
+    let b = s.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    b.len() == 24
+        && digits(0..4)
+        && b[4] == b'-'
+        && digits(5..7)
+        && b[7] == b'-'
+        && digits(8..10)
+        && b[10] == b'T'
+        && digits(11..13)
+        && b[13] == b':'
+        && digits(14..16)
+        && b[16] == b':'
+        && digits(17..19)
+        && b[19] == b'.'
+        && digits(20..23)
+        && b[23] == b'Z'
+}
+
 fn as_int(v: &Value) -> Option<i64> {
     let f = v.as_f64()?;
     (f.fract() == 0.0).then_some(f as i64)
@@ -927,6 +952,8 @@ const PANE_KEYS: &[&str] = &[
     "teamAgentId",
     "pinned",
     "drawer",
+    "settled",
+    "snoozeUntil",
 ];
 
 fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
@@ -961,6 +988,10 @@ fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
         }),
         pinned: catch(o.get("pinned"), false, Value::as_bool),
         drawer: catch(o.get("drawer"), None, parse_drawer),
+        settled: catch(o.get("settled"), false, Value::as_bool),
+        snooze_until: catch(o.get("snoozeUntil"), None, |v| {
+            nullable(v, |v| str_where(v, is_snooze_until))
+        }),
         extra: o.extra(PANE_KEYS),
     })
 }
@@ -1796,6 +1827,48 @@ mod tests {
         assert!(c.workspaces[0].worktree_ports.is_empty());
         assert!(valid_copy_pattern(".env*") && !valid_copy_pattern(".git/config"));
         assert!(!valid_copy_pattern("/etc/passwd") && !valid_copy_pattern("a//b"));
+    }
+
+    #[test]
+    fn settled_and_snoozed_chats_round_trip() {
+        let mut raw = minimal();
+        let ws = &mut raw["workspaces"][0];
+        ws["panes"][0]["settled"] = json!(true);
+        ws["panes"][0]["snoozeUntil"] = json!("2026-12-10T02:00:00.000Z");
+        ws["history"] = json!([
+            { "pane": { "id": "p0", "accountId": "a1", "cwd": "~", "settled": 1, "snoozeUntil": "tomorrow" }, "closedAt": 1 },
+            { "pane": { "id": "p9", "accountId": "a1", "cwd": "~", "snoozeUntil": "2026-12-10T02:00:00Z" }, "closedAt": 2 }
+        ]);
+        let c = parse_config(&raw, false).unwrap();
+        let w = &c.workspaces[0];
+        assert!(w.panes[0].settled);
+        assert_eq!(
+            w.panes[0].snooze_until.as_deref(),
+            Some("2026-12-10T02:00:00.000Z")
+        );
+        // Bad values fall back, as `.catch()` does: not settled, not snoozed.
+        assert!(!w.history[0].pane.settled);
+        assert_eq!(w.history[0].pane.snooze_until, None);
+        // Only `toISOString`'s exact form is a wake time.
+        assert_eq!(w.history[1].pane.snooze_until, None);
+        // Saved and read again: the same.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["settled"], json!(true));
+        assert_eq!(
+            out["workspaces"][0]["panes"][0]["snoozeUntil"],
+            json!("2026-12-10T02:00:00.000Z")
+        );
+        let again = parse_config(&out, false).unwrap();
+        assert_eq!(again.workspaces[0], c.workspaces[0]);
+
+        // Missing: always written out, `false` and `null`, for the renderer.
+        let c = parse_config(&minimal(), false).unwrap();
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["settled"], json!(false));
+        assert_eq!(out["workspaces"][0]["panes"][0]["snoozeUntil"], Value::Null);
+        assert!(is_snooze_until("2026-12-10T02:00:00.000Z"));
+        assert!(!is_snooze_until("2026-12-10T02:00:00.000+07:00"));
+        assert!(!is_snooze_until("2026-12-10 02:00:00.000Z"));
     }
 
     #[test]

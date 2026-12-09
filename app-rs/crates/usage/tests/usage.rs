@@ -161,6 +161,106 @@ fn summarizes_a_range_totals_per_account_daily_series_projects_and_top_chats() {
 }
 
 #[test]
+fn keeps_each_model_apart_and_an_old_bucket_without_one_reads_as_not_recorded() {
+    let mut d = UsageData::default();
+    add_turn(&mut d, &turn(now(), turn_usage(0.5, 10)));
+    let model = |m: &str| TurnUsage {
+        model: Some(m.into()),
+        ..turn_usage(0.25, 10)
+    };
+    add_turn(&mut d, &turn(now(), model("claude-sonnet-5")));
+    add_turn(&mut d, &turn(now(), model(&"x".repeat(101))));
+    let models: Vec<_> = d.buckets.iter().map(|b| b.model.as_deref()).collect();
+    assert_eq!(
+        models,
+        [Some("claude-opus-5-5"), Some("claude-sonnet-5"), None]
+    );
+    let raw = |model: Value| {
+        json!({ "buckets": [{ "day": "2026-10-21", "accountId": null, "workspaceId": null,
+            "paneId": "p", "model": model }] })
+    };
+    for bad in [json!(7), json!(""), Value::Null] {
+        assert_eq!(parse_usage_data(&raw(bad)).unwrap().buckets[0].model, None);
+    }
+    assert_eq!(
+        parse_usage_data(&raw(json!("o3"))).unwrap().buckets[0]
+            .model
+            .as_deref(),
+        Some("o3")
+    );
+}
+
+#[test]
+fn breaks_a_range_down_token_kinds_cache_hit_rate_per_account_and_per_model() {
+    let mut d = UsageData::default();
+    // Today: a1 on opus (priced), cx on a codex model (tokens only).
+    add_turn(&mut d, &turn(now(), turn_usage(0.5, 10)));
+    add_turn(
+        &mut d,
+        &Turn {
+            account_id: Some("cx".into()),
+            ..turn(
+                now(),
+                TurnUsage {
+                    model: Some("gpt-6-codex".into()),
+                    cost_usd: None,
+                    input: 300,
+                    output: 40,
+                    cache_read: 700,
+                    cache_write: 0,
+                },
+            )
+        },
+    );
+    // 20 and 60 days ago: in 30d and 90d only.
+    add_turn(&mut d, &turn(now() - 20 * DAY, turn_usage(2.0, 10)));
+    add_turn(
+        &mut d,
+        &Turn {
+            account_id: Some("a2".into()),
+            ..turn(now() - 60 * DAY, turn_usage(4.0, 10))
+        },
+    );
+
+    let day = usage_breakdown(&d, UsageRange::Today, now());
+    let t = &day.total;
+    assert_eq!(
+        (t.input, t.output, t.cache_read, t.cache_write, t.tokens),
+        (310, 45, 800, 0, 1155)
+    );
+    assert!(close(t.cost_usd, 0.5));
+    assert_eq!((t.turns, t.unpriced), (2, 1));
+    assert!(close(t.cache_hit_rate().unwrap(), 800.0 / 1110.0));
+    let keys =
+        |rows: &[UsageRow]| -> Vec<Option<String>> { rows.iter().map(|r| r.key.clone()).collect() };
+    assert_eq!(keys(&day.accounts), [Some("a1".into()), Some("cx".into())]);
+    assert_eq!(
+        keys(&day.models),
+        [Some("claude-opus-5-5".into()), Some("gpt-6-codex".into())]
+    );
+    assert!(!day.models[1].has_cost());
+
+    assert_eq!(usage_breakdown(&d, UsageRange::Days7, now()).total.turns, 2);
+    assert!(close(
+        usage_breakdown(&d, UsageRange::Days30, now())
+            .total
+            .cost_usd,
+        2.5
+    ));
+    let quarter = usage_breakdown(&d, UsageRange::Days90, now());
+    assert!(close(quarter.total.cost_usd, 6.5));
+    assert_eq!(
+        keys(&quarter.accounts),
+        [Some("a2".into()), Some("a1".into()), Some("cx".into())]
+    );
+    assert_eq!(quarter.models[0].turns, 3);
+
+    let empty = usage_breakdown(&UsageData::default(), UsageRange::Days90, now());
+    assert_eq!(empty.total.turns, 0);
+    assert_eq!(empty.total.cache_hit_rate(), None);
+}
+
+#[test]
 fn keeps_90_days_and_a_passed_limit_window_reads_as_empty() {
     let mut d = UsageData::default();
     add_turn(&mut d, &turn(now() - 95 * DAY, turn_usage(1.0, 10)));
@@ -210,7 +310,7 @@ fn a_broken_usage_file_loads_what_it_can() {
 }
 
 /// usage.json as the Electron app writes it (`JSON.stringify`).
-const ELECTRON_FILE: &str = r#"{"buckets":[{"day":"2026-10-21","accountId":"a1","workspaceId":"w1","paneId":"p1","title":"api","costUsd":0.13964780000000002,"input":2,"output":14,"cacheRead":8919,"cacheWrite":17197,"turns":1,"unpriced":0},{"day":"2026-10-20","accountId":null,"workspaceId":null,"paneId":"p2","title":"","costUsd":0,"input":10,"output":5,"cacheRead":100,"cacheWrite":0,"turns":2,"unpriced":2}],"limits":{"a1":{"fiveHour":{"utilization":0.26,"resetsAt":1792600800000},"sevenDay":null,"at":1792590000000}}}"#;
+const ELECTRON_FILE: &str = r#"{"buckets":[{"day":"2026-10-21","accountId":"a1","workspaceId":"w1","paneId":"p1","title":"api","model":"claude-opus-5-5","costUsd":0.13964780000000002,"input":2,"output":14,"cacheRead":8919,"cacheWrite":17197,"turns":1,"unpriced":0},{"day":"2026-10-20","accountId":null,"workspaceId":null,"paneId":"p2","title":"","costUsd":0,"input":10,"output":5,"cacheRead":100,"cacheWrite":0,"turns":2,"unpriced":2}],"limits":{"a1":{"fiveHour":{"utilization":0.26,"resetsAt":1792600800000},"sevenDay":null,"at":1792590000000}}}"#;
 
 #[test]
 fn reads_a_file_the_electron_app_wrote_and_writes_the_same_keys() {

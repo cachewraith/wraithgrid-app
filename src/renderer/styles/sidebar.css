@@ -150,37 +150,58 @@
 .sch-wrap {
   position: relative;
 }
-/* Room for the pin button on hover; the state words stay in sight beside it. */
+/* Room for the hover buttons (settle, snooze, pin; `--sch-acts` of them); the state words
+   stay in sight beside them. */
 .sch-wrap:hover > .side-chat,
 .sch-wrap:focus-within > .side-chat,
 .sch-wrap.menu > .side-chat {
-  padding-right: 32px;
+  padding-right: calc(var(--sch-acts, 1) * 23px + 9px);
 }
-.sch-pin {
+.sch-acts {
   position: absolute;
   right: 4px;
   top: 50%;
+  display: flex;
+  gap: 1px;
+  margin-top: -11px;
+  opacity: 0;
+  transition: opacity var(--side-t);
+}
+.sch-pin,
+.sch-act {
   display: grid;
   place-items: center;
   width: 22px;
   height: 22px;
-  margin-top: -11px;
   border: 0;
   border-radius: calc(6px * var(--rs, 1));
   background: none;
   color: var(--fa);
-  opacity: 0;
   cursor: pointer;
-  transition: opacity var(--side-t);
 }
-.sch-wrap:hover > .sch-pin,
-.sch-wrap.menu > .sch-pin,
-.sch-pin:focus-visible {
+.sch-wrap:hover > .sch-acts,
+.sch-wrap.menu > .sch-acts,
+.sch-acts:focus-within {
   opacity: 1;
 }
-.sch-pin:hover {
+.sch-pin:hover,
+.sch-act:hover,
+.sch-act.on {
   background: var(--raise);
   color: var(--tx);
+}
+/* "Snoozed (1)" / "Settled (2)": a quiet toggle at the end of a project's chats. */
+.side-chat.side-grp {
+  gap: 6px;
+  color: var(--fa);
+  font-size: 12px;
+}
+.side-chat.side-grp:hover {
+  color: var(--tx);
+}
+.side-grp .chev-i {
+  width: 12px;
+  height: 12px;
 }
 .side-pins .side-chat {
   padding-left: 10px;

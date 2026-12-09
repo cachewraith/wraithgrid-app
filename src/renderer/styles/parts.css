@@ -1075,6 +1075,59 @@ input[type='range'] {
     display: none;
   }
 }
+/* A narrow box (a split pane, either layout): the chips go short instead of "Op… Auto…".
+   First the account shows as its provider mark and the chevrons go; narrower, the model's
+   short name, effort as bars and the mode as its icon. Each chip's tooltip keeps the whole
+   text and the menus open the same. Measured on the row itself: in the lane layout the box
+   is narrower than its pane. */
+.mp-short {
+  display: none;
+}
+.mp-glyph {
+  width: 15px;
+  height: 12px;
+  fill: currentColor;
+}
+@container ccrow (max-width: 760px) {
+  .cc-meta .mp-acct .mp-account-name,
+  .cc-meta .mp-chev {
+    display: none;
+  }
+  .cc-meta .mp-btn {
+    padding: 0 7px;
+  }
+}
+@container ccrow (max-width: 640px) {
+  .cc-meta .mp-btn > .mp-full {
+    display: none;
+  }
+  .cc-meta .mp-btn > .mp-short {
+    display: inline-flex;
+    align-items: center;
+  }
+  .cc-meta .mp-btn {
+    gap: 4px;
+    padding: 0 7px;
+  }
+}
+/* "Send to several models…" under the model list. */
+.mp-several {
+  position: relative;
+  margin-top: 7px;
+}
+.mp-several::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -4px;
+  height: 1px;
+  background: var(--hair);
+}
+.mp-several > .i {
+  flex: none;
+  color: var(--fa);
+}
 .cmsg-time {
   display: block;
   margin-top: 4px;

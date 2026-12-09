@@ -192,7 +192,14 @@ export interface Pane {
   pinned: boolean
   /** A chat's terminal drawer: shown or hidden, and its height; null/absent: never opened. */
   drawer: PaneDrawer | null
+  /** Done for now: listed in its project's "Settled" group; new activity brings it back. */
+  settled: boolean
+  /** Hidden until then (ISO, UTC, `SNOOZE_UNTIL_PATTERN`) in the "Snoozed" group; null: not. */
+  snoozeUntil: string | null
 }
+
+/** A snooze's wake time as `Date#toISOString` writes it; the same check in Rust (config.rs). */
+export const SNOOZE_UNTIL_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 
 /** Named commands saved on a project, each run in a terminal in its folder. */
 export const PROJECT_ACTIONS_MAX = 20

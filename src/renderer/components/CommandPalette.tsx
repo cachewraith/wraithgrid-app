@@ -30,8 +30,12 @@ import {
   IconUserPlus,
   IconPin,
   IconTerminal,
-  IconFork
+  IconFork,
+  IconSettle,
+  IconSnooze,
+  IconArrowUp
 } from './icons'
+import { snoozeChoices, wakeLabel } from '../lib/snooze'
 
 interface Item {
   id: string
@@ -43,7 +47,23 @@ interface Item {
   run: () => void
 }
 
-function buildItems(s: AppState): Item[] {
+/** The focused chat's snooze presets: the palette's second step after "Snooze chat…". */
+function snoozeItemsFor(s: AppState, paneId: string): Item[] {
+  const now = Date.now()
+  return snoozeChoices(now).map((c) => ({
+    id: `snooze:${c.id}`,
+    group: 'Commands',
+    label: `Snooze until ${c.label.toLowerCase()}`,
+    sub: wakeLabel(c.at, now),
+    icon: <IconSnooze />,
+    run: () => {
+      s.snoozePane(paneId, c.at)
+      s.closeModal()
+    }
+  }))
+}
+
+function buildItems(s: AppState, openSnooze: (paneId: string) => void): Item[] {
   const { config } = s
   const items: Item[] = []
   for (const ws of config.workspaces) {
@@ -155,6 +175,38 @@ function buildItems(s: AppState): Item[] {
             s.togglePin(pane.id)
             s.closeModal()
           }
+        },
+        // Settle or snooze it (the sidebar's groups), or bring it back.
+        pane.settled || pane.snoozeUntil
+          ? {
+              id: 'cmd:wake',
+              group: 'Commands' as const,
+              label: `Back to the list: ${pane.title}`,
+              sub: pane.snoozeUntil ? 'snoozed' : 'settled',
+              icon: <IconArrowUp />,
+              run: () => {
+                s.wakePane(pane.id)
+                s.closeModal()
+              }
+            }
+          : {
+              id: 'cmd:settle',
+              group: 'Commands' as const,
+              label: `Settle chat: ${pane.title}`,
+              sub: 'done for now; back on its next turn',
+              icon: <IconSettle />,
+              run: () => {
+                s.settlePane(pane.id)
+                s.closeModal()
+              }
+            },
+        {
+          id: 'cmd:snooze',
+          group: 'Commands' as const,
+          label: 'Snooze chat…',
+          sub: `${pane.title}: hide it until later`,
+          icon: <IconSnooze />,
+          run: () => openSnooze(pane.id)
         }
       ]
     })(),
@@ -340,12 +392,20 @@ export function CommandPalette() {
   const state = useApp((s) => s)
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
+  /** "Snooze chat…" picked: the list is that chat's snooze presets. */
+  const [snoozing, setSnoozing] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
   const items = useMemo(() => {
-    const all = buildItems(state)
+    const all = snoozing
+      ? snoozeItemsFor(state, snoozing)
+      : buildItems(state, (paneId) => {
+          setSnoozing(paneId)
+          setQuery('')
+          setCursor(0)
+        })
     return query.trim() ? all.filter((i) => matches(query, `${i.label} ${i.sub ?? ''}`)) : all
-  }, [state, query])
+  }, [state, query, snoozing])
   const at = Math.min(cursor, items.length - 1)
 
   const move = (to: number): void => {
@@ -375,7 +435,9 @@ export function CommandPalette() {
           <IconSearch />
           <input
             value={query}
-            placeholder="Search panes, projects, accounts and commands"
+            placeholder={
+              snoozing ? 'Snooze until…' : 'Search panes, projects, accounts and commands'
+            }
             aria-label="Search"
             aria-controls="cp-list"
             aria-activedescendant={items[at] ? `cp-${at}` : undefined}
