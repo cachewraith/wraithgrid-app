@@ -17,7 +17,15 @@ import { useActions, useApp, useServices, usePref } from '../../app/services'
 import { accountById, findPane } from '../../app/store'
 import { newThread, pendingApproval, type ChatItem, type ChatThread } from '../../lib/chat-thread'
 import { buildSlashItems, leadingCommand, splitMentions, type SlashItem } from '../../lib/slash'
-import { IconClock, IconQuote, IconRestart, IconRewind } from '../icons'
+import {
+  IconClock,
+  IconFork,
+  IconQuote,
+  IconRestart,
+  IconRewind,
+  IconSpeaker,
+  IconStop
+} from '../icons'
 import { messageTime } from '../../lib/time'
 import { fmtUntil } from '../../lib/usage-format'
 import { fmtWhen } from '@shared/schedule'
@@ -59,6 +67,8 @@ import { FindBar } from './FindBar'
 import { planOf } from '../../lib/chat-plan'
 import { turnEdits, type TurnEdits } from '../../lib/turn-edits'
 import { IS_MAC, isFindKey } from '../../app/shortcuts'
+import { sideCommand } from '../../lib/fork'
+import { SideChat } from './SideChat'
 
 interface Props {
   paneId: string
@@ -193,10 +203,14 @@ function usePacedText(text: string, streaming: boolean, visible: boolean): strin
 }
 
 function AgentMessage({
+  paneId,
+  id,
   text,
   streaming,
   visible
 }: {
+  paneId: string
+  id: string
   text: string
   streaming: boolean
   visible: boolean
@@ -208,9 +222,68 @@ function AgentMessage({
       {streaming ? null : (
         <div className="cmsg-tools">
           <CopyButton text={text} label="Copy answer" />
+          <ReadAloudButton id={`${paneId}:${id}`} text={text} />
+          <ForkButton paneId={paneId} itemId={id} />
         </div>
       )}
     </div>
+  )
+}
+
+const noSubscribe = (): (() => void) => () => {}
+
+/** Read aloud (toggles to Stop); a one-line note when this computer has no voice. */
+function ReadAloudButton({ id, text }: { id: string; text: string }) {
+  const { speech } = useServices()
+  const playing = useSyncExternalStore(
+    speech?.subscribe ?? noSubscribe,
+    () => speech?.isPlaying(id) ?? false
+  )
+  const note = useSyncExternalStore(
+    speech?.subscribe ?? noSubscribe,
+    () => speech?.noteFor(id) ?? null
+  )
+  // Its chat closed (or the reply left the view) while it was read: the voice stops too.
+  useEffect(
+    () => () => {
+      if (speech?.isPlaying(id)) speech.stop()
+    },
+    [speech, id]
+  )
+  if (!speech) return null
+  const label = playing ? 'Stop' : 'Read aloud'
+  return (
+    <>
+      <button
+        className={`md-copy${playing ? ' on' : ''}`}
+        aria-label={label}
+        aria-pressed={playing}
+        title={label}
+        onClick={() => speech.toggle(id, text)}
+      >
+        {playing ? <IconStop small /> : <IconSpeaker small />}
+      </button>
+      {note ? (
+        <span className="cmsg-note" role="status">
+          {note}
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+/** Fork from here: a new chat that carries the conversation up to this reply. */
+function ForkButton({ paneId, itemId }: { paneId: string; itemId: string }) {
+  const { forkChat } = useActions()
+  return (
+    <button
+      className="md-copy"
+      aria-label="Fork from here"
+      title="Fork from here: a new chat that knows the conversation up to this reply"
+      onClick={() => forkChat(paneId, itemId)}
+    >
+      <IconFork small />
+    </button>
   )
 }
 
@@ -359,7 +432,13 @@ const Item = memo(function Item({
     case 'assistant':
       return (
         <>
-          <AgentMessage text={item.text} streaming={streaming} visible={visible} />
+          <AgentMessage
+            paneId={paneId}
+            id={item.id}
+            text={item.text}
+            streaming={streaming}
+            visible={visible}
+          />
           {showTimes && !streaming ? <MessageTime at={item.at} /> : null}
         </>
       )
@@ -489,6 +568,27 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
   // Select → Reply (#164): the selection goes to the message box as a quote, once per id.
   const [quote, setQuote] = useState<{ id: number; text: string } | null>(null)
   const reply = useCallback((text: string) => setQuote((q) => ({ id: (q?.id ?? 0) + 1, text })), [])
+  // The side chat docked on the right (`/side`, "Ask in side chat"): selected text goes into
+  // its box as a quote, once per id.
+  const side = useApp((s) => s.sideChats[paneId] ?? null)
+  const [sideQuote, setSideQuote] = useState<{ id: number; text: string } | null>(null)
+  // Closed: a quote it never took must not come back in the next one.
+  if (!side && sideQuote) setSideQuote(null)
+  const askSide = useCallback(
+    (question: string, quote: string | null): void => {
+      void actions.openSideChat(paneId, question, quote).then((err) => {
+        if (err) chat.notice(paneId, 'error', `Side chat: ${err}`)
+      })
+    },
+    [actions, chat, paneId]
+  )
+  const sideAbout = useCallback(
+    (text: string): void => {
+      askSide('', null)
+      setSideQuote((q) => ({ id: (q?.id ?? 0) + 1, text }))
+    },
+    [askSide]
+  )
   // The first screen (#176): nothing was said yet. A chat reopened from disk waits for its view.
   const [loaded, setLoaded] = useState(!pane?.hasConversation)
   useEffect(() => {
@@ -566,6 +666,9 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
   }, [first])
   const send = useCallback(
     (text: string, images: Parameters<typeof actions.chatSend>[2]): void => {
+      // `/side <question>` (or `/btw`) asks in the side chat; nothing goes to this one.
+      const ask = images.length ? null : sideCommand(text)
+      if (ask) return askSide(ask.question, ask.quote)
       toEnd()
       if (firstRef.current) leave()
       if (firstRef.current && worktree) {
@@ -580,7 +683,7 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
       }
       actions.chatSubmit(paneId, text, images)
     },
-    [actions, paneId, toEnd, leave, worktree]
+    [actions, paneId, toEnd, leave, worktree, askSide]
   )
   const toRows = useCallback((): boolean => {
     const root = scrollRef.current?.closest('.chat')
@@ -674,134 +777,148 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
   const tip = working && lastShown >= from && !!plan.rows[lastShown]!.run
 
   return (
-    <div className={`chat${first ? ' first' : ''}${first && hasDraft ? ' typing' : ''}`}>
-      <div
-        className="chat-scroll"
-        ref={scrollRef}
-        onScroll={onScroll}
-        onWheelCapture={(e) => {
-          if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) follow.sideways()
-          else if (wheelScrollsUp(e.nativeEvent, scrollRef.current)) pause(true)
-        }}
-        onTouchStartCapture={follow.touchStart}
-        onTouchMoveCapture={follow.touchMove}
-        onPointerDown={(e) => {
-          // Held, a scroll up may be the scrollbar's, overlay ones included (WebKitGTK, #186).
-          follow.press()
-          // Only a press on the scrollbar; the empty margins beside the column are not input.
-          const el = e.currentTarget
-          if (e.target === el && e.nativeEvent.offsetX >= el.clientWidth) follow.holdScrollbar()
-        }}
-        onKeyDownCapture={(e) => {
-          if (
-            (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)) &&
-            !innerScrollsUp(e.target, scrollRef.current)
-          )
-            pause()
-        }}
-      >
-        <div className="chat-col" ref={colRef} onClickCapture={touched}>
-          {first
-            ? null
-            : drawn.map((it, i) => {
-                const row = plan.rows[from + i]!
-                if (row.skip) return null
-                const { run, cont, under, folded, dir } = row
-                // Working goes on from the run's last dot (#191).
-                const end = row.end && !(tip && from + i === lastShown)
-                const head = run && (row.lead || i === 0) ? plan.heads.get(run) : undefined
-                return (
-                  <Fragment key={it.id}>
-                    {head ? <RunLine run={run} {...head} onToggle={toggleRun} /> : null}
-                    <Row
-                      paneId={paneId}
-                      item={it}
-                      enter={from + i >= still}
-                      {...rowState(it, streamingId, row.current, visible)}
-                      cwd={cwdAbs}
-                      home={home}
-                      run={run}
-                      cont={cont}
-                      under={under}
-                      folded={folded}
-                      end={end}
-                      dir={dir}
-                      edits={it.kind === 'turn' ? edits.get(it.id) : undefined}
-                    />
-                  </Fragment>
-                )
-              })}
-          {working ? (
-            <div className={`chat-working${tip ? ' sp-tip' : ''}`} aria-live="polite">
-              {account ? (
-                <span className="cw-logo" aria-hidden="true">
-                  <ProviderLogo cli={account.cli} size={15} fallbackName={account.name} />
+    <>
+      <div className={`chat${first ? ' first' : ''}${first && hasDraft ? ' typing' : ''}`}>
+        <div
+          className="chat-scroll"
+          ref={scrollRef}
+          onScroll={onScroll}
+          onWheelCapture={(e) => {
+            if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) follow.sideways()
+            else if (wheelScrollsUp(e.nativeEvent, scrollRef.current)) pause(true)
+          }}
+          onTouchStartCapture={follow.touchStart}
+          onTouchMoveCapture={follow.touchMove}
+          onPointerDown={(e) => {
+            // Held, a scroll up may be the scrollbar's, overlay ones included (WebKitGTK, #186).
+            follow.press()
+            // Only a press on the scrollbar; the empty margins beside the column are not input.
+            const el = e.currentTarget
+            if (e.target === el && e.nativeEvent.offsetX >= el.clientWidth) follow.holdScrollbar()
+          }}
+          onKeyDownCapture={(e) => {
+            if (
+              (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)) &&
+              !innerScrollsUp(e.target, scrollRef.current)
+            )
+              pause()
+          }}
+        >
+          <div className="chat-col" ref={colRef} onClickCapture={touched}>
+            {first
+              ? null
+              : drawn.map((it, i) => {
+                  const row = plan.rows[from + i]!
+                  if (row.skip) return null
+                  const { run, cont, under, folded, dir } = row
+                  // Working goes on from the run's last dot (#191).
+                  const end = row.end && !(tip && from + i === lastShown)
+                  const head = run && (row.lead || i === 0) ? plan.heads.get(run) : undefined
+                  return (
+                    <Fragment key={it.id}>
+                      {head ? <RunLine run={run} {...head} onToggle={toggleRun} /> : null}
+                      <Row
+                        paneId={paneId}
+                        item={it}
+                        enter={from + i >= still}
+                        {...rowState(it, streamingId, row.current, visible)}
+                        cwd={cwdAbs}
+                        home={home}
+                        run={run}
+                        cont={cont}
+                        under={under}
+                        folded={folded}
+                        end={end}
+                        dir={dir}
+                        edits={it.kind === 'turn' ? edits.get(it.id) : undefined}
+                      />
+                    </Fragment>
+                  )
+                })}
+            {working ? (
+              <div className={`chat-working${tip ? ' sp-tip' : ''}`} aria-live="polite">
+                {account ? (
+                  <span className="cw-logo" aria-hidden="true">
+                    <ProviderLogo cli={account.cli} size={15} fallbackName={account.name} />
+                  </span>
+                ) : null}
+                <span className="cw-label">
+                  {last?.kind === 'tool' || last?.kind === 'assistant' ? 'Working' : 'Thinking'}
                 </span>
-              ) : null}
-              <span className="cw-label">
-                {last?.kind === 'tool' || last?.kind === 'assistant' ? 'Working' : 'Thinking'}
-              </span>
-              {elapsed >= 2000 ? <span className="cw-time">{formatDuration(elapsed)}</span> : null}
-            </div>
-          ) : null}
-          {thread.background.length ? <BackgroundTasks tasks={thread.background} /> : null}
+                {elapsed >= 2000 ? (
+                  <span className="cw-time">{formatDuration(elapsed)}</span>
+                ) : null}
+              </div>
+            ) : null}
+            {thread.background.length ? <BackgroundTasks tasks={thread.background} /> : null}
+          </div>
         </div>
-      </div>
-      {find && !first ? (
-        <FindBar
-          scrollRef={scrollRef}
-          signal={find}
-          focused={focused}
-          onScrollAway={findAway}
-          onClose={closeFind}
-        />
-      ) : null}
-      <ReplyButton root={scrollRef} onReply={reply} />
-      <JumpToLatest show={follow.away} fresh={follow.fresh} onJump={follow.jump} />
-      {first ? (
-        <FirstWhere
+        {find && !first ? (
+          <FindBar
+            scrollRef={scrollRef}
+            signal={find}
+            focused={focused}
+            onScrollAway={findAway}
+            onClose={closeFind}
+          />
+        ) : null}
+        <ReplyButton root={scrollRef} onReply={reply} onSide={sideAbout} />
+        <JumpToLatest show={follow.away} fresh={follow.fresh} onJump={follow.jump} />
+        {first ? (
+          <FirstWhere
+            paneId={paneId}
+            cwdLabel={cwdLabel}
+            branch={facts === undefined ? '' : facts ? (facts.branch ?? '') : branch}
+            worktree={worktree}
+          />
+        ) : null}
+        <ChatFoot
           paneId={paneId}
-          cwdLabel={cwdLabel}
-          branch={facts === undefined ? '' : facts ? (facts.branch ?? '') : branch}
-          worktree={worktree}
-        />
-      ) : null}
-      <ChatFoot
-        paneId={paneId}
-        first={first}
-        box={boxRef}
-        onDraft={setHasDraft}
-        onDown={toRows}
-        cliLabel={cliLabel}
-        cwdLabel={cwdLabel}
-        ready={ready}
-        busy={thread.busy}
-        approval={approval}
-        history={history}
-        models={thread.models}
-        running={thread.model}
-        controls={thread.controls}
-        commands={thread.commands}
-        terminalOnly={thread.terminalOnly}
-        autoFocus={focused && visible && canTakeFocus}
-        quote={quote}
-        onSend={send}
-      />
-      {first ? (
-        <FirstRows
-          paneId={paneId}
-          cwdAbs={cwdAbs}
-          cli={account?.cli ?? null}
-          facts={remote ? null : facts}
+          first={first}
           box={boxRef}
-          hasDraft={hasDraft}
-          worktree={worktree}
-          making={making}
-          error={madeError}
-          onWorktree={setWorktree}
+          onDraft={setHasDraft}
+          onDown={toRows}
+          cliLabel={cliLabel}
+          cwdLabel={cwdLabel}
+          ready={ready}
+          busy={thread.busy}
+          approval={approval}
+          history={history}
+          models={thread.models}
+          running={thread.model}
+          controls={thread.controls}
+          commands={thread.commands}
+          terminalOnly={thread.terminalOnly}
+          autoFocus={focused && visible && canTakeFocus}
+          quote={quote}
+          onSend={send}
+        />
+        {first ? (
+          <FirstRows
+            paneId={paneId}
+            cwdAbs={cwdAbs}
+            cli={account?.cli ?? null}
+            facts={remote ? null : facts}
+            box={boxRef}
+            hasDraft={hasDraft}
+            worktree={worktree}
+            making={making}
+            error={madeError}
+            onWorktree={setWorktree}
+          />
+        ) : null}
+      </div>
+      {side ? (
+        <SideChat
+          paneId={paneId}
+          sideId={side.id}
+          started={side.started}
+          error={side.error}
+          quote={sideQuote}
+          onAdd={reply}
         />
       ) : null}
-    </div>
+    </>
   )
 }
 

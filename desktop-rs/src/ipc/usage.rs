@@ -18,6 +18,8 @@ use wraithgrid_usage::UsageAccount;
 pub struct Usage(pub Arc<Mutex<UsageStore>>);
 
 fn owner_of(app: &AppHandle, pane_id: &str) -> Option<PaneOwner> {
+    // A side chat's turns count for its chat's account and project.
+    let pane_id = wraithgrid_core::config::pane_owner(pane_id);
     let store = app.state::<super::config::Store>();
     let cfg = store.0.lock().unwrap();
     cfg.get().workspaces.iter().find_map(|w| {

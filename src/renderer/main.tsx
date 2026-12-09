@@ -26,6 +26,7 @@ import { makeThumbs } from './lib/chat-images'
 import { PtyBus } from './lib/pty-bus'
 import { RectRegistry } from './lib/scheduling'
 import { RelayHost } from './lib/relay/host'
+import { SpeechPlayer } from './lib/speech-player'
 
 // Composition root: the only place services are constructed.
 const api = window.wraith
@@ -41,7 +42,19 @@ api.chat.onFlush(() => {
 window.addEventListener('pagehide', () => chat.flush())
 // The web app relay needs the Wraithgrid account (Tauri only).
 const relay = api.cloud ? new RelayHost({ api: api.cloud, store, chat }) : undefined
-const services: Services = { api, bus, chat, rects, store, relay }
+// Read aloud: the window's own voices when it has any, else the OS speech command in main.
+const synth = typeof speechSynthesis === 'undefined' ? null : speechSynthesis
+synth?.getVoices() // starts loading them; Chromium lists none on the first call
+const speech = new SpeechPlayer(() => ({
+  synth,
+  utterance:
+    typeof SpeechSynthesisUtterance === 'undefined'
+      ? null
+      : (text) => new SpeechSynthesisUtterance(text),
+  speak: (text) => api.speech.speak(text),
+  stopSpeaking: () => api.speech.stop()
+}))
+const services: Services = { api, bus, chat, rects, store, relay, speech }
 
 // xterm measures glyphs when it opens, so the bundled fonts must be ready first.
 const fontsReady = Promise.all(

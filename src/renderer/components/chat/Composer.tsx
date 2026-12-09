@@ -402,7 +402,7 @@ export function Composer({
   }, [vs])
 
   const pick = (item: SlashItem): void => {
-    if (item.group === 'app') {
+    if (item.group === 'app' && !item.argumentHint) {
       note('')
       setText('')
       saver?.clear()

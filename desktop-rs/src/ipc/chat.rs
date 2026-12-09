@@ -299,8 +299,10 @@ fn config(app: &AppHandle) -> Config {
         .clone()
 }
 
-/// The machine a pane's workspace runs on (H5); None: this computer.
+/// The machine a pane's workspace runs on (H5); None: this computer. A side chat
+/// (`<paneId>-side`) runs where its chat's project runs.
 fn machine_of_pane(cfg: &Config, pane_id: &str) -> Option<String> {
+    let pane_id = wraithgrid_core::config::pane_owner(pane_id);
     cfg.workspaces
         .iter()
         .find(|w| w.panes.iter().any(|p| p.id == pane_id))

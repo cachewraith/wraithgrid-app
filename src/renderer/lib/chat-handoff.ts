@@ -37,22 +37,24 @@ export function buildHandoff(
   }
 }
 
+/** What a rewound conversation's seed says first. */
+export const REWIND_SEED_HEADER =
+  'Earlier in this conversation (it was rewound to this point, and files may have been restored to how they were then):\n\n'
+
 /**
  * A rewound conversation (#170) goes on in a new session: the messages before the rewind
- * point as text, sent ahead of the next message. '' when there were none.
+ * point as text, sent ahead of the next message. '' when there were none. A fork and a side
+ * chat start their sessions the same way, under their own `header`.
  */
-export function buildRewindSeed(items: ChatItem[], cli: AgentCli): string {
+export function buildRewindSeed(
+  items: ChatItem[],
+  cli: AgentCli,
+  header = REWIND_SEED_HEADER
+): string {
   // A handoff from another CLI is history too: it goes as the message it was.
   const plain = items.map((it): ChatItem =>
     it.kind === 'handoff' ? { kind: 'user', id: it.id, text: it.text, images: 0 } : it
   )
-  const h = buildHandoff(
-    plain,
-    cli,
-    '',
-    20_000,
-    60,
-    'Earlier in this conversation (it was rewound to this point, and files may have been restored to how they were then):\n\n'
-  )
+  const h = buildHandoff(plain, cli, '', 20_000, 60, header)
   return h.messages ? h.text : ''
 }

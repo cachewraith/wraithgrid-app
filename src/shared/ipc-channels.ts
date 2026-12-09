@@ -154,6 +154,8 @@ export const IPC = {
   voiceLevel: 'voice:level',
   voiceEnded: 'voice:ended',
   voicePartial: 'voice:partial',
+  voiceSpeak: 'voice:speak',
+  voiceStopSpeaking: 'voice:stopSpeaking',
   cloudConfig: 'cloud:config',
   cloudSignIn: 'cloud:signIn',
   cloudEmailSignIn: 'cloud:emailSignIn',

@@ -296,6 +296,26 @@ export const IconTool = make(
 )
 /** Reply to a quote (#164): a curved arrow back. */
 export const IconReply = make(<path d="M6.5 4 3 7.5 6.5 11M3.5 7.5H9a4 4 0 0 1 4 4v1" />)
+/** Fork a chat from a reply: one line splitting in two. */
+export const IconFork = make(
+  <>
+    <circle cx="4.5" cy="3.5" r="1.5" />
+    <circle cx="11.5" cy="3.5" r="1.5" />
+    <circle cx="8" cy="12.5" r="1.5" />
+    <path d="M4.5 5v1.5c0 1.5 1 2 3.5 2.5M11.5 5v1.5c0 1.5-1 2-3.5 2.5V11" />
+  </>
+)
+/** Read aloud. */
+export const IconSpeaker = make(
+  <path d="M3 6.2h2.2L8.5 3.5v9L5.2 9.8H3zM10.8 6a2.8 2.8 0 0 1 0 4M12.6 4.2a5.3 5.3 0 0 1 0 7.6" />
+)
+/** A side chat: a panel docked on the right. */
+export const IconSideChat = make(
+  <>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M9.5 3v10M11 6h1.5M11 8.5h1.5" />
+  </>
+)
 /** A quote card in the message box (#164). */
 export const IconQuote = make(
   <path d="M3.5 8.5h3v3.5h-3zM3.5 8.5c0-2 .8-3.3 2.5-4M9.5 8.5h3v3.5h-3zM9.5 8.5c0-2 .8-3.3 2.5-4" />

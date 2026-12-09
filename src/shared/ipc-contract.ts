@@ -385,6 +385,13 @@ export interface PreviewEventMessage {
   event: PreviewEvent
 }
 
+/** Read aloud's OS speech (`voice:speak`): the text, at most SPEAK_TEXT_MAX chars. */
+export const SPEAK_TEXT_MAX = 20_000
+export const voiceSpeakArgs = z.object({
+  text: z.string().min(1).max(SPEAK_TEXT_MAX)
+})
+export const voiceStopSpeakingArgs = z.object({})
+
 export const notifyPaneArgs = z.object({
   paneId: idSchema,
   title: z.string().min(1).max(120),
@@ -1145,6 +1152,8 @@ export interface WraithApi {
     take(): Promise<string | null>
     onLink(cb: () => void): () => void
   }
+  /** Read aloud's fallback when the window has no voice of its own: the OS speech command. */
+  speech: SpeechApi
   /**
    * Voice typing in the chat box (Tauri app only): the microphone, turned into text by a local
    * Whisper model that is downloaded once (`download`). Nothing leaves the computer.
@@ -1326,6 +1335,19 @@ export interface VoiceApi {
   onEnded(cb: () => void): () => void
   /** Everything heard so far while recording, re-read every moment (`stop` gives the final text). */
   onPartial(cb: (text: string) => void): () => void
+}
+
+/**
+ * Speaks with the computer's own speech command (Linux spd-say, then espeak-ng; macOS say;
+ * Windows System.Speech). `stopped`: ended by `stop` or by a newer `speak`.
+ */
+export type SpeakResult =
+  { ok: true; stopped: boolean } | { ok: false; error: string; code?: 'unavailable' }
+
+export interface SpeechApi {
+  /** Resolves once it has been said, stopped, or could not start. One at a time. */
+  speak(text: string): Promise<SpeakResult>
+  stop(): Promise<SimpleResult>
 }
 
 /** The relay socket in main (`relay:event`). */

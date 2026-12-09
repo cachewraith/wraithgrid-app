@@ -1,6 +1,6 @@
 import { playSound } from '../lib/sounds'
 import { moveItem } from '../lib/reorder'
-import { newThread } from '../lib/chat-thread'
+import { EMPTY_THREAD, addNotice, newThread } from '../lib/chat-thread'
 import { crossedLimit, mayNotify, maySound } from '../lib/notify-rules'
 import type { PrefKey, Prefs } from '@shared/prefs'
 import type { SettingsPageId } from '../lib/settings-page'
@@ -76,6 +76,8 @@ import {
   DRAWER_HEIGHT_SAVED_MAX,
   drawerOwnerId,
   drawerPaneId,
+  ownerPaneId,
+  sidePaneId,
   RACES_MAX,
   RACE_PROMPT_MAX,
   RACE_RUNNERS_MAX,
@@ -119,6 +121,7 @@ import {
 } from '../layout/tree'
 import { keepMessage, raceBranch, raceSlug } from '../lib/race'
 import { buildHandoff, buildRewindSeed } from '../lib/chat-handoff'
+import { forkDivider, forkItems, forkSeed, forkTitle, sideSeed } from '../lib/fork'
 import {
   codeRewindNotice,
   rewindDivider,
@@ -143,7 +146,7 @@ import type { RectRegistry } from '../lib/scheduling'
 import { StaggeredQueue } from '../lib/scheduling'
 import { turnFailed, waitsItsTurn, type QueuedMessage } from '../lib/chat-queue'
 import { lastReplyText, titleFromReply } from '../lib/chat-title'
-import { splitQuotes } from '../lib/quotes'
+import { makeQuote, splitQuotes, withQuotes } from '../lib/quotes'
 import { clearDraft, loadDraft, localStore, saveDraft } from '../lib/drafts'
 import { actionInput, upsertAction } from '../lib/project-actions'
 import { KeepAwake, isWorking } from '../lib/keep-awake'
@@ -295,6 +298,20 @@ export interface NewPaneInput {
   team?: Pick<Pane, 'title' | 'model' | 'effort' | 'chatMode' | 'teamAgentId'>
 }
 
+/**
+ * A side chat docked in a chat pane: a temporary session (`sidePaneId`) with the pane's
+ * account, CLI, model and folder, seeded with the conversation so far. Its thread is in ChatBus.
+ */
+export interface SideChat {
+  /** Its chat session id, `<paneId>-side`. */
+  id: string
+  /** Which opening this is: a start that answers after a close is dropped. */
+  gen: number
+  started: boolean
+  /** Why it could not start or stopped; null while fine. */
+  error: string | null
+}
+
 export interface AppState {
   ready: boolean
   config: Config
@@ -327,6 +344,8 @@ export interface AppState {
   closingPaneId: string | null
   /** Chats whose terminal drawer shell is mounted (running, maybe hidden), by pane id. */
   drawerLive: Record<string, true>
+  /** Side chats open in a chat pane, by that pane's id; never saved. */
+  sideChats: Record<string, SideChat>
   /** Workspaces whose panes have been started this session. */
   activated: Record<string, true>
   /** The OS light/dark setting, used when the theme is `system`. */
@@ -497,6 +516,24 @@ export interface AppState {
    * conversation in a new session (`chat`), or both. Returns why it could not, or null.
    */
   chatRewind(paneId: string, itemId: string, mode: RewindMode): Promise<string | null>
+  /**
+   * Forks a chat: a new chat in the same project with the same account, CLI, model and folder,
+   * titled "<title> (fork)", whose first message carries the conversation up to and including
+   * reply `replyId` (all of it for null). The original is untouched. Returns the new pane id,
+   * or null (said in the chat) when it could not.
+   */
+  forkChat(paneId: string, replyId: string | null): string | null
+  /**
+   * Asks in the chat's side chat: opens it (seeded with the conversation so far) unless it is
+   * open, then sends `question` with `quote` above it; '' only opens it. Returns why it could
+   * not, or null.
+   */
+  openSideChat(paneId: string, question: string, quote: string | null): Promise<string | null>
+  /** A message typed in the side chat's own box. */
+  sideChatSend(paneId: string, text: string, images?: ChatImage[]): void
+  sideChatInterrupt(paneId: string): void
+  /** Closes the side chat and ends its session (its CLI stops; nothing is kept). */
+  closeSideChat(paneId: string): void
   /** Opens a project's screen: its open chats and history. */
   openProject(wsId: string): void
   /** Reopens a closed chat from History; it carries on its conversation. */
@@ -876,6 +913,9 @@ export function createAppStore({
   /** Chats named from their first message, waiting for the first reply's name (#183): that name. */
   const replyTitles = new Map<string, string>()
   let queuedIds = 0
+  let sideGens = 0
+  /** Side chat messages typed before its CLI was up, by chat pane id. */
+  const sidePending = new Map<string, { text: string; images: ChatImage[] }[]>()
   const awake = new KeepAwake((on) => api.window.keepAwake?.(on))
   /** Worktree setups still running (#168), by folder: a chat's first message waits for its own. */
   const setups = new Map<string, Promise<void>>()
@@ -1457,6 +1497,21 @@ export function createAppStore({
       const { [paneId]: _gone, ...drawerLive } = get().drawerLive
       set({ drawerLive })
     }
+    /** Ends a chat's side chat, if one is open: its CLI stops and nothing of it is kept. */
+    const endSideChat = (paneId: string): void => {
+      const side = get().sideChats[paneId]
+      sidePending.delete(paneId)
+      if (!side) return
+      api.chat.stop(side.id, true)
+      chat.forget(side.id)
+      const { [paneId]: _gone, ...sideChats } = get().sideChats
+      set({ sideChats })
+    }
+    const patchSide = (paneId: string, gen: number, patch: Partial<SideChat>): void => {
+      const side = get().sideChats[paneId]
+      if (side?.gen !== gen) return
+      set({ sideChats: { ...get().sideChats, [paneId]: { ...side, ...patch } } })
+    }
     const drawerOf = (paneId: string): PaneDrawer =>
       findPane(get().config, paneId)?.pane.drawer ?? {
         open: false,
@@ -1471,6 +1526,7 @@ export function createAppStore({
       startCommands.delete(paneId)
       api.pty.kill(paneId)
       endDrawer(paneId)
+      endSideChat(paneId)
       api.chat.stop(paneId, !archive)
       if (get().previews[paneId]) {
         api.preview.stop(paneId)
@@ -1535,6 +1591,7 @@ export function createAppStore({
       chat.forget(paneId, true)
       api.pty.kill(paneId)
       endDrawer(paneId)
+      endSideChat(paneId)
       bus.forget(paneId)
       stoppedTurns.delete(paneId)
       if (get().previews[paneId]) {
@@ -1712,6 +1769,7 @@ export function createAppStore({
       zoomedPaneId: null,
       closingPaneId: null,
       drawerLive: {},
+      sideChats: {},
       activated: {},
       systemTheme: 'dark',
       update: {
@@ -1866,6 +1924,15 @@ export function createAppStore({
           if (next) get().sendQueued(paneId, next.id)
         })
         chat.onExit((paneId, e) => {
+          const owner = ownerPaneId(paneId)
+          const side = owner !== paneId ? get().sideChats[owner] : undefined
+          if (side?.id === paneId) {
+            patchSide(owner, side.gen, {
+              started: false,
+              error: e.error ?? 'The side chat stopped.'
+            })
+            return
+          }
           if (!get().runtime[paneId] || paneView(get().config, paneId) !== 'chat') return
           patchRuntime(paneId, {
             status: 'exited',
@@ -2872,6 +2939,143 @@ export function createAppStore({
           }
         })
         return null
+      },
+
+      forkChat(paneId, replyId) {
+        const found = findPane(get().config, paneId)
+        if (!found || paneView(get().config, paneId) !== 'chat') return null
+        const { pane, ws } = found
+        const t = chat.thread(paneId)
+        if (replyId === null && t.busy) {
+          chat.notice(
+            paneId,
+            'info',
+            'Wait for the answer to finish, or fork from an earlier reply.'
+          )
+          return null
+        }
+        const items = forkItems(t.items, replyId)
+        if (!items?.some((it) => it.kind === 'user' || it.kind === 'handoff')) {
+          chat.notice(
+            paneId,
+            'info',
+            items ? 'Nothing to fork yet.' : 'That reply is no longer in this chat.'
+          )
+          return null
+        }
+        track('feature.chat.fork')
+        const cli = accountById(get().config, pane.accountId)?.cli ?? 'claude'
+        if (get().config.activeWorkspace !== ws.id) get().switchWorkspace(ws.id)
+        const id = addPaneToActive({
+          accountId: pane.accountId,
+          cwd: pane.cwd,
+          args: pane.args,
+          shell: false,
+          view: 'chat',
+          slotId: null
+        })
+        patchPane(id, {
+          title: forkTitle(pane.title),
+          model: pane.model,
+          effort: pane.effort,
+          chatMode: pane.chatMode
+        })
+        // The view shows the conversation it carries; a new session hears it with the first
+        // message, the way a rewound chat does (#170).
+        const kept = items.map((it): typeof it =>
+          it.kind === 'tool' && it.approval?.decided === null
+            ? { ...it, approval: { ...it.approval, decided: 'deny' } }
+            : it
+        )
+        chat.begin(
+          id,
+          addNotice(
+            {
+              ...EMPTY_THREAD,
+              items: kept,
+              seq: t.seq,
+              restored: kept.length,
+              seed: forkSeed(items, cli) || null
+            },
+            'divider',
+            forkDivider(pane.title, new Date(now()))
+          )
+        )
+        return id
+      },
+
+      async openSideChat(paneId, question, quote) {
+        const found = findPane(get().config, paneId)
+        if (!found || paneView(get().config, paneId) !== 'chat') return 'That chat is gone.'
+        const { pane } = found
+        const account = accountById(get().config, pane.accountId)
+        if (!account) return 'This chat has no account.'
+        if (!account.signedIn) return `${account.name} is not signed in yet.`
+        if (found.ws.machineId) return 'Side chats run on this computer only.'
+        const q = quote ? makeQuote(quote) : null
+        const text = withQuotes(q ? [q] : [], question.trim())
+        const open = get().sideChats[paneId]
+        // One that failed or stopped starts again; a live one takes the question.
+        if (open?.error) endSideChat(paneId)
+        else if (open) {
+          if (text) get().sideChatSend(paneId, text)
+          return null
+        }
+        track('feature.chat.side')
+        const id = sidePaneId(paneId)
+        const gen = ++sideGens
+        const parent = chat.thread(paneId)
+        chat.begin(id, { ...EMPTY_THREAD, seed: sideSeed(parent.items, account.cli) || null })
+        set({
+          sideChats: { ...get().sideChats, [paneId]: { id, gen, started: false, error: null } }
+        })
+        if (text) sidePending.set(paneId, [{ text, images: [] }])
+        const res = await api.chat.start({
+          paneId: id,
+          accountId: account.id,
+          cwd: pane.cwd,
+          args: pane.args,
+          sessionId: null,
+          continueLast: false,
+          model: pane.model,
+          effort: takesEffort(parent.models, pane.model) ? pane.effort : null,
+          mode: pane.chatMode
+        })
+        // Closed (or closed and opened again) while it started.
+        if (get().sideChats[paneId]?.gen !== gen) {
+          if (res.ok && !get().sideChats[paneId]) api.chat.stop(id, true)
+          return null
+        }
+        if (!res.ok) {
+          sidePending.delete(paneId)
+          patchSide(paneId, gen, { error: res.error })
+          return res.error
+        }
+        patchSide(paneId, gen, { started: true })
+        const waiting = sidePending.get(paneId) ?? []
+        sidePending.delete(paneId)
+        for (const m of waiting) chat.send(id, m.text, m.images)
+        return null
+      },
+
+      sideChatSend(paneId, text, images = []) {
+        const side = get().sideChats[paneId]
+        if (!side || (!text.trim() && !images.length)) return
+        if (!side.started) {
+          if (side.error) return
+          sidePending.set(paneId, [...(sidePending.get(paneId) ?? []), { text, images }])
+          return
+        }
+        chat.send(side.id, text, images)
+      },
+
+      sideChatInterrupt(paneId) {
+        const side = get().sideChats[paneId]
+        if (side?.started) chat.interrupt(side.id)
+      },
+
+      closeSideChat(paneId) {
+        endSideChat(paneId)
       },
 
       chatMove(paneId, cwd) {

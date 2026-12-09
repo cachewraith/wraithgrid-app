@@ -26,7 +26,11 @@ export const SLASH_GROUP_LABEL: Record<SlashGroup, string> = {
 }
 const GROUP_ORDER: SlashGroup[] = ['app', 'skill', 'builtin', 'file']
 
-/** Handled by Wraithgrid itself; the CLI's commands of the same name are hidden. */
+/**
+ * Handled by Wraithgrid itself; the CLI's commands of the same name are hidden. One with an
+ * `argumentHint` is typed out with its text and sent (`/side <question>`); the others run
+ * when picked.
+ */
 export const APP_COMMANDS: SlashItem[] = [
   {
     name: 'new',
@@ -69,6 +73,15 @@ export const APP_COMMANDS: SlashItem[] = [
     description: 'Open the usage panel: limits, cost and tokens',
     aliases: [],
     argumentHint: '',
+    group: 'app',
+    source: null,
+    sigil: '/'
+  },
+  {
+    name: 'side',
+    description: 'Ask a side question in a separate chat beside this one',
+    aliases: ['btw'],
+    argumentHint: '<question>',
     group: 'app',
     source: null,
     sigil: '/'

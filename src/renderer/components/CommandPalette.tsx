@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { PANE_STATUS_LABEL } from '@shared/types'
 import { useActions, useApp } from '../app/services'
-import { currentTheme, findPane, type AppState } from '../app/store'
+import { currentTheme, findPane, paneView, type AppState } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { matches } from '../lib/search'
 import { Initial } from './AccountIcon'
@@ -29,7 +29,8 @@ import {
   IconSun,
   IconUserPlus,
   IconPin,
-  IconTerminal
+  IconTerminal,
+  IconFork
 } from './icons'
 
 interface Item {
@@ -127,7 +128,23 @@ function buildItems(s: AppState): Item[] {
       const found = s.focusedPaneId ? findPane(config, s.focusedPaneId) : null
       if (!found) return []
       const { pane } = found
+      const chat = paneView(config, pane.id) === 'chat'
       return [
+        ...(chat
+          ? [
+              {
+                id: 'cmd:fork',
+                group: 'Commands' as const,
+                label: `Fork chat: ${pane.title}`,
+                sub: 'A new chat that carries this conversation on',
+                icon: <IconFork />,
+                run: () => {
+                  s.closeModal()
+                  s.forkChat(pane.id, null)
+                }
+              }
+            ]
+          : []),
         {
           id: 'cmd:pin',
           group: 'Commands' as const,

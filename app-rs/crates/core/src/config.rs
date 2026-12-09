@@ -116,6 +116,16 @@ pub fn drawer_owner(pty_id: &str) -> &str {
     pty_id.strip_suffix(DRAWER_SUFFIX).unwrap_or(pty_id)
 }
 
+const SIDE_SUFFIX: &str = "-side";
+
+/// The pane an id belongs to, for its account, folder, machine and PORT: a drawer's or a side
+/// chat's pane (`<paneId>-side`, a temporary chat docked in it), else the id itself
+/// (`ownerPaneId` in types.ts).
+pub fn pane_owner(id: &str) -> &str {
+    id.strip_suffix(SIDE_SUFFIX)
+        .unwrap_or_else(|| drawer_owner(id))
+}
+
 fn parse_drawer(v: &Value) -> Option<Option<PaneDrawer>> {
     nullable(v, |v| {
         let o = v.as_object()?;
@@ -1711,7 +1721,7 @@ impl Config {
 
     /// The PORT a pane on a Wraithgrid worktree gets (#168), from its saved folder.
     pub fn pane_port(&self, pane_id: &str, home: &std::path::Path) -> Option<u16> {
-        let pane_id = drawer_owner(pane_id);
+        let pane_id = pane_owner(pane_id);
         self.workspaces.iter().find_map(|w| {
             let p = w.panes.iter().find(|p| p.id == pane_id)?;
             w.worktree_port(&p.cwd, home)
@@ -1752,6 +1762,9 @@ mod tests {
             "/home/u"
         });
         assert_eq!(c.pane_port("p1", home), Some(4001));
+        // A side chat and a drawer shell run with their chat's PORT.
+        assert_eq!(c.pane_port("p1-side", home), Some(4001));
+        assert_eq!(c.pane_port("p1-drawer", home), Some(4001));
         assert_eq!(c.pane_port("nope", home), None);
         // Valid races are kept (defaults filled in), broken ones dropped.
         let out: Value = serde_json::from_str(&c.to_json()).unwrap();
@@ -1901,6 +1914,10 @@ mod tests {
         }
         assert_eq!(drawer_owner("p1-drawer"), "p1");
         assert_eq!(drawer_owner("p1"), "p1");
+        assert_eq!(pane_owner("p1-side"), "p1");
+        assert_eq!(pane_owner("p1-drawer"), "p1");
+        assert_eq!(pane_owner("p1"), "p1");
+        assert_eq!(drawer_owner("p1-side"), "p1-side");
     }
 
     #[test]
