@@ -90,6 +90,13 @@ export function describeClaudeTool(
       }
     case 'NotebookEdit':
       return { kind: 'edit', subtitle: path, preview: null }
+    case 'ExitPlanMode':
+      // The proposed plan as its markdown, not JSON: the view draws it as a plan card.
+      return {
+        kind: 'other',
+        subtitle: firstLine(str(i.plan)),
+        preview: str(i.plan) ? { type: 'code', text: clip(str(i.plan), 20000) } : null
+      }
     case 'Read':
       return { kind: 'read', subtitle: path, preview: null }
     case 'Grep':

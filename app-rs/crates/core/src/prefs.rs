@@ -48,6 +48,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("chatTextSize", Num(0, &[0, 13, 14, 15, 16, 17])),
     ("thinkingView", One(&["collapsed", "hidden", "open"])),
     ("toolView", One(&["collapsed", "open"])),
+    ("chatToolCalls", One(&["all", "hideSuccessful", "zen"])),
     ("wrapCode", Bool(false)),
     ("showTimes", Bool(false)),
     ("switchOrder", One(&["list", "room"])),

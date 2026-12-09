@@ -306,6 +306,12 @@ describe('claude chat adapter', () => {
       kind: 'other',
       subtitle: 'hello'
     })
+    // A proposed plan goes as its markdown (the plan card), not as JSON.
+    expect(describeClaudeTool('ExitPlanMode', { plan: '# Fix\n- a "b"' })).toEqual({
+      kind: 'other',
+      subtitle: '# Fix',
+      preview: { type: 'code', text: '# Fix\n- a "b"' }
+    })
   })
 
   it('sends pasted images as base64 blocks before the text', () => {

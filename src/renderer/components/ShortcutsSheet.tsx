@@ -23,6 +23,7 @@ const ROWS: { label: string; id?: ShortcutId; keys?: string[] }[] = [
   { label: 'Zoom the app in / out / reset', keys: chordKeys(['mod', '+', '-', '0']) },
   { label: 'New line in claude', keys: ['Shift', 'Enter'] },
   { label: 'Reply to the selected chat text', keys: chordKeys(['mod', 'shift', 'R']) },
+  { label: 'Find in the focused chat', keys: chordKeys(['mod', 'F']) },
   {
     label: 'Copy / paste in a terminal',
     keys: IS_MAC ? ['⌘', 'C', '/', 'V'] : ['Ctrl', 'Shift', 'C', '/', 'V']

@@ -225,6 +225,16 @@ export function isVoiceKey(e: KeyLike, mac = IS_MAC): boolean {
   return mod && !other && e.shiftKey && !e.altKey && e.code === 'KeyM' && !recording
 }
 
+/**
+ * Ctrl+F (⌘F) in a focused chat: find in the transcript. Fixed. Never an app shortcut, so a
+ * focused terminal still gets Ctrl+F (the chat leaves keys from inside `.xterm` alone).
+ */
+export function isFindKey(e: KeyLike, mac = IS_MAC): boolean {
+  const mod = mac ? e.metaKey : e.ctrlKey
+  const other = mac ? e.ctrlKey : e.metaKey
+  return mod && !other && !e.shiftKey && !e.altKey && e.code === 'KeyF' && !recording
+}
+
 /** How a chord is written on this platform: "Ctrl+Shift+N", or "⌘⇧N" on macOS. */
 export function chord(keys: ('mod' | 'shift' | 'alt' | string)[], mac = IS_MAC): string {
   const glyph: Record<string, string> = mac
@@ -268,6 +278,7 @@ export const SHORTCUT_HINT = {
   moveProjectDown: chord(['alt', '↓']),
   reply: chord(['mod', 'shift', 'R']),
   voice: chord(['mod', 'shift', 'M']),
+  find: chord(['mod', 'F']),
   fontSize: IS_MAC ? '⌘= / ⌘- / ⌘0' : 'Ctrl+= / Ctrl+- / Ctrl+0',
   /** Ctrl+Shift+3 or ⌘⇧3: switch to workspace n. */
   workspaceN: (n: number) => chord(['mod', 'shift', String(n)])
