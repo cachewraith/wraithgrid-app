@@ -51,6 +51,17 @@ describe('summarizeTurnEdits', () => {
     })
   })
 
+  it("leaves out claude's plan file in the account's own folder (real 2.1.326 turn)", () => {
+    const acct = '/home/me/.wraithgrid/accounts/work'
+    const plan = write(`${acct}/plans/make-a-short-plan-iridescent-abelson.md`, '# Plan\n\n1. a\n')
+    expect(summarizeTurnEdits([plan], CWD, acct)).toBeNull()
+    expect(summarizeTurnEdits([plan, tool()], CWD, `${acct}/`)?.files.map((f) => f.path)).toEqual([
+      'a.ts'
+    ])
+    // Not a prefix match on names: a sibling folder still counts.
+    expect(summarizeTurnEdits([write(`${acct}-2/x.md`, 'x')], CWD, acct)?.files).toHaveLength(1)
+  })
+
   it('one row per file, however many edits it had', () => {
     const s = summarizeTurnEdits([tool(), tool()], CWD)
     expect(s?.files).toEqual([{ path: 'a.ts', add: 4, del: 2, counted: true }])

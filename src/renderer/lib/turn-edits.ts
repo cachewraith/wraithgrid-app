@@ -65,14 +65,30 @@ function shown(path: string, cwd: string): string {
   return path
 }
 
-/** The files the edit steps among `items` changed, with their lines; null when none did. */
-export function summarizeTurnEdits(items: readonly ChatItem[], cwd = ''): TurnEdits | null {
+/** Inside `dir` (a folder path, no trailing slash needed). */
+function inside(path: string, dir: string): boolean {
+  const base = dir.replace(/[\\/]+$/, '')
+  return !!base && (path.startsWith(`${base}/`) || path.startsWith(`${base}\\`))
+}
+
+/**
+ * The files the edit steps among `items` changed, with their lines; null when none did.
+ * `agentDir`: the account's own config folder. claude writes its plan there (`plans/*.md`) before
+ * ExitPlanMode, which is not a change to the project.
+ */
+export function summarizeTurnEdits(
+  items: readonly ChatItem[],
+  cwd = '',
+  agentDir = ''
+): TurnEdits | null {
   const files = new Map<string, TurnFile>()
   let add = 0
   let del = 0
   for (const it of items) {
     if (it.kind !== 'tool' || it.toolKind !== 'edit' || missed(it)) continue
-    const paths = pathsOf(it).map((p) => shown(p, cwd))
+    const paths = pathsOf(it)
+      .filter((p) => !inside(p, agentDir))
+      .map((p) => shown(p, cwd))
     if (!paths.length) continue
     const c = countsOf(it)
     add += c?.add ?? 0
@@ -92,7 +108,10 @@ export function summarizeTurnEdits(items: readonly ChatItem[], cwd = ''): TurnEd
   return files.size ? { files: [...files.values()], add, del } : null
 }
 
-const byTurn = new WeakMap<ChatItem, { cwd: string; steps: ToolItem[]; edits: TurnEdits | null }>()
+const byTurn = new WeakMap<
+  ChatItem,
+  { cwd: string; agentDir: string; steps: ToolItem[]; edits: TurnEdits | null }
+>()
 const same = (a: readonly ToolItem[], b: readonly ToolItem[]): boolean =>
   a.length === b.length && a.every((x, i) => x === b[i])
 
@@ -101,7 +120,11 @@ const same = (a: readonly ToolItem[], b: readonly ToolItem[]): boolean =>
  * The same object comes back while its steps are the same, so a memoized row doesn't re-render
  * on every streamed token.
  */
-export function turnEdits(items: readonly ChatItem[], cwd = ''): Map<string, TurnEdits> {
+export function turnEdits(
+  items: readonly ChatItem[],
+  cwd = '',
+  agentDir = ''
+): Map<string, TurnEdits> {
   const out = new Map<string, TurnEdits>()
   let steps: ToolItem[] = []
   for (const it of items) {
@@ -112,10 +135,11 @@ export function turnEdits(items: readonly ChatItem[], cwd = ''): Map<string, Tur
     if (it.kind !== 'turn') continue
     const had = byTurn.get(it)
     let edits: TurnEdits | null
-    if (had && had.cwd === cwd && same(had.steps, steps)) edits = had.edits
+    if (had && had.cwd === cwd && had.agentDir === agentDir && same(had.steps, steps))
+      edits = had.edits
     else {
-      edits = summarizeTurnEdits(steps, cwd)
-      byTurn.set(it, { cwd, steps, edits })
+      edits = summarizeTurnEdits(steps, cwd, agentDir)
+      byTurn.set(it, { cwd, agentDir, steps, edits })
     }
     if (edits) out.set(it.id, edits)
     steps = []

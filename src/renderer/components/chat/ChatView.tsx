@@ -507,6 +507,10 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
           !thread.items.some((it) => it.kind === 'notice' && it.level === 'error'))))
   const branch = useApp((s) => s.git[paneId]?.branch ?? '')
   const cwdAbs = expandHome(pane?.cwd ?? '', home)
+  // The account's own folder: claude's plan files land there, not in the project.
+  const agentDir = useApp((s) =>
+    expandHome(accountById(s.config, pane?.accountId ?? null)?.configDir ?? '', home)
+  )
   const remote = useApp((s) => !!findPane(s.config, paneId)?.ws.machineId)
   const facts = useFolderFacts(paneId, cwdAbs, first && visible && !remote, focused)
   const boxRef = useRef<ComposerHandle>(null)
@@ -609,7 +613,7 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
     [all, busy, turnStartedAt, thinking, fold, toolCalls, openRuns, held, cwdAbs, home]
   )
   // What each finished turn changed: the same objects while its steps are, so rows keep still.
-  const edits = useMemo(() => turnEdits(all, cwdAbs), [all, cwdAbs])
+  const edits = useMemo(() => turnEdits(all, cwdAbs, agentDir), [all, cwdAbs, agentDir])
   // Find in chat (Ctrl+F / ⌘F) while this chat is focused; a focused terminal keeps the key.
   const [find, setFind] = useState(0)
   useEffect(() => {
