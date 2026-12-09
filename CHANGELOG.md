@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-09
+
+- [theme] Carbon and Carbon Light themes (black / near-white, blue primary), the default for new installs; opt-in "lane" chat layout (theme `style.layout`, Appearance → Chat layout): centered 46rem column, right-hand bubbles, round accent Send/Stop, breadcrumb header, 32px sidebar rows (files: src/shared/themes.ts, src/shared/prefs.ts, styles/lane.css, app/App.tsx, ThemeEditor.tsx, settings/pages.tsx, main.tsx, app-rs/crates/themes/src/{theme,validate,lib}.rs, app-rs/crates/core/src/{prefs,config}.rs, docs/THEMES.md, tests)
+- [chat] Plan card for claude's ExitPlanMode (markdown, folds when long, Copy, Save .md through the save dialog, Approve/Keep planning bar); adapters send the plan as markdown up to 20k (files: lib/chat-plan.ts, chat/PlanCard.tsx, chat/ToolCard.tsx, chat/ChatView.tsx, main/chat/claude.ts, app-rs/crates/chat/src/claude.rs, chat.css)
+- [chat] "N files changed +A −D" row under a finished turn that edited files; file names and View diff open the Changes panel (files: lib/turn-edits.ts, chat/TurnFiles.tsx, chat/ChatView.tsx, chat.css)
+- [chat] Find in chat, Ctrl+F / ⌘F: find bar, count, Enter/Shift+Enter, Esc, CSS Custom Highlight marks; a focused terminal keeps Ctrl+F (files: lib/chat-find.ts, chat/FindBar.tsx, app/shortcuts.ts, ShortcutsSheet.tsx, chat.css)
+- [chat] Settings → Tool calls shown: All / Hide successful / Zen (`chatToolCalls`), ruled in planSteps (files: shared/prefs.ts, app-rs/crates/core/src/prefs.rs, lib/chat-steps.ts, settings/pages.tsx)
+- [sidebar] Pinned chats section (`pane.pinned`, TS + Rust), per-chat composer drafts (localStorage `wg.draft.<id>`), prompt stash (Ctrl+S, `wg.stash`), project actions run in a terminal (`workspace.actions`, TS + Rust) (files: Sidebar.tsx, Composer.tsx, chat/StashMenu.tsx, ProjectActionsSection.tsx, ActionsButton.tsx, TopBar.tsx, PaneHeader.tsx, CommandPalette.tsx, store.ts, lib/{drafts,stash,project-actions}.ts, schema.ts, types.ts, app-rs/crates/core/src/config.rs, sidebar.css, ui.css)
+- [git] Changes panel makes pull requests through the user's `gh` (title, body, base, Draft; pushes first; link + View pull request); compare page with a note when gh is missing/signed out or not github.com (`git:prDraft`, `git:createPr`) (files: app-rs/crates/git/src/{pr,runner,git,lib}.rs, desktop-rs/src/ipc/git.rs, src/main/{git,ipc}.ts, src/shared/{ipc-channels,ipc-contract}.ts, bridge.ts, preload, DiffPanel.tsx, changes.css)
+- [ui] Terminal drawer under a chat, Ctrl+` (⌃` on macOS): its own host pty `<paneId>-drawer` on the chat's machine/folder, 280px default, resizable, hide keeps the shell, persisted `pane.drawer` (TS + Rust) (files: TerminalDrawer.tsx, lib/drawer.ts, Pane.tsx, PaneHeader.tsx, Terminal.tsx, store.ts, shortcuts.ts, types.ts, schema.ts, desktop-rs/src/sys/panes.rs, src/main/app.ts, app-rs/crates/core/src/config.rs, parts.css)
+- [ipc] `backup:save` takes an optional `markdownName` (slug + .md, checked in zod and Rust) so the plan card saves from the native dialog (files: ipc-contract.ts, desktop-rs/src/ipc/backup.rs, src/main/ipc.ts, bridge.ts, preload/index.ts)
+
 ## 2026-12-05
 
 - [release] 2.15.0: steps on a timeline (#191), Warm sound + volume (#193), no stuck Thinking (#189), nested lists (#192), reset dates (#190) (files: desktop-rs/Cargo.toml, desktop-rs/Cargo.lock, desktop-rs/tauri.conf.json, docs/WHATS-NEW.md, docs/CONTEXT.md)
