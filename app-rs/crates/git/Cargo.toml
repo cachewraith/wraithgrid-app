@@ -8,8 +8,8 @@ publish.workspace = true
 [dependencies]
 regex.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 dunce = "=1.0.5"
-serde_json.workspace = true
 tempfile = "=3.27.0"

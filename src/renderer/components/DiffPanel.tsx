@@ -1,28 +1,34 @@
 // The git diff of the focused pane's folder, beside the grid: what the agent changed since
 // the last commit, file by file; it refreshes when the change count moves. A file can be left
-// out of the commit, or its changes thrown away (after a confirm). History shows the commits as
-// a graph (a page at a time) and opens any commit's diff. Its footer commits, pulls, pushes and
-// makes a pull request (through gh, in a small form; else it opens the compare page), each only
-// on a click; push / pull request (they leave this machine) and a pull over uncommitted changes
-// after a confirm.
+// out of the commit, or its changes thrown away (after a confirm). The Changes tab also shows,
+// read-only, the chat's last turn (its checkpoints), the whole branch against the remote's
+// default branch, or a commit picked in History; unified or split. History shows the commits as
+// a graph (a page at a time) and opens any commit's diff. Pull request and Issues read GitHub
+// through gh (GitReview.tsx). Its footer commits, pulls, pushes and makes a pull request
+// (through gh, in a small form; else it opens the compare page), each only on a click; push /
+// pull request (they leave this machine) and a pull over uncommitted changes after a confirm.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN } from '@shared/types'
 import {
   PR_TITLE_MAX,
+  type DiffSourceKind,
   type GhState,
   type GitChange,
   type GitCommit,
   type GitDiffResult,
   type GitShowResult,
+  type GitSourceDiffResult,
   type PrDraft
 } from '@shared/ipc-contract'
 import { useActions, useApp, useServices, usePref } from '../app/services'
 import { findPane, type GitAsk } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
-import { lineNumbers, parsePatch, sameDiff, type DiffFile } from '../lib/diff'
+import { lineNumbers, parsePatch, sameDiff, splitRows, type DiffFile } from '../lib/diff'
 import { layoutGraph, refLabels, type GraphRow } from '../lib/commit-graph'
 import { ago } from '../lib/time'
+import { useAnswer } from '../lib/use-answer'
 import { EdgeResizer } from './EdgeResizer'
+import { IssuesTab, PullRequestTab } from './GitReview'
 import { Select } from './Select'
 import { IconBranch, IconChevron, IconClose, IconRestart, IconRewind, IconTrash } from './icons'
 
@@ -31,49 +37,23 @@ function LineNo({ n }: { n: number | null }) {
   return <span className="dl-no" data-n={n ?? ''} aria-hidden="true" />
 }
 
-interface Side {
-  text: string
-  n: number | null
-}
-
-/** Old on the left, new on the right; a run of changes lines up row by row. */
+/** Old on the left, new on the right; a run of changes lines up row by row (lib/diff.ts). */
 function SplitBody({ lines, style }: { lines: DiffFile['lines']; style: CSSProperties }) {
-  const rows: { left: Side | null; right: Side | null; full?: string }[] = []
-  const nos = lineNumbers(lines)
-  let del: Side[] = []
-  let add: Side[] = []
-  const flush = (): void => {
-    for (let i = 0; i < Math.max(del.length, add.length); i++)
-      rows.push({ left: del[i] ?? null, right: add[i] ?? null })
-    del = []
-    add = []
-  }
-  lines.forEach((l, i) => {
-    const no = nos[i]!
-    if (l.kind === 'del') del.push({ text: l.text, n: no.old })
-    else if (l.kind === 'add') add.push({ text: l.text, n: no.new })
-    else {
-      flush()
-      if (l.kind === 'hunk' || l.kind === 'meta')
-        rows.push({ left: null, right: null, full: l.text })
-      else rows.push({ left: { text: l.text, n: no.old }, right: { text: l.text, n: no.new } })
-    }
-  })
-  flush()
+  const rows = useMemo(() => splitRows(lines), [lines])
   return (
     <div className="df-body df-split" style={style}>
       {rows.map((r, i) =>
-        r.full !== undefined ? (
-          <div key={i} className="dl dl-hunk">
-            {r.full}
+        r.kind !== 'pair' ? (
+          <div key={i} className={`dl dl-${r.kind}`}>
+            {r.text}
           </div>
         ) : (
           <div key={i} className="df-pair">
-            <div className={r.left && r.left.text !== r.right?.text ? 'dl dl-del' : 'dl'}>
+            <div className={r.left?.changed ? 'dl dl-del' : r.left ? 'dl' : 'dl dl-gap'}>
               <LineNo n={r.left?.n ?? null} />
               {r.left?.text}
             </div>
-            <div className={r.right && r.left?.text !== r.right.text ? 'dl dl-add' : 'dl'}>
+            <div className={r.right?.changed ? 'dl dl-add' : r.right ? 'dl' : 'dl dl-gap'}>
               <LineNo n={r.right?.n ?? null} />
               {r.right?.text}
             </div>
@@ -654,8 +634,111 @@ function CommitFiles({ paneId, sha }: { paneId: string; sha: string }) {
   )
 }
 
+/** What the Changes tab shows: today's uncommitted files, or one of the read-only sources. */
+type SourceKind = 'uncommitted' | DiffSourceKind | 'commit'
+const SOURCES: SourceKind[] = ['uncommitted', 'turn', 'branch', 'commit']
+const SOURCE_LABEL: Record<SourceKind, string> = {
+  uncommitted: 'Uncommitted',
+  turn: 'Last turn',
+  branch: 'Branch',
+  commit: 'Commit'
+}
+const SOURCE_TITLE: Record<SourceKind, string> = {
+  uncommitted: 'Changes since the last commit; choose files and commit them',
+  turn: 'What the chat’s last turn changed (from its checkpoints)',
+  branch: 'Everything on this branch since it left the remote’s default branch',
+  commit: 'A commit picked in History (View changes)'
+}
+
+interface Picked {
+  sha: string
+  subject: string
+}
+
+/**
+ * Last turn / Branch / a commit, read-only. `stamp` changes when the folder's changes or the
+ * chat's state move (or on Refresh), and the diff is asked again.
+ */
+function SourceView({
+  paneId,
+  kind,
+  commit,
+  stamp
+}: {
+  paneId: string
+  kind: Exclude<SourceKind, 'uncommitted'>
+  commit: Picked | null
+  stamp: string
+}) {
+  const { api } = useServices()
+  const key = kind === 'commit' ? `${paneId}:${commit?.sha}:${stamp}` : `${paneId}:${kind}:${stamp}`
+  const got = useAnswer<GitSourceDiffResult | GitShowResult | null>(key, () =>
+    kind === 'commit'
+      ? commit
+        ? api.git.show(paneId, commit.sha)
+        : Promise.resolve(null)
+      : api.git.sourceDiff(paneId, kind)
+  )
+  const r = got?.r
+  const files = useMemo(() => (r?.ok ? parsePatch(r.patch) : []), [r])
+  if (kind === 'commit' && !commit)
+    return <div className="dp-empty">Open a commit in History and choose View changes.</div>
+  if (!r) return <div className="dp-empty">Loading…</div>
+  if (!r.ok) return <div className="dp-empty">{r.error}</div>
+  const added = files.reduce((n, f) => n + f.added, 0)
+  const removed = files.reduce((n, f) => n + f.removed, 0)
+  let what: string
+  if (kind === 'commit') what = `${commit!.sha.slice(0, 7)} · ${commit!.subject}`
+  else if (kind === 'branch' && 'base' in r) what = `Since ${r.base}, committed and uncommitted`
+  else if ('base' in r)
+    what = `Turn of ${r.at ? new Date(r.at * 1000).toLocaleTimeString() : 'this chat'}${r.live ? ' · still running, against the files now' : ''}`
+  else what = ''
+  const none =
+    kind === 'turn'
+      ? 'This turn changed no files.'
+      : kind === 'branch'
+        ? 'No changes on this branch.'
+        : 'No file changes in this commit.'
+  return (
+    <>
+      <div className="dp-what">
+        <span className="dp-what-t" title={what}>
+          {what}
+        </span>
+        {files.length ? (
+          <span className="df-n">
+            <span className="add">+{added}</span> <span className="del">−{removed}</span>
+          </span>
+        ) : null}
+      </div>
+      {files.length ? (
+        files.map((f) => <FileDiff key={f.path} file={f} initiallyOpen={files.length <= 30} />)
+      ) : (
+        <div className="dp-empty">{none}</div>
+      )}
+      {kind === 'branch' && files.length ? (
+        <div className="hint dp-foot-note">
+          New files git doesn’t track yet are under Uncommitted.
+        </div>
+      ) : null}
+      {r.truncated ? (
+        <div className="dp-empty">The diff is too large; only the first part is shown.</div>
+      ) : null}
+    </>
+  )
+}
+
 /** The commit graph: every branch and tag, newest first, a page at a time. */
-function History({ paneId, reload }: { paneId: string; reload: string }) {
+function History({
+  paneId,
+  reload,
+  onView
+}: {
+  paneId: string
+  reload: string
+  /** View changes: the commit's diff in the Changes tab. */
+  onView: (c: Picked) => void
+}) {
   const { api } = useServices()
   const [commits, setCommits] = useState<GitCommit[] | null>(null)
   const [more, setMore] = useState(false)
@@ -726,6 +809,15 @@ function History({ paneId, reload }: { paneId: string; reload: string }) {
                   {ago(c.time, now)}
                 </span>
               </button>
+              {on ? (
+                <button
+                  className="btn gh sm gh-view"
+                  title="Show this commit in the Changes tab"
+                  onClick={() => onView({ sha: c.sha, subject: c.subject })}
+                >
+                  View changes
+                </button>
+              ) : null}
             </div>
             {on ? (
               <div className="gh-open">
@@ -750,16 +842,54 @@ function History({ paneId, reload }: { paneId: string; reload: string }) {
 /** How often an open Changes panel looks for new edits; the same pace as the git poll. */
 const DIFF_POLL_MS = 5000
 
+type Tab = 'changes' | 'history' | 'pr' | 'issues'
+const TABS: { id: Tab; label: string; title?: string }[] = [
+  { id: 'changes', label: 'Changes' },
+  { id: 'history', label: 'History' },
+  { id: 'pr', label: 'PR', title: 'Pull request (through gh)' },
+  { id: 'issues', label: 'Issues', title: 'Issues (through gh)' }
+]
+
 export function DiffPanel() {
-  const { api } = useServices()
+  const { api, store } = useServices()
   const actions = useActions()
   const paneId = useApp((s) => s.focusedPaneId)
   const pane = useApp((s) => (s.focusedPaneId ? findPane(s.config, s.focusedPaneId)?.pane : null))
   const git = useApp((s) => (s.focusedPaneId ? s.git[s.focusedPaneId] : undefined))
+  // A turn starting or ending moves Last turn even when the changed-file count stays.
+  const status = useApp((s) => (s.focusedPaneId ? s.runtime[s.focusedPaneId]?.status : undefined))
   const width = useApp((s) => s.config.settings.diffWidth)
+  const split = usePref('diffLayout') === 'split'
   const panelRef = useRef<HTMLElement>(null)
   const [nonce, setNonce] = useState(0)
-  const [tab, setTab] = useState<'changes' | 'history'>('changes')
+  const [tab, setTab] = useState<Tab>('changes')
+  // The Changes tab's source and the commit History picked, both for one pane only.
+  const [source, setSource] = useState<{
+    paneId: string
+    kind: SourceKind
+    commit: Picked | null
+  } | null>(null)
+  const mine = source && source.paneId === paneId ? source : null
+  const kind: SourceKind = mine?.kind ?? 'uncommitted'
+  const commitPick = mine?.commit ?? null
+  const pick = (k: SourceKind, commit = commitPick): void => {
+    if (paneId) setSource({ paneId, kind: k, commit })
+  }
+  // A chat's "View diff" (turn files) asks for its last turn, once per ask.
+  const sourceAsk = useApp((s) => s.diffSourceAsk)
+  const [takenSource, setTakenSource] = useState<number | null>(null)
+  if (sourceAsk && sourceAsk.id !== takenSource) {
+    setTakenSource(sourceAsk.id)
+    setSource({
+      paneId: sourceAsk.paneId,
+      kind: sourceAsk.source,
+      commit: sourceAsk.paneId === paneId ? commitPick : null
+    })
+    setTab('changes')
+  }
+  useEffect(() => {
+    if (takenSource !== null) store.getState().takeDiffSourceAsk(takenSource)
+  }, [store, takenSource])
   // Each fetch is stamped with what it was for; a stale stamp means a newer one is loading.
   const stamp = `${paneId}:${nonce}:${git?.changed}:${git?.branch}`
   const [loaded, setLoaded] = useState<{
@@ -879,6 +1009,8 @@ export function DiffPanel() {
       </div>
     ) : null
   const untracked = changes.filter((c) => c.status === '?')
+  // The pane whose repository the tabs read; null shows `body` (no pane, not a repository).
+  const repo = pane && paneId && git?.repo !== false ? paneId : null
 
   let body: ReactNode
   if (!pane) body = <div className="dp-empty">Focus a pane to see its changes.</div>
@@ -934,15 +1066,17 @@ export function DiffPanel() {
       />
       <div className="dp-hd">
         <div className="seg dp-tabs" role="tablist" aria-label="Changes panel">
-          {(['changes', 'history'] as const).map((t) => (
+          {TABS.map((t) => (
             <button
-              key={t}
+              key={t.id}
               role="tab"
-              aria-selected={tab === t}
-              className={`seg-btn${tab === t ? ' on' : ''}`}
-              onClick={() => setTab(t)}
+              aria-selected={tab === t.id}
+              aria-label={t.title?.replace(/ \(.*\)$/, '')}
+              title={t.title}
+              className={`seg-btn${tab === t.id ? ' on' : ''}`}
+              onClick={() => setTab(t.id)}
             >
-              {t === 'changes' ? 'Changes' : 'History'}
+              {t.label}
             </button>
           ))}
         </div>
@@ -962,7 +1096,7 @@ export function DiffPanel() {
             {git.branch}
           </button>
         ) : null}
-        {files.length && tab === 'changes' ? (
+        {files.length && tab === 'changes' && kind === 'uncommitted' ? (
           <span className="df-n">
             <span className="add">+{added}</span> <span className="del">−{removed}</span>
           </span>
@@ -972,7 +1106,7 @@ export function DiffPanel() {
           className="icon-btn sm"
           aria-label="Refresh"
           title="Refresh"
-          disabled={loading || !pane}
+          disabled={!pane || (loading && tab === 'changes' && kind === 'uncommitted')}
           onClick={() => setNonce((n) => n + 1)}
         >
           <IconRestart small />
@@ -987,16 +1121,69 @@ export function DiffPanel() {
         </button>
       </div>
       {pane ? <div className="dp-sub mono">{pane.cwd}</div> : null}
+      {tab === 'changes' && repo ? (
+        <div className="dp-src">
+          <div className="seg" role="group" aria-label="Diff source">
+            {SOURCES.map((k) => (
+              <button
+                key={k}
+                className={`seg-btn${kind === k ? ' on' : ''}`}
+                aria-pressed={kind === k}
+                title={SOURCE_TITLE[k]}
+                onClick={() => pick(k)}
+              >
+                {SOURCE_LABEL[k]}
+              </button>
+            ))}
+          </div>
+          <span className="dp-sp" />
+          <div className="seg" role="group" aria-label="Diff layout">
+            {(['unified', 'split'] as const).map((l) => (
+              <button
+                key={l}
+                className={`seg-btn${(l === 'split') === split ? ' on' : ''}`}
+                aria-pressed={(l === 'split') === split}
+                title={l === 'split' ? 'Old on the left, new on the right' : 'One column'}
+                onClick={() => actions.setPref('diffLayout', l)}
+              >
+                {l === 'split' ? 'Split' : 'Unified'}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="dp-bd" role="tabpanel">
-        {tab === 'history' && pane && paneId && git?.repo !== false ? (
+        {!repo ? (
+          body
+        ) : tab === 'history' ? (
           // Keyed by pane: a list loading for one pane never lands in another's (#140).
           <History
-            key={paneId}
-            paneId={paneId}
+            key={repo}
+            paneId={repo}
             reload={`${nonce}:${git?.branch}:${git?.ahead}:${git?.behind}`}
+            onView={(c) => {
+              pick('commit', c)
+              setTab('changes')
+            }}
           />
-        ) : (
+        ) : tab === 'pr' ? (
+          <PullRequestTab
+            key={repo}
+            paneId={repo}
+            branch={git?.branch ?? null}
+            reload={`${nonce}:${git?.branch}`}
+          />
+        ) : tab === 'issues' ? (
+          <IssuesTab key={repo} paneId={repo} reload={String(nonce)} />
+        ) : kind === 'uncommitted' ? (
           body
+        ) : (
+          <SourceView
+            paneId={repo}
+            kind={kind}
+            commit={commitPick}
+            stamp={`${nonce}:${git?.changed}:${git?.branch}:${git?.ahead}:${kind === 'turn' ? status : ''}`}
+          />
         )}
       </div>
       {pane && paneId && git?.repo ? (

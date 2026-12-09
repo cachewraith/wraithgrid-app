@@ -18,13 +18,13 @@ use wraithgrid_core::paths::{
 };
 use wraithgrid_core::prefs;
 use wraithgrid_git::{
-    add_worktree_from, check_worktree, clone_repo, commit_all, commit_files, compare_trees,
-    copy_setup_files, create_pull_request, discard_file, discard_runner, folder_facts, gh_cli,
-    git_diff, git_log, git_show, git_status, head_commit, is_own_worktree, keep_runner,
-    list_branches, pr_draft, pull_branch, pull_request_link, push_branch, remove_worktree,
-    snapshot_tree, suggest_setup_command, switch_branch, top_level_names, valid_commit_id,
-    FolderFacts, GitCli, GitStatus, KeepHow, PrRequest, SwitchTarget, WorktreeFrom, PR_BODY_MAX,
-    PR_TITLE_MAX,
+    add_worktree_from, branch_diff, check_worktree, clone_repo, commit_all, commit_files,
+    compare_trees, copy_setup_files, create_pull_request, discard_file, discard_runner,
+    folder_facts, gh_cli, git_diff, git_log, git_show, git_status, head_commit, is_own_worktree,
+    issue_list, issue_view, keep_runner, list_branches, pr_draft, pr_view, pull_branch,
+    pull_request_link, push_branch, remove_worktree, snapshot_tree, suggest_setup_command,
+    switch_branch, top_level_names, turn_diff, valid_commit_id, FolderFacts, GitCli, GitStatus,
+    KeepHow, PrRequest, SwitchTarget, Unavailable, WorktreeFrom, PR_BODY_MAX, PR_TITLE_MAX,
 };
 
 use super::fail;
@@ -741,6 +741,83 @@ pub async fn handle(
                 Ok(c) => json!({ "ok": true, "url": c.url, "existed": c.existed }),
                 Err(e) => fail(e),
             }
+        }
+        // The Changes panel's read-only sources: the chat's last turn, the whole branch.
+        "git:sourceDiff" => {
+            let (Some(pane), Some(source)) = (
+                str_arg(&payload, "paneId", 200),
+                str_arg(&payload, "source", 10).filter(|s| matches!(*s, "turn" | "branch")),
+            ) else {
+                return invalid(fail("Could not read the diff"));
+            };
+            let cfg = config(app);
+            let plain = prefs::flag(&cfg.settings.prefs, "diffIgnoreWhitespace");
+            let Some(cwd) = pane_cwd(&cfg, pane) else {
+                return Some(Ok(gone()));
+            };
+            let (pane, turn) = (pane.to_string(), source == "turn");
+            let r = blocking(move || {
+                let git = GitCli::default();
+                if !turn {
+                    return branch_diff(&git, &cwd, plain);
+                }
+                turn_diff(&git, &cwd, &pane, plain).map_err(|e| match e {
+                    Unavailable::NotGit => "This folder isn\u{2019}t a git repository.".into(),
+                    Unavailable::Missing => {
+                        "No turn of this chat has a checkpoint yet: send a message first.".into()
+                    }
+                    Unavailable::Failed(e) => e,
+                })
+            })
+            .await;
+            match r {
+                Ok(d) => {
+                    let mut v = json!(d);
+                    v["ok"] = json!(true);
+                    v
+                }
+                Err(e) => fail(e),
+            }
+        }
+        // Pull request review and issues through gh (wraithgrid-git's review.rs).
+        "git:prView" | "git:issues" | "git:issue" => {
+            let Some(pane) = str_arg(&payload, "paneId", 200) else {
+                return invalid(fail("Could not ask GitHub"));
+            };
+            let closed = match payload.get("state").and_then(Value::as_str) {
+                Some("closed") => true,
+                Some("open") => false,
+                _ if channel == "git:issues" => return invalid(fail("Could not list the issues")),
+                _ => false,
+            };
+            let number = payload
+                .get("number")
+                .and_then(Value::as_u64)
+                .filter(|n| (1..=1_000_000_000).contains(n));
+            if channel == "git:issue" && number.is_none() {
+                return invalid(fail("Could not read the issue"));
+            }
+            let Some(cwd) = pane_cwd(&config(app), pane) else {
+                return Some(Ok(gone()));
+            };
+            let channel = channel.to_string();
+            blocking(move || {
+                let git = GitCli::default();
+                let answer = match channel.as_str() {
+                    "git:prView" => pr_view(&git, &gh(), &cwd).map(|r| json!(r)),
+                    "git:issues" => issue_list(&git, &gh(), &cwd, closed).map(|r| json!(r)),
+                    _ => issue_view(&git, &gh(), &cwd, number.unwrap_or(0))
+                        .map(|issue| json!({ "issue": issue })),
+                };
+                match answer {
+                    Ok(mut v) => {
+                        v["ok"] = json!(true);
+                        v
+                    }
+                    Err(e) => fail(e),
+                }
+            })
+            .await
         }
         "git:log" => {
             let pane = str_arg(&payload, "paneId", 200);

@@ -11,6 +11,7 @@ import type {
   ClaudeDetectResult,
   CliAction,
   CliActionResult,
+  DiffSourceKind,
   GitActionResult,
   GitStatus,
   GitWorktreeResult,
@@ -227,6 +228,13 @@ export interface GitAsk {
   what: 'commit' | 'pull' | 'push'
 }
 
+/** A source the Changes panel opens on, asked from outside it (a turn's View diff). */
+export interface DiffSourceAsk {
+  id: number
+  paneId: string
+  source: DiffSourceKind
+}
+
 /** A chat at its account's limit, waiting for an answer before it switches account (#161). */
 export interface SwitchAsk {
   paneId: string
@@ -344,6 +352,8 @@ export interface AppState {
   diffOpen: boolean
   /** The top bar's Git menu asked the Changes panel to commit, pull or push (#162); it takes it. */
   gitAsk: GitAsk | null
+  /** A chat's View diff asked the Changes panel for a source (Last turn); it takes it. */
+  diffSourceAsk: DiffSourceAsk | null
   /** Each account's plan and models, as its CLI said when a chat last started (not saved). */
   accountInfo: Record<string, { info: ChatAccountInfo | null; models: ChatModel[] }>
   /** Installed mods per claude account, as each account's CLI last listed them. */
@@ -517,6 +527,14 @@ export interface AppState {
   askGit(paneId: string, what: GitAsk['what']): void
   /** The Changes panel took the ask. */
   takeGitAsk(id: number): void
+  /** Opens the Changes panel on the pane's folder, showing `source` (a turn's View diff). */
+  openDiffSource(paneId: string, source: DiffSourceKind): void
+  takeDiffSourceAsk(id: number): void
+  /**
+   * A new chat in the pane's project with `prompt` in its box, unsent (an issue's Start a
+   * chat); returns an error to show, or null.
+   */
+  startChatWith(paneId: string, prompt: string): string | null
   /**
    * A new pane like `paneId` (account, view) on a branch of its own: a worktree on a new
    * branch, or on one the repo has (#162). Returns git's error, or null.
@@ -1709,6 +1727,7 @@ export function createAppStore({
       git: {},
       diffOpen: false,
       gitAsk: null,
+      diffSourceAsk: null,
       mods: { loading: false, accounts: null },
       themes: BUILT_IN_THEMES,
       themeDraft: null,
@@ -3045,6 +3064,48 @@ export function createAppStore({
 
       takeGitAsk(id) {
         if (get().gitAsk?.id === id) set({ gitAsk: null })
+      },
+
+      openDiffSource(paneId, source) {
+        set({
+          focusedPaneId: paneId,
+          diffOpen: true,
+          diffSourceAsk: { id: ++gitAskSeq, paneId, source }
+        })
+      },
+
+      takeDiffSourceAsk(id) {
+        if (get().diffSourceAsk?.id === id) set({ diffSourceAsk: null })
+      },
+
+      startChatWith(paneId, prompt) {
+        const s = get()
+        const found = findPane(s.config, paneId)
+        if (!found) return 'That pane is gone.'
+        const { ws, pane } = found
+        // The pane's own account when it is a chat's, else the project's, else the last used.
+        const account =
+          [pane.accountId, ws.accountId, s.config.settings.defaultAccountId]
+            .map((id) => accountById(s.config, id ?? null))
+            .find((a) => a && AGENT_CLI_SPECS[a.cli].chat) ??
+          s.config.accounts.find((a) => AGENT_CLI_SPECS[a.cli].chat && a.signedIn)
+        if (!account) return 'Add an account to chat with first.'
+        if (s.config.activeWorkspace !== ws.id) get().switchWorkspace(ws.id)
+        const target = addPaneToActive({
+          accountId: account.id,
+          cwd: projectFolder(ws) ?? pane.cwd,
+          args: [],
+          shell: false,
+          slotId: null
+        })
+        set({
+          chatDrops: {
+            ...get().chatDrops,
+            [target]: { id: now(), label: '', text: '', images: [], prompt }
+          }
+        })
+        get().revealPane(target)
+        return null
       },
 
       async openBranchPane(paneId, from, name) {

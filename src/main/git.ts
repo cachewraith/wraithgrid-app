@@ -70,7 +70,7 @@ export function parseStatus(out: string): Omit<GitStatus, 'repo'> {
 }
 
 /** The output git gave before it outran the runner's buffer, or null for any other failure. */
-function overflowed(err: unknown): string | null {
+export function overflowed(err: unknown): string | null {
   const e = err as { code?: unknown; message?: unknown; stdout?: unknown }
   const over =
     e?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' || /maxBuffer/.test(String(e?.message))
@@ -556,13 +556,13 @@ export async function switchBranch(
 }
 
 /** The branch checked out in `cwd`, or null on a detached HEAD. */
-async function currentBranch(run: GitRunner, cwd: string): Promise<string | null> {
+export async function currentBranch(run: GitRunner, cwd: string): Promise<string | null> {
   const b = (await run(['rev-parse', '--abbrev-ref', 'HEAD'], cwd)).trim()
   return b && b !== 'HEAD' ? b : null
 }
 
 /** `origin` when there is one, else the first remote. */
-async function pickRemote(run: GitRunner, cwd: string): Promise<string | null> {
+export async function pickRemote(run: GitRunner, cwd: string): Promise<string | null> {
   const remotes = (await run(['remote'], cwd))
     .split('\n')
     .map((r) => r.trim())
@@ -1072,7 +1072,7 @@ export async function cloneRepo(
   return { ok: true, dir, existing: false }
 }
 
-function firstLine(err: unknown): string {
+export function firstLine(err: unknown): string {
   const e = err as { stderr?: string; message?: string }
   const lines = (e.stderr || e.message || '')
     .split('\n')
