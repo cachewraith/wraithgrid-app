@@ -150,7 +150,7 @@ const api: WraithApi = {
     track: () => {}
   },
   backup: {
-    save: (text) => ipcRenderer.invoke(IPC.backupSave, { text }),
+    save: (text, markdownName) => ipcRenderer.invoke(IPC.backupSave, { text, markdownName }),
     open: () => ipcRenderer.invoke(IPC.backupOpen, {})
   },
   themes: {

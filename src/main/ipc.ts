@@ -791,10 +791,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     async (a): Promise<SimpleResult | null> => {
       const win = deps.getWindow()
       if (!win) return null
+      const md = a.markdownName
       const res = await dialog.showSaveDialog(win, {
-        title: 'Export settings',
-        defaultPath: path.join(homeDir, 'wraithgrid-settings.json'),
-        filters: [{ name: 'Wraithgrid settings', extensions: ['json'] }]
+        title: md ? 'Save plan' : 'Export settings',
+        defaultPath: path.join(homeDir, md ?? 'wraithgrid-settings.json'),
+        filters: md
+          ? [{ name: 'Markdown', extensions: ['md'] }]
+          : [{ name: 'Wraithgrid settings', extensions: ['json'] }]
       })
       if (res.canceled || !res.filePath) return null
       await writeFileAtomic(res.filePath, a.text)

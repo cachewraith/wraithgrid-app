@@ -280,7 +280,12 @@ export const themesNoArgs = z.object({})
 export const themesDeleteArgs = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/) })
 export const themesExportArgs = z.object({ theme: themeFileSchema })
 export const BACKUP_MAX = 256 * 1024
-export const backupSaveArgs = z.object({ text: z.string().max(BACKUP_MAX) })
+/** A Markdown file the save dialog suggests (a plan): lowercase slug + `.md`, nothing else. */
+export const MARKDOWN_NAME = /^[a-z0-9][a-z0-9-]{0,78}\.md$/
+export const backupSaveArgs = z.object({
+  text: z.string().max(BACKUP_MAX),
+  markdownName: z.string().regex(MARKDOWN_NAME).optional()
+})
 export const backupOpenArgs = z.object({})
 /** A settings file the user picked, as text; the renderer checks what is in it. */
 export type BackupOpenResult = { ok: true; text: string } | { ok: false; error: string } | null
@@ -927,7 +932,8 @@ export interface WraithApi {
   /** Theme files in ~/.wraithgrid/themes. Import and export ask for a file; null = canceled. */
   /** A copy of the settings as a file the user picks (#174). null: cancelled. */
   backup: {
-    save(text: string): Promise<SimpleResult | null>
+    /** With `markdownName`: a Markdown file (a plan) instead of the settings. */
+    save(text: string, markdownName?: string): Promise<SimpleResult | null>
     open(): Promise<BackupOpenResult>
   }
   themes: {

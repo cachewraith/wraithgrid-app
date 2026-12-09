@@ -6,19 +6,6 @@ import { stepState, type ToolItem } from '../../lib/chat-steps'
 import { IconImport } from '../icons'
 import { CopyButton, Markdown } from './Markdown'
 
-/** Saves the plan as a .md file through a download link. */
-function download(text: string, name: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.style.display = 'none'
-  document.body.append(a)
-  a.click()
-  a.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
 /**
  * A proposed plan (claude's ExitPlanMode) as its markdown rather than a tool line, folded to its
  * first lines when long. Approving it is still the approval bar above the box.
@@ -34,7 +21,7 @@ export const PlanCard = memo(function PlanCard({
   plan: string
   live: boolean
 }) {
-  const { store } = useServices()
+  const { store, api } = useServices()
   const long = planIsLong(plan)
   const [open, setOpen] = useState(false)
   const state = stepState(item, live)
@@ -51,7 +38,8 @@ export const PlanCard = memo(function PlanCard({
   const save = (): void => {
     // Read when clicked: the title is not worth a re-render of the card.
     const title = findPane(store.getState().config, paneId)?.pane.title ?? ''
-    download(plan, planFileName(title))
+    // The webview has no download handler: the save dialog writes it (backup:save's Markdown kind).
+    void api.backup.save(plan, planFileName(title))
   }
   return (
     <div className={`cplan cplan-${state}${long && !open ? ' folded' : ''}`}>

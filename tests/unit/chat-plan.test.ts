@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isPlanTool, planFileName, planIsLong, planOf } from '../../src/renderer/lib/chat-plan'
 import type { ToolItem } from '../../src/renderer/lib/chat-steps'
+import { MARKDOWN_NAME } from '../../src/shared/ipc-contract'
 
 // The plan card (claude's ExitPlanMode): which step it is, its markdown, folding, file name.
 const step = (over: Partial<ToolItem> = {}): ToolItem => ({
@@ -55,5 +56,10 @@ describe('the plan card', () => {
     expect(planFileName('auth_refactor: v2!')).toBe('plan-auth-refactor-v2.md')
     expect(planFileName('   ')).toBe('plan.md')
     expect(planFileName('日本語')).toBe('plan.md')
+  })
+
+  it('always names a file the save dialog accepts', () => {
+    for (const t of ['Fix the login bug', '-x-', 'a'.repeat(200), '__', 'Ünïcode ok?', ''])
+      expect(planFileName(t)).toMatch(MARKDOWN_NAME)
   })
 })

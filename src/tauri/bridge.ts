@@ -237,7 +237,7 @@ const api: WraithApi = {
     track: (name) => send(IPC.usageTrack, { name })
   },
   backup: {
-    save: (text) => call(IPC.backupSave, { text }),
+    save: (text, markdownName) => call(IPC.backupSave, { text, markdownName }),
     open: () => call(IPC.backupOpen, {})
   },
   themes: {
