@@ -26,6 +26,8 @@ import {
   DIFF_WIDTH_DEFAULT,
   DIFF_WIDTH_MAX,
   DIFF_WIDTH_MIN,
+  DRAWER_HEIGHT_MIN,
+  DRAWER_HEIGHT_SAVED_MAX,
   FONT_SIZE_DEFAULT,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
@@ -107,7 +109,15 @@ export const paneSchema = z.object({
   model: z.string().regex(CHAT_MODEL_PATTERN).nullable().default(null).catch(null),
   effort: z.enum(CHAT_EFFORTS).nullable().default(null).catch(null),
   chatMode: z.enum(CHAT_MODES).nullable().default(null).catch(null),
-  teamAgentId: idSchema.nullable().default(null).catch(null)
+  teamAgentId: idSchema.nullable().default(null).catch(null),
+  drawer: z
+    .object({
+      open: z.boolean(),
+      height: z.number().int().min(DRAWER_HEIGHT_MIN).max(DRAWER_HEIGHT_SAVED_MAX)
+    })
+    .nullable()
+    .default(null)
+    .catch(null)
 })
 
 export const teamAgentSchema = z.object({

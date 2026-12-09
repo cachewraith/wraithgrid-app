@@ -57,6 +57,7 @@ import {
   type Config,
   type LayoutNode,
   type Pane,
+  type PaneDrawer,
   type PaneStatus,
   type TeamAgent,
   type PaneView,
@@ -68,6 +69,11 @@ import {
   type Race,
   type RaceRunner,
   HISTORY_MAX,
+  DRAWER_HEIGHT_DEFAULT,
+  DRAWER_HEIGHT_MIN,
+  DRAWER_HEIGHT_SAVED_MAX,
+  drawerOwnerId,
+  drawerPaneId,
   RACES_MAX,
   RACE_PROMPT_MAX,
   RACE_RUNNERS_MAX,
@@ -308,6 +314,8 @@ export interface AppState {
   hoverPaneId: string | null
   zoomedPaneId: string | null
   closingPaneId: string | null
+  /** Chats whose terminal drawer shell is mounted (running, maybe hidden), by pane id. */
+  drawerLive: Record<string, true>
   /** Workspaces whose panes have been started this session. */
   activated: Record<string, true>
   /** The OS light/dark setting, used when the theme is `system`. */
@@ -412,6 +420,13 @@ export interface AppState {
   markConversation(paneId: string): void
   /** The per-pane "continue the conversation on restore" toggle. */
   setPaneResume(paneId: string, resume: boolean): void
+  /** Shows or hides a chat's terminal drawer (`open` omitted: toggles); hiding keeps its shell. */
+  toggleDrawer(paneId: string, open?: boolean): void
+  setDrawerHeight(paneId: string, height: number): void
+  /** Starts (or, first after launch, reattaches) the drawer's shell; its Terminal calls it. */
+  startDrawer(paneId: string): void
+  /** Ends the drawer's shell and hides the drawer. */
+  killDrawer(paneId: string): void
   /** Chat or terminal (ADR 0002): stops the pane's process and starts it in the other view. */
   setPaneView(paneId: string, view: PaneView): void
   chatSend(paneId: string, text: string, images: ChatImage[]): void
@@ -812,6 +827,8 @@ export function createAppStore({
   const runningSince = new Map<string, number>()
   /** Panes started at least once since launch (created here, or restored and started). */
   const spawned = new Set<string>()
+  /** Drawer shells asked for since launch: only the first may reattach to a kept one. */
+  const drawersAsked = new Set<string>()
   /** Team agents' role prompts, sent when their chat has started. */
   const firstMessages = new Map<string, string>()
   /** The pictures that go with one. */
@@ -1148,6 +1165,7 @@ export function createAppStore({
         effort: s.config.settings.chatEffort,
         chatMode: s.config.settings.chatMode,
         teamAgentId: null,
+        drawer: null,
         ...input.team
       }
       spawned.add(id)
@@ -1367,9 +1385,29 @@ export function createAppStore({
       )
     }
 
+    /**
+     * Ends a chat's drawer shell (closing the chat, `/new`, the kill icon) and unmounts its
+     * terminal; `exited`: the shell ended by itself. The drawer's saved state is the caller's.
+     */
+    const endDrawer = (paneId: string, exited = false): void => {
+      const id = drawerPaneId(paneId)
+      api.pty.kill(id)
+      bus.forget(id)
+      if (exited) patchPane(paneId, { drawer: { ...drawerOf(paneId), open: false } })
+      if (!get().drawerLive[paneId]) return
+      const { [paneId]: _gone, ...drawerLive } = get().drawerLive
+      set({ drawerLive })
+    }
+    const drawerOf = (paneId: string): PaneDrawer =>
+      findPane(get().config, paneId)?.pane.drawer ?? {
+        open: false,
+        height: DRAWER_HEIGHT_DEFAULT
+      }
+
     /** Removes a pane; `archive` keeps it (and its saved chat view) in the project's History. */
     const dropPane = (paneId: string, archive = false): void => {
       api.pty.kill(paneId)
+      endDrawer(paneId)
       api.chat.stop(paneId, !archive)
       if (get().previews[paneId]) {
         api.preview.stop(paneId)
@@ -1425,6 +1463,7 @@ export function createAppStore({
       api.chat.stop(paneId, false)
       chat.forget(paneId, true)
       api.pty.kill(paneId)
+      endDrawer(paneId)
       bus.forget(paneId)
       stoppedTurns.delete(paneId)
       if (get().previews[paneId]) {
@@ -1598,6 +1637,7 @@ export function createAppStore({
       hoverPaneId: null,
       zoomedPaneId: null,
       closingPaneId: null,
+      drawerLive: {},
       activated: {},
       systemTheme: 'dark',
       update: {
@@ -1626,6 +1666,11 @@ export function createAppStore({
         const ws = activeWorkspace({ config })
         bus.start()
         bus.onExit(onExit)
+        // `exit` typed in a drawer: it closes, and opening it again starts a new shell.
+        bus.onExit((e) => {
+          const owner = drawerOwnerId(e.paneId)
+          if (owner !== e.paneId && get().drawerLive[owner]) endDrawer(owner, true)
+        })
         chat.start()
         chat.onSession((paneId, id) => {
           const pane = findPane(get().config, paneId)?.pane
@@ -2399,6 +2444,61 @@ export function createAppStore({
 
       setPaneResume(paneId, resume) {
         patchPane(paneId, { resume })
+      },
+
+      toggleDrawer(paneId, open) {
+        if (paneView(get().config, paneId) !== 'chat') return
+        const cur = drawerOf(paneId)
+        const next = open ?? !cur.open
+        if (next !== cur.open) patchPane(paneId, { drawer: { ...cur, open: next } })
+        if (next && !get().drawerLive[paneId])
+          set({ drawerLive: { ...get().drawerLive, [paneId]: true } })
+      },
+
+      setDrawerHeight(paneId, height) {
+        const h = Math.round(Math.min(DRAWER_HEIGHT_SAVED_MAX, Math.max(DRAWER_HEIGHT_MIN, height)))
+        const cur = drawerOf(paneId)
+        if (cur.height !== h) patchPane(paneId, { drawer: { ...cur, height: h } })
+      },
+
+      startDrawer(paneId) {
+        const pane = findPane(get().config, paneId)?.pane
+        if (!pane) return
+        const id = drawerPaneId(paneId)
+        if (!get().drawerLive[paneId]) set({ drawerLive: { ...get().drawerLive, [paneId]: true } })
+        const attach = !drawersAsked.has(id)
+        drawersAsked.add(id)
+        const { cols, rows } = bus.size(id)
+        // A plain shell in the chat's folder (its worktree, if it has one), on its machine.
+        void api.pty
+          .create({
+            paneId: id,
+            accountId: null,
+            cwd: pane.cwd,
+            args: [],
+            shell: true,
+            resume: false,
+            attach,
+            cols,
+            rows
+          })
+          .then((res) => {
+            if (!findPane(get().config, paneId) || !get().drawerLive[paneId]) {
+              if (res.ok) api.pty.kill(id)
+              return
+            }
+            if (!res.ok) bus.writeLocal(id, `\x1b[31m${res.error}\x1b[0m\r\n`)
+            // Reattached to a shell that ended while Wraithgrid was closed: start a fresh one.
+            else if (res.exit) {
+              api.pty.kill(id)
+              get().startDrawer(paneId)
+            } else track('feature.terminal.drawer')
+          })
+      },
+
+      killDrawer(paneId) {
+        endDrawer(paneId)
+        patchPane(paneId, { drawer: { ...drawerOf(paneId), open: false } })
       },
 
       setPaneView(paneId, view) {

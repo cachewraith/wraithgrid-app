@@ -69,6 +69,8 @@ export const IPC = {
   gitLog: 'git:log',
   gitShow: 'git:show',
   gitOpenPr: 'git:openPr',
+  gitPrDraft: 'git:prDraft',
+  gitCreatePr: 'git:createPr',
   gitClone: 'git:clone',
   gitHead: 'git:head',
   gitSetupSuggest: 'git:setupSuggest',

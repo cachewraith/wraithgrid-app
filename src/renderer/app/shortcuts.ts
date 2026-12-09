@@ -19,6 +19,8 @@ export type ShortcutAction =
   | { type: 'feedback' }
   | { type: 'palette' }
   | { type: 'diff' }
+  /** The focused chat's terminal drawer: show / hide (Ctrl+`, fixed). */
+  | { type: 'drawer' }
   /** +1 / -1 zooms the whole app a step; 0 resets it to 100%. */
   | { type: 'uiZoom'; delta: -1 | 0 | 1 }
 
@@ -185,6 +187,7 @@ const sameKey = (e: KeyLike, b: Binding): boolean =>
  */
 export function matchShortcut(e: KeyLike, mac = IS_MAC): ShortcutAction | null {
   const mod = mac ? e.metaKey : e.ctrlKey
+  if (!recording && isDrawerKey(e)) return { type: 'drawer' }
   if (recording || (mac ? e.ctrlKey : e.metaKey)) return null
   if (mod) {
     const id = SHORTCUT_IDS.find((x) => sameKey(e, bindings[x]))
@@ -223,6 +226,14 @@ export function isVoiceKey(e: KeyLike, mac = IS_MAC): boolean {
   const mod = mac ? e.metaKey : e.ctrlKey
   const other = mac ? e.ctrlKey : e.metaKey
   return mod && !other && e.shiftKey && !e.altKey && e.code === 'KeyM' && !recording
+}
+
+/**
+ * Ctrl+` (⌃` on macOS too, as in VS Code: ⌘` is macOS's own "next window"): the focused chat's
+ * terminal drawer. Fixed: a rebindable chord needs Shift or Alt.
+ */
+export function isDrawerKey(e: KeyLike): boolean {
+  return e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.code === 'Backquote'
 }
 
 /** How a chord is written on this platform: "Ctrl+Shift+N", or "⌘⇧N" on macOS. */
@@ -268,6 +279,7 @@ export const SHORTCUT_HINT = {
   moveProjectDown: chord(['alt', '↓']),
   reply: chord(['mod', 'shift', 'R']),
   voice: chord(['mod', 'shift', 'M']),
+  drawer: IS_MAC ? '⌃`' : 'Ctrl+`',
   fontSize: IS_MAC ? '⌘= / ⌘- / ⌘0' : 'Ctrl+= / Ctrl+- / Ctrl+0',
   /** Ctrl+Shift+3 or ⌘⇧3: switch to workspace n. */
   workspaceN: (n: number) => chord(['mod', 'shift', String(n)])

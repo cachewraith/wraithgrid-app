@@ -703,6 +703,36 @@ const runGit: GitRunner = (args, cwd, opts) =>
   })
 
 /**
+ * GitHub's `gh` for pull requests made in the app (git.ts): no shell, no prompts, no colour.
+ * Its output is only parsed for the link, never logged.
+ */
+const runGh: GitRunner = (args, cwd, opts) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      'gh',
+      args,
+      {
+        cwd,
+        timeout: opts?.slow ? 180_000 : 15_000,
+        maxBuffer: 1024 * 1024,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          GH_PROMPT_DISABLED: '1',
+          GH_NO_UPDATE_NOTIFIER: '1',
+          GH_SPINNER_DISABLED: '1',
+          NO_COLOR: '1',
+          GIT_TERMINAL_PROMPT: '0'
+        }
+      },
+      (err, stdout, stderr) => {
+        if (err) reject(Object.assign(err, { stderr: String(stderr), stdout: String(stdout) }))
+        else resolve(String(stdout))
+      }
+    )
+  })
+
+/**
  * macOS only works with an application menu: without one, Cmd+Q, Cmd+H and Cmd+C/V in text
  * fields do nothing. Kept minimal; there is no Cmd+W item, since that would close the
  * window and every pane with it.
@@ -872,6 +902,7 @@ void app.whenReady().then(() => {
     releaseNotes: () => releaseNotesReady.then(() => releaseNotes.view()),
     isPackaged: app.isPackaged,
     git: runGit,
+    gh: runGh,
     notifyPane: showPaneNotice,
     chats,
     checkpoints,

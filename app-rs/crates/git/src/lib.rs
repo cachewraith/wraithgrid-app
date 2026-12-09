@@ -1,6 +1,6 @@
 //! Git for Wraithgrid's panes (port of `src/main/git.ts` and the renderer's `diff.ts` and
 //! `commit-graph.ts`): status, diff, commit, push/pull, branches, worktrees and history, a
-//! clone for a new project, checkpoints to rewind a chat turn, what a new worktree is set up
+//! clone for a new project, pull requests through `gh` (pr.rs), checkpoints to rewind a chat turn, what a new worktree is set up
 //! with and races across worktrees (#168), plus the pure parsing the Changes panel draws from. No UI here;
 //! every git call is blocking, so callers run it off the UI thread.
 
@@ -12,6 +12,7 @@ mod files;
 mod folder;
 mod git;
 mod history;
+mod pr;
 mod race;
 mod runner;
 mod setup;
@@ -30,6 +31,11 @@ pub use folder::{
 };
 pub use git::*;
 pub use history::{git_log, git_show, parse_log, GitCommit, GitLog, GitShow, LOG_PAGE};
+pub use pr::{
+    create_pull_request, default_base, gh_cli, parse_pr_url, parse_remote_branches, pr_body,
+    pr_create_args, pr_draft, pr_text_problem, remote_host, GhState, PrCreated, PrDraft, PrRequest,
+    PR_BODY_MAX, PR_COMMITS_MAX, PR_TITLE_MAX,
+};
 pub use race::{
     compare_trees, discard_runner, head_commit, keep_runner, parse_numstat, snapshot_tree,
     DiffStat, KeepHow, RaceDiff,

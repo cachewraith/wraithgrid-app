@@ -45,7 +45,8 @@ const sample = (): Config => ({
           model: null,
           effort: null,
           chatMode: null,
-          teamAgentId: null
+          teamAgentId: null,
+          drawer: null
         }
       ],
       layout: { type: 'pane', paneId: 'p1' },
@@ -159,6 +160,20 @@ describe('config schema', () => {
     expect(withWidth(600)).toBe(600)
     expect(withWidth(100)).toBe(440)
     expect(withWidth(5000)).toBe(440)
+  })
+
+  it('keeps a chat drawer, defaults it to null and resets a bad one', () => {
+    const withDrawer = (drawer: unknown) => {
+      const s = sample()
+      const ws = s.workspaces[0]!
+      const raw = { ...s, workspaces: [{ ...ws, panes: [{ ...ws.panes[0]!, drawer }] }] }
+      const r = parseConfig(raw)
+      return r.ok ? r.config.workspaces[0]!.panes[0]!.drawer : 'invalid'
+    }
+    expect(withDrawer(undefined)).toBeNull()
+    expect(withDrawer({ open: true, height: 320 })).toEqual({ open: true, height: 320 })
+    expect(withDrawer({ open: true, height: 20 })).toBeNull()
+    expect(withDrawer({ open: 'yes', height: 300 })).toBeNull()
   })
 
   it('rejects bad values', () => {

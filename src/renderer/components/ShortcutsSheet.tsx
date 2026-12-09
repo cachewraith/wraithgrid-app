@@ -17,6 +17,7 @@ const ROWS: { label: string; id?: ShortcutId; keys?: string[] }[] = [
   { label: 'Switch project', keys: chordKeys(['mod', 'shift', '1', '…', '9']) },
   { label: 'Move the focused project up / down', keys: chordKeys(['alt', '↑', '/', '↓']) },
   { label: 'Show / hide the git diff', id: 'diff' },
+  { label: 'Show / hide the chat’s terminal', keys: IS_MAC ? ['⌃', '`'] : ['Ctrl', '`'] },
   { label: 'Next chat that needs approval', id: 'nextApproval' },
   { label: 'Open settings', id: 'settings' },
   { label: 'Send feedback', id: 'feedback' },

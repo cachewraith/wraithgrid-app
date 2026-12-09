@@ -43,6 +43,7 @@ import {
   updateInstallArgs,
   updateNotesArgs,
   gitPaneArgs,
+  gitCreatePrArgs,
   projectIconArgs,
   gitWorktreeAddArgs,
   gitCloneArgs,
@@ -115,6 +116,8 @@ import {
   type GitWorktreeResult,
   type GitCloneResult,
   type GitActionResult,
+  type GitCreatePrResult,
+  type GitPrDraftResult,
   type GitRaceCompareResult,
   type GitWorktreeSetupResult,
   type ModCatalogResult,
@@ -147,7 +150,7 @@ import {
 } from './clipboard-image'
 import { detectClaude, findOnPath, resolveClaudePath } from './claude-detect'
 import { AGENT_CLI_BIN, CONTINUE_AS_CLIS, type AgentCli } from '@shared/agent-clis'
-import type { Account, Config } from '@shared/types'
+import { drawerOwnerId, type Account, type Config } from '@shared/types'
 import type { ConfigStore } from './config-store'
 import {
   GITHUB_REPO,
@@ -195,6 +198,8 @@ import {
   gitStatus,
   listBranches,
   pullRequestLink,
+  prDraft,
+  createPullRequest,
   pullBranch,
   pushBranch,
   gitLog,
@@ -280,6 +285,8 @@ export interface IpcDeps {
   /** Called after a valid config replaced the old one. */
   onConfigChanged?: (prev: Config, next: Config) => void
   git: GitRunner
+  /** GitHub's `gh` for pull requests made in the app; none: gh counts as not installed. */
+  gh?: GitRunner
   /** Shows an OS notification about a pane; a click should bring that pane forward. */
   notifyPane: (paneId: string, title: string, body: string) => void
   /** Chat panes' headless CLI processes (ADR 0002). */
@@ -299,7 +306,8 @@ export interface IpcDeps {
 }
 
 /** The PORT of a pane on a Wraithgrid worktree (#168), from its project's saved ports. */
-export function panePort(cfg: Config, paneId: string): number | null {
+export function panePort(cfg: Config, ptyId: string): number | null {
+  const paneId = drawerOwnerId(ptyId)
   for (const ws of cfg.workspaces) {
     const pane = ws.panes.find((p) => p.id === paneId)
     if (pane) return worktreePortOf(ws.worktreePorts, pane.cwd)
@@ -310,7 +318,9 @@ export function panePort(cfg: Config, paneId: string): number | null {
 const log = (msg: string): void => console.warn(`[wraithgrid] ${msg}`)
 
 /** The machine a pane's workspace runs on (H5); null: this computer. */
-export function machineOfPane(cfg: Config, paneId: string): string | null {
+export function machineOfPane(cfg: Config, ptyId: string): string | null {
+  // A chat's drawer shell runs where its chat's project runs.
+  const paneId = drawerOwnerId(ptyId)
   return cfg.workspaces.find((w) => w.panes.some((p) => p.id === paneId))?.machineId ?? null
 }
 const fileExists = (f: string): Promise<boolean> =>
@@ -1623,6 +1633,35 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       return { ok: true, detail: 'Opened in your browser' }
     },
     fail('Could not open the pull request page')
+  )
+
+  // Pull requests through gh (git.ts); without gh the renderer opens the compare page.
+  const gh: GitRunner =
+    deps.gh ??
+    (() => Promise.reject(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' })))
+
+  handle(
+    IPC.gitPrDraft,
+    gitPaneArgs,
+    async (a): Promise<GitPrDraftResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return prDraft(deps.git, gh, cwd)
+    },
+    fail('Could not read the branch')
+  )
+
+  handle(
+    IPC.gitCreatePr,
+    gitCreatePrArgs,
+    async ({ paneId, ...req }): Promise<GitCreatePrResult> => {
+      const cwd = paneCwd(paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return createPullRequest(deps.git, gh, cwd, req)
+    },
+    fail('Could not create the pull request')
   )
 
   // ---- Shells ----------------------------------------------------------------------

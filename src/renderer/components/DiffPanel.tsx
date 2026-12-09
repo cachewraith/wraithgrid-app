@@ -2,11 +2,20 @@
 // the last commit, file by file; it refreshes when the change count moves. A file can be left
 // out of the commit, or its changes thrown away (after a confirm). History shows the commits as
 // a graph (a page at a time) and opens any commit's diff. Its footer commits, pulls, pushes and
-// opens the pull-request page, each only on a click; push / pull request (they leave this
-// machine) and a pull over uncommitted changes after a confirm.
+// makes a pull request (through gh, in a small form; else it opens the compare page), each only
+// on a click; push / pull request (they leave this machine) and a pull over uncommitted changes
+// after a confirm.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN } from '@shared/types'
-import type { GitChange, GitCommit, GitDiffResult, GitShowResult } from '@shared/ipc-contract'
+import {
+  PR_TITLE_MAX,
+  type GhState,
+  type GitChange,
+  type GitCommit,
+  type GitDiffResult,
+  type GitShowResult,
+  type PrDraft
+} from '@shared/ipc-contract'
 import { useActions, useApp, useServices, usePref } from '../app/services'
 import { findPane, type GitAsk } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
@@ -14,6 +23,7 @@ import { lineNumbers, parsePatch, sameDiff, type DiffFile } from '../lib/diff'
 import { layoutGraph, refLabels, type GraphRow } from '../lib/commit-graph'
 import { ago } from '../lib/time'
 import { EdgeResizer } from './EdgeResizer'
+import { Select } from './Select'
 import { IconBranch, IconChevron, IconClose, IconRestart, IconRewind, IconTrash } from './icons'
 
 /** A line number: drawn by CSS, so selecting the code never copies it. */
@@ -243,6 +253,24 @@ const CONFIRM: Record<Asked, (branch: string, changed: number) => string> = {
 }
 const CONFIRM_BUTTON: Record<Asked, string> = { push: 'Push', pull: 'Pull', pr: 'Open' }
 
+/** Why the compare page opens instead of the form (GitLab and others: no note, as before). */
+const GH_NOTE: Partial<Record<GhState, string>> = {
+  missing: 'gh isn’t installed, so this opens the compare page instead.',
+  'signed-out':
+    'gh isn’t signed in (gh auth status failed), so this opens the compare page instead.'
+}
+
+/** Pull requests made in the app this session, by folder and branch: the button then views it. */
+const prUrls = new Map<string, string>()
+const prKey = (cwd: string, branch: string): string => `${cwd}\n${branch}`
+
+interface PrForm {
+  title: string
+  body: string
+  base: string
+  draft: boolean
+}
+
 /** Commit / pull / push / pull request for the focused pane's repository. */
 function GitActions({
   paneId,
@@ -268,6 +296,16 @@ function GitActions({
   const [busy, setBusy] = useState<GitAction | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const msgRef = useRef<HTMLTextAreaElement>(null)
+  // Pull request through gh: the form's draft, the fallback's note, the link once made.
+  const cwd = useApp((s) => findPane(s.config, paneId)?.pane.cwd ?? null)
+  const [pr, setPr] = useState<{ draft: PrDraft; form: PrForm } | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const [made, setMade] = useState<{ url: string; existed: boolean } | null>(null)
+  const [copied, setCopied] = useState(false)
+  const madeUrl = cwd && branch ? prUrls.get(prKey(cwd, branch)) : undefined
+  const form = pr && pr.draft.branch === branch ? pr.form : null
+  const setForm = (patch: Partial<PrForm>): void =>
+    setPr((p) => (p ? { ...p, form: { ...p.form, ...patch } } : p))
   const canCommit = !!changed && files?.length !== 0
   // Commit / pull / push from the top bar's Git menu (#162): the same as these buttons, once per
   // ask; a pull or push waits for its confirm here, so the menu never sends anything by itself.
@@ -291,9 +329,45 @@ function GitActions({
             ? await api.git.pull(paneId)
             : await api.git.openPullRequest(paneId)
     setBusy(null)
+    setNote(null)
     setResult(r.ok ? { ok: true, text: r.detail } : { ok: false, text: r.error })
     if (r.ok && what === 'commit') setMessage('')
     void actions.refreshGit()
+  }
+
+  /** The form when gh can make the pull request; else today's compare page, saying why. */
+  const startPr = async (): Promise<void> => {
+    setResult(null)
+    setMade(null)
+    setBusy('pr')
+    const r = await api.git.prDraft(paneId)
+    setBusy(null)
+    if (!r.ok) return setResult({ ok: false, text: r.error })
+    const { draft } = r
+    if (draft.gh === 'ready') {
+      const form = { title: draft.title, body: draft.body, base: draft.base, draft: false }
+      return setPr({ draft, form })
+    }
+    setNote(GH_NOTE[draft.gh] ?? null)
+    setAsking('pr')
+  }
+  const createPr = async (f: PrForm): Promise<void> => {
+    setBusy('pr')
+    setResult(null)
+    const r = await api.git.createPullRequest({ paneId, ...f })
+    setBusy(null)
+    if (!r.ok) return setResult({ ok: false, text: r.error })
+    if (cwd && branch) prUrls.set(prKey(cwd, branch), r.url)
+    setPr(null)
+    setCopied(false)
+    setMade({ url: r.url, existed: r.existed })
+    void actions.refreshGit()
+  }
+  const copy = (url: string): void => {
+    void navigator.clipboard.writeText(url).then(
+      () => setCopied(true),
+      () => undefined
+    )
   }
   useEffect(() => {
     if (!taken) return
@@ -319,10 +393,90 @@ function GitActions({
           }
         }}
       />
-      {asking && branch ? (
+      {form && pr ? (
+        <form
+          className="dp-pr"
+          aria-label="New pull request"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void createPr(form)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !e.defaultPrevented) setPr(null)
+          }}
+        >
+          <input
+            className="inpt"
+            aria-label="Pull request title"
+            placeholder="Title"
+            value={form.title}
+            maxLength={PR_TITLE_MAX}
+            disabled={!!busy}
+            autoFocus
+            onChange={(e) => setForm({ title: e.target.value })}
+          />
+          <textarea
+            className="inpt dp-msg"
+            aria-label="Pull request description"
+            placeholder="Description"
+            rows={4}
+            value={form.body}
+            disabled={!!busy}
+            onChange={(e) => setForm({ body: e.target.value })}
+          />
+          <div className="dp-acts">
+            {pr.draft.bases.length ? (
+              <Select
+                label="Base branch"
+                value={form.base}
+                options={pr.draft.bases.map((b) => ({ value: b, label: `into ${b}` }))}
+                onChange={(base) => setForm({ base })}
+                disabled={!!busy}
+              />
+            ) : (
+              <span className="hint">The remote has no branch to merge into.</span>
+            )}
+            <label className="dp-pr-draft">
+              <input
+                type="checkbox"
+                checked={form.draft}
+                disabled={!!busy}
+                onChange={(e) => setForm({ draft: e.target.checked })}
+              />
+              Draft
+            </label>
+            <span className="dp-sp" />
+            <button type="button" className="btn gh sm" onClick={() => setPr(null)}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn pri sm"
+              disabled={!form.title.trim() || !pr.draft.bases.includes(form.base) || !!busy}
+              title="Pushes the branch if needed, then runs gh pr create"
+            >
+              {busy === 'pr' ? 'Creating…' : 'Create'}
+            </button>
+          </div>
+        </form>
+      ) : asking && branch ? (
         <div className="dp-ask" role="alert">
-          <span>{CONFIRM[asking](branch, changed)}</span>
-          <button className="btn gh sm" onClick={() => setAsking(null)}>
+          <span>
+            {asking === 'pr' && note ? (
+              <>
+                {note}
+                <br />
+              </>
+            ) : null}
+            {CONFIRM[asking](branch, changed)}
+          </span>
+          <button
+            className="btn gh sm"
+            onClick={() => {
+              setAsking(null)
+              setNote(null)
+            }}
+          >
             Cancel
           </button>
           <button className="btn pri sm" onClick={() => void run(asking)}>
@@ -363,11 +517,38 @@ function GitActions({
           >
             {busy === 'push' ? 'Pushing…' : `Push${ahead ? ` (${ahead})` : ''}`}
           </button>
-          <button className="btn sm" disabled={!branch || !!busy} onClick={() => setAsking('pr')}>
-            Pull request
+          <button
+            className="btn sm"
+            disabled={!branch || !!busy}
+            onClick={() => (madeUrl ? void api.shell.openExternal(madeUrl) : void startPr())}
+            title={madeUrl ? `Open ${madeUrl}` : undefined}
+          >
+            {madeUrl ? 'View pull request' : busy === 'pr' ? 'Checking…' : 'Pull request'}
           </button>
         </div>
       )}
+      {made && !form && madeUrl === made.url ? (
+        <div className="dp-pr-ok" role="status">
+          <span className="hint">
+            {made.existed ? 'Already open: ' : 'Pull request: '}
+            <a
+              href={made.url}
+              onClick={(e) => {
+                e.preventDefault()
+                void api.shell.openExternal(made.url)
+              }}
+            >
+              {made.url.replace(/^https:\/\/(?:www\.)?github\.com\//, '')}
+            </a>
+          </span>
+          <button className="btn sm" onClick={() => void api.shell.openExternal(made.url)}>
+            Open
+          </button>
+          <button className="btn gh sm" onClick={() => copy(made.url)}>
+            {copied ? 'Copied' : 'Copy link'}
+          </button>
+        </div>
+      ) : null}
       {result ? (
         <div className={`hint${result.ok ? '' : ' err'}`} role="status">
           {result.text}

@@ -9,7 +9,7 @@ import { useTitleDoubleClick, WindowControls } from './TitleBar'
 import { HiddenChip, LayoutPresets, ProjectLink } from './TopBar'
 import { GitButton } from './GitButton'
 import { UsageButton } from './UsageView'
-import { IconBranch, IconMonitor, IconMore, IconUnzoom, IconZoom } from './icons'
+import { IconBranch, IconMonitor, IconMore, IconTerminal, IconUnzoom, IconZoom } from './icons'
 
 interface Props {
   title: string
@@ -35,6 +35,9 @@ interface Props {
   onBranches: (e: MouseEvent<HTMLElement>) => void
   /** The Chat/Terminal switch; null when the pane can only be a terminal. */
   view: PaneView | null
+  /** A chat's terminal drawer: shown or not; absent for other panes. */
+  drawerOpen?: boolean
+  onDrawer?: () => void
 }
 
 /** The state as one quiet word (#75): `working` sweeps, `approve` is amber; no dots. */
@@ -126,6 +129,17 @@ export function PaneHeader({ setDragHandle, dragListeners, ...p }: Props) {
             <LayoutPresets />
             <UsageButton />
           </>
+        ) : null}
+        {p.onDrawer ? (
+          <button
+            className={`icon-btn sm${p.drawerOpen ? ' on' : ''}`}
+            aria-label="Terminal"
+            aria-pressed={!!p.drawerOpen}
+            title={`${p.drawerOpen ? 'Hide' : 'Show'} the terminal (${SHORTCUT_HINT.drawer})`}
+            onClick={p.onDrawer}
+          >
+            <IconTerminal small />
+          </button>
         ) : null}
         <button className="icon-btn sm" aria-label={zoomLabel} title={zoomLabel} onClick={p.onZoom}>
           {p.zoomed ? <IconUnzoom small /> : <IconZoom small />}

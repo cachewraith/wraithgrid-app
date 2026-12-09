@@ -436,6 +436,8 @@ impl Panes {
 
     /// The machine id of a pane's project (`machineOfPane`); None: this computer.
     pub fn machine_id_of(cfg: &Config, pane_id: &str) -> Option<String> {
+        // A chat's drawer shell runs where its chat's project runs.
+        let pane_id = wraithgrid_core::config::drawer_owner(pane_id);
         cfg.workspaces
             .iter()
             .find(|w| w.panes.iter().any(|p| p.id == pane_id))?

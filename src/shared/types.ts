@@ -188,6 +188,31 @@ export interface Pane {
   chatMode: ChatMode | null
   /** The project team agent it was started as (#79), so Start team focuses it. */
   teamAgentId: string | null
+  /** A chat's terminal drawer: shown or hidden, and its height; null/absent: never opened. */
+  drawer: PaneDrawer | null
+}
+
+/** The shell docked under a chat: its own host pty, `drawerPaneId`. */
+export interface PaneDrawer {
+  open: boolean
+  /** In CSS px; drawn at most DRAWER_MAX_SHARE of the pane. */
+  height: number
+}
+export const DRAWER_HEIGHT_DEFAULT = 280
+export const DRAWER_HEIGHT_MIN = 180
+/** Saved heights above this are a bad value (the pane clamps lower anyway). */
+export const DRAWER_HEIGHT_SAVED_MAX = 4000
+export const DRAWER_MAX_SHARE = 0.75
+const DRAWER_SUFFIX = '-drawer'
+
+/** The host pty id of a pane's drawer shell (still an id: `[A-Za-z0-9_-]`, ≤ 64). */
+export function drawerPaneId(paneId: string): string {
+  return `${paneId.slice(0, 64 - DRAWER_SUFFIX.length)}${DRAWER_SUFFIX}`
+}
+
+/** The pane a pty belongs to: a drawer's chat, else the id itself. Same in Rust (config.rs). */
+export function drawerOwnerId(ptyId: string): string {
+  return ptyId.endsWith(DRAWER_SUFFIX) ? ptyId.slice(0, -DRAWER_SUFFIX.length) : ptyId
 }
 
 /** Agents saved on a project and started together (#79). */

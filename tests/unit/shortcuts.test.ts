@@ -5,6 +5,7 @@ import {
   bindingProblem,
   chord,
   chordKeys,
+  isDrawerKey,
   isReplyKey,
   isVoiceKey,
   matchShortcut,
@@ -176,5 +177,18 @@ describe('isVoiceKey (#185)', () => {
     expect(isVoiceKey(ctrlShift('KeyM', 'M'), true)).toBe(false)
     expect(isVoiceKey(key({ code: 'KeyM', metaKey: true, shiftKey: true }), true)).toBe(true)
     expect(match(ctrlShift('KeyM', 'M'))).toBeNull()
+  })
+})
+
+describe('terminal drawer key', () => {
+  it('is Ctrl+` on every platform (⌘` is macOS window cycling) and taken from a terminal', () => {
+    const ctrlTick = key({ code: 'Backquote', key: '`', ctrlKey: true })
+    expect(isDrawerKey(ctrlTick)).toBe(true)
+    expect(match(ctrlTick)).toEqual({ type: 'drawer' })
+    expect(matchShortcut(ctrlTick, true)).toEqual({ type: 'drawer' })
+    expect(matchShortcut(key({ code: 'Backquote', metaKey: true }), true)).toBeNull()
+    expect(match(ctrlShift('Backquote', '~'))).toBeNull()
+    expect(match(key({ code: 'Backquote', key: '`' }))).toBeNull()
+    expect(SHORTCUT_HINT.drawer).toMatch(/`$/)
   })
 })

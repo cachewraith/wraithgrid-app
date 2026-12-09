@@ -94,6 +94,9 @@ function useGlobalShortcuts(): void {
         case 'diff':
           s.toggleDiff()
           break
+        case 'drawer':
+          if (s.view === 'grid' && s.focusedPaneId) s.toggleDrawer(s.focusedPaneId)
+          break
         case 'settings':
           s.openSettings(s.settingsPage)
           break

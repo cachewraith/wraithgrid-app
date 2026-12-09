@@ -19,6 +19,8 @@ interface Props {
   focused: boolean
   fontFamily: string
   fontSize: number
+  /** A chat's terminal drawer: `paneId` is its shell's pty, started for this chat pane. */
+  drawerOf?: string
 }
 
 const RESIZE_DEBOUNCE_MS = 50
@@ -27,7 +29,7 @@ const RESIZE_DEBOUNCE_MS = 50
  * One xterm instance bound to one pane process. It stays mounted while hidden (zoom,
  * other workspace, other view) so scrollback is never lost.
  */
-function TerminalBody({ paneId, visible, focused, fontFamily, fontSize }: Props) {
+function TerminalBody({ paneId, visible, focused, fontFamily, fontSize, drawerOf }: Props) {
   const { bus, api, store } = useServices()
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
@@ -184,7 +186,8 @@ function TerminalBody({ paneId, visible, focused, fontFamily, fontSize }: Props)
       if (data.includes('\r')) store.getState().markConversation(paneId)
     })
     const detach = bus.attach(paneId, (data) => term.write(data))
-    store.getState().requestStart(paneId)
+    if (drawerOf) store.getState().startDrawer(drawerOf)
+    else store.getState().requestStart(paneId)
 
     let timer: ReturnType<typeof setTimeout> | null = null
     // While a panel edge is dragged the pty keeps its size: each resize makes a TUI redraw

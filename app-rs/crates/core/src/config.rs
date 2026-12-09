@@ -92,8 +92,39 @@ pub struct Pane {
     pub chat_mode: Option<ChatMode>,
     /// The project team agent it was started as (#79).
     pub team_agent_id: Option<String>,
+    /// A chat's terminal drawer (shown, height); None: never opened. `paneSchema.drawer`.
+    pub drawer: Option<PaneDrawer>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// The shell docked under a chat; its pty is `drawer_pane_id(pane)` in the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct PaneDrawer {
+    pub open: bool,
+    pub height: u32,
+}
+
+pub const DRAWER_HEIGHT_MIN: i64 = 180;
+pub const DRAWER_HEIGHT_SAVED_MAX: i64 = 4000;
+const DRAWER_SUFFIX: &str = "-drawer";
+
+/// The pane a pty belongs to: a drawer's chat, else the id itself (`drawerOwnerId` in types.ts).
+pub fn drawer_owner(pty_id: &str) -> &str {
+    pty_id.strip_suffix(DRAWER_SUFFIX).unwrap_or(pty_id)
+}
+
+fn parse_drawer(v: &Value) -> Option<Option<PaneDrawer>> {
+    nullable(v, |v| {
+        let o = v.as_object()?;
+        let height = o.get("height")?.as_i64()?;
+        (DRAWER_HEIGHT_MIN..=DRAWER_HEIGHT_SAVED_MAX)
+            .contains(&height)
+            .then_some(PaneDrawer {
+                open: o.get("open")?.as_bool()?,
+                height: height as u32,
+            })
+    })
 }
 
 /// One agent of a project's team (#79): started as a chat titled with its role.
@@ -839,6 +870,7 @@ const PANE_KEYS: &[&str] = &[
     "effort",
     "chatMode",
     "teamAgentId",
+    "drawer",
 ];
 
 fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
@@ -871,6 +903,7 @@ fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
         team_agent_id: catch(o.get("teamAgentId"), None, |v| {
             nullable(v, |v| str_where(v, is_id))
         }),
+        drawer: catch(o.get("drawer"), None, parse_drawer),
         extra: o.extra(PANE_KEYS),
     })
 }
@@ -1627,6 +1660,7 @@ impl Config {
 
     /// The PORT a pane on a Wraithgrid worktree gets (#168), from its saved folder.
     pub fn pane_port(&self, pane_id: &str, home: &std::path::Path) -> Option<u16> {
+        let pane_id = drawer_owner(pane_id);
         self.workspaces.iter().find_map(|w| {
             let p = w.panes.iter().find(|p| p.id == pane_id)?;
             w.worktree_port(&p.cwd, home)
@@ -1719,6 +1753,50 @@ mod tests {
         // A saved terminal of a chat-capable CLI turns into a chat once (#110).
         assert_eq!(p.view, PaneView::Chat);
         assert!(c.settings.chat_only_migrated);
+    }
+
+    #[test]
+    fn a_chats_drawer_round_trips_and_a_bad_one_falls_back() {
+        let mut v = minimal();
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.workspaces[0].panes[0].drawer, None);
+        // Emitted even when never opened: the renderer reads `drawer`, never undefined.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["drawer"], Value::Null);
+
+        v["workspaces"][0]["panes"][0]["drawer"] = json!({ "open": true, "height": 320 });
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(
+            c.workspaces[0].panes[0].drawer,
+            Some(PaneDrawer {
+                open: true,
+                height: 320
+            })
+        );
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(
+            out["workspaces"][0]["panes"][0]["drawer"],
+            json!({ "open": true, "height": 320 })
+        );
+        let again = parse_config(&out, true).unwrap();
+        assert_eq!(
+            again.workspaces[0].panes[0].drawer,
+            c.workspaces[0].panes[0].drawer
+        );
+
+        for bad in [
+            json!({ "open": true, "height": 20 }),
+            json!({ "open": 1, "height": 300 }),
+            json!("x"),
+        ] {
+            v["workspaces"][0]["panes"][0]["drawer"] = bad;
+            assert_eq!(
+                parse_config(&v, true).unwrap().workspaces[0].panes[0].drawer,
+                None
+            );
+        }
+        assert_eq!(drawer_owner("p1-drawer"), "p1");
+        assert_eq!(drawer_owner("p1"), "p1");
     }
 
     #[test]

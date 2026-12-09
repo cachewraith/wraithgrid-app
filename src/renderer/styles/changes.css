@@ -80,6 +80,58 @@
   content: attr(data-n);
 }
 
+/* A pull request made through gh: the footer's small form, then its link. */
+.dp-pr {
+  display: grid;
+  gap: 8px;
+}
+.dp-pr > .inpt:not(textarea) {
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+.dp-pr .ui-select {
+  min-height: 26px;
+  height: 26px;
+  width: auto;
+  max-width: 50%;
+  gap: 6px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.dp-pr .ui-select > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-pr-draft {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--mu);
+}
+.dp-sp {
+  flex: 1;
+}
+.dp-pr-ok {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.dp-pr-ok .hint {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dp-pr-ok a {
+  color: var(--tx);
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 2px;
+}
+
 /* ---- Undo ------------------------------------------------------------------------------ */
 
 .undo {
