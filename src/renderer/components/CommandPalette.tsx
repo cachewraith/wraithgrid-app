@@ -27,7 +27,9 @@ import {
   IconSettings,
   IconSidebar,
   IconSun,
-  IconUserPlus
+  IconUserPlus,
+  IconPin,
+  IconTerminal
 } from './icons'
 
 interface Item {
@@ -120,6 +122,36 @@ function buildItems(s: AppState): Item[] {
               ])
         ]
       : []),
+    // Pin or unpin the focused chat (the sidebar's Pinned section).
+    ...(() => {
+      const found = s.focusedPaneId ? findPane(config, s.focusedPaneId) : null
+      if (!found) return []
+      const { pane } = found
+      return [
+        {
+          id: 'cmd:pin',
+          group: 'Commands' as const,
+          label: `${pane.pinned ? 'Unpin' : 'Pin'} chat: ${pane.title}`,
+          sub: found.ws.name,
+          icon: <IconPin />,
+          run: () => {
+            s.togglePin(pane.id)
+            s.closeModal()
+          }
+        }
+      ]
+    })(),
+    // The project's actions: each opens a terminal in its folder that runs the command.
+    ...(config.workspaces.find((w) => w.id === config.activeWorkspace)?.actions ?? []).map(
+      (a): Item => ({
+        id: `action:${a.id}`,
+        group: 'Commands',
+        label: `Run action: ${a.name}`,
+        sub: a.command,
+        icon: <IconTerminal />,
+        run: () => void s.runProjectAction(config.activeWorkspace, a.id)
+      })
+    ),
     // A project's team (#79): start it, or stop it while its agents run.
     ...config.workspaces
       .filter((w) => w.team.length)

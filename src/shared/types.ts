@@ -188,6 +188,22 @@ export interface Pane {
   chatMode: ChatMode | null
   /** The project team agent it was started as (#79), so Start team focuses it. */
   teamAgentId: string | null
+  /** Shown in the sidebar's Pinned section; closing the chat unpins it. */
+  pinned: boolean
+}
+
+/** Named commands saved on a project, each run in a terminal in its folder. */
+export const PROJECT_ACTIONS_MAX = 20
+export const PROJECT_ACTION_NAME_MAX = 40
+export const PROJECT_ACTION_COMMAND_MAX = 2000
+
+export interface ProjectAction {
+  id: string
+  name: string
+  /** One shell line, typed into a new terminal in the project's folder. */
+  command: string
+  /** An icon id (the project icon set) or ''. */
+  icon: string
 }
 
 /** Agents saved on a project and started together (#79). */
@@ -244,6 +260,8 @@ export interface Workspace {
   worktreePorts: WorktreePort[]
   /** Races (#168): one prompt to several agents, each on its own worktree. */
   races: Race[]
+  /** Its actions: named commands run in a terminal in its folder; [] = none. */
+  actions: ProjectAction[]
 }
 
 export const RACE_RUNNERS_MIN = 2

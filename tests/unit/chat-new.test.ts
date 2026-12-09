@@ -58,7 +58,8 @@ function setup(): {
     model: 'opus',
     effort: 'high',
     chatMode: 'plan',
-    teamAgentId: null
+    teamAgentId: null,
+    pinned: false
   }
   const ws: Workspace = {
     ...base.workspaces[0]!,

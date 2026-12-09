@@ -95,7 +95,8 @@ describe('the store names a new chat from its first reply (#183)', () => {
       model: null,
       effort: null,
       chatMode: null,
-      teamAgentId: null
+      teamAgentId: null,
+      pinned: false
     }
     const ws: Workspace = {
       ...base.workspaces[0]!,

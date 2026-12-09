@@ -67,6 +67,7 @@ import {
   type Workspace,
   type Race,
   type RaceRunner,
+  type ProjectAction,
   HISTORY_MAX,
   RACES_MAX,
   RACE_PROMPT_MAX,
@@ -136,6 +137,8 @@ import { StaggeredQueue } from '../lib/scheduling'
 import { turnFailed, waitsItsTurn, type QueuedMessage } from '../lib/chat-queue'
 import { lastReplyText, titleFromReply } from '../lib/chat-title'
 import { splitQuotes } from '../lib/quotes'
+import { clearDraft, loadDraft, localStore, saveDraft } from '../lib/drafts'
+import { actionInput, upsertAction } from '../lib/project-actions'
 import { KeepAwake, isWorking } from '../lib/keep-awake'
 import { deriveStatus, lastErrorLine } from '../lib/status'
 import { setShortcutBindings } from './shortcuts'
@@ -379,6 +382,13 @@ export interface AppState {
   /** A worktree folder was removed: its PORT is free again. */
   forgetWorktree(dir: string): void
   setWorktreeSetup(wsId: string, setup: WorktreeSetup): void
+  /** Shows a chat in the sidebar's Pinned section, or takes it out. */
+  togglePin(paneId: string): void
+  /** Adds a project action, or replaces the one with its id (max PROJECT_ACTIONS_MAX). */
+  saveProjectAction(wsId: string, action: ProjectAction): void
+  removeProjectAction(wsId: string, actionId: string): void
+  /** Opens a terminal in the project's folder that runs the action; its pane id. */
+  runProjectAction(wsId: string, actionId: string): string | null
   /** One prompt to 2–4 runners on fresh `race/…` worktrees (#168); an error, or null. */
   startRace(input: StartRaceInput): Promise<string | null>
   openRace(raceId: string): void
@@ -814,6 +824,8 @@ export function createAppStore({
   const spawned = new Set<string>()
   /** Team agents' role prompts, sent when their chat has started. */
   const firstMessages = new Map<string, string>()
+  /** Project actions' commands, typed into their new terminal once its shell is up. */
+  const startCommands = new Map<string, string>()
   /** The pictures that go with one. */
   const firstImages = new Map<string, ChatImage[]>()
   /** When each pane's last unseen run ended (its "done" status). */
@@ -963,6 +975,26 @@ export function createAppStore({
       }
     }
 
+    /**
+     * Types a project action's command into its new terminal once the shell has drawn
+     * something (its prompt), or after 3 s; a shell reads what was typed before its prompt
+     * anyway, the wait only keeps the echo after the prompt.
+     */
+    const typeWhenReady = (paneId: string, command: string): void => {
+      const from = now()
+      const tick = (): void => {
+        if (!get().runtime[paneId]) return
+        if (!(bus.activity(paneId)?.lastOutputAt ?? 0) && now() - from < 3000) {
+          setTimeout(tick, 50)
+          return
+        }
+        setTimeout(() => {
+          if (get().runtime[paneId]) bus.input(paneId, actionInput(command))
+        }, 120)
+      }
+      tick()
+    }
+
     const spawn = async (paneId: string): Promise<void> => {
       const found = findPane(get().config, paneId)
       if (!found) return
@@ -1000,6 +1032,9 @@ export function createAppStore({
       } else if (res.ok) {
         patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
         track(pane.shell ? 'feature.terminal.shell' : eventName('cli', cli))
+        const command = startCommands.get(paneId)
+        startCommands.delete(paneId)
+        if (command) typeWhenReady(paneId, command)
       } else {
         track('error.pane.start')
         bus.writeLocal(paneId, `\x1b[31m${res.error}\x1b[0m\r\n`)
@@ -1148,6 +1183,7 @@ export function createAppStore({
         effort: s.config.settings.chatEffort,
         chatMode: s.config.settings.chatMode,
         teamAgentId: null,
+        pinned: false,
         ...input.team
       }
       spawned.add(id)
@@ -1367,8 +1403,18 @@ export function createAppStore({
       )
     }
 
+    /** A chat gone for good: its saved view and its unsent draft. */
+    const forgetChat = (paneId: string): void => {
+      api.chat.stop(paneId, true)
+      clearDraft(localStore(), paneId)
+    }
+
     /** Removes a pane; `archive` keeps it (and its saved chat view) in the project's History. */
     const dropPane = (paneId: string, archive = false): void => {
+      // A History chat keeps its unsent draft for when it is reopened. After the box has gone:
+      // its unmount writes what was typed in its last moments.
+      if (!archive) setTimeout(() => clearDraft(localStore(), paneId), 0)
+      startCommands.delete(paneId)
       api.pty.kill(paneId)
       api.chat.stop(paneId, !archive)
       if (get().previews[paneId]) {
@@ -1389,9 +1435,12 @@ export function createAppStore({
       delete runtime[paneId]
       let config = s.config
       if (found) {
-        const kept = archive ? [{ pane: found.pane, closedAt: now() }, ...found.ws.history] : null
+        // Closing a chat unpins it; reopened from History it comes back unpinned.
+        const kept = archive
+          ? [{ pane: { ...found.pane, pinned: false }, closedAt: now() }, ...found.ws.history]
+          : null
         // Past the limit, the oldest entries go, with their saved views.
-        kept?.slice(HISTORY_MAX).forEach((h) => api.chat.stop(h.pane.id, true))
+        kept?.slice(HISTORY_MAX).forEach((h) => forgetChat(h.pane.id))
         config = withWorkspace(config, found.ws.id, (w) => ({
           ...w,
           panes: w.panes.filter((p) => p.id !== paneId),
@@ -1422,6 +1471,11 @@ export function createAppStore({
       const found = findPane(get().config, paneId)
       if (!found) return
       const id = next.id
+      // The unsent draft carries on with the chat, under its new id.
+      const store = localStore()
+      const draft = loadDraft(store, paneId)
+      if (draft) saveDraft(store, id, draft)
+      clearDraft(store, paneId)
       api.chat.stop(paneId, false)
       chat.forget(paneId, true)
       api.pty.kill(paneId)
@@ -1433,9 +1487,12 @@ export function createAppStore({
         set({ previews })
       }
       const s = get()
-      const history = [{ pane: found.pane, closedAt: now() }, ...found.ws.history]
+      const history = [
+        { pane: { ...found.pane, pinned: false }, closedAt: now() },
+        ...found.ws.history
+      ]
       // Past the limit, the oldest entries go, with their saved views.
-      history.slice(HISTORY_MAX).forEach((h) => api.chat.stop(h.pane.id, true))
+      history.slice(HISTORY_MAX).forEach((h) => forgetChat(h.pane.id))
       const replace = (node: LayoutNode | null): LayoutNode | null => {
         if (!node) return null
         if (node.type === 'empty') return node
@@ -1914,6 +1971,50 @@ export function createAppStore({
         get().updateConfig((c) =>
           withWorkspace(c, wsId, (w) => ({ ...w, team: w.team.filter((a) => a.id !== agentId) }))
         )
+      },
+
+      togglePin(paneId) {
+        const pane = findPane(get().config, paneId)?.pane
+        if (!pane) return
+        if (!pane.pinned) track('feature.chat.pin')
+        patchPane(paneId, { pinned: !pane.pinned })
+      },
+
+      saveProjectAction(wsId, action) {
+        get().updateConfig((c) =>
+          withWorkspace(c, wsId, (w) => ({ ...w, actions: upsertAction(w.actions, action) }))
+        )
+      },
+
+      removeProjectAction(wsId, actionId) {
+        get().updateConfig((c) =>
+          withWorkspace(c, wsId, (w) => ({
+            ...w,
+            actions: w.actions.filter((a) => a.id !== actionId)
+          }))
+        )
+      },
+
+      runProjectAction(wsId, actionId) {
+        const s = get()
+        const ws = s.config.workspaces.find((w) => w.id === wsId)
+        const action = ws?.actions.find((a) => a.id === actionId)
+        if (!ws || !action) return null
+        track('feature.project.action')
+        if (s.config.activeWorkspace !== wsId) get().switchWorkspace(wsId)
+        // A machine's project runs it there: the pane router follows the project.
+        const cwd = projectFolder(ws) ?? s.config.settings.defaultCwd
+        const id = addPaneToActive({
+          accountId: null,
+          cwd,
+          args: [],
+          shell: true,
+          slotId: null,
+          view: 'terminal'
+        })
+        startCommands.set(id, action.command)
+        patchPane(id, { title: action.name })
+        return id
       },
 
       saveJob(job) {
@@ -2597,7 +2698,7 @@ export function createAppStore({
             history: w.history.filter((h) => h.pane.id !== paneId)
           }))
         )
-        api.chat.stop(paneId, true)
+        forgetChat(paneId)
       },
 
       renamePane(paneId, title) {
@@ -2965,7 +3066,8 @@ export function createAppStore({
           worktreePanes: false,
           worktreeSetup: defaultWorktreeSetup(),
           worktreePorts: [],
-          races: []
+          races: [],
+          actions: []
         }
         set({ config: { ...s.config, workspaces: [...s.config.workspaces, ws] } })
         get().switchWorkspace(ws.id)
@@ -3167,7 +3269,7 @@ export function createAppStore({
         const ws = s.config.workspaces.find((w) => w.id === id)
         if (!ws) return
         ws.panes.forEach((p) => dropPane(p.id))
-        ws.history.forEach((h) => api.chat.stop(h.pane.id, true))
+        ws.history.forEach((h) => forgetChat(h.pane.id))
         const after = get()
         const workspaces = after.config.workspaces.filter((w) => w.id !== id)
         const activated = { ...after.activated }

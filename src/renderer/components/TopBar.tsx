@@ -22,6 +22,7 @@ import {
 } from './icons'
 import { ContextMenu, type MenuItem, type MenuPoint } from './ContextMenu'
 import { GitButton } from './GitButton'
+import { ActionsButton } from './ActionsButton'
 import { useTitleDoubleClick, WindowControls } from './TitleBar'
 import { UsageButton } from './UsageView'
 import { useSegThumb } from '../lib/seg-thumb'
@@ -54,6 +55,7 @@ export function TopBar() {
       <header className="top" onDoubleClick={onDoubleClick}>
         <span className="top-title">{ws.name}</span>
         <span className="top-sub">Project</span>
+        <ActionsButton />
         <div className="top-sp" />
         {ws.panes.length ? (
           <button className="btn" onClick={() => actions.setView('grid')}>
@@ -141,6 +143,7 @@ export function TopBar() {
       </span>
       {hiddenCount > 0 ? <HiddenChip count={hiddenCount} /> : null}
       <GitButton />
+      <ActionsButton />
       <div className="top-sp" />
       {empty ? null : (
         <LayoutPresets>
