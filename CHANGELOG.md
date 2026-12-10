@@ -2,6 +2,7 @@
 
 ## 2026-12-10
 
+- [running] Clicking a Running row opens a viewer on the page (chat thread read-only, a copy of a pty's screen via `pty:read`, dev server URL + log) instead of jumping into a project; only "Open in “project”" leaves; rows say what they really are ("Agent CLI in a terminal", "in no pane") and only open a pane that shows that exact process (files: lib/running.ts, RunningView.tsx, RunPeek.tsx, running.css, ToolCard.tsx, ipc-contract.ts, ipc-channels.ts, preload, bridge.ts, main/{ipc,pane-host,pane-router}.ts, desktop-rs/src/ipc/pty.rs, app-rs/crates/core/src/host/client.rs)
 - [sidebar] Cards: a card with nothing else on its second line names its account (no empty line); card titles regular (bold when selected) under semibold project names, so the project reads as the group header (files: Sidebar.tsx, side-styles.css)
 - [sidebar] Cards: a clean main/master with no changes or pull request shows no branch line (files: lib/sidebar-style.ts, tests/unit/sidebar-style.test.ts)
 - [ui] Sidebar Cards polish from a headless pass (4 themes): mark beside the title under the project's folder icon, visible dark border (`--line2`), light hover keeps the white card, selected/pressed = lifted fill (dark) or accent tint (light), 13px titles on a 4px rhythm, fewer hover buttons on narrow cards (224/161px), Snoozed toggle aligned, Settings preview redrawn to fit; all card text ≥ 4.5:1 (files: side-styles.css, settings/pages.tsx, tests/unit/sidebar-style.test.ts)
