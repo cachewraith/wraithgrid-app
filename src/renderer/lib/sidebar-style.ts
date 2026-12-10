@@ -68,24 +68,26 @@ export interface CardDetail {
   pr: string | null
 }
 
+/** Branches that say nothing on their own: shown only with changes or a pull request. */
+const QUIET_BRANCHES = new Set(['main', 'master'])
+
 export function cardDetail(f: CardFacts): CardDetail | null {
   const state = rowState(f.status, f.exitCode ?? null)
-  const branch = f.branch?.trim() || null
-  const changes = branch && f.changed > 0 ? `${f.changed} changed` : null
-  const pr = branch && f.pr !== null && f.pr > 0 ? `#${f.pr}` : null
+  const named = f.branch?.trim() || null
+  const changes = named && f.changed > 0 ? `${f.changed} changed` : null
+  const pr = named && f.pr !== null && f.pr > 0 ? `#${f.pr}` : null
+  // "main" on every card is noise; a clean main with no pull request says nothing.
+  const branch = named && (changes || pr || !QUIET_BRANCHES.has(named)) ? named : null
   if (!state && !branch) return null
-  return { state, branch, changes, pr }
+  return { state, branch, changes: branch ? changes : null, pr: branch ? pr : null }
 }
 
 /**
- * A card's first line names where the chat is when that isn't obvious: its project in the
- * Pinned and Working sections (chats from every project), else its account.
+ * Cards: the project line, only where the project isn't obvious (Pinned, Working). Inside a
+ * project it would repeat on every card, so there is none.
  */
-export function cardMeta(
-  project: string | null | undefined,
-  account: string | null | undefined
-): string | null {
-  return project?.trim() || account?.trim() || null
+export function cardMeta(project: string | null | undefined): string | null {
+  return project?.trim() || null
 }
 
 /** Compact: the dot and word, only while the chat is not idle. */

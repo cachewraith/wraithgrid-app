@@ -445,9 +445,9 @@ function StateWord({ state, status }: { state: RowState; status: PaneStatus | nu
 }
 
 /**
- * Settings → Sidebar: Cards. Line 1: provider mark, where it is (project or account), time;
- * line 2: the title; line 3 only when there is something to say: state, branch, pull request.
- * The hover buttons sit over line 1's right side, so the title keeps the whole row.
+ * Settings → Sidebar: Cards. A bordered card: the provider mark on the left; the project (only
+ * in Pinned and Working), then the title with its time, then the state, branch and pull request
+ * when there is something to say. The hover buttons sit over the first line's right side.
  */
 function CardBody({
   pane,
@@ -474,27 +474,29 @@ function CardBody({
     pr: knownPrNumber(pane.cwd, branch)
   })
   return (
-    <>
-      <span className="sc-l1">
-        {mark}
-        <span className="sc-meta">{meta}</span>
-        {when ? <span className="sch-when">{when}</span> : null}
-      </span>
-      <span className="sch-t">{pane.title}</span>
-      {detail ? (
-        <span className="sc-l3">
-          {detail.state ? <StateWord state={detail.state} status={status} /> : null}
-          {detail.branch ? (
-            <span className="sc-br">
-              <IconBranch small />
-              <span className="sc-brn">{detail.branch}</span>
-              {detail.changes ? <span className="sc-ch">{detail.changes}</span> : null}
-            </span>
-          ) : null}
-          {detail.pr ? <span className="sc-pr">{detail.pr}</span> : null}
+    <span className="sc-card">
+      <span className="sc-mark">{mark}</span>
+      <span className="sc-body">
+        {meta ? <span className="sc-meta">{meta}</span> : null}
+        <span className="sc-top">
+          <span className="sch-t">{pane.title}</span>
+          {when ? <span className="sch-when">{when}</span> : null}
         </span>
-      ) : null}
-    </>
+        {detail ? (
+          <span className="sc-l3">
+            {detail.state ? <StateWord state={detail.state} status={status} /> : null}
+            {detail.branch ? (
+              <span className="sc-br">
+                <IconBranch small />
+                <span className="sc-brn">{detail.branch}</span>
+                {detail.changes ? <span className="sc-ch">{detail.changes}</span> : null}
+              </span>
+            ) : null}
+            {detail.pr ? <span className="sc-pr">{detail.pr}</span> : null}
+          </span>
+        ) : null}
+      </span>
+    </span>
   )
 }
 
@@ -605,7 +607,7 @@ function ChatRow({
           <CardBody
             pane={pane}
             mark={mark}
-            meta={cardMeta(project, account?.name)}
+            meta={cardMeta(project)}
             when={when}
             status={status}
             branch={branch}

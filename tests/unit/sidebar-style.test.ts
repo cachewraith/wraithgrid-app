@@ -63,16 +63,28 @@ describe('cards', () => {
       changes: '3 changed',
       pr: '#42'
     })
-    expect(cardDetail({ ...base, branch: 'main', pr: 0 })).toMatchObject({
+    expect(cardDetail({ ...base, branch: 'feat/y', pr: 0 })).toMatchObject({
       changes: null,
       pr: null
     })
   })
 
-  it('line 1 names the project where it isn’t obvious, else the account', () => {
-    expect(cardMeta('Shop', 'Work')).toBe('Shop')
-    expect(cardMeta(undefined, 'Work')).toBe('Work')
-    expect(cardMeta('', ' ')).toBeNull()
+  it('a clean main or master says nothing; with changes or a pull request it shows', () => {
+    expect(cardDetail({ ...base, branch: 'main' })).toBeNull()
+    expect(cardDetail({ ...base, branch: 'master', pr: 0 })).toBeNull()
+    expect(cardDetail({ ...base, status: 'running', branch: 'main' })?.branch).toBeNull()
+    expect(cardDetail({ ...base, branch: 'main', changed: 2 })).toMatchObject({
+      branch: 'main',
+      changes: '2 changed'
+    })
+    expect(cardDetail({ ...base, branch: 'main', pr: 7 })?.pr).toBe('#7')
+    expect(cardDetail({ ...base, branch: 'develop' })?.branch).toBe('develop')
+  })
+
+  it('names the project only where it isn’t obvious (no repeated line inside a project)', () => {
+    expect(cardMeta('Shop')).toBe('Shop')
+    expect(cardMeta(undefined)).toBeNull()
+    expect(cardMeta(' ')).toBeNull()
   })
 })
 
@@ -101,6 +113,33 @@ describe('compact hover buttons keep ~60% for the title', () => {
     // Sidebar min 180px minus the list's 8px padding each side: a 164px row, one button.
     const title = 164 - FIXED - 32
     expect(title / 164).toBeGreaterThan(0.58)
+  })
+})
+
+describe('cards hover buttons keep ~60% of the first line for the title', () => {
+  // Card content = card width − 46px (1px borders, 10px padding, 16px mark, 8px gap); a
+  // button takes 25px, the last one 21px (side-styles.css).
+  const room = (card: number, buttons: number) => {
+    const content = card - 46
+    return (content - (buttons * 25 - 4)) / content
+  }
+  const css = fs.readFileSync(
+    path.resolve(__dirname, '../../src/renderer/styles/side-styles.css'),
+    'utf8'
+  )
+
+  it('drops to two buttons below a 224px card and one below 161px', () => {
+    expect(css).toContain('@container side-chats (width < 224px)')
+    expect(css).toContain('@container side-chats (width < 161px)')
+    expect(room(224, 3)).toBeGreaterThanOrEqual(0.6)
+    expect(room(223, 3)).toBeLessThan(0.6)
+    expect(room(161, 2)).toBeGreaterThanOrEqual(0.6)
+    expect(room(160, 2)).toBeLessThan(0.6)
+  })
+
+  it('a project card at the narrowest sidebar keeps most of its line with one button', () => {
+    // 180px sidebar − 8px padding each side − the 15px hang under the project.
+    expect(room(180 - 16 - 15, 1)).toBeGreaterThan(0.75)
   })
 })
 

@@ -293,7 +293,7 @@ function ContrastRow() {
 /** Appearance → Sidebar: how chat rows look, with a small drawing of each style. */
 const SIDE_STYLES: { value: SidebarStyle; label: string; desc: string }[] = [
   { value: 'list', label: 'List', desc: 'One line per chat' },
-  { value: 'cards', label: 'Cards', desc: 'Where, title, then state and branch' },
+  { value: 'cards', label: 'Cards', desc: 'Title, then state and branch' },
   { value: 'compact', label: 'Compact', desc: 'Short rows for many chats' }
 ]
 
@@ -305,9 +305,8 @@ function SideStylePreview({ style }: { style: SidebarStyle }) {
           <span key={n} className="ss-card">
             <span className="ss-row">
               <span className="ss-mk" />
-              <i className="m" />
+              <i className="t" />
             </span>
-            <i className="t" />
             <i className="m" />
           </span>
         ))}
