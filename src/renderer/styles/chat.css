@@ -877,11 +877,11 @@ li.done > .md-box,
 }
 .ct-dif b {
   font-weight: 400;
-  color: var(--ok);
+  color: var(--dadd);
 }
 .ct-dif i {
   font-style: normal;
-  color: var(--err);
+  color: var(--ddel);
 }
 .ct-state,
 .ct-time {

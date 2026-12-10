@@ -908,6 +908,10 @@
 .set-c .inpt.time {
   width: 104px;
 }
+/* The Snooze menu's presets: the default list fits on one line. */
+.set-c .inpt.set-snooze {
+  width: 300px;
+}
 .set-c .ui-select {
   min-width: 132px;
   max-width: 240px;
@@ -1440,12 +1444,18 @@ button.fb-th {
 /* Settings → Agent CLIs → Extra arguments: one line per chat CLI. */
 .set-args li {
   align-items: flex-start;
+  gap: 10px;
   padding: 3px 0;
 }
+/* The label column of the CLI paths rows above: 110px, one line. */
 .set-args .set-args-cli {
   flex: none;
-  width: 72px;
-  padding-top: 6px;
+  width: 110px;
+  padding-top: 8px;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--mu);
 }
 .set-args .set-args-in {

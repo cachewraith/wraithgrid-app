@@ -23,7 +23,7 @@ export function SnoozePresetsRow() {
       }
     >
       <input
-        className="inpt"
+        className="inpt set-snooze"
         aria-label="Snooze menu"
         value={text}
         maxLength={PREFS.snoozePresets.max}
