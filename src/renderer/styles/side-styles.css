@@ -18,8 +18,10 @@
    a soft two-layer shadow. States never move the card: hover = stronger border and shadow (dark:
    a slightly lighter fill); pressed looks chosen; selected = an accent-tinted fill and border
    with a bold title (no edge bar: it fought the rounded corner); keyboard focus = the solid
-   focus ring. Every card has two lines of text: the title (wraps to two lines), then state,
-   branch and the time on the right; the hover buttons take the time's place, so nothing moves. */
+   focus ring. Every card has two lines of text: the title (wraps to two lines), then state and
+   branch (else the account) with the time on the right; the hover buttons take the time's
+   place, so nothing moves. The project row is the group's header (semibold), the card title its
+   item (regular; bold when selected). */
 
 :root {
   --card-line: var(--line2);
@@ -87,11 +89,14 @@
 }
 .side[data-side-style='cards'] .sch-wrap > .side-chat .sch-t {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--tx);
 }
 .side[data-side-style='cards'] .sch-wrap > .side-chat:is(.on, .press) .sch-t {
-  font-weight: 650;
+  font-weight: 600;
+}
+.side[data-side-style='cards'] .ws-name {
+  font-weight: 600;
 }
 /* Inside: the mark in its own column beside the title (also when the project line sits above
    it), every other line under the title. */
@@ -261,6 +266,12 @@
 .sc-pr {
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+/* Nothing else to say: the account, cut before the time or the hover buttons. */
+.sc-acct {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* The change count is its own item, not part of the branch name. */
 .sc-ch {

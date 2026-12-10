@@ -2,6 +2,7 @@
 
 ## 2026-12-10
 
+- [sidebar] Cards: a card with nothing else on its second line names its account (no empty line); card titles regular (bold when selected) under semibold project names, so the project reads as the group header (files: Sidebar.tsx, side-styles.css)
 - [sidebar] Cards: a clean main/master with no changes or pull request shows no branch line (files: lib/sidebar-style.ts, tests/unit/sidebar-style.test.ts)
 - [ui] Sidebar Cards polish from a headless pass (4 themes): mark beside the title under the project's folder icon, visible dark border (`--line2`), light hover keeps the white card, selected/pressed = lifted fill (dark) or accent tint (light), 13px titles on a 4px rhythm, fewer hover buttons on narrow cards (224/161px), Snoozed toggle aligned, Settings preview redrawn to fit; all card text ≥ 4.5:1 (files: side-styles.css, settings/pages.tsx, tests/unit/sidebar-style.test.ts)
 - [ui] Sidebar styles screenshot pass: a focused row shows its buttons, a list row with a state word keeps one hover button (rest in the menu), the cards third line drops whole items instead of cutting them, "New chat" never wraps; Running says "Needs you" like the sidebar (files: sidebar.css, side-styles.css, lib/running.ts)

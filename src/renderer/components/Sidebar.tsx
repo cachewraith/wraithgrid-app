@@ -446,8 +446,9 @@ function StateWord({ state, status }: { state: RowState; status: PaneStatus | nu
 
 /**
  * Settings → Sidebar: Cards. A bordered card: the provider mark on the left; the project (only
- * in Pinned and Working), then the title with its time, then the state, branch and pull request
- * when there is something to say. The hover buttons sit over the first line's right side.
+ * in Pinned and Working), then the title (two lines at most), then a second line: the state,
+ * branch and pull request, else the account, with the time on the right. The hover buttons take
+ * the time's place, so the title never moves and no card has an empty line.
  */
 function CardBody({
   pane,
@@ -455,7 +456,8 @@ function CardBody({
   meta,
   when,
   status,
-  branch
+  branch,
+  account
 }: {
   pane: Pane
   mark: ReactNode
@@ -463,6 +465,7 @@ function CardBody({
   when: string | null
   status: PaneStatus | null
   branch: string | null
+  account: string | null
 }) {
   const exitCode = useApp((s) => s.runtime[pane.id]?.exit?.code ?? null)
   const changed = useApp((s) => s.git[pane.id]?.changed ?? 0)
@@ -479,9 +482,10 @@ function CardBody({
       <span className="sc-body">
         {meta ? <span className="sc-meta">{meta}</span> : null}
         <span className="sch-t">{pane.title}</span>
-        {/* Always a second line: state and branch on the left, the time on the right. The
-            hover buttons take the time's place, so the title never moves. */}
+        {/* Always a second line: state and branch (else the account) on the left, the time on
+            the right. The hover buttons take the time's place, so the title never moves. */}
         <span className="sc-l3">
+          {account && !detail ? <span className="sc-acct">{account}</span> : null}
           {detail?.state ? <StateWord state={detail.state} status={status} /> : null}
           {detail?.branch ? (
             <span className="sc-br">
@@ -610,6 +614,7 @@ function ChatRow({
             when={when}
             status={status}
             branch={branch}
+            account={account?.name ?? null}
           />
         ) : style === 'compact' ? (
           <CompactBody pane={pane} project={project} when={when} status={status} />
