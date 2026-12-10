@@ -5,6 +5,7 @@ import { threadFromCli } from '../lib/cli-sessions'
 import { crossedLimit, mayNotify, maySound, mayToast } from '../lib/notify-rules'
 import type { PrefKey, Prefs } from '@shared/prefs'
 import type { SettingsPageId } from '../lib/settings-page'
+import { withoutStopped, type RunKind, type RunningSnapshot } from '../lib/running'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type {
   AccountMods,
@@ -25,6 +26,7 @@ import type {
   UpdateProgress,
   WraithApi
 } from '@shared/ipc-contract'
+import { aliveChatSchema, hostPaneSchema, parseRows } from '@shared/ipc-contract'
 import {
   AGENT_CLI_LABEL,
   AGENT_PROVIDER_LABEL,
@@ -79,6 +81,7 @@ import {
   DRAWER_HEIGHT_SAVED_MAX,
   drawerOwnerId,
   drawerPaneId,
+  isSidePaneId,
   ownerPaneId,
   sidePaneId,
   RACES_MAX,
@@ -187,12 +190,23 @@ export interface PaneRuntime {
   loginStarted: boolean
   /** When it last ran (the sidebar's "2m"); null until it has, this session. */
   activeAt: number | null
+  /** When this window started its process (the Running page's "since"); null when it reattached. */
+  startedAt: number | null
 }
 
 /** `project`: the active workspace's chats and history (the sidebar's project click). */
 /** `race`: the Race view (#168) of `raceId`. */
 export type View =
-  'grid' | 'project' | 'accounts' | 'mods' | 'mcp' | 'settings' | 'usage' | 'scheduled' | 'race'
+  | 'grid'
+  | 'project'
+  | 'accounts'
+  | 'mods'
+  | 'mcp'
+  | 'settings'
+  | 'usage'
+  | 'scheduled'
+  | 'running'
+  | 'race'
 export type AccountsMode = 'list' | 'add' | 'import'
 export type AccountResult = { ok: true; id: string } | { ok: false; error: string }
 export type Modal =
@@ -370,6 +384,8 @@ export interface AppState {
   drawerLive: Record<string, true>
   /** Side chats open in a chat pane, by that pane's id; never saved. */
   sideChats: Record<string, SideChat>
+  /** What main and the pty host run now (the Running page and its count); null until asked. */
+  running: RunningSnapshot | null
   /** Workspaces whose panes have been started this session. */
   activated: Record<string, true>
   /** The OS light/dark setting, used when the theme is `system`. */
@@ -577,6 +593,13 @@ export interface AppState {
   sideChatInterrupt(paneId: string): void
   /** Closes the side chat and ends its session (its CLI stops; nothing is kept). */
   closeSideChat(paneId: string): void
+  /** Asks main and the host what runs now, for the Running page. */
+  refreshRunning(): Promise<void>
+  /**
+   * Stops something the Running page lists: a chat's CLI (the chat stays and resumes on its
+   * next message), a side chat, a terminal's process, a dev server. `id`: its process id.
+   */
+  stopRunning(kind: RunKind, id: string): void
   /** Opens a project's screen: its open chats and history. */
   openProject(wsId: string): void
   /** Reopens a closed chat from History; it carries on its conversation. */
@@ -905,6 +928,7 @@ function freshRuntime(extra: Partial<PaneRuntime> = {}): PaneRuntime {
     loginFlow: false,
     loginStarted: false,
     activeAt: null,
+    startedAt: null,
     ...extra
   }
 }
@@ -961,6 +985,11 @@ export function createAppStore({
   const lastChat = new Map<string, string>()
   /** Chats stopped by the user: what waits for them stays until the next turn ends well. */
   const stoppedTurns = new Set<string>()
+  /**
+   * Chats whose CLI the Running page stopped: the view stays usable, and the next message
+   * starts the CLI again (resuming the conversation by its session id) before it goes.
+   */
+  const parked = new Set<string>()
   /** Chats named from their first message, waiting for the first reply's name (#183): that name. */
   const replyTitles = new Map<string, string>()
   let queuedIds = 0
@@ -1053,6 +1082,7 @@ export function createAppStore({
 
     const spawnChat = async (paneId: string, pane: Pane): Promise<void> => {
       switched.delete(paneId)
+      parked.delete(paneId)
       await chat.load(paneId)
       if (!pane.accountId) return
       const res = await api.chat.start({
@@ -1072,7 +1102,12 @@ export function createAppStore({
         return
       }
       if (res.ok) {
-        patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
+        patchRuntime(paneId, {
+          started: true,
+          pid: res.pid,
+          exit: null,
+          startedAt: res.attached ? null : now()
+        })
         track(eventName('cli', accountById(get().config, pane.accountId)?.cli ?? 'claude'))
         if (
           !pane.hasConversation &&
@@ -1160,7 +1195,13 @@ export function createAppStore({
         patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
         onExit({ paneId, exitCode: res.exit.exitCode, signal: res.exit.signal })
       } else if (res.ok) {
-        patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
+        // A first start after launch may have reattached to a kept process: its age is unknown.
+        patchRuntime(paneId, {
+          started: true,
+          pid: res.pid,
+          exit: null,
+          startedAt: restored ? null : now()
+        })
         track(pane.shell ? 'feature.terminal.shell' : eventName('cli', cli))
         const command = startCommands.get(paneId)
         startCommands.delete(paneId)
@@ -1869,6 +1910,7 @@ export function createAppStore({
       closingPaneId: null,
       drawerLive: {},
       sideChats: {},
+      running: null,
       activated: {},
       systemTheme: 'dark',
       update: {
@@ -3008,6 +3050,23 @@ export function createAppStore({
           patchPane(paneId, { title })
           replyTitles.set(paneId, title)
         }
+        if (parked.has(paneId) && get().runtime[paneId]) {
+          // Its CLI was stopped from the Running page: start it again, then send this.
+          parked.delete(paneId)
+          firstMessages.set(paneId, text)
+          firstImages.set(paneId, images)
+          const rt = get().runtime[paneId]!
+          set({
+            runtime: {
+              ...get().runtime,
+              [paneId]: freshRuntime({ requested: true, loginFlow: rt.loginFlow })
+            }
+          })
+          startQueue.push(() => void spawn(paneId))
+          track('feature.running.resume')
+          get().markConversation(paneId)
+          return
+        }
         chat.send(paneId, text, images)
         track(images.length ? 'feature.chat.send.images' : 'feature.chat.send')
         get().markConversation(paneId)
@@ -3431,6 +3490,46 @@ export function createAppStore({
 
       closeSideChat(paneId) {
         endSideChat(paneId)
+      },
+
+      async refreshRunning() {
+        const [chats, host] = await Promise.all([
+          api.chat.alive().catch(() => []),
+          api.pty.list().catch(() => [])
+        ])
+        set({
+          running: {
+            chats: parseRows(aliveChatSchema, chats),
+            host: parseRows(hostPaneSchema, host),
+            at: now()
+          }
+        })
+      },
+
+      stopRunning(kind, id) {
+        track(`feature.running.stop.${kind}`)
+        if (kind === 'chat') {
+          // The CLI ends; the chat stays where it is and resumes on its next message.
+          if (chat.thread(id).busy) chat.settle(id, 'Stopped from Running')
+          api.chat.stop(id, false)
+          if (get().runtime[id]?.started) {
+            parked.add(id)
+            patchRuntime(id, { pid: null, startedAt: null })
+          }
+        } else if (kind === 'side') {
+          const owner = ownerPaneId(id)
+          if (isSidePaneId(id) && get().sideChats[owner]?.id === id) endSideChat(owner)
+          else api.chat.stop(id, true)
+        } else if (kind === 'terminal') {
+          const owner = drawerOwnerId(id)
+          if (owner !== id && get().drawerLive[owner]) get().killDrawer(owner)
+          else api.pty.kill(id)
+        } else {
+          get().previewStop(id)
+        }
+        const cur = get().running
+        if (cur) set({ running: withoutStopped(cur, kind, id) })
+        setTimeout(() => void get().refreshRunning(), 400)
       },
 
       chatMove(paneId, cwd) {

@@ -32,6 +32,7 @@ import {
   type DiffFile
 } from '../lib/diff'
 import { activityInterval } from '@shared/background-activity'
+import { knownPrUrl, rememberPr } from '../lib/pr-known'
 import { layoutGraph, refLabels, type GraphRow } from '../lib/commit-graph'
 import { ago, clockOpts } from '../lib/time'
 import { useAnswer } from '../lib/use-answer'
@@ -249,10 +250,6 @@ const GH_NOTE: Partial<Record<GhState, string>> = {
     'gh isn’t signed in (gh auth status failed), so this opens the compare page instead.'
 }
 
-/** Pull requests made in the app this session, by folder and branch: the button then views it. */
-const prUrls = new Map<string, string>()
-const prKey = (cwd: string, branch: string): string => `${cwd}\n${branch}`
-
 interface PrForm {
   title: string
   body: string
@@ -291,7 +288,7 @@ function GitActions({
   const [note, setNote] = useState<string | null>(null)
   const [made, setMade] = useState<{ url: string; existed: boolean } | null>(null)
   const [copied, setCopied] = useState(false)
-  const madeUrl = cwd && branch ? prUrls.get(prKey(cwd, branch)) : undefined
+  const madeUrl = cwd && branch ? knownPrUrl(cwd, branch) : undefined
   const form = pr && pr.draft.branch === branch ? pr.form : null
   const setForm = (patch: Partial<PrForm>): void =>
     setPr((p) => (p ? { ...p, form: { ...p.form, ...patch } } : p))
@@ -346,7 +343,7 @@ function GitActions({
     const r = await api.git.createPullRequest({ paneId, ...f })
     setBusy(null)
     if (!r.ok) return setResult({ ok: false, text: r.error })
-    if (cwd && branch) prUrls.set(prKey(cwd, branch), r.url)
+    if (cwd && branch) rememberPr(cwd, branch, r.url)
     setPr(null)
     setCopied(false)
     setMade({ url: r.url, existed: r.existed })

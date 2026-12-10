@@ -41,6 +41,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("chatLayout", One(&["theme", "lane", "classic"])),
     ("showUsageCard", Bool(true)),
     ("showChatCounts", Bool(true)),
+    ("sidebarStyle", One(&["list", "cards", "compact"])),
     ("contrast", Int(50, 200, 100)),
     ("chatWidth", One(&["comfortable", "wide", "full"])),
     ("effortDisplay", One(&["label", "bars"])),

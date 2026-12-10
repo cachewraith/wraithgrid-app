@@ -113,7 +113,8 @@ const api: WraithApi = {
     resize: (paneId, cols, rows) => send(IPC.ptyResize, { paneId, cols, rows }),
     kill: (paneId) => send(IPC.ptyKill, { paneId }),
     onData: (cb) => subscribe<PtyDataEvent>(IPC.ptyData, cb),
-    onExit: (cb) => subscribe<PtyExitEvent>(IPC.ptyExit, cb)
+    onExit: (cb) => subscribe<PtyExitEvent>(IPC.ptyExit, cb),
+    list: () => call(IPC.ptyList, {})
   },
   chat: {
     start: (args) => call(IPC.chatStart, args),
@@ -132,6 +133,7 @@ const api: WraithApi = {
     setModel: (paneId, model) => send(IPC.chatSetModel, { paneId, model }),
     setMode: (paneId, mode) => send(IPC.chatSetMode, { paneId, mode }),
     stop: (paneId, forget) => send(IPC.chatStop, { paneId, forget }),
+    alive: () => call(IPC.chatAlive, {}),
     onEvent: (cb) => subscribe<ChatEventMessage>(IPC.chatEvent, cb),
     load: (paneId) => call(IPC.chatLoad, { paneId }),
     save: (paneId, data) => send(IPC.chatSave, { paneId, data }),

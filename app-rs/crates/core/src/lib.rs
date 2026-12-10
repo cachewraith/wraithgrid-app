@@ -17,6 +17,7 @@ pub mod paths;
 pub mod platform;
 pub mod prefs;
 pub mod preview;
+pub mod procfs;
 pub mod release_notes;
 pub mod shortcuts;
 pub mod spawn;

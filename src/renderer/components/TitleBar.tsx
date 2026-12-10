@@ -26,9 +26,11 @@ export function TitleBar() {
             ? 'MCP servers'
             : view === 'usage'
               ? 'Usage'
-              : view === 'scheduled'
-                ? 'Scheduled'
-                : wsName
+              : view === 'running'
+                ? 'Running'
+                : view === 'scheduled'
+                  ? 'Scheduled'
+                  : wsName
 
   // Settings → State in the window title: the focused chat's, first (Tauri's window follows).
   const state = useApp((s) =>

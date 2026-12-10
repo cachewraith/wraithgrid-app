@@ -6,7 +6,8 @@ import {
   type CSSProperties,
   type DragEvent,
   type MouseEvent,
-  type PointerEvent
+  type PointerEvent,
+  type ReactNode
 } from 'react'
 import {
   SIDEBAR_WIDTH_DEFAULT,
@@ -15,6 +16,7 @@ import {
   PANE_STATUS_LABEL,
   type Config,
   type Pane,
+  type PaneStatus,
   type Workspace
 } from '@shared/types'
 import { useActions, useApp, usePref, useServices } from '../app/services'
@@ -53,7 +55,12 @@ import {
   IconClose,
   IconTerminal,
   IconSettle,
-  IconSnooze
+  IconSnooze,
+  IconShield,
+  IconCheck,
+  IconError,
+  IconBranch,
+  IconActivity
 } from './icons'
 import { ago, clockTime } from '../lib/time'
 import { useNow } from './ProjectView'
@@ -72,6 +79,9 @@ import {
   type ChatPlace
 } from '../lib/snooze'
 import type { MenuItem } from './ContextMenu'
+import { cardDetail, cardMeta, compactState, type RowState } from '../lib/sidebar-style'
+import { knownPrNumber } from '../lib/pr-known'
+import { useRunningCount } from './RunningView'
 
 export function accountColorsFor(config: Config, wsId: string): string[] {
   const ws = config.workspaces.find((w) => w.id === wsId)
@@ -409,6 +419,113 @@ function snoozeItems(
   }))
 }
 
+/** A state word in its color, with its icon (working: the sweep instead); never color alone. */
+function StateWord({ state, status }: { state: RowState; status: PaneStatus | null }) {
+  const tip = status ? PANE_STATUS_LABEL[status] : undefined
+  if (state.tone === 'working')
+    return (
+      <span className="sch-st working" title={tip}>
+        {state.word}
+      </span>
+    )
+  return (
+    <span className={`sc-st ${state.tone}`} title={tip}>
+      {state.icon === 'approve' ? (
+        <IconShield small />
+      ) : state.icon === 'login' ? (
+        <IconLogin small />
+      ) : state.icon === 'done' ? (
+        <IconCheck small />
+      ) : state.icon === 'failed' ? (
+        <IconError small />
+      ) : null}
+      {state.word}
+    </span>
+  )
+}
+
+/**
+ * Settings → Sidebar: Cards. Line 1: provider mark, where it is (project or account), time;
+ * line 2: the title; line 3 only when there is something to say: state, branch, pull request.
+ * The hover buttons sit over line 1's right side, so the title keeps the whole row.
+ */
+function CardBody({
+  pane,
+  mark,
+  meta,
+  when,
+  status,
+  branch
+}: {
+  pane: Pane
+  mark: ReactNode
+  meta: string | null
+  when: string | null
+  status: PaneStatus | null
+  branch: string | null
+}) {
+  const exitCode = useApp((s) => s.runtime[pane.id]?.exit?.code ?? null)
+  const changed = useApp((s) => s.git[pane.id]?.changed ?? 0)
+  const detail = cardDetail({
+    status,
+    exitCode,
+    branch,
+    changed,
+    pr: knownPrNumber(pane.cwd, branch)
+  })
+  return (
+    <>
+      <span className="sc-l1">
+        {mark}
+        <span className="sc-meta">{meta}</span>
+        {when ? <span className="sch-when">{when}</span> : null}
+      </span>
+      <span className="sch-t">{pane.title}</span>
+      {detail ? (
+        <span className="sc-l3">
+          {detail.state ? <StateWord state={detail.state} status={status} /> : null}
+          {detail.branch ? (
+            <span className="sc-br">
+              <IconBranch small />
+              <span className="sc-brn">{detail.branch}</span>
+              {detail.changes ? <span className="sc-ch">{detail.changes}</span> : null}
+            </span>
+          ) : null}
+          {detail.pr ? <span className="sc-pr">{detail.pr}</span> : null}
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+/** Settings → Sidebar: Compact. One line, no mark; a dot and a word only while not idle. */
+function CompactBody({
+  pane,
+  project,
+  when,
+  status
+}: {
+  pane: Pane
+  project?: string
+  when: string | null
+  status: PaneStatus | null
+}) {
+  const exitCode = useApp((s) => s.runtime[pane.id]?.exit?.code ?? null)
+  const state = compactState(status, exitCode)
+  return (
+    <>
+      <i className={`sc-dot${state ? ` ${state.tone}` : ''}`} aria-hidden="true" />
+      <span className="sch-t">{pane.title}</span>
+      {project ? <span className="sch-pj">{project}</span> : null}
+      {state ? (
+        <StateWord state={state} status={status} />
+      ) : when ? (
+        <span className="sch-when">{when}</span>
+      ) : null}
+    </>
+  )
+}
+
 /**
  * One open chat as a plain row under its project: its title, and its time or state on the
  * right. Branch (or folder) and account are in its tooltip. In the Pinned section it also
@@ -437,6 +554,7 @@ function ChatRow({
   const activeAt = useApp((s) => s.runtime[pane.id]?.activeAt ?? null)
   const branch = useApp((s) => s.git[pane.id]?.branch ?? null)
   const on = useApp((s) => s.focusedPaneId === pane.id && s.view === 'grid')
+  const style = usePref('sidebarStyle')
   const busy = status === 'running' || status === 'starting' || status === 'background'
   const loud = status === 'approval' || status === 'login'
   const until = place === 'snoozed' ? snoozedUntil(pane) : null
@@ -451,6 +569,15 @@ function ChatRow({
   ].filter(Boolean)
   const pin = pane.pinned ? 'Unpin' : 'Pin to top'
   const back = place === 'snoozed' ? 'Wake now' : 'Back to the list'
+  const mark = account ? (
+    <ProviderLogo
+      cli={account.cli}
+      fallbackName={account.name}
+      size={style === 'cards' ? 14 : 13}
+    />
+  ) : (
+    <IconMonitor small />
+  )
   const openSnooze = (e: MouseEvent<HTMLButtonElement>): void => {
     const r = e.currentTarget.getBoundingClientRect()
     setOpenedAt(Date.now())
@@ -474,25 +601,36 @@ function ChatRow({
           setMenu(menuPoint(e))
         }}
       >
-        {account ? (
-          <ProviderLogo cli={account.cli} fallbackName={account.name} size={13} />
+        {style === 'cards' ? (
+          <CardBody
+            pane={pane}
+            mark={mark}
+            meta={cardMeta(project, account?.name)}
+            when={when}
+            status={status}
+            branch={branch}
+          />
+        ) : style === 'compact' ? (
+          <CompactBody pane={pane} project={project} when={when} status={status} />
         ) : (
-          <IconMonitor small />
+          <>
+            {mark}
+            <span className="sch-t">{pane.title}</span>
+            {project ? <span className="sch-pj">{project}</span> : null}
+            {/* States as words (#75): a light sweeps across "working"; no spinners or dots. */}
+            {loud && status ? (
+              <span className="sch-st warn" title={PANE_STATUS_LABEL[status]}>
+                {status === 'login' ? 'sign in' : 'approve'}
+              </span>
+            ) : busy ? (
+              <span className="sch-st working" title={PANE_STATUS_LABEL[status!]}>
+                {status === 'background' ? 'background' : 'working'}
+              </span>
+            ) : when ? (
+              <span className="sch-when">{when}</span>
+            ) : null}
+          </>
         )}
-        <span className="sch-t">{pane.title}</span>
-        {project ? <span className="sch-pj">{project}</span> : null}
-        {/* States as words (#75): a light sweeps across "working"; no spinners or dots. */}
-        {loud && status ? (
-          <span className="sch-st warn" title={PANE_STATUS_LABEL[status]}>
-            {status === 'login' ? 'sign in' : 'approve'}
-          </span>
-        ) : busy ? (
-          <span className="sch-st working" title={PANE_STATUS_LABEL[status!]}>
-            {status === 'background' ? 'background' : 'working'}
-          </span>
-        ) : when ? (
-          <span className="sch-when">{when}</span>
-        ) : null}
       </button>
       {/* Not named after the chat: a search by its title finds the row alone. */}
       <span className="sch-acts">
@@ -804,6 +942,7 @@ function AccountSwitcher({ compact }: { compact: boolean }) {
   const current = accounts.find((a) => a.id === defaultId) ?? accounts[0]
   const plans = useApp((s) => s.accountInfo)
   const plan = (current ? plans[current.id]?.info?.plan : null) ?? null
+  const running = useRunningCount()
   const open = (e: MouseEvent<HTMLButtonElement>): void => {
     const r = e.currentTarget.getBoundingClientRect()
     // Sits on top of the button, as wide as it (a little wider than the icon rail's).
@@ -898,6 +1037,12 @@ function AccountSwitcher({ compact }: { compact: boolean }) {
               label: 'Usage',
               icon: <IconGauge small />,
               onSelect: () => actions.setView('usage')
+            },
+            {
+              label: 'Running',
+              icon: <IconActivity small />,
+              note: running ? String(running) : undefined,
+              onSelect: () => actions.setView('running')
             },
             {
               label: 'Settings',
@@ -1027,6 +1172,8 @@ export function Sidebar() {
   const projectOrder = usePref('projectOrder')
   const manual = projectOrder === 'manual'
   const working = usePref('workingSection')
+  const sideStyle = usePref('sidebarStyle')
+  const runningCount = useRunningCount()
   // Settings → Project order: worked out in the selector, so only a new order renders.
   const orderKey = useApp((s) =>
     orderProjects(s.config.workspaces, projectOrder, (id) => s.runtime[id]?.activeAt)
@@ -1143,6 +1290,7 @@ export function Sidebar() {
         ref={sideRef}
         className={`side${collapsed ? ' col' : ''}${moving ? ' moving' : ''}${narrow && drawer ? ' drawer' : ''}`}
         aria-label="Sidebar"
+        data-side-style={sideStyle === 'list' ? undefined : sideStyle}
         style={{ '--side-width': `${width}px` } as CSSProperties}
       >
         <div className="side-hd">
@@ -1192,6 +1340,14 @@ export function Sidebar() {
               >
                 <IconGauge />
               </button>
+              <button
+                className={`icon-btn${view === 'running' ? ' on' : ''}`}
+                aria-label={runningCount ? `Running, ${runningCount}` : 'Running'}
+                title={runningCount ? `Running (${runningCount})` : 'Running'}
+                onClick={() => actions.setView('running')}
+              >
+                <IconActivity />
+              </button>
               <div className="rail-sep" />
               {workspaces.map((w) => (
                 <RailProject key={w.id} w={w} />
@@ -1230,6 +1386,17 @@ export function Sidebar() {
               >
                 <IconClock />
                 <span>Scheduled</span>
+              </button>
+              <button
+                className={`nav-row${view === 'running' ? ' on' : ''}`}
+                aria-current={view === 'running' ? 'page' : undefined}
+                aria-label={runningCount ? `Running, ${runningCount}` : 'Running'}
+                onClick={() => actions.setView('running')}
+                title="What runs in the background, with Stop"
+              >
+                <IconActivity />
+                <span>Running</span>
+                {runningCount ? <span className="nav-n">{runningCount}</span> : null}
               </button>
             </nav>
             <div

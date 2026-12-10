@@ -1,0 +1,107 @@
+/* The Running page (components/RunningView.tsx): plain rows split by hairlines, one line of
+   text each plus a muted line under it; a state is a word in its color, never color alone. */
+
+.run-page .pj-hd {
+  align-items: flex-start;
+}
+.run-acts {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+.run-empty {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--mu);
+}
+.run-sec + .run-sec {
+  margin-top: 22px;
+}
+.run-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+.run-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  outline: none;
+}
+.run-row:hover {
+  background: color-mix(in srgb, var(--tx) 4%, transparent);
+}
+.run-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--acct);
+}
+.run-mk {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  color: var(--fa);
+}
+.run-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.run-t {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--tx);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.run-t {
+  cursor: pointer;
+}
+button.run-t:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.run-sub {
+  overflow: hidden;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fa);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-st {
+  flex: none;
+  font-size: 12.5px;
+  color: var(--mu);
+}
+.run-st.working {
+  color: var(--ok);
+}
+.run-st.warn {
+  color: var(--warn);
+}
+.run-ask {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mu);
+}
+
+/* The sidebar's Running row: its count, muted, at the end. */
+.side-nav .nav-row .nav-n {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fa);
+}
