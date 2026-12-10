@@ -4,11 +4,15 @@ import type { PaneStatus, PaneView } from '@shared/types'
 import {
   countText,
   idleRows,
+  openLabel,
+  peekKind,
+  rowKey,
   runningCount,
   runningGroups,
   sinceLabel,
   stopManyText,
   stopOneText,
+  unshownText,
   withoutStopped,
   type RunningInput,
   type RunningSnapshot
@@ -47,6 +51,7 @@ function input(over: Partial<RunningInput> & { panes?: P[]; machine?: string } =
     snapshot: { chats: [], host: [], at: 0 },
     drawerLive: {},
     previews: {},
+    sideChats: {},
     ...over
   }
 }
@@ -110,6 +115,7 @@ describe('running chats', () => {
     const g = runningGroups(
       input({
         panes: [pane('c1')],
+        sideChats: { c1: { id: 'c1-side' } },
         snapshot: {
           chats: [{ paneId: 'c1-side', pid: 9, busy: false, startedAt: 5 }],
           host: [],
@@ -311,5 +317,159 @@ describe('running IPC rows', () => {
         { paneId: 'sh3', pid: 4, state: 'idle', foreground: null }
       ]).map((r) => r.paneId)
     ).toEqual(['sh1', 'sh3'])
+  })
+})
+
+describe('what a row shows and where it opens', () => {
+  const host = (paneId: string, state = 'idle') =>
+    ({ paneId, pid: 50, state, foreground: null }) as RunningSnapshot['host'][number]
+  const two = (panes1: P[], panes2: P[]): RunningInput['workspaces'] =>
+    [
+      { id: 'w1', name: 'Shop', panes: panes1, actions: [], machineId: null },
+      { id: 'w2', name: 'Billing', panes: panes2, actions: [], machineId: null }
+    ] as unknown as RunningInput['workspaces']
+  const viewOf =
+    (panes: P[]) =>
+    (id: string): PaneView =>
+      (panes.find((p) => p.id === id)?.view ?? 'terminal') as PaneView
+
+  it('an agent CLI left in a pty whose pane is a chat now: no Open, its own state, said so', () => {
+    const panes = [pane('a1', { title: 'Fix login' })]
+    const g = runningGroups(
+      input({
+        panes,
+        // The chat's runtime, not the pty's: it must not lend its state or start time.
+        runtime: { a1: rt('approval', 500) },
+        snapshot: { chats: [], host: [host('a1', 'idle')], at: 0 }
+      })
+    )
+    const r = g.terminals[0]!
+    expect(g.chats).toEqual([])
+    expect(r).toMatchObject({
+      kind: 'terminal',
+      shape: 'agent',
+      openId: null,
+      paneId: 'a1',
+      title: 'Fix login',
+      what: 'Agent CLI in a terminal',
+      cli: 'claude',
+      word: 'Idle',
+      since: null
+    })
+    expect(r.note).toMatch(/^Agent CLI in a terminal, in no pane/)
+    expect(peekKind(r)).toBe('terminal')
+    expect(openLabel(r)).toBeNull()
+    expect(unshownText(r)).toMatch(/shows as a chat now/)
+  })
+
+  it('an agent CLI shown in its terminal pane opens there and says what it is', () => {
+    const r = runningGroups(
+      input({
+        panes: [pane('a1', { view: 'terminal', title: 'gemini work' })],
+        runtime: { a1: rt('running', 70) },
+        snapshot: { chats: [], host: [host('a1', 'running')], at: 0 }
+      })
+    ).terminals[0]!
+    expect(r).toMatchObject({ shape: 'agent', openId: 'a1', note: 'Agent CLI in a terminal' })
+    expect(r).toMatchObject({ word: 'Working', since: 70 })
+    expect(openLabel(r)).toBe('Open in “Shop”')
+    expect(unshownText(r)).toBe('')
+  })
+
+  it('a drawer of a chat in another project opens that chat with its drawer, named there', () => {
+    const panes2 = [pane('c9', { title: 'Invoices' })]
+    const g = runningGroups(
+      input({
+        workspaces: two([pane('c1')], panes2),
+        viewOf: viewOf([pane('c1'), ...panes2]),
+        snapshot: { chats: [], host: [host('c9-drawer')], at: 0 }
+      })
+    )
+    const r = g.terminals[0]!
+    expect(r).toMatchObject({
+      shape: 'drawer',
+      openId: 'c9',
+      openDrawer: true,
+      where: 'Billing',
+      title: 'Terminal in “Invoices”',
+      what: 'Terminal in a chat'
+    })
+    expect(peekKind(r)).toBe('terminal')
+    expect(openLabel(r)).toBe('Open in “Billing”')
+  })
+
+  it('a drawer whose pane is no chat any more has no Open', () => {
+    const panes = [pane('c1', { view: 'terminal' })]
+    const r = runningGroups(
+      input({ panes, snapshot: { chats: [], host: [host('c1-drawer')], at: 0 } })
+    ).terminals[0]!
+    expect(r).toMatchObject({ openId: null, openDrawer: false, paneId: 'c1' })
+    expect(unshownText(r)).toMatch(/isn’t a chat any more/)
+  })
+
+  it('a side chat opens in its chat only while the window has it open', () => {
+    const snapshot = {
+      chats: [{ paneId: 'c1-side', pid: 9, busy: true, startedAt: 5 }],
+      host: [],
+      at: 0
+    }
+    const open = runningGroups(
+      input({ panes: [pane('c1')], snapshot, sideChats: { c1: { id: 'c1-side' } } })
+    ).side[0]!
+    expect(open).toMatchObject({ openId: 'c1', paneId: 'c1', what: 'Side chat', word: 'Working' })
+    expect(peekKind(open)).toBe('chat')
+    // After a reload the CLI still runs but the chat shows no side chat: opening it would land
+    // on the main chat.
+    const lost = runningGroups(input({ panes: [pane('c1')], snapshot })).side[0]!
+    expect(lost).toMatchObject({ openId: null, paneId: 'c1' })
+    expect(unshownText(lost)).toMatch(/isn’t open/)
+  })
+
+  it('a chat whose pane shows a terminal now opens nothing and ignores the pty’s runtime', () => {
+    const r = runningGroups(
+      input({
+        panes: [pane('c1', { view: 'terminal' })],
+        runtime: { c1: rt('running') },
+        snapshot: {
+          chats: [{ paneId: 'c1', pid: 1, busy: false, startedAt: 3 }],
+          host: [],
+          at: 0
+        }
+      })
+    ).chats[0]!
+    expect(r).toMatchObject({ openId: null, paneId: 'c1', word: 'Idle' })
+    expect(r.note).toMatch(/terminal now/)
+  })
+
+  it('closed panes: what is known, no Open', () => {
+    const g = runningGroups(
+      input({
+        snapshot: {
+          chats: [{ paneId: 'gone', pid: 1, busy: false, startedAt: 5 }],
+          host: [host('x9'), host('old-drawer')],
+          at: 0
+        }
+      })
+    )
+    expect(g.chats[0]).toMatchObject({ openId: null, paneId: null, what: 'Chat' })
+    expect(unshownText(g.chats[0]!)).toMatch(/chat was closed/)
+    const byId = Object.fromEntries(g.terminals.map((r) => [r.id, r]))
+    expect(unshownText(byId['x9']!)).toMatch(/terminal was closed/)
+    expect(byId['old-drawer']).toMatchObject({ title: 'Terminal in “a closed chat”', openId: null })
+  })
+
+  it('a dev server shows in its preview pane; one of a closed pane opens nothing', () => {
+    const g = runningGroups(
+      input({
+        panes: [pane('p1', { view: 'preview', title: 'Preview', accountId: null })],
+        previews: { p1: { state: 'running' }, p9: { state: 'starting' } }
+      })
+    )
+    const byId = Object.fromEntries(g.servers.map((r) => [r.id, r]))
+    expect(byId['p1']).toMatchObject({ openId: 'p1', what: 'Dev server', where: 'Shop' })
+    expect(peekKind(byId['p1']!)).toBe('server')
+    expect(openLabel(byId['p1']!)).toBe('Open in “Shop”')
+    expect(byId['p9']).toMatchObject({ openId: null, paneId: null })
+    expect(rowKey(byId['p1']!)).toBe('server:p1')
   })
 })

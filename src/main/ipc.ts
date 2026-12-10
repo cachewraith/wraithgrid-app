@@ -124,6 +124,7 @@ import {
   type CliActionResult,
   ptyCreateArgs,
   ptyKillArgs,
+  ptyReadArgs,
   ptyResizeArgs,
   ptyWriteArgs,
   type AccountMods,
@@ -148,6 +149,7 @@ import {
   type ModInstallResult,
   type ModInfo,
   type PtyCreateResult,
+  type PtyReadResult,
   type SharedApplyResult,
   type SharedReportEntry,
   type ShellOption,
@@ -299,7 +301,7 @@ export interface IpcDeps {
   store: ConfigStore
   ptys: Pick<
     PaneRouter,
-    'create' | 'spawnOn' | 'attach' | 'write' | 'resize' | 'kill' | 'probe' | 'list'
+    'create' | 'spawnOn' | 'attach' | 'write' | 'resize' | 'kill' | 'probe' | 'list' | 'read'
   >
   homeDir: string
   desktop: DesktopInfo
@@ -797,6 +799,10 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       })),
     []
   )
+  handle(IPC.ptyRead, ptyReadArgs, (a) => ptys.read(a.paneId), {
+    ok: false,
+    error: 'Refused'
+  } as PtyReadResult)
 
   // ---- Config ----------------------------------------------------------------------
 

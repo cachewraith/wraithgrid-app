@@ -264,6 +264,22 @@ pub async fn handle(
                 .await
                 .unwrap_or_else(|_| Value::Array(vec![]))
         }
+        // The Running page's viewer: a pty's screen from the host's own copy (no attach, so
+        // the view that owns the pty keeps its output). Never starts a host.
+        "pty:read" => {
+            let Some(pane) = args::id(&payload, "paneId") else {
+                return Some(Ok(fail("Invalid request")));
+            };
+            let Some(host) = app.state::<Arc<Panes>>().host_of(&pane) else {
+                return Some(Ok(fail("Its machine was removed.")));
+            };
+            tauri::async_runtime::spawn_blocking(move || match host.read_existing(&pane) {
+                Ok(text) => json!({ "ok": true, "text": text }),
+                Err(e) => fail(e),
+            })
+            .await
+            .unwrap_or_else(|e| fail(e.to_string()))
+        }
         "pty:kill" => {
             if let Some(pane) = args::id(&payload, "paneId") {
                 if let Some(host) = app.state::<Arc<Panes>>().host_of(&pane) {

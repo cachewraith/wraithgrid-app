@@ -147,6 +147,9 @@ export const chatSaveArgs = z.object({ paneId: idSchema, data: z.string().max(CH
 export const ptyWriteArgs = z.object({ paneId: idSchema, data: z.string().max(1_000_000) })
 export const ptyResizeArgs = z.object({ paneId: idSchema, cols: dim, rows: dim })
 export const ptyKillArgs = z.object({ paneId: idSchema })
+/** The Running page's viewer: a pty's screen as plain text, from the host's own copy. */
+export const ptyReadArgs = z.object({ paneId: idSchema })
+export type PtyReadResult = { ok: true; text: string } | { ok: false; error: string }
 /** The Running page asks with no arguments (`chat:alive`, `pty:list`). */
 export const noArgs = z.object({}).optional()
 /** A chat CLI process main runs now (`chat:alive`): busy or idle, never just a saved session. */
@@ -914,6 +917,11 @@ export interface WraithApi {
     onExit(cb: (e: PtyExitEvent) => void): () => void
     /** Panes this computer's background host keeps, with their state (the Running page). */
     list(): Promise<HostPane[]>
+    /**
+     * A pane's screen as the host keeps it (plain text, the visible rows), without attaching:
+     * a second view of a pty another view owns. Never starts a host.
+     */
+    read(paneId: string): Promise<PtyReadResult>
   }
   /** Chat panes (ADR 0002): the CLI runs headless and speaks ChatEvents. */
   chat: {
