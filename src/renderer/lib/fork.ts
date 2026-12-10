@@ -5,6 +5,7 @@ import type { AgentCli } from '@shared/agent-clis'
 import { buildRewindSeed } from './chat-handoff'
 import type { ChatItem } from './chat-thread'
 import { splitQuotes } from './quotes'
+import { clockTime } from './time'
 
 export const FORK_SEED_HEADER =
   'Earlier in this conversation (this chat was copied from another one to carry on from here; files were not changed):\n\n'
@@ -43,7 +44,7 @@ export function forkTitle(title: string): string {
 
 /** The line across a fork's view where its own conversation begins. */
 export function forkDivider(title: string, at: Date): string {
-  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const time = clockTime(at)
   const name = title.length > 60 ? `${title.slice(0, 57)}…` : title
   return `Forked from “${name}” · new session · ${time}`
 }

@@ -29,7 +29,7 @@ export function useNow(): number {
   return now
 }
 
-/** The trash button on a chat row: asks before anything is deleted. */
+/** The trash button on a chat row: asks before anything is deleted (unless set not to). */
 function DeleteButton({ wsId, pane }: { wsId: string; pane: Pane }) {
   const actions = useActions()
   return (
@@ -37,7 +37,7 @@ function DeleteButton({ wsId, pane }: { wsId: string; pane: Pane }) {
       className="pj-del"
       aria-label={`Delete ${pane.title}`}
       title="Delete chat"
-      onClick={() => actions.openModal({ kind: 'deleteChat', wsId, paneId: pane.id })}
+      onClick={() => actions.requestDeleteChat(wsId, pane.id)}
     >
       <IconTrash small />
     </button>
@@ -220,8 +220,7 @@ export function ProjectView() {
                 icon: <IconTrash small />,
                 danger: true,
                 divider: true,
-                onSelect: () =>
-                  actions.openModal({ kind: 'deleteChat', wsId: ws.id, paneId: menu.pane.id })
+                onSelect: () => actions.requestDeleteChat(ws.id, menu.pane.id)
               }
             ]}
           />

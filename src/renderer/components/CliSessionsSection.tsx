@@ -8,6 +8,7 @@ import { useActions, useApp, useServices } from '../app/services'
 import { agoWords, unknownSessions } from '../lib/cli-sessions'
 import { ProviderLogo } from './ProviderLogo'
 import { IconChevron } from './icons'
+import { clockOpts } from '../lib/time'
 
 const REMOTE = 'Only on this computer for now'
 
@@ -34,7 +35,7 @@ function Row({
       <span className="pj-t" title={row.title}>
         {row.title}
       </span>
-      <span className="pj-st" title={at.toLocaleString()}>
+      <span className="pj-st" title={at.toLocaleString(undefined, clockOpts())}>
         {agoWords(row.modifiedAt, now)}
       </span>
       <button

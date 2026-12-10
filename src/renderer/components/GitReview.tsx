@@ -22,7 +22,7 @@ import {
   issuePrompt,
   stateWords
 } from '../lib/gh-review'
-import { ago } from '../lib/time'
+import { ago, clockOpts } from '../lib/time'
 import { useAnswer } from '../lib/use-answer'
 import { Markdown } from './chat/Markdown'
 import { IconChevron, IconRestart } from './icons'
@@ -49,7 +49,10 @@ function Comments({ list, now }: { list: GhComment[]; now: number }) {
             <div className="gr-meta">
               <b>{c.author || 'someone'}</b>
               {at !== null ? (
-                <span title={new Date(at).toLocaleString()}> · {ago(at, now)}</span>
+                <span title={new Date(at).toLocaleString(undefined, clockOpts())}>
+                  {' '}
+                  · {ago(at, now)}
+                </span>
               ) : null}
             </div>
             {c.body.trim() ? <Markdown text={c.body} /> : null}

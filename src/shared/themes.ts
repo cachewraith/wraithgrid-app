@@ -692,16 +692,57 @@ export function styleVars(t: ThemeFile): Record<string, string> {
 /** How long motion takes, as a factor on every duration. */
 export const MOTION_TIME = { on: '1', faster: '0.5' } as const
 
+/**
+ * Variables only an Appearance option sets: without it the stylesheet's own fallback applies
+ * (`var(--code-size, 12.5px)`), so the app removes them when the option goes back to default.
+ */
+export const OPTION_ONLY_VARS = ['--font-code', '--code-size'] as const
+
 /** The Appearance options that replace the theme's own style ('theme' leaves it alone). */
 export function styleOverrides(
-  p: Pick<Prefs, 'uiFont' | 'uiDensity' | 'uiCorners' | 'chatTextSize'>
+  p: Pick<
+    Prefs,
+    'uiFont' | 'uiDensity' | 'uiCorners' | 'chatTextSize' | 'codeFont' | 'codeTextSize'
+  >
 ): Record<string, string> {
   return {
     ...(p.uiFont === 'theme' ? {} : { '--font-ui': UI_FONTS[p.uiFont] }),
     ...(p.uiDensity === 'theme' ? {} : { '--dens': String(THEME_DENSITY[p.uiDensity]) }),
     ...(p.uiCorners === 'theme' ? {} : { '--rs': String(THEME_RADIUS[p.uiCorners]) }),
-    ...(p.chatTextSize ? { '--chat-size': `${p.chatTextSize}px` } : {})
+    ...(p.chatTextSize ? { '--chat-size': `${p.chatTextSize}px` } : {}),
+    // Code in chats: code blocks, inline code and the steps' commands and diffs.
+    ...(p.codeFont === 'theme' ? {} : { '--font-code': MONO_FONTS[p.codeFont] }),
+    ...(p.codeTextSize ? { '--code-size': `${p.codeTextSize}px` } : {})
   }
+}
+
+/** The colors Appearance → Contrast moves, and how much of the move each one takes. */
+const CONTRAST_VARS: readonly [string, number][] = [
+  ['--mu', 1],
+  ['--fa', 1],
+  ['--line', 0.5],
+  ['--line2', 0.5]
+]
+
+/**
+ * Appearance → Contrast (`contrast`, percent): muted and faint text and the lines, mixed toward
+ * the text color above 100 and toward the background below it, from the theme's own values in
+ * `vars`. 100 changes nothing. Lines move half as far, so they stay lines.
+ */
+export function contrastVars(
+  vars: Readonly<Record<string, string>>,
+  contrast: number
+): Record<string, string> {
+  if (contrast === 100) return {}
+  const toward = contrast > 100 ? 'var(--tx)' : 'var(--bg)'
+  const k = Math.min(1, Math.abs(contrast - 100) / 100)
+  const out: Record<string, string> = {}
+  for (const [name, share] of CONTRAST_VARS) {
+    const own = vars[name]
+    if (!own) continue
+    out[name] = `color-mix(in srgb, ${toward} ${Math.round(k * share * 100)}%, ${own})`
+  }
+  return out
 }
 
 /** `#rrggbb[aa]` → `rgba(…)`; xterm and color math want one form. */

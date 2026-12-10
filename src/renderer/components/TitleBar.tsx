@@ -1,6 +1,7 @@
 import { useEffect, type MouseEvent } from 'react'
 import { useApp, useServices } from '../app/services'
 import { activeWorkspace } from '../app/store'
+import { titleWithState } from '../lib/chat-announce'
 import { IconClose, IconMaximize, IconMinimize, Logo } from './icons'
 
 /**
@@ -29,9 +30,15 @@ export function TitleBar() {
                 ? 'Scheduled'
                 : wsName
 
+  // Settings → State in the window title: the focused chat's, first (Tauri's window follows).
+  const state = useApp((s) =>
+    s.config.settings.prefs.titleStatus && s.view === 'grid' && s.focusedPaneId
+      ? (s.runtime[s.focusedPaneId]?.status ?? null)
+      : null
+  )
   useEffect(() => {
-    document.title = `Wraithgrid — ${subtitle}`
-  }, [subtitle])
+    document.title = titleWithState(`Wraithgrid — ${subtitle}`, state)
+  }, [subtitle, state])
 
   if (chrome === 'custom' || chrome === 'tiling') return <div className="tb tb-slim" />
   return (

@@ -56,9 +56,11 @@ import {
   fileQuery,
   mentionQuery,
   rankSlash,
+  slashMenuItems,
   slashQuery,
   type SlashItem
 } from '../../lib/slash'
+import { enterSends } from '../../lib/send-key'
 import { SlashMenu, slashOptionId } from './SlashMenu'
 import { ImageViewer } from './ImageViewer'
 import { QUOTES_MAX, makeQuote, withQuotes, type Quote } from '../../lib/quotes'
@@ -186,9 +188,10 @@ export function Composer({
   /** "At a time…": the date field in place of the menu. */
   const [laterAt, setLaterAt] = useState<string | null>(null)
   const sendWith = usePref('sendWith')
+  const slashSkills = usePref('slashSkills')
   /** Enter or Ctrl+Enter (⌘Enter) sends, as set; the other one starts a new line. */
   const sends = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean =>
-    sendWith === 'enter' ? !e.shiftKey : e.ctrlKey || e.metaKey
+    enterSends(sendWith, e, text)
   // What was left unsent in this chat last time (switching chats, a restart).
   const [saved] = useState(() => (draftKey ? loadDraft(localStore(), draftKey) : null))
   const [text, setText] = useState(saved?.text ?? '')
@@ -248,7 +251,7 @@ export function Composer({
       ? null
       : at
         ? found
-        : rankSlash(mention ? mentions : commands, query)
+        : rankSlash(mention ? mentions : slashMenuItems(commands, slashSkills), query)
   // A `$` that names no skill (a price, a shell variable), or an `@` no file matches, shows nothing.
   const open = ranked !== null && (!(mention || at) || ranked.length > 0)
   const items = ranked ?? []

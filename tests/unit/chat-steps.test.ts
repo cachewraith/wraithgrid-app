@@ -396,6 +396,35 @@ describe('Tool calls shown (chatToolCalls)', () => {
     expect(toolHidden(question(), 'done', 'zen')).toBe(false)
   })
 
+  it('hide all folds what zen leaves out under the run line, even one step, tools open', () => {
+    const items = [
+      user(),
+      sh('a'),
+      sh('b'),
+      sh('bad', { isError: true, output: 'exit code 1' }),
+      question(),
+      text(),
+      turn()
+    ]
+    const p = plan(items, { toolCalls: 'hideAll', fold: false })
+    expect(p.rows.flatMap((r, i) => (r.skip ? [i] : []))).toEqual([])
+    expect(p.rows.flatMap((r, i) => (r.folded ? [i] : []))).toEqual([1, 2])
+    expect(p.heads.get(items[1]!.id)).toMatchObject({ label: 'Ran 2 commands', open: false })
+    // One step is a run of its own: it still gets its line.
+    const one = [user(), sh('a'), text(), turn()]
+    expect(folded(one, { toolCalls: 'hideAll' })).toEqual([1])
+    expect(plan(one, { toolCalls: 'hideAll' }).heads.get(one[1]!.id)?.label).toBe('Ran 1 command')
+  })
+
+  it('hide all: a running step goes too, an approval stays', () => {
+    const items = [user(), sh('run', { output: null }), ask()]
+    const p = plan(items, { toolCalls: 'hideAll', busy: true })
+    expect(p.rows.flatMap((r, i) => (r.folded ? [i] : []))).toEqual([1])
+    expect(p.heads.get(items[1]!.id)?.label).toBe('Ran 1 command')
+    expect(toolHidden(sh('a'), 'error', 'hideAll')).toBe(false)
+    expect(toolHidden(sh('a'), 'running', 'hideAll')).toBe(true)
+  })
+
   it('a proposed plan never folds into a run line', () => {
     const items = [user(), sh('a'), sh('b'), planned(), sh('c'), text()]
     expect(folded(items)).toEqual([1, 2, 4])

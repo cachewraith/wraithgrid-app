@@ -27,11 +27,14 @@ import { StartTeamDialog, StopTeamDialog } from '../components/TeamSection'
 import { TitleBar } from '../components/TitleBar'
 import { TopBar } from '../components/TopBar'
 import { UndoNotice } from '../components/UndoNotice'
+import { Toasts } from '../components/Toasts'
+import { setClock } from '../lib/time'
 import { WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
 import { NewProjectDialog } from '../components/NewProjectDialog'
 import { useApp, usePref, useServices } from './services'
 import { IS_MAC, LOCAL_COMMANDS, keyContext, matchShortcut } from './shortcuts'
 import { cycleFocus } from '../lib/focus-cycle'
+import { QUIT_DOUBLE_MS, QUIT_HINT, QUIT_HOLD_MS, isQuitKey, quitPress } from '../lib/quit-key'
 import { isRedoKey } from '@shared/text-undo'
 import { paneIds } from '../layout/tree'
 import { terminalTheme } from '../lib/term-theme'
@@ -49,7 +52,13 @@ import {
 } from './store'
 import { stepZoom } from '@shared/types'
 import { parseDeepLink } from '../lib/deep-link'
-import { MOTION_TIME, styleOverrides, themeVars } from '@shared/themes'
+import {
+  MOTION_TIME,
+  OPTION_ONLY_VARS,
+  contrastVars,
+  styleOverrides,
+  themeVars
+} from '@shared/themes'
 
 /** Settings and the pages in it that have their own view (#174). */
 const SETTINGS_VIEWS: ReadonlySet<string> = new Set(['settings', 'accounts', 'mods', 'mcp'])
@@ -186,6 +195,73 @@ function useGlobalShortcuts(): void {
   }, [api, store, chat, speech])
 }
 
+/**
+ * Ctrl+Q / ⌘Q quits through main's own quit (which asks about running agents as Settings says),
+ * at once or, as Settings → Quit key says, once held or pressed twice. Returns the hint to show.
+ */
+function useQuitKey(): string | null {
+  const { api, store } = useServices()
+  const [hint, setHint] = useState<string | null>(null)
+  useEffect(() => {
+    const quit = api.window.quit
+    if (!quit) return
+    let armedAt: number | null = null
+    let holdTimer = 0
+    let hintTimer = 0
+    const show = (text: string | null, ms = 0): void => {
+      window.clearTimeout(hintTimer)
+      setHint(text)
+      if (text && ms) hintTimer = window.setTimeout(() => setHint(null), ms)
+    }
+    const stopHold = (): void => {
+      if (!holdTimer) return
+      window.clearTimeout(holdTimer)
+      holdTimer = 0
+      armedAt = null
+      show(null)
+    }
+    const onDown = (e: KeyboardEvent): void => {
+      const s = store.getState()
+      const focused = s.view === 'grid' ? s.focusedPaneId : null
+      const inChat = !!focused && paneView(s.config, focused) === 'chat'
+      if (!isQuitKey(e, keyContext(e.target as Element | null, inChat), IS_MAC)) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.repeat) return
+      const mode = s.config.settings.prefs.quitKey
+      const press = quitPress(mode, armedAt, Date.now())
+      armedAt = press.armedAt
+      if (press.quit) {
+        show(null)
+        quit()
+      } else if (mode === 'hold') {
+        show(QUIT_HINT.hold)
+        holdTimer = window.setTimeout(() => {
+          holdTimer = 0
+          armedAt = null
+          show(null)
+          quit()
+        }, QUIT_HOLD_MS)
+      } else show(QUIT_HINT.double, QUIT_DOUBLE_MS)
+    }
+    // Letting go of Q or of Ctrl / ⌘ before the time is up keeps the app open.
+    const onUp = (e: KeyboardEvent): void => {
+      if (e.code === 'KeyQ' || e.key === 'Control' || e.key === 'Meta') stopHold()
+    }
+    window.addEventListener('keydown', onDown, true)
+    window.addEventListener('keyup', onUp, true)
+    window.addEventListener('blur', stopHold)
+    return () => {
+      window.removeEventListener('keydown', onDown, true)
+      window.removeEventListener('keyup', onUp, true)
+      window.removeEventListener('blur', stopHold)
+      window.clearTimeout(holdTimer)
+      window.clearTimeout(hintTimer)
+    }
+  }, [api, store])
+  return hint
+}
+
 /** Many panes: the sidebar folds away once when the grid gets dense (8-pane density). */
 function useDenseSidebar(): void {
   const { store } = useServices()
@@ -231,8 +307,12 @@ function useAppearance(): void {
     root.dataset.panes = prefs.paneStyle
     root.dataset.wrap = prefs.wrapCode ? 'on' : 'off'
     root.dataset.menus = prefs.translucentMenus ? 'clear' : 'solid'
+    root.dataset.width = prefs.chatWidth
+    root.dataset.smooth = prefs.fontSmoothing ? 'on' : 'off'
     // Theme colors are hex values checked by the theme schema, set as CSS variables.
-    const vars = { ...themeVars(drawn), ...styleOverrides(prefs) }
+    const own = themeVars(drawn)
+    const vars = { ...own, ...styleOverrides(prefs), ...contrastVars(own, prefs.contrast) }
+    for (const name of OPTION_ONLY_VARS) if (!(name in vars)) root.style.removeProperty(name)
     for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value)
     root.style.setProperty('--motion-x', motion === 'faster' ? MOTION_TIME.faster : MOTION_TIME.on)
     // A fixed terminal palette also colors the pane around the terminal.
@@ -371,6 +451,9 @@ export function App() {
   const view = useApp((s) => s.view)
   const diffOpen = useApp((s) => s.diffOpen && s.view === 'grid')
   const statusBar = usePref('statusBar')
+  // Every time label reads it as it is drawn (lib/time.ts).
+  setClock(usePref('clock'))
+  const quitHint = useQuitKey()
   useGlobalShortcuts()
   useDenseSidebar()
   useAppearance()
@@ -406,7 +489,13 @@ export function App() {
           </main>
         </div>
         <ZoomBadge />
+        {quitHint ? (
+          <div className="quit-hint" role="status">
+            {quitHint}
+          </div>
+        ) : null}
         <UndoNotice />
+        <Toasts />
         <Modals />
         <AutoSwitchDialog />
         <RelayRequestDialog />

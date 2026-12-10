@@ -114,6 +114,14 @@ export function buildSlashItems(commands: ChatCommand[], terminalOnly: string[])
 }
 
 /**
+ * What the `/` menu lists: everything, or without the skills and the CLI's own commands when
+ * Settings → Skills in the / menu (`slashSkills`) is off. A `$` word still lists codex skills.
+ */
+export function slashMenuItems(items: SlashItem[], skills: boolean): SlashItem[] {
+  return skills ? items : items.filter((i) => i.group !== 'skill')
+}
+
+/**
  * The text after `/` while the caret is still in the first word of a message that starts
  * with `/`; null when the menu should not show.
  */

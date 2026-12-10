@@ -7,6 +7,13 @@
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
+/* Appearance → Chat width: the classic column; lane.css widens the lane the same way. */
+:root[data-width='wide'] {
+  --chat-col: 992px;
+}
+:root[data-width='full'] {
+  --chat-col: 100%;
+}
 
 /* ---- Layout -------------------------------------------------------------------------- */
 
@@ -594,7 +601,7 @@ li.done > .md-box,
   text-decoration-color: var(--acct);
 }
 .md code {
-  font-family: var(--font-mono);
+  font-family: var(--font-code, var(--font-mono));
   font-size: 0.86em;
   padding: 1px 5px;
   border-radius: calc(5px * var(--rs, 1));
@@ -632,8 +639,8 @@ li.done > .md-box,
   margin: 0;
   padding: 12px 14px;
   overflow-x: auto;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-family: var(--font-code, var(--font-mono));
+  font-size: var(--code-size, 12.5px);
   line-height: 1.55;
   scrollbar-width: thin;
 }
@@ -1127,7 +1134,9 @@ li.done > .md-box,
   padding: 9px 12px;
   max-height: 260px;
   overflow: auto;
-  font: 12px/18px var(--font-mono);
+  /* Appearance → Code font and size (12px/18px by default). */
+  font: var(--code-size, 12px) / calc(var(--code-size, 12px) * 1.5)
+    var(--font-code, var(--font-mono));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--mu);

@@ -157,6 +157,7 @@ const api: WraithApi = {
     minimize: () => send(IPC.windowMinimize),
     maximize: () => send(IPC.windowMaximize),
     close: () => send(IPC.windowClose),
+    quit: () => send(IPC.windowQuit),
     keepAwake: (on) => send(IPC.windowKeepAwake, { on }),
     onCloseMode: (cb) => subscribe<CloseMode>(IPC.windowCloseMode, cb)
   },

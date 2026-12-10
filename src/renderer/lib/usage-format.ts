@@ -2,6 +2,7 @@
 
 import { AGENT_CLI_SPECS, type AgentCli } from '@shared/agent-clis'
 import type { Config } from '@shared/types'
+import { clockTime } from './time'
 
 /** `$0.14`, `$12.40`, `$1.2K`; tiny amounts read `<$0.01`. */
 export function fmtCost(usd: number): string {
@@ -42,7 +43,7 @@ export function fmtDayMonth(at: number, locale?: string): string {
 
 /** A reset more than a day away (#190): `06 Dec at 02:59 PM`, the clock as the locale writes it. */
 export function fmtResetAt(at: number, locale?: string): string {
-  const clock = new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+  const clock = clockTime(at, {}, undefined, locale)
   return `${fmtDayMonth(at, locale)} at ${clock}`
 }
 
@@ -59,6 +60,14 @@ export type Severity = 'ok' | 'warn' | 'err'
 /** How full a limit is: under 70% fine, under 90% a warning, then serious. */
 export function severity(utilization: number): Severity {
   return utilization >= 0.9 ? 'err' : utilization >= 0.7 ? 'warn' : 'ok'
+}
+
+/** Settings → Usage shows (`usageShows`): how much of a limit is used, or how much is left. */
+export type UsageShows = 'used' | 'left'
+
+/** A used percentage as the bars and labels show it. */
+export function shownPct(usedPct: number, shows: UsageShows): number {
+  return shows === 'left' ? Math.max(0, 100 - usedPct) : usedPct
 }
 
 type LimitConfig = Pick<Config, 'accounts' | 'workspaces' | 'settings'>

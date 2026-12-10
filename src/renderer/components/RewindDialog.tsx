@@ -12,6 +12,7 @@ import {
   type RewindMode
 } from '../lib/rewind'
 import { Dialog } from './Dialog'
+import { clockOpts } from '../lib/time'
 
 const CHANGE_LABEL = { add: 'restored', modify: 'reverted', delete: 'deleted' } as const
 
@@ -99,7 +100,8 @@ export function RewindDialog({ paneId, itemId }: { paneId: string; itemId: strin
                 <div className="rw-files-hd">
                   <span>{filesSummary(files)}</span>
                   <span className="mono">
-                    checkpoint {new Date(preview.at * 1000).toLocaleTimeString()}
+                    checkpoint{' '}
+                    {new Date(preview.at * 1000).toLocaleTimeString(undefined, clockOpts())}
                   </span>
                 </div>
                 {files.length ? (

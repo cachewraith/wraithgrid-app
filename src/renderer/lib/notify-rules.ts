@@ -49,6 +49,24 @@ export const maySound = (
   at: Date
 ): boolean => mayNotify(kind, s, at, false)
 
+/**
+ * Settings → In-app notes: a note in the window's corner too, for a chat that finished, waits
+ * for an approval or nears its limit, while the window is in front (another chat in view). It
+ * follows the kind's switch and quiet hours, but not the popups' main switch or "background
+ * only": it is for when you are at the window.
+ */
+export function mayToast(
+  kind: NotifyKind,
+  s: { notifyPanes: boolean; prefs: Prefs },
+  at: Date,
+  windowFocused: boolean
+): boolean {
+  if (!s.prefs.inAppToasts || !windowFocused) return false
+  if (kind !== 'finished' && kind !== 'approval' && kind !== 'limit') return false
+  const rules = { notifyPanes: true, prefs: { ...s.prefs, notifyBackgroundOnly: false } }
+  return mayNotify(kind, rules, at, false)
+}
+
 /** The limits that went past `warnAt` percent with this reading. */
 export function crossedLimit(before: number | null, after: number | null, warnAt: number): boolean {
   return warnAt > 0 && after !== null && after >= warnAt && (before === null || before < warnAt)

@@ -459,6 +459,55 @@
     translate: 0 -4px;
   }
 }
+/* ---- In-app notes (Settings → In-app notes): plain rows in the bottom corner ---------- */
+
+.toasts {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: min(340px, calc(100vw - 28px));
+  border-radius: var(--ctl-r);
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    var(--shadow-pop);
+  overflow: hidden;
+}
+.toast {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 14px;
+  border: 0;
+  background: none;
+  color: var(--tx);
+  font-size: 13px;
+  text-align: left;
+  animation: undo-in var(--ui-time) var(--ui-ease);
+}
+.toast + .toast {
+  border-top: 1px solid var(--hair);
+}
+.toast:hover,
+.toast:focus-visible {
+  background: var(--hover);
+}
+.toast-t,
+.toast-d {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.toast-d {
+  font-size: 12px;
+  color: var(--mu);
+}
+
 /* ---- Profile: signed-in devices -------------------------------------------------------- */
 
 .devs {

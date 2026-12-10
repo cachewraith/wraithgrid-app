@@ -26,7 +26,8 @@ import {
   IconSpeaker,
   IconStop
 } from '../icons'
-import { messageTime } from '../../lib/time'
+import { clockOpts, hhmm, messageTime } from '../../lib/time'
+import { heard } from '../../lib/chat-announce'
 import { fmtUntil } from '../../lib/usage-format'
 import { fmtWhen } from '@shared/schedule'
 import { useShallow } from 'zustand/react/shallow'
@@ -293,7 +294,7 @@ function MessageTime({ at }: { at?: number }) {
     <time
       className="cmsg-time cw-time"
       dateTime={new Date(at).toISOString()}
-      title={new Date(at).toLocaleString()}
+      title={new Date(at).toLocaleString(undefined, clockOpts())}
     >
       {messageTime(at)}
     </time>
@@ -510,6 +511,31 @@ const Item = memo(function Item({
  * A chat pane (ADR 0002): the conversation with the pane's CLI running headless. It never
  * knows which CLI that is; main's adapter turned the CLI's output into ChatEvents.
  */
+/**
+ * Settings → Read out (`announce`): a live region per chat, for screen readers. Only changes
+ * after the view opened are said; nothing is drawn.
+ */
+function ChatAnnouncer({ thread, cwd, home }: { thread: ChatThread; cwd: string; home: string }) {
+  const mode = usePref('announce')
+  const [said, setSaid] = useState('')
+  const { busy, items } = thread
+  const asking = busy && !!pendingApproval(thread)
+  const last = useRef({ state: { busy, asking }, from: items.length })
+  useEffect(() => {
+    const was = last.current
+    if (was.state.busy === busy && was.state.asking === asking && was.from >= items.length) return
+    const state = { busy, asking }
+    const got = heard(was.state, state, items, was.from, mode, cwd, home)
+    last.current = { state, from: got.from }
+    if (got.say.length) setSaid(got.say.join('. '))
+  }, [busy, asking, items, mode, cwd, home])
+  return (
+    <div className="sr-only" aria-live="polite" aria-atomic="true">
+      {said}
+    </div>
+  )
+}
+
 function ChatViewBody({ paneId, visible, focused }: Props) {
   const { chat, store } = useServices()
   const actions = useActions()
@@ -852,6 +878,7 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
             {thread.background.length ? <BackgroundTasks tasks={thread.background} /> : null}
           </div>
         </div>
+        <ChatAnnouncer thread={thread} cwd={cwdAbs} home={home} />
         {find && !first ? (
           <FindBar
             scrollRef={scrollRef}
@@ -1059,7 +1086,7 @@ const ChatFoot = memo(function ChatFoot({
             {j.when.kind === 'reset'
               ? `when ${account?.name ?? 'the'} limit resets${j.nextAt ? ` · ${fmtUntil(j.nextAt, at)}` : ''}`
               : j.nextAt
-                ? `at ${fmtWhen(j.nextAt, at)} · ${fmtUntil(j.nextAt, at)}`
+                ? `at ${fmtWhen(j.nextAt, at, hhmm)} · ${fmtUntil(j.nextAt, at)}`
                 : 'queued'}
           </span>
           <button className="btn sm gh" onClick={() => actions.deleteJob(j.id)}>

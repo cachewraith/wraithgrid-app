@@ -1000,6 +1000,28 @@
 
 /* ---- Zoom badge ------------------------------------------------------------------- */
 
+/* Ctrl+Q held or pressed once (Settings → Quit key): what to do to quit. */
+.quit-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  z-index: 60;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  color: var(--tx);
+  font-size: 13px;
+  pointer-events: none;
+  translate: -50% 0;
+  animation: quit-hint-in var(--ui-time) var(--ui-ease);
+}
+@keyframes quit-hint-in {
+  from {
+    opacity: 0;
+    translate: -50% 4px;
+  }
+}
 .zoom-badge {
   position: fixed;
   left: 50%;
