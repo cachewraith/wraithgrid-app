@@ -53,9 +53,9 @@ import {
   PaletteRow,
   SharedRow,
   ShellRow,
-  ShortcutsRow,
   ThemeRow
 } from './OldRows'
+import { KeymapList } from './KeymapRows'
 import type { SettingsPageId } from '../../lib/settings-page'
 import { Row, Stepper, Switch, item, prefPick, prefStep, prefSwitch, type Item } from './rows'
 import { ExportRow, ImportRow, LocationRow, ResetRow, SystemDetailsRow } from './DataRows'
@@ -628,9 +628,15 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     id: 'keyboard',
     group: 'App',
     label: 'Keyboard',
-    desc: 'Change the keys of an app shortcut.',
+    desc: 'The key of every command, and where it works.',
     icon: IconKeyboard,
-    sections: [{ items: [item('Keyboard shortcuts', ShortcutsRow, 'keys binding')] }]
+    sections: [
+      {
+        items: [
+          item('Keyboard shortcuts', KeymapList, 'keys binding chord keymap focus F6 when terminal')
+        ]
+      }
+    ]
   },
   {
     id: 'accounts',

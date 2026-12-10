@@ -17,6 +17,7 @@ import {
   ACCOUNT_COLORS,
   AGENT_CLIS,
   SHORTCUT_IDS,
+  SHORTCUT_WHENS,
   TEAM_MAX,
   RACES_MAX,
   PROJECT_ACTIONS_MAX,
@@ -47,7 +48,9 @@ import {
   TERMINAL_PALETTES,
   type Config,
   type LayoutNode,
-  type Pane
+  type Pane,
+  type ShortcutId,
+  type ShortcutSetting
 } from './types'
 
 export const idSchema = z
@@ -239,6 +242,34 @@ export const machineSchema = z.object({
   sshHost: sshHostSchema
 })
 
+/** A saved chord: `[mod+|ctrl+][shift+][alt+]Code`; the old `mod+…` form is a subset. */
+export const SHORTCUT_CHORD_PATTERN = /^(?:(?:mod|ctrl)\+)?(?:shift\+)?(?:alt\+)?[A-Za-z0-9]{1,24}$/
+
+const shortcutSettingSchema = z.union([
+  z.string().regex(SHORTCUT_CHORD_PATTERN),
+  z
+    .object({
+      chord: z.string().regex(SHORTCUT_CHORD_PATTERN).nullable(),
+      when: z.enum(SHORTCUT_WHENS)
+    })
+    .transform(({ chord, when }) => ({ chord, when }))
+])
+
+/**
+ * `settings.shortcuts`: a plain `id → chord` map (before `when`) or `id → { chord, when }`.
+ * An unknown command or a bad entry drops alone, never the rest (same in config.rs).
+ */
+export function parseShortcutSettings(raw: unknown): Partial<Record<ShortcutId, ShortcutSetting>> {
+  const out: Partial<Record<ShortcutId, ShortcutSetting>> = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [id, value] of Object.entries(raw)) {
+    if (!(SHORTCUT_IDS as readonly string[]).includes(id)) continue
+    const r = shortcutSettingSchema.safeParse(value)
+    if (r.success) out[id as ShortcutId] = r.data
+  }
+  return out
+}
+
 export const settingsSchema = z.object({
   fontFamily: z.enum(TERMINAL_FONTS).default('JetBrains Mono'),
   fontSize: z.number().int().min(FONT_SIZE_MIN).max(FONT_SIZE_MAX).default(FONT_SIZE_DEFAULT),
@@ -306,12 +337,9 @@ export const settingsSchema = z.object({
     .default({})
     .catch({}),
   shortcuts: z
-    .partialRecord(
-      z.enum(SHORTCUT_IDS),
-      z.string().regex(/^(?:mod\+)(?:shift\+)?(?:alt\+)?[A-Za-z0-9]{1,24}$/)
-    )
-    .default({})
-    .catch({}),
+    .unknown()
+    .transform(parseShortcutSettings)
+    .default(() => ({})),
   prefs: prefsSchema
 })
 

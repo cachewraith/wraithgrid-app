@@ -1,4 +1,4 @@
-// Settings rows with their own controls (themes, shells, machines, binaries, shortcuts…), used by
+// Settings rows with their own controls (themes, shells, machines, binaries…), used by
 // the settings screen's pages (pages.tsx).
 import { CommunityThemes } from '../CommunityThemes'
 import { ThemeEditor } from '../ThemeEditor'
@@ -7,30 +7,17 @@ import { formatArgs, parseArgs } from '@shared/args'
 import type { ShellOption } from '@shared/ipc-contract'
 import { AGENT_CLIS, AGENT_CLI_LABEL, AGENT_CLI_SPECS, type AgentCli } from '@shared/agent-clis'
 import { contractHome } from '@shared/paths'
-import {
-  IS_MAC,
-  SHORTCUT_LABEL,
-  bindingFromEvent,
-  bindingKeys,
-  bindingProblem,
-  chord,
-  currentBinding,
-  defaultBinding,
-  formatBinding,
-  setRecordingShortcut
-} from '../../app/shortcuts'
+import { chord } from '../../app/shortcuts'
 import {
   ACCENTS,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
-  SHORTCUT_IDS,
   TERMINAL_FONTS,
   TERMINAL_PALETTES,
   UI_ZOOM_STEPS,
   stepZoom,
   type AccentName,
-  type SharedMode,
-  type ShortcutId
+  type SharedMode
 } from '@shared/types'
 import { CHAT_EFFORTS, type ChatModel } from '@shared/chat'
 import { useActions, useApp, useServices } from '../../app/services'
@@ -824,106 +811,6 @@ export function CliPathsRow() {
               aria-label={`${AGENT_CLI_LABEL[c]} binary path`}
             />
           </label>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-/** One rebindable shortcut: its keys, Change (records the next chord) and Reset. */
-function ShortcutItem({ id }: { id: ShortcutId }) {
-  const { updateConfig } = useActions()
-  const saved = useApp((s) => s.config.settings.shortcuts)
-  const [recording, setRecording] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const current = currentBinding(id)
-  const isDefault = !saved[id]
-
-  const store = (value: string | null): void =>
-    updateConfig((c) => {
-      const shortcuts = { ...c.settings.shortcuts }
-      if (value) shortcuts[id] = value
-      else delete shortcuts[id]
-      return { ...c, settings: { ...c.settings, shortcuts } }
-    })
-
-  // While recording, the next chord is the binding; it never reaches the app or a pane.
-  useEffect(() => {
-    if (!recording) return
-    setRecordingShortcut(true)
-    const onKey = (e: KeyboardEvent): void => {
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      if (e.key === 'Escape') return setRecording(false)
-      const b = bindingFromEvent(e)
-      if (!b) return
-      const problem = bindingProblem(b, id)
-      setRecording(false)
-      setError(problem)
-      if (!problem) {
-        const d = defaultBinding(id)
-        const same = d.code === b.code && d.shift === b.shift && d.alt === b.alt
-        store(same ? null : formatBinding(b))
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      setRecordingShortcut(false)
-    }
-  })
-
-  return (
-    <div className="sc-row">
-      <span>{SHORTCUT_LABEL[id]}</span>
-      <span className="keys">
-        {recording ? (
-          <span className="hint" role="status">
-            Press the new keys… (Esc cancels)
-          </span>
-        ) : (
-          bindingKeys(current).map((k, i) => <kbd key={i}>{k}</kbd>)
-        )}
-        <button
-          className="btn gh sm"
-          aria-label={`Change shortcut: ${SHORTCUT_LABEL[id]}`}
-          onClick={() => {
-            setError(null)
-            setRecording((v) => !v)
-          }}
-        >
-          {recording ? 'Cancel' : 'Change'}
-        </button>
-        <button
-          className="btn gh sm"
-          aria-label={`Reset shortcut: ${SHORTCUT_LABEL[id]}`}
-          disabled={isDefault}
-          onClick={() => {
-            setError(null)
-            store(null)
-          }}
-        >
-          Reset
-        </button>
-      </span>
-      {error ? <span className="hint err sc-err">{error}</span> : null}
-    </div>
-  )
-}
-
-export function ShortcutsRow() {
-  return (
-    <div className="srow">
-      <div>
-        <h3>Keyboard shortcuts</h3>
-        <p className="ex">
-          Pick another chord for an app shortcut. It needs Shift or Alt with {IS_MAC ? '⌘' : 'Ctrl'}
-          , so the terminal keeps its own keys.
-        </p>
-      </div>
-      <div className="ctl scl">
-        {SHORTCUT_IDS.map((id) => (
-          <ShortcutItem key={id} id={id} />
         ))}
       </div>
     </div>

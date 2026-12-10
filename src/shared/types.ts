@@ -91,7 +91,10 @@ export {
   AGENT_CLI_SPECS,
   type AgentCli
 } from './agent-clis'
-/** App shortcuts a user can rebind; focus arrows, workspace digits and font size stay fixed. */
+/**
+ * Every command a key can run (the keymap, `src/renderer/app/shortcuts.ts`). Focus arrows,
+ * project digits and app zoom stay fixed. Mirrored by `ShortcutId` in app-rs core types.rs.
+ */
 export const SHORTCUT_IDS = [
   'newPane',
   'closePane',
@@ -101,9 +104,34 @@ export const SHORTCUT_IDS = [
   'shortcuts',
   'settings',
   'nextApproval',
-  'feedback'
+  'feedback',
+  'find',
+  'stash',
+  'voice',
+  'reply',
+  'drawer',
+  'focusNext',
+  'focusPrev',
+  'newChat',
+  'toggleSidebar',
+  'pinChat',
+  'settleChat',
+  'forkChat',
+  'sideChat',
+  'readAloud'
 ] as const
 export type ShortcutId = (typeof SHORTCUT_IDS)[number]
+/**
+ * Where a key works: anywhere, with focus in a chat pane (transcript, message box), in a
+ * terminal (an xterm, the drawer's too), or anywhere but a terminal.
+ */
+export const SHORTCUT_WHENS = ['always', 'chat', 'terminal', 'notTerminal'] as const
+export type ShortcutWhen = (typeof SHORTCUT_WHENS)[number]
+/**
+ * A saved override: a chord (`mod+shift+KeyN`, `ctrl+Backquote`, `shift+F6`; the command's
+ * own `when`), or both parts, where a null chord means no key.
+ */
+export type ShortcutSetting = string | { chord: string | null; when: ShortcutWhen }
 
 export interface Account {
   id: string
@@ -403,8 +431,11 @@ export interface Settings {
   shellArgs: string[]
   /** Binary overrides for the non-claude CLIs; a missing or empty entry is found on PATH. */
   cliPaths: Partial<Record<AgentCli, string>>
-  /** Rebound shortcuts as `mod+shift+KeyN` (key codes); a missing entry keeps the default. */
-  shortcuts: Partial<Record<ShortcutId, string>>
+  /**
+   * Changed keys only, by command: a chord string (`mod+shift+KeyN`, key codes; saved before
+   * `when` existed and still written when only the chord changed) or `{ chord, when }`.
+   */
+  shortcuts: Partial<Record<ShortcutId, ShortcutSetting>>
   /**
    * Local mod folders (claude plugins under development) that every claude pane loads,
    * passed as CLAUDE_CODE_PLUGIN_DIRS. May start with `~`.

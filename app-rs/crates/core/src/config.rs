@@ -471,8 +471,9 @@ pub struct Settings {
     pub chat_mode: Option<ChatMode>,
     #[serde(serialize_with = "ordered_map")]
     pub cli_paths: Vec<(AgentCli, String)>,
+    /// Changed keys only: a chord string (the form before `when`) or `{ chord, when }`.
     #[serde(serialize_with = "ordered_map")]
-    pub shortcuts: Vec<(ShortcutId, String)>,
+    pub shortcuts: Vec<(ShortcutId, ShortcutSetting)>,
     /// The settings screen's options (#174), see prefs.rs.
     pub prefs: serde_json::Map<String, Value>,
     #[serde(flatten)]
@@ -608,7 +609,10 @@ impl Serialize for JsNum {
     }
 }
 
-fn ordered_map<K: Serialize, S: Serializer>(v: &[(K, String)], s: S) -> Result<S::Ok, S::Error> {
+fn ordered_map<K: Serialize, V: Serialize, S: Serializer>(
+    v: &[(K, V)],
+    s: S,
+) -> Result<S::Ok, S::Error> {
     use serde::ser::SerializeMap;
     let mut map = s.serialize_map(Some(v.len()))?;
     for (k, val) in v {
@@ -1284,11 +1288,14 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
                 })
                 .collect()
         }),
+        // An unknown command or a bad entry drops alone (`parseShortcutSettings`).
         shortcuts: catch(o.get("shortcuts"), vec![], |v| {
-            v.as_object()?
-                .iter()
-                .map(|(k, x)| Some((ShortcutId::parse(k)?, str_where(x, is_shortcut)?)))
-                .collect()
+            Some(
+                v.as_object()?
+                    .iter()
+                    .filter_map(|(k, x)| Some((ShortcutId::parse(k)?, parse_shortcut_setting(x)?)))
+                    .collect(),
+            )
         }),
         prefs: crate::prefs::parse_prefs(o.get("prefs")),
         extra: o
@@ -1299,14 +1306,37 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
     })
 }
 
-/// /^(?:mod\+)(?:shift\+)?(?:alt\+)?[A-Za-z0-9]{1,24}$/
-fn is_shortcut(s: &str) -> bool {
-    let Some(rest) = s.strip_prefix("mod+") else {
-        return false;
-    };
+/// `/^(?:(?:mod|ctrl)\+)?(?:shift\+)?(?:alt\+)?[A-Za-z0-9]{1,24}$/` (`SHORTCUT_CHORD_PATTERN`).
+pub fn is_shortcut(s: &str) -> bool {
+    let rest = s
+        .strip_prefix("mod+")
+        .or_else(|| s.strip_prefix("ctrl+"))
+        .unwrap_or(s);
     let rest = rest.strip_prefix("shift+").unwrap_or(rest);
     let rest = rest.strip_prefix("alt+").unwrap_or(rest);
     (1..=24).contains(&rest.len()) && rest.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// A saved key: the old plain chord, or `{ chord: string | null, when }`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum ShortcutSetting {
+    Chord(String),
+    Entry {
+        chord: Option<String>,
+        when: ShortcutWhen,
+    },
+}
+
+fn parse_shortcut_setting(v: &Value) -> Option<ShortcutSetting> {
+    if let Some(s) = v.as_str() {
+        return is_shortcut(s).then(|| ShortcutSetting::Chord(s.into()));
+    }
+    let o = v.as_object()?;
+    Some(ShortcutSetting::Entry {
+        chord: nullable(o.get("chord")?, |c| str_where(c, is_shortcut))?,
+        when: enum_of(o.get("when")?, ShortcutWhen::parse)?,
+    })
 }
 
 /// One scheduled job; a bad job drops alone, not the whole list or the config.
@@ -1931,6 +1961,97 @@ mod tests {
             "workspaces": [{ "id": "ws1", "name": "proj", "panes": [{ "id": "p1", "accountId": "a1", "cwd": "~" }], "layout": { "type": "pane", "paneId": "p1" } }],
             "activeWorkspace": "ws1"
         })
+    }
+
+    #[test]
+    fn shortcut_keys_round_trip_and_old_maps_still_load() {
+        // Before `when`: a plain id → chord map.
+        let mut raw = minimal();
+        raw["settings"] =
+            json!({ "shortcuts": { "palette": "mod+alt+KeyK", "newPane": "mod+shift+KeyT" } });
+        let c = parse_config(&raw, false).unwrap();
+        assert_eq!(c.settings.shortcuts.len(), 2);
+        for (id, chord) in [
+            (ShortcutId::Palette, "mod+alt+KeyK"),
+            (ShortcutId::NewPane, "mod+shift+KeyT"),
+        ] {
+            assert!(c
+                .settings
+                .shortcuts
+                .contains(&(id, ShortcutSetting::Chord(chord.into()))));
+        }
+
+        // Now: `{ chord, when }` beside plain chords; a bad entry or unknown id drops alone.
+        let mut raw = minimal();
+        raw["settings"] = json!({ "shortcuts": {
+            "find": { "chord": "mod+KeyG", "when": "notTerminal" },
+            "stash": { "chord": null, "when": "chat" },
+            "focusNext": "F6",
+            "drawer": "ctrl+Backquote",
+            "palette": { "chord": "mod+KeyG" },
+            "diff": { "chord": "mod+shift+KeyD", "when": "somewhere" },
+            "reply": "mod+shift+Key R",
+            "newPane": 7,
+            "fromTheFuture": "mod+shift+KeyK"
+        } });
+        let c = parse_config(&raw, false).unwrap();
+        let got = |id: ShortcutId| {
+            c.settings
+                .shortcuts
+                .iter()
+                .find(|(k, _)| *k == id)
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(c.settings.shortcuts.len(), 4);
+        assert_eq!(
+            got(ShortcutId::Find),
+            Some(ShortcutSetting::Entry {
+                chord: Some("mod+KeyG".into()),
+                when: ShortcutWhen::NotTerminal
+            })
+        );
+        assert_eq!(
+            got(ShortcutId::Stash),
+            Some(ShortcutSetting::Entry {
+                chord: None,
+                when: ShortcutWhen::Chat
+            })
+        );
+        assert_eq!(
+            got(ShortcutId::FocusNext),
+            Some(ShortcutSetting::Chord("F6".into()))
+        );
+        assert_eq!(
+            got(ShortcutId::Drawer),
+            Some(ShortcutSetting::Chord("ctrl+Backquote".into()))
+        );
+
+        // Written out as the renderer reads it, and read again the same.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        let keys = &out["settings"]["shortcuts"];
+        assert_eq!(
+            keys["find"],
+            json!({ "chord": "mod+KeyG", "when": "notTerminal" })
+        );
+        assert_eq!(keys["stash"], json!({ "chord": null, "when": "chat" }));
+        assert_eq!(keys["focusNext"], json!("F6"));
+        let again = parse_config(&out, false).unwrap();
+        assert_eq!(again.settings.shortcuts, c.settings.shortcuts);
+
+        // Not a map at all: none, the rest of the config still loads.
+        let mut raw = minimal();
+        raw["settings"] = json!({ "shortcuts": ["mod+KeyK"], "fontSize": 14 });
+        let c = parse_config(&raw, false).unwrap();
+        assert!(c.settings.shortcuts.is_empty());
+        assert_eq!(c.settings.font_size, 14);
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["settings"]["shortcuts"], json!({}));
+
+        assert!(is_shortcut("mod+shift+alt+KeyN") && is_shortcut("ctrl+Backquote"));
+        assert!(is_shortcut("shift+F6") && is_shortcut("F6"));
+        assert!(
+            !is_shortcut("mod+") && !is_shortcut("alt+shift+KeyK") && !is_shortcut("meta+KeyK")
+        );
     }
 
     #[test]

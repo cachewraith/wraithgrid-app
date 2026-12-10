@@ -30,7 +30,8 @@ import { UndoNotice } from '../components/UndoNotice'
 import { WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
 import { NewProjectDialog } from '../components/NewProjectDialog'
 import { useApp, usePref, useServices } from './services'
-import { IS_MAC, matchShortcut } from './shortcuts'
+import { IS_MAC, LOCAL_COMMANDS, keyContext, matchShortcut } from './shortcuts'
+import { cycleFocus } from '../lib/focus-cycle'
 import { isRedoKey } from '@shared/text-undo'
 import { paneIds } from '../layout/tree'
 import { terminalTheme } from '../lib/term-theme'
@@ -38,7 +39,14 @@ import { AutoSwitchDialog } from '../components/AutoSwitchDialog'
 import { AuthGate } from '../components/AuthGate'
 import { RelayRequestDialog } from '../components/RelayAccessRow'
 import { isGated, useCloud } from './cloud'
-import { DENSE_PANE_COUNT, activeWorkspace, currentTheme, drawnTheme } from './store'
+import {
+  DENSE_PANE_COUNT,
+  activeWorkspace,
+  currentTheme,
+  drawnTheme,
+  findPane,
+  paneView
+} from './store'
 import { stepZoom } from '@shared/types'
 import { parseDeepLink } from '../lib/deep-link'
 import { MOTION_TIME, styleOverrides, themeVars } from '@shared/themes'
@@ -46,18 +54,35 @@ import { MOTION_TIME, styleOverrides, themeVars } from '@shared/themes'
 /** Settings and the pages in it that have their own view (#174). */
 const SETTINGS_VIEWS: ReadonlySet<string> = new Set(['settings', 'accounts', 'mods', 'mcp'])
 
+/** The last finished answer of a chat, for Read aloud. */
+function lastAnswer(
+  items: readonly { kind: string; id: string; text?: string }[],
+  busy: boolean
+): { id: string; text: string } | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]!
+    // The one still streaming has no Read aloud button yet either.
+    if (it.kind !== 'assistant' || (busy && i === items.length - 1)) continue
+    return { id: it.id, text: it.text ?? '' }
+  }
+  return null
+}
+
 /** App shortcuts, caught in the capture phase so a focused terminal never sees them. */
 function useGlobalShortcuts(): void {
-  const { api, store } = useServices()
+  const { api, store, chat, speech } = useServices()
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // Redo in a message box with something to redo (#187) is the box's, even where it is also
       // a shortcut (Ctrl+Shift+Z zooms a pane): with nothing to redo the shortcut still works.
       if ((e.target as HTMLElement | null)?.hasAttribute?.('data-redo') && isRedoKey(e, IS_MAC))
         return
-      const action = matchShortcut(e)
-      if (!action) return
       const s = store.getState()
+      const focused = s.view === 'grid' ? s.focusedPaneId : null
+      const chatId = focused && paneView(s.config, focused) === 'chat' ? focused : null
+      const action = matchShortcut(e, keyContext(e.target as Element | null, !!chatId))
+      // Find, stash, voice and reply are run by their own views, which see the key next.
+      if (!action || LOCAL_COMMANDS.has(action.type)) return
       // The sign-in screen owns the keyboard: no app shortcuts behind it.
       if (isGated()) return
       // Dialogs own the keyboard, except that a sheet's own shortcut toggles it.
@@ -67,18 +92,28 @@ function useGlobalShortcuts(): void {
       if (s.modal && !toggles) return
       e.preventDefault()
       e.stopPropagation()
+      const pane = focused ? (findPane(s.config, focused)?.pane ?? null) : null
       switch (action.type) {
         case 'newPane':
           s.openModal({ kind: 'newPane', slotId: null })
           break
+        case 'newChat':
+          // Like the focused one (its project and account); with none, the New chat dialog.
+          if (!focused || s.startChatWith(focused, '') !== null)
+            s.openModal({ kind: 'newPane', slotId: null })
+          break
         case 'closePane':
-          if (s.view === 'grid' && s.focusedPaneId) s.closePane(s.focusedPaneId)
+          if (focused) s.closePane(focused)
           break
         case 'toggleZoom':
           s.toggleZoom()
           break
         case 'focus':
           if (s.view === 'grid') s.focusDirection(action.dir)
+          break
+        case 'focusNext':
+        case 'focusPrev':
+          cycleFocus(action.type === 'focusNext' ? 1 : -1)
           break
         case 'workspace':
           s.switchWorkspaceIndex(action.index)
@@ -94,8 +129,11 @@ function useGlobalShortcuts(): void {
         case 'diff':
           s.toggleDiff()
           break
+        case 'toggleSidebar':
+          s.toggleSidebar()
+          break
         case 'drawer':
-          if (s.view === 'grid' && s.focusedPaneId) s.toggleDrawer(s.focusedPaneId)
+          if (focused) s.toggleDrawer(focused)
           break
         case 'settings':
           s.openSettings(s.settingsPage)
@@ -106,6 +144,38 @@ function useGlobalShortcuts(): void {
         case 'feedback':
           if (api.cloud) s.openModal({ kind: 'feedback' })
           break
+        case 'pinChat':
+          if (pane) s.togglePin(pane.id)
+          break
+        case 'settleChat':
+          if (pane && (pane.settled || pane.snoozeUntil)) s.wakePane(pane.id)
+          else if (pane) s.settlePane(pane.id)
+          break
+        case 'forkChat':
+          if (chatId) s.forkChat(chatId, null)
+          break
+        case 'sideChat': {
+          if (!chatId) break
+          const focusBox = (): void =>
+            document
+              .querySelector<HTMLElement>('section.pane.focused aside.side-chat textarea')
+              ?.focus()
+          if (s.sideChats[chatId]) focusBox()
+          else {
+            void s.openSideChat(chatId, '', null).then((err) => {
+              if (err) chat.notice(chatId, 'error', `Side chat: ${err}`)
+            })
+            requestAnimationFrame(() => requestAnimationFrame(focusBox))
+          }
+          break
+        }
+        case 'readAloud': {
+          if (!chatId || !speech) break
+          const t = chat.thread(chatId)
+          const last = lastAnswer(t.items, t.busy)
+          if (last) speech.toggle(`${chatId}:${last.id}`, last.text)
+          break
+        }
         case 'uiZoom':
           s.updateSettings({ uiZoom: stepZoom(s.config.settings.uiZoom, action.delta) })
           break
@@ -113,7 +183,7 @@ function useGlobalShortcuts(): void {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [api, store])
+  }, [api, store, chat, speech])
 }
 
 /** Many panes: the sidebar folds away once when the grid gets dense (8-pane density). */

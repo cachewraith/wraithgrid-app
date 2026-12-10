@@ -1,42 +1,24 @@
-import type { ShortcutId } from '@shared/types'
+import { useMemo } from 'react'
+import { SHORTCUT_IDS } from '@shared/types'
 import { useActions, useApp } from '../app/services'
-import { IS_MAC, bindingKeys, chordKeys, currentBinding } from '../app/shortcuts'
+import {
+  SHORTCUT_GROUP,
+  SHORTCUT_GROUPS,
+  SHORTCUT_LABEL,
+  WHEN_LABEL,
+  bindingKeys,
+  buildKeymap,
+  fixedRows
+} from '../app/shortcuts'
 import { Dialog } from './Dialog'
 import { IconClose } from './icons'
 
-// `mod` is Ctrl, or ⌘ on macOS. A row with an `id` shows its binding as rebound in Settings.
-const ROWS: { label: string; id?: ShortcutId; keys?: string[] }[] = [
-  { label: 'Search panes and commands', id: 'palette' },
-  { label: 'New pane', id: 'newPane' },
-  { label: 'Close pane', id: 'closePane' },
-  { label: 'Zoom pane / back to grid', id: 'toggleZoom' },
-  {
-    label: 'Focus pane left / up / right / down',
-    keys: chordKeys(['mod', 'alt', '←', '↑', '→', '↓'])
-  },
-  { label: 'Switch project', keys: chordKeys(['mod', 'shift', '1', '…', '9']) },
-  { label: 'Move the focused project up / down', keys: chordKeys(['alt', '↑', '/', '↓']) },
-  { label: 'Show / hide the git diff', id: 'diff' },
-  { label: 'Show / hide the chat’s terminal', keys: IS_MAC ? ['⌃', '`'] : ['Ctrl', '`'] },
-  { label: 'Next chat that needs approval', id: 'nextApproval' },
-  { label: 'Open settings', id: 'settings' },
-  { label: 'Send feedback', id: 'feedback' },
-  { label: 'Zoom the app in / out / reset', keys: chordKeys(['mod', '+', '-', '0']) },
-  { label: 'New line in claude', keys: ['Shift', 'Enter'] },
-  { label: 'Reply to the selected chat text', keys: chordKeys(['mod', 'shift', 'R']) },
-  { label: 'Find in the focused chat', keys: chordKeys(['mod', 'F']) },
-  { label: 'Stash the message / list stashed ones', keys: chordKeys(['mod', 'S']) },
-  {
-    label: 'Copy / paste in a terminal',
-    keys: IS_MAC ? ['⌘', 'C', '/', 'V'] : ['Ctrl', 'Shift', 'C', '/', 'V']
-  },
-  { label: 'Show this sheet', id: 'shortcuts' }
-]
-
+/** The keymap as it is now (commands with a key, then the fixed ones), by group. */
 export function ShortcutsSheet() {
   const actions = useActions()
-  // Re-read the bindings when they are changed in Settings.
-  useApp((s) => s.config.settings.shortcuts)
+  const saved = useApp((s) => s.config.settings.shortcuts)
+  const map = useMemo(() => buildKeymap(saved), [saved])
+  const fixed = fixedRows()
   return (
     <Dialog onClose={actions.closeModal} className="w4" labelledBy="sc-t">
       <div className="dlg-hd">
@@ -51,21 +33,42 @@ export function ShortcutsSheet() {
         </button>
       </div>
       <div className="dlg-bd" style={{ gap: 0 }}>
-        <div className="scl">
-          {ROWS.map((r) => (
-            <div key={r.label} className="sc-row">
-              <span>{r.label}</span>
-              <span className="keys">
-                {(r.id ? bindingKeys(currentBinding(r.id)) : r.keys!).map((k, i) =>
-                  k === '…' || k === '/' ? <span key={i}>{k}</span> : <kbd key={i}>{k}</kbd>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
+        {SHORTCUT_GROUPS.map((group) => {
+          const rows = [
+            ...SHORTCUT_IDS.filter((id) => SHORTCUT_GROUP[id] === group && map[id].chord).map(
+              (id) => ({
+                label: SHORTCUT_LABEL[id],
+                where: map[id].when === 'always' ? null : WHEN_LABEL[map[id].when].toLowerCase(),
+                keys: bindingKeys(map[id].chord!)
+              })
+            ),
+            ...fixed
+              .filter((r) => r.group === group)
+              .map((r) => ({ label: r.label, where: null, keys: r.keys }))
+          ]
+          if (!rows.length) return null
+          return (
+            <section key={group} className="scl" aria-label={group}>
+              <h3 className="km-h">{group}</h3>
+              {rows.map((r) => (
+                <div key={r.label} className="sc-row">
+                  <span>
+                    {r.label}
+                    {r.where ? <span className="hint"> · {r.where}</span> : null}
+                  </span>
+                  <span className="keys">
+                    {r.keys.map((k, i) =>
+                      k === '…' || k === '/' ? <span key={i}>{k}</span> : <kbd key={i}>{k}</kbd>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </section>
+          )
+        })}
       </div>
       <div className="dlg-ft">
-        <span className="hint">Change them in Settings → Keyboard shortcuts.</span>
+        <span className="hint">Change them in Settings → Keyboard.</span>
         <button className="btn" onClick={actions.closeModal} data-autofocus>
           Done
         </button>

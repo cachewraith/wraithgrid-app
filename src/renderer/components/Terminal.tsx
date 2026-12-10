@@ -114,9 +114,10 @@ function TerminalBody({ paneId, visible, focused, fontFamily, fontSize, drawerOf
         host.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 160 })
     })
 
-    // App shortcuts never reach the process; everything else (Ctrl+C, arrows) does.
+    // Keys bound to work in a terminal never reach the process; everything else (Ctrl+C,
+    // arrows) does.
     term.attachCustomKeyEventHandler((e) => {
-      if (matchShortcut(e)) return false
+      if (matchShortcut(e, 'terminal')) return false
       // Shift+Enter sends the CLI's "new line" bytes (claude: ESC CR, what /terminal-setup
       // configures in other terminals). Plain Enter still submits; other panes are left alone.
       const cli = e.shiftKey && e.key === 'Enter' ? paneCli() : null

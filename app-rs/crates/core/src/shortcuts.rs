@@ -1,9 +1,12 @@
-//! App shortcuts (`src/renderer/app/shortcuts.ts`): which chords are the app's and which
-//! belong to the terminal. On macOS app shortcuts use ⌘ where Linux and Windows use Ctrl;
-//! Ctrl then belongs to the terminal (Ctrl+C, Ctrl+R, Ctrl+_ in claude). Keys arrive as
-//! GPUI names ("n", "/", "up"), bindings are saved as DOM key codes (`mod+shift+KeyN`).
+//! The keymap (`src/renderer/app/shortcuts.ts`): every command a key can run, its chord and
+//! where it works (`when`), the defaults, the rules for a new chord, and which keys belong to
+//! the terminal. On macOS `mod` is ⌘ where Linux and Windows use Ctrl; Ctrl then belongs to
+//! the terminal (Ctrl+C, Ctrl+R, Ctrl+_ in claude) except the drawer's Ctrl+`. Keys arrive as
+//! GPUI-style names ("n", "/", "up", "f6"), chords are saved as DOM key codes
+//! (`mod+shift+KeyN`, `ctrl+Backquote`, `shift+F6`).
 
-use crate::types::ShortcutId;
+use crate::config::ShortcutSetting;
+use crate::types::{ShortcutId, ShortcutWhen};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -23,50 +26,114 @@ pub enum Action {
     UiZoom(i8),
 }
 
-/// A rebindable chord: always the app modifier, plus Shift and/or Alt, on a key code.
+/// `mod` is the app modifier (⌘ on macOS, Ctrl elsewhere); `Ctrl` is Ctrl everywhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Modifier {
+    Mod,
+    Ctrl,
+}
+
+/// A chord; no modifier only for function keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
+    pub modifier: Option<Modifier>,
     pub shift: bool,
     pub alt: bool,
     pub code: String,
 }
 
-pub fn default_binding(id: ShortcutId) -> Binding {
-    let code = match id {
-        ShortcutId::NewPane => "KeyN",
-        ShortcutId::ClosePane => "KeyW",
-        ShortcutId::ToggleZoom => "KeyZ",
-        ShortcutId::Palette => "KeyP",
-        ShortcutId::Diff => "KeyD",
-        ShortcutId::Shortcuts => "Slash",
-        ShortcutId::Settings => "Comma",
-        ShortcutId::NextApproval => "KeyA",
-        ShortcutId::Feedback => "KeyF",
-    };
-    Binding {
-        shift: true,
-        alt: false,
-        code: code.into(),
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub chord: Option<Binding>,
+    pub when: ShortcutWhen,
+}
+
+/// Where a key was pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Context {
+    Chat,
+    Terminal,
+    Other,
+}
+
+/// The default chord (as saved) and `when`; palette actions start without a chord.
+fn default_spec(id: ShortcutId) -> (Option<&'static str>, ShortcutWhen) {
+    use ShortcutId as I;
+    use ShortcutWhen as W;
+    match id {
+        I::NewPane => (Some("mod+shift+KeyN"), W::Always),
+        I::ClosePane => (Some("mod+shift+KeyW"), W::Always),
+        I::ToggleZoom => (Some("mod+shift+KeyZ"), W::Always),
+        I::Palette => (Some("mod+shift+KeyP"), W::Always),
+        I::Diff => (Some("mod+shift+KeyD"), W::Always),
+        I::Shortcuts => (Some("mod+shift+Slash"), W::Always),
+        I::Settings => (Some("mod+shift+Comma"), W::Always),
+        I::NextApproval => (Some("mod+shift+KeyA"), W::Always),
+        I::Feedback => (Some("mod+shift+KeyF"), W::Always),
+        I::Find => (Some("mod+KeyF"), W::Chat),
+        I::Stash => (Some("mod+KeyS"), W::Chat),
+        I::Voice => (Some("mod+shift+KeyM"), W::Chat),
+        I::Reply => (Some("mod+shift+KeyR"), W::NotTerminal),
+        I::Drawer => (Some("ctrl+Backquote"), W::Always),
+        I::FocusNext => (Some("F6"), W::Always),
+        I::FocusPrev => (Some("shift+F6"), W::Always),
+        I::NewChat | I::ToggleSidebar | I::PinChat | I::SettleChat => (None, W::Always),
+        I::ForkChat | I::SideChat | I::ReadAloud => (None, W::Chat),
     }
 }
 
+pub fn default_entry(id: ShortcutId) -> Entry {
+    let (chord, when) = default_spec(id);
+    Entry {
+        chord: chord.and_then(parse_binding),
+        when,
+    }
+}
+
+pub fn default_keymap() -> Vec<(ShortcutId, Entry)> {
+    ShortcutId::ALL
+        .iter()
+        .map(|id| (*id, default_entry(*id)))
+        .collect()
+}
+
 pub fn label(id: ShortcutId) -> &'static str {
+    use ShortcutId as I;
     match id {
-        ShortcutId::NewPane => "New pane",
-        ShortcutId::ClosePane => "Close pane",
-        ShortcutId::ToggleZoom => "Zoom pane / back to grid",
-        ShortcutId::Palette => "Search panes and commands",
-        ShortcutId::Diff => "Show / hide the git diff",
-        ShortcutId::Shortcuts => "Show the shortcuts sheet",
-        ShortcutId::Settings => "Open settings",
-        ShortcutId::NextApproval => "Go to the next chat that needs approval",
-        ShortcutId::Feedback => "Send feedback",
+        I::NewPane => "New pane",
+        I::ClosePane => "Close pane",
+        I::ToggleZoom => "Zoom pane / back to grid",
+        I::Palette => "Search panes and commands",
+        I::Diff => "Show / hide the git diff",
+        I::Shortcuts => "Show the shortcuts sheet",
+        I::Settings => "Open settings",
+        I::NextApproval => "Go to the next chat that needs approval",
+        I::Feedback => "Send feedback",
+        I::Find => "Find in the chat",
+        I::Stash => "Stash the message / list stashed ones",
+        I::Voice => "Voice typing: start / done",
+        I::Reply => "Reply to the selected chat text",
+        I::Drawer => "Show / hide the chat’s terminal",
+        I::FocusNext => "Focus the next area",
+        I::FocusPrev => "Focus the previous area",
+        I::NewChat => "New chat like the focused one",
+        I::ToggleSidebar => "Show / hide the sidebar",
+        I::PinChat => "Pin / unpin the focused chat",
+        I::SettleChat => "Settle the focused chat / bring it back",
+        I::ForkChat => "Fork the focused chat",
+        I::SideChat => "Open the side chat",
+        I::ReadAloud => "Read the last answer aloud / stop",
     }
 }
 
 /// `mod+shift+KeyN`, as saved in settings.
 pub fn format_binding(b: &Binding) -> String {
-    let mut parts = vec!["mod"];
+    let mut parts = vec![];
+    match b.modifier {
+        Some(Modifier::Mod) => parts.push("mod"),
+        Some(Modifier::Ctrl) => parts.push("ctrl"),
+        None => {}
+    }
     if b.shift {
         parts.push("shift");
     }
@@ -77,8 +144,15 @@ pub fn format_binding(b: &Binding) -> String {
     parts.join("+")
 }
 
+/// A saved chord, by its form only (`crate::config::is_shortcut`).
 pub fn parse_binding(raw: &str) -> Option<Binding> {
-    let rest = raw.strip_prefix("mod+")?;
+    let (modifier, rest) = if let Some(r) = raw.strip_prefix("mod+") {
+        (Some(Modifier::Mod), r)
+    } else if let Some(r) = raw.strip_prefix("ctrl+") {
+        (Some(Modifier::Ctrl), r)
+    } else {
+        (None, raw)
+    };
     let (shift, rest) = rest
         .strip_prefix("shift+")
         .map_or((false, rest), |r| (true, r));
@@ -87,6 +161,7 @@ pub fn parse_binding(raw: &str) -> Option<Binding> {
         .map_or((false, rest), |r| (true, r));
     ((1..=24).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric())).then(|| {
         Binding {
+            modifier,
             shift,
             alt,
             code: code.into(),
@@ -94,70 +169,172 @@ pub fn parse_binding(raw: &str) -> Option<Binding> {
     })
 }
 
-/// Why a binding can't be used, or None when it can. Without Shift or Alt it would take a
-/// key the terminal needs; fixed chords and other bindings can't be shared.
+fn is_f_key(code: &str) -> bool {
+    code.strip_prefix('F')
+        .is_some_and(|n| (1..=2).contains(&n.len()) && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The modifier key a chord holds on this platform: Some(true) ⌘, Some(false) Ctrl.
+fn held(m: Option<Modifier>, mac: bool) -> Option<bool> {
+    match m {
+        Some(Modifier::Mod) => Some(mac),
+        Some(Modifier::Ctrl) => Some(false),
+        None => None,
+    }
+}
+
+pub fn same_chord(a: &Binding, b: &Binding, mac: bool) -> bool {
+    held(a.modifier, mac) == held(b.modifier, mac)
+        && a.shift == b.shift
+        && a.alt == b.alt
+        && a.code == b.code
+}
+
+pub fn when_matches(when: ShortcutWhen, ctx: Context) -> bool {
+    match when {
+        ShortcutWhen::Always => true,
+        ShortcutWhen::Chat => ctx == Context::Chat,
+        ShortcutWhen::Terminal => ctx == Context::Terminal,
+        ShortcutWhen::NotTerminal => ctx != Context::Terminal,
+    }
+}
+
+pub fn whens_overlap(a: ShortcutWhen, b: ShortcutWhen) -> bool {
+    [Context::Chat, Context::Terminal, Context::Other]
+        .into_iter()
+        .any(|c| when_matches(a, c) && when_matches(b, c))
+}
+
+/// An override as an entry, or None when it is malformed (the default stays).
+pub fn entry_from_setting(id: ShortcutId, s: &ShortcutSetting) -> Option<Entry> {
+    match s {
+        ShortcutSetting::Chord(raw) => Some(Entry {
+            chord: Some(parse_binding(raw)?),
+            when: default_spec(id).1,
+        }),
+        ShortcutSetting::Entry { chord: None, when } => Some(Entry {
+            chord: None,
+            when: *when,
+        }),
+        ShortcutSetting::Entry {
+            chord: Some(raw),
+            when,
+        } => Some(Entry {
+            chord: Some(parse_binding(raw)?),
+            when: *when,
+        }),
+    }
+}
+
+/// Why a chord can't run `id` where `when` says, or None when it can (`bindingProblem`).
 pub fn binding_problem(
     b: &Binding,
     id: ShortcutId,
-    all: &[(ShortcutId, Binding)],
+    when: ShortcutWhen,
+    all: &[(ShortcutId, Entry)],
+    mac: bool,
 ) -> Option<String> {
-    if !b.shift && !b.alt {
-        return Some("Add Shift or Alt: the plain chord belongs to the terminal.".into());
+    let modname = if mac { "⌘" } else { "Ctrl" };
+    if b.modifier.is_none() && !is_f_key(&b.code) {
+        return Some(format!("Add {modname}: a key alone is for typing."));
     }
-    if b.alt && !b.shift && b.code.starts_with("Arrow") {
-        return Some("Reserved for moving focus.".into());
+    let in_terminal = matches!(when, ShortcutWhen::Always | ShortcutWhen::Terminal);
+    if b.modifier.is_some()
+        && !b.shift
+        && !b.alt
+        && in_terminal
+        && b.code != "Backquote"
+        && !is_f_key(&b.code)
+    {
+        return Some(
+            "Add Shift or Alt: the plain chord belongs to the terminal (or make it work only in a chat)."
+                .into(),
+        );
     }
-    let digit = b
-        .code
-        .strip_prefix("Digit")
-        .is_some_and(|d| d.len() == 1 && ('1'..='9').contains(&d.chars().next().unwrap()));
-    if b.shift && !b.alt && digit {
-        return Some("Reserved for switching projects.".into());
+    let hold = held(b.modifier, mac);
+    if mac && hold == Some(false) && !b.shift && !b.alt && b.code.starts_with("Key") {
+        return Some("Reserved for moving the caret in text.".into());
     }
-    if b.shift && b.code == "Minus" {
-        return Some("Reserved for claude's undo.".into());
-    }
-    if b.shift && b.code == "KeyC" {
-        return Some("Reserved for copy.".into());
-    }
-    if b.shift && b.code == "KeyV" {
-        return Some("Reserved for paste.".into());
-    }
-    if b.shift && !b.alt && b.code == "KeyR" {
-        return Some("Reserved for replying to chat text.".into());
-    }
-    if b.shift && !b.alt && b.code == "KeyM" {
-        return Some("Reserved for voice typing.".into());
+    if hold == Some(mac) {
+        let digit = b
+            .code
+            .strip_prefix("Digit")
+            .is_some_and(|d| d.len() == 1 && ('1'..='9').contains(&d.chars().next().unwrap()));
+        let reserved = if b.alt && !b.shift && b.code.starts_with("Arrow") {
+            Some("Reserved for moving focus.")
+        } else if b.shift && !b.alt && digit {
+            Some("Reserved for switching projects.")
+        } else if b.shift && b.code == "Minus" {
+            Some("Reserved for claude's undo.")
+        } else if b.shift && b.code == "KeyC" {
+            Some("Reserved for copy.")
+        } else if b.shift && b.code == "KeyV" {
+            Some("Reserved for paste.")
+        } else if b.shift && !b.alt && b.code == "KeyR" && id != ShortcutId::Reply {
+            Some("Reserved for replying to chat text.")
+        } else if b.shift && !b.alt && b.code == "KeyM" && id != ShortcutId::Voice {
+            Some("Reserved for voice typing.")
+        } else if !b.alt && (b.code == "Equal" || b.code == "NumpadAdd") {
+            Some("Reserved for zooming the app.")
+        } else if !b.shift && !b.alt {
+            let key = b.code.strip_prefix("Key").unwrap_or("");
+            if ["Minus", "Digit0", "NumpadSubtract", "Numpad0"].contains(&b.code.as_str()) {
+                Some("Reserved for zooming the app.")
+            } else if ["A", "C", "V", "X", "Y", "Z"].contains(&key) {
+                Some("Reserved for editing text.")
+            } else if mac && ["H", "M", "Q"].contains(&key) {
+                Some("Reserved by macOS.")
+            } else if mac && b.code == "Backquote" {
+                Some("Reserved by macOS for switching windows.")
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(r) = reserved {
+            return Some(r.into());
+        }
     }
     all.iter()
-        .find(|(other, ob)| *other != id && ob == b)
+        .find(|(other, e)| {
+            *other != id
+                && e.chord.as_ref().is_some_and(|c| same_chord(c, b, mac))
+                && whens_overlap(e.when, when)
+        })
         .map(|(other, _)| format!("Already used by {}.", label(*other)))
 }
 
-/// The bindings in effect: defaults, with the user's valid ones on top.
-pub fn bindings(saved: &[(ShortcutId, String)]) -> Vec<(ShortcutId, Binding)> {
-    let mut next: Vec<(ShortcutId, Binding)> = ShortcutId::ALL
-        .iter()
-        .map(|id| (*id, default_binding(*id)))
-        .collect();
-    for id in ShortcutId::ALL {
-        let Some(b) = saved
+/// The keymap in effect: defaults with the user's overrides on top; an override that is
+/// malformed, breaks a rule or clashes drops (its default stays), one at a time.
+pub fn keymap(saved: &[(ShortcutId, ShortcutSetting)], mac: bool) -> Vec<(ShortcutId, Entry)> {
+    let mut map = default_keymap();
+    let mut own: Vec<ShortcutId> = vec![];
+    for (id, entry) in map.iter_mut() {
+        if let Some(e) = saved
             .iter()
             .find(|(s, _)| s == id)
-            .and_then(|(_, raw)| parse_binding(raw))
-        else {
-            continue;
-        };
-        if binding_problem(&b, *id, &next).is_none() {
-            if let Some(slot) = next.iter_mut().find(|(s, _)| s == id) {
-                slot.1 = b;
-            }
+            .and_then(|(_, s)| entry_from_setting(*id, s))
+        {
+            *entry = e;
+            own.push(*id);
         }
     }
-    next
+    loop {
+        let bad = map.iter().position(|(id, e)| {
+            own.contains(id)
+                && e.chord
+                    .as_ref()
+                    .is_some_and(|c| binding_problem(c, *id, e.when, &map, mac).is_some())
+        });
+        let Some(i) = bad else { return map };
+        let id = map[i].0;
+        map[i].1 = default_entry(id);
+        own.retain(|x| *x != id);
+    }
 }
 
-/// The DOM key code a GPUI key name stands for (letters, digits, punctuation, arrows).
+/// The DOM key code a GPUI key name stands for (letters, digits, punctuation, arrows, F-keys).
 pub fn code_for_key(key: &str) -> Option<String> {
     let mut chars = key.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
@@ -220,23 +397,39 @@ pub struct Press<'a> {
     pub meta: bool,
 }
 
-/// Maps a key press to an app action, or None when the key belongs to the terminal. `mac`
-/// swaps Ctrl for ⌘; the other of the two must not be held.
-pub fn match_shortcut(p: Press, mac: bool, bindings: &[(ShortcutId, Binding)]) -> Option<Action> {
-    let m = if mac { p.meta } else { p.ctrl };
-    if !m || (if mac { p.ctrl } else { p.meta }) {
-        return None;
-    }
+fn press_matches(p: &Press, code: &str, b: &Binding, mac: bool) -> bool {
+    let h = held(b.modifier, mac);
+    code == b.code
+        && p.ctrl == (h == Some(false))
+        && p.meta == (h == Some(true))
+        && p.shift == b.shift
+        && p.alt == b.alt
+}
+
+/// Maps a key press to an app action where it was pressed, or None when the key belongs
+/// there (the terminal, a text box). Keymap commands first, then the fixed keys.
+pub fn match_shortcut(
+    p: Press,
+    ctx: Context,
+    mac: bool,
+    keymap: &[(ShortcutId, Entry)],
+) -> Option<Action> {
     let code = code_for_key(p.key)?;
     let p = Press {
         shift: shift_held(&p),
         ..p
     };
-    if let Some((id, _)) = bindings
-        .iter()
-        .find(|(_, b)| b.code == code && b.shift == p.shift && b.alt == p.alt)
-    {
+    if let Some((id, _)) = keymap.iter().find(|(_, e)| {
+        when_matches(e.when, ctx)
+            && e.chord
+                .as_ref()
+                .is_some_and(|c| press_matches(&p, &code, c, mac))
+    }) {
         return Some(Action::Shortcut(*id));
+    }
+    let m = if mac { p.meta } else { p.ctrl };
+    if !m || (if mac { p.ctrl } else { p.meta }) {
+        return None;
     }
     if p.alt && !p.shift {
         return match code.as_str() {
@@ -272,17 +465,23 @@ pub fn match_shortcut(p: Press, mac: bool, bindings: &[(ShortcutId, Binding)]) -
     None
 }
 
-/// The binding a key press asks for while Settings records one (`bindingFromEvent`), or
-/// None for a lone modifier or a key that can't be bound.
+/// The chord a key press asks for while Settings records one (`bindingFromEvent`), or None
+/// for a lone modifier, a key that can't be bound, or a plain non-function key.
 pub fn binding_from_press(p: Press, mac: bool) -> Option<Binding> {
-    let m = if mac { p.meta } else { p.ctrl };
-    if !m || (if mac { p.ctrl } else { p.meta }) {
+    if (p.ctrl && p.meta) || (!mac && p.meta) {
         return None;
     }
+    let modifier = if mac && p.meta {
+        Some(Modifier::Mod)
+    } else if p.ctrl {
+        Some(if mac { Modifier::Ctrl } else { Modifier::Mod })
+    } else {
+        None
+    };
     let code = code_for_key(p.key)?;
     let bindable = code.strip_prefix("Key").is_some_and(|k| k.len() == 1)
         || code.starts_with("Digit")
-        || (code.starts_with('F') && code[1..].parse::<u8>().is_ok())
+        || is_f_key(&code)
         || [
             "Slash",
             "Backslash",
@@ -295,7 +494,11 @@ pub fn binding_from_press(p: Press, mac: bool) -> Option<Binding> {
             "Backquote",
         ]
         .contains(&code.as_str());
-    bindable.then(|| Binding {
+    if !bindable || (modifier.is_none() && !is_f_key(&code)) {
+        return None;
+    }
+    Some(Binding {
+        modifier,
         shift: shift_held(&p),
         alt: p.alt,
         code,
@@ -347,7 +550,12 @@ pub fn chord_keys(keys: &[&str], mac: bool) -> Vec<String> {
 /// The keys of a binding, one per key cap: ["Ctrl", "Shift", "N"] or ["⌘", "⇧", "N"].
 pub fn binding_keys(b: &Binding, mac: bool) -> Vec<String> {
     let name = key_name(&b.code);
-    let mut keys = vec!["mod"];
+    let mut keys = vec![];
+    match b.modifier {
+        Some(Modifier::Mod) => keys.push("mod"),
+        Some(Modifier::Ctrl) => keys.push(if mac { "⌃" } else { "Ctrl" }),
+        None => {}
+    }
     if b.shift {
         keys.push("shift");
     }
@@ -367,54 +575,6 @@ pub fn binding_hint(b: &Binding, mac: bool) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn shifted_symbols_mean_shift() {
-        let b = bindings(&[]);
-        // GPUI on Linux: Ctrl+Shift+/ arrives as `?`, Ctrl+Shift+3 as `#`, both without Shift.
-        assert_eq!(
-            match_shortcut(press("?", false, false), false, &b),
-            Some(Action::Shortcut(ShortcutId::Shortcuts))
-        );
-        assert_eq!(
-            match_shortcut(press("#", false, false), false, &b),
-            Some(Action::Workspace(2))
-        );
-        // Ctrl+Shift+- (`_`) is claude's undo, not zoom out.
-        assert_eq!(match_shortcut(press("_", false, false), false, &b), None);
-    }
-
-    #[test]
-    fn recording_and_keys() {
-        let rec = |key, shift, alt| binding_from_press(press(key, shift, alt), false);
-        assert_eq!(
-            rec("t", false, true),
-            Some(Binding {
-                shift: false,
-                alt: true,
-                code: "KeyT".into()
-            })
-        );
-        let slash = rec("?", false, false).unwrap();
-        assert!(slash.shift && slash.code == "Slash");
-        // Arrows, Minus and lone modifiers can't be bound; neither can a chord without Ctrl.
-        assert_eq!(rec("left", true, false), None);
-        assert_eq!(rec("-", true, false), None);
-        assert_eq!(rec("shift", true, false), None);
-        let plain = Press {
-            key: "n",
-            shift: true,
-            ..Press::default()
-        };
-        assert_eq!(binding_from_press(plain, false), None);
-        let b = default_binding(ShortcutId::Shortcuts);
-        assert_eq!(binding_keys(&b, false), ["Ctrl", "Shift", "/"]);
-        assert_eq!(binding_hint(&b, true), "⌘⇧/");
-        assert_eq!(
-            binding_hint(&default_binding(ShortcutId::NewPane), false),
-            "Ctrl+Shift+N"
-        );
-    }
-
     fn press(key: &str, shift: bool, alt: bool) -> Press<'_> {
         Press {
             key,
@@ -425,43 +585,92 @@ mod tests {
         }
     }
 
+    fn b(raw: &str) -> Binding {
+        parse_binding(raw).unwrap()
+    }
+
+    fn entry(map: &[(ShortcutId, Entry)], id: ShortcutId) -> Entry {
+        map.iter().find(|(i, _)| *i == id).unwrap().1.clone()
+    }
+
     #[test]
-    fn defaults_and_terminal_keys() {
-        let b = bindings(&[]);
+    fn shifted_symbols_mean_shift() {
+        let k = keymap(&[], false);
+        // GPUI on Linux: Ctrl+Shift+/ arrives as `?`, Ctrl+Shift+3 as `#`, both without Shift.
         assert_eq!(
-            match_shortcut(press("n", true, false), false, &b),
-            Some(Action::Shortcut(ShortcutId::NewPane))
-        );
-        assert_eq!(
-            match_shortcut(press("/", true, false), false, &b),
+            match_shortcut(press("?", false, false), Context::Other, false, &k),
             Some(Action::Shortcut(ShortcutId::Shortcuts))
         );
-        // Plain Ctrl+C / Ctrl+R are the terminal's.
-        assert_eq!(match_shortcut(press("c", false, false), false, &b), None);
-        assert_eq!(match_shortcut(press("r", false, false), false, &b), None);
-        // Ctrl+Shift+- is claude's undo.
-        assert_eq!(match_shortcut(press("-", true, false), false, &b), None);
         assert_eq!(
-            match_shortcut(press("-", false, false), false, &b),
+            match_shortcut(press("#", false, false), Context::Other, false, &k),
+            Some(Action::Workspace(2))
+        );
+        // Ctrl+Shift+- (`_`) is claude's undo, not zoom out.
+        assert_eq!(
+            match_shortcut(press("_", false, false), Context::Terminal, false, &k),
+            None
+        );
+    }
+
+    #[test]
+    fn defaults_and_terminal_keys() {
+        let k = keymap(&[], false);
+        let m = |p, ctx| match_shortcut(p, ctx, false, &k);
+        assert_eq!(
+            m(press("n", true, false), Context::Terminal),
+            Some(Action::Shortcut(ShortcutId::NewPane))
+        );
+        // Plain Ctrl+C / Ctrl+R are the terminal's; Ctrl+F is find in a chat only.
+        assert_eq!(m(press("c", false, false), Context::Terminal), None);
+        assert_eq!(m(press("r", false, false), Context::Terminal), None);
+        assert_eq!(m(press("f", false, false), Context::Terminal), None);
+        assert_eq!(
+            m(press("f", false, false), Context::Chat),
+            Some(Action::Shortcut(ShortcutId::Find))
+        );
+        assert_eq!(
+            m(press("r", true, false), Context::Other),
+            Some(Action::Shortcut(ShortcutId::Reply))
+        );
+        assert_eq!(m(press("r", true, false), Context::Terminal), None);
+        assert_eq!(
+            m(press("`", false, false), Context::Terminal),
+            Some(Action::Shortcut(ShortcutId::Drawer))
+        );
+        let f6 = Press {
+            key: "f6",
+            ..Press::default()
+        };
+        assert_eq!(
+            m(f6, Context::Terminal),
+            Some(Action::Shortcut(ShortcutId::FocusNext))
+        );
+        assert_eq!(
+            m(Press { shift: true, ..f6 }, Context::Chat),
+            Some(Action::Shortcut(ShortcutId::FocusPrev))
+        );
+        assert_eq!(m(press("-", true, false), Context::Terminal), None);
+        assert_eq!(
+            m(press("-", false, false), Context::Other),
             Some(Action::UiZoom(-1))
         );
         assert_eq!(
-            match_shortcut(press("=", true, false), false, &b),
+            m(press("=", true, false), Context::Other),
             Some(Action::UiZoom(1))
         );
         assert_eq!(
-            match_shortcut(press("3", true, false), false, &b),
+            m(press("3", true, false), Context::Other),
             Some(Action::Workspace(2))
         );
         assert_eq!(
-            match_shortcut(press("left", false, true), false, &b),
+            m(press("left", false, true), Context::Other),
             Some(Action::Focus(Direction::Left))
         );
     }
 
     #[test]
-    fn mac_uses_command() {
-        let b = bindings(&[]);
+    fn mac_uses_command_and_keeps_ctrl_for_the_terminal_but_the_drawer() {
+        let k = keymap(&[], true);
         let cmd = Press {
             key: "n",
             ctrl: false,
@@ -470,63 +679,165 @@ mod tests {
             meta: true,
         };
         assert_eq!(
-            match_shortcut(cmd, true, &b),
+            match_shortcut(cmd, Context::Other, true, &k),
             Some(Action::Shortcut(ShortcutId::NewPane))
         );
-        assert_eq!(match_shortcut(press("n", true, false), true, &b), None);
+        assert_eq!(
+            match_shortcut(press("n", true, false), Context::Other, true, &k),
+            None
+        );
+        assert_eq!(
+            match_shortcut(press("`", false, false), Context::Terminal, true, &k),
+            Some(Action::Shortcut(ShortcutId::Drawer))
+        );
+        let cmd_tick = Press {
+            key: "`",
+            meta: true,
+            ..Press::default()
+        };
+        assert_eq!(match_shortcut(cmd_tick, Context::Other, true, &k), None);
+        assert_eq!(binding_hint(&b("ctrl+Backquote"), true), "⌃`");
     }
 
     #[test]
-    fn rebinding_rules() {
-        let b = bindings(&[
-            (ShortcutId::NewPane, "mod+alt+KeyT".into()),
-            (ShortcutId::Diff, "mod+KeyD".into()),
-        ]);
-        assert_eq!(
-            b.iter().find(|(i, _)| *i == ShortcutId::NewPane).unwrap().1,
-            Binding {
-                shift: false,
-                alt: true,
-                code: "KeyT".into()
+    fn the_defaults_never_clash() {
+        for mac in [false, true] {
+            let map = default_keymap();
+            for (id, e) in &map {
+                if let Some(c) = &e.chord {
+                    assert_eq!(binding_problem(c, *id, e.when, &map, mac), None, "{id}");
+                }
             }
-        );
-        // A plain chord is refused: Diff keeps its default.
+        }
+    }
+
+    #[test]
+    fn rules_for_a_new_chord() {
+        let all = default_keymap();
+        let p = |raw: &str, id, when| binding_problem(&b(raw), id, when, &all, false);
+        use ShortcutId as I;
+        use ShortcutWhen as W;
+        assert!(p("mod+KeyK", I::NewPane, W::Always)
+            .unwrap()
+            .contains("Shift or Alt"));
+        assert_eq!(p("mod+KeyK", I::ForkChat, W::Chat), None);
         assert_eq!(
-            b.iter().find(|(i, _)| *i == ShortcutId::Diff).unwrap().1,
-            default_binding(ShortcutId::Diff)
+            p("mod+KeyF", I::ForkChat, W::NotTerminal).unwrap(),
+            "Already used by Find in the chat."
         );
-        let all = bindings(&[]);
-        let taken = Binding {
-            shift: true,
-            alt: false,
-            code: "KeyW".into(),
-        };
         assert_eq!(
-            binding_problem(&taken, ShortcutId::Palette, &all).unwrap(),
+            p("mod+shift+KeyW", I::Palette, W::Always).unwrap(),
             "Already used by Close pane."
         );
         assert_eq!(
-            binding_problem(
-                &Binding {
-                    shift: true,
-                    alt: false,
-                    code: "Digit4".into()
-                },
-                ShortcutId::Palette,
-                &all
-            )
-            .unwrap(),
+            p("mod+shift+Digit4", I::Palette, W::Always).unwrap(),
             "Reserved for switching projects."
         );
-        assert_eq!(format_binding(&taken), "mod+shift+KeyW");
-        assert_eq!(
-            parse_binding("mod+shift+alt+F5"),
-            Some(Binding {
-                shift: true,
-                alt: true,
-                code: "F5".into()
-            })
+        assert!(p("mod+shift+KeyR", I::NewPane, W::Always)
+            .unwrap()
+            .contains("replying"));
+        assert_eq!(p("mod+shift+KeyR", I::Reply, W::NotTerminal), None);
+        assert!(p("mod+KeyC", I::ForkChat, W::Chat)
+            .unwrap()
+            .contains("editing"));
+        assert_eq!(p("F7", I::ToggleSidebar, W::Always), None);
+        assert!(p("shift+KeyK", I::ToggleSidebar, W::Chat)
+            .unwrap()
+            .contains("key alone"));
+        assert!(
+            binding_problem(&b("mod+KeyQ"), I::ForkChat, W::Chat, &all, true)
+                .unwrap()
+                .contains("macOS")
         );
-        assert_eq!(parse_binding("ctrl+KeyN"), None);
+    }
+
+    #[test]
+    fn saved_keys_old_and_new() {
+        use ShortcutId as I;
+        let k = keymap(
+            &[
+                (I::NewPane, ShortcutSetting::Chord("mod+alt+KeyT".into())),
+                (I::Diff, ShortcutSetting::Chord("mod+KeyD".into())),
+                (
+                    I::Stash,
+                    ShortcutSetting::Entry {
+                        chord: None,
+                        when: ShortcutWhen::Chat,
+                    },
+                ),
+                (
+                    I::Find,
+                    ShortcutSetting::Entry {
+                        chord: Some("mod+KeyG".into()),
+                        when: ShortcutWhen::NotTerminal,
+                    },
+                ),
+            ],
+            false,
+        );
+        assert_eq!(entry(&k, I::NewPane).chord, Some(b("mod+alt+KeyT")));
+        // A plain chord in a terminal is refused: Diff keeps its default.
+        assert_eq!(entry(&k, I::Diff), default_entry(I::Diff));
+        assert_eq!(entry(&k, I::Stash).chord, None);
+        assert_eq!(
+            match_shortcut(press("g", false, false), Context::Other, false, &k),
+            Some(Action::Shortcut(I::Find))
+        );
+        assert_eq!(
+            match_shortcut(press("s", false, false), Context::Chat, false, &k),
+            None
+        );
+        // Two commands that swapped keys both keep them.
+        let k = keymap(
+            &[
+                (I::Palette, ShortcutSetting::Chord("mod+shift+KeyN".into())),
+                (I::NewPane, ShortcutSetting::Chord("mod+shift+KeyP".into())),
+            ],
+            false,
+        );
+        assert_eq!(
+            match_shortcut(press("n", true, false), Context::Other, false, &k),
+            Some(Action::Shortcut(I::Palette))
+        );
+    }
+
+    #[test]
+    fn recording_and_keys() {
+        let rec = |key, shift, alt| binding_from_press(press(key, shift, alt), false);
+        assert_eq!(rec("t", false, true), Some(b("mod+alt+KeyT")));
+        let slash = rec("?", false, false).unwrap();
+        assert!(slash.shift && slash.code == "Slash");
+        // Arrows, Minus and lone modifiers can't be bound; neither can a plain letter.
+        assert_eq!(rec("left", true, false), None);
+        assert_eq!(rec("-", true, false), None);
+        assert_eq!(rec("shift", true, false), None);
+        let plain = Press {
+            key: "n",
+            shift: true,
+            ..Press::default()
+        };
+        assert_eq!(binding_from_press(plain, false), None);
+        let f6 = Press {
+            key: "f6",
+            shift: true,
+            ..Press::default()
+        };
+        assert_eq!(binding_from_press(f6, false), Some(b("shift+F6")));
+        let mac_ctrl = Press {
+            key: "`",
+            ctrl: true,
+            ..Press::default()
+        };
+        assert_eq!(
+            binding_from_press(mac_ctrl, true),
+            Some(b("ctrl+Backquote"))
+        );
+        let s = default_entry(ShortcutId::Shortcuts).chord.unwrap();
+        assert_eq!(binding_keys(&s, false), ["Ctrl", "Shift", "/"]);
+        assert_eq!(binding_hint(&s, true), "⌘⇧/");
+        assert_eq!(format_binding(&b("mod+shift+KeyW")), "mod+shift+KeyW");
+        assert_eq!(format_binding(&b("shift+F6")), "shift+F6");
+        assert_eq!(parse_binding("alt+shift+KeyK"), None);
+        assert_eq!(parse_binding("meta+KeyN"), None);
     }
 }

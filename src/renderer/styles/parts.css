@@ -1201,3 +1201,91 @@ input[type='range'] {
 .pdrawer > .pdrawer-term {
   padding: 0 4px 6px 14px;
 }
+
+/* ---- Settings → Keyboard: the keymap (plain rows on hairlines) -------------------- */
+.set-page .set .srow.km {
+  gap: 0;
+}
+.km-find {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.km-grp + .km-grp,
+.scl + .scl {
+  margin-top: 14px;
+}
+.km-h {
+  margin: 0;
+  padding: 6px 0;
+  color: var(--fa);
+  font-size: 12px;
+  font-weight: 500;
+}
+.km-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 150px 64px;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 42px;
+  padding: 4px 0;
+  border-top: 1px solid var(--hair);
+  font-size: 13.5px;
+}
+.km-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.km-keys {
+  justify-content: flex-end;
+  min-height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+button.km-keys {
+  cursor: pointer;
+}
+button.km-keys:hover {
+  background: var(--fill);
+}
+.km-none {
+  color: var(--fa);
+  font-size: 12px;
+}
+.km-row .ui-select {
+  min-height: 28px;
+  font-size: 12.5px;
+}
+.km-fixed {
+  padding: 0 10px;
+  font-size: 12px;
+}
+.km-reset {
+  display: flex;
+  justify-content: flex-end;
+}
+.km-err {
+  grid-column: 1 / -1;
+}
+.km-ft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+}
+@container main (max-width: 620px) {
+  .km-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .km-row .ui-select,
+  .km-fixed {
+    grid-column: 1;
+  }
+}
