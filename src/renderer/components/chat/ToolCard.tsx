@@ -11,6 +11,7 @@ import {
   stepMs,
   stepState,
   stepTextOf,
+  type StepState,
   type ToolItem
 } from '../../lib/chat-steps'
 import { useTicker } from '../UsageView'
@@ -29,7 +30,7 @@ import {
   IconTool
 } from '../icons'
 
-const KIND_ICON: Record<ToolKind, (p: { small?: boolean }) => ReactNode> = {
+export const KIND_ICON: Record<ToolKind, (p: { small?: boolean }) => ReactNode> = {
   shell: IconTerminal,
   edit: IconRename,
   read: IconFile,
@@ -74,6 +75,14 @@ const KIND_RUNNING: Record<ToolKind, string> = {
   agent: 'Agent',
   todo: 'Tasks',
   other: 'Using'
+}
+
+/** A step's first word as its row says it: "Failed", "Run", "Running" or "Ran". */
+export function stepVerb(kind: ToolKind, state: StepState): string {
+  if (state === 'error') return 'Failed'
+  return (state === 'running' ? KIND_RUNNING : state === 'waiting' ? KIND_WAITING : KIND_LABEL)[
+    kind
+  ]
 }
 
 export function Preview({ preview, live = false }: { preview: ToolPreview; live?: boolean }) {
@@ -197,11 +206,7 @@ export const ToolCard = memo(function ToolCard({
         disabled={!hasBody}
       >
         <span className={`ct-name${running ? ' sweep' : ''}`}>
-          {state === 'error'
-            ? 'Failed'
-            : (running ? KIND_RUNNING : state === 'waiting' ? KIND_WAITING : KIND_LABEL)[
-                item.toolKind
-              ]}
+          {stepVerb(item.toolKind, state)}
         </span>
         <span className="ct-what">
           <span className={`ct-sub${item.toolKind === 'todo' ? ' ui' : ''}`}>{text}</span>

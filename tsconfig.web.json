@@ -11,6 +11,7 @@
     "src/tauri/**/*",
     "tests/unit/annotate-page.test.ts",
     "tests/unit/chat-renders.test.ts",
+    "tests/unit/running-peek.test.ts",
     "tests/unit/voice-ui.test.ts"
   ]
 }

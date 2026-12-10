@@ -387,6 +387,27 @@ impl PaneHost {
             .to_string())
     }
 
+    /// Screen text of a pane (the visible rows) from a host that runs, never starting one:
+    /// the Running page's viewer, a second look at a pty another view owns.
+    pub fn read_existing(self: &Arc<Self>, pane_id: &str) -> Result<String, String> {
+        let conn = self
+            .existing()
+            .ok_or_else(|| "The background host isn’t running.".to_string())?;
+        let r = conn.request(|id| ClientFrame::Read {
+            id,
+            pane_id: pane_id.into(),
+            lines: None,
+        });
+        if !r.ok() {
+            return Err(r.error());
+        }
+        Ok(r.0
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string())
+    }
+
     /// Every pane the host has (any client's) with its state; empty when no host runs.
     pub fn list(self: &Arc<Self>) -> Vec<PaneSummary> {
         let Some(c) = self.live() else { return vec![] };

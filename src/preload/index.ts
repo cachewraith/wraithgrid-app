@@ -29,7 +29,8 @@ const api: WraithApi = {
     kill: (paneId) => ipcRenderer.send(IPC.ptyKill, { paneId }),
     onData: (cb) => subscribe<PtyDataEvent>(IPC.ptyData, cb),
     onExit: (cb) => subscribe<PtyExitEvent>(IPC.ptyExit, cb),
-    list: () => ipcRenderer.invoke(IPC.ptyList, {})
+    list: () => ipcRenderer.invoke(IPC.ptyList, {}),
+    read: (paneId) => ipcRenderer.invoke(IPC.ptyRead, { paneId })
   },
   chat: {
     start: (args) => ipcRenderer.invoke(IPC.chatStart, args),

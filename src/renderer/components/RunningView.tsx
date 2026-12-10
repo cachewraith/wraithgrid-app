@@ -1,13 +1,15 @@
 // Running: everything Wraithgrid keeps running in the background (chat CLIs, side chats,
-// terminals, dev servers), one plain row each with what, where, since when and Stop. The rules
-// (groups, order, words, what asks first) are lib/running.ts; this draws them.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+// terminals, dev servers), one plain row each with what, where, since when and Stop. A row
+// opens a viewer on this page (RunPeek) showing what runs there; only its Open button leaves
+// the page. The rules (groups, order, words, what asks first) are lib/running.ts.
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { activityInterval, activityPaused } from '@shared/background-activity'
 import { useActions, useApp, useServices } from '../app/services'
 import { paneView, type AppState } from '../app/store'
 import {
   allRows,
   idleRows,
+  rowKey,
   runningCount,
   runningGroups,
   sinceLabel,
@@ -21,13 +23,17 @@ import { fmtDayMonth } from '../lib/usage-format'
 import { useNow } from './ProjectView'
 import { Dialog } from './Dialog'
 import { ProviderLogo } from './ProviderLogo'
+import { RunPeek, toneOf } from './RunPeek'
 import { IconGlobe, IconSideChat, IconTerminal } from './icons'
 
 /** How often the page asks main and the host while it is shown; the count, in the background. */
 const SHOWN_MS = 2000
 const BACKGROUND_MS = 10_000
 
-type Inputs = Pick<AppState, 'config' | 'runtime' | 'running' | 'drawerLive' | 'previews'>
+type Inputs = Pick<
+  AppState,
+  'config' | 'runtime' | 'running' | 'drawerLive' | 'previews' | 'sideChats'
+>
 
 export function groupsOf(s: Inputs): RunGroups {
   return runningGroups({
@@ -37,7 +43,8 @@ export function groupsOf(s: Inputs): RunGroups {
     viewOf: (id) => paneView(s.config, id),
     snapshot: s.running,
     drawerLive: s.drawerLive,
-    previews: s.previews
+    previews: s.previews,
+    sideChats: s.sideChats
   })
 }
 
@@ -48,9 +55,10 @@ function useGroups(): RunGroups {
   const running = useApp((s) => s.running)
   const drawerLive = useApp((s) => s.drawerLive)
   const previews = useApp((s) => s.previews)
+  const sideChats = useApp((s) => s.sideChats)
   return useMemo(
-    () => groupsOf({ config, runtime, running, drawerLive, previews }),
-    [config, runtime, running, drawerLive, previews]
+    () => groupsOf({ config, runtime, running, drawerLive, previews, sideChats }),
+    [config, runtime, running, drawerLive, previews, sideChats]
   )
 }
 
@@ -104,78 +112,85 @@ function Mark({ row }: { row: RunRow }) {
   return <IconTerminal small />
 }
 
-const TONE: Partial<Record<RunRow['state'], string>> = {
-  approval: 'warn',
-  login: 'warn',
-  working: 'working',
-  command: 'working',
-  running: 'working',
-  starting: 'working'
-}
+/** Below this page width the viewer opens under its row instead of beside the list. */
+const NARROW_PX = 900
+
+const rowEl = (key: string): HTMLElement | null =>
+  [...document.querySelectorAll<HTMLElement>('.run-row')].find((el) => el.dataset.key === key) ??
+  null
 
 function Row({
   row,
   now,
+  selected,
+  onSelect,
   onStop,
-  onOpen
+  onArrow
 }: {
   row: RunRow
   now: number
+  selected: boolean
+  onSelect: (row: RunRow) => void
   onStop: (row: RunRow, from: HTMLElement | null) => void
-  onOpen: (row: RunRow) => void
+  /** Focus moved to another row by an arrow key (its key). */
+  onArrow: (key: string) => void
 }) {
   const since = sinceLabel(row.since, now, hhmm, (at) => fmtDayMonth(at))
+  const tone = toneOf(row)
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.target !== e.currentTarget) return
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault()
       onStop(row, e.currentTarget)
-    } else if (e.key === 'Enter' && row.openId) {
+    } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
-      onOpen(row)
+      onSelect(row)
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       const all = [...document.querySelectorAll<HTMLElement>('.run-row')]
-      const at = all.indexOf(e.currentTarget)
-      all[at + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+      const next = all[all.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)]
+      if (!next) return
+      next.focus()
+      if (next.dataset.key) onArrow(next.dataset.key)
     }
   }
   return (
     <div
-      className="run-row"
-      role="listitem"
+      className={`run-row${selected ? ' on' : ''}`}
+      role="row"
       tabIndex={0}
+      aria-selected={selected}
       data-run={row.id}
-      aria-label={`${row.title}, ${row.word}${row.where ? `, ${row.where}` : ''}`}
-      aria-keyshortcuts={row.openId ? 'Enter Delete' : 'Delete'}
+      data-key={rowKey(row)}
+      aria-label={`${row.title}, ${row.word}${row.note ? `, ${row.note}` : ''}${row.where ? `, ${row.where}` : ''}`}
+      aria-keyshortcuts="Enter Delete Escape"
       onKeyDown={onKeyDown}
+      onClick={() => onSelect(row)}
     >
-      <span className="run-mk">
+      <span className="run-mk" role="gridcell">
         <Mark row={row} />
       </span>
-      <span className="run-main">
-        {row.openId ? (
-          <button
-            className="run-t"
-            tabIndex={-1}
-            title={`Open ${row.title}`}
-            onClick={() => onOpen(row)}
-          >
-            {row.title}
-          </button>
-        ) : (
-          <span className="run-t">{row.title}</span>
-        )}
-        <span className="run-sub">{[row.where, since].filter(Boolean).join(' · ')}</span>
+      <span className="run-main" role="gridcell">
+        <span className="run-t" title={row.title}>
+          {row.title}
+        </span>
+        <span className="run-sub">{[row.note, row.where, since].filter(Boolean).join(' · ')}</span>
       </span>
-      <span className={`run-st${TONE[row.state] ? ` ${TONE[row.state]}` : ''}`}>{row.word}</span>
-      <button
-        className="btn sm"
-        aria-label={`Stop ${row.title}`}
-        onClick={(e) => onStop(row, e.currentTarget.closest<HTMLElement>('.run-row'))}
-      >
-        Stop
-      </button>
+      <span className={`run-st${tone ? ` ${tone}` : ''}`} role="gridcell">
+        {row.word}
+      </span>
+      <span className="run-stop" role="gridcell">
+        <button
+          className="btn sm"
+          aria-label={`Stop ${row.title}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onStop(row, e.currentTarget.closest<HTMLElement>('.run-row'))
+          }}
+        >
+          Stop
+        </button>
+      </span>
     </div>
   )
 }
@@ -194,9 +209,24 @@ export function RunningView() {
   const now = useNow()
   const [ask, setAsk] = useState<Ask | null>(null)
   const [said, setSaid] = useState('')
+  /** The row the viewer shows, as it was when picked (kept once it stops). */
+  const [picked, setPicked] = useState<RunRow | null>(null)
+  const [narrow, setNarrow] = useState(false)
+  const pageRef = useRef<HTMLDivElement>(null)
   const focusAfter = useRef<HTMLElement | null>(null)
   const rows = allRows(groups)
   const idle = idleRows(groups)
+  const selKey = picked ? rowKey(picked) : null
+  const current = selKey ? (rows.find((r) => rowKey(r) === selKey) ?? null) : null
+  const peekRow = current ?? picked
+
+  useEffect(() => {
+    const el = pageRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setNarrow(el.clientWidth < NARROW_PX))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   const stop = (list: RunRow[]): void => {
     for (const r of list) actions.stopRunning(r.kind, r.id)
@@ -216,14 +246,50 @@ export function RunningView() {
     if (!q) return stop([row])
     setAsk({ rows: [row], ...q, confirm: 'Stop', cancel: 'Keep running' })
   }
+  // Picking a row shows it here; nothing else changes (project, focused pane, view).
+  const onSelect = (row: RunRow): void => setPicked(row)
+  const onArrow = (key: string): void => {
+    if (!picked) return
+    const next = rows.find((r) => rowKey(r) === key)
+    if (next) setPicked(next)
+  }
+  const close = (): void => {
+    const key = selKey
+    setPicked(null)
+    if (key) requestAnimationFrame(() => rowEl(key)?.focus())
+  }
+  // The only way off the page: the viewer's "Open in “project”".
   const onOpen = (row: RunRow): void => {
     if (!row.openId) return
     actions.revealPane(row.openId)
-    if (row.kind === 'terminal' && row.id !== row.openId) actions.toggleDrawer(row.openId, true)
+    if (row.openDrawer) actions.toggleDrawer(row.openId, true)
+  }
+  const onPageKey = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key !== 'Escape' || !picked || ask || e.defaultPrevented) return
+    e.preventDefault()
+    close()
   }
 
+  const peek = peekRow ? (
+    <RunPeek
+      row={peekRow}
+      gone={!current}
+      now={now}
+      inline={narrow}
+      onStop={(r) => onStop(r, rowEl(rowKey(r)))}
+      onOpen={onOpen}
+      onClose={close}
+    />
+  ) : null
+  // Narrow: under its row; a row that stopped is no longer listed, so above the lists.
+  const peekUnder = narrow && current ? selKey : null
+
   return (
-    <div className="page run-page">
+    <div
+      ref={pageRef}
+      className={`page run-page${peek && !narrow ? ' peeking' : ''}`}
+      onKeyDown={onPageKey}
+    >
       <div className="pj">
         <header className="pj-hd">
           <div>
@@ -258,6 +324,7 @@ export function RunningView() {
         <span className="sr-only" role="status">
           {said}
         </span>
+        {narrow && peek && !peekUnder ? peek : null}
         {!loaded ? null : rows.length === 0 ? (
           <p className="run-empty">Nothing is running in the background.</p>
         ) : (
@@ -267,15 +334,23 @@ export function RunningView() {
                 <h2 className="pj-h">
                   {title} <span className="sch-n">{groups[key].length}</span>
                 </h2>
-                <div className="run-list" role="list" aria-label={title}>
+                <div className="run-list" role="grid" aria-label={title}>
                   {groups[key].map((r) => (
-                    <Row
-                      key={`${r.kind}:${r.id}`}
-                      row={r}
-                      now={now}
-                      onStop={onStop}
-                      onOpen={onOpen}
-                    />
+                    <Fragment key={rowKey(r)}>
+                      <Row
+                        row={r}
+                        now={now}
+                        selected={rowKey(r) === selKey}
+                        onSelect={onSelect}
+                        onStop={onStop}
+                        onArrow={onArrow}
+                      />
+                      {peekUnder === rowKey(r) ? (
+                        <div className="run-peek-row" role="row">
+                          <div role="gridcell">{peek}</div>
+                        </div>
+                      ) : null}
+                    </Fragment>
                   ))}
                 </div>
               </section>
@@ -283,6 +358,7 @@ export function RunningView() {
           )
         )}
       </div>
+      {peek && !narrow ? peek : null}
       {ask ? (
         <Dialog
           onClose={() => setAsk(null)}
