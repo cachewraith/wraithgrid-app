@@ -25,7 +25,7 @@ describe('row states', () => {
     expect(rowState('running')).toEqual({ word: 'Working', tone: 'working', icon: null })
     expect(rowState('starting')?.word).toBe('Working')
     expect(rowState('background')).toMatchObject({ word: 'Background', tone: 'working' })
-    expect(rowState('approval')).toEqual({ word: 'Approve', tone: 'warn', icon: 'approve' })
+    expect(rowState('approval')).toEqual({ word: 'Needs you', tone: 'warn', icon: 'approve' })
     expect(rowState('login')).toEqual({ word: 'Sign in', tone: 'warn', icon: 'login' })
     expect(rowState('done')).toEqual({ word: 'Done', tone: 'done', icon: 'done' })
     expect(rowState('exited', 1)).toEqual({ word: 'Failed', tone: 'bad', icon: 'failed' })
@@ -37,7 +37,7 @@ describe('row states', () => {
     expect(rowState('idle')).toBeNull()
     expect(rowState(null)).toBeNull()
     expect(compactState('idle')).toBeNull()
-    expect(compactState('approval')?.word).toBe('Approve')
+    expect(compactState('approval')?.word).toBe('Needs you')
   })
 })
 

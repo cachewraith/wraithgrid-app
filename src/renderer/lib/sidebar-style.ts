@@ -33,7 +33,7 @@ export function rowState(
     case 'background':
       return { word: 'Background', tone: 'working', icon: null }
     case 'approval':
-      return { word: 'Approve', tone: 'warn', icon: 'approve' }
+      return { word: 'Needs you', tone: 'warn', icon: 'approve' }
     case 'login':
       return { word: 'Sign in', tone: 'warn', icon: 'login' }
     case 'done':

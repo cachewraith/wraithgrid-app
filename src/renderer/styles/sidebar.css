@@ -150,12 +150,15 @@
 .sch-wrap {
   position: relative;
 }
-/* Room for the hover buttons (settle, snooze, pin; `--sch-acts` of them); the state words
-   stay in sight beside them. */
+/* Room for the hover buttons (settle, snooze, pin; `--sch-acts` of them). They take the place
+   of the project name and the time, so the title keeps that room; the state words stay. */
 .sch-wrap:hover > .side-chat,
 .sch-wrap:focus-within > .side-chat,
 .sch-wrap.menu > .side-chat {
-  padding-right: calc(var(--sch-acts, 1) * 23px + 9px);
+  padding-right: calc(var(--sch-acts, 1) * 25px + 8px);
+}
+.sch-wrap:is(:hover, :focus-within, .menu) > .side-chat :is(.sch-pj, .sch-when) {
+  display: none;
 }
 .sch-acts {
   position: absolute;
@@ -163,7 +166,7 @@
   top: 50%;
   display: flex;
   gap: 1px;
-  margin-top: -11px;
+  margin-top: -12px;
   opacity: 0;
   transition: opacity var(--side-t);
 }
@@ -171,8 +174,8 @@
 .sch-act {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border: 0;
   border-radius: calc(6px * var(--rs, 1));
   background: none;

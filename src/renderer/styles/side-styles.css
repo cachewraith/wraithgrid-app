@@ -72,7 +72,7 @@
 }
 /* Hovered: the buttons take the time's place on line 1; the title below keeps its width. */
 .side[data-side-style='cards'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-l1 {
-  padding-right: calc(var(--sch-acts, 1) * 23px);
+  padding-right: calc(var(--sch-acts, 1) * 25px);
 }
 .side[data-side-style='cards'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-l1 .sch-when {
   display: none;
@@ -292,4 +292,14 @@
 }
 .ss-pv.compact {
   gap: 5px;
+}
+
+/* Compact rows are 26px tall: their hover buttons stay 22px (list and cards use 24px), which
+   `hoverButtons` counts as 23px each with the gap. */
+.side[data-side-style='compact'] :is(.sch-pin, .sch-act) {
+  width: 22px;
+  height: 22px;
+}
+.side[data-side-style='compact'] .sch-acts {
+  margin-top: -11px;
 }

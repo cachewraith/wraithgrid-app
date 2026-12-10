@@ -49,7 +49,7 @@ function stateWord(s: PaneStatus): { word: string; tone: string } {
     case 'background':
       return { word: 'background', tone: ' working' }
     case 'approval':
-      return { word: 'approve', tone: ' warn' }
+      return { word: 'needs you', tone: ' warn' }
     case 'login':
       return { word: 'sign in', tone: ' warn' }
     case 'exited':

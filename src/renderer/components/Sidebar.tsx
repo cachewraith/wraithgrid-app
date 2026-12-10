@@ -620,7 +620,7 @@ function ChatRow({
             {/* States as words (#75): a light sweeps across "working"; no spinners or dots. */}
             {loud && status ? (
               <span className="sch-st warn" title={PANE_STATUS_LABEL[status]}>
-                {status === 'login' ? 'sign in' : 'approve'}
+                {status === 'login' ? 'sign in' : 'needs you'}
               </span>
             ) : busy ? (
               <span className="sch-st working" title={PANE_STATUS_LABEL[status!]}>
