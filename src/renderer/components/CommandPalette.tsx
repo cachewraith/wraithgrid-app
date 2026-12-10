@@ -14,6 +14,7 @@ import {
   IconCompose,
   IconDiff,
   IconFolder,
+  IconImport,
   IconClock,
   IconGlobe,
   IconPlay,
@@ -288,6 +289,17 @@ function buildItems(s: AppState, openSnooze: (paneId: string) => void): Item[] {
           ]
         : []
     })(),
+    ...(config.workspaces.some((w) => w.id === config.activeWorkspace)
+      ? [
+          {
+            id: 'cmd:cli-sessions',
+            group: 'Commands' as const,
+            label: 'Import a session from claude/codex…',
+            icon: <IconImport />,
+            run: () => s.openCliSessions()
+          }
+        ]
+      : []),
     {
       id: 'cmd:new-project',
       group: 'Commands',

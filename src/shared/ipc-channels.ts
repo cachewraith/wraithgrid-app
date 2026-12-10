@@ -8,6 +8,8 @@ export const IPC = {
   ptyExit: 'pty:exit',
   chatStart: 'chat:start',
   chatMoveAccount: 'chat:moveAccount',
+  chatCliSessions: 'chat:cliSessions',
+  chatCliTranscript: 'chat:cliTranscript',
   chatSend: 'chat:send',
   chatApprove: 'chat:approve',
   chatInterrupt: 'chat:interrupt',

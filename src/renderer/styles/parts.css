@@ -1201,3 +1201,48 @@ input[type='range'] {
 .pdrawer > .pdrawer-term {
   padding: 0 4px 6px 14px;
 }
+
+/* "From claude and codex" on the project page: plain rows on hairlines, like History. */
+.cli-ses {
+  margin-top: 22px;
+}
+.cli-tog {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cli-tog:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.cli-tog > .i {
+  color: var(--fa);
+  transition: rotate 0.15s var(--ease-out);
+}
+.cli-tog[aria-expanded='true'] > .i {
+  rotate: 90deg;
+}
+.cli-ses .cli-row {
+  display: grid;
+  grid-template-columns: minmax(0, 150px) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: 0 0 0 8px;
+}
+.cli-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.cli-who .pj-m {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
