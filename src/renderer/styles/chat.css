@@ -2606,6 +2606,8 @@ li.done > .md-box,
   scrollbar-color: var(--line2) transparent;
 }
 .sc-col {
+  /* The step rows' verb column (set per run in the main chat), at the narrow-pane width. */
+  --verb: 60px;
   display: flex;
   flex-direction: column;
   gap: 6px;

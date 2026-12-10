@@ -2,7 +2,8 @@
 // pane, with the pane's account, CLI, model and folder, seeded with the conversation so far.
 // Its own short transcript and box; each answer can go into the main chat's box as a quote
 // (Add to chat). Closing it ends its session; it is never saved.
-import { memo, useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { sideAnswers } from '../../lib/side-answers'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { AGENT_CLI_LABEL } from '@shared/agent-clis'
 import { expandHome } from '@shared/paths'
 import type { ChatImage } from '@shared/chat'
@@ -34,6 +35,7 @@ interface Props {
 
 const SideItem = memo(function SideItem({
   item,
+  answer,
   streaming,
   live,
   cwd,
@@ -41,6 +43,8 @@ const SideItem = memo(function SideItem({
   onAdd
 }: {
   item: ChatItem
+  /** On an answer's last text part: the whole answer (Copy / Add to chat go there, once). */
+  answer: string | undefined
   streaming: boolean
   live: boolean
   cwd: string
@@ -78,13 +82,13 @@ const SideItem = memo(function SideItem({
       return (
         <div className={`cmsg agent${streaming ? ' streaming' : ''}`}>
           <Markdown text={item.text} streaming={streaming} />
-          {streaming ? null : (
+          {streaming || answer === undefined ? null : (
             <div className="cmsg-tools sc-tools">
-              <CopyButton text={item.text} label="Copy answer" />
+              <CopyButton text={answer} label="Copy answer" />
               <button
                 className="sc-add"
                 title="Put this answer in the main chat's message box as a quote"
-                onClick={() => onAdd(item.text)}
+                onClick={() => onAdd(answer)}
               >
                 <IconQuote small />
                 Add to chat
@@ -149,6 +153,7 @@ function SideChatBody({ paneId, sideId, started, error, quote, onAdd }: Props) {
   const approval = thread.busy ? pendingApproval(thread) : null
   const last = thread.items[thread.items.length - 1]
   const streamingId = thread.busy && last?.kind === 'assistant' ? last.id : null
+  const answers = useMemo(() => sideAnswers(thread.items, thread.busy), [thread.items, thread.busy])
   const working = thread.busy && !approval && !streamingId
 
   return (
@@ -186,6 +191,7 @@ function SideChatBody({ paneId, sideId, started, error, quote, onAdd }: Props) {
               <SideItem
                 key={it.id}
                 item={it}
+                answer={answers.get(it.id)}
                 streaming={it.id === streamingId}
                 live={thread.busy}
                 cwd={cwd}
