@@ -218,7 +218,7 @@ pub fn headline(notes: &str) -> Option<String> {
     let link = Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap();
     let text = link.replace_all(&raw, "$1");
     let text = text
-        .trim_start_matches(|c: char| matches!(c, '-' | '*' | '>' | ' '))
+        .trim_start_matches(['-', '*', '>', ' '])
         .replace(['*', '`'], "")
         .replace("__", "");
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
