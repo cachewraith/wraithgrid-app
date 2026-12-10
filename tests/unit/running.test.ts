@@ -76,7 +76,7 @@ describe('running chats', () => {
       })
     )
     expect(g.chats.map((r) => [r.id, r.word, r.confirm, r.idle])).toEqual([
-      ['c3', 'Waiting for approval', true, false],
+      ['c3', 'Needs you', true, false],
       ['c2', 'Working', true, false],
       ['c1', 'Idle', false, true]
     ])

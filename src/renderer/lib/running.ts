@@ -69,7 +69,7 @@ export interface RunningInput {
 }
 
 export const RUN_WORD: Record<RunState, string> = {
-  approval: 'Waiting for approval',
+  approval: 'Needs you',
   login: 'Waiting for sign-in',
   working: 'Working',
   idle: 'Idle',

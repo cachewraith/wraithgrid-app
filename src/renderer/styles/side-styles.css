@@ -114,11 +114,24 @@
 .sc-st.bad {
   color: var(--err);
 }
+/* Line 3 gives way whole, never cutting a word off: what has no room wraps onto a hidden second
+   line. First the change count (once the branch name would drop below ~8 letters), then the
+   branch itself (below ~5) and the pull request; the tooltip names the branch. The state word
+   always stays. */
+.sc-l3 {
+  flex-wrap: wrap;
+}
 .sc-br {
   display: inline-flex;
+  flex: 1 1 calc(16px + 5ch);
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  align-content: flex-start;
+  column-gap: 4px;
   min-width: 0;
+  max-width: max-content;
+  height: 17px;
+  overflow: hidden;
 }
 .sc-br .i {
   flex: none;
@@ -126,7 +139,9 @@
   height: 12px;
 }
 .sc-brn {
-  min-width: 0;
+  flex: 1 1 8ch;
+  min-width: 5ch;
+  max-width: max-content;
   overflow: hidden;
   text-overflow: ellipsis;
 }

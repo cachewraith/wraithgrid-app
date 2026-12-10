@@ -182,10 +182,22 @@
   color: var(--fa);
   cursor: pointer;
 }
+/* Focus anywhere in the row (keyboard: a click keeps focus where it was) shows them too: their
+   room is kept for them then. */
 .sch-wrap:hover > .sch-acts,
 .sch-wrap.menu > .sch-acts,
-.sch-acts:focus-within {
+.sch-wrap:focus-within > .sch-acts {
   opacity: 1;
+}
+/* List: a state word ("Working", "Needs you") stays on hover, so its row shows only the first
+   button (the rest are in the row's menu); three would leave the title one letter. */
+.side:not([data-side-style])
+  .sch-wrap:has(> .side-chat > .sch-st):is(:hover, :focus-within, .menu)
+  > .side-chat {
+  padding-right: calc(25px + 8px);
+}
+.side:not([data-side-style]) .sch-wrap:has(> .side-chat > .sch-st) .sch-acts > :nth-child(n + 2) {
+  display: none;
 }
 .sch-pin:hover,
 .sch-act:hover,
@@ -518,6 +530,17 @@
 }
 .side-nav .nav-row {
   width: 100%;
+}
+/* A narrow sidebar: the label stays on one line; the (hover-only) shortcut gives way instead. */
+.side-nav .nav-row > span {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+.side-nav .nav-row > kbd {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Usage (#75): the account, then a line per window; grey until near a limit. */
