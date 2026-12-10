@@ -1,6 +1,7 @@
 // Git facts for a pane's folder (branch, changed files, diff, branches) and the few writes the
 // user asks for: a worktree for a new pane (and removing it), switching branch, commit, push,
-// pull and a pull-request link; and the commit history (a page at a time) with each commit's diff.
+// pull, a pull-request link or a pull request made through gh; and the commit history (a page
+// at a time) with each commit's diff.
 // git runs through an injected runner (execFile, never a shell), so parsing and argument
 // building stay unit-testable.
 import { existsSync } from 'node:fs'
@@ -16,13 +17,18 @@ import type {
   GitChange,
   GitCloneResult,
   GitCommit,
+  GitCreatePrArgs,
+  GitCreatePrResult,
   GitDiffResult,
   GitLogResult,
+  GitPrDraftResult,
   GitShowResult,
   GitStatus,
   GitWorktreeCheck,
-  GitWorktreeResult
+  GitWorktreeResult,
+  PrDraft
 } from '@shared/ipc-contract'
+import { PR_BODY_MAX, PR_TITLE_MAX } from '@shared/ipc-contract'
 
 /**
  * `slow`: a commit (hooks) or push (network) may take minutes, not the polling timeout. `env`
@@ -64,7 +70,7 @@ export function parseStatus(out: string): Omit<GitStatus, 'repo'> {
 }
 
 /** The output git gave before it outran the runner's buffer, or null for any other failure. */
-function overflowed(err: unknown): string | null {
+export function overflowed(err: unknown): string | null {
   const e = err as { code?: unknown; message?: unknown; stdout?: unknown }
   const over =
     e?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' || /maxBuffer/.test(String(e?.message))
@@ -266,6 +272,65 @@ export function explainWorktreeError(line: string, branch: string): string {
     : line
 }
 
+/** How a new worktree is made (Settings → Git and worktrees), as `WorktreeOptions` in git.rs. */
+export interface WorktreeOptions {
+  /** A new branch from `origin/<default branch>`, fetched first, instead of HEAD. */
+  fromRemote?: boolean
+  submodules?: 'none' | 'top' | 'recursive'
+}
+
+const BRANCH_LIKE = /^[A-Za-z0-9._/-]{1,100}$/
+
+/**
+ * Where a new branch from the remote starts: `origin/<its default branch>`, fetched first.
+ * `{ note }`: why it starts from HEAD instead (same lines as `remote_start` in git.rs).
+ */
+async function remoteStart(
+  run: GitRunner,
+  root: string
+): Promise<{ start: string } | { note: string }> {
+  const fromHead = (why: string): { note: string } => ({
+    note: `${why}, so the new branch starts from this folder's commit.`
+  })
+  const remotes = await run(['remote'], root).catch(() => '')
+  if (!remotes.split('\n').some((r) => r.trim() === 'origin'))
+    return fromHead('This repo has no origin remote')
+  const head = async (): Promise<string | null> => {
+    const r = await run(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], root).catch(
+      () => ''
+    )
+    const b = r.trim().startsWith('refs/remotes/origin/')
+      ? r.trim().slice('refs/remotes/origin/'.length)
+      : ''
+    return BRANCH_LIKE.test(b) && !b.startsWith('-') ? b : null
+  }
+  const known = await head()
+  try {
+    await run(
+      [
+        'fetch',
+        '--quiet',
+        '--no-tags',
+        '--no-recurse-submodules',
+        'origin',
+        ...(known ? [known] : [])
+      ],
+      root,
+      { slow: true }
+    )
+  } catch (err) {
+    return fromHead(`Couldn\u2019t fetch origin (${firstLine(err)})`)
+  }
+  for (const b of [known ?? (await head()), 'main', 'master']) {
+    if (!b) continue
+    const there = await run(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${b}`], root)
+      .then(() => true)
+      .catch(() => false)
+    if (there) return { start: `origin/${b}` }
+  }
+  return fromHead('origin has no default branch here')
+}
+
 export async function addWorktree(
   run: GitRunner,
   cwd: string,
@@ -276,7 +341,8 @@ export async function addWorktree(
   /** `local`/`remote`: open that branch (a remote one as a new local branch tracking it). */
   from: WorktreeFrom = 'new',
   /** A new branch starts at this commit instead of HEAD: every runner of a race (#168). */
-  base: string | null = null
+  base: string | null = null,
+  opts: WorktreeOptions = {}
 ): Promise<GitWorktreeResult> {
   if (!BRANCH_PATTERN.test(branch)) return { ok: false, error: 'Not a valid branch name.' }
   if (base !== null && (!COMMIT_ID.test(base) || from !== 'new'))
@@ -316,12 +382,23 @@ export async function addWorktree(
         error: explainWorktreeError(`'${local}' is already checked out at '${dir}'`, local)
       }
   }
+  const notes: string[] = []
+  // A new branch from the remote's default branch, never tracking it: a push then goes to a
+  // branch of its own name, not to main.
+  let start: string | null = null
+  if (from === 'new' && base === null && opts.fromRemote) {
+    const r = await remoteStart(run, root)
+    if ('start' in r) start = r.start
+    else notes.push(r.note)
+  }
   const args =
     from === 'local'
       ? ['worktree', 'add', dir, branch]
       : from === 'remote'
         ? ['worktree', 'add', '--track', '-b', local, dir, branch]
-        : ['worktree', 'add', '-b', branch, dir, ...(base ? [base] : [])]
+        : start
+          ? ['worktree', 'add', '--no-track', '-b', branch, dir, start]
+          : ['worktree', 'add', '-b', branch, dir, ...(base ? [base] : [])]
   try {
     // Slow: a big checkout and post-checkout hooks take longer than the status poll's timeout.
     await run(args, root, { slow: true })
@@ -335,7 +412,19 @@ export async function addWorktree(
     }
   }
   await markOwnWorktree(dir)
-  return { ok: true, dir }
+  const subs = opts.submodules ?? 'none'
+  if (subs !== 'none' && existsSync(path.join(dir, '.gitmodules'))) {
+    try {
+      await run(
+        ['submodule', 'update', '--init', ...(subs === 'recursive' ? ['--recursive'] : [])],
+        dir,
+        { slow: true }
+      )
+    } catch (err) {
+      notes.push(`Submodules weren\u2019t checked out: ${firstLine(err)}`)
+    }
+  }
+  return notes.length ? { ok: true, dir, note: notes.join(' ') } : { ok: true, dir }
 }
 
 /** A commit message git takes, or why it is refused. */
@@ -550,13 +639,13 @@ export async function switchBranch(
 }
 
 /** The branch checked out in `cwd`, or null on a detached HEAD. */
-async function currentBranch(run: GitRunner, cwd: string): Promise<string | null> {
+export async function currentBranch(run: GitRunner, cwd: string): Promise<string | null> {
   const b = (await run(['rev-parse', '--abbrev-ref', 'HEAD'], cwd)).trim()
   return b && b !== 'HEAD' ? b : null
 }
 
 /** `origin` when there is one, else the first remote. */
-async function pickRemote(run: GitRunner, cwd: string): Promise<string | null> {
+export async function pickRemote(run: GitRunner, cwd: string): Promise<string | null> {
   const remotes = (await run(['remote'], cwd))
     .split('\n')
     .map((r) => r.trim())
@@ -748,6 +837,211 @@ export async function pullRequestLink(
   }
 }
 
+// ---- Pull requests through gh (app-rs/crates/git/src/pr.rs) ---------------------------
+// gh runs as an argv array through its own runner, never a shell; its output is only parsed for
+// the link, never logged (`gh auth status` prints part of the token). github.com remotes only.
+
+/** Commit subjects put in a new pull request's body, at most. */
+export const PR_COMMITS_MAX = 50
+
+/** The web host of a remote URL (`github.com`, `gitlab.com`), or null for any other. */
+export function remoteHost(remoteUrl: string): string | null {
+  return (
+    /^(?:https:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)(github\.com|gitlab\.com)[:/][\w.-]+(?:\/[\w.-]+)+\/?$/.exec(
+      remoteUrl.trim()
+    )?.[1] ?? null
+  )
+}
+
+/** `for-each-ref --format=%(refname) refs/remotes/<remote>` → branch names, minus HEAD/current. */
+export function parseRemoteBranches(out: string, remote: string, current: string): string[] {
+  const prefix = `refs/remotes/${remote}/`
+  return out
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith(prefix))
+    .map((l) => l.slice(prefix.length))
+    .filter((b) => b && b !== 'HEAD' && b !== current)
+}
+
+/** The remote's HEAD (`symbolic-ref` output) when listed, else main, master, or the first. */
+export function defaultBase(symbolic: string, remote: string, bases: string[]): string {
+  const prefix = `refs/remotes/${remote}/`
+  const s = symbolic.trim()
+  const head = s.startsWith(prefix) ? s.slice(prefix.length) : ''
+  return [head, 'main', 'master'].find((b) => b && bases.includes(b)) ?? bases[0] ?? 'main'
+}
+
+/** The form's body: the commit subjects since the base, oldest first, as a list. */
+export function prBody(subjects: string): string {
+  return subjects
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, PR_COMMITS_MAX)
+    .map((s) => `- ${s}`)
+    .join('\n')
+}
+
+/** Why a title/body can't be sent, or null. */
+export function prTextProblem(title: string, body: string): string | null {
+  const t = title.trim()
+  if (!t) return 'Give the pull request a title.'
+  if ([...t].length > PR_TITLE_MAX || [...body].length > PR_BODY_MAX)
+    return 'The title or description is too long.'
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(t) || body.includes('\0'))
+    return 'The title can only be one line of text.'
+  return null
+}
+
+/** `gh pr create`'s argv: each value in its own `--flag=value` word, so `-…` stays text. */
+export function prCreateArgs(req: Omit<GitCreatePrArgs, 'paneId'>): string[] {
+  return [
+    'pr',
+    'create',
+    `--title=${req.title.trim()}`,
+    `--body=${req.body}`,
+    `--base=${req.base}`,
+    ...(req.draft ? ['--draft'] : [])
+  ]
+}
+
+/** The pull request link gh printed (the last `https://…/pull/N` word), or null. */
+export function parsePrUrl(out: string): string | null {
+  const words = out.split(/\s+/).map((w) => w.replace(/[.,]+$/, ''))
+  return words.reverse().find((w) => /^https:\/\/\S+\/pull\/\d+$/.test(w)) ?? null
+}
+
+const spawnFailed = (err: unknown): boolean => (err as { code?: unknown })?.code === 'ENOENT'
+
+/** gh's error as one line: its last line says what failed (earlier ones are warnings). */
+function ghError(err: unknown): string {
+  if (spawnFailed(err)) return 'gh is not installed.'
+  const e = err as { stderr?: string; message?: string }
+  const text = e.stderr?.trim() ? e.stderr : (e.message ?? '')
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  return (lines[lines.length - 1] ?? 'gh failed').slice(0, 300)
+}
+
+async function prTarget(
+  run: GitRunner,
+  cwd: string
+): Promise<{ branch: string; remote: string; github: boolean } | { error: string }> {
+  const branch = await currentBranch(run, cwd)
+  if (!branch) return { error: 'Not on a branch (detached HEAD).' }
+  const remote = await pickRemote(run, cwd)
+  if (!remote) return { error: 'This repository has no remote.' }
+  const url = await run(['remote', 'get-url', remote], cwd)
+  return { branch, remote, github: remoteHost(url) === 'github.com' }
+}
+
+async function remoteBranches(
+  run: GitRunner,
+  cwd: string,
+  remote: string,
+  branch: string
+): Promise<string[]> {
+  const out = await run(['for-each-ref', '--format=%(refname)', `refs/remotes/${remote}`], cwd)
+  return parseRemoteBranches(out, remote, branch)
+}
+
+/** Whether gh can make the pull request, and the form's starting values when it can. */
+export async function prDraft(
+  run: GitRunner,
+  gh: GitRunner,
+  cwd: string
+): Promise<GitPrDraftResult> {
+  try {
+    const t = await prTarget(run, cwd)
+    if ('error' in t) return { ok: false, error: t.error }
+    const draft: PrDraft = {
+      gh: 'not-github',
+      branch: t.branch,
+      base: '',
+      bases: [],
+      title: '',
+      body: ''
+    }
+    if (!t.github) return { ok: true, draft }
+    try {
+      await gh(['auth', 'status', '--hostname', 'github.com'], cwd)
+      draft.gh = 'ready'
+    } catch (err) {
+      draft.gh = spawnFailed(err) ? 'missing' : 'signed-out'
+    }
+    if (draft.gh !== 'ready') return { ok: true, draft }
+    const quiet = (p: Promise<string>): Promise<string> => p.catch(() => '')
+    draft.bases = await remoteBranches(run, cwd, t.remote, t.branch).catch(() => [])
+    const head = await quiet(run(['symbolic-ref', '--quiet', `refs/remotes/${t.remote}/HEAD`], cwd))
+    draft.base = defaultBase(head, t.remote, draft.bases)
+    draft.title =
+      [...(await quiet(run(['log', '-1', '--format=%s'], cwd))).trim()]
+        .slice(0, PR_TITLE_MAX)
+        .join('') || t.branch
+    if (draft.bases.includes(draft.base)) {
+      const range = `refs/remotes/${t.remote}/${draft.base}..HEAD`
+      const args = [
+        'log',
+        '--format=%s',
+        '--no-merges',
+        '--reverse',
+        `--max-count=${PR_COMMITS_MAX}`
+      ]
+      draft.body = prBody(await quiet(run([...args, range], cwd)))
+    }
+    return { ok: true, draft }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
+/**
+ * Pushes the branch if the remote lacks some of it, then `gh pr create` in `cwd`. The base must
+ * be one of the remote's branches as git lists them.
+ */
+export async function createPullRequest(
+  run: GitRunner,
+  gh: GitRunner,
+  cwd: string,
+  req: Omit<GitCreatePrArgs, 'paneId'>
+): Promise<GitCreatePrResult> {
+  const problem = prTextProblem(req.title, req.body)
+  if (problem) return { ok: false, error: problem }
+  try {
+    const t = await prTarget(run, cwd)
+    if ('error' in t) return { ok: false, error: t.error }
+    if (!t.github)
+      return { ok: false, error: 'Pull requests are made in the app for GitHub remotes only.' }
+    if (!(await remoteBranches(run, cwd, t.remote, t.branch)).includes(req.base))
+      return { ok: false, error: `${t.remote} has no branch ${req.base}.` }
+    const unpushed = await run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], cwd)
+      .then(async () => (await aheadBehind(run, cwd)).ahead > 0)
+      .catch(() => true)
+    if (unpushed) {
+      const pushed = await pushBranch(run, cwd)
+      if (!pushed.ok) return pushed
+    }
+    try {
+      const url = parsePrUrl(await gh(prCreateArgs(req), cwd, { slow: true }))
+      return url
+        ? { ok: true, url, existed: false }
+        : { ok: false, error: 'gh made no pull request link.' }
+    } catch (err) {
+      // A second Create, or one made elsewhere: gh names the open one.
+      const stderr = String((err as { stderr?: unknown })?.stderr ?? '')
+      const url = parsePrUrl(stderr)
+      if (url && stderr.includes('already exists')) return { ok: true, url, existed: true }
+      return { ok: false, error: ghError(err) }
+    }
+  } catch (err) {
+    return { ok: false, error: firstLine(err) }
+  }
+}
+
 /**
  * Whether `dir` is a linked worktree (not a repo's main checkout), its branch and how many
  * files in it are uncommitted, so the user can decide before it is removed.
@@ -861,7 +1155,7 @@ export async function cloneRepo(
   return { ok: true, dir, existing: false }
 }
 
-function firstLine(err: unknown): string {
+export function firstLine(err: unknown): string {
   const e = err as { stderr?: string; message?: string }
   const lines = (e.stderr || e.message || '')
     .split('\n')

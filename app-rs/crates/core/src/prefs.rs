@@ -23,6 +23,14 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("startInTray", Bool(false)),
     ("confirmCloseRunning", Bool(true)),
     ("keepAwake", Bool(false)),
+    ("inAppToasts", Bool(false)),
+    ("projectOrder", One(&["manual", "recent", "created"])),
+    ("chatOrder", One(&["recent", "created"])),
+    ("workingSection", Bool(false)),
+    ("quitKey", One(&["direct", "hold", "double"])),
+    ("confirmDeleteChat", Bool(true)),
+    ("usageShows", One(&["used", "left"])),
+    ("clock", One(&["locale", "12h", "24h"])),
     ("paneStyle", One(&["sheet", "cards"])),
     ("translucentMenus", Bool(false)),
     ("statusBar", Bool(false)),
@@ -30,8 +38,16 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("uiDensity", One(&["theme", "compact", "comfortable", "spacious"])),
     ("uiCorners", One(&["theme", "small", "medium", "large"])),
     ("uiMotion", One(&["theme", "on", "faster", "off"])),
+    ("chatLayout", One(&["theme", "lane", "classic"])),
     ("showUsageCard", Bool(true)),
     ("showChatCounts", Bool(true)),
+    ("sidebarStyle", One(&["list", "cards", "compact"])),
+    ("contrast", Int(50, 200, 100)),
+    ("chatWidth", One(&["comfortable", "wide", "full"])),
+    ("effortDisplay", One(&["label", "bars"])),
+    ("codeFont", One(&["theme", "JetBrains Mono", "System", "IBM Plex Mono", "Fira Code", "Cascadia Code"])),
+    ("codeTextSize", Num(0, &[0, 11, 12, 13, 14, 15])),
+    ("fontSmoothing", Bool(true)),
     ("notifyFinished", Bool(true)),
     ("notifyApproval", Bool(true)),
     ("notifyLogin", Bool(true)),
@@ -42,14 +58,18 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("quietHours", One(&["off", "on"])),
     ("quietFrom", Text(5, "22:00")),
     ("quietTo", Text(5, "07:00")),
-    ("sendWith", One(&["enter", "ctrl-enter"])),
+    ("sendWith", One(&["enter", "ctrl-enter", "ctrl-enter-multiline"])),
     ("whileWorking", One(&["steer", "queue"])),
     ("voiceLanguage", One(&["detect", "en", "km", "fr", "de", "es", "ja", "zh"])),
     ("chatTextSize", Num(0, &[0, 13, 14, 15, 16, 17])),
     ("thinkingView", One(&["collapsed", "hidden", "open"])),
     ("toolView", One(&["collapsed", "open"])),
+    ("chatToolCalls", One(&["all", "hideSuccessful", "zen", "hideAll"])),
     ("wrapCode", Bool(false)),
     ("showTimes", Bool(false)),
+    ("slashSkills", Bool(true)),
+    ("announce", One(&["status", "messages", "everything"])),
+    ("titleStatus", Bool(false)),
     ("switchOrder", One(&["list", "room"])),
     ("warnAt", Num(80, &[0, 70, 80, 90])),
     ("mcpAddTo", One(&["ask", "all"])),
@@ -67,12 +87,32 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("diffLayout", One(&["unified", "split"])),
     ("diffIgnoreWhitespace", Bool(false)),
     ("confirmPush", Bool(true)),
+    ("diffColors", One(&["red-green", "blue-orange"])),
+    ("diffCollapsed", Bool(false)),
+    ("openChangesAfterTurn", Bool(false)),
+    ("newChatWhere", One(&["folder", "worktree"])),
+    ("worktreeFromRemote", Bool(false)),
+    ("worktreeSubmodules", One(&["none", "recursive", "top"])),
+    ("worktreeCleanupDays", Num(0, &[0, 7, 30, 90])),
+    ("snoozePresets", Text(200, "1h, 18:00, tomorrow 09:00, mon 09:00")),
+    ("autoSettleDays", Num(0, &[0, 1, 3, 7, 14, 30])),
+    ("atLimitNoAccount", One(&["stop", "resumeAtReset", "snoozeUntilReset"])),
+    ("voiceTranslate", Bool(false)),
+    ("voiceFillers", Bool(false)),
+    ("voiceUnload", One(&["never", "2m", "5m", "15m", "1h"])),
+    ("readSpeed", Num(100, &[80, 100, 125, 150])),
+    ("readVoice", Text(100, "")),
+    ("activity", One(&["balanced", "performance", "battery"])),
+    ("cliArgsClaude", Text(1000, "")),
+    ("cliArgsCodex", Text(1000, "")),
+    ("cliArgsAgy", Text(1000, "")),
     ("unpairIdleDays", Num(0, &[0, 30, 90])),
     ("usageKeepDays", Num(90, &[0, 30, 90, 365])),
     ("checkpointKeepDays", Num(0, &[0, 7, 30])),
     ("shareUsageStats", Bool(true)),
     ("channel", One(&["stable", "beta"])),
     ("backgroundDownload", Bool(false)),
+    ("updateAlerts", One(&["notify", "bar", "off"])),
 ];
 
 impl Pref {
@@ -128,6 +168,21 @@ pub fn text<'a>(prefs: &'a Map<String, Value>, key: &str) -> &'a str {
     prefs.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
+/// A background poll's interval under the `activity` option (src/shared/background-activity.ts):
+/// balanced keeps `base_ms`, performance halves it, battery triples it.
+pub fn activity_interval_ms(prefs: &Map<String, Value>, base_ms: u64) -> u64 {
+    match text(prefs, "activity") {
+        "performance" => base_ms / 2,
+        "battery" => base_ms * 3,
+        _ => base_ms,
+    }
+}
+
+/// Battery: background polls wait while the window is hidden.
+pub fn activity_pauses_hidden(prefs: &Map<String, Value>) -> bool {
+    text(prefs, "activity") == "battery"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +202,17 @@ mod tests {
         assert_eq!(text(&p, "paneStyle"), "cards");
         assert_eq!((number(&p, "none"), text(&p, "none")), (0, ""));
         assert_eq!(parse_prefs(None), parse_prefs(Some(&json!([]))));
+    }
+
+    #[test]
+    fn activity_scales_the_polls_and_battery_pauses_them_while_hidden() {
+        let p = |a: &str| parse_prefs(Some(&json!({ "activity": a })));
+        assert_eq!(activity_interval_ms(&parse_prefs(None), 120_000), 120_000);
+        assert_eq!(activity_interval_ms(&p("performance"), 120_000), 60_000);
+        assert_eq!(activity_interval_ms(&p("battery"), 120_000), 360_000);
+        assert_eq!(activity_interval_ms(&p("nonsense"), 5000), 5000);
+        assert!(activity_pauses_hidden(&p("battery")));
+        assert!(!activity_pauses_hidden(&p("balanced")));
+        assert!(!activity_pauses_hidden(&p("performance")));
     }
 }

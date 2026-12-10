@@ -37,6 +37,8 @@ export interface UsageBucket {
   paneId: string
   /** The chat's title when it last ran. */
   title: string
+  /** The model the CLI said it ran; null in buckets written before it was kept. */
+  model: string | null
   costUsd: number
   input: number
   output: number
@@ -56,6 +58,8 @@ export const USAGE_DAYS = 90
 /** More than this in usage.json and it isn't read at all. */
 export const USAGE_BUCKETS_MAX = 50_000
 export const EMPTY_USAGE: UsageData = { buckets: [], limits: {} }
+/** A model id longer than this is kept as null (unknown). */
+export const USAGE_MODEL_MAX = 100
 
 const num = z.number().finite().min(0).catch(0)
 const windowSchema = z
@@ -71,6 +75,7 @@ export const usageDataSchema = z.object({
         workspaceId: z.string().max(64).nullable(),
         paneId: z.string().min(1).max(64),
         title: z.string().max(200).catch(''),
+        model: z.string().min(1).max(USAGE_MODEL_MAX).nullable().catch(null),
         costUsd: num,
         input: num,
         output: num,
@@ -108,7 +113,11 @@ export function dayKeyBefore(now: number, n: number): string {
   return dayKey(d.getTime())
 }
 
-/** Adds one turn to its day/account/project/chat bucket. */
+/** A turn's model as a bucket keeps it: the CLI's id, or null when missing or too long. */
+export const bucketModel = (m: string | null): string | null =>
+  m && m.length <= USAGE_MODEL_MAX ? m : null
+
+/** Adds one turn to its day/account/project/chat/model bucket. */
 export function addTurn(
   data: UsageData,
   t: {
@@ -122,13 +131,15 @@ export function addTurn(
 ): UsageData {
   const day = dayKey(t.at)
   const u = t.usage
+  const model = bucketModel(u.model)
   let found = false
   const buckets = data.buckets.map((b) => {
     if (
       b.day !== day ||
       b.paneId !== t.paneId ||
       b.accountId !== t.accountId ||
-      b.workspaceId !== t.workspaceId
+      b.workspaceId !== t.workspaceId ||
+      b.model !== model
     )
       return b
     found = true
@@ -151,6 +162,7 @@ export function addTurn(
       workspaceId: t.workspaceId,
       paneId: t.paneId,
       title: t.title,
+      model,
       costUsd: u.costUsd ?? 0,
       input: u.input,
       output: u.output,
@@ -169,8 +181,9 @@ export function pruneUsage(data: UsageData, now: number, keepDays = USAGE_DAYS):
   return { ...data, buckets }
 }
 
-export type UsageRange = 'today' | '7d' | '30d'
-export const RANGE_DAYS: Record<UsageRange, number> = { today: 1, '7d': 7, '30d': 30 }
+/** Buckets are per local day: "24h" is today's, the others that many days up to today. */
+export type UsageRange = '24h' | '7d' | '30d' | '90d'
+export const RANGE_DAYS: Record<UsageRange, number> = { '24h': 1, '7d': 7, '30d': 30, '90d': 90 }
 
 export interface UsageTotals {
   costUsd: number
@@ -273,4 +286,86 @@ export function summarizeUsage(data: UsageData, range: UsageRange, now: number):
 export function liveWindow(w: UsageWindow | null, now: number): UsageWindow | null {
   if (!w) return null
   return w.resetsAt <= now ? { utilization: 0, resetsAt: w.resetsAt } : w
+}
+
+/** One row of a range's breakdown: an account, a model, or everything. */
+export interface UsageRow {
+  /** The account id or model; null: none recorded (an old bucket, a shell). */
+  key: string | null
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  /** All four added up. */
+  tokens: number
+  costUsd: number
+  turns: number
+  unpriced: number
+}
+
+export interface UsageBreakdown {
+  total: UsageRow
+  /** Most expensive first, then most tokens. */
+  accounts: UsageRow[]
+  models: UsageRow[]
+}
+
+const emptyRow = (key: string | null): UsageRow => ({
+  key,
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  tokens: 0,
+  costUsd: 0,
+  turns: 0,
+  unpriced: 0
+})
+
+function addBucket(r: UsageRow, b: UsageBucket): void {
+  r.input += b.input
+  r.output += b.output
+  r.cacheRead += b.cacheRead
+  r.cacheWrite += b.cacheWrite
+  r.tokens += tokensOf(b)
+  r.costUsd += b.costUsd
+  r.turns += b.turns
+  r.unpriced += b.unpriced
+}
+
+/**
+ * How much of the prompt came from the cache: read / (fresh input + read + written), 0–1.
+ * Every CLI reports input without the cached part (codex's is taken apart in its adapter).
+ * null with no prompt tokens at all.
+ */
+export function cacheHitRate(
+  t: Pick<UsageRow, 'input' | 'cacheRead' | 'cacheWrite'>
+): number | null {
+  const prompt = t.input + t.cacheRead + t.cacheWrite
+  return prompt > 0 ? t.cacheRead / prompt : null
+}
+
+/** The range's totals with the token kinds apart, per account and per model. */
+export function usageBreakdown(data: UsageData, range: UsageRange, now: number): UsageBreakdown {
+  const from = dayKeyBefore(now, RANGE_DAYS[range] - 1)
+  const total = emptyRow(null)
+  const accounts = new Map<string | null, UsageRow>()
+  const models = new Map<string | null, UsageRow>()
+  const into = (m: Map<string | null, UsageRow>, key: string | null): UsageRow => {
+    let r = m.get(key)
+    if (!r) m.set(key, (r = emptyRow(key)))
+    return r
+  }
+  for (const b of data.buckets) {
+    if (b.day < from) continue
+    addBucket(total, b)
+    addBucket(into(accounts, b.accountId), b)
+    addBucket(into(models, b.model), b)
+  }
+  const order = (x: UsageRow, y: UsageRow): number => y.costUsd - x.costUsd || y.tokens - x.tokens
+  return {
+    total,
+    accounts: [...accounts.values()].sort(order),
+    models: [...models.values()].sort(order)
+  }
 }

@@ -306,6 +306,12 @@ describe('claude chat adapter', () => {
       kind: 'other',
       subtitle: 'hello'
     })
+    // A proposed plan goes as its markdown (the plan card), not as JSON.
+    expect(describeClaudeTool('ExitPlanMode', { plan: '# Fix\n- a "b"' })).toEqual({
+      kind: 'other',
+      subtitle: '# Fix',
+      preview: { type: 'code', text: '# Fix\n- a "b"' }
+    })
   })
 
   it('sends pasted images as base64 blocks before the text', () => {
@@ -818,6 +824,32 @@ describe('chat sessions', () => {
     expect(events.filter((e) => e.t === 'busy').at(-1)).toEqual({ t: 'busy', busy: false })
     expect(sessions.busyCount).toBe(0)
     await sessions.stopAll()
+  })
+
+  it('alive lists running processes with busy and start time; a stopped one is gone', async () => {
+    const children = [new FakeChild(), new FakeChild()]
+    let n = 0
+    let t = 1000
+    const sessions = new ChatSessions({
+      spawn: () => children[n++] as unknown as ChatChild,
+      emit: () => {},
+      stopGraceMs: 50,
+      now: () => t
+    })
+    const launch = { file: 'claude', args: [], cwd: '/', env: {} }
+    sessions.start('b', launch, createClaudeAdapter())
+    t = 500
+    sessions.start('a-side', launch, createClaudeAdapter())
+    sessions.send('b', 'hi', [])
+    expect(sessions.alive()).toEqual([
+      { paneId: 'a-side', pid: 4242, busy: false, startedAt: 500 },
+      { paneId: 'b', pid: 4242, busy: true, startedAt: 1000 }
+    ])
+    const stopped = sessions.stop('b')
+    expect(sessions.alive().map((x) => x.paneId)).toEqual(['a-side'])
+    await stopped
+    await sessions.stopAll()
+    expect(sessions.alive()).toEqual([])
   })
 
   it('interrupt goes over the pipe, not a signal', async () => {

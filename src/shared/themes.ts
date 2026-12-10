@@ -81,6 +81,8 @@ export const THEME_DEPTH = ['flat', 'soft', 'deep'] as const
 export const THEME_DENSITY = { compact: 0.85, comfortable: 1, spacious: 1.15 } as const
 /** Animation: `prefers-reduced-motion` always wins over `on`. */
 export const THEME_MOTION = ['on', 'reduced', 'off'] as const
+/** Chat layout (`data-layout`): `lane` is a centered reading column with right-hand bubbles. */
+export const THEME_LAYOUT = ['classic', 'lane'] as const
 export const CHAT_TEXT_MIN = 13
 export const CHAT_TEXT_MAX = 17
 
@@ -96,6 +98,7 @@ export interface ThemeStyle {
   motion?: (typeof THEME_MOTION)[number]
   /** A faint accent glow over the window frame. */
   frameGradient?: boolean
+  layout?: (typeof THEME_LAYOUT)[number]
 }
 
 /** A theme as a file holds it (and as the built-ins are written). */
@@ -176,7 +179,8 @@ export const themeFileSchema = z.object({
       depth: z.enum(THEME_DEPTH).optional(),
       density: z.enum(['compact', 'comfortable', 'spacious']).optional(),
       motion: z.enum(THEME_MOTION).optional(),
-      frameGradient: z.boolean().optional()
+      frameGradient: z.boolean().optional(),
+      layout: z.enum(THEME_LAYOUT).optional()
     })
     .strict()
     .optional()
@@ -214,6 +218,54 @@ const ansi = (a: string[]): Record<AnsiName, string> =>
 
 // prettier-ignore
 export const BUILT_IN_THEMES: AppTheme[] = [
+  {
+    id: 'carbon',
+    builtIn: true,
+    name: 'Carbon',
+    style: {
+      font: 'System', radius: 'medium', depth: 'flat', border: 'thin', chatTextSize: 14, layout: 'lane'
+    },
+    mode: 'dark',
+    colors: {
+      bg: '#000000', sidebar: '#000000', panel: '#111111', raised: '#1e1e1e',
+      line: '#1a1a1a', lineStrong: '#262626', text: '#f5f5f5', muted: '#a3a3a3', faint: '#969696',
+      accent: '#3b6ff0', accentText: '#8fb0ff', accentFill: '#3a6cec', accentFillHover: '#2f5fd6',
+      onAccent: '#ffffff', terminal: '#000000', ok: '#34d399', warn: '#fbbf24', err: '#f87171',
+      info: '#60a5fa', selection: '#161616', hover: '#121212', frame: '#000000',
+      userBubble: '#1e1e1e', codeBlock: '#0d0d0d', diffAdd: '#34d3991f', diffDel: '#f871711f'
+    },
+    terminal: {
+      background: '#000000', foreground: '#f5f5f5', cursor: '#8fb0ff', selection: '#3b6ff061',
+      ...ansi([
+        '#1a1a1a', '#f87171', '#34d399', '#fbbf24', '#60a5fa', '#c084fc', '#22d3ee', '#e5e5e5',
+        '#737373', '#fca5a5', '#6ee7b7', '#fde68a', '#93c5fd', '#d8b4fe', '#67e8f9', '#ffffff'
+      ])
+    }
+  },
+  {
+    id: 'carbon-light',
+    builtIn: true,
+    name: 'Carbon Light',
+    style: {
+      font: 'System', radius: 'medium', depth: 'flat', border: 'thin', chatTextSize: 14, layout: 'lane'
+    },
+    mode: 'light',
+    colors: {
+      bg: '#fcfcfc', sidebar: '#fafafa', panel: '#ffffff', raised: '#f4f4f5',
+      line: '#e4e4e7', lineStrong: '#d4d4d8', text: '#18181b', muted: '#52525b', faint: '#63636b',
+      accent: '#1f4fd6', accentText: '#1a44b8', accentFill: '#1f4fd6', accentFillHover: '#1a44b8',
+      onAccent: '#ffffff', terminal: '#fcfcfc', ok: '#04694c', warn: '#9a4a06', err: '#b91c1c',
+      info: '#1d4ed8', selection: '#f0f0f1', hover: '#f4f4f5', frame: '#fafafa',
+      userBubble: '#ebebed', codeBlock: '#fafafa', diffAdd: '#0478571a', diffDel: '#b91c1c1a'
+    },
+    terminal: {
+      background: '#fcfcfc', foreground: '#18181b', cursor: '#1a44b8', selection: '#1f4fd638',
+      ...ansi([
+        '#18181b', '#b91c1c', '#047857', '#b45309', '#1d4ed8', '#7e22ce', '#0e7490', '#d4d4d8',
+        '#71717a', '#dc2626', '#059669', '#d97706', '#2563eb', '#9333ea', '#0891b2', '#52525b'
+      ])
+    }
+  },
   {
     id: 'wg-graphite-dark',
     builtIn: true,
@@ -458,10 +510,10 @@ export const BUILT_IN_THEMES: AppTheme[] = [
   }
 ]
 
-/** The themes a new install starts with (#175); existing configs keep the ones they saved. */
+/** The themes a new install starts with (Carbon; Graphite in #175); existing configs keep theirs. */
 export const NEW_INSTALL_THEME_ID: Record<ThemeName, string> = {
-  dark: 'wg-graphite-dark',
-  light: 'wg-graphite-light'
+  dark: 'carbon',
+  light: 'carbon-light'
 }
 
 /** The theme a mode falls back to when the picked one is gone. */
@@ -640,16 +692,57 @@ export function styleVars(t: ThemeFile): Record<string, string> {
 /** How long motion takes, as a factor on every duration. */
 export const MOTION_TIME = { on: '1', faster: '0.5' } as const
 
+/**
+ * Variables only an Appearance option sets: without it the stylesheet's own fallback applies
+ * (`var(--code-size, 12.5px)`), so the app removes them when the option goes back to default.
+ */
+export const OPTION_ONLY_VARS = ['--font-code', '--code-size'] as const
+
 /** The Appearance options that replace the theme's own style ('theme' leaves it alone). */
 export function styleOverrides(
-  p: Pick<Prefs, 'uiFont' | 'uiDensity' | 'uiCorners' | 'chatTextSize'>
+  p: Pick<
+    Prefs,
+    'uiFont' | 'uiDensity' | 'uiCorners' | 'chatTextSize' | 'codeFont' | 'codeTextSize'
+  >
 ): Record<string, string> {
   return {
     ...(p.uiFont === 'theme' ? {} : { '--font-ui': UI_FONTS[p.uiFont] }),
     ...(p.uiDensity === 'theme' ? {} : { '--dens': String(THEME_DENSITY[p.uiDensity]) }),
     ...(p.uiCorners === 'theme' ? {} : { '--rs': String(THEME_RADIUS[p.uiCorners]) }),
-    ...(p.chatTextSize ? { '--chat-size': `${p.chatTextSize}px` } : {})
+    ...(p.chatTextSize ? { '--chat-size': `${p.chatTextSize}px` } : {}),
+    // Code in chats: code blocks, inline code and the steps' commands and diffs.
+    ...(p.codeFont === 'theme' ? {} : { '--font-code': MONO_FONTS[p.codeFont] }),
+    ...(p.codeTextSize ? { '--code-size': `${p.codeTextSize}px` } : {})
   }
+}
+
+/** The colors Appearance → Contrast moves, and how much of the move each one takes. */
+const CONTRAST_VARS: readonly [string, number][] = [
+  ['--mu', 1],
+  ['--fa', 1],
+  ['--line', 0.5],
+  ['--line2', 0.5]
+]
+
+/**
+ * Appearance → Contrast (`contrast`, percent): muted and faint text and the lines, mixed toward
+ * the text color above 100 and toward the background below it, from the theme's own values in
+ * `vars`. 100 changes nothing. Lines move half as far, so they stay lines.
+ */
+export function contrastVars(
+  vars: Readonly<Record<string, string>>,
+  contrast: number
+): Record<string, string> {
+  if (contrast === 100) return {}
+  const toward = contrast > 100 ? 'var(--tx)' : 'var(--bg)'
+  const k = Math.min(1, Math.abs(contrast - 100) / 100)
+  const out: Record<string, string> = {}
+  for (const [name, share] of CONTRAST_VARS) {
+    const own = vars[name]
+    if (!own) continue
+    out[name] = `color-mix(in srgb, ${toward} ${Math.round(k * share * 100)}%, ${own})`
+  }
+  return out
 }
 
 /** `#rrggbb[aa]` → `rgba(…)`; xterm and color math want one form. */

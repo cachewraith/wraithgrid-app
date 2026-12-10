@@ -1,0 +1,460 @@
+/* Sidebar styles (Settings → Appearance → Sidebar, `sidebarStyle`): Cards and Compact chat
+   rows. List has no rules here: it is today's row. Everything is under `.side[data-side-style]`
+   and loaded after lane.css, so it wins over parts.css/lane.css row sizes without touching them.
+   List and Compact are plain rows (a rounded hover/selected fill); Cards are bordered cards with
+   a small shadow (asked for). A state is always a word or an icon beside its color. The selected chat's title is bold in every style (list: 500). */
+
+.side[data-side-style] .side-chats {
+  container: side-chats / inline-size;
+}
+.side[data-side-style] .sch-wrap > .side-chat .sch-t {
+  min-width: 0;
+}
+
+/* ---- Cards: a bordered card per chat ------------------------------------------------------
+   One elevation step for every card: a 1px border, 10px corners and a small shadow. On a dark
+   sheet a shadow hardly shows, so the card is carried by its lifted fill and a visible border
+   (`--line2`) with a faint top highlight; on a light one it is a white card on a hairline with
+   a soft two-layer shadow. States never move the card: hover = stronger border and shadow (dark:
+   a slightly lighter fill); pressed looks chosen; selected = an accent-tinted fill and border
+   with a bold title (no edge bar: it fought the rounded corner); keyboard focus = the solid
+   focus ring. Every card has two lines of text: the title (wraps to two lines), then state and
+   branch (else the account) with the time on the right; the hover buttons take the time's
+   place, so nothing moves. The project row is the group's header (semibold), the card title its
+   item (regular; bold when selected). */
+
+:root {
+  --card-line: var(--line2);
+  --card-line-hover: color-mix(in srgb, var(--line2) 86%, var(--tx));
+  --card-hover: color-mix(in srgb, var(--panel) 96%, var(--tx));
+  --card-on: color-mix(in srgb, var(--panel) 90%, var(--tx));
+  --card-sh: 0 1px 2px rgb(0 0 0 / 50%), inset 0 1px 0 rgb(255 255 255 / 4%);
+  --card-sh-hover: 0 2px 6px -1px rgb(0 0 0 / 60%), inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+:root[data-theme='light'] {
+  --card-line: var(--line);
+  --card-line-hover: var(--line2);
+  --card-hover: var(--panel);
+  --card-on: color-mix(in srgb, var(--panel) 93%, var(--acc));
+  --card-sh: 0 1px 2px rgb(0 0 0 / 6%), 0 1px 3px -1px rgb(0 0 0 / 8%);
+  --card-sh-hover: 0 2px 4px rgb(0 0 0 / 7%), 0 4px 10px -4px rgb(0 0 0 / 12%);
+}
+
+/* A project's cards hang under it: the mark under the project's folder icon, the title under
+   its name (8px padding + 15px = the icon's left edge minus the card's border and padding). */
+.side[data-side-style='cards'] .side-chats:not(.side-pins) {
+  padding-left: 15px;
+  /* More room after a project's cards than between them: the groups read as groups. */
+  padding-bottom: 10px;
+}
+.side[data-side-style='cards'] .sch-wrap + .sch-wrap {
+  margin-top: 6px;
+}
+.side[data-side-style='cards'] .side-chats > .sch-wrap:first-child {
+  margin-top: 4px;
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat {
+  display: block;
+  height: auto;
+  min-height: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--card-line);
+  border-radius: calc(10px * var(--rs, 1));
+  background: var(--panel);
+  box-shadow: var(--card-sh);
+  font-size: 13px;
+  line-height: 20px;
+  transition:
+    border-color var(--t-fast, 0.15s),
+    background-color var(--t-fast, 0.15s),
+    box-shadow var(--t-fast, 0.15s);
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat:hover {
+  border-color: var(--card-line-hover);
+  background: var(--card-hover);
+  box-shadow: var(--card-sh-hover);
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat:is(:active, .press) {
+  background: var(--card-on);
+  box-shadow: var(--card-sh);
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat.on {
+  border-color: color-mix(in srgb, var(--acc) 70%, var(--line2));
+  background: color-mix(in srgb, var(--acc) 10%, var(--panel));
+  box-shadow: var(--card-sh);
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat:focus-visible {
+  outline: 2px solid var(--acct);
+  outline-offset: 1px;
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat .sch-t {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--tx);
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat:is(.on, .press) .sch-t {
+  font-weight: 600;
+}
+.side[data-side-style='cards'] .ws-name {
+  font-weight: 600;
+}
+/* Inside: the mark in its own column beside the title (also when the project line sits above
+   it), every other line under the title. */
+.sc-card {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 3px;
+  align-items: start;
+}
+.sc-body {
+  display: contents;
+}
+.sc-body > * {
+  grid-column: 2;
+}
+.sc-mark {
+  display: grid;
+  grid-row: 1;
+  grid-column: 1;
+  place-items: center;
+  height: 18px;
+}
+.sc-card:has(> .sc-body > .sc-meta) > .sc-mark {
+  grid-row: 2;
+}
+.sc-mark .provider-logo,
+.sc-mark > .i {
+  flex: none;
+}
+.sc-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fa);
+}
+/* The title wraps to two lines before it is cut. */
+.side[data-side-style='cards'] .sc-body > .sch-t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 18px;
+}
+.side[data-side-style] .sc-l3 .sch-when {
+  flex: none;
+  margin-left: auto;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fa);
+}
+/* Hovered or focused: the buttons sit on the second line where the time was. */
+.side[data-side-style='cards'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-l3 {
+  padding-right: calc(var(--sch-acts, 1) * 25px - 4px);
+}
+.side[data-side-style='cards'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-l3 .sch-when {
+  display: none;
+}
+.side[data-side-style='cards'] .sch-acts {
+  top: auto;
+  bottom: 4px;
+  right: 6px;
+  margin-top: 0;
+}
+/* Narrow cards: two buttons below a 224px card, one below 161px (the rest stay in the card's
+   menu), so the state and branch keep their room. */
+@container side-chats (width < 224px) {
+  .side[data-side-style='cards'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-l3 {
+    padding-right: calc(min(var(--sch-acts, 1), 2) * 25px - 4px);
+  }
+  .side[data-side-style='cards'] .sch-acts > :nth-child(n + 3) {
+    display: none;
+  }
+}
+@container side-chats (width < 161px) {
+  .side[data-side-style='cards'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-l3 {
+    padding-right: 21px;
+  }
+  .side[data-side-style='cards'] .sch-acts > :nth-child(n + 2) {
+    display: none;
+  }
+}
+/* "Snoozed (1)": its chevron under the cards' marks, its words under their titles. */
+.side[data-side-style='cards'] .side-chats > .side-chat.side-grp {
+  gap: 10px;
+  padding-left: 13px;
+}
+.sc-l3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 16px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--fa);
+  white-space: nowrap;
+}
+.sc-l3 .sch-st {
+  display: inline-block;
+  flex: none;
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.sc-st {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.sc-st .i {
+  width: 12px;
+  height: 12px;
+}
+.sc-st.warn {
+  color: var(--warn);
+}
+.sc-st.done {
+  color: var(--ok);
+}
+.sc-st.bad {
+  color: var(--err);
+}
+/* Line 3 gives way whole, never cutting a word off: what has no room wraps onto a hidden second
+   line. First the change count (once the branch name would drop below ~8 letters), then the
+   branch itself (below ~5) and the pull request; the tooltip names the branch. The state word
+   always stays. */
+.sc-l3 {
+  flex-wrap: wrap;
+}
+.sc-br {
+  display: inline-flex;
+  flex: 1 1 calc(16px + 5ch);
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  column-gap: 4px;
+  min-width: 0;
+  max-width: max-content;
+  height: 16px;
+  overflow: hidden;
+}
+.sc-br .i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.sc-brn {
+  flex: 1 1 8ch;
+  min-width: 5ch;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc-ch,
+.sc-pr {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+/* Nothing else to say: the account, cut before the time or the hover buttons. */
+.sc-acct {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The change count is its own item, not part of the branch name. */
+.sc-ch {
+  margin-left: 4px;
+}
+
+/* ---- Compact: one 26px line ---------------------------------------------------------------- */
+
+.side[data-side-style='compact'] .sch-wrap > .side-chat,
+.side[data-side-style='compact'] .side-chats > .side-chat {
+  height: calc(26px * var(--dens, 1));
+  gap: 6px;
+  padding: 0 8px 0 24px;
+  font-size: 13px;
+}
+.side[data-side-style='compact'] .side-pins .sch-wrap > .side-chat {
+  padding-left: 10px;
+}
+.side[data-side-style='compact'] .sch-wrap > .side-chat .sch-st {
+  font-size: 12px;
+}
+/* The dot keeps its place when idle (no color, nothing to say), so titles never shift. */
+.sc-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+}
+.sc-dot.working {
+  background: var(--ok);
+}
+.sc-dot.warn {
+  background: var(--warn);
+}
+.sc-dot.done {
+  background: var(--ok);
+}
+.sc-dot.bad {
+  background: var(--err);
+}
+/* Hovered: the buttons, and nothing else beside the title (the dot hides with its word, never
+   left alone as a color). */
+.side[data-side-style='compact'] .sch-wrap:is(:hover, :focus-within, .menu) > .side-chat {
+  padding-right: calc(var(--sch-acts, 1) * 23px + 9px);
+}
+.side[data-side-style='compact']
+  .sch-wrap:is(:hover, :focus-within, .menu)
+  > .side-chat
+  :is(.sch-st, .sc-st, .sch-when, .sch-pj) {
+  display: none;
+}
+.side[data-side-style='compact'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-dot {
+  visibility: hidden;
+}
+/* The title keeps ~60% of the row on hover (lib/sidebar-style.ts `hoverButtons`, 36px fixed):
+   narrower rows show fewer buttons; the rest stay in the row's menu. */
+@container side-chats (width < 285px) {
+  .side[data-side-style='compact'] .sch-wrap:is(:hover, :focus-within, .menu) > .side-chat {
+    padding-right: calc(min(var(--sch-acts, 1), 2) * 23px + 9px);
+  }
+  .side[data-side-style='compact'] .sch-acts > :nth-child(n + 3) {
+    display: none;
+  }
+}
+@container side-chats (width < 228px) {
+  .side[data-side-style='compact'] .sch-wrap:is(:hover, :focus-within, .menu) > .side-chat {
+    padding-right: 32px;
+  }
+  .side[data-side-style='compact'] .sch-acts > :nth-child(n + 2) {
+    display: none;
+  }
+}
+
+/* ---- Settings → Appearance → Sidebar: a small drawing of each style ------------------------- */
+
+.ss-pick {
+  display: flex;
+  gap: 8px;
+}
+.ss-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 112px;
+  padding: 6px;
+  border: 0;
+  border-radius: calc(8px * var(--rs, 1));
+  background: none;
+  color: var(--mu);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ss-opt:hover {
+  background: color-mix(in srgb, var(--tx) 5.5%, transparent);
+}
+.ss-opt[aria-checked='true'] {
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+  color: var(--tx);
+  font-weight: 600;
+}
+.ss-opt:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--acct);
+}
+.ss-pv {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  height: 58px;
+  padding: 6px;
+  overflow: hidden;
+  border-radius: calc(6px * var(--rs, 1));
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.ss-pv i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tx) 22%, transparent);
+}
+.ss-pv i.m {
+  width: 45%;
+  background: color-mix(in srgb, var(--tx) 12%, transparent);
+}
+.ss-pv i.t {
+  width: 80%;
+}
+.ss-pv .ss-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ss-pv .ss-row > i {
+  flex: 1;
+}
+.ss-pv .ss-mk {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tx) 30%, transparent);
+}
+.ss-pv.list {
+  gap: 7px;
+}
+.ss-pv.cards {
+  gap: 3px;
+}
+/* A card drawn small, two of them fitting the drawing: dark previews lift it over the option's
+   fill with a brighter edge, light ones are white on a hairline. */
+.ss-pv.cards .ss-card {
+  padding: 4px 5px;
+  border: 1px solid color-mix(in srgb, var(--tx) 12%, transparent);
+  border-radius: calc(5px * var(--rs, 1));
+  background: color-mix(in srgb, var(--tx) 7%, transparent);
+  box-shadow: var(--card-sh);
+}
+:root[data-theme='light'] .ss-pv.cards .ss-card {
+  border-color: var(--card-line);
+  background: var(--panel);
+}
+.ss-pv.cards .ss-card > i.m {
+  margin-left: 10px;
+}
+.ss-pv .ss-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ss-pv.compact {
+  gap: 5px;
+}
+
+/* Compact rows are 26px tall: their hover buttons stay 22px (list and cards use 24px), which
+   `hoverButtons` counts as 23px each with the gap. */
+.side[data-side-style='compact'] :is(.sch-pin, .sch-act) {
+  width: 22px;
+  height: 22px;
+}
+.side[data-side-style='compact'] .sch-acts {
+  margin-top: -11px;
+}

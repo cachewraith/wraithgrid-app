@@ -22,6 +22,7 @@ import {
 } from './icons'
 import { ContextMenu, type MenuItem, type MenuPoint } from './ContextMenu'
 import { GitButton } from './GitButton'
+import { ActionsButton } from './ActionsButton'
 import { useTitleDoubleClick, WindowControls } from './TitleBar'
 import { UsageButton } from './UsageView'
 import { useSegThumb } from '../lib/seg-thumb'
@@ -54,6 +55,7 @@ export function TopBar() {
       <header className="top" onDoubleClick={onDoubleClick}>
         <span className="top-title">{ws.name}</span>
         <span className="top-sub">Project</span>
+        <ActionsButton />
         <div className="top-sp" />
         {ws.panes.length ? (
           <button className="btn" onClick={() => actions.setView('grid')}>
@@ -87,11 +89,13 @@ export function TopBar() {
                 ? 'MCP servers'
                 : view === 'usage'
                   ? 'Usage'
-                  : view === 'scheduled'
-                    ? 'Scheduled'
-                    : view === 'race'
-                      ? 'Race'
-                      : 'Settings'}
+                  : view === 'running'
+                    ? 'Running'
+                    : view === 'scheduled'
+                      ? 'Scheduled'
+                      : view === 'race'
+                        ? 'Race'
+                        : 'Settings'}
         </span>
         <div className="top-sp" />
         <UtilityButtons />
@@ -141,6 +145,7 @@ export function TopBar() {
       </span>
       {hiddenCount > 0 ? <HiddenChip count={hiddenCount} /> : null}
       <GitButton />
+      <ActionsButton />
       <div className="top-sp" />
       {empty ? null : (
         <LayoutPresets>
@@ -192,13 +197,24 @@ export function HiddenChip({ count }: { count: number }) {
 }
 
 /** The layout preset buttons (and whatever follows them in the same group). */
-export function LayoutPresets({ children }: { children?: React.ReactNode }) {
+export function LayoutPresets({
+  children,
+  className
+}: {
+  children?: React.ReactNode
+  className?: string
+}) {
   const actions = useActions()
   const preset = useApp((s) => detectPreset(activeWorkspace(s).layout))
   const ref = useRef<HTMLDivElement>(null)
   useSegThumb(ref, preset)
   return (
-    <div className="seg thumb" role="group" aria-label="Layout preset" ref={ref}>
+    <div
+      className={`seg thumb${className ? ` ${className}` : ''}`}
+      role="group"
+      aria-label="Layout preset"
+      ref={ref}
+    >
       {PRESETS.map((p) => (
         <button
           key={p.id}
@@ -213,6 +229,49 @@ export function LayoutPresets({ children }: { children?: React.ReactNode }) {
       ))}
       {children}
     </div>
+  )
+}
+
+/**
+ * The layout presets as one "Layout" button with a menu: a lone chat's row shows it in place
+ * of the preset buttons when it runs short (refresh.css), so the title and branch keep room.
+ */
+export function LayoutMenu() {
+  const actions = useActions()
+  const preset = useApp((s) => detectPreset(activeWorkspace(s).layout))
+  const [menu, setMenu] = useState<MenuPoint | null>(null)
+  const current = PRESETS.find((p) => p.id === preset)
+  const label = `Layout${current ? `: ${current.label}` : ''}`
+  return (
+    <>
+      <button
+        className={`top-git lay-menu${menu ? ' open' : ''}`}
+        aria-label={label}
+        aria-haspopup="menu"
+        title={label}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setMenu({ x: r.right - 200, y: r.bottom + 6 })
+        }}
+      >
+        {current ? PRESET_ICON[current.id]() : <IconPreset4 />}
+        <span className="top-git-b">Layout</span>
+      </button>
+      {menu ? (
+        <ContextMenu
+          at={menu}
+          width={200}
+          label="Layout"
+          onClose={() => setMenu(null)}
+          items={PRESETS.map((p) => ({
+            label: p.label,
+            icon: PRESET_ICON[p.id](),
+            checked: p.id === preset,
+            onSelect: () => actions.applyPreset(p.id)
+          }))}
+        />
+      ) : null}
+    </>
   )
 }
 

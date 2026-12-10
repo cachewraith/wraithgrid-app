@@ -54,7 +54,8 @@ describe('buildSlashItems', () => {
       'model',
       'effort',
       'mode',
-      'usage'
+      'usage',
+      'side'
     ])
     expect(
       items.filter((i) => i.name === 'clear' || (i.name === 'model' && i.group !== 'app'))

@@ -11,6 +11,7 @@ import {
   THEME_BORDER,
   THEME_DENSITY,
   THEME_DEPTH,
+  THEME_LAYOUT,
   THEME_MOTION,
   THEME_RADIUS,
   UI_FONTS,
@@ -86,6 +87,8 @@ const LABEL: Record<string, string> = {
   compact: 'Compact',
   comfortable: 'Comfortable',
   spacious: 'Spacious',
+  classic: 'Classic',
+  lane: 'Centered lane',
   on: 'On',
   reduced: 'Reduced',
   off: 'Off'
@@ -331,6 +334,15 @@ export function ThemeEditor({ start, onClose }: { start: AppTheme; onClose: () =
               onPick={(motion) => setStyle({ motion })}
             />
             <p className="hint">Your system's reduce-motion setting always wins.</p>
+          </fieldset>
+          <fieldset className="ted-grp">
+            <legend>Chat layout</legend>
+            <Seg
+              label="Chat layout"
+              options={THEME_LAYOUT}
+              value={st.layout ?? 'classic'}
+              onPick={(layout) => setStyle({ layout })}
+            />
           </fieldset>
         </div>
       </div>

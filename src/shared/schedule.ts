@@ -208,9 +208,12 @@ export function fmtDay(ms: number): string {
   return `${DAY[d.getDay()]} ${d.getDate()} ${d.toLocaleString('en', { month: 'short' })}`
 }
 
-/** "Mon 09:00", or "09:00" when it is today. */
-export function fmtWhen(ms: number, now: number): string {
+const twoDigitClock = (d: Date): string =>
+  `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+
+/** "Mon 09:00", or "09:00" when it is today; `clock` writes the time (Settings → Clock). */
+export function fmtWhen(ms: number, now: number, clock = twoDigitClock): string {
   const d = new Date(ms)
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const hm = clock(d)
   return new Date(now).toDateString() === d.toDateString() ? hm : `${DAY[d.getDay()]} ${hm}`
 }

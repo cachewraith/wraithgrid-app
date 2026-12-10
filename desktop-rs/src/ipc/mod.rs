@@ -8,6 +8,7 @@ mod config;
 mod files;
 mod git;
 pub mod links;
+mod live;
 mod mcp;
 mod misc;
 mod mods;
@@ -43,6 +44,7 @@ pub fn setup(app: &AppHandle) {
     relay::setup(app);
     stats::setup(app);
     voice::setup(app);
+    live::setup(app);
 }
 
 pub async fn route(app: &AppHandle, channel: &str, payload: Value) -> Result<Value, String> {
@@ -59,6 +61,7 @@ pub async fn route(app: &AppHandle, channel: &str, payload: Value) -> Result<Val
         "usage" if channel == "usage:track" => Some(Ok(stats::track(app, &payload))),
         "usage" => usage::handle(app, channel, payload).await,
         "update" => update::handle(app, channel, payload).await,
+        "live" => live::handle(app, channel, payload).await,
         "themes" => themes::handle(app, channel, payload).await,
         "backup" => backup::handle(app, channel, payload).await,
         "mods" => mods::handle(app, channel, payload).await,

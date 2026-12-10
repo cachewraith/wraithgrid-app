@@ -7,6 +7,13 @@
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
+/* Appearance → Chat width: the classic column; lane.css widens the lane the same way. */
+:root[data-width='wide'] {
+  --chat-col: 992px;
+}
+:root[data-width='full'] {
+  --chat-col: 100%;
+}
 
 /* ---- Layout -------------------------------------------------------------------------- */
 
@@ -131,7 +138,7 @@
   color: var(--tx);
 }
 .cmsg-quote-t:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--acct);
   outline-offset: 1px;
 }
 .cmsg-quote-t .i {
@@ -202,30 +209,42 @@
   position: absolute;
   z-index: 3;
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  align-items: stretch;
   height: 28px;
-  padding: 0 10px;
   border: 1px solid var(--line2);
   border-radius: calc(8px * var(--rs, 1));
   background: var(--panel);
-  color: var(--tx);
-  font: inherit;
-  font-size: 12.5px;
+  overflow: hidden;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
   transform: translate(-50%, calc(-100% - 6px));
-  cursor: pointer;
   animation: chat-reply-in 0.18s var(--ease-spring);
 }
 .chat-reply[hidden] {
   display: none;
 }
-.chat-reply:hover {
+/* Reply, and "Ask in side chat" behind a hairline. */
+.chat-reply-b {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--tx);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chat-reply-b + .chat-reply-b {
+  border-left: 1px solid var(--line2);
+}
+.chat-reply-b:hover {
   background: var(--raise);
 }
-.chat-reply:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: 2px;
+.chat-reply-b:focus-visible {
+  outline: 2px solid var(--acct);
+  outline-offset: -2px;
 }
 .chat-reply .i {
   width: 12px;
@@ -268,7 +287,7 @@
   border-color: var(--line2);
 }
 .cmsg-thumb:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--acct);
   outline-offset: 2px;
 }
 /* The full-size viewer, over the whole window (portaled to <body>). */
@@ -331,6 +350,20 @@
 .cmsg.user:hover .cmsg-tools,
 .cmsg-tools:focus-within {
   opacity: 1;
+}
+/* Read aloud stays in view while it speaks, and with its note. */
+.cmsg-tools:has(.md-copy.on, .cmsg-note) {
+  opacity: 1;
+}
+.md-copy.on {
+  color: var(--acc);
+}
+.cmsg-note {
+  align-self: center;
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--fa);
+  white-space: nowrap;
 }
 /* Rewind to here (#170): left of the bubble, at its foot, on hover. */
 .cmsg.user {
@@ -445,10 +478,10 @@
   color: var(--fa);
 }
 .rw-ch.add {
-  color: var(--ok);
+  color: var(--dadd);
 }
 .rw-ch.delete {
-  color: var(--err);
+  color: var(--ddel);
 }
 .rw-files .rw-note {
   margin: 0;
@@ -568,7 +601,7 @@ li.done > .md-box,
   text-decoration-color: var(--acct);
 }
 .md code {
-  font-family: var(--font-mono);
+  font-family: var(--font-code, var(--font-mono));
   font-size: 0.86em;
   padding: 1px 5px;
   border-radius: calc(5px * var(--rs, 1));
@@ -606,8 +639,8 @@ li.done > .md-box,
   margin: 0;
   padding: 12px 14px;
   overflow-x: auto;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-family: var(--font-code, var(--font-mono));
+  font-size: var(--code-size, 12.5px);
   line-height: 1.55;
   scrollbar-width: thin;
 }
@@ -650,7 +683,7 @@ li.done > .md-box,
   display: grid;
   place-items: center;
   width: 24px;
-  height: 22px;
+  height: 24px;
   border: 0;
   border-radius: calc(6px * var(--rs, 1));
   background: none;
@@ -721,7 +754,6 @@ li.done > .md-box,
 .cturn {
   font-size: 11px;
   color: var(--fa);
-  opacity: 0.8;
   margin: -2px 0 6px;
 }
 
@@ -844,11 +876,11 @@ li.done > .md-box,
 }
 .ct-dif b {
   font-weight: 400;
-  color: var(--ok);
+  color: var(--dadd);
 }
 .ct-dif i {
   font-style: normal;
-  color: var(--err);
+  color: var(--ddel);
 }
 .ct-state,
 .ct-time {
@@ -1101,7 +1133,9 @@ li.done > .md-box,
   padding: 9px 12px;
   max-height: 260px;
   overflow: auto;
-  font: 12px/18px var(--font-mono);
+  /* Appearance → Code font and size (12px/18px by default). */
+  font: var(--code-size, 12px) / calc(var(--code-size, 12px) * 1.5)
+    var(--font-code, var(--font-mono));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--mu);
@@ -1160,11 +1194,11 @@ li.done > .md-box,
   user-select: none;
 }
 .ct-diff .add {
-  background: var(--addbg);
+  background: var(--dadd-bg);
   color: var(--tx);
 }
 .ct-diff .del {
-  background: var(--delbg);
+  background: var(--ddel-bg);
   color: var(--mu);
 }
 .ct-todos {
@@ -1802,7 +1836,7 @@ li.done > .md-box,
   height: 12px;
 }
 .cc-rec-btn:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--acct);
   outline-offset: 2px;
 }
 .cc-voice {
@@ -1943,7 +1977,7 @@ li.done > .md-box,
   height: 11px;
 }
 .cc-quote-t:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--acct);
   outline-offset: -2px;
 }
 .cc-quote-cut {
@@ -2013,7 +2047,7 @@ li.done > .md-box,
   cursor: zoom-in;
 }
 .cc-img-open:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--acct);
   outline-offset: -2px;
 }
 .cc-img img {
@@ -2341,4 +2375,321 @@ li.done > .md-box,
   .ph .ph-mode {
     display: none;
   }
+}
+
+/* ---- Proposed plan (ExitPlanMode): its markdown in a hairline box like a code block ---- */
+
+.cplan {
+  margin: 4px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: calc(10px * var(--rs, 1));
+  overflow: hidden;
+  /* A step row is one small muted line; the plan reads like an answer. */
+  white-space: normal;
+  font-size: var(--chat-size, 14.5px);
+  line-height: 1.65;
+  color: var(--tx);
+}
+.cplan-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--fa);
+}
+.cplan-t {
+  color: var(--mu);
+  font-weight: 500;
+}
+.cplan-waiting .cplan-s {
+  color: var(--warn);
+}
+.cplan-sp {
+  flex: 1;
+}
+.cplan-b {
+  padding: 10px 14px 4px;
+}
+/* Folded to about its first PLAN_LINES lines (lib/chat-plan.ts). */
+.cplan.folded .cplan-b {
+  max-height: calc(12 * 1.6em);
+  overflow: hidden;
+  /* The cut rarely falls between lines: its last line fades out instead of showing half. */
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 3em), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 3em), transparent);
+}
+.cplan-more {
+  display: block;
+  width: 100%;
+  padding: 6px 14px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--fa);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.cplan-more:hover,
+.cplan-more:focus-visible {
+  color: var(--tx);
+}
+
+/* ---- A finished turn's files changed: one quiet row, the files on a click ---------------- */
+
+.cfiles {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--fa);
+}
+.cfiles-h {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cfiles-sum,
+.cfiles-go,
+.cfiles-f {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  /* 24px tall: the smallest target WCAG 2.5.8 allows. */
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cfiles-sum .ct-chev {
+  margin: 0;
+  opacity: 1;
+}
+.cfiles.open .cfiles-sum .ct-chev {
+  transform: rotate(90deg);
+}
+.cfiles-sum:hover,
+.cfiles-go:hover,
+.cfiles-f:hover,
+.cfiles-sum:focus-visible,
+.cfiles-go:focus-visible,
+.cfiles-f:focus-visible {
+  color: var(--tx);
+}
+.cfiles-go {
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+.cfiles-n {
+  font: 12px/18px var(--font-mono);
+  white-space: nowrap;
+}
+.cfiles-n b {
+  font-weight: 400;
+  color: var(--dadd);
+}
+.cfiles-n i {
+  font-style: normal;
+  color: var(--ddel);
+}
+.cfiles-list {
+  margin: 2px 0 0 20px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--line);
+  list-style: none;
+}
+.cfiles-f {
+  max-width: 100%;
+}
+.cfiles-p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+/* ---- Find in chat (Ctrl+F): a small bar at the top right; matches as CSS highlights ------ */
+
+.chat-find {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--sheet-r, 10px);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line2);
+  font-size: 12px;
+}
+.chat-find-in {
+  width: 180px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--tx);
+  font: inherit;
+  font-size: 12.5px;
+}
+/* The bar shows the focus, like the message box: no ring of its own inside it. */
+.chat-find-in:focus-visible {
+  outline: none;
+}
+.chat-find:focus-within {
+  box-shadow: 0 0 0 1px var(--fa);
+}
+.chat-find-n {
+  min-width: 64px;
+  padding: 0 6px;
+  color: var(--fa);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.chat-find .md-copy:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+::highlight(wg-find) {
+  background-color: color-mix(in srgb, var(--warn) 30%, transparent);
+  color: inherit;
+}
+::highlight(wg-find-cur) {
+  background-color: color-mix(in srgb, var(--warn) 65%, transparent);
+  color: inherit;
+}
+
+/* ---- Side chat (`/side`, Ask in side chat) ------------------------------------------------ */
+/* Docked on the right inside the chat pane: one sheet, a hairline on its left. */
+
+.sc-panel {
+  flex: none;
+  width: 360px;
+  max-width: 60%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+  animation: ui-fade-in var(--ui-time) var(--ui-ease);
+}
+.sc-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--mu);
+}
+.sc-title {
+  color: var(--tx);
+  font-weight: 600;
+}
+.sc-note {
+  color: var(--fa);
+}
+.sc-x {
+  margin-left: auto;
+}
+.sc-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+}
+.sc-col {
+  /* The step rows' verb column (set per run in the main chat), at the narrow-pane width. */
+  --verb: 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 12px 8px;
+}
+.sc-col .cmsg.agent {
+  font-size: 13.5px;
+}
+.sc-empty {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--fa);
+}
+.sc-user .cmsg-col {
+  max-width: 100%;
+}
+.sc-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0 2px 8px;
+  border-left: 1px solid var(--line2);
+  font-size: 12px;
+  color: var(--mu);
+}
+.sc-quote > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+.sc-quote .i {
+  flex: none;
+  margin-top: 2px;
+  width: 11px;
+  height: 11px;
+}
+.cmsg-tools.sc-tools {
+  opacity: 1;
+}
+.sc-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(6px * var(--rs, 1));
+  background: none;
+  color: var(--mu);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sc-add:hover {
+  color: var(--tx);
+  background: var(--hover);
+}
+.sc-add:focus-visible {
+  outline: 2px solid var(--acct);
+  outline-offset: 1px;
+}
+.sc-add .i {
+  width: 11px;
+  height: 11px;
+}
+.sc-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 10px 10px;
 }

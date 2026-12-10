@@ -1,16 +1,22 @@
 import { playSound } from '../lib/sounds'
 import { moveItem } from '../lib/reorder'
-import { newThread } from '../lib/chat-thread'
-import { crossedLimit, mayNotify, maySound } from '../lib/notify-rules'
+import { EMPTY_THREAD, addNotice, newThread } from '../lib/chat-thread'
+import { threadFromCli } from '../lib/cli-sessions'
+import { crossedLimit, mayNotify, maySound, mayToast } from '../lib/notify-rules'
 import type { PrefKey, Prefs } from '@shared/prefs'
 import type { SettingsPageId } from '../lib/settings-page'
+import { withoutStopped, type RunKind, type RunningSnapshot } from '../lib/running'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type {
   AccountMods,
+  Announcement,
+  AnnouncementsEvent,
   AppInfo,
   ClaudeDetectResult,
   CliAction,
   CliActionResult,
+  CliSession,
+  DiffSourceKind,
   GitActionResult,
   GitStatus,
   GitWorktreeResult,
@@ -18,10 +24,13 @@ import type {
   PtyExitEvent,
   ReleaseNotesView,
   SharedReportEntry,
+  UnsupportedVersion,
+  UpdateAvailable,
   UpdateCheckResult,
   UpdateProgress,
   WraithApi
 } from '@shared/ipc-contract'
+import { aliveChatSchema, hostPaneSchema, parseRows } from '@shared/ipc-contract'
 import {
   AGENT_CLI_LABEL,
   AGENT_PROVIDER_LABEL,
@@ -39,7 +48,8 @@ import type {
   ChatImage,
   ChatModel
 } from '@shared/chat'
-import { baseName, contractHome, slugify } from '@shared/paths'
+import { baseName, contractHome, expandHome, slugify } from '@shared/paths'
+import { activityInterval, activityPaused } from '@shared/background-activity'
 import { PROJECT_ICON_ID } from '@shared/project-icons'
 import { defaultConfig } from '@shared/schema'
 import { type AccountLimits, EMPTY_USAGE, type UsageData } from '@shared/usage'
@@ -57,6 +67,7 @@ import {
   type Config,
   type LayoutNode,
   type Pane,
+  type PaneDrawer,
   type PaneStatus,
   type TeamAgent,
   type PaneView,
@@ -67,7 +78,16 @@ import {
   type Workspace,
   type Race,
   type RaceRunner,
+  type ProjectAction,
   HISTORY_MAX,
+  DRAWER_HEIGHT_DEFAULT,
+  DRAWER_HEIGHT_MIN,
+  DRAWER_HEIGHT_SAVED_MAX,
+  drawerOwnerId,
+  drawerPaneId,
+  isSidePaneId,
+  ownerPaneId,
+  sidePaneId,
   RACES_MAX,
   RACE_PROMPT_MAX,
   RACE_RUNNERS_MAX,
@@ -87,6 +107,10 @@ import {
 
 /** How often scheduled jobs are checked (#77). */
 const SCHEDULE_TICK_MS = 15_000
+/** Settle and snooze offer Undo for this long. */
+const HIDE_UNDO_MS = 5000
+/** A chat closed to History comes back unpinned, unsettled and awake. */
+const UNLISTED = { pinned: false, settled: false, snoozeUntil: null, lastTurnAt: null } as const
 import {
   isWorktreeCwd,
   maybeWorktreeCwd,
@@ -111,6 +135,7 @@ import {
 } from '../layout/tree'
 import { keepMessage, raceBranch, raceSlug } from '../lib/race'
 import { buildHandoff, buildRewindSeed } from '../lib/chat-handoff'
+import { forkDivider, forkItems, forkSeed, forkTitle, sideSeed } from '../lib/fork'
 import {
   codeRewindNotice,
   rewindDivider,
@@ -118,7 +143,7 @@ import {
   touchesFiles,
   type RewindMode
 } from '../lib/rewind'
-import { decideSwitch, nextAccount, peakUse } from '../lib/auto-switch'
+import { decideSwitch, isLimitError, nextAccount, peakUse } from '../lib/auto-switch'
 import {
   dueAction,
   nextRun,
@@ -135,11 +160,30 @@ import type { RectRegistry } from '../lib/scheduling'
 import { StaggeredQueue } from '../lib/scheduling'
 import { turnFailed, waitsItsTurn, type QueuedMessage } from '../lib/chat-queue'
 import { lastReplyText, titleFromReply } from '../lib/chat-title'
-import { splitQuotes } from '../lib/quotes'
+import { makeQuote, splitQuotes, withQuotes } from '../lib/quotes'
+import { clearDraft, loadDraft, localStore, saveDraft } from '../lib/drafts'
+import {
+  LATER_MS,
+  alertPlan,
+  announcementNotice,
+  cleanAnnouncement,
+  markNotified,
+  markSeen,
+  readSeen,
+  sortAnnouncements,
+  updateNotice,
+  wasNotified
+} from '../lib/live-alerts'
+import { actionInput, upsertAction } from '../lib/project-actions'
+import { autoSettleIds, dueSnoozes, isWakeChange, wakeLabel, wakePatch } from '../lib/snooze'
+import { RESUME_TEXT, atLimitPlan, dueResumes, limitResetAt } from '../lib/at-limit'
+import { CLEANUP_EVERY_MS, cleanupCandidates, cleanupNotice } from '../lib/worktree-cleanup'
+import { lastTurnEdits } from '../lib/turn-edits'
 import { KeepAwake, isWorking } from '../lib/keep-awake'
 import { deriveStatus, lastErrorLine } from '../lib/status'
 import { setShortcutBindings } from './shortcuts'
 import { eventName, track } from '../lib/usage-track'
+import { clockTime } from '../lib/time'
 
 export interface ExitInfo {
   code: number
@@ -162,12 +206,23 @@ export interface PaneRuntime {
   loginStarted: boolean
   /** When it last ran (the sidebar's "2m"); null until it has, this session. */
   activeAt: number | null
+  /** When this window started its process (the Running page's "since"); null when it reattached. */
+  startedAt: number | null
 }
 
 /** `project`: the active workspace's chats and history (the sidebar's project click). */
 /** `race`: the Race view (#168) of `raceId`. */
 export type View =
-  'grid' | 'project' | 'accounts' | 'mods' | 'mcp' | 'settings' | 'usage' | 'scheduled' | 'race'
+  | 'grid'
+  | 'project'
+  | 'accounts'
+  | 'mods'
+  | 'mcp'
+  | 'settings'
+  | 'usage'
+  | 'scheduled'
+  | 'running'
+  | 'race'
 export type AccountsMode = 'list' | 'add' | 'import'
 export type AccountResult = { ok: true; id: string } | { ok: false; error: string }
 export type Modal =
@@ -207,7 +262,7 @@ export type Modal =
   /** New or edit a scheduled job (#77); null: new. */
   | { kind: 'job'; jobId: string | null }
   /** Race this prompt (#168): from a chat's box (`paneId`) or the palette (null). */
-  | { kind: 'race'; paneId: string | null; prompt: string }
+  | { kind: 'race'; paneId: string | null; prompt: string; focus?: 'runners' }
   /** Keep one runner of a race, then clean up the others. */
   | { kind: 'raceKeep'; raceId: string; runnerId: string }
 
@@ -218,7 +273,24 @@ export interface GitAsk {
   what: 'commit' | 'pull' | 'push'
 }
 
+/** A source the Changes panel opens on, asked from outside it (a turn's View diff). */
+export interface DiffSourceAsk {
+  id: number
+  paneId: string
+  source: DiffSourceKind
+}
+
 /** A chat at its account's limit, waiting for an answer before it switches account (#161). */
+/** An in-app note (Settings → In-app notes); a click shows its chat. */
+export interface Toast {
+  id: string
+  paneId: string
+  title: string
+  body: string
+}
+/** In-app notes on screen at once. */
+const TOASTS_MAX = 3
+
 export interface SwitchAsk {
   paneId: string
   fromId: string
@@ -278,6 +350,20 @@ export interface NewPaneInput {
   team?: Pick<Pane, 'title' | 'model' | 'effort' | 'chatMode' | 'teamAgentId'>
 }
 
+/**
+ * A side chat docked in a chat pane: a temporary session (`sidePaneId`) with the pane's
+ * account, CLI, model and folder, seeded with the conversation so far. Its thread is in ChatBus.
+ */
+export interface SideChat {
+  /** Its chat session id, `<paneId>-side`. */
+  id: string
+  /** Which opening this is: a start that answers after a close is dropped. */
+  gen: number
+  started: boolean
+  /** Why it could not start or stopped; null while fine. */
+  error: string | null
+}
+
 export interface AppState {
   ready: boolean
   config: Config
@@ -302,12 +388,20 @@ export interface AppState {
   /** Switches waiting for an answer, one dialog at a time, oldest first (#161). */
   switchAsks: SwitchAsk[]
   /** What was just removed and can be put back, for a few seconds; only the latest. */
-  undo: { id: string; text: string; run: () => void } | null
+  undo: { id: string; text: string; run: () => void; ms?: number; plain?: boolean } | null
+  /** Settings → In-app notes: a chat that finished or waits, while another one is in view. */
+  toasts: Toast[]
   focusedPaneId: string | null
   /** The pane under the pointer (the sidebar's usage follows it). */
   hoverPaneId: string | null
   zoomedPaneId: string | null
   closingPaneId: string | null
+  /** Chats whose terminal drawer shell is mounted (running, maybe hidden), by pane id. */
+  drawerLive: Record<string, true>
+  /** Side chats open in a chat pane, by that pane's id; never saved. */
+  sideChats: Record<string, SideChat>
+  /** What main and the pty host run now (the Running page and its count); null until asked. */
+  running: RunningSnapshot | null
   /** Workspaces whose panes have been started this session. */
   activated: Record<string, true>
   /** The OS light/dark setting, used when the theme is `system`. */
@@ -323,8 +417,27 @@ export interface AppState {
     /** "Updated to …" shown once after an update; null once seen or dismissed. */
     updatedTo: string | null
   }
+  /** What the live checks found (lib/live-alerts.ts): the bars and notes over the main area. */
+  alerts: {
+    /** The release the update bar offers; null: none, or Update alerts is off. */
+    update: UpdateAvailable | null
+    /** Later: the bar stays hidden until then (this run only). */
+    laterUntil: number
+    /** A background download of this version runs first; the alert waits for it. */
+    waiting: string | null
+    /** This version is below the server's minimum: a bar that stays. */
+    unsupported: UnsupportedVersion | null
+    /** Important announcements not dismissed yet, newest first. */
+    important: Announcement[]
+    /** Quiet notes (update/info) until dismissed. */
+    notes: Announcement[]
+    /** Whose announcements these are (seen ids are kept per user). */
+    userId: string | null
+  }
   /** A Settings section to scroll to once, then cleared. */
   settingsAnchor: 'updates' | null
+  /** A project page section to open and scroll to once, then cleared. */
+  projectAnchor: 'cliSessions' | null
   /** The settings page shown (#174). */
   settingsPage: SettingsPageId
   /** Branch and change count per pane, polled for the active workspace. */
@@ -333,6 +446,8 @@ export interface AppState {
   diffOpen: boolean
   /** The top bar's Git menu asked the Changes panel to commit, pull or push (#162); it takes it. */
   gitAsk: GitAsk | null
+  /** A chat's View diff asked the Changes panel for a source (Last turn); it takes it. */
+  diffSourceAsk: DiffSourceAsk | null
   /** Each account's plan and models, as its CLI said when a chat last started (not saved). */
   accountInfo: Record<string, { info: ChatAccountInfo | null; models: ChatModel[] }>
   /** Installed mods per claude account, as each account's CLI last listed them. */
@@ -356,6 +471,10 @@ export interface AppState {
   cancelClose(): void
   /** Hides the Undo notice, and puts back what it offers if asked. */
   closeUndo(id: string, putBack: boolean): void
+  /** Hides an in-app note; `open`: its chat is shown too. */
+  closeToast(id: string, open: boolean): void
+  /** Deletes a chat, asking first unless Settings → Confirm before deleting a chat is off. */
+  requestDeleteChat(wsId: string, paneId: string): void
   /** Adds or replaces an agent of a project's team (#79); it applies from its next start. */
   saveTeamAgent(wsId: string, agent: TeamAgent): void
   removeTeamAgent(wsId: string, agentId: string): void
@@ -379,6 +498,26 @@ export interface AppState {
   /** A worktree folder was removed: its PORT is free again. */
   forgetWorktree(dir: string): void
   setWorktreeSetup(wsId: string, setup: WorktreeSetup): void
+  /** Shows a chat in the sidebar's Pinned section, or takes it out. */
+  togglePin(paneId: string): void
+  /** Done for now: into its project's Settled group (it keeps running), with Undo. */
+  settlePane(paneId: string): void
+  /** Hidden in its project's Snoozed group until `at` (ms), with Undo. */
+  snoozePane(paneId: string, at: number): void
+  /** Back in the main list: unsettled and no longer snoozed. */
+  wakePane(paneId: string): void
+  /** Brings back the chats whose snooze has run out. */
+  tickSnoozes(): void
+  /**
+   * Every schedule tick: chats that carry on at their limit's reset, auto-settle of idle chats
+   * and (once a day) the idle-worktree cleanup, each as Settings has them.
+   */
+  tickChats(): void
+  /** Adds a project action, or replaces the one with its id (max PROJECT_ACTIONS_MAX). */
+  saveProjectAction(wsId: string, action: ProjectAction): void
+  removeProjectAction(wsId: string, actionId: string): void
+  /** Opens a terminal in the project's folder that runs the action; its pane id. */
+  runProjectAction(wsId: string, actionId: string): string | null
   /** One prompt to 2–4 runners on fresh `race/…` worktrees (#168); an error, or null. */
   startRace(input: StartRaceInput): Promise<string | null>
   openRace(raceId: string): void
@@ -412,6 +551,13 @@ export interface AppState {
   markConversation(paneId: string): void
   /** The per-pane "continue the conversation on restore" toggle. */
   setPaneResume(paneId: string, resume: boolean): void
+  /** Shows or hides a chat's terminal drawer (`open` omitted: toggles); hiding keeps its shell. */
+  toggleDrawer(paneId: string, open?: boolean): void
+  setDrawerHeight(paneId: string, height: number): void
+  /** Starts (or, first after launch, reattaches) the drawer's shell; its Terminal calls it. */
+  startDrawer(paneId: string): void
+  /** Ends the drawer's shell and hides the drawer. */
+  killDrawer(paneId: string): void
   /** Chat or terminal (ADR 0002): stops the pane's process and starts it in the other view. */
   setPaneView(paneId: string, view: PaneView): void
   chatSend(paneId: string, text: string, images: ChatImage[]): void
@@ -462,10 +608,43 @@ export interface AppState {
    * conversation in a new session (`chat`), or both. Returns why it could not, or null.
    */
   chatRewind(paneId: string, itemId: string, mode: RewindMode): Promise<string | null>
+  /**
+   * Forks a chat: a new chat in the same project with the same account, CLI, model and folder,
+   * titled "<title> (fork)", whose first message carries the conversation up to and including
+   * reply `replyId` (all of it for null). The original is untouched. Returns the new pane id,
+   * or null (said in the chat) when it could not.
+   */
+  forkChat(paneId: string, replyId: string | null): string | null
+  /**
+   * Asks in the chat's side chat: opens it (seeded with the conversation so far) unless it is
+   * open, then sends `question` with `quote` above it; '' only opens it. Returns why it could
+   * not, or null.
+   */
+  openSideChat(paneId: string, question: string, quote: string | null): Promise<string | null>
+  /** A message typed in the side chat's own box. */
+  sideChatSend(paneId: string, text: string, images?: ChatImage[]): void
+  sideChatInterrupt(paneId: string): void
+  /** Closes the side chat and ends its session (its CLI stops; nothing is kept). */
+  closeSideChat(paneId: string): void
+  /** Asks main and the host what runs now, for the Running page. */
+  refreshRunning(): Promise<void>
+  /**
+   * Stops something the Running page lists: a chat's CLI (the chat stays and resumes on its
+   * next message), a side chat, a terminal's process, a dev server. `id`: its process id.
+   */
+  stopRunning(kind: RunKind, id: string): void
   /** Opens a project's screen: its open chats and history. */
   openProject(wsId: string): void
   /** Reopens a closed chat from History; it carries on its conversation. */
   reopenChat(wsId: string, paneId: string): void
+  /** The active project's page, scrolled to "From claude and codex" (opened). */
+  openCliSessions(): void
+  clearProjectAnchor(): void
+  /**
+   * Opens a session a CLI keeps on disk as a chat in project `wsId`: it resumes that session and
+   * shows its past messages. An error to show, or null.
+   */
+  openCliSession(wsId: string, row: CliSession): Promise<string | null>
   /** Deletes a chat, open (stops it, not archived) or in History, with its saved view. */
   deleteChat(wsId: string, paneId: string): void
   /** The pane's name in its header and the sidebar; empty goes back to the folder name. */
@@ -492,6 +671,14 @@ export interface AppState {
   askGit(paneId: string, what: GitAsk['what']): void
   /** The Changes panel took the ask. */
   takeGitAsk(id: number): void
+  /** Opens the Changes panel on the pane's folder, showing `source` (a turn's View diff). */
+  openDiffSource(paneId: string, source: DiffSourceKind): void
+  takeDiffSourceAsk(id: number): void
+  /**
+   * A new chat in the pane's project with `prompt` in its box, unsent (an issue's Start a
+   * chat); returns an error to show, or null.
+   */
+  startChatWith(paneId: string, prompt: string): string | null
   /**
    * A new pane like `paneId` (account, view) on a branch of its own: a worktree on a new
    * branch, or on one the repo has (#162). Returns git's error, or null.
@@ -609,6 +796,16 @@ export interface AppState {
   cancelUpdate(): void
   /** Hides the one-time "Updated to …" notice. */
   dismissUpdated(): void
+  /** A newer release from a live or launch check: status bar, then bar/notification as set. */
+  liveUpdate(u: UpdateAvailable): void
+  /** Later on the update bar: hidden for 24 h or until the next launch. */
+  laterUpdate(): void
+  /** A notification was clicked: show its bar again. */
+  liveReveal(kind: 'update' | 'note'): void
+  liveUnsupported(u: UnsupportedVersion): void
+  liveAnnouncements(e: AnnouncementsEvent): void
+  /** Closes an announcement's bar or note for good. */
+  dismissAnnouncement(id: string): void
 
   // ui
   setView(view: View): void
@@ -774,6 +971,7 @@ function freshRuntime(extra: Partial<PaneRuntime> = {}): PaneRuntime {
     loginFlow: false,
     loginStarted: false,
     activeAt: null,
+    startedAt: null,
     ...extra
   }
 }
@@ -812,8 +1010,12 @@ export function createAppStore({
   const runningSince = new Map<string, number>()
   /** Panes started at least once since launch (created here, or restored and started). */
   const spawned = new Set<string>()
+  /** Drawer shells asked for since launch: only the first may reattach to a kept one. */
+  const drawersAsked = new Set<string>()
   /** Team agents' role prompts, sent when their chat has started. */
   const firstMessages = new Map<string, string>()
+  /** Project actions' commands, typed into their new terminal once its shell is up. */
+  const startCommands = new Map<string, string>()
   /** The pictures that go with one. */
   const firstImages = new Map<string, ChatImage[]>()
   /** When each pane's last unseen run ended (its "done" status). */
@@ -826,12 +1028,24 @@ export function createAppStore({
   const lastChat = new Map<string, string>()
   /** Chats stopped by the user: what waits for them stays until the next turn ends well. */
   const stoppedTurns = new Set<string>()
+  /**
+   * Chats whose CLI the Running page stopped: the view stays usable, and the next message
+   * starts the CLI again (resuming the conversation by its session id) before it goes.
+   */
+  const parked = new Set<string>()
   /** Chats named from their first message, waiting for the first reply's name (#183): that name. */
   const replyTitles = new Map<string, string>()
   let queuedIds = 0
+  let sideGens = 0
+  /** Side chat messages typed before its CLI was up, by chat pane id. */
+  const sidePending = new Map<string, { text: string; images: ChatImage[] }[]>()
   const awake = new KeepAwake((on) => api.window.keepAwake?.(on))
   /** Worktree setups still running (#168), by folder: a chat's first message waits for its own. */
   const setups = new Map<string, Promise<void>>()
+  /** Chats that carry on by themselves when their account's limit resets, by when (ms). */
+  const resumes = new Map<string, number>()
+  /** When the idle-worktree cleanup last ran (ms): at most once a day. */
+  let cleanedAt = 0
 
   /** False only when the CLI's model list says the chosen model has no effort levels. */
   const takesEffort = (models: ChatModel[], model: string | null): boolean => {
@@ -844,6 +1058,31 @@ export function createAppStore({
       const cur = get().runtime[paneId]
       if (!cur) return
       set({ runtime: { ...get().runtime, [paneId]: { ...cur, ...patch } } })
+    }
+
+    /**
+     * A newer release to tell about (lib/live-alerts.ts): the update bar, and the notification
+     * once per version while the window is in the background; `ready`: downloaded already.
+     */
+    const raiseUpdate = (u: UpdateAvailable, ready: boolean): void => {
+      const { prefs } = get().config.settings
+      const version = u.latest.version
+      const storage = localStore()
+      const focused = windowFocused()
+      const plan = alertPlan(prefs, {
+        already: wasNotified(storage, version),
+        focused,
+        at: new Date()
+      })
+      if (!plan.bar) return
+      set({ alerts: { ...get().alerts, update: u } })
+      if (plan.notify) {
+        const n = updateNotice(version, ready)
+        api.notify.app('update', n.title, n.body)
+      }
+      // Seen: in a notification, or in the bar with the window in front. In the quiet hours it
+      // stays unannounced, so a later check can still notify.
+      if (plan.notify || focused) markNotified(storage, version)
     }
 
     /** Changes one pane's saved fields, wherever its workspace is. */
@@ -911,6 +1150,7 @@ export function createAppStore({
 
     const spawnChat = async (paneId: string, pane: Pane): Promise<void> => {
       switched.delete(paneId)
+      parked.delete(paneId)
       await chat.load(paneId)
       if (!pane.accountId) return
       const res = await api.chat.start({
@@ -930,7 +1170,12 @@ export function createAppStore({
         return
       }
       if (res.ok) {
-        patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
+        patchRuntime(paneId, {
+          started: true,
+          pid: res.pid,
+          exit: null,
+          startedAt: res.attached ? null : now()
+        })
         track(eventName('cli', accountById(get().config, pane.accountId)?.cli ?? 'claude'))
         if (
           !pane.hasConversation &&
@@ -961,6 +1206,26 @@ export function createAppStore({
           exit: { code: -1, signal: null, at: now(), message: res.error, spawnError: true }
         })
       }
+    }
+
+    /**
+     * Types a project action's command into its new terminal once the shell has drawn
+     * something (its prompt), or after 3 s; a shell reads what was typed before its prompt
+     * anyway, the wait only keeps the echo after the prompt.
+     */
+    const typeWhenReady = (paneId: string, command: string): void => {
+      const from = now()
+      const tick = (): void => {
+        if (!get().runtime[paneId]) return
+        if (!(bus.activity(paneId)?.lastOutputAt ?? 0) && now() - from < 3000) {
+          setTimeout(tick, 50)
+          return
+        }
+        setTimeout(() => {
+          if (get().runtime[paneId]) bus.input(paneId, actionInput(command))
+        }, 120)
+      }
+      tick()
     }
 
     const spawn = async (paneId: string): Promise<void> => {
@@ -998,8 +1263,17 @@ export function createAppStore({
         patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
         onExit({ paneId, exitCode: res.exit.exitCode, signal: res.exit.signal })
       } else if (res.ok) {
-        patchRuntime(paneId, { started: true, pid: res.pid, exit: null })
+        // A first start after launch may have reattached to a kept process: its age is unknown.
+        patchRuntime(paneId, {
+          started: true,
+          pid: res.pid,
+          exit: null,
+          startedAt: restored ? null : now()
+        })
         track(pane.shell ? 'feature.terminal.shell' : eventName('cli', cli))
+        const command = startCommands.get(paneId)
+        startCommands.delete(paneId)
+        if (command) typeWhenReady(paneId, command)
       } else {
         track('error.pane.start')
         bus.writeLocal(paneId, `\x1b[31m${res.error}\x1b[0m\r\n`)
@@ -1148,6 +1422,11 @@ export function createAppStore({
         effort: s.config.settings.chatEffort,
         chatMode: s.config.settings.chatMode,
         teamAgentId: null,
+        pinned: false,
+        drawer: null,
+        settled: false,
+        snoozeUntil: null,
+        lastTurnAt: null,
         ...input.team
       }
       spawned.add(id)
@@ -1170,9 +1449,31 @@ export function createAppStore({
       return id
     }
 
+    /** An in-app note (Settings → In-app notes); the newest few only. */
+    const showToast = (paneId: string, title: string, body: string): void =>
+      set({
+        toasts: [
+          ...get().toasts.filter((t) => t.paneId !== paneId),
+          { id: newId('t'), paneId, title, body }
+        ].slice(-TOASTS_MAX)
+      })
+
     /** Only for what can truly be put back: `run` restores it exactly. */
-    const offerUndo = (text: string, run: () => void): void =>
-      set({ undo: { id: newId('u'), text, run } })
+    const offerUndo = (text: string, run: () => void, ms?: number): void =>
+      set({ undo: { id: newId('u'), text, run, ms } })
+
+    /** Settle or snooze, with an Undo that puts both flags back as they were. */
+    const hidePane = (
+      paneId: string,
+      patch: Pick<Pane, 'settled' | 'snoozeUntil'>,
+      text: string
+    ): void => {
+      const pane = findPane(get().config, paneId)?.pane
+      if (!pane) return
+      const before = { settled: pane.settled, snoozeUntil: pane.snoozeUntil }
+      patchPane(paneId, patch)
+      offerUndo(text, () => patchPane(paneId, before), HIDE_UNDO_MS)
+    }
 
     const dropJob = (id: string): void =>
       get().updateConfig((c) => ({ ...c, schedules: c.schedules.filter((j) => j.id !== id) }))
@@ -1352,12 +1653,18 @@ export function createAppStore({
       // A first reading says nothing new: the app just started.
       if (before === null || !crossedLimit(before, after, prefs.warnAt)) return
       const at = new Date(now())
-      if (!maySound('limit', s.config.settings, at)) return
       const account = accountById(s.config, accountId)
       const pane = s.config.workspaces
         .flatMap((w) => w.panes)
         .find((p) => p.accountId === accountId)
       if (!account || !pane) return
+      if (mayToast('limit', s.config.settings, at, windowFocused()) && !attending(pane.id))
+        showToast(
+          pane.id,
+          `${account.name} is at ${Math.round(after!)}%`,
+          'It nears one of its limits.'
+        )
+      if (!maySound('limit', s.config.settings, at)) return
       playSound(prefs.notifySound, 'limit', prefs.notifyVolume)
       if (!mayNotify('limit', s.config.settings, at, windowFocused())) return
       api.notify.pane(
@@ -1367,9 +1674,54 @@ export function createAppStore({
       )
     }
 
+    /** A chat gone for good: its saved view and its unsent draft. */
+    const forgetChat = (paneId: string): void => {
+      api.chat.stop(paneId, true)
+      clearDraft(localStore(), paneId)
+    }
+    /**
+     * Ends a chat's drawer shell (closing the chat, `/new`, the kill icon) and unmounts its
+     * terminal; `exited`: the shell ended by itself. The drawer's saved state is the caller's.
+     */
+    const endDrawer = (paneId: string, exited = false): void => {
+      const id = drawerPaneId(paneId)
+      api.pty.kill(id)
+      bus.forget(id)
+      if (exited) patchPane(paneId, { drawer: { ...drawerOf(paneId), open: false } })
+      if (!get().drawerLive[paneId]) return
+      const { [paneId]: _gone, ...drawerLive } = get().drawerLive
+      set({ drawerLive })
+    }
+    /** Ends a chat's side chat, if one is open: its CLI stops and nothing of it is kept. */
+    const endSideChat = (paneId: string): void => {
+      const side = get().sideChats[paneId]
+      sidePending.delete(paneId)
+      if (!side) return
+      api.chat.stop(side.id, true)
+      chat.forget(side.id)
+      const { [paneId]: _gone, ...sideChats } = get().sideChats
+      set({ sideChats })
+    }
+    const patchSide = (paneId: string, gen: number, patch: Partial<SideChat>): void => {
+      const side = get().sideChats[paneId]
+      if (side?.gen !== gen) return
+      set({ sideChats: { ...get().sideChats, [paneId]: { ...side, ...patch } } })
+    }
+    const drawerOf = (paneId: string): PaneDrawer =>
+      findPane(get().config, paneId)?.pane.drawer ?? {
+        open: false,
+        height: DRAWER_HEIGHT_DEFAULT
+      }
+
     /** Removes a pane; `archive` keeps it (and its saved chat view) in the project's History. */
     const dropPane = (paneId: string, archive = false): void => {
+      // A History chat keeps its unsent draft for when it is reopened. After the box has gone:
+      // its unmount writes what was typed in its last moments.
+      if (!archive) setTimeout(() => clearDraft(localStore(), paneId), 0)
+      startCommands.delete(paneId)
       api.pty.kill(paneId)
+      endDrawer(paneId)
+      endSideChat(paneId)
       api.chat.stop(paneId, !archive)
       if (get().previews[paneId]) {
         api.preview.stop(paneId)
@@ -1389,9 +1741,12 @@ export function createAppStore({
       delete runtime[paneId]
       let config = s.config
       if (found) {
-        const kept = archive ? [{ pane: found.pane, closedAt: now() }, ...found.ws.history] : null
+        // Closing a chat unpins it; reopened from History it comes back unpinned.
+        const kept = archive
+          ? [{ pane: { ...found.pane, ...UNLISTED }, closedAt: now() }, ...found.ws.history]
+          : null
         // Past the limit, the oldest entries go, with their saved views.
-        kept?.slice(HISTORY_MAX).forEach((h) => api.chat.stop(h.pane.id, true))
+        kept?.slice(HISTORY_MAX).forEach((h) => forgetChat(h.pane.id))
         config = withWorkspace(config, found.ws.id, (w) => ({
           ...w,
           panes: w.panes.filter((p) => p.id !== paneId),
@@ -1422,9 +1777,16 @@ export function createAppStore({
       const found = findPane(get().config, paneId)
       if (!found) return
       const id = next.id
+      // The unsent draft carries on with the chat, under its new id.
+      const store = localStore()
+      const draft = loadDraft(store, paneId)
+      if (draft) saveDraft(store, id, draft)
+      clearDraft(store, paneId)
       api.chat.stop(paneId, false)
       chat.forget(paneId, true)
       api.pty.kill(paneId)
+      endDrawer(paneId)
+      endSideChat(paneId)
       bus.forget(paneId)
       stoppedTurns.delete(paneId)
       if (get().previews[paneId]) {
@@ -1433,9 +1795,12 @@ export function createAppStore({
         set({ previews })
       }
       const s = get()
-      const history = [{ pane: found.pane, closedAt: now() }, ...found.ws.history]
+      const history = [
+        { pane: { ...found.pane, ...UNLISTED }, closedAt: now() },
+        ...found.ws.history
+      ]
       // Past the limit, the oldest entries go, with their saved views.
-      history.slice(HISTORY_MAX).forEach((h) => api.chat.stop(h.pane.id, true))
+      history.slice(HISTORY_MAX).forEach((h) => forgetChat(h.pane.id))
       const replace = (node: LayoutNode | null): LayoutNode | null => {
         if (!node) return null
         if (node.type === 'empty') return node
@@ -1482,9 +1847,17 @@ export function createAppStore({
       const login = to === 'login' && from !== 'login'
       const kind = asks ? 'approval' : done ? 'finished' : login ? 'login' : null
       const at = new Date(now())
-      if (!kind || !maySound(kind, s.config.settings, at)) return
+      if (!kind) return
       const found = findPane(s.config, paneId)
       if (!found || found.pane.shell) return
+      // Looking at another chat: a note in the window as well, when Settings asks for one.
+      if (kind !== 'login' && mayToast(kind, s.config.settings, at, windowFocused()))
+        showToast(
+          paneId,
+          `${found.pane.title} ${asks ? 'needs approval' : 'is done'}`,
+          found.ws.name
+        )
+      if (!maySound(kind, s.config.settings, at)) return
       const { prefs } = s.config.settings
       playSound(prefs.notifySound, done ? 'done' : 'ask', prefs.notifyVolume)
       if (!mayNotify(kind, s.config.settings, at, windowFocused())) return
@@ -1535,6 +1908,7 @@ export function createAppStore({
       let changed = false
       let working = false
       const runtime: Record<string, PaneRuntime> = {}
+      const woken: string[] = []
       for (const [paneId, rt] of Object.entries(s.runtime)) {
         const found = findPane(s.config, paneId)
         const account = found ? accountById(s.config, found.pane.accountId) : undefined
@@ -1564,10 +1938,13 @@ export function createAppStore({
         if (status !== rt.status) {
           changed = true
           if (!attending(paneId)) maybeNotify(paneId, rt.status, status)
+          if (found && isWakeChange(rt.status, status) && wakePatch(found.pane)) woken.push(paneId)
         }
       }
       awake.update(s.config.settings.prefs.keepAwake, working, t)
       if (changed) set({ runtime })
+      // A settled or snoozed chat that starts a turn or asks something is back in the list.
+      for (const id of woken) get().wakePane(id)
     }
 
     return {
@@ -1594,10 +1971,14 @@ export function createAppStore({
       modal: null,
       switchAsks: [],
       undo: null,
+      toasts: [],
       focusedPaneId: null,
       hoverPaneId: null,
       zoomedPaneId: null,
       closingPaneId: null,
+      drawerLive: {},
+      sideChats: {},
+      running: null,
       activated: {},
       systemTheme: 'dark',
       update: {
@@ -1608,11 +1989,22 @@ export function createAppStore({
         notes: null,
         updatedTo: null
       },
+      alerts: {
+        update: null,
+        laterUntil: 0,
+        waiting: null,
+        unsupported: null,
+        important: [],
+        notes: [],
+        userId: null
+      },
       settingsAnchor: null,
+      projectAnchor: null,
       settingsPage: 'general',
       git: {},
       diffOpen: false,
       gitAsk: null,
+      diffSourceAsk: null,
       mods: { loading: false, accounts: null },
       themes: BUILT_IN_THEMES,
       themeDraft: null,
@@ -1626,6 +2018,11 @@ export function createAppStore({
         const ws = activeWorkspace({ config })
         bus.start()
         bus.onExit(onExit)
+        // `exit` typed in a drawer: it closes, and opening it again starts a new shell.
+        bus.onExit((e) => {
+          const owner = drawerOwnerId(e.paneId)
+          if (owner !== e.paneId && get().drawerLive[owner]) endDrawer(owner, true)
+        })
         chat.start()
         chat.onSession((paneId, id) => {
           const pane = findPane(get().config, paneId)?.pane
@@ -1654,6 +2051,7 @@ export function createAppStore({
             return
           }
           nameFromReply(paneId, e.error)
+          afterTurn(paneId)
           if (e.usage && !usageTimer) {
             // Main has recorded the turn by now; read it back once things settle.
             usageTimer = setTimeout(() => {
@@ -1677,10 +2075,53 @@ export function createAppStore({
           if (title) patchPane(paneId, { title })
         }
 
+        // A turn ended: its time (auto-settle reads it), and with Settings → Open Changes after
+        // a turn, the focused chat's Changes panel on Last turn when the turn edited files.
+        const afterTurn = (paneId: string): void => {
+          const found = findPane(get().config, paneId)
+          if (!found) return
+          patchPane(paneId, { lastTurnAt: now() })
+          const s = get()
+          if (!s.config.settings.prefs.openChangesAfterTurn || s.focusedPaneId !== paneId) return
+          if (found.ws.machineId) return
+          const home = s.info.homeDir
+          const agentDir = accountById(s.config, found.pane.accountId)?.configDir ?? ''
+          const edits = lastTurnEdits(
+            chat.thread(paneId).items,
+            expandHome(found.pane.cwd, home),
+            expandHome(agentDir, home)
+          )
+          if (edits) s.openDiffSource(paneId, 'turn')
+        }
+
+        // At the limit with no account to move to (Settings → Usage and limits): carry on by
+        // itself when the limit resets, or snooze the chat until then. Stop: nothing (as before).
+        const atLimit = (paneId: string, from: Account, error: string | null): void => {
+          const s = get()
+          const mode = s.config.settings.prefs.atLimitNoAccount
+          if (mode === 'stop') return
+          const t = now()
+          const limits = s.usage.limits[from.id]
+          const hit = isLimitError(error)
+          const full = (peakUse(limits, t)?.pct ?? 0) >= 100
+          const resetAt = limitResetAt(limits, t, s.config.settings.autoSwitchAt, hit)
+          const plan = atLimitPlan(mode, resetAt, t, hit, full)
+          if (plan.kind === 'resume') {
+            resumes.set(paneId, plan.at)
+            chat.notice(
+              paneId,
+              'info',
+              `Carries on by itself at ${wakeLabel(plan.at, t)}, when the limit resets.`
+            )
+          } else if (plan.kind === 'snooze') get().snoozePane(paneId, plan.at)
+        }
+
         // After a turn, a chat at its account's limit carries on as the next account of its CLI
         // with room (#61), once the user says so unless switching is set to happen on its own (#161).
         const autoSwitch = async (paneId: string, error: string | null): Promise<void> => {
-          if (get().config.settings.autoSwitchMode === 'off' || switching.has(paneId)) return
+          const off = get().config.settings.autoSwitchMode === 'off'
+          if (switching.has(paneId)) return
+          if (off && get().config.settings.prefs.atLimitNoAccount === 'stop') return
           // The turn's end and "not busy" come as separate messages: let the turn settle.
           for (let i = 0; i < 40 && chat.thread(paneId).busy; i++)
             await new Promise((r) => setTimeout(r, 50))
@@ -1699,6 +2140,11 @@ export function createAppStore({
             s.config.settings.autoSwitchAt,
             error
           )
+          // Switching off: no account to move to; only what to do at the limit.
+          if (off) {
+            if (d.kind !== 'stay') atLimit(paneId, from, error)
+            return
+          }
           const ask = s.config.settings.autoSwitchMode === 'ask'
           if (d.kind === 'stay') {
             toldNoneLeft.delete(paneId)
@@ -1706,6 +2152,7 @@ export function createAppStore({
             return
           }
           if (d.kind === 'none-left') {
+            atLimit(paneId, from, error)
             if (toldNoneLeft.has(paneId)) return
             toldNoneLeft.add(paneId)
             if (ask)
@@ -1746,6 +2193,15 @@ export function createAppStore({
           if (next) get().sendQueued(paneId, next.id)
         })
         chat.onExit((paneId, e) => {
+          const owner = ownerPaneId(paneId)
+          const side = owner !== paneId ? get().sideChats[owner] : undefined
+          if (side?.id === paneId) {
+            patchSide(owner, side.gen, {
+              started: false,
+              error: e.error ?? 'The side chat stopped.'
+            })
+            return
+          }
           if (!get().runtime[paneId] || paneView(get().config, paneId) !== 'chat') return
           patchRuntime(paneId, {
             status: 'exited',
@@ -1774,21 +2230,46 @@ export function createAppStore({
           if (account && !account.signedIn) get().markSignedIn(account.id)
         })
         setInterval(refreshStatuses, 500)
-        api.update.onProgress((install) => set({ update: { ...get().update, install } }))
+        api.update.onProgress((install) => {
+          set({ update: { ...get().update, install } })
+          // A background download finished: now say it is ready.
+          const { alerts, update } = get()
+          if (install.phase === 'ready' && alerts.waiting === install.version) {
+            set({ alerts: { ...alerts, waiting: null } })
+            if (update.result?.status === 'available') raiseUpdate(update.result, true)
+          }
+        })
         api.update.onShow(() => get().showUpdates())
+        api.live.onUpdate((u) => get().liveUpdate(u))
+        api.live.onUnsupported((u) => get().liveUnsupported(u))
+        api.live.onAnnouncements((e) => get().liveAnnouncements(e))
+        api.live.onReveal((kind) => get().liveReveal(kind))
+        // Main runs the checks every 30 minutes; coming back to the window asks too (it keeps to
+        // at most one round in 10 minutes).
+        if (typeof window !== 'undefined')
+          window.addEventListener('focus', () => api.live.poll('focus'))
         api.notify.onReveal((paneId) => get().revealPane(paneId))
         api.window.onCloseMode((onWindowClose) => get().updateSettings({ onWindowClose }))
         api.cli.onAction((id, action) => api.cli.reply(id, runCliAction(action)))
         // git can take up to its 15 s timeout on a slow repo: polls must not stack (#141).
+        // Settings → Background activity sets the pace (and battery skips while hidden).
         let gitPolling = false
-        setInterval(() => {
-          if (gitPolling) return
+        const gitTick = (): void => {
+          const activity = get().config.settings.prefs.activity
+          setTimeout(gitTick, activityInterval(activity, GIT_POLL_MS))
+          const hidden = typeof document !== 'undefined' && document.hidden
+          if (gitPolling || activityPaused(activity, hidden)) return
           gitPolling = true
           void get()
             .refreshGit()
             .finally(() => (gitPolling = false))
-        }, GIT_POLL_MS)
-        setInterval(() => get().tickSchedules(), SCHEDULE_TICK_MS)
+        }
+        setTimeout(gitTick, activityInterval(config.settings.prefs.activity, GIT_POLL_MS))
+        setInterval(() => {
+          get().tickSchedules()
+          get().tickSnoozes()
+          get().tickChats()
+        }, SCHEDULE_TICK_MS)
         set({
           config,
           info,
@@ -1798,11 +2279,16 @@ export function createAppStore({
         })
         void get().detectClaude()
         // Runs due while the app was closed: run (under an hour late) or record as missed.
-        setTimeout(() => get().tickSchedules(), 1500)
+        setTimeout(() => {
+          get().tickSchedules()
+          get().tickSnoozes()
+          get().tickChats()
+        }, 1500)
         void get().loadThemes()
         void get().loadUsage()
         void get().refreshGit()
         if (config.settings.checkUpdatesOnLaunch) void get().checkForUpdates('launch')
+        api.live.poll('start')
         void api.update.notes().then((notes) =>
           set({
             update: { ...get().update, notes, updatedTo: notes.updatedFrom ? notes.current : null }
@@ -1891,6 +2377,19 @@ export function createAppStore({
         set({ closingPaneId: null })
       },
 
+      closeToast(id, open) {
+        const toast = get().toasts.find((t) => t.id === id)
+        if (!toast) return
+        set({ toasts: get().toasts.filter((t) => t.id !== id) })
+        if (open && findPane(get().config, toast.paneId)) get().revealPane(toast.paneId)
+      },
+
+      requestDeleteChat(wsId, paneId) {
+        if (get().config.settings.prefs.confirmDeleteChat)
+          get().openModal({ kind: 'deleteChat', wsId, paneId })
+        else get().deleteChat(wsId, paneId)
+      },
+
       closeUndo(id, putBack) {
         const undo = get().undo
         if (undo?.id !== id) return
@@ -1914,6 +2413,167 @@ export function createAppStore({
         get().updateConfig((c) =>
           withWorkspace(c, wsId, (w) => ({ ...w, team: w.team.filter((a) => a.id !== agentId) }))
         )
+      },
+
+      togglePin(paneId) {
+        const pane = findPane(get().config, paneId)?.pane
+        if (!pane) return
+        if (!pane.pinned) track('feature.chat.pin')
+        patchPane(paneId, { pinned: !pane.pinned })
+      },
+
+      settlePane(paneId) {
+        const pane = findPane(get().config, paneId)?.pane
+        if (!pane || (pane.settled && pane.snoozeUntil === null)) return
+        track('feature.chat.settle')
+        hidePane(paneId, { settled: true, snoozeUntil: null }, `Settled “${pane.title}”`)
+      },
+
+      snoozePane(paneId, at) {
+        const pane = findPane(get().config, paneId)?.pane
+        if (!pane || !(at > now())) return
+        track('feature.chat.snooze')
+        hidePane(
+          paneId,
+          { settled: pane.settled, snoozeUntil: new Date(at).toISOString() },
+          `Snoozed “${pane.title}” until ${wakeLabel(at, now())}`
+        )
+      },
+
+      wakePane(paneId) {
+        const pane = findPane(get().config, paneId)?.pane
+        const patch = pane && wakePatch(pane)
+        if (patch) patchPane(paneId, patch)
+      },
+
+      tickSnoozes() {
+        const t = now()
+        const due = new Set(get().config.workspaces.flatMap((w) => dueSnoozes(w.panes, t)))
+        if (!due.size) return
+        get().updateConfig((c) => ({
+          ...c,
+          workspaces: c.workspaces.map((w) =>
+            w.panes.some((p) => due.has(p.id))
+              ? {
+                  ...w,
+                  panes: w.panes.map((p) => (due.has(p.id) ? { ...p, snoozeUntil: null } : p))
+                }
+              : w
+          )
+        }))
+      },
+
+      tickChats() {
+        const t = now()
+        // Limits that have reset: "Continue." to the chats waiting for it.
+        for (const id of dueResumes(resumes, t)) {
+          resumes.delete(id)
+          if (!findPane(get().config, id) || chat.thread(id).busy) continue
+          if (get().runtime[id]?.started) get().chatSend(id, RESUME_TEXT, [])
+          else firstMessages.set(id, RESUME_TEXT)
+        }
+        const s = get()
+        const prefs = s.config.settings.prefs
+        // Auto-settle: chats with no turn for the chosen days. One with no turn time yet starts
+        // counting now.
+        if (prefs.autoSettleDays > 0) {
+          const chats = (w: Workspace): Pane[] =>
+            w.panes.filter((p) => paneView(s.config, p.id) === 'chat')
+          const unstamped = new Set(
+            s.config.workspaces.flatMap((w) =>
+              chats(w)
+                .filter((p) => p.lastTurnAt === null)
+                .map((p) => p.id)
+            )
+          )
+          const due = new Set(
+            s.config.workspaces.flatMap((w) =>
+              autoSettleIds(chats(w), (id) => s.runtime[id]?.status, t, prefs.autoSettleDays)
+            )
+          )
+          if (unstamped.size || due.size)
+            get().updateConfig((c) => ({
+              ...c,
+              workspaces: c.workspaces.map((w) =>
+                w.panes.some((p) => unstamped.has(p.id) || due.has(p.id))
+                  ? {
+                      ...w,
+                      panes: w.panes.map((p) =>
+                        unstamped.has(p.id)
+                          ? { ...p, lastTurnAt: t }
+                          : due.has(p.id)
+                            ? { ...p, settled: true }
+                            : p
+                      )
+                    }
+                  : w
+              )
+            }))
+          if (due.size) {
+            const n = due.size
+            offerUndo(
+              `Settled ${n} idle ${n === 1 ? 'chat' : 'chats'}`,
+              () => [...due].forEach((id) => patchPane(id, { settled: false })),
+              HIDE_UNDO_MS
+            )
+          }
+        }
+        // Idle worktrees, at most once a day (main checks each again and keeps any in doubt).
+        const cleanup = api.git.cleanupWorktrees
+        if (prefs.worktreeCleanupDays > 0 && cleanup && t - cleanedAt >= CLEANUP_EVERY_MS) {
+          cleanedAt = t
+          const dirs = cleanupCandidates(
+            s.config.workspaces,
+            (id) => s.runtime[id]?.status,
+            t,
+            prefs.worktreeCleanupDays
+          )
+          if (dirs.length)
+            void cleanup(dirs.slice(0, 200)).then((r) => {
+              if (!r.ok || !r.removed.length) return
+              for (const dir of r.removed) get().forgetWorktree(dir)
+              set({
+                undo: { id: newId('u'), text: cleanupNotice(r.removed), run: () => {}, plain: true }
+              })
+            })
+        }
+      },
+
+      saveProjectAction(wsId, action) {
+        get().updateConfig((c) =>
+          withWorkspace(c, wsId, (w) => ({ ...w, actions: upsertAction(w.actions, action) }))
+        )
+      },
+
+      removeProjectAction(wsId, actionId) {
+        get().updateConfig((c) =>
+          withWorkspace(c, wsId, (w) => ({
+            ...w,
+            actions: w.actions.filter((a) => a.id !== actionId)
+          }))
+        )
+      },
+
+      runProjectAction(wsId, actionId) {
+        const s = get()
+        const ws = s.config.workspaces.find((w) => w.id === wsId)
+        const action = ws?.actions.find((a) => a.id === actionId)
+        if (!ws || !action) return null
+        track('feature.project.action')
+        if (s.config.activeWorkspace !== wsId) get().switchWorkspace(wsId)
+        // A machine's project runs it there: the pane router follows the project.
+        const cwd = projectFolder(ws) ?? s.config.settings.defaultCwd
+        const id = addPaneToActive({
+          accountId: null,
+          cwd,
+          args: [],
+          shell: true,
+          slotId: null,
+          view: 'terminal'
+        })
+        startCommands.set(id, action.command)
+        patchPane(id, { title: action.name })
+        return id
       },
 
       saveJob(job) {
@@ -2149,17 +2809,16 @@ export function createAppStore({
             const copied = res.ok && res.copied.length ? `copied ${res.copied.join(', ')}` : null
             const ran = res.ok && res.command ? `ran ${res.command}` : null
             const port_ = port !== null ? `PORT ${port}` : null
-            setupDone.set(
-              r.dir,
-              !res.ok
-                ? `!Could not set up this worktree: ${res.error}`
-                : res.error
-                  ? `!Worktree setup: ${res.error}`
-                  : `Worktree ready: ${[copied, ran, port_].filter(Boolean).join(' · ') || 'nothing to set up'} (${secs} s)`
-            )
+            const said = !res.ok
+              ? `!Could not set up this worktree: ${res.error}`
+              : res.error
+                ? `!Worktree setup: ${res.error}`
+                : `Worktree ready: ${[copied, ran, port_].filter(Boolean).join(' · ') || 'nothing to set up'} (${secs} s)`
+            // Made another way than Settings asked (offline: from HEAD; submodules failed).
+            setupDone.set(r.dir, r.note ? `!${r.note} ${said.replace(/^!/, '')}` : said)
           })
           .catch(() => {
-            setupDone.set(r.dir, '!Could not set up this worktree.')
+            setupDone.set(r.dir, `!${r.note ? `${r.note} ` : ''}Could not set up this worktree.`)
           })
           .finally(() => setups.delete(r.dir))
         setups.set(r.dir, run)
@@ -2401,6 +3060,61 @@ export function createAppStore({
         patchPane(paneId, { resume })
       },
 
+      toggleDrawer(paneId, open) {
+        if (paneView(get().config, paneId) !== 'chat') return
+        const cur = drawerOf(paneId)
+        const next = open ?? !cur.open
+        if (next !== cur.open) patchPane(paneId, { drawer: { ...cur, open: next } })
+        if (next && !get().drawerLive[paneId])
+          set({ drawerLive: { ...get().drawerLive, [paneId]: true } })
+      },
+
+      setDrawerHeight(paneId, height) {
+        const h = Math.round(Math.min(DRAWER_HEIGHT_SAVED_MAX, Math.max(DRAWER_HEIGHT_MIN, height)))
+        const cur = drawerOf(paneId)
+        if (cur.height !== h) patchPane(paneId, { drawer: { ...cur, height: h } })
+      },
+
+      startDrawer(paneId) {
+        const pane = findPane(get().config, paneId)?.pane
+        if (!pane) return
+        const id = drawerPaneId(paneId)
+        if (!get().drawerLive[paneId]) set({ drawerLive: { ...get().drawerLive, [paneId]: true } })
+        const attach = !drawersAsked.has(id)
+        drawersAsked.add(id)
+        const { cols, rows } = bus.size(id)
+        // A plain shell in the chat's folder (its worktree, if it has one), on its machine.
+        void api.pty
+          .create({
+            paneId: id,
+            accountId: null,
+            cwd: pane.cwd,
+            args: [],
+            shell: true,
+            resume: false,
+            attach,
+            cols,
+            rows
+          })
+          .then((res) => {
+            if (!findPane(get().config, paneId) || !get().drawerLive[paneId]) {
+              if (res.ok) api.pty.kill(id)
+              return
+            }
+            if (!res.ok) bus.writeLocal(id, `\x1b[31m${res.error}\x1b[0m\r\n`)
+            // Reattached to a shell that ended while Wraithgrid was closed: start a fresh one.
+            else if (res.exit) {
+              api.pty.kill(id)
+              get().startDrawer(paneId)
+            } else track('feature.terminal.drawer')
+          })
+      },
+
+      killDrawer(paneId) {
+        endDrawer(paneId)
+        patchPane(paneId, { drawer: { ...drawerOf(paneId), open: false } })
+      },
+
       setPaneView(paneId, view) {
         const rt = get().runtime[paneId]
         if (paneView(get().config, paneId) === view || !canChat(get().config, paneId)) return
@@ -2419,6 +3133,8 @@ export function createAppStore({
       },
 
       chatSend(paneId, text, images) {
+        // Sent by hand before the limit reset: no "Continue." after it.
+        resumes.delete(paneId)
         const pane = findPane(get().config, paneId)?.pane
         // The first message names a chat whose name was never changed, until the first reply
         // names it better (#183).
@@ -2427,6 +3143,23 @@ export function createAppStore({
           const title = titleFromMessage(splitQuotes(text).rest.trim() || text)
           patchPane(paneId, { title })
           replyTitles.set(paneId, title)
+        }
+        if (parked.has(paneId) && get().runtime[paneId]) {
+          // Its CLI was stopped from the Running page: start it again, then send this.
+          parked.delete(paneId)
+          firstMessages.set(paneId, text)
+          firstImages.set(paneId, images)
+          const rt = get().runtime[paneId]!
+          set({
+            runtime: {
+              ...get().runtime,
+              [paneId]: freshRuntime({ requested: true, loginFlow: rt.loginFlow })
+            }
+          })
+          startQueue.push(() => void spawn(paneId))
+          track('feature.running.resume')
+          get().markConversation(paneId)
+          return
         }
         chat.send(paneId, text, images)
         track(images.length ? 'feature.chat.send.images' : 'feature.chat.send')
@@ -2516,10 +3249,7 @@ export function createAppStore({
             effort: null,
             chatMode: null
           })
-          const at = new Date(now()).toLocaleTimeString(undefined, {
-            hour: '2-digit',
-            minute: '2-digit'
-          })
+          const at = clockTime(now())
           chat.prepareHandoff(
             id,
             handoff,
@@ -2547,10 +3277,7 @@ export function createAppStore({
           }
         }
         patchPane(paneId, { accountId })
-        const at = new Date(now()).toLocaleTimeString(undefined, {
-          hour: '2-digit',
-          minute: '2-digit'
-        })
+        const at = clockTime(now())
         chat.notice(paneId, 'divider', `Continued as ${to.name} · ${at}`)
         // Restart as the new account; the conversation resumes by its id.
         set({ runtime: { ...get().runtime, [paneId]: freshRuntime({ requested: true }) } })
@@ -2562,6 +3289,73 @@ export function createAppStore({
         if (!get().config.workspaces.some((w) => w.id === wsId)) return
         get().switchWorkspace(wsId)
         set({ view: 'project' })
+      },
+
+      openCliSessions() {
+        const id = get().config.activeWorkspace
+        if (!get().config.workspaces.some((w) => w.id === id)) return
+        get().openProject(id)
+        set({ projectAnchor: 'cliSessions' })
+      },
+
+      clearProjectAnchor() {
+        set({ projectAnchor: null })
+      },
+
+      async openCliSession(wsId, row) {
+        const ws = get().config.workspaces.find((w) => w.id === wsId)
+        if (!ws) return 'That project is gone.'
+        if (ws.machineId) return 'Only on this computer for now'
+        // Already a chat (opened a moment ago, or a double click): show that one.
+        const known = (): boolean => {
+          for (const w of get().config.workspaces) {
+            const open = w.panes.find((p) => p.chatSessionId === row.sessionId)
+            if (open) {
+              get().revealPane(open.id)
+              return true
+            }
+            const closed = w.history.find((h) => h.pane.chatSessionId === row.sessionId)
+            if (closed) {
+              get().reopenChat(w.id, closed.pane.id)
+              return true
+            }
+          }
+          return false
+        }
+        if (known()) return null
+        const account = accountById(get().config, row.accountId)
+        if (!account) return 'That account is gone.'
+        const r = await api.chat.cliTranscript(wsId, row.accountId, row.sessionId)
+        if (!r.ok) return r.error
+        if (known()) return null
+        if (!get().config.workspaces.some((w) => w.id === wsId)) return 'That project is gone.'
+        track('feature.chat.cli-import')
+        if (get().config.activeWorkspace !== wsId) get().switchWorkspace(wsId)
+        const id = addPaneToActive({
+          accountId: account.id,
+          cwd: r.cwd,
+          args: [],
+          shell: false,
+          view: 'chat',
+          slotId: null
+        })
+        patchPane(id, {
+          title: row.title || autoTitle({ cwd: r.cwd, shell: false }),
+          chatSessionId: row.sessionId,
+          resume: true,
+          hasConversation: true
+        })
+        // The past messages show like a resumed chat's; the CLI resumes the session itself.
+        chat.begin(
+          id,
+          threadFromCli(
+            r.entries,
+            row.sessionId,
+            `Opened from ${row.cli}’s history · ${account.name}`,
+            now()
+          )
+        )
+        return null
       },
 
       reopenChat(wsId, paneId) {
@@ -2597,7 +3391,7 @@ export function createAppStore({
             history: w.history.filter((h) => h.pane.id !== paneId)
           }))
         )
-        api.chat.stop(paneId, true)
+        forgetChat(paneId)
       },
 
       renamePane(paneId, title) {
@@ -2653,6 +3447,183 @@ export function createAppStore({
           }
         })
         return null
+      },
+
+      forkChat(paneId, replyId) {
+        const found = findPane(get().config, paneId)
+        if (!found || paneView(get().config, paneId) !== 'chat') return null
+        const { pane, ws } = found
+        const t = chat.thread(paneId)
+        if (replyId === null && t.busy) {
+          chat.notice(
+            paneId,
+            'info',
+            'Wait for the answer to finish, or fork from an earlier reply.'
+          )
+          return null
+        }
+        const items = forkItems(t.items, replyId)
+        if (!items?.some((it) => it.kind === 'user' || it.kind === 'handoff')) {
+          chat.notice(
+            paneId,
+            'info',
+            items ? 'Nothing to fork yet.' : 'That reply is no longer in this chat.'
+          )
+          return null
+        }
+        track('feature.chat.fork')
+        const cli = accountById(get().config, pane.accountId)?.cli ?? 'claude'
+        if (get().config.activeWorkspace !== ws.id) get().switchWorkspace(ws.id)
+        const id = addPaneToActive({
+          accountId: pane.accountId,
+          cwd: pane.cwd,
+          args: pane.args,
+          shell: false,
+          view: 'chat',
+          slotId: null
+        })
+        patchPane(id, {
+          title: forkTitle(pane.title),
+          model: pane.model,
+          effort: pane.effort,
+          chatMode: pane.chatMode
+        })
+        // The view shows the conversation it carries; a new session hears it with the first
+        // message, the way a rewound chat does (#170).
+        const kept = items.map((it): typeof it =>
+          it.kind === 'tool' && it.approval?.decided === null
+            ? { ...it, approval: { ...it.approval, decided: 'deny' } }
+            : it
+        )
+        chat.begin(
+          id,
+          addNotice(
+            {
+              ...EMPTY_THREAD,
+              items: kept,
+              seq: t.seq,
+              restored: kept.length,
+              seed: forkSeed(items, cli) || null
+            },
+            'divider',
+            forkDivider(pane.title, new Date(now()))
+          )
+        )
+        return id
+      },
+
+      async openSideChat(paneId, question, quote) {
+        const found = findPane(get().config, paneId)
+        if (!found || paneView(get().config, paneId) !== 'chat') return 'That chat is gone.'
+        const { pane } = found
+        const account = accountById(get().config, pane.accountId)
+        if (!account) return 'This chat has no account.'
+        if (!account.signedIn) return `${account.name} is not signed in yet.`
+        if (found.ws.machineId) return 'Side chats run on this computer only.'
+        const q = quote ? makeQuote(quote) : null
+        const text = withQuotes(q ? [q] : [], question.trim())
+        const open = get().sideChats[paneId]
+        // One that failed or stopped starts again; a live one takes the question.
+        if (open?.error) endSideChat(paneId)
+        else if (open) {
+          if (text) get().sideChatSend(paneId, text)
+          return null
+        }
+        track('feature.chat.side')
+        const id = sidePaneId(paneId)
+        const gen = ++sideGens
+        const parent = chat.thread(paneId)
+        chat.begin(id, { ...EMPTY_THREAD, seed: sideSeed(parent.items, account.cli) || null })
+        set({
+          sideChats: { ...get().sideChats, [paneId]: { id, gen, started: false, error: null } }
+        })
+        if (text) sidePending.set(paneId, [{ text, images: [] }])
+        const res = await api.chat.start({
+          paneId: id,
+          accountId: account.id,
+          cwd: pane.cwd,
+          args: pane.args,
+          sessionId: null,
+          continueLast: false,
+          model: pane.model,
+          effort: takesEffort(parent.models, pane.model) ? pane.effort : null,
+          mode: pane.chatMode
+        })
+        // Closed (or closed and opened again) while it started.
+        if (get().sideChats[paneId]?.gen !== gen) {
+          if (res.ok && !get().sideChats[paneId]) api.chat.stop(id, true)
+          return null
+        }
+        if (!res.ok) {
+          sidePending.delete(paneId)
+          patchSide(paneId, gen, { error: res.error })
+          return res.error
+        }
+        patchSide(paneId, gen, { started: true })
+        const waiting = sidePending.get(paneId) ?? []
+        sidePending.delete(paneId)
+        for (const m of waiting) chat.send(id, m.text, m.images)
+        return null
+      },
+
+      sideChatSend(paneId, text, images = []) {
+        const side = get().sideChats[paneId]
+        if (!side || (!text.trim() && !images.length)) return
+        if (!side.started) {
+          if (side.error) return
+          sidePending.set(paneId, [...(sidePending.get(paneId) ?? []), { text, images }])
+          return
+        }
+        chat.send(side.id, text, images)
+      },
+
+      sideChatInterrupt(paneId) {
+        const side = get().sideChats[paneId]
+        if (side?.started) chat.interrupt(side.id)
+      },
+
+      closeSideChat(paneId) {
+        endSideChat(paneId)
+      },
+
+      async refreshRunning() {
+        const [chats, host] = await Promise.all([
+          api.chat.alive().catch(() => []),
+          api.pty.list().catch(() => [])
+        ])
+        set({
+          running: {
+            chats: parseRows(aliveChatSchema, chats),
+            host: parseRows(hostPaneSchema, host),
+            at: now()
+          }
+        })
+      },
+
+      stopRunning(kind, id) {
+        track(`feature.running.stop.${kind}`)
+        if (kind === 'chat') {
+          // The CLI ends; the chat stays where it is and resumes on its next message.
+          if (chat.thread(id).busy) chat.settle(id, 'Stopped from Running')
+          api.chat.stop(id, false)
+          if (get().runtime[id]?.started) {
+            parked.add(id)
+            patchRuntime(id, { pid: null, startedAt: null })
+          }
+        } else if (kind === 'side') {
+          const owner = ownerPaneId(id)
+          if (isSidePaneId(id) && get().sideChats[owner]?.id === id) endSideChat(owner)
+          else api.chat.stop(id, true)
+        } else if (kind === 'terminal') {
+          const owner = drawerOwnerId(id)
+          if (owner !== id && get().drawerLive[owner]) get().killDrawer(owner)
+          else api.pty.kill(id)
+        } else {
+          get().previewStop(id)
+        }
+        const cur = get().running
+        if (cur) set({ running: withoutStopped(cur, kind, id) })
+        setTimeout(() => void get().refreshRunning(), 400)
       },
 
       chatMove(paneId, cwd) {
@@ -2847,6 +3818,48 @@ export function createAppStore({
         if (get().gitAsk?.id === id) set({ gitAsk: null })
       },
 
+      openDiffSource(paneId, source) {
+        set({
+          focusedPaneId: paneId,
+          diffOpen: true,
+          diffSourceAsk: { id: ++gitAskSeq, paneId, source }
+        })
+      },
+
+      takeDiffSourceAsk(id) {
+        if (get().diffSourceAsk?.id === id) set({ diffSourceAsk: null })
+      },
+
+      startChatWith(paneId, prompt) {
+        const s = get()
+        const found = findPane(s.config, paneId)
+        if (!found) return 'That pane is gone.'
+        const { ws, pane } = found
+        // The pane's own account when it is a chat's, else the project's, else the last used.
+        const account =
+          [pane.accountId, ws.accountId, s.config.settings.defaultAccountId]
+            .map((id) => accountById(s.config, id ?? null))
+            .find((a) => a && AGENT_CLI_SPECS[a.cli].chat) ??
+          s.config.accounts.find((a) => AGENT_CLI_SPECS[a.cli].chat && a.signedIn)
+        if (!account) return 'Add an account to chat with first.'
+        if (s.config.activeWorkspace !== ws.id) get().switchWorkspace(ws.id)
+        const target = addPaneToActive({
+          accountId: account.id,
+          cwd: projectFolder(ws) ?? pane.cwd,
+          args: [],
+          shell: false,
+          slotId: null
+        })
+        set({
+          chatDrops: {
+            ...get().chatDrops,
+            [target]: { id: now(), label: '', text: '', images: [], prompt }
+          }
+        })
+        get().revealPane(target)
+        return null
+      },
+
       async openBranchPane(paneId, from, name) {
         const c = get().config
         const found = findPane(c, paneId)
@@ -2965,7 +3978,9 @@ export function createAppStore({
           worktreePanes: false,
           worktreeSetup: defaultWorktreeSetup(),
           worktreePorts: [],
-          races: []
+          races: [],
+          actions: [],
+          createdAt: now()
         }
         set({ config: { ...s.config, workspaces: [...s.config.workspaces, ws] } })
         get().switchWorkspace(ws.id)
@@ -3167,7 +4182,7 @@ export function createAppStore({
         const ws = s.config.workspaces.find((w) => w.id === id)
         if (!ws) return
         ws.panes.forEach((p) => dropPane(p.id))
-        ws.history.forEach((h) => api.chat.stop(h.pane.id, true))
+        ws.history.forEach((h) => forgetChat(h.pane.id))
         const after = get()
         const workspaces = after.config.workspaces.filter((w) => w.id !== id)
         const activated = { ...after.activated }
@@ -3564,8 +4579,9 @@ export function createAppStore({
             result: result.status === 'skipped' ? get().update.result : result
           }
         })
-        if (result.status === 'available' && get().config.settings.prefs.backgroundDownload)
-          void get().installUpdate()
+        if (result.status !== 'available') return
+        if (reason === 'launch') get().liveUpdate(result)
+        else if (get().config.settings.prefs.backgroundDownload) void get().installUpdate()
       },
 
       async installUpdate() {
@@ -3581,6 +4597,12 @@ export function createAppStore({
               installError: { error: r.error, manual: r.manual }
             }
           })
+        }
+        // A background download that didn't finish: say there is a version, as without one.
+        const { alerts, update } = get()
+        if (!r.ok && alerts.waiting) {
+          set({ alerts: { ...alerts, waiting: null } })
+          if (update.result?.status === 'available') raiseUpdate(update.result, false)
         }
       },
 
@@ -3600,6 +4622,86 @@ export function createAppStore({
 
       dismissUpdated() {
         if (get().update.updatedTo) set({ update: { ...get().update, updatedTo: null } })
+      },
+
+      liveUpdate(u) {
+        const s = get()
+        // The status bar and sidebar item, whatever Update alerts says.
+        if (!s.update.checking) set({ update: { ...s.update, result: u } })
+        const { prefs } = s.config.settings
+        const version = u.latest.version
+        const install = get().update.install
+        if (install.phase !== 'idle') {
+          // Already on its way (or ready): only the bar.
+          if (prefs.updateAlerts !== 'off' && s.alerts.waiting !== version)
+            set({ alerts: { ...get().alerts, update: u } })
+          return
+        }
+        if (prefs.backgroundDownload && u.inPlace !== false) {
+          set({ alerts: { ...get().alerts, waiting: version } })
+          void get().installUpdate()
+          return
+        }
+        raiseUpdate(u, false)
+      },
+
+      laterUpdate() {
+        const until = Date.now() + LATER_MS
+        set({ alerts: { ...get().alerts, laterUntil: until } })
+        setTimeout(() => {
+          if (get().alerts.laterUntil === until) set({ alerts: { ...get().alerts, laterUntil: 0 } })
+        }, LATER_MS)
+      },
+
+      liveReveal(kind) {
+        if (kind === 'update') set({ alerts: { ...get().alerts, laterUntil: 0 } })
+      },
+
+      liveUnsupported(u) {
+        const cur = get().alerts.unsupported
+        if (cur?.minVersion !== u.minVersion) set({ alerts: { ...get().alerts, unsupported: u } })
+      },
+
+      liveAnnouncements(e) {
+        const list = e.announcements
+          .map(cleanAnnouncement)
+          .filter((a): a is Announcement => a !== null)
+        const store = localStore()
+        const sorted = sortAnnouncements(list, readSeen(store, e.userId), Date.now())
+        markSeen(store, e.userId, sorted.seen)
+        const alerts = get().alerts
+        const sameUser = alerts.userId === e.userId
+        const known = new Set(sameUser ? alerts.notes.map((a) => a.id) : [])
+        const notes = [
+          ...sorted.notes.filter((a) => !known.has(a.id)),
+          ...(sameUser ? alerts.notes : [])
+        ].slice(0, 3)
+        set({
+          alerts: { ...get().alerts, userId: e.userId, important: sorted.important, notes }
+        })
+        // One notification per round, for the newest new note.
+        const newest = sorted.notes[0]
+        const plan = alertPlan(get().config.settings.prefs, {
+          already: false,
+          focused: windowFocused(),
+          at: new Date()
+        })
+        if (newest && plan.notify) {
+          const n = announcementNotice(newest)
+          api.notify.app('note', n.title, n.body)
+        }
+      },
+
+      dismissAnnouncement(id) {
+        const alerts = get().alerts
+        if (alerts.userId) markSeen(localStore(), alerts.userId, [id])
+        set({
+          alerts: {
+            ...alerts,
+            important: alerts.important.filter((a) => a.id !== id),
+            notes: alerts.notes.filter((a) => a.id !== id)
+          }
+        })
       },
 
       // ---- ui ------------------------------------------------------------------

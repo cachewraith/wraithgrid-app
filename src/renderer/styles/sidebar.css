@@ -145,6 +145,105 @@
   }
 }
 
+/* ---- Pinned chats: the same rows above the projects, project name muted --------------- */
+
+.sch-wrap {
+  position: relative;
+}
+/* Room for the hover buttons (settle, snooze, pin; `--sch-acts` of them). They take the place
+   of the project name and the time, so the title keeps that room; the state words stay. */
+.sch-wrap:hover > .side-chat,
+.sch-wrap:focus-within > .side-chat,
+.sch-wrap.menu > .side-chat {
+  padding-right: calc(var(--sch-acts, 1) * 25px + 8px);
+}
+.sch-wrap:is(:hover, :focus-within, .menu) > .side-chat :is(.sch-pj, .sch-when) {
+  display: none;
+}
+.sch-acts {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  display: flex;
+  gap: 1px;
+  margin-top: -12px;
+  opacity: 0;
+  transition: opacity var(--side-t);
+}
+.sch-pin,
+.sch-act {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: calc(6px * var(--rs, 1));
+  background: none;
+  color: var(--fa);
+  cursor: pointer;
+}
+/* Focus anywhere in the row (keyboard: a click keeps focus where it was) shows them too: their
+   room is kept for them then. */
+.sch-wrap:hover > .sch-acts,
+.sch-wrap.menu > .sch-acts,
+.sch-wrap:focus-within > .sch-acts {
+  opacity: 1;
+}
+/* List: a state word ("Working", "Needs you") stays on hover, so its row shows only the first
+   button (the rest are in the row's menu); three would leave the title one letter. */
+.side:not([data-side-style])
+  .sch-wrap:has(> .side-chat > .sch-st):is(:hover, :focus-within, .menu)
+  > .side-chat {
+  padding-right: calc(25px + 8px);
+}
+.side:not([data-side-style]) .sch-wrap:has(> .side-chat > .sch-st) .sch-acts > :nth-child(n + 2) {
+  display: none;
+}
+.sch-pin:hover,
+.sch-act:hover,
+.sch-act.on {
+  background: var(--raise);
+  color: var(--tx);
+}
+/* "Snoozed (1)" / "Settled (2)": a quiet toggle at the end of a project's chats. */
+.side-chat.side-grp {
+  gap: 6px;
+  color: var(--fa);
+  font-size: 12px;
+}
+.side-chat.side-grp:hover {
+  color: var(--tx);
+}
+.side-grp .chev-i {
+  width: 12px;
+  height: 12px;
+}
+/* In those groups a wake time ("Tomorrow 09:00") shares the row with the title instead of
+   pushing it down to "Ex…": both give way and end in an ellipsis (the tooltip has both). */
+.side-grp ~ .sch-wrap .sch-t {
+  flex: 1 1 auto;
+}
+.side-grp ~ .sch-wrap .sch-when {
+  flex: 0 1 auto;
+  min-width: 5ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+.side-pins .side-chat {
+  padding-left: 10px;
+}
+.sch-pj {
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--fa);
+}
+
 /* ---- Projects ----------------------------------------------------------------------- */
 
 .ws-wrap {
@@ -174,14 +273,8 @@
   height: calc(30px * var(--dens, 1));
   color: var(--fa);
 }
-/* Empty projects keep a faint chevron so every project lines up on the left edge (#87). */
-.proj-empty .ws-tg {
-  opacity: 0.35;
-}
-.proj-empty .ws-tg:hover,
-.proj-empty .ws-tg:focus-visible {
-  opacity: 1;
-}
+/* Empty projects keep their chevron so every project lines up on the left edge (#87); it opens a
+   "New chat" row, so it reads like the others (a 35% fade was 1.6:1). */
 .sec-n {
   margin-left: 4px;
   font-variant-numeric: tabular-nums;
@@ -289,10 +382,6 @@
 .acct-sw.open {
   background: var(--hover);
 }
-.acct-sw:hover .acct-chev,
-.acct-sw.open .acct-chev {
-  opacity: 1;
-}
 .acct-sw.compact {
   justify-content: center;
   padding: 4px;
@@ -319,7 +408,6 @@
 .acct-chev {
   color: var(--fa);
   transform: rotate(-90deg);
-  opacity: 0.7;
   transition: transform var(--side-t) var(--side-ease);
 }
 .acct-sw.open .acct-chev {
@@ -443,6 +531,17 @@
 .side-nav .nav-row {
   width: 100%;
 }
+/* A narrow sidebar: the label stays on one line; the (hover-only) shortcut gives way instead. */
+.side-nav .nav-row > span {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+.side-nav .nav-row > kbd {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Usage (#75): the account, then a line per window; grey until near a limit. */
 .side-use {
@@ -551,6 +650,10 @@
 }
 .sch-st.warn {
   color: var(--warn);
+}
+/* On a selected row's fill, amber steps toward the text color to keep 4.5:1 in light themes. */
+.side-chat:is(.on, :hover) .sch-st.warn {
+  color: color-mix(in srgb, var(--warn) 80%, var(--tx));
 }
 .sch-st.working {
   color: transparent;

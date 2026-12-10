@@ -11,6 +11,8 @@ import {
   checkWorktree,
   commitAll,
   commitFiles,
+  createPullRequest,
+  defaultBase,
   discardFile,
   explainWorktreeError,
   gitDiff,
@@ -22,6 +24,12 @@ import {
   parseBranches,
   parseNameStatus,
   parseStatus,
+  parsePrUrl,
+  parseRemoteBranches,
+  prBody,
+  prCreateArgs,
+  prDraft,
+  prTextProblem,
   pullBranch,
   pullRequestLink,
   pullRequestUrl,
@@ -233,6 +241,37 @@ describe('with a real repository', { timeout: REAL_GIT_TIMEOUT }, () => {
       ok: false,
       error: 'No branch origin/nope here any more.'
     })
+  })
+
+  it('starts a new worktree from the fetched origin default branch, else from HEAD with a note', async () => {
+    const none = await addWorktree(realGit, dir, 'feat/n', wt, false, 'new', null, {
+      fromRemote: true
+    })
+    expect(none.ok && none.note).toMatch(/^This repo has no origin remote/)
+    const bare = path.join(wt, 'origin.git')
+    await realGit(['init', '-q', '--bare', '-b', 'main', bare], wt)
+    await realGit(['remote', 'add', 'origin', bare], dir)
+    await realGit(['push', '-q', '-u', 'origin', 'main'], dir)
+    await realGit(['remote', 'set-head', 'origin', 'main'], dir)
+    const pushed = (await realGit(['rev-parse', 'HEAD'], dir)).trim()
+    await writeFile(path.join(dir, 'local.txt'), 'l\n')
+    await realGit(['add', '.'], dir)
+    await realGit(['commit', '-qm', 'local'], dir)
+    const r = await addWorktree(realGit, dir, 'feat/r', wt, false, 'new', null, {
+      fromRemote: true
+    })
+    expect(r).toEqual({ ok: true, dir: path.join(wt, path.basename(dir), 'feat-r') })
+    expect(r.ok && (await realGit(['rev-parse', 'HEAD'], r.dir)).trim()).toBe(pushed)
+    // No upstream: a push never goes to main.
+    await expect(
+      realGit(['rev-parse', '--abbrev-ref', '@{u}'], r.ok ? r.dir : dir)
+    ).rejects.toThrow()
+    await rm(bare, { recursive: true, force: true })
+    const off = await addWorktree(realGit, dir, 'feat/o', wt, false, 'new', null, {
+      fromRemote: true
+    })
+    expect(off.ok && off.note).toMatch(/^Couldn’t fetch origin .*this folder's commit\.$/)
+    expect(off.ok && (await realGit(['rev-parse', 'HEAD'], off.dir)).trim()).not.toBe(pushed)
   })
 
   it('commits everything, then pushes the branch with an upstream on the first push', async () => {
@@ -587,6 +626,112 @@ describe('pullRequestUrl', () => {
     )
     expect(pullRequestUrl('https://example.com/acme/app.git', 'b')).toBeNull()
     expect(pullRequestUrl('https://github.com.evil.io/acme/app', 'b')).toBeNull()
+  })
+})
+
+describe('pull requests through gh', () => {
+  /** A fake git for a branch `feat` on a github.com remote; `upstream`: it was pushed. */
+  const fakeGit =
+    (upstream: boolean, calls: string[] = []): GitRunner =>
+    async (args) => {
+      calls.push(args.join(' '))
+      if (args[0] === 'rev-parse' && args.includes('@{u}')) {
+        if (!upstream) throw new Error('no upstream')
+        return 'origin/feat\n'
+      }
+      if (args[0] === 'rev-parse') return 'feat\n'
+      if (args[0] === 'rev-list') return '0\t0\n'
+      if (args[0] === 'remote')
+        return args.length === 1 ? 'origin\n' : 'git@github.com:acme/app.git\n'
+      if (args[0] === 'for-each-ref') return 'refs/remotes/origin/HEAD\nrefs/remotes/origin/main\n'
+      if (args[0] === 'symbolic-ref') return 'refs/remotes/origin/main\n'
+      if (args[0] === 'log' && args.includes('-1')) return 'fix: c\n'
+      if (args[0] === 'log') return 'feat: b\nfix: c\n'
+      return ''
+    }
+  const req = { title: 'Fix c', body: '- a', base: 'main', draft: false }
+
+  it('builds argv words that keep dashes as text, and reads the link back', () => {
+    expect(prCreateArgs({ title: ' -x ', body: '--b\nl', base: 'main', draft: true })).toEqual([
+      'pr',
+      'create',
+      '--title=-x',
+      '--body=--b\nl',
+      '--base=main',
+      '--draft'
+    ])
+    expect(parsePrUrl('Creating pull request\n\nhttps://github.com/acme/app/pull/12\n')).toBe(
+      'https://github.com/acme/app/pull/12'
+    )
+    expect(parsePrUrl('https://github.com/acme/app/compare/x')).toBeNull()
+    expect(
+      parseRemoteBranches(
+        'refs/remotes/origin/HEAD\nrefs/remotes/origin/dev\nrefs/remotes/origin/feat\n',
+        'origin',
+        'feat'
+      )
+    ).toEqual(['dev'])
+    expect(defaultBase('', 'origin', ['dev', 'master'])).toBe('master')
+    expect(prBody('a\n\nb\n')).toBe('- a\n- b')
+    expect(prTextProblem(' ', '')).not.toBeNull()
+    expect(prTextProblem('a\nb', '')).not.toBeNull()
+    expect(prTextProblem('ok', 'multi\nline')).toBeNull()
+  })
+
+  it('fills the form when gh is signed in, and says why not otherwise', async () => {
+    const ok: GitRunner = async () => ''
+    const r = await prDraft(fakeGit(true), ok, '/r')
+    expect(r).toEqual({
+      ok: true,
+      draft: {
+        gh: 'ready',
+        branch: 'feat',
+        base: 'main',
+        bases: ['main'],
+        title: 'fix: c',
+        body: '- feat: b\n- fix: c'
+      }
+    })
+    const missing: GitRunner = () =>
+      Promise.reject(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }))
+    const out: GitRunner = () => Promise.reject(Object.assign(new Error('x'), { code: 1 }))
+    expect(await prDraft(fakeGit(true), missing, '/r')).toMatchObject({ draft: { gh: 'missing' } })
+    expect(await prDraft(fakeGit(true), out, '/r')).toMatchObject({ draft: { gh: 'signed-out' } })
+  })
+
+  it('pushes a branch without an upstream first, and only to a listed base', async () => {
+    const calls: string[] = []
+    let ghArgs: string[] = []
+    const gh: GitRunner = async (args) => {
+      ghArgs = args
+      return 'https://github.com/acme/app/pull/9\n'
+    }
+    expect(await createPullRequest(fakeGit(false), gh, '/r', { ...req, base: '--exec=x' })).toEqual(
+      {
+        ok: false,
+        error: 'origin has no branch --exec=x.'
+      }
+    )
+    expect(ghArgs).toEqual([])
+    expect(await createPullRequest(fakeGit(false, calls), gh, '/r', req)).toEqual({
+      ok: true,
+      url: 'https://github.com/acme/app/pull/9',
+      existed: false
+    })
+    expect(calls).toContain('push --set-upstream origin feat')
+    expect(ghArgs.slice(0, 2)).toEqual(['pr', 'create'])
+    const exists: GitRunner = () =>
+      Promise.reject(
+        Object.assign(new Error('Command failed'), {
+          stderr:
+            'a pull request for branch "feat" into branch "main" already exists:\nhttps://github.com/acme/app/pull/4\n'
+        })
+      )
+    expect(await createPullRequest(fakeGit(true), exists, '/r', req)).toEqual({
+      ok: true,
+      url: 'https://github.com/acme/app/pull/4',
+      existed: true
+    })
   })
 })
 

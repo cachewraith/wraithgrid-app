@@ -7,13 +7,16 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { AGENT_CLI_SPECS } from '@shared/agent-clis'
 import {
   RANGE_DAYS,
+  cacheHitRate,
   hasCost,
   liveWindow,
   summarizeUsage,
+  usageBreakdown,
   type UsageRange,
+  type UsageRow,
   type UsageWindow
 } from '@shared/usage'
-import { useActions, useApp } from '../app/services'
+import { useActions, useApp, usePref } from '../app/services'
 import {
   fmtCost,
   fmtTokens,
@@ -24,7 +27,9 @@ import {
   sideAccount,
   panesOpen,
   panesPerAccount,
-  severity
+  severity,
+  shownPct,
+  type UsageShows
 } from '../lib/usage-format'
 import { AccountAvatar } from './ProviderLogo'
 import { IconChevron, IconGauge } from './icons'
@@ -193,11 +198,68 @@ function sortRows<T>(rows: T[], value: (r: T) => string | number, d: SortDir): T
   })
 }
 
-const RANGES: { id: UsageRange; label: string; sentence: string }[] = [
-  { id: 'today', label: 'Today', sentence: 'today' },
-  { id: '7d', label: '7 days', sentence: 'in the last 7 days' },
-  { id: '30d', label: '30 days', sentence: 'in the last 30 days' }
+// Turns are kept per local day, so "24h" reads today's: said so in its tooltip.
+const RANGES: { id: UsageRange; label: string; sentence: string; title: string }[] = [
+  { id: '24h', label: '24h', sentence: 'today', title: 'Today (usage is kept per day)' },
+  { id: '7d', label: '7d', sentence: 'in the last 7 days', title: 'The last 7 days' },
+  { id: '30d', label: '30d', sentence: 'in the last 30 days', title: 'The last 30 days' },
+  { id: '90d', label: '90d', sentence: 'in the last 90 days', title: 'The last 90 days' }
 ]
+
+/** "62%", or "–" with no prompt tokens to measure. */
+const pctOf = (r: number | null): string => (r === null ? '–' : `${Math.round(r * 100)}%`)
+
+/** One quiet cell of the range's totals: a label, one large tabular number, maybe a note. */
+function TotalCell({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className="u-tot-c">
+      <span className="u-tot-l">{label}</span>
+      <span className="u-tot-n">{value}</span>
+      {note ? <span className="u-tot-s">{note}</span> : null}
+    </div>
+  )
+}
+
+/** Per account or per model in the range: turns, tokens, cache hits, cost. */
+function BreakdownTable({
+  head,
+  rows,
+  name
+}: {
+  head: string
+  rows: UsageRow[]
+  name: (key: string | null) => ReactNode
+}) {
+  if (!rows.length) return null
+  return (
+    <table className="u-tbl u-tbl-bd">
+      <thead>
+        <tr>
+          <th>{head}</th>
+          <th>Turns</th>
+          <th>Tokens</th>
+          <th>Cache hits</th>
+          <th>Cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.key ?? '-'}>
+            <td>{name(r.key)}</td>
+            <td>{r.turns}</td>
+            <td
+              title={`${fmtTokens(r.input)} in · ${fmtTokens(r.output)} out · ${fmtTokens(r.cacheRead)} cache read · ${fmtTokens(r.cacheWrite)} cache write`}
+            >
+              {fmtTokens(r.tokens)}
+            </td>
+            <td>{pctOf(cacheHitRate(r))}</td>
+            <td>{costOf(r)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
 
 export function UsageView() {
   const actions = useActions()
@@ -210,6 +272,8 @@ export function UsageView() {
   const now = useTicker(30_000)
   // Up to 50k buckets: only when they, the range or the 30 s tick change (#141).
   const sum = useMemo(() => summarizeUsage(usage, range, now), [usage, range, now])
+  const bd = useMemo(() => usageBreakdown(usage, range, now), [usage, range, now])
+  const tot = bd.total
   const r = RANGES.find((x) => x.id === range)!
   type ProjCol = 'name' | 'turns' | 'tokens' | 'cost'
   type ChatCol = 'title' | 'project' | 'cost'
@@ -270,6 +334,7 @@ export function UsageView() {
                 className={`seg-btn${range === x.id ? ' on' : ''}`}
                 role="radio"
                 aria-checked={range === x.id}
+                title={x.title}
                 onClick={() => setRange(x.id)}
               >
                 {x.label}
@@ -323,6 +388,53 @@ export function UsageView() {
               </div>
             )
           })}
+        </section>
+
+        <section className="u-sec" aria-labelledby="u-tot-h">
+          <h2 id="u-tot-h">Totals {r.sentence}</h2>
+          {tot.turns ? (
+            <>
+              <div className="u-tot">
+                <TotalCell
+                  label="Cost"
+                  value={costOf(tot)}
+                  note={
+                    !hasCost(tot)
+                      ? 'not reported by these CLIs'
+                      : tot.unpriced
+                        ? `${turns(tot.unpriced)} without a cost`
+                        : undefined
+                  }
+                />
+                <TotalCell label="Turns" value={String(tot.turns)} />
+                <TotalCell label="Input" value={fmtTokens(tot.input)} />
+                <TotalCell label="Output" value={fmtTokens(tot.output)} />
+                <TotalCell label="Cache read" value={fmtTokens(tot.cacheRead)} />
+                <TotalCell label="Cache write" value={fmtTokens(tot.cacheWrite)} />
+                <TotalCell
+                  label="Cache hit rate"
+                  value={pctOf(cacheHitRate(tot))}
+                  note="of prompt tokens"
+                />
+              </div>
+              <BreakdownTable
+                head="Account"
+                rows={bd.accounts}
+                name={(id) =>
+                  id === null
+                    ? 'No account'
+                    : (accounts.find((a) => a.id === id)?.name ?? 'Removed account')
+                }
+              />
+              <BreakdownTable
+                head="Model"
+                rows={bd.models}
+                name={(m) => (m === null ? <span className="u-dim">Not recorded</span> : m)}
+              />
+            </>
+          ) : (
+            <p className="u-empty">No chat turns {r.sentence}.</p>
+          )}
         </section>
 
         <section className="u-sec" aria-labelledby="u-spend-h">
@@ -397,7 +509,8 @@ export function UsageView() {
         <p className="u-note">
           Limits are what each CLI reported after its last turn. Cost comes only from claude, at API
           prices (on Pro or Max you pay your plan, not this); Codex and Antigravity report tokens,
-          so their cost shows as –. Terminal panes are not measured.
+          so their cost shows as –. Turns are kept per day, so 24h is today. Turns recorded before
+          models were kept show as “Not recorded”. Terminal panes are not measured.
         </p>
       </div>
     </div>
@@ -449,8 +562,8 @@ export function useSessionLimit(side = false): SessionLimit {
   }
 }
 
-/** "work: 42% of the current session limit", or why there is no number. */
-export function sessionLimitLabel(l: SessionLimit): string {
+/** "work: 42% of the current session limit" (or "58% of it left"), or why there is no number. */
+export function sessionLimitLabel(l: SessionLimit, shows: UsageShows = 'used'): string {
   const who = l.named && l.account ? `${l.account.name}: ` : ''
   // With several accounts, say whose this is (#49): panes can each run another one.
   const whose =
@@ -459,8 +572,11 @@ export function sessionLimitLabel(l: SessionLimit): string {
         ? ` (the ${l.focused === 'hover' ? 'pointed-at' : 'focused'} chat’s account)`
         : ' (the account new chats use)'
       : ''
+  const limit = `the ${l.window === 'week' ? 'weekly' : 'current session'} limit`
   if (l.pct !== null)
-    return `Usage: ${who}${l.pct}% of the ${l.window === 'week' ? 'weekly' : 'current session'} limit${whose}`
+    return shows === 'left'
+      ? `Usage: ${who}${shownPct(l.pct, shows)}% of ${limit} left${whose}`
+      : `Usage: ${who}${l.pct}% of ${limit}${whose}`
   return l.named && l.account
     ? `Usage: no limits from ${l.account.name} yet (they show after its first chat turn)`
     : 'Usage'
@@ -471,8 +587,10 @@ export function UsageButton() {
   const actions = useActions()
   const on = useApp((s) => s.view === 'usage')
   const limit = useSessionLimit()
-  const label = sessionLimitLabel(limit)
-  const pct = limit.pct !== null ? `${limit.pct}%` : null
+  const shows = usePref('usageShows')
+  const label = sessionLimitLabel(limit, shows)
+  const pct =
+    limit.pct !== null ? `${shownPct(limit.pct, shows)}%${shows === 'left' ? ' left' : ''}` : null
   const text =
     limit.named && limit.account ? (
       <>

@@ -27,6 +27,9 @@ where
     }
 }
 
+/// How a run that never started reads (`spawn_failed`).
+const SPAWN: &str = "spawn ";
+
 /// A git run that failed. Past the runner's buffer `overflowed` is set and `stdout` is what
 /// came first, so a big diff still shows that much (#140).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -48,6 +51,11 @@ impl GitError {
     /// The output git gave before it outran the runner's buffer, or None for any other failure.
     pub fn overflow_output(&self) -> Option<&str> {
         self.overflowed.then_some(self.stdout.as_str())
+    }
+
+    /// The program could not be started at all (not installed, not on PATH).
+    pub fn spawn_failed(&self) -> bool {
+        self.message.starts_with(SPAWN) && self.stderr.is_empty()
     }
 
     /// git's own error line (it may print progress lines first), without the "fatal: " prefix.
@@ -95,11 +103,14 @@ pub struct GitCli {
     /// Bytes of stdout kept; past it git is stopped and the run fails with what came first.
     pub max_buffer: usize,
     pub env: Vec<(String, String)>,
+    /// The program run: `git`, or `gh` for pull requests (pr.rs); found on PATH (`env`'s, if set).
+    pub program: String,
 }
 
 impl Default for GitCli {
     fn default() -> Self {
         Self {
+            program: "git".into(),
             timeout: Duration::from_secs(15),
             slow_timeout: Duration::from_secs(180),
             max_buffer: 8 * 1024 * 1024,
@@ -116,7 +127,7 @@ type Buf = Arc<Mutex<Vec<u8>>>;
 
 impl GitRunner for GitCli {
     fn run(&self, args: &[&str], cwd: &Path, slow: bool) -> Result<String, GitError> {
-        let mut cmd = Command::new("git");
+        let mut cmd = Command::new(&self.program);
         cmd.args(args)
             .current_dir(cwd)
             .stdin(Stdio::null())
@@ -133,7 +144,7 @@ impl GitRunner for GitCli {
         }
         let mut child = cmd
             .spawn()
-            .map_err(|e| GitError::new(format!("spawn git: {e}")))?;
+            .map_err(|e| GitError::new(format!("{SPAWN}{}: {e}", self.program)))?;
 
         let over = Arc::new(AtomicBool::new(false));
         let (done, finished) = mpsc::channel();
@@ -192,9 +203,14 @@ impl GitRunner for GitCli {
         }
         let message = match status {
             Some(s) if s.success() => return Ok(stdout),
-            Some(_) => format!("Command failed: git {}\n{stderr}", args.join(" ")),
+            Some(_) => format!(
+                "Command failed: {} {}\n{stderr}",
+                self.program,
+                args.join(" ")
+            ),
             None => format!(
-                "git {} timed out after {}s",
+                "{} {} timed out after {}s",
+                self.program,
                 args.first().unwrap_or(&""),
                 limit.as_secs()
             ),

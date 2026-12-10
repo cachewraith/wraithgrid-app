@@ -27,7 +27,7 @@ import {
   startersFor
 } from '../../lib/first-screen'
 import { joinPath, splitFolder } from '../../lib/folder-path'
-import { ago } from '../../lib/time'
+import { ago, clockTime } from '../../lib/time'
 import { fmtDayMonth, fmtUntil } from '../../lib/usage-format'
 import { IconBranch, IconCommit, IconFile, IconFolder } from '../icons'
 import { ProviderLogo } from '../ProviderLogo'
@@ -651,11 +651,7 @@ function Says({
         )
       : 0
     const back = new Date(out.w.resetsAt)
-    const clock = back.toLocaleTimeString(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23'
-    })
+    const clock = clockTime(back, { hourCycle: 'h23' })
     const day =
       back.toDateString() === new Date(now).toDateString()
         ? clock

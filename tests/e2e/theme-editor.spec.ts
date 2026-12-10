@@ -28,7 +28,7 @@ test('theme editor: live edits, contrast fix, undo, cancel, save as a new theme'
     await win.getByRole('tab', { name: 'Appearance' }).click()
     await win.getByRole('button', { name: 'Customize…' }).click()
     const ed = win.getByRole('region', { name: 'Theme editor' })
-    await expect(ed.getByLabel('Theme name')).toHaveValue('Graphite custom')
+    await expect(ed.getByLabel('Theme name')).toHaveValue('Carbon custom')
 
     // A color: the whole app follows at once.
     await ed.getByLabel('Accent hex', { exact: true }).fill('#ff8800')
@@ -48,14 +48,19 @@ test('theme editor: live edits, contrast fix, undo, cancel, save as a new theme'
     await ed.getByLabel('Hints hex', { exact: true }).fill('#202020')
     const warn = ed.getByRole('status', { name: 'Contrast warnings' })
     await expect(warn).toContainText('Hints and timestamps on the background')
-    await warn.getByRole('button', { name: /^Use #/ }).click()
+    await expect(warn).toContainText('Hints on menus and dialogs')
+    // The fix for menus (the lighter surface in a dark theme) reads on the background too.
+    await warn
+      .locator('.ted-issue', { hasText: 'Hints on menus and dialogs' })
+      .getByRole('button', { name: /^Use #/ })
+      .click()
     await expect(warn).toHaveCount(0)
 
     // Undo steps back; Cancel puts the chosen theme back.
     await ed.getByRole('button', { name: 'Undo' }).click()
     await expect(warn).toBeVisible()
     await ed.getByRole('button', { name: 'Cancel' }).click()
-    await expect.poll(() => cssVar('--acc')).toBe('#3874cc')
+    await expect.poll(() => cssVar('--acc')).toBe('#3b6ff0')
     await expect(win.locator('html')).toHaveAttribute('data-motion', 'on')
 
     // Save as a new theme: written to the themes folder, listed, and in use.

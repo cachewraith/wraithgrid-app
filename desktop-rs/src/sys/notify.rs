@@ -1,5 +1,6 @@
 //! Desktop notifications (`showPaneNotice` in app.ts): a pane finished or wants approval;
-//! clicking the notification brings the window back at that pane (`pane:reveal`).
+//! clicking the notification brings the window back at that pane (`pane:reveal`). A newer
+//! version or a server note (`app_notice`) brings it back at the update bar (`live:reveal`).
 //!
 //! This module owns the app's identity on each system (#173), so every notification built with
 //! [`notification`] carries Wraithgrid's name and icon:
@@ -83,6 +84,21 @@ pub fn pane_notice(app: &AppHandle, pane_id: String, title: String, body: String
         let reveal = || {
             show_window(&app);
             crate::ipc::emit(&app, "pane:reveal", pane_id.clone());
+        };
+        if let Err(e) = show_until_clicked(notification(&title, &body), reveal) {
+            eprintln!("[wraithgrid] notification: {e}");
+        }
+    });
+}
+
+/// A newer version or a server note (`notify:app`, live alerts): clicking brings the window back
+/// and tells the renderer which (`live:reveal`), so it shows the update bar or the note again.
+pub fn app_notice(app: &AppHandle, kind: &'static str, title: String, body: String) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let reveal = || {
+            show_window(&app);
+            crate::ipc::emit(&app, "live:reveal", kind);
         };
         if let Err(e) = show_until_clicked(notification(&title, &body), reveal) {
             eprintln!("[wraithgrid] notification: {e}");

@@ -75,3 +75,31 @@ export function liveTail(text: string, max = 90): string {
   const space = cut.indexOf(' ')
   return `…${space >= 0 && space < 20 ? cut.slice(space + 1) : cut}`
 }
+
+/** Hesitation sounds Settings → Remove filler words takes out (whole words only). */
+const FILLER = /^(?:u+m+|u+h+m*|e+r+m+|a+h+|h+m+)$/i
+
+/**
+ * The dictated text without standalone fillers ("um", "uh", "erm", "ah", "hmm"), commas around
+ * them tidied: "So, um, we ship" → "So, we ship"; "Um, so" → "So"; "ship, uh." → "ship.".
+ * Words that only start the same ("umbrella", "ahead") stay.
+ */
+export function dropFillers(text: string): string {
+  const out: string[] = []
+  let capital = false
+  for (const w of text.split(/\s+/).filter(Boolean)) {
+    const [, , core = '', tail = ''] = /^([(["'“‘]*)(.*?)([.,!?;:…)\]"'”’]*)$/.exec(w) ?? []
+    if (!FILLER.test(core)) {
+      out.push(capital ? w.replace(/\p{L}/u, (c) => c.toUpperCase()) : w)
+      capital = false
+      continue
+    }
+    const last = out.length - 1
+    // A sentence it started now starts with the next word, as written.
+    if ((last < 0 || /[.!?…]$/.test(out[last]!)) && /^\p{Lu}/u.test(core)) capital = true
+    // A sentence it ended ends on the word before it.
+    const end = tail.replace(/,/g, '')
+    if (end && last >= 0) out[last] = out[last]!.replace(/[,;:]+$/, '') + end
+  }
+  return out.join(' ')
+}

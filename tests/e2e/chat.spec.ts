@@ -260,7 +260,7 @@ test('chat pane: streamed answer, approval, restore, no leftovers', async () => 
     const ask = pane(win).getByRole('alertdialog', { name: 'Allow Bash?' })
     await expect(ask).toBeVisible()
     await expect(ask).toContainText('rm -rf build')
-    await expect(pane(win).locator('.st')).toHaveText('approve')
+    await expect(pane(win).locator('.st')).toHaveText('needs you')
     await ask.getByRole('button', { name: 'Allow', exact: true }).click()
     await expect(ask).toBeHidden()
     await expect(pane(win).locator('.ct.ct-done').last()).toContainText('Remove build')

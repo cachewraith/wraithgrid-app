@@ -103,6 +103,8 @@ export const IconFeedback = make(
 export const IconStar = make(
   <path d="M8 2.2l1.8 3.7 4 .5-2.9 2.8.7 4L8 11.3l-3.600 1.900.7-4L2.200 6.400l4-.5z" />
 )
+/** A pushpin: pinned chats (sidebar). */
+export const IconPin = make(<path d="M6 2.5h4M6.6 2.5v4L4.5 9.5h7L9.4 6.5v-4M8 9.5v4" />)
 export const IconPreset6 = make(
   <>
     <rect x="2" y="3" width="12" height="10" rx="1.5" />
@@ -252,6 +254,9 @@ export const IconClock = make(
 
 export const IconChevron = make(<path d="M6 4l4 4-4 4" />)
 
+/** Running (background work): a pulse line. */
+export const IconActivity = make(<path d="M1.5 8.5h3l1.8-4.5 3.4 8 1.8-3.5h3" />)
+
 // Chat view (ADR 0002): tool kinds, the composer and the view switch.
 export const IconTerminal = make(
   <>
@@ -294,6 +299,26 @@ export const IconTool = make(
 )
 /** Reply to a quote (#164): a curved arrow back. */
 export const IconReply = make(<path d="M6.5 4 3 7.5 6.5 11M3.5 7.5H9a4 4 0 0 1 4 4v1" />)
+/** Fork a chat from a reply: one line splitting in two. */
+export const IconFork = make(
+  <>
+    <circle cx="4.5" cy="3.5" r="1.5" />
+    <circle cx="11.5" cy="3.5" r="1.5" />
+    <circle cx="8" cy="12.5" r="1.5" />
+    <path d="M4.5 5v1.5c0 1.5 1 2 3.5 2.5M11.5 5v1.5c0 1.5-1 2-3.5 2.5V11" />
+  </>
+)
+/** Read aloud. */
+export const IconSpeaker = make(
+  <path d="M3 6.2h2.2L8.5 3.5v9L5.2 9.8H3zM10.8 6a2.8 2.8 0 0 1 0 4M12.6 4.2a5.3 5.3 0 0 1 0 7.6" />
+)
+/** A side chat: a panel docked on the right. */
+export const IconSideChat = make(
+  <>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M9.5 3v10M11 6h1.5M11 8.5h1.5" />
+  </>
+)
 /** A quote card in the message box (#164). */
 export const IconQuote = make(
   <path d="M3.5 8.5h3v3.5h-3zM3.5 8.5c0-2 .8-3.3 2.5-4M9.5 8.5h3v3.5h-3zM9.5 8.5c0-2 .8-3.3 2.5-4" />
@@ -328,3 +353,19 @@ export const IconAnnotate = make(
     <path d="M10 10.5h4M12 8.5v4" />
   </>
 )
+
+/** A tray with a tick: settle a chat (done for now). */
+export const IconSettle = make(
+  <path d="M2.5 9.5h3l1 1.5h3l1-1.5h3M2.5 9.5V13h11V9.5M5.5 4.8l1.8 1.8 3.2-3.6" />
+)
+/** A small "z" over a clock face: snooze a chat. */
+export const IconSnooze = make(
+  <>
+    <path d="M12.6 8.6A5 5 0 1 1 7.4 3.4" />
+    <path d="M8 5.6V8l1.6 1.2M10.3 2.5h3l-3 3.5h3" />
+  </>
+)
+/** Mode glyphs for a narrow message box: ask (a shield), edit (a pencil), skip asking (»). */
+export const IconShield = make(<path d="M8 2.3l4.8 1.8v3.6c0 3-2 5-4.8 6-2.8-1-4.8-3-4.8-6V4.1z" />)
+export const IconPencil = make(<path d="M3 13l.8-3.2L10.6 3l2.4 2.4-6.8 6.8zM9.4 4.2l2.4 2.4" />)
+export const IconSkip = make(<path d="M3.5 4l4 4-4 4M8.5 4l4 4-4 4" />)

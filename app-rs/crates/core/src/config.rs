@@ -92,8 +92,57 @@ pub struct Pane {
     pub chat_mode: Option<ChatMode>,
     /// The project team agent it was started as (#79).
     pub team_agent_id: Option<String>,
+    /// Shown in the sidebar's Pinned section; closing the chat unpins it.
+    pub pinned: bool,
+    /// A chat's terminal drawer (shown, height); None: never opened. `paneSchema.drawer`.
+    pub drawer: Option<PaneDrawer>,
+    /// Done for now: in its project's "Settled" group in the sidebar.
+    pub settled: bool,
+    /// Hidden in the "Snoozed" group until then (`SNOOZE_UNTIL_PATTERN`); None: not snoozed.
+    pub snooze_until: Option<String>,
+    /// When its last turn ended (ms); None: none since this was saved (auto-settle).
+    pub last_turn_at: Option<i64>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// The shell docked under a chat; its pty is `drawer_pane_id(pane)` in the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct PaneDrawer {
+    pub open: bool,
+    pub height: u32,
+}
+
+pub const DRAWER_HEIGHT_MIN: i64 = 180;
+pub const DRAWER_HEIGHT_SAVED_MAX: i64 = 4000;
+const DRAWER_SUFFIX: &str = "-drawer";
+
+/// The pane a pty belongs to: a drawer's chat, else the id itself (`drawerOwnerId` in types.ts).
+pub fn drawer_owner(pty_id: &str) -> &str {
+    pty_id.strip_suffix(DRAWER_SUFFIX).unwrap_or(pty_id)
+}
+
+const SIDE_SUFFIX: &str = "-side";
+
+/// The pane an id belongs to, for its account, folder, machine and PORT: a drawer's or a side
+/// chat's pane (`<paneId>-side`, a temporary chat docked in it), else the id itself
+/// (`ownerPaneId` in types.ts).
+pub fn pane_owner(id: &str) -> &str {
+    id.strip_suffix(SIDE_SUFFIX)
+        .unwrap_or_else(|| drawer_owner(id))
+}
+
+fn parse_drawer(v: &Value) -> Option<Option<PaneDrawer>> {
+    nullable(v, |v| {
+        let o = v.as_object()?;
+        let height = o.get("height")?.as_i64()?;
+        (DRAWER_HEIGHT_MIN..=DRAWER_HEIGHT_SAVED_MAX)
+            .contains(&height)
+            .then_some(PaneDrawer {
+                open: o.get("open")?.as_bool()?,
+                height: height as u32,
+            })
+    })
 }
 
 /// One agent of a project's team (#79): started as a chat titled with its role.
@@ -169,8 +218,19 @@ pub struct Workspace {
     /// Races started here (#168), as `raceSchema` checks them. Only the renderer reads them,
     /// but it reads `races` on every project: always an array, never missing.
     pub races: Vec<Value>,
+    /// Named commands run in a terminal in the project's folder.
+    pub actions: Vec<ProjectAction>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// `projectActionSchema`: a project's named command, typed into a new terminal in its folder.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ProjectAction {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub icon: String,
 }
 
 /// `src/shared/worktree-setup.ts`: paths copied from the main checkout, the command run in a
@@ -324,6 +384,38 @@ fn parse_race(v: &Value) -> Option<Value> {
     }))
 }
 
+/// `PROJECT_ACTIONS_MAX`, `PROJECT_ACTION_NAME_MAX`, `PROJECT_ACTION_COMMAND_MAX` in
+/// src/shared/types.ts.
+const PROJECT_ACTIONS_MAX: usize = 20;
+const PROJECT_ACTION_NAME_MAX: usize = 40;
+const PROJECT_ACTION_COMMAND_MAX: usize = 2000;
+
+/// `actions` in `workspaceSchema`: more than the limit drops them all; a broken action is
+/// dropped on its own. Name and command are kept trimmed, as zod's `.trim()` does.
+fn parse_actions(v: &Value) -> Option<Vec<ProjectAction>> {
+    let a = v.as_array().filter(|a| a.len() <= PROJECT_ACTIONS_MAX)?;
+    Some(a.iter().filter_map(parse_action).collect())
+}
+
+fn parse_action(v: &Value) -> Option<ProjectAction> {
+    let o = v.as_object()?;
+    let trimmed = |k: &str, max: usize| {
+        o.get(k)?
+            .as_str()
+            .map(str::trim)
+            .filter(|s| (1..=max).contains(&len16(s)))
+            .map(String::from)
+    };
+    Some(ProjectAction {
+        id: str_where(o.get("id")?, is_id)?,
+        name: trimmed("name", PROJECT_ACTION_NAME_MAX)?,
+        command: trimmed("command", PROJECT_ACTION_COMMAND_MAX)?,
+        icon: catch(o.get("icon"), String::new(), |v| {
+            str_where(v, |s| len16(s) <= 64)
+        }),
+    })
+}
+
 impl Workspace {
     /// The PORT of a worktree folder made in this project (#168), by its resolved path.
     pub fn worktree_port(&self, cwd: &str, home: &std::path::Path) -> Option<u16> {
@@ -381,8 +473,9 @@ pub struct Settings {
     pub chat_mode: Option<ChatMode>,
     #[serde(serialize_with = "ordered_map")]
     pub cli_paths: Vec<(AgentCli, String)>,
+    /// Changed keys only: a chord string (the form before `when`) or `{ chord, when }`.
     #[serde(serialize_with = "ordered_map")]
-    pub shortcuts: Vec<(ShortcutId, String)>,
+    pub shortcuts: Vec<(ShortcutId, ShortcutSetting)>,
     /// The settings screen's options (#174), see prefs.rs.
     pub prefs: serde_json::Map<String, Value>,
     #[serde(flatten)]
@@ -518,7 +611,10 @@ impl Serialize for JsNum {
     }
 }
 
-fn ordered_map<K: Serialize, S: Serializer>(v: &[(K, String)], s: S) -> Result<S::Ok, S::Error> {
+fn ordered_map<K: Serialize, V: Serialize, S: Serializer>(
+    v: &[(K, V)],
+    s: S,
+) -> Result<S::Ok, S::Error> {
     use serde::ser::SerializeMap;
     let mut map = s.serialize_map(Some(v.len()))?;
     for (k, val) in v {
@@ -588,6 +684,27 @@ fn is_local_datetime(s: &str) -> bool {
         && b[8..10].iter().all(u8::is_ascii_digit)
         && b[10] == b'T'
         && is_hhmm(&s[11..])
+}
+
+/// `SNOOZE_UNTIL_PATTERN`: `YYYY-MM-DDTHH:MM:SS.mmmZ`, as `Date#toISOString` writes it.
+fn is_snooze_until(s: &str) -> bool {
+    let b = s.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    b.len() == 24
+        && digits(0..4)
+        && b[4] == b'-'
+        && digits(5..7)
+        && b[7] == b'-'
+        && digits(8..10)
+        && b[10] == b'T'
+        && digits(11..13)
+        && b[13] == b':'
+        && digits(14..16)
+        && b[16] == b':'
+        && digits(17..19)
+        && b[19] == b'.'
+        && digits(20..23)
+        && b[23] == b'Z'
 }
 
 fn as_int(v: &Value) -> Option<i64> {
@@ -839,6 +956,11 @@ const PANE_KEYS: &[&str] = &[
     "effort",
     "chatMode",
     "teamAgentId",
+    "pinned",
+    "drawer",
+    "settled",
+    "snoozeUntil",
+    "lastTurnAt",
 ];
 
 fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
@@ -870,6 +992,15 @@ fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
         chat_mode: o.catch_mode("chatMode"),
         team_agent_id: catch(o.get("teamAgentId"), None, |v| {
             nullable(v, |v| str_where(v, is_id))
+        }),
+        pinned: catch(o.get("pinned"), false, Value::as_bool),
+        drawer: catch(o.get("drawer"), None, parse_drawer),
+        settled: catch(o.get("settled"), false, Value::as_bool),
+        snooze_until: catch(o.get("snoozeUntil"), None, |v| {
+            nullable(v, |v| str_where(v, is_snooze_until))
+        }),
+        last_turn_at: catch(o.get("lastTurnAt"), None, |v| {
+            nullable(v, |v| v.as_i64().filter(|n| *n >= 0))
         }),
         extra: o.extra(PANE_KEYS),
     })
@@ -917,6 +1048,7 @@ const WORKSPACE_KEYS: &[&str] = &[
     "worktreeSetup",
     "worktreePorts",
     "races",
+    "actions",
 ];
 
 fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
@@ -990,6 +1122,7 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
         ),
         worktree_ports: catch(o.get("worktreePorts"), vec![], parse_worktree_ports),
         races: catch(o.get("races"), vec![], parse_races),
+        actions: catch(o.get("actions"), vec![], parse_actions),
         extra: o.extra(WORKSPACE_KEYS),
     })
 }
@@ -1161,11 +1294,14 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
                 })
                 .collect()
         }),
+        // An unknown command or a bad entry drops alone (`parseShortcutSettings`).
         shortcuts: catch(o.get("shortcuts"), vec![], |v| {
-            v.as_object()?
-                .iter()
-                .map(|(k, x)| Some((ShortcutId::parse(k)?, str_where(x, is_shortcut)?)))
-                .collect()
+            Some(
+                v.as_object()?
+                    .iter()
+                    .filter_map(|(k, x)| Some((ShortcutId::parse(k)?, parse_shortcut_setting(x)?)))
+                    .collect(),
+            )
         }),
         prefs: crate::prefs::parse_prefs(o.get("prefs")),
         extra: o
@@ -1176,14 +1312,37 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
     })
 }
 
-/// /^(?:mod\+)(?:shift\+)?(?:alt\+)?[A-Za-z0-9]{1,24}$/
-fn is_shortcut(s: &str) -> bool {
-    let Some(rest) = s.strip_prefix("mod+") else {
-        return false;
-    };
+/// `/^(?:(?:mod|ctrl)\+)?(?:shift\+)?(?:alt\+)?[A-Za-z0-9]{1,24}$/` (`SHORTCUT_CHORD_PATTERN`).
+pub fn is_shortcut(s: &str) -> bool {
+    let rest = s
+        .strip_prefix("mod+")
+        .or_else(|| s.strip_prefix("ctrl+"))
+        .unwrap_or(s);
     let rest = rest.strip_prefix("shift+").unwrap_or(rest);
     let rest = rest.strip_prefix("alt+").unwrap_or(rest);
     (1..=24).contains(&rest.len()) && rest.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// A saved key: the old plain chord, or `{ chord: string | null, when }`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum ShortcutSetting {
+    Chord(String),
+    Entry {
+        chord: Option<String>,
+        when: ShortcutWhen,
+    },
+}
+
+fn parse_shortcut_setting(v: &Value) -> Option<ShortcutSetting> {
+    if let Some(s) = v.as_str() {
+        return is_shortcut(s).then(|| ShortcutSetting::Chord(s.into()));
+    }
+    let o = v.as_object()?;
+    Some(ShortcutSetting::Entry {
+        chord: nullable(o.get("chord")?, |c| str_where(c, is_shortcut))?,
+        when: enum_of(o.get("when")?, ShortcutWhen::parse)?,
+    })
 }
 
 /// One scheduled job; a bad job drops alone, not the whole list or the config.
@@ -1366,6 +1525,7 @@ pub fn default_workspace() -> Workspace {
         worktree_setup: WorktreeSetup::default(),
         worktree_ports: vec![],
         races: vec![],
+        actions: vec![],
         extra: Extra::new(),
     }
 }
@@ -1380,10 +1540,11 @@ pub fn default_config() -> Config {
         machines: vec![],
         active_workspace: "ws-default".into(),
         recent_folders: vec![],
-        // The new install's themes (#175); a saved config without them keeps wraith/daylight.
+        // The new install's themes (Carbon; Graphite in #175); a saved config without them
+        // keeps wraith/daylight.
         settings: Settings {
-            theme_dark: "wg-graphite-dark".into(),
-            theme_light: "wg-graphite-light".into(),
+            theme_dark: "carbon".into(),
+            theme_light: "carbon-light".into(),
             ..Settings::default()
         },
         schedules: vec![],
@@ -1627,6 +1788,7 @@ impl Config {
 
     /// The PORT a pane on a Wraithgrid worktree gets (#168), from its saved folder.
     pub fn pane_port(&self, pane_id: &str, home: &std::path::Path) -> Option<u16> {
+        let pane_id = pane_owner(pane_id);
         self.workspaces.iter().find_map(|w| {
             let p = w.panes.iter().find(|p| p.id == pane_id)?;
             w.worktree_port(&p.cwd, home)
@@ -1667,6 +1829,9 @@ mod tests {
             "/home/u"
         });
         assert_eq!(c.pane_port("p1", home), Some(4001));
+        // A side chat and a drawer shell run with their chat's PORT.
+        assert_eq!(c.pane_port("p1-side", home), Some(4001));
+        assert_eq!(c.pane_port("p1-drawer", home), Some(4001));
         assert_eq!(c.pane_port("nope", home), None);
         // Valid races are kept (defaults filled in), broken ones dropped.
         let out: Value = serde_json::from_str(&c.to_json()).unwrap();
@@ -1700,6 +1865,134 @@ mod tests {
         assert!(!valid_copy_pattern("/etc/passwd") && !valid_copy_pattern("a//b"));
     }
 
+    #[test]
+    fn settled_and_snoozed_chats_round_trip() {
+        let mut raw = minimal();
+        let ws = &mut raw["workspaces"][0];
+        ws["panes"][0]["settled"] = json!(true);
+        ws["panes"][0]["snoozeUntil"] = json!("2026-12-10T02:00:00.000Z");
+        ws["history"] = json!([
+            { "pane": { "id": "p0", "accountId": "a1", "cwd": "~", "settled": 1, "snoozeUntil": "tomorrow" }, "closedAt": 1 },
+            { "pane": { "id": "p9", "accountId": "a1", "cwd": "~", "snoozeUntil": "2026-12-10T02:00:00Z" }, "closedAt": 2 }
+        ]);
+        let c = parse_config(&raw, false).unwrap();
+        let w = &c.workspaces[0];
+        assert!(w.panes[0].settled);
+        assert_eq!(
+            w.panes[0].snooze_until.as_deref(),
+            Some("2026-12-10T02:00:00.000Z")
+        );
+        // Bad values fall back, as `.catch()` does: not settled, not snoozed.
+        assert!(!w.history[0].pane.settled);
+        assert_eq!(w.history[0].pane.snooze_until, None);
+        // Only `toISOString`'s exact form is a wake time.
+        assert_eq!(w.history[1].pane.snooze_until, None);
+        // Saved and read again: the same.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["settled"], json!(true));
+        assert_eq!(
+            out["workspaces"][0]["panes"][0]["snoozeUntil"],
+            json!("2026-12-10T02:00:00.000Z")
+        );
+        let again = parse_config(&out, false).unwrap();
+        assert_eq!(again.workspaces[0], c.workspaces[0]);
+
+        // Missing: always written out, `false` and `null`, for the renderer.
+        let c = parse_config(&minimal(), false).unwrap();
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["settled"], json!(false));
+        assert_eq!(out["workspaces"][0]["panes"][0]["snoozeUntil"], Value::Null);
+        assert!(is_snooze_until("2026-12-10T02:00:00.000Z"));
+        assert!(!is_snooze_until("2026-12-10T02:00:00.000+07:00"));
+        assert!(!is_snooze_until("2026-12-10 02:00:00.000Z"));
+    }
+
+    #[test]
+    fn a_chats_last_turn_time_round_trips_and_old_configs_get_null() {
+        let mut raw = minimal();
+        raw["workspaces"][0]["panes"][0]["lastTurnAt"] = json!(1_765_000_000_000_i64);
+        raw["workspaces"][0]["history"] = json!([
+            { "pane": { "id": "p0", "accountId": "a1", "cwd": "~", "lastTurnAt": -5 }, "closedAt": 1 },
+            { "pane": { "id": "p9", "accountId": "a1", "cwd": "~", "lastTurnAt": 1.5 }, "closedAt": 2 },
+            { "pane": { "id": "p8", "accountId": "a1", "cwd": "~", "lastTurnAt": "yesterday" }, "closedAt": 3 }
+        ]);
+        let c = parse_config(&raw, false).unwrap();
+        let w = &c.workspaces[0];
+        assert_eq!(w.panes[0].last_turn_at, Some(1_765_000_000_000));
+        // Bad values fall back to null, as `.catch(null)` does.
+        assert!(w.history.iter().all(|h| h.pane.last_turn_at.is_none()));
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(
+            out["workspaces"][0]["panes"][0]["lastTurnAt"],
+            json!(1_765_000_000_000_i64)
+        );
+        assert_eq!(
+            parse_config(&out, false).unwrap().workspaces[0],
+            c.workspaces[0]
+        );
+        // Missing (a config from before): always written out as null, for the renderer.
+        let c = parse_config(&minimal(), false).unwrap();
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["lastTurnAt"], Value::Null);
+        assert!(out["workspaces"][0]["panes"][0]
+            .as_object()
+            .unwrap()
+            .contains_key("lastTurnAt"));
+    }
+
+    #[test]
+    fn pinned_chats_and_project_actions_round_trip() {
+        let mut raw = minimal();
+        let ws = &mut raw["workspaces"][0];
+        ws["panes"][0]["pinned"] = json!(true);
+        ws["history"] = json!([{ "pane": { "id": "p0", "accountId": "a1", "cwd": "~", "pinned": "yes" }, "closedAt": 1 }]);
+        ws["actions"] = json!([
+            { "id": "act1", "name": "  Dev server ", "command": " bun run dev ", "icon": "material:play" },
+            { "id": "bad id", "name": "x", "command": "y" },
+            { "id": "act2", "name": "", "command": "y" },
+            { "id": "act3", "name": "Test", "command": "bun run test" }
+        ]);
+        let c = parse_config(&raw, false).unwrap();
+        let w = &c.workspaces[0];
+        assert!(w.panes[0].pinned);
+        // A bad value falls back to unpinned, as `.catch(false)` does.
+        assert!(!w.history[0].pane.pinned);
+        assert_eq!(w.actions.len(), 2);
+        assert_eq!(w.actions[0].name, "Dev server");
+        assert_eq!(w.actions[0].command, "bun run dev");
+        assert_eq!(w.actions[0].icon, "material:play");
+        assert_eq!(w.actions[1].icon, "");
+        // Saved and read again: the same.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["pinned"], json!(true));
+        assert_eq!(
+            out["workspaces"][0]["actions"][0],
+            json!({ "id": "act1", "name": "Dev server", "command": "bun run dev", "icon": "material:play" })
+        );
+        let again = parse_config(&out, false).unwrap();
+        assert_eq!(again.workspaces[0], c.workspaces[0]);
+
+        // Missing: unpinned and `actions: []`, always sent to the renderer.
+        let c = parse_config(&minimal(), false).unwrap();
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["pinned"], json!(false));
+        assert_eq!(out["workspaces"][0]["actions"], json!([]));
+        assert_eq!(
+            serde_json::to_value(default_workspace()).unwrap()["actions"],
+            json!([])
+        );
+        // Over the limit: none, like `.max().catch([])`.
+        let mut raw = minimal();
+        raw["workspaces"][0]["actions"] = Value::Array(
+            (0..21)
+                .map(|i| json!({ "id": format!("a{i}"), "name": "n", "command": "c" }))
+                .collect(),
+        );
+        assert!(parse_config(&raw, false).unwrap().workspaces[0]
+            .actions
+            .is_empty());
+    }
+
     fn minimal() -> Value {
         json!({
             "version": 1,
@@ -1707,6 +2000,97 @@ mod tests {
             "workspaces": [{ "id": "ws1", "name": "proj", "panes": [{ "id": "p1", "accountId": "a1", "cwd": "~" }], "layout": { "type": "pane", "paneId": "p1" } }],
             "activeWorkspace": "ws1"
         })
+    }
+
+    #[test]
+    fn shortcut_keys_round_trip_and_old_maps_still_load() {
+        // Before `when`: a plain id → chord map.
+        let mut raw = minimal();
+        raw["settings"] =
+            json!({ "shortcuts": { "palette": "mod+alt+KeyK", "newPane": "mod+shift+KeyT" } });
+        let c = parse_config(&raw, false).unwrap();
+        assert_eq!(c.settings.shortcuts.len(), 2);
+        for (id, chord) in [
+            (ShortcutId::Palette, "mod+alt+KeyK"),
+            (ShortcutId::NewPane, "mod+shift+KeyT"),
+        ] {
+            assert!(c
+                .settings
+                .shortcuts
+                .contains(&(id, ShortcutSetting::Chord(chord.into()))));
+        }
+
+        // Now: `{ chord, when }` beside plain chords; a bad entry or unknown id drops alone.
+        let mut raw = minimal();
+        raw["settings"] = json!({ "shortcuts": {
+            "find": { "chord": "mod+KeyG", "when": "notTerminal" },
+            "stash": { "chord": null, "when": "chat" },
+            "focusNext": "F6",
+            "drawer": "ctrl+Backquote",
+            "palette": { "chord": "mod+KeyG" },
+            "diff": { "chord": "mod+shift+KeyD", "when": "somewhere" },
+            "reply": "mod+shift+Key R",
+            "newPane": 7,
+            "fromTheFuture": "mod+shift+KeyK"
+        } });
+        let c = parse_config(&raw, false).unwrap();
+        let got = |id: ShortcutId| {
+            c.settings
+                .shortcuts
+                .iter()
+                .find(|(k, _)| *k == id)
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(c.settings.shortcuts.len(), 4);
+        assert_eq!(
+            got(ShortcutId::Find),
+            Some(ShortcutSetting::Entry {
+                chord: Some("mod+KeyG".into()),
+                when: ShortcutWhen::NotTerminal
+            })
+        );
+        assert_eq!(
+            got(ShortcutId::Stash),
+            Some(ShortcutSetting::Entry {
+                chord: None,
+                when: ShortcutWhen::Chat
+            })
+        );
+        assert_eq!(
+            got(ShortcutId::FocusNext),
+            Some(ShortcutSetting::Chord("F6".into()))
+        );
+        assert_eq!(
+            got(ShortcutId::Drawer),
+            Some(ShortcutSetting::Chord("ctrl+Backquote".into()))
+        );
+
+        // Written out as the renderer reads it, and read again the same.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        let keys = &out["settings"]["shortcuts"];
+        assert_eq!(
+            keys["find"],
+            json!({ "chord": "mod+KeyG", "when": "notTerminal" })
+        );
+        assert_eq!(keys["stash"], json!({ "chord": null, "when": "chat" }));
+        assert_eq!(keys["focusNext"], json!("F6"));
+        let again = parse_config(&out, false).unwrap();
+        assert_eq!(again.settings.shortcuts, c.settings.shortcuts);
+
+        // Not a map at all: none, the rest of the config still loads.
+        let mut raw = minimal();
+        raw["settings"] = json!({ "shortcuts": ["mod+KeyK"], "fontSize": 14 });
+        let c = parse_config(&raw, false).unwrap();
+        assert!(c.settings.shortcuts.is_empty());
+        assert_eq!(c.settings.font_size, 14);
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["settings"]["shortcuts"], json!({}));
+
+        assert!(is_shortcut("mod+shift+alt+KeyN") && is_shortcut("ctrl+Backquote"));
+        assert!(is_shortcut("shift+F6") && is_shortcut("F6"));
+        assert!(
+            !is_shortcut("mod+") && !is_shortcut("alt+shift+KeyK") && !is_shortcut("meta+KeyK")
+        );
     }
 
     #[test]
@@ -1719,6 +2103,54 @@ mod tests {
         // A saved terminal of a chat-capable CLI turns into a chat once (#110).
         assert_eq!(p.view, PaneView::Chat);
         assert!(c.settings.chat_only_migrated);
+    }
+
+    #[test]
+    fn a_chats_drawer_round_trips_and_a_bad_one_falls_back() {
+        let mut v = minimal();
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.workspaces[0].panes[0].drawer, None);
+        // Emitted even when never opened: the renderer reads `drawer`, never undefined.
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["drawer"], Value::Null);
+
+        v["workspaces"][0]["panes"][0]["drawer"] = json!({ "open": true, "height": 320 });
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(
+            c.workspaces[0].panes[0].drawer,
+            Some(PaneDrawer {
+                open: true,
+                height: 320
+            })
+        );
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(
+            out["workspaces"][0]["panes"][0]["drawer"],
+            json!({ "open": true, "height": 320 })
+        );
+        let again = parse_config(&out, true).unwrap();
+        assert_eq!(
+            again.workspaces[0].panes[0].drawer,
+            c.workspaces[0].panes[0].drawer
+        );
+
+        for bad in [
+            json!({ "open": true, "height": 20 }),
+            json!({ "open": 1, "height": 300 }),
+            json!("x"),
+        ] {
+            v["workspaces"][0]["panes"][0]["drawer"] = bad;
+            assert_eq!(
+                parse_config(&v, true).unwrap().workspaces[0].panes[0].drawer,
+                None
+            );
+        }
+        assert_eq!(drawer_owner("p1-drawer"), "p1");
+        assert_eq!(drawer_owner("p1"), "p1");
+        assert_eq!(pane_owner("p1-side"), "p1");
+        assert_eq!(pane_owner("p1-drawer"), "p1");
+        assert_eq!(pane_owner("p1"), "p1");
+        assert_eq!(drawer_owner("p1-side"), "p1-side");
     }
 
     #[test]

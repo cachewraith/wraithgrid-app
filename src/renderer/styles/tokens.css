@@ -37,6 +37,11 @@
   --cy: #7dd3fc;
   --addbg: rgba(74, 222, 128, 0.1);
   --delbg: rgba(251, 113, 133, 0.1);
+  /* Diff lines (Settings → Diff colors sets these on the root; red–green by default). */
+  --dadd: var(--ok);
+  --ddel: var(--err);
+  --dadd-bg: var(--addbg);
+  --ddel-bg: var(--delbg);
   --scrim: rgba(0, 0, 0, 0.55);
   --sel: #2a2a2a;
   --selr: #3a3a3a;

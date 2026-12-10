@@ -466,7 +466,10 @@ export function WhatsNew() {
                 {e.version}
                 {e.tag ? <span className={`ab-tag ${e.tag}`}>{e.tag}</span> : null}
               </span>
-              <span className="ab-t">
+              <span
+                className="ab-t"
+                title={cap(e.title || parts.get(e.version)!.title || '') || undefined}
+              >
                 {cap(e.title || parts.get(e.version)!.title || 'Release notes')}
               </span>
             </button>

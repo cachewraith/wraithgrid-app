@@ -18,6 +18,7 @@ import {
   splitCd,
   stepState,
   stepText,
+  toolHidden,
   type PlanOptions,
   type ToolItem
 } from '../../src/renderer/lib/chat-steps'
@@ -320,5 +321,112 @@ describe('step times', () => {
     const bad = item(parseThread(raw({ at: 'x', endAt: null })))
     expect(bad).not.toHaveProperty('at')
     expect(bad).not.toHaveProperty('endAt')
+  })
+})
+
+describe('Tool calls shown (chatToolCalls)', () => {
+  const ask = (): ToolItem =>
+    tool({ output: null, approval: { reqId: 'r', canAlways: false, decided: null } })
+  const question = (): ToolItem =>
+    tool({
+      name: 'AskUserQuestion',
+      toolKind: 'other',
+      output: 'ok',
+      approval: {
+        reqId: 'q',
+        canAlways: false,
+        decided: 'allow',
+        questions: [{ question: 'Which?', header: 'W', multiSelect: false, options: [] }]
+      }
+    })
+  const planned = (): ToolItem =>
+    tool({ name: 'ExitPlanMode', toolKind: 'other', preview: { type: 'code', text: '# P' } })
+  const skipped = (items: ChatItem[], over: Partial<PlanOptions> = {}): number[] =>
+    plan(items, over).rows.flatMap((r, i) => (r.skip ? [i] : []))
+
+  it('all draws every step, as before', () => {
+    const items = [user(), sh('a'), sh('b', { isError: true, output: 'boom' }), text(), turn()]
+    expect(skipped(items)).toEqual([])
+    expect(skipped(items, { toolCalls: 'all' })).toEqual([])
+  })
+
+  it('hide successful leaves out finished good steps, keeps failed, running and asking ones', () => {
+    const items = [
+      user(),
+      sh('ok'),
+      sh('bad', { isError: true, output: 'exit code 1' }),
+      tool({ approval: { reqId: 'd', canAlways: false, decided: 'deny' }, output: 'no' }),
+      question(),
+      planned(),
+      ask(),
+      sh('running', { output: null })
+    ]
+    expect(skipped(items, { toolCalls: 'hideSuccessful', busy: true })).toEqual([1])
+  })
+
+  it('zen keeps only questions, approvals, failures and plans', () => {
+    const items = [
+      user(),
+      sh('ok'),
+      sh('bad', { isError: true, output: 'exit code 1' }),
+      tool({ approval: { reqId: 'd', canAlways: false, decided: 'deny' }, output: 'no' }),
+      question(),
+      planned(),
+      ask(),
+      sh('running', { output: null })
+    ]
+    expect(skipped(items, { toolCalls: 'zen', busy: true })).toEqual([1, 3, 7])
+  })
+
+  it('a left-out step is no step of its run: nothing folds or is counted for it', () => {
+    const items = [user(), sh('a'), sh('b'), sh('c', { isError: true, output: 'x' }), text()]
+    const p = plan(items, { toolCalls: 'hideSuccessful' })
+    expect(p.heads.size).toBe(0)
+    expect(p.rows.map((r) => r.folded)).toEqual([false, false, false, false, false])
+    // The failed step is the run's only row in view: the timeline starts and ends there.
+    expect(p.rows[3]).toMatchObject({ lead: true, end: true, skip: false })
+  })
+
+  it('the rule by itself', () => {
+    expect(toolHidden(sh('a'), 'done', 'all')).toBe(false)
+    expect(toolHidden(sh('a'), 'done', 'hideSuccessful')).toBe(true)
+    expect(toolHidden(sh('a'), 'stopped', 'hideSuccessful')).toBe(false)
+    expect(toolHidden(sh('a'), 'stopped', 'zen')).toBe(true)
+    expect(toolHidden(planned(), 'done', 'zen')).toBe(false)
+    expect(toolHidden(question(), 'done', 'zen')).toBe(false)
+  })
+
+  it('hide all folds what zen leaves out under the run line, even one step, tools open', () => {
+    const items = [
+      user(),
+      sh('a'),
+      sh('b'),
+      sh('bad', { isError: true, output: 'exit code 1' }),
+      question(),
+      text(),
+      turn()
+    ]
+    const p = plan(items, { toolCalls: 'hideAll', fold: false })
+    expect(p.rows.flatMap((r, i) => (r.skip ? [i] : []))).toEqual([])
+    expect(p.rows.flatMap((r, i) => (r.folded ? [i] : []))).toEqual([1, 2])
+    expect(p.heads.get(items[1]!.id)).toMatchObject({ label: 'Ran 2 commands', open: false })
+    // One step is a run of its own: it still gets its line.
+    const one = [user(), sh('a'), text(), turn()]
+    expect(folded(one, { toolCalls: 'hideAll' })).toEqual([1])
+    expect(plan(one, { toolCalls: 'hideAll' }).heads.get(one[1]!.id)?.label).toBe('Ran 1 command')
+  })
+
+  it('hide all: a running step goes too, an approval stays', () => {
+    const items = [user(), sh('run', { output: null }), ask()]
+    const p = plan(items, { toolCalls: 'hideAll', busy: true })
+    expect(p.rows.flatMap((r, i) => (r.folded ? [i] : []))).toEqual([1])
+    expect(p.heads.get(items[1]!.id)?.label).toBe('Ran 1 command')
+    expect(toolHidden(sh('a'), 'error', 'hideAll')).toBe(false)
+    expect(toolHidden(sh('a'), 'running', 'hideAll')).toBe(true)
+  })
+
+  it('a proposed plan never folds into a run line', () => {
+    const items = [user(), sh('a'), sh('b'), planned(), sh('c'), text()]
+    expect(folded(items)).toEqual([1, 2, 4])
   })
 })

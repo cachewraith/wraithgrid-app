@@ -114,6 +114,11 @@ pub fn describe_claude_tool(name: &str, input: &Value) -> ToolDescription {
             diff(String::new(), s(i, "content").into()),
         ),
         "NotebookEdit" => d(ToolKind::Edit, &path, None),
+        // The proposed plan as its markdown, not JSON: the view draws it as a plan card.
+        "ExitPlanMode" => {
+            let plan = s(i, "plan");
+            d(ToolKind::Other, first_line(plan), code(plan, 20_000))
+        }
         "Read" => d(ToolKind::Read, &path, None),
         "Grep" | "Glob" => {
             let parts: Vec<&str> = [s(i, "pattern"), path.as_str()]

@@ -17,8 +17,12 @@ import {
   ACCOUNT_COLORS,
   AGENT_CLIS,
   SHORTCUT_IDS,
+  SHORTCUT_WHENS,
   TEAM_MAX,
   RACES_MAX,
+  PROJECT_ACTIONS_MAX,
+  PROJECT_ACTION_COMMAND_MAX,
+  PROJECT_ACTION_NAME_MAX,
   RACE_PROMPT_MAX,
   RACE_RUNNERS_MAX,
   RACE_RUNNERS_MIN,
@@ -26,6 +30,9 @@ import {
   DIFF_WIDTH_DEFAULT,
   DIFF_WIDTH_MAX,
   DIFF_WIDTH_MIN,
+  DRAWER_HEIGHT_MIN,
+  SNOOZE_UNTIL_PATTERN,
+  DRAWER_HEIGHT_SAVED_MAX,
   FONT_SIZE_DEFAULT,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
@@ -41,7 +48,9 @@ import {
   TERMINAL_PALETTES,
   type Config,
   type LayoutNode,
-  type Pane
+  type Pane,
+  type ShortcutId,
+  type ShortcutSetting
 } from './types'
 
 export const idSchema = z
@@ -107,7 +116,19 @@ export const paneSchema = z.object({
   model: z.string().regex(CHAT_MODEL_PATTERN).nullable().default(null).catch(null),
   effort: z.enum(CHAT_EFFORTS).nullable().default(null).catch(null),
   chatMode: z.enum(CHAT_MODES).nullable().default(null).catch(null),
-  teamAgentId: idSchema.nullable().default(null).catch(null)
+  teamAgentId: idSchema.nullable().default(null).catch(null),
+  pinned: z.boolean().default(false).catch(false),
+  drawer: z
+    .object({
+      open: z.boolean(),
+      height: z.number().int().min(DRAWER_HEIGHT_MIN).max(DRAWER_HEIGHT_SAVED_MAX)
+    })
+    .nullable()
+    .default(null)
+    .catch(null),
+  settled: z.boolean().default(false).catch(false),
+  snoozeUntil: z.string().regex(SNOOZE_UNTIL_PATTERN).nullable().default(null).catch(null),
+  lastTurnAt: z.number().int().nonnegative().nullable().default(null).catch(null)
 })
 
 export const teamAgentSchema = z.object({
@@ -155,6 +176,14 @@ export const raceSchema = z.object({
   keptId: idSchema.nullable().default(null)
 })
 
+/** A project's action: a named command run in a terminal in its folder. */
+export const projectActionSchema = z.object({
+  id: idSchema,
+  name: z.string().trim().min(1).max(PROJECT_ACTION_NAME_MAX),
+  command: z.string().trim().min(1).max(PROJECT_ACTION_COMMAND_MAX),
+  icon: iconSchema
+})
+
 export const workspaceSchema = z.object({
   id: idSchema,
   name: z.string().min(1).max(64),
@@ -191,7 +220,16 @@ export const workspaceSchema = z.object({
     .max(RACES_MAX)
     .transform((a) => a.filter((r) => r !== null))
     .default([])
-    .catch([])
+    .catch([]),
+  /** A broken action is dropped on its own; more than the limit drops them all. */
+  actions: z
+    .array(projectActionSchema.nullable().catch(null))
+    .max(PROJECT_ACTIONS_MAX)
+    .transform((a) => a.filter((x) => x !== null))
+    .default([])
+    .catch([]),
+  /** When it was made, for Settings → Project order: Created. Older projects have none. */
+  createdAt: z.number().int().nonnegative().optional().catch(undefined)
 })
 
 /** Never starts with `-` (it would be read as an ssh option) and has no spaces or quotes. */
@@ -206,6 +244,34 @@ export const machineSchema = z.object({
   name: z.string().min(1).max(64),
   sshHost: sshHostSchema
 })
+
+/** A saved chord: `[mod+|ctrl+][shift+][alt+]Code`; the old `mod+…` form is a subset. */
+export const SHORTCUT_CHORD_PATTERN = /^(?:(?:mod|ctrl)\+)?(?:shift\+)?(?:alt\+)?[A-Za-z0-9]{1,24}$/
+
+const shortcutSettingSchema = z.union([
+  z.string().regex(SHORTCUT_CHORD_PATTERN),
+  z
+    .object({
+      chord: z.string().regex(SHORTCUT_CHORD_PATTERN).nullable(),
+      when: z.enum(SHORTCUT_WHENS)
+    })
+    .transform(({ chord, when }) => ({ chord, when }))
+])
+
+/**
+ * `settings.shortcuts`: a plain `id → chord` map (before `when`) or `id → { chord, when }`.
+ * An unknown command or a bad entry drops alone, never the rest (same in config.rs).
+ */
+export function parseShortcutSettings(raw: unknown): Partial<Record<ShortcutId, ShortcutSetting>> {
+  const out: Partial<Record<ShortcutId, ShortcutSetting>> = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [id, value] of Object.entries(raw)) {
+    if (!(SHORTCUT_IDS as readonly string[]).includes(id)) continue
+    const r = shortcutSettingSchema.safeParse(value)
+    if (r.success) out[id as ShortcutId] = r.data
+  }
+  return out
+}
 
 export const settingsSchema = z.object({
   fontFamily: z.enum(TERMINAL_FONTS).default('JetBrains Mono'),
@@ -274,12 +340,9 @@ export const settingsSchema = z.object({
     .default({})
     .catch({}),
   shortcuts: z
-    .partialRecord(
-      z.enum(SHORTCUT_IDS),
-      z.string().regex(/^(?:mod\+)(?:shift\+)?(?:alt\+)?[A-Za-z0-9]{1,24}$/)
-    )
-    .default({})
-    .catch({}),
+    .unknown()
+    .transform(parseShortcutSettings)
+    .default(() => ({})),
   prefs: prefsSchema
 })
 
@@ -384,7 +447,8 @@ export function defaultConfig(): Config {
         worktreePanes: false,
         worktreeSetup: defaultWorktreeSetup(),
         worktreePorts: [],
-        races: []
+        races: [],
+        actions: []
       }
     ],
     machines: [],

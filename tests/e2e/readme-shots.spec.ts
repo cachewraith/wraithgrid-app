@@ -231,7 +231,7 @@ test('README screenshots', async () => {
     await win.keyboard.press('Control+Shift+2')
     await expect(pane('mobile').locator('.xterm-rows')).toContainText('11 tests')
     await expect(pane('web-app').locator('.xterm-rows')).toContainText('first paint.')
-    await expect(pane('infra')).toContainText('approve')
+    await expect(pane('infra')).toContainText('needs you')
     await expect(pane('api-server')).toContainText('working')
     await expect(pane('web-app')).toContainText('idle', { timeout: 15_000 })
     await expect(pane('mobile')).toContainText('idle', { timeout: 15_000 })

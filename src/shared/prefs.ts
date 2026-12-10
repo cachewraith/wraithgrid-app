@@ -37,6 +37,14 @@ export const PREFS = {
   startInTray: bool(false),
   confirmCloseRunning: bool(true),
   keepAwake: bool(false),
+  inAppToasts: bool(false),
+  projectOrder: one('manual', 'recent', 'created'),
+  chatOrder: one('recent', 'created'),
+  workingSection: bool(false),
+  quitKey: one('direct', 'hold', 'double'),
+  confirmDeleteChat: bool(true),
+  usageShows: one('used', 'left'),
+  clock: one('locale', '12h', '24h'),
   // Appearance: "theme" leaves it to the theme's own style
   paneStyle: one('sheet', 'cards'),
   translucentMenus: bool(false),
@@ -45,8 +53,16 @@ export const PREFS = {
   uiDensity: one('theme', 'compact', 'comfortable', 'spacious'),
   uiCorners: one('theme', 'small', 'medium', 'large'),
   uiMotion: one('theme', 'on', 'faster', 'off'),
+  chatLayout: one('theme', 'lane', 'classic'),
   showUsageCard: bool(true),
   showChatCounts: bool(true),
+  sidebarStyle: one('list', 'cards', 'compact'),
+  contrast: int(50, 200, 100),
+  chatWidth: one('comfortable', 'wide', 'full'),
+  effortDisplay: one('label', 'bars'),
+  codeFont: one('theme', 'JetBrains Mono', 'System', 'IBM Plex Mono', 'Fira Code', 'Cascadia Code'),
+  codeTextSize: num(0, 0, 11, 12, 13, 14, 15),
+  fontSmoothing: bool(true),
   // Notifications (settings.notifyPanes is the main switch)
   notifyFinished: bool(true),
   notifyApproval: bool(true),
@@ -59,14 +75,18 @@ export const PREFS = {
   quietFrom: text(5, '22:00'),
   quietTo: text(5, '07:00'),
   // Chat
-  sendWith: one('enter', 'ctrl-enter'),
+  sendWith: one('enter', 'ctrl-enter', 'ctrl-enter-multiline'),
   whileWorking: one('steer', 'queue'),
   voiceLanguage: one('detect', 'en', 'km', 'fr', 'de', 'es', 'ja', 'zh'),
   chatTextSize: num(0, 0, 13, 14, 15, 16, 17),
   thinkingView: one('collapsed', 'hidden', 'open'),
   toolView: one('collapsed', 'open'),
+  chatToolCalls: one('all', 'hideSuccessful', 'zen', 'hideAll'),
   wrapCode: bool(false),
   showTimes: bool(false),
+  slashSkills: bool(true),
+  announce: one('status', 'messages', 'everything'),
+  titleStatus: bool(false),
   // Usage and limits
   switchOrder: one('list', 'room'),
   warnAt: num(80, 0, 70, 80, 90),
@@ -88,6 +108,29 @@ export const PREFS = {
   diffLayout: one('unified', 'split'),
   diffIgnoreWhitespace: bool(false),
   confirmPush: bool(true),
+  diffColors: one('red-green', 'blue-orange'),
+  diffCollapsed: bool(false),
+  openChangesAfterTurn: bool(false),
+  newChatWhere: one('folder', 'worktree'),
+  worktreeFromRemote: bool(false),
+  worktreeSubmodules: one('none', 'recursive', 'top'),
+  worktreeCleanupDays: num(0, 0, 7, 30, 90),
+  // Chats: the Snooze menu (`Nm`, `Nh`, `HH:MM`, `tomorrow HH:MM`, `mon HH:MM`), settling, limits
+  snoozePresets: text(200, '1h, 18:00, tomorrow 09:00, mon 09:00'),
+  autoSettleDays: num(0, 0, 1, 3, 7, 14, 30),
+  atLimitNoAccount: one('stop', 'resumeAtReset', 'snoozeUntilReset'),
+  // Voice typing and Read aloud (readSpeed in percent)
+  voiceTranslate: bool(false),
+  voiceFillers: bool(false),
+  voiceUnload: one('never', '2m', '5m', '15m', '1h'),
+  readSpeed: num(100, 80, 100, 125, 150),
+  readVoice: text(100),
+  // Background activity: how often git and usage are polled
+  activity: one('balanced', 'performance', 'battery'),
+  // Extra arguments for chat CLIs, after Wraithgrid's own (src/shared/cli-args.ts)
+  cliArgsClaude: text(1000),
+  cliArgsCodex: text(1000),
+  cliArgsAgy: text(1000),
   // Web access
   unpairIdleDays: num(0, 0, 30, 90),
   // Data and storage (0: keep all)
@@ -97,7 +140,9 @@ export const PREFS = {
   shareUsageStats: bool(true),
   // Updates
   channel: one('stable', 'beta'),
-  backgroundDownload: bool(false)
+  backgroundDownload: bool(false),
+  // A newer version or a server note while the app runs: bar + notification, bar only, or off
+  updateAlerts: one('notify', 'bar', 'off')
 } as const
 
 type Value<S> = S extends Bool

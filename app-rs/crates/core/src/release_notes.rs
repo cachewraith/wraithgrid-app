@@ -199,6 +199,39 @@ pub fn note_parts(md: &str) -> NoteParts {
     parts
 }
 
+/// Longest headline the update bar shows (`noteHeadline` in src/shared/whats-new.ts).
+pub const HEADLINE_MAX: usize = 120;
+
+/// The one line the update bar shows for a release: its notes' title, else the intro's first
+/// line; plain text (links keep their words, no `**`/`` ` ``), capitalized, at most
+/// [`HEADLINE_MAX`] characters. None for empty notes.
+pub fn headline(notes: &str) -> Option<String> {
+    let parts = note_parts(notes);
+    let raw = parts.title.or_else(|| {
+        parts
+            .intro
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with('|') && !l.starts_with('#'))
+            .map(String::from)
+    })?;
+    let link = Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap();
+    let text = link.replace_all(&raw, "$1");
+    let text = text
+        .trim_start_matches(|c: char| matches!(c, '-' | '*' | '>' | ' '))
+        .replace(['*', '`'], "")
+        .replace("__", "");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    let text: String = first.to_uppercase().chain(chars).collect();
+    if text.chars().count() <= HEADLINE_MAX {
+        return Some(text);
+    }
+    let cut: String = text.chars().take(HEADLINE_MAX - 1).collect();
+    Some(format!("{}…", cut.trim_end()))
+}
+
 /// Version order, newest last; versions that don't parse are equal.
 pub fn cmp_versions(a: &str, b: &str) -> std::cmp::Ordering {
     match (parse_version(a), parse_version(b)) {
@@ -411,6 +444,34 @@ mod tests {
         // The real file parses.
         let real = parse_whats_new(include_str!("../../../../docs/WHATS-NEW.md"));
         assert!(real.len() >= 5 && real.iter().all(|n| parse_version(&n.version).is_some()));
+    }
+
+    #[test]
+    fn headline_is_the_title_or_the_first_line() {
+        assert_eq!(
+            headline("## Live update alerts, and more\n\nIntro.").as_deref(),
+            Some("Live update alerts, and more")
+        );
+        assert_eq!(
+            headline("## What's new in 2.16.0: alerts while it runs\n\nx").as_deref(),
+            Some("Alerts while it runs")
+        );
+        assert_eq!(
+            headline(
+                "\n- **Bold** see [the page](https://x.dev) and `code`\n\n| New | x |\n|---|---|\n"
+            )
+            .as_deref(),
+            Some("Bold see the page and code")
+        );
+        assert_eq!(headline("| New | x |\n|---|---|\n| a | b |"), None);
+        assert_eq!(headline(""), None);
+        let long = headline(&"word ".repeat(60)).unwrap();
+        assert_eq!(long.chars().count(), HEADLINE_MAX);
+        assert!(long.ends_with('…'));
+        // The release body as scripts/release-notes.ts prints it for the real file.
+        let real = parse_whats_new(include_str!("../../../../docs/WHATS-NEW.md"));
+        let body = format!("## {}\n\n{}", real[0].title, real[0].notes);
+        assert!(headline(&body).is_some_and(|h| !h.is_empty()));
     }
 
     #[test]

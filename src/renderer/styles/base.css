@@ -19,7 +19,13 @@ body {
   color: var(--tx);
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
+}
+/* Appearance → Smooth text off: the system's own rendering. */
+:root[data-smooth='off'] body {
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
 }
 
 button {
@@ -437,7 +443,7 @@ kbd,
   flex: 1;
 }
 .hidden-chip {
-  height: 22px;
+  height: 24px;
   padding: 0 8px;
   border-radius: calc(11px * var(--rs, 1));
   border: 1px solid var(--line2);
@@ -2326,7 +2332,7 @@ kbd,
   color: var(--tx);
 }
 .top-git:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--acct);
   outline-offset: 1px;
 }
 .top-git .i {
@@ -2570,10 +2576,10 @@ button.dp-branch:hover:not(:disabled) {
   white-space: nowrap;
 }
 .df-n .add {
-  color: var(--ok);
+  color: var(--dadd);
 }
 .df-n .del {
-  color: var(--err);
+  color: var(--ddel);
 }
 .df-note {
   padding: 10px 12px;
@@ -2595,12 +2601,12 @@ button.dp-branch:hover:not(:disabled) {
   min-width: max-content;
 }
 .dl-add {
-  background: var(--addbg);
-  color: var(--ok);
+  background: var(--dadd-bg);
+  color: var(--dadd);
 }
 .dl-del {
-  background: var(--delbg);
-  color: var(--err);
+  background: var(--ddel-bg);
+  color: var(--ddel);
 }
 .dl-hunk {
   color: var(--cy);

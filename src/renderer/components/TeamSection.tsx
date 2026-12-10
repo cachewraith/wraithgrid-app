@@ -53,7 +53,7 @@ export function TeamSection({ ws, now }: { ws: Workspace; now: number }) {
     const pane = paneOf(a)
     if (!pane) return { text: 'not started', tone: '' }
     const st = runtime[pane.id]?.status ?? 'starting'
-    if (st === 'approval') return { text: 'approve', tone: ' warn' }
+    if (st === 'approval') return { text: 'needs you', tone: ' warn' }
     return RUNNING.has(st) ? { text: 'working', tone: ' working' } : { text: 'idle', tone: '' }
   }
   const openMenu = (agent: TeamAgent) => (e: MouseEvent<HTMLElement>) => {

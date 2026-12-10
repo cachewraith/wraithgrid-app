@@ -2,7 +2,7 @@ import { Component, memo, useCallback, useEffect, useRef, useState, type ReactNo
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { contractHome, expandHome } from '@shared/paths'
 import { AGENT_CLI_SPECS } from '@shared/agent-clis'
-import { DENSE_FONT_SIZE, PANE_STATUS_LABEL } from '@shared/types'
+import { DENSE_FONT_SIZE, DRAWER_HEIGHT_DEFAULT, PANE_STATUS_LABEL } from '@shared/types'
 import { useActions, useApp, useServices } from '../app/services'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import {
@@ -24,6 +24,7 @@ import { PaneHeader } from './PaneHeader'
 import { PreviewView } from './PreviewView'
 import { CloseConfirm, ExitedOverlay, LoginBanner } from './PaneOverlays'
 import { Terminal } from './Terminal'
+import { TerminalDrawer } from './TerminalDrawer'
 import { utilityItems } from './TopBar'
 
 interface Props {
@@ -88,6 +89,8 @@ export const Pane = memo(function Pane({ paneId, rect, dense, zoomed, dragDisabl
   const previewState = useApp((s) => s.previews[paneId]?.state)
   const chatable = useApp((s) => canChat(s.config, paneId))
   const solo = useApp((s) => soloPaneId(s) === paneId)
+  // A chat's terminal drawer: mounted once opened, until its shell is killed or ends.
+  const drawerLive = useApp((s) => !!s.drawerLive[paneId])
   const hiddenCount = useApp((s) => {
     const ws = activeWorkspace(s)
     return solo ? ws.panes.length - paneIds(ws.layout).length : 0
@@ -131,6 +134,8 @@ export const Pane = memo(function Pane({ paneId, rect, dense, zoomed, dragDisabl
   const preview = view === 'preview' ? (previewState ?? 'idle') : null
   const loginNeeded = !isChat && !pane.shell && !!account && !account.signedIn && !exited
   const compact = !!rect && rect.width < 460
+  const drawerOpen = isChat && !!pane.drawer?.open
+  const fontSize = dense ? Math.min(settings.fontSize, DENSE_FONT_SIZE) : settings.fontSize
 
   const className = [
     'pane',
@@ -186,6 +191,8 @@ export const Pane = memo(function Pane({ paneId, rect, dense, zoomed, dragDisabl
         onMenu={(e) => setMenu(menuPoint(e))}
         onBranches={(e) => actions.openModal({ kind: 'branches', paneId, at: menuPoint(e) })}
         view={chatable ? view : null}
+        drawerOpen={drawerOpen}
+        onDrawer={isChat ? () => actions.toggleDrawer(paneId) : undefined}
       />
       {view === 'preview' ? (
         <div className="pv-host">
@@ -209,11 +216,25 @@ export const Pane = memo(function Pane({ paneId, rect, dense, zoomed, dragDisabl
               visible={!!rect}
               focused={focused}
               fontFamily={settings.fontFamily}
-              fontSize={dense ? Math.min(settings.fontSize, DENSE_FONT_SIZE) : settings.fontSize}
+              fontSize={fontSize}
             />
           </PaneErrorBoundary>
         </div>
       )}
+      {isChat && (drawerOpen || drawerLive) ? (
+        <PaneErrorBoundary>
+          <TerminalDrawer
+            paneId={paneId}
+            open={drawerOpen}
+            height={pane.drawer?.height ?? DRAWER_HEIGHT_DEFAULT}
+            paneHeight={rect?.height ?? 0}
+            visible={!!rect}
+            focused={focused}
+            fontFamily={settings.fontFamily}
+            fontSize={fontSize}
+          />
+        </PaneErrorBoundary>
+      ) : null}
       {loginNeeded && account && !bannerHidden ? (
         <LoginBanner
           accountName={account.name}

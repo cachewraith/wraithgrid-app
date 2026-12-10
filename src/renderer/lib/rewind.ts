@@ -1,6 +1,7 @@
 // Rewind a chat turn (#170): the three choices and the words the dialog and the chat use for
 // them. Pure, so the node tests can import it (the dialog itself is a .tsx).
 import type { RewindFile, RewindPreview } from '@shared/chat'
+import { clockTime } from './time'
 
 /** Code only: files back, conversation kept. Both: files back, conversation forked there.
  * Chat only: files kept, conversation forked there. */
@@ -48,7 +49,7 @@ export function blockedReason(
 
 /** The line across the chat where a rewound conversation goes on. */
 export function rewindDivider(mode: RewindMode, files: number, at: Date): string {
-  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const time = clockTime(at)
   const what =
     mode === 'chat' ? 'Rewound the chat' : `Rewound the chat and ${plural(files, 'file')}`
   return `${what} · new session · ${time}`

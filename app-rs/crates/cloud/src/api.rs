@@ -327,6 +327,11 @@ impl Client {
         Ok(self.call("GET", "/v1/me", Some(token), None)?["user"].clone())
     }
 
+    /// `GET /v1/announcements`: this user's announcements, newest first (`notices.rs` reads it).
+    pub fn announcements(&self, token: &str) -> Result<Value, ApiError> {
+        self.call("GET", "/v1/announcements", Some(token), None)
+    }
+
     /// `GET /v1/devices`: the computers signed in to this account, last seen first.
     pub fn devices(&self, token: &str) -> Result<Value, ApiError> {
         self.call("GET", "/v1/devices", Some(token), None)
@@ -752,6 +757,31 @@ mod tests {
         let seen2 = seen2.lock().unwrap();
         assert_eq!(seen2[0].1, "http://srv/v1/me/password");
         assert!(seen2[0].2.contains(&("authorization", "Bearer tok".into())));
+    }
+
+    #[test]
+    fn announcements_and_config_are_read_from_the_server() {
+        let (c, seen) = client(
+            200,
+            r#"{"announcements":[{"id":"ann_1","title":"Hi","body":"x","createdAt":"2026-12-10T00:00:00.000Z"}]}"#,
+        );
+        let got = crate::parse_announcements(&c.announcements("tok").unwrap());
+        assert_eq!(got[0]["id"], "ann_1");
+        let (c2, seen2) = client(200, r#"{"minAppVersion":"2.16.0","readOnly":false}"#);
+        assert_eq!(
+            crate::min_app_version(&c2.config().unwrap()).as_deref(),
+            Some("2.16.0")
+        );
+        let seen = seen.lock().unwrap();
+        let (method, url, headers, _) = &seen[0];
+        assert_eq!(
+            (method.as_str(), url.as_str()),
+            ("GET", "http://srv/v1/announcements")
+        );
+        assert!(headers.contains(&("authorization", "Bearer tok".into())));
+        let seen2 = seen2.lock().unwrap();
+        assert_eq!(seen2[0].1, "http://srv/v1/config");
+        assert!(!seen2[0].2.iter().any(|(k, _)| *k == "authorization"));
     }
 
     #[test]

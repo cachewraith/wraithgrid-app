@@ -280,10 +280,10 @@ button.fs-r:is(:hover, :focus-visible) .fs-go ~ * {
   font: 12px var(--font-mono, monospace);
 }
 .fs-add {
-  color: var(--ok);
+  color: var(--dadd);
 }
 .fs-del {
-  color: var(--err);
+  color: var(--ddel);
 }
 .fs-let {
   font: 500 12px var(--font-mono, monospace);

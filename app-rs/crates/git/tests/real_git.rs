@@ -988,3 +988,321 @@ fn never_follows_a_symlink_out_of_the_repo() {
     assert_eq!(fs::read_to_string(out.join("f.txt")).unwrap(), "outside\n");
     assert!(!out.join("g.txt").exists());
 }
+
+/// `repo()` with a bare `origin` that has `main` (with origin/HEAD set, as a clone has it).
+fn repo_with_origin() -> (Repo, PathBuf) {
+    let r = repo();
+    let bare = r.wt.join("origin.git");
+    r.git.run(
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            &bare.to_string_lossy(),
+        ],
+        &r.wt,
+    );
+    r.git.run(
+        &["remote", "add", "origin", &bare.to_string_lossy()],
+        &r.dir,
+    );
+    r.git.run(&["push", "-q", "-u", "origin", "main"], &r.dir);
+    r.git.run(&["remote", "set-head", "origin", "main"], &r.dir);
+    (r, bare)
+}
+
+const FROM_REMOTE: WorktreeOptions = WorktreeOptions {
+    from_remote: true,
+    submodules: Submodules::None,
+};
+
+#[test]
+fn a_new_worktree_can_start_from_the_fetched_remote_default_branch_untracked() {
+    let (Repo { git, dir, wt, .. }, bare) = &repo_with_origin();
+    let run = &git.cli;
+    // Someone else pushes to main; this folder is behind and has a local commit of its own.
+    let (_t, other) = temp();
+    let other = other.join("c");
+    git.run(
+        &[
+            "clone",
+            "-q",
+            &bare.to_string_lossy(),
+            &other.to_string_lossy(),
+        ],
+        wt,
+    );
+    fs::write(other.join("b.txt"), "theirs\n").unwrap();
+    git.run(&["add", "."], &other);
+    git.run(&["commit", "-qm", "theirs"], &other);
+    git.run(&["push", "-q", "origin", "main"], &other);
+    fs::write(dir.join("local.txt"), "mine\n").unwrap();
+    git.run(&["add", "."], dir);
+    git.run(&["commit", "-qm", "local only"], dir);
+    let remote_tip = git.run(&["rev-parse", "main"], &other).trim().to_string();
+
+    let w = add_worktree_with(
+        run,
+        dir,
+        "feat/r",
+        wt,
+        false,
+        WorktreeFrom::New,
+        None,
+        FROM_REMOTE,
+    )
+    .unwrap();
+    assert_eq!(w.note, None);
+    assert_eq!(git.run(&["rev-parse", "HEAD"], &w.dir).trim(), remote_tip);
+    assert!(w.dir.join("b.txt").is_file() && !w.dir.join("local.txt").exists());
+    // No upstream: a push makes feat/r on the remote, never main.
+    assert!(run
+        .run(&["rev-parse", "--abbrev-ref", "@{u}"], &w.dir, false)
+        .is_err());
+
+    // Off (the default): from HEAD, as before.
+    let plain = add_worktree_with(
+        run,
+        dir,
+        "feat/h",
+        wt,
+        false,
+        WorktreeFrom::New,
+        None,
+        WorktreeOptions::default(),
+    )
+    .unwrap();
+    assert!(plain.dir.join("local.txt").is_file());
+
+    // Offline (the remote is gone): from HEAD, with a note saying so.
+    fs::rename(bare, wt.join("moved.git")).unwrap();
+    let off = add_worktree_with(
+        run,
+        dir,
+        "feat/o",
+        wt,
+        false,
+        WorktreeFrom::New,
+        None,
+        FROM_REMOTE,
+    )
+    .unwrap();
+    assert!(off.dir.join("local.txt").is_file());
+    let note = off.note.unwrap();
+    assert!(
+        note.starts_with("Couldn\u{2019}t fetch origin") && note.contains("this folder's commit"),
+        "{note}"
+    );
+}
+
+#[test]
+fn without_an_origin_a_worktree_from_the_remote_starts_from_head_with_a_note() {
+    let Repo { git, dir, wt, .. } = &repo();
+    let w = add_worktree_with(
+        &git.cli,
+        dir,
+        "feat/n",
+        wt,
+        false,
+        WorktreeFrom::New,
+        None,
+        FROM_REMOTE,
+    )
+    .unwrap();
+    assert!(w
+        .note
+        .unwrap()
+        .starts_with("This repo has no origin remote"));
+    assert_eq!(
+        git_status(&git.cli, &w.dir).branch.as_deref(),
+        Some("feat/n")
+    );
+}
+
+#[test]
+fn a_new_worktree_checks_out_submodules_when_asked() {
+    let Repo { git, dir, wt, .. } = &repo();
+    // Local submodules need the file transport, which git turns off for them by default.
+    let mut cli = git.cli.clone();
+    cli.env.extend(
+        [
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", "protocol.file.allow"),
+            ("GIT_CONFIG_VALUE_0", "always"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string())),
+    );
+    let (_t, sub) = temp();
+    git.run(&["init", "-q", "-b", "main"], &sub);
+    fs::write(sub.join("s.txt"), "sub\n").unwrap();
+    git.run(&["add", "."], &sub);
+    git.run(&["commit", "-qm", "sub"], &sub);
+    cli.run(
+        &["submodule", "add", "-q", &sub.to_string_lossy(), "lib"],
+        dir,
+        true,
+    )
+    .unwrap();
+    git.run(&["commit", "-qm", "add lib"], dir);
+
+    let opts = |submodules| WorktreeOptions {
+        from_remote: false,
+        submodules,
+    };
+    let none = add_worktree_with(
+        &cli,
+        dir,
+        "feat/s0",
+        wt,
+        false,
+        WorktreeFrom::New,
+        None,
+        opts(Submodules::None),
+    )
+    .unwrap();
+    assert!(!none.dir.join("lib/s.txt").exists());
+    let top = add_worktree_with(
+        &cli,
+        dir,
+        "feat/s1",
+        wt,
+        false,
+        WorktreeFrom::New,
+        None,
+        opts(Submodules::Top),
+    )
+    .unwrap();
+    assert_eq!(top.note, None);
+    assert!(top.dir.join("lib/s.txt").is_file());
+    let rec = add_worktree_with(
+        &cli,
+        dir,
+        "feat/s2",
+        wt,
+        false,
+        WorktreeFrom::New,
+        None,
+        opts(Submodules::Recursive),
+    )
+    .unwrap();
+    assert!(rec.dir.join("lib/s.txt").is_file());
+    // A submodule that can't be fetched: the worktree is still made, with a note.
+    fs::remove_dir_all(&sub).unwrap();
+    let bad = add_worktree_with(
+        &cli,
+        dir,
+        "feat/s3",
+        wt,
+        false,
+        WorktreeFrom::New,
+        None,
+        opts(Submodules::Top),
+    )
+    .unwrap();
+    assert!(bad.dir.join(".git").exists());
+    assert!(bad
+        .note
+        .unwrap()
+        .starts_with("Submodules weren\u{2019}t checked out"));
+    assert_eq!(Submodules::parse("recursive"), Submodules::Recursive);
+    assert_eq!(Submodules::parse("bogus"), Submodules::None);
+}
+
+#[test]
+fn cleanup_removes_only_idle_clean_worktrees_with_nothing_only_there() {
+    let (Repo { git, dir, wt, .. }, _bare) = &repo_with_origin();
+    let run = &git.cli;
+    // Long after everything here: only the "used recently" case reads the real clock.
+    let now = now_ms() + 10 * 86_400_000;
+    let add = |b: &str| add_worktree(run, dir, b, wt, false, WorktreeFrom::New).unwrap();
+    let commit = |w: &Path, f: &str| {
+        fs::write(w.join(f), "x\n").unwrap();
+        git.run(&["add", "."], w);
+        git.run(&["commit", "-qm", f], w);
+    };
+
+    // Nothing of its own: removed, the branch stays.
+    let fresh = add("wt/fresh");
+    assert_eq!(cleanup_keep_reason(run, &fresh, wt, 0, now), None);
+    assert_eq!(cleanup_worktree(run, &fresh, wt, 0, now), Ok(()));
+    assert!(!fresh.exists());
+    assert_eq!(
+        git.run(&["branch", "--list", "wt/fresh"], dir).trim(),
+        "wt/fresh"
+    );
+
+    // A changed file, an untracked one, a commit only here: kept.
+    let dirty = add("wt/dirty");
+    fs::write(dirty.join("a.txt"), "changed\n").unwrap();
+    let untracked = add("wt/untracked");
+    fs::write(untracked.join("new.txt"), "n\n").unwrap();
+    let ahead = add("wt/ahead");
+    commit(&ahead, "c.txt");
+    for (w, why) in [
+        (&dirty, "uncommitted or untracked changes"),
+        (&untracked, "uncommitted or untracked changes"),
+        (&ahead, "commits not pushed or on another branch"),
+    ] {
+        assert_eq!(
+            cleanup_keep_reason(run, w, wt, 0, now).as_deref(),
+            Some(why)
+        );
+        assert!(cleanup_worktree(run, w, wt, 0, now).is_err());
+        assert!(w.join(".git").exists(), "{w:?} must stay");
+    }
+
+    // Pushed: removable.
+    let pushed = add("wt/pushed");
+    commit(&pushed, "p.txt");
+    git.run(&["push", "-q", "origin", "wt/pushed"], &pushed);
+    assert_eq!(cleanup_keep_reason(run, &pushed, wt, 0, now), None);
+
+    // Used recently: kept until the idle time has passed.
+    assert_eq!(
+        cleanup_keep_reason(run, &pushed, wt, 3_600_000, now_ms()).as_deref(),
+        Some("used recently")
+    );
+
+    // The main checkout, a worktree outside the folder, the folder itself: never.
+    assert!(cleanup_keep_reason(run, dir, wt, 0, now).is_some());
+    assert!(cleanup_keep_reason(run, dir, dir.parent().unwrap(), 0, now).is_some());
+    let elsewhere = wt.join(name(dir)).join("wt-pushed");
+    assert_eq!(
+        cleanup_keep_reason(run, &elsewhere, &wt.join("other"), 0, now).as_deref(),
+        Some("not there")
+    );
+    let (_t2, other_root) = temp();
+    assert_eq!(
+        cleanup_keep_reason(run, &elsewhere, &other_root, 0, now).as_deref(),
+        Some("outside the worktree folder")
+    );
+    assert_eq!(
+        cleanup_keep_reason(run, wt, wt, 0, now).as_deref(),
+        Some("outside the worktree folder")
+    );
+
+    // The user's own worktree inside the folder: not ours, kept.
+    let theirs = wt.join("theirs");
+    git.run(
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "own",
+            &theirs.to_string_lossy(),
+        ],
+        dir,
+    );
+    assert_eq!(
+        cleanup_keep_reason(run, &theirs, wt, 0, now).as_deref(),
+        Some("not made by Wraithgrid")
+    );
+    assert!(cleanup_worktree(run, &theirs, wt, 0, now).is_err());
+    assert!(theirs.join(".git").exists());
+
+    assert_eq!(cleanup_worktree(run, &pushed, wt, 0, now), Ok(()));
+    assert!(!pushed.exists());
+}

@@ -13,7 +13,10 @@ import type {
   PreviewEventMessage,
   RelayEvent,
   PtyExitEvent,
+  UpdateAvailable,
   UpdateProgress,
+  UnsupportedVersion,
+  AnnouncementsEvent,
   UsageLimitsEvent,
   WraithApi
 } from '@shared/ipc-contract'
@@ -113,12 +116,17 @@ const api: WraithApi = {
     resize: (paneId, cols, rows) => send(IPC.ptyResize, { paneId, cols, rows }),
     kill: (paneId) => send(IPC.ptyKill, { paneId }),
     onData: (cb) => subscribe<PtyDataEvent>(IPC.ptyData, cb),
-    onExit: (cb) => subscribe<PtyExitEvent>(IPC.ptyExit, cb)
+    onExit: (cb) => subscribe<PtyExitEvent>(IPC.ptyExit, cb),
+    list: () => call(IPC.ptyList, {}),
+    read: (paneId) => call(IPC.ptyRead, { paneId })
   },
   chat: {
     start: (args) => call(IPC.chatStart, args),
     moveAccount: (paneId, toAccountId, sessionId) =>
       call(IPC.chatMoveAccount, { paneId, toAccountId, sessionId }),
+    cliSessions: (workspaceId) => call(IPC.chatCliSessions, { workspaceId }),
+    cliTranscript: (workspaceId, accountId, sessionId) =>
+      call(IPC.chatCliTranscript, { workspaceId, accountId, sessionId }),
     send: (paneId, text, images, checkpoint) =>
       send(IPC.chatSend, { paneId, text, images, checkpoint }),
     rewindPreview: (paneId, turnId) => call(IPC.chatRewindPreview, { paneId, turnId }),
@@ -129,6 +137,7 @@ const api: WraithApi = {
     setModel: (paneId, model) => send(IPC.chatSetModel, { paneId, model }),
     setMode: (paneId, mode) => send(IPC.chatSetMode, { paneId, mode }),
     stop: (paneId, forget) => send(IPC.chatStop, { paneId, forget }),
+    alive: () => call(IPC.chatAlive, {}),
     onEvent: (cb) => subscribe<ChatEventMessage>(IPC.chatEvent, cb),
     load: (paneId) => call(IPC.chatLoad, { paneId }),
     save: (paneId, data) => send(IPC.chatSave, { paneId, data }),
@@ -154,6 +163,7 @@ const api: WraithApi = {
     minimize: () => send(IPC.windowMinimize),
     maximize: () => send(IPC.windowMaximize),
     close: () => send(IPC.windowClose),
+    quit: () => send(IPC.windowQuit),
     keepAwake: (on) => send(IPC.windowKeepAwake, { on }),
     onCloseMode: (cb) => subscribe<CloseMode>(IPC.windowCloseMode, cb)
   },
@@ -192,6 +202,13 @@ const api: WraithApi = {
     onProgress: (cb) => subscribe<UpdateProgress>(IPC.updateProgress, cb),
     onShow: (cb) => subscribe<void>(IPC.updateShow, () => cb())
   },
+  live: {
+    poll: (reason) => send(IPC.livePoll, { reason }),
+    onUpdate: (cb) => subscribe<UpdateAvailable>(IPC.updateAvailable, cb),
+    onUnsupported: (cb) => subscribe<UnsupportedVersion>(IPC.updateUnsupported, cb),
+    onAnnouncements: (cb) => subscribe<AnnouncementsEvent>(IPC.cloudAnnouncements, cb),
+    onReveal: (cb) => subscribe<'update' | 'note'>(IPC.liveReveal, cb)
+  },
   project: {
     suggestIcons: (wsId) => call(IPC.projectSuggestIcons, { wsId })
   },
@@ -217,8 +234,15 @@ const api: WraithApi = {
     log: (paneId, skip) => call(IPC.gitLog, { paneId, skip }),
     show: (paneId, sha) => call(IPC.gitShow, { paneId, sha }),
     openPullRequest: (paneId) => call(IPC.gitOpenPr, { paneId }),
+    prDraft: (paneId) => call(IPC.gitPrDraft, { paneId }),
+    createPullRequest: (req) => call(IPC.gitCreatePr, req),
+    sourceDiff: (paneId, source) => call(IPC.gitSourceDiff, { paneId, source }),
+    prView: (paneId) => call(IPC.gitPrView, { paneId }),
+    issues: (paneId, state) => call(IPC.gitIssues, { paneId, state }),
+    issue: (paneId, number) => call(IPC.gitIssue, { paneId, number }),
     checkWorktree: (cwd) => call(IPC.gitWorktreeCheck, { cwd }),
     removeWorktree: (cwd, force) => call(IPC.gitWorktreeRemove, { cwd, force }),
+    cleanupWorktrees: (dirs) => call(IPC.gitWorktreeCleanup, { dirs }),
     clone: (url, parent, branch) => call(IPC.gitClone, { url, parent, branch })
   },
   links: {
@@ -237,7 +261,7 @@ const api: WraithApi = {
     track: (name) => send(IPC.usageTrack, { name })
   },
   backup: {
-    save: (text) => call(IPC.backupSave, { text }),
+    save: (text, markdownName) => call(IPC.backupSave, { text, markdownName }),
     open: () => call(IPC.backupOpen, {})
   },
   themes: {
@@ -292,7 +316,8 @@ const api: WraithApi = {
   },
   notify: {
     pane: (paneId, title, body) => send(IPC.notifyPane, { paneId, title, body }),
-    onReveal: (cb) => subscribe<string>(IPC.paneReveal, cb)
+    onReveal: (cb) => subscribe<string>(IPC.paneReveal, cb),
+    app: (kind, title, body) => send(IPC.notifyApp, { kind, title, body })
   },
   machines: {
     sshHosts: () => call(IPC.machineSshHosts),
@@ -302,6 +327,10 @@ const api: WraithApi = {
     onAction: (cb) =>
       subscribe<{ id: number; action: CliAction }>(IPC.cliAction, (m) => cb(m.id, m.action)),
     reply: (id, result) => send(IPC.cliResult, { id, result })
+  },
+  speech: {
+    speak: (text) => call(IPC.voiceSpeak, { text }),
+    stop: () => call(IPC.voiceStopSpeaking, {})
   },
   voice: {
     status: () => call(IPC.voiceStatus, {}),

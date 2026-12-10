@@ -379,7 +379,7 @@ kbd,
   box-shadow: none;
 }
 .inpt:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--acc) 60%, transparent);
+  outline: 2px solid var(--acct);
   outline-offset: 2px;
 }
 .seg {
@@ -1143,13 +1143,14 @@ input[type='color']::-webkit-color-swatch {
   align-items: center;
   gap: 5px;
   flex: none;
+  min-height: 24px;
   padding: 3px 8px;
   border: 0;
   border-radius: calc(6px * var(--rs, 1));
   background: none;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: color-mix(in srgb, var(--fa) 70%, transparent);
+  color: var(--fa);
   cursor: pointer;
 }
 .cq-tab:hover {
@@ -1211,7 +1212,7 @@ input[type='color']::-webkit-color-swatch {
   background: var(--sel);
 }
 .cq-opt:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--acc) 60%, transparent);
+  outline: 2px solid var(--acct);
   outline-offset: -2px;
 }
 .cq-k {
@@ -1319,14 +1320,8 @@ input[type='color']::-webkit-color-swatch {
   flex: 1;
 }
 
-/* The message box while the questions wait: dimmed, still usable. */
-.cc.wait .cc-box {
-  opacity: 0.55;
-  transition: opacity 0.2s;
-}
-.cc.wait .cc-box:focus-within {
-  opacity: 1;
-}
+/* The message box while the questions wait stays as it is: still usable (Stop, model, mode), and
+   its placeholder says what to do. A 55% fade put its live buttons under 3:1. */
 
 /* ---- Scheduled chats (#77, cards #118): flat borderless cards, mono times ---------- */
 
@@ -2678,7 +2673,7 @@ input[type='color']::-webkit-color-swatch {
   background: var(--raise);
 }
 .add-opt:focus-visible {
-  outline: 1px solid var(--acc);
+  outline: 1px solid var(--acct);
   outline-offset: 1px;
 }
 .add-radio {
@@ -2764,6 +2759,110 @@ input[type='color']::-webkit-color-swatch {
   margin-right: 0;
 }
 
+/* ---- Project actions: named commands on the project screen, run in a terminal ------- */
+
+.pa-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 0.6fr) minmax(0, 1.4fr) auto 28px;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--hair);
+}
+.pa-row:hover {
+  background: var(--hover);
+}
+.pa-row.sel {
+  background: var(--sel);
+}
+.pa-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pa-cmd {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--mu);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pa-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 0.6fr) minmax(0, 1.4fr);
+  gap: 14px 16px;
+  padding: 16px 10px 18px;
+  background: var(--sel);
+  border-bottom: 1px solid var(--hair);
+}
+
+/* ---- Prompt stash (Ctrl+S in the message box): a list above the box ----------------- */
+
+.stash-pop {
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+}
+.stash-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.stash-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stash-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.stash-t {
+  flex: 1;
+  min-width: 0;
+  padding-right: 34px;
+}
+.stash-lb {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The age stays whole; the prompt is what shortens. */
+.stash-t .cm-note {
+  flex: none;
+}
+.stash-x {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: calc(6px * var(--rs, 1));
+  background: none;
+  color: var(--fa);
+  opacity: 0;
+}
+.stash-row:hover .stash-x,
+.stash-row:focus-within .stash-x {
+  opacity: 1;
+}
+.stash-x:hover {
+  background: var(--raise);
+  color: var(--tx);
+}
+.stash-empty {
+  margin: 0;
+  padding: 6px 8px 8px;
+  font-size: 12px;
+  color: var(--fa);
+}
+
 /* ---- Worktree setup and races (#168) ----------------------------------------------- */
 
 .wts {
@@ -2823,8 +2922,10 @@ input[type='color']::-webkit-color-swatch {
 .race-bd {
   gap: 14px;
 }
-.race-bd textarea {
+/* `.inpt` sizes a one-line field (height 34px): the prompt keeps its four rows. */
+.race-bd textarea.inpt {
   resize: vertical;
+  height: auto;
   min-height: 76px;
   padding: 8px 10px;
   line-height: 1.5;
@@ -3102,11 +3203,11 @@ input[type='color']::-webkit-color-swatch {
 }
 .race-stats .add,
 .race-files .add {
-  color: var(--ok);
+  color: var(--dadd);
 }
 .race-stats .del,
 .race-files .del {
-  color: var(--err);
+  color: var(--ddel);
 }
 .race-files {
   margin: 0;
@@ -3222,6 +3323,132 @@ input[type='color']::-webkit-color-swatch {
   font-size: 11px;
   color: var(--fa);
   flex: none;
+}
+/* Live alerts (LiveBars.tsx): a newer version, an unsupported one, an important announcement. */
+.live-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 10px 4px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--mu);
+  min-width: 0;
+  animation: ui-view-in var(--ui-time) var(--ui-ease);
+}
+.live-bar-t {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.live-bar-k {
+  flex: none;
+  color: var(--tx);
+}
+.live-bar-d {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-bar[data-tone='warn'] .live-bar-k::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+  vertical-align: 1px;
+}
+@container main (max-width: 640px) {
+  .live-bar-d {
+    display: none;
+  }
+}
+.live-notes {
+  position: fixed;
+  right: 18px;
+  /* Where the in-app notes go (Toasts), above a chat's message box; clear of the bars on top. */
+  bottom: 132px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 28px));
+  border-radius: var(--ctl-r);
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    var(--shadow-pop);
+  overflow: hidden;
+}
+.live-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 8px 9px 14px;
+  font-size: 13px;
+  color: var(--tx);
+  animation: undo-in var(--ui-time) var(--ui-ease);
+}
+.live-note + .live-note {
+  border-top: 1px solid var(--hair);
+}
+.live-note-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.live-note-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-note-x {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: none;
+  color: var(--mu);
+  font-size: 15px;
+  line-height: 1;
+}
+.live-note-x:hover,
+.live-note-x:focus-visible {
+  background: var(--hover);
+  color: var(--tx);
+}
+.live-note-d {
+  margin: 0;
+  padding-right: 6px;
+  font-size: 12px;
+  color: var(--mu);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.live-note-a {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acct);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 @container main (max-width: 760px) {
   .race-cols {

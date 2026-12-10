@@ -18,12 +18,14 @@ use wraithgrid_core::paths::{
 };
 use wraithgrid_core::prefs;
 use wraithgrid_git::{
-    add_worktree_from, check_worktree, clone_repo, commit_all, commit_files, compare_trees,
-    copy_setup_files, discard_file, discard_runner, folder_facts, git_diff, git_log, git_show,
-    git_status, head_commit, is_own_worktree, keep_runner, list_branches, pull_branch,
-    pull_request_link, push_branch, remove_worktree, snapshot_tree, suggest_setup_command,
-    switch_branch, top_level_names, valid_commit_id, FolderFacts, GitCli, GitStatus, KeepHow,
-    SwitchTarget, WorktreeFrom,
+    add_worktree_with, branch_diff, check_worktree, cleanup_worktree, clone_repo, commit_all,
+    commit_files, compare_trees, copy_setup_files, create_pull_request, discard_file,
+    discard_runner, folder_facts, gh_cli, git_diff, git_log, git_show, git_status, head_commit,
+    is_own_worktree, issue_list, issue_view, keep_runner, list_branches, pr_draft, pr_view,
+    pull_branch, pull_request_link, push_branch, remove_worktree, snapshot_tree,
+    suggest_setup_command, switch_branch, top_level_names, turn_diff, valid_commit_id, FolderFacts,
+    GitCli, GitStatus, KeepHow, PrRequest, Submodules, SwitchTarget, Unavailable, WorktreeFrom,
+    WorktreeOptions, PR_BODY_MAX, PR_TITLE_MAX,
 };
 
 use super::fail;
@@ -92,6 +94,12 @@ fn action(r: Result<String, String>) -> Value {
     }
 }
 
+/// gh on the login shell's PATH, like the panes' CLIs. Blocks until that PATH is known: call
+/// inside `blocking`.
+fn gh() -> GitCli {
+    gh_cli(Some(crate::sys::env::process_path()))
+}
+
 /// A Wraithgrid worktree folder (real path under ~/.wraithgrid/worktrees, or one made in the
 /// folder chosen in Settings, which git's own dir says we made), or None. The path goes to git, so dunce keeps it plain on Windows (git cannot use std's \\?\C:\ form).
 fn own_worktree(cwd: &str) -> Option<PathBuf> {
@@ -100,6 +108,81 @@ fn own_worktree(cwd: &str) -> Option<PathBuf> {
     let inside = dunce::canonicalize(worktrees_root(&home))
         .is_ok_and(|root| is_strictly_inside(&dir, &root));
     (inside || is_own_worktree(&dir)).then_some(dir)
+}
+
+/// The git for a new worktree: one that fetches first (Settings → from the remote) must fail
+/// rather than wait for an ssh host-key or passphrase answer nobody can type.
+fn worktree_git(fetches: bool) -> GitCli {
+    let mut git = GitCli::default();
+    if fetches
+        && std::env::var_os("GIT_SSH_COMMAND").is_none()
+        && std::env::var_os("GIT_SSH").is_none()
+    {
+        git.env
+            .push(("GIT_SSH_COMMAND".into(), "ssh -o BatchMode=yes".into()));
+    }
+    git
+}
+
+/// Idle worktree cleanup (`git:worktreeCleanup`): the window names worktrees whose chats are
+/// all closed or settled; each must also be in this process's own view of things (no open,
+/// unsettled pane on it) and pass every git check in `cleanup_worktree`. Days come from the
+/// config, never the window.
+fn cleanup_worktrees(cfg: &Config, dirs: Vec<String>) -> Value {
+    let days = prefs::number(&cfg.settings.prefs, "worktreeCleanupDays");
+    if days <= 0 {
+        return json!({ "ok": true, "removed": [], "kept": [] });
+    }
+    let home = home_dir();
+    let mut roots = vec![worktrees_root(&home)];
+    if let Ok(chosen) =
+        new_worktrees_root(&home, prefs::text(&cfg.settings.prefs, "worktreeFolder"))
+    {
+        roots.push(chosen);
+    }
+    let real = |p: &std::path::Path| dunce::canonicalize(p).ok();
+    let in_use: Vec<PathBuf> = cfg
+        .workspaces
+        .iter()
+        .flat_map(|w| w.panes.iter())
+        .filter(|p| !p.settled)
+        .filter_map(|p| real(&resolve_user_path(&p.cwd, &home)))
+        .collect();
+    let idle_ms = days * 86_400_000;
+    let now = wraithgrid_git::now_ms();
+    let (mut removed, mut kept) = (Vec::new(), Vec::new());
+    for d in dirs {
+        let dir = resolve_user_path(&d, &home);
+        let Some(real_dir) = real(&dir) else {
+            kept.push(json!({ "dir": d, "why": "not there" }));
+            continue;
+        };
+        if in_use
+            .iter()
+            .any(|u| u == &real_dir || u.starts_with(&real_dir))
+        {
+            kept.push(json!({ "dir": d, "why": "a chat is open on it" }));
+            continue;
+        }
+        let Some(root) = roots
+            .iter()
+            .find(|r| real(r).is_some_and(|r| is_strictly_inside(&real_dir, &r)))
+        else {
+            kept.push(json!({ "dir": d, "why": "outside the worktree folder" }));
+            continue;
+        };
+        match cleanup_worktree(&GitCli::default(), &real_dir, root, idle_ms, now) {
+            Ok(()) => {
+                eprintln!(
+                    "wraithgrid: removed idle worktree {}",
+                    contract_home(&real_dir.to_string_lossy(), &home.to_string_lossy())
+                );
+                removed.push(d);
+            }
+            Err(why) => kept.push(json!({ "dir": d, "why": why })),
+        }
+    }
+    json!({ "ok": true, "removed": removed, "kept": kept })
 }
 
 /// The git for a clone: a big repository takes far longer than a push, and ssh must fail
@@ -293,8 +376,15 @@ pub async fn handle(
                 Some(_) => return invalid(fail("Could not create the worktree")),
             };
             let home = home_dir();
-            let chosen = config(app);
-            let chosen = prefs::text(&chosen.settings.prefs, "worktreeFolder");
+            let cfg = config(app);
+            let opts = WorktreeOptions {
+                from_remote: prefs::flag(&cfg.settings.prefs, "worktreeFromRemote"),
+                submodules: Submodules::parse(prefs::text(
+                    &cfg.settings.prefs,
+                    "worktreeSubmodules",
+                )),
+            };
+            let chosen = prefs::text(&cfg.settings.prefs, "worktreeFolder");
             let root = match new_worktrees_root(&home, chosen) {
                 Ok(root) => root,
                 Err(e) => return Some(Ok(fail(e))),
@@ -307,19 +397,21 @@ pub async fn handle(
                     let branch = branch.to_string();
                     let b = branch.clone();
                     let r = blocking(move || {
-                        add_worktree_from(
-                            &GitCli::default(),
+                        add_worktree_with(
+                            &worktree_git(opts.from_remote),
                             &cwd,
                             &b,
                             &root,
                             reuse,
                             from,
                             base.as_deref(),
+                            opts,
                         )
                     })
                     .await;
                     match r {
-                        Ok(dir) => {
+                        Ok(made) => {
+                            let (dir, note) = (made.dir, made.note);
                             let dir =
                                 contract_home(&dir.to_string_lossy(), &home.to_string_lossy());
                             let new = if from == WorktreeFrom::New {
@@ -328,7 +420,10 @@ pub async fn handle(
                                 ""
                             };
                             eprintln!("wraithgrid: created worktree {dir} on {new}branch {branch}");
-                            json!({ "ok": true, "dir": dir })
+                            match note {
+                                Some(note) => json!({ "ok": true, "dir": dir, "note": note }),
+                                None => json!({ "ok": true, "dir": dir }),
+                            }
                         }
                         Err(e) => fail(e),
                     }
@@ -555,6 +650,26 @@ pub async fn handle(
             })
             .await
         }
+        "git:worktreeCleanup" => {
+            let Some(dirs) = payload
+                .get("dirs")
+                .and_then(Value::as_array)
+                .filter(|a| a.len() <= 200)
+                .and_then(|a| {
+                    a.iter()
+                        .map(|v| {
+                            v.as_str()
+                                .filter(|s| !s.is_empty() && s.len() <= 4 * 4096)
+                                .map(String::from)
+                        })
+                        .collect::<Option<Vec<_>>>()
+                })
+            else {
+                return invalid(fail("Could not clean up worktrees"));
+            };
+            let cfg = config(app);
+            blocking(move || cleanup_worktrees(&cfg, dirs)).await
+        }
         "git:worktreeRemove" => {
             let (Some(cwd), Some(force)) = (
                 str_arg(&payload, "cwd", 4096),
@@ -689,6 +804,128 @@ pub async fn handle(
                     Err(e) => fail(e),
                 },
             }
+        }
+        // Pull requests through gh (wraithgrid-git's pr.rs).
+        "git:prDraft" => {
+            let Some(pane) = str_arg(&payload, "paneId", 200) else {
+                return invalid(fail("Could not read the branch"));
+            };
+            let Some(cwd) = pane_cwd(&config(app), pane) else {
+                return Some(Ok(gone()));
+            };
+            match blocking(move || pr_draft(&GitCli::default(), &gh(), &cwd)).await {
+                Ok(d) => json!({ "ok": true, "draft": d }),
+                Err(e) => fail(e),
+            }
+        }
+        "git:createPr" => {
+            let text = |key: &str, max: usize| {
+                payload
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .filter(|s| s.chars().count() <= max)
+                    .map(String::from)
+            };
+            let (Some(pane), Some(title), Some(body), Some(base), Some(draft)) = (
+                str_arg(&payload, "paneId", 200),
+                text("title", PR_TITLE_MAX),
+                text("body", PR_BODY_MAX),
+                str_arg(&payload, "base", 255),
+                payload.get("draft").and_then(Value::as_bool),
+            ) else {
+                return invalid(fail("Could not create the pull request"));
+            };
+            let Some(cwd) = pane_cwd(&config(app), pane) else {
+                return Some(Ok(gone()));
+            };
+            let req = PrRequest {
+                title,
+                body,
+                base: base.to_string(),
+                draft,
+            };
+            match blocking(move || create_pull_request(&GitCli::default(), &gh(), &cwd, &req)).await
+            {
+                Ok(c) => json!({ "ok": true, "url": c.url, "existed": c.existed }),
+                Err(e) => fail(e),
+            }
+        }
+        // The Changes panel's read-only sources: the chat's last turn, the whole branch.
+        "git:sourceDiff" => {
+            let (Some(pane), Some(source)) = (
+                str_arg(&payload, "paneId", 200),
+                str_arg(&payload, "source", 10).filter(|s| matches!(*s, "turn" | "branch")),
+            ) else {
+                return invalid(fail("Could not read the diff"));
+            };
+            let cfg = config(app);
+            let plain = prefs::flag(&cfg.settings.prefs, "diffIgnoreWhitespace");
+            let Some(cwd) = pane_cwd(&cfg, pane) else {
+                return Some(Ok(gone()));
+            };
+            let (pane, turn) = (pane.to_string(), source == "turn");
+            let r = blocking(move || {
+                let git = GitCli::default();
+                if !turn {
+                    return branch_diff(&git, &cwd, plain);
+                }
+                turn_diff(&git, &cwd, &pane, plain).map_err(|e| match e {
+                    Unavailable::NotGit => "This folder isn\u{2019}t a git repository.".into(),
+                    Unavailable::Missing => {
+                        "No turn of this chat has a checkpoint yet: send a message first.".into()
+                    }
+                    Unavailable::Failed(e) => e,
+                })
+            })
+            .await;
+            match r {
+                Ok(d) => {
+                    let mut v = json!(d);
+                    v["ok"] = json!(true);
+                    v
+                }
+                Err(e) => fail(e),
+            }
+        }
+        // Pull request review and issues through gh (wraithgrid-git's review.rs).
+        "git:prView" | "git:issues" | "git:issue" => {
+            let Some(pane) = str_arg(&payload, "paneId", 200) else {
+                return invalid(fail("Could not ask GitHub"));
+            };
+            let closed = match payload.get("state").and_then(Value::as_str) {
+                Some("closed") => true,
+                Some("open") => false,
+                _ if channel == "git:issues" => return invalid(fail("Could not list the issues")),
+                _ => false,
+            };
+            let number = payload
+                .get("number")
+                .and_then(Value::as_u64)
+                .filter(|n| (1..=1_000_000_000).contains(n));
+            if channel == "git:issue" && number.is_none() {
+                return invalid(fail("Could not read the issue"));
+            }
+            let Some(cwd) = pane_cwd(&config(app), pane) else {
+                return Some(Ok(gone()));
+            };
+            let channel = channel.to_string();
+            blocking(move || {
+                let git = GitCli::default();
+                let answer = match channel.as_str() {
+                    "git:prView" => pr_view(&git, &gh(), &cwd).map(|r| json!(r)),
+                    "git:issues" => issue_list(&git, &gh(), &cwd, closed).map(|r| json!(r)),
+                    _ => issue_view(&git, &gh(), &cwd, number.unwrap_or(0))
+                        .map(|issue| json!({ "issue": issue })),
+                };
+                match answer {
+                    Ok(mut v) => {
+                        v["ok"] = json!(true);
+                        v
+                    }
+                    Err(e) => fail(e),
+                }
+            })
+            .await
         }
         "git:log" => {
             let pane = str_arg(&payload, "paneId", 200);

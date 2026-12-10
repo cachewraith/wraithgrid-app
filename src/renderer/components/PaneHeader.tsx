@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import type { DraggableSyntheticListeners } from '@dnd-kit/core'
 import type { AgentCli } from '@shared/agent-clis'
 import type { GitStatus } from '@shared/ipc-contract'
@@ -6,10 +6,11 @@ import { PANE_STATUS_LABEL, type PaneStatus, type PaneView } from '@shared/types
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { ProviderLogo } from './ProviderLogo'
 import { useTitleDoubleClick, WindowControls } from './TitleBar'
-import { HiddenChip, LayoutPresets, ProjectLink } from './TopBar'
+import { HiddenChip, LayoutMenu, LayoutPresets, ProjectLink } from './TopBar'
 import { GitButton } from './GitButton'
+import { ActionsButton } from './ActionsButton'
 import { UsageButton } from './UsageView'
-import { IconBranch, IconMonitor, IconMore, IconUnzoom, IconZoom } from './icons'
+import { IconBranch, IconMonitor, IconMore, IconTerminal, IconUnzoom, IconZoom } from './icons'
 
 interface Props {
   title: string
@@ -35,6 +36,9 @@ interface Props {
   onBranches: (e: MouseEvent<HTMLElement>) => void
   /** The Chat/Terminal switch; null when the pane can only be a terminal. */
   view: PaneView | null
+  /** A chat's terminal drawer: shown or not; absent for other panes. */
+  drawerOpen?: boolean
+  onDrawer?: () => void
 }
 
 /** The state as one quiet word (#75): `working` sweeps, `approve` is amber; no dots. */
@@ -45,7 +49,7 @@ function stateWord(s: PaneStatus): { word: string; tone: string } {
     case 'background':
       return { word: 'background', tone: ' working' }
     case 'approval':
-      return { word: 'approve', tone: ' warn' }
+      return { word: 'needs you', tone: ' warn' }
     case 'login':
       return { word: 'sign in', tone: ' warn' }
     case 'exited':
@@ -93,6 +97,8 @@ export function PaneHeader({ setDragHandle, dragListeners, ...p }: Props) {
         className="ph-title"
         onClick={p.onFocus}
         title={`${p.title} — focus pane (${SHORTCUT_HINT.focus})`}
+        // Alone in the row, it keeps about 16 characters in sight (refresh.css).
+        style={{ '--ph-min': Math.min(p.title.length, 16) } as CSSProperties}
       >
         {p.title}
       </button>
@@ -102,6 +108,7 @@ export function PaneHeader({ setDragHandle, dragListeners, ...p }: Props) {
       {p.solo && p.hiddenCount > 0 ? <HiddenChip count={p.hiddenCount} /> : null}
       {/* Alone, the row is the top bar: its Git button (#162) instead of the branch chip. */}
       {p.solo ? <GitButton /> : null}
+      {p.solo ? <ActionsButton /> : null}
       {!p.solo && p.view !== 'chat' && p.git?.repo ? (
         <button
           className={`gitc${p.git.changed ? ' dirty' : ''}`}
@@ -123,9 +130,21 @@ export function PaneHeader({ setDragHandle, dragListeners, ...p }: Props) {
       <div className="ph-tools">
         {p.solo ? (
           <>
-            <LayoutPresets />
+            <LayoutPresets className="lay-seg" />
+            <LayoutMenu />
             <UsageButton />
           </>
+        ) : null}
+        {p.onDrawer ? (
+          <button
+            className={`icon-btn sm${p.drawerOpen ? ' on' : ''}`}
+            aria-label="Terminal"
+            aria-pressed={!!p.drawerOpen}
+            title={`${p.drawerOpen ? 'Hide' : 'Show'} the terminal (${SHORTCUT_HINT.drawer})`}
+            onClick={p.onDrawer}
+          >
+            <IconTerminal small />
+          </button>
         ) : null}
         <button className="icon-btn sm" aria-label={zoomLabel} title={zoomLabel} onClick={p.onZoom}>
           {p.zoomed ? <IconUnzoom small /> : <IconZoom small />}

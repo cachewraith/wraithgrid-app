@@ -8,7 +8,11 @@
   --pop-r: calc(12px * var(--rs, 1));
   --ctl-r: calc(8px * var(--rs, 1));
   --row-r: calc(7px * var(--rs, 1));
-  --ring: 0 0 0 1px color-mix(in srgb, var(--tx) 34%, transparent);
+  /* 50%: at 34% the ring fell under 3:1 against the field fill in every theme. */
+  --ring: 0 0 0 1px color-mix(in srgb, var(--tx) 50%, transparent);
+  /* Faint text on a raised surface's fills (menus, dialogs, a selected row): moved most of the
+     way to muted, so it keeps 4.5:1 on their hover and selection fills and stays below muted. */
+  --fa-up: color-mix(in srgb, var(--fa) 40%, var(--mu));
 }
 /* Themes name opaque borders; on every surface they are drawn as hairlines instead. */
 body {
@@ -114,7 +118,7 @@ body {
 .btn.danger,
 .btn.dng {
   background: color-mix(in srgb, var(--err) 14%, transparent);
-  color: var(--err);
+  color: color-mix(in srgb, var(--err) 82%, var(--tx));
 }
 .btn.danger:hover:not(:disabled),
 .btn.dng:hover:not(:disabled) {
@@ -721,8 +725,19 @@ a.link,
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
+/* The accent text color, solid: tuned per theme to read on its surfaces, so the ring keeps 3:1
+   (the accent at 75% alpha fell to 2.3–2.9:1 on Carbon, Graphite and Daylight). */
 :focus-visible {
-  outline-color: color-mix(in srgb, var(--acc) 75%, transparent);
+  outline-color: var(--acct);
+}
+/* Placeholders were Chromium's own #757575 (3.6–4.2:1 on field fills); faint is checked at 4.5:1. */
+::placeholder {
+  color: var(--fa);
+  opacity: 1;
+}
+/* Raised surfaces and selected rows: faint text sits on stronger fills there. */
+:is(.dlg, .cm, .mp-pop, .ui-select-list, .slash, .cq, .side-chat.on) {
+  --fa: var(--fa-up);
 }
 
 /* ---- Pages: every one starts at the same edge, reads as a document, rows split by hairlines -------- */
@@ -995,11 +1010,17 @@ select.inpt option {
 .ted-seg button {
   border: 0;
   border-radius: var(--ctl-r);
-  background: var(--fill);
+  background: none;
 }
+.ted-seg button:hover {
+  background: var(--fill);
+  color: var(--tx);
+}
+/* The picked option is the one filled: a 6% vs 10.5% fill on every option hardly told them apart. */
 .ted-seg button.on,
 .ted-seg button[aria-checked='true'] {
   background: var(--fill2);
+  color: var(--tx);
 }
 .pv-tb,
 .pv-bar {
@@ -1069,11 +1090,69 @@ input[type='range'] {
     padding: 0 6px;
   }
 }
+/* A chip down to its icon is still a 24px target. */
+.cc-meta .mp-btn {
+  min-width: 24px;
+  justify-content: center;
+}
 @container ccrow (max-width: 430px) {
   .cc-meta .mp-acct .mp-account-name,
   .cc-row > .cc-btn:is(.later, .race):disabled {
     display: none;
   }
+}
+/* A narrow box (a split pane, either layout): the chips go short instead of "Op… Auto…".
+   First the account shows as its provider mark and the chevrons go; narrower, the model's
+   short name, effort as bars and the mode as its icon. Each chip's tooltip keeps the whole
+   text and the menus open the same. Measured on the row itself: in the lane layout the box
+   is narrower than its pane. */
+.mp-short {
+  display: none;
+}
+.mp-glyph {
+  width: 15px;
+  height: 12px;
+  fill: currentColor;
+}
+@container ccrow (max-width: 760px) {
+  .cc-meta .mp-acct .mp-account-name,
+  .cc-meta .mp-chev {
+    display: none;
+  }
+  .cc-meta .mp-btn {
+    padding: 0 7px;
+  }
+}
+@container ccrow (max-width: 640px) {
+  .cc-meta .mp-btn > .mp-full {
+    display: none;
+  }
+  .cc-meta .mp-btn > .mp-short {
+    display: inline-flex;
+    align-items: center;
+  }
+  .cc-meta .mp-btn {
+    gap: 4px;
+    padding: 0 7px;
+  }
+}
+/* "Send to several models…" under the model list. */
+.mp-several {
+  position: relative;
+  margin-top: 7px;
+}
+.mp-several::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -4px;
+  height: 1px;
+  background: var(--hair);
+}
+.mp-several > .i {
+  flex: none;
+  color: var(--fa);
 }
 .cmsg-time {
   display: block;
@@ -1084,4 +1163,200 @@ input[type='range'] {
 }
 .cmsg.user .cmsg-time {
   text-align: right;
+}
+
+/* ---- A chat's terminal drawer: docked under the chat, a 1px hairline on top, a
+   6px strip over it to resize. Color only while that strip is hovered or held. -------------- */
+.pdrawer {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+  background: var(--term-bg, var(--term));
+}
+.pdrawer[hidden] {
+  display: none;
+}
+.pdrawer-grip {
+  position: absolute;
+  z-index: 2;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.pdrawer-grip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: transparent;
+  transition: background-color var(--ui-time) var(--ui-ease);
+}
+.pdrawer-grip:hover::after,
+.pdrawer-grip:focus-visible::after,
+.pdrawer-grip.on::after {
+  background: var(--line2);
+}
+.pdrawer-grip:focus-visible {
+  outline: 0;
+}
+.pdrawer-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 6px 0 14px;
+  font-size: 11.5px;
+  color: var(--fa);
+}
+.pdrawer-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdrawer > .pdrawer-term {
+  padding: 0 4px 6px 14px;
+}
+
+/* "From claude and codex" on the project page: plain rows on hairlines, like History. */
+.cli-ses {
+  margin-top: 22px;
+}
+.cli-tog {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cli-tog:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.cli-tog > .i {
+  color: var(--fa);
+  transition: rotate 0.15s var(--ease-out);
+}
+.cli-tog[aria-expanded='true'] > .i {
+  rotate: 90deg;
+}
+.cli-ses .cli-row {
+  display: grid;
+  grid-template-columns: minmax(0, 150px) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: 0 0 0 8px;
+}
+.cli-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.cli-who .pj-m {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- Settings → Keyboard: the keymap (plain rows on hairlines) -------------------- */
+.set-page .set .srow.km {
+  gap: 0;
+}
+.km-find {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.km-grp + .km-grp,
+.scl + .scl {
+  margin-top: 14px;
+}
+.km-h {
+  margin: 0;
+  padding: 6px 0;
+  color: var(--fa);
+  font-size: 12px;
+  font-weight: 500;
+}
+.km-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 150px 64px;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 42px;
+  padding: 4px 0;
+  border-top: 1px solid var(--hair);
+  font-size: 13.5px;
+}
+.km-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.km-keys {
+  justify-content: flex-end;
+  min-height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+button.km-keys {
+  cursor: pointer;
+}
+button.km-keys:hover {
+  background: var(--fill);
+}
+.km-none {
+  color: var(--fa);
+  font-size: 12px;
+}
+.km-row .ui-select {
+  min-height: 28px;
+  font-size: 12.5px;
+}
+.km-fixed {
+  padding: 0 10px;
+  font-size: 12px;
+}
+.km-reset {
+  display: flex;
+  justify-content: flex-end;
+}
+.km-err {
+  grid-column: 1 / -1;
+}
+.km-ft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+}
+@container main (max-width: 620px) {
+  .km-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .km-row .ui-select,
+  .km-fixed {
+    grid-column: 1;
+  }
 }

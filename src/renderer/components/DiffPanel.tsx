@@ -1,19 +1,44 @@
 // The git diff of the focused pane's folder, beside the grid: what the agent changed since
 // the last commit, file by file; it refreshes when the change count moves. A file can be left
-// out of the commit, or its changes thrown away (after a confirm). History shows the commits as
-// a graph (a page at a time) and opens any commit's diff. Its footer commits, pulls, pushes and
-// opens the pull-request page, each only on a click; push / pull request (they leave this
-// machine) and a pull over uncommitted changes after a confirm.
+// out of the commit, or its changes thrown away (after a confirm). The Changes tab also shows,
+// read-only, the chat's last turn (its checkpoints), the whole branch against the remote's
+// default branch, or a commit picked in History; unified or split. History shows the commits as
+// a graph (a page at a time) and opens any commit's diff. Pull request and Issues read GitHub
+// through gh (GitReview.tsx). Its footer commits, pulls, pushes and makes a pull request
+// (through gh, in a small form; else it opens the compare page), each only on a click; push /
+// pull request (they leave this machine) and a pull over uncommitted changes after a confirm.
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN } from '@shared/types'
-import type { GitChange, GitCommit, GitDiffResult, GitShowResult } from '@shared/ipc-contract'
+import {
+  PR_TITLE_MAX,
+  type DiffSourceKind,
+  type GhState,
+  type GitChange,
+  type GitCommit,
+  type GitDiffResult,
+  type GitShowResult,
+  type GitSourceDiffResult,
+  type PrDraft
+} from '@shared/ipc-contract'
 import { useActions, useApp, useServices, usePref } from '../app/services'
 import { findPane, type GitAsk } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
-import { lineNumbers, parsePatch, sameDiff, type DiffFile } from '../lib/diff'
+import {
+  fileStartsOpen,
+  lineNumbers,
+  parsePatch,
+  sameDiff,
+  splitRows,
+  type DiffFile
+} from '../lib/diff'
+import { activityInterval } from '@shared/background-activity'
+import { knownPrUrl, rememberPr } from '../lib/pr-known'
 import { layoutGraph, refLabels, type GraphRow } from '../lib/commit-graph'
-import { ago } from '../lib/time'
+import { ago, clockOpts } from '../lib/time'
+import { useAnswer } from '../lib/use-answer'
 import { EdgeResizer } from './EdgeResizer'
+import { IssuesTab, PullRequestTab } from './GitReview'
+import { Select } from './Select'
 import { IconBranch, IconChevron, IconClose, IconRestart, IconRewind, IconTrash } from './icons'
 
 /** A line number: drawn by CSS, so selecting the code never copies it. */
@@ -21,49 +46,23 @@ function LineNo({ n }: { n: number | null }) {
   return <span className="dl-no" data-n={n ?? ''} aria-hidden="true" />
 }
 
-interface Side {
-  text: string
-  n: number | null
-}
-
-/** Old on the left, new on the right; a run of changes lines up row by row. */
+/** Old on the left, new on the right; a run of changes lines up row by row (lib/diff.ts). */
 function SplitBody({ lines, style }: { lines: DiffFile['lines']; style: CSSProperties }) {
-  const rows: { left: Side | null; right: Side | null; full?: string }[] = []
-  const nos = lineNumbers(lines)
-  let del: Side[] = []
-  let add: Side[] = []
-  const flush = (): void => {
-    for (let i = 0; i < Math.max(del.length, add.length); i++)
-      rows.push({ left: del[i] ?? null, right: add[i] ?? null })
-    del = []
-    add = []
-  }
-  lines.forEach((l, i) => {
-    const no = nos[i]!
-    if (l.kind === 'del') del.push({ text: l.text, n: no.old })
-    else if (l.kind === 'add') add.push({ text: l.text, n: no.new })
-    else {
-      flush()
-      if (l.kind === 'hunk' || l.kind === 'meta')
-        rows.push({ left: null, right: null, full: l.text })
-      else rows.push({ left: { text: l.text, n: no.old }, right: { text: l.text, n: no.new } })
-    }
-  })
-  flush()
+  const rows = useMemo(() => splitRows(lines), [lines])
   return (
     <div className="df-body df-split" style={style}>
       {rows.map((r, i) =>
-        r.full !== undefined ? (
-          <div key={i} className="dl dl-hunk">
-            {r.full}
+        r.kind !== 'pair' ? (
+          <div key={i} className={`dl dl-${r.kind}`}>
+            {r.text}
           </div>
         ) : (
           <div key={i} className="df-pair">
-            <div className={r.left && r.left.text !== r.right?.text ? 'dl dl-del' : 'dl'}>
+            <div className={r.left?.changed ? 'dl dl-del' : r.left ? 'dl' : 'dl dl-gap'}>
               <LineNo n={r.left?.n ?? null} />
               {r.left?.text}
             </div>
-            <div className={r.right && r.left?.text !== r.right.text ? 'dl dl-add' : 'dl'}>
+            <div className={r.right?.changed ? 'dl dl-add' : r.right ? 'dl' : 'dl dl-gap'}>
               <LineNo n={r.right?.n ?? null} />
               {r.right?.text}
             </div>
@@ -218,12 +217,13 @@ function DiscardAsk({
             ? `Delete ${change.path}? It is in no commit, so it cannot be brought back.`
             : `Discard the changes in ${change.path}${hidden ? ', hidden whitespace changes too' : ''}? This cannot be undone.`)}
       </span>
+      {/* Answers that say what happens: keep or lose the changes, not Cancel/OK. */}
       <button className="btn gh sm" autoFocus onClick={onClose}>
-        {error ? 'Close' : 'Cancel'}
+        {error ? 'Close' : isNew(change) ? 'Keep file' : 'Keep changes'}
       </button>
       {error ? null : (
         <button className="btn dng sm" disabled={busy} onClick={() => void discard()}>
-          {isNew(change) ? 'Delete' : 'Discard'}
+          {isNew(change) ? 'Delete file' : 'Discard changes'}
         </button>
       )}
     </div>
@@ -242,6 +242,20 @@ const CONFIRM: Record<Asked, (branch: string, changed: number) => string> = {
   pr: (b) => `Open a pull request page for ${b} in your browser?`
 }
 const CONFIRM_BUTTON: Record<Asked, string> = { push: 'Push', pull: 'Pull', pr: 'Open' }
+
+/** Why the compare page opens instead of the form (GitLab and others: no note, as before). */
+const GH_NOTE: Partial<Record<GhState, string>> = {
+  missing: 'gh isn’t installed, so this opens the compare page instead.',
+  'signed-out':
+    'gh isn’t signed in (gh auth status failed), so this opens the compare page instead.'
+}
+
+interface PrForm {
+  title: string
+  body: string
+  base: string
+  draft: boolean
+}
 
 /** Commit / pull / push / pull request for the focused pane's repository. */
 function GitActions({
@@ -268,6 +282,16 @@ function GitActions({
   const [busy, setBusy] = useState<GitAction | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const msgRef = useRef<HTMLTextAreaElement>(null)
+  // Pull request through gh: the form's draft, the fallback's note, the link once made.
+  const cwd = useApp((s) => findPane(s.config, paneId)?.pane.cwd ?? null)
+  const [pr, setPr] = useState<{ draft: PrDraft; form: PrForm } | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const [made, setMade] = useState<{ url: string; existed: boolean } | null>(null)
+  const [copied, setCopied] = useState(false)
+  const madeUrl = cwd && branch ? knownPrUrl(cwd, branch) : undefined
+  const form = pr && pr.draft.branch === branch ? pr.form : null
+  const setForm = (patch: Partial<PrForm>): void =>
+    setPr((p) => (p ? { ...p, form: { ...p.form, ...patch } } : p))
   const canCommit = !!changed && files?.length !== 0
   // Commit / pull / push from the top bar's Git menu (#162): the same as these buttons, once per
   // ask; a pull or push waits for its confirm here, so the menu never sends anything by itself.
@@ -291,9 +315,45 @@ function GitActions({
             ? await api.git.pull(paneId)
             : await api.git.openPullRequest(paneId)
     setBusy(null)
+    setNote(null)
     setResult(r.ok ? { ok: true, text: r.detail } : { ok: false, text: r.error })
     if (r.ok && what === 'commit') setMessage('')
     void actions.refreshGit()
+  }
+
+  /** The form when gh can make the pull request; else today's compare page, saying why. */
+  const startPr = async (): Promise<void> => {
+    setResult(null)
+    setMade(null)
+    setBusy('pr')
+    const r = await api.git.prDraft(paneId)
+    setBusy(null)
+    if (!r.ok) return setResult({ ok: false, text: r.error })
+    const { draft } = r
+    if (draft.gh === 'ready') {
+      const form = { title: draft.title, body: draft.body, base: draft.base, draft: false }
+      return setPr({ draft, form })
+    }
+    setNote(GH_NOTE[draft.gh] ?? null)
+    setAsking('pr')
+  }
+  const createPr = async (f: PrForm): Promise<void> => {
+    setBusy('pr')
+    setResult(null)
+    const r = await api.git.createPullRequest({ paneId, ...f })
+    setBusy(null)
+    if (!r.ok) return setResult({ ok: false, text: r.error })
+    if (cwd && branch) rememberPr(cwd, branch, r.url)
+    setPr(null)
+    setCopied(false)
+    setMade({ url: r.url, existed: r.existed })
+    void actions.refreshGit()
+  }
+  const copy = (url: string): void => {
+    void navigator.clipboard.writeText(url).then(
+      () => setCopied(true),
+      () => undefined
+    )
   }
   useEffect(() => {
     if (!taken) return
@@ -319,10 +379,90 @@ function GitActions({
           }
         }}
       />
-      {asking && branch ? (
+      {form && pr ? (
+        <form
+          className="dp-pr"
+          aria-label="New pull request"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void createPr(form)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !e.defaultPrevented) setPr(null)
+          }}
+        >
+          <input
+            className="inpt"
+            aria-label="Pull request title"
+            placeholder="Title"
+            value={form.title}
+            maxLength={PR_TITLE_MAX}
+            disabled={!!busy}
+            autoFocus
+            onChange={(e) => setForm({ title: e.target.value })}
+          />
+          <textarea
+            className="inpt dp-msg"
+            aria-label="Pull request description"
+            placeholder="Description"
+            rows={4}
+            value={form.body}
+            disabled={!!busy}
+            onChange={(e) => setForm({ body: e.target.value })}
+          />
+          <div className="dp-acts">
+            {pr.draft.bases.length ? (
+              <Select
+                label="Base branch"
+                value={form.base}
+                options={pr.draft.bases.map((b) => ({ value: b, label: `into ${b}` }))}
+                onChange={(base) => setForm({ base })}
+                disabled={!!busy}
+              />
+            ) : (
+              <span className="hint">The remote has no branch to merge into.</span>
+            )}
+            <label className="dp-pr-draft">
+              <input
+                type="checkbox"
+                checked={form.draft}
+                disabled={!!busy}
+                onChange={(e) => setForm({ draft: e.target.checked })}
+              />
+              Draft
+            </label>
+            <span className="dp-sp" />
+            <button type="button" className="btn gh sm" onClick={() => setPr(null)}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn pri sm"
+              disabled={!form.title.trim() || !pr.draft.bases.includes(form.base) || !!busy}
+              title="Pushes the branch if needed, then runs gh pr create"
+            >
+              {busy === 'pr' ? 'Creating…' : 'Create'}
+            </button>
+          </div>
+        </form>
+      ) : asking && branch ? (
         <div className="dp-ask" role="alert">
-          <span>{CONFIRM[asking](branch, changed)}</span>
-          <button className="btn gh sm" onClick={() => setAsking(null)}>
+          <span>
+            {asking === 'pr' && note ? (
+              <>
+                {note}
+                <br />
+              </>
+            ) : null}
+            {CONFIRM[asking](branch, changed)}
+          </span>
+          <button
+            className="btn gh sm"
+            onClick={() => {
+              setAsking(null)
+              setNote(null)
+            }}
+          >
             Cancel
           </button>
           <button className="btn pri sm" onClick={() => void run(asking)}>
@@ -363,11 +503,38 @@ function GitActions({
           >
             {busy === 'push' ? 'Pushing…' : `Push${ahead ? ` (${ahead})` : ''}`}
           </button>
-          <button className="btn sm" disabled={!branch || !!busy} onClick={() => setAsking('pr')}>
-            Pull request
+          <button
+            className="btn sm"
+            disabled={!branch || !!busy}
+            onClick={() => (madeUrl ? void api.shell.openExternal(madeUrl) : void startPr())}
+            title={madeUrl ? `Open ${madeUrl}` : undefined}
+          >
+            {madeUrl ? 'View pull request' : busy === 'pr' ? 'Checking…' : 'Pull request'}
           </button>
         </div>
       )}
+      {made && !form && madeUrl === made.url ? (
+        <div className="dp-pr-ok" role="status">
+          <span className="hint">
+            {made.existed ? 'Already open: ' : 'Pull request: '}
+            <a
+              href={made.url}
+              onClick={(e) => {
+                e.preventDefault()
+                void api.shell.openExternal(made.url)
+              }}
+            >
+              {made.url.replace(/^https:\/\/(?:www\.)?github\.com\//, '')}
+            </a>
+          </span>
+          <button className="btn sm" onClick={() => void api.shell.openExternal(made.url)}>
+            Open
+          </button>
+          <button className="btn gh sm" onClick={() => copy(made.url)}>
+            {copied ? 'Copied' : 'Copy link'}
+          </button>
+        </div>
+      ) : null}
       {result ? (
         <div className={`hint${result.ok ? '' : ' err'}`} role="status">
           {result.text}
@@ -449,6 +616,7 @@ function GraphThrough({ row, width }: { row: GraphRow; width: number }) {
 
 function CommitFiles({ paneId, sha }: { paneId: string; sha: string }) {
   const { api } = useServices()
+  const collapsed = usePref('diffCollapsed')
   const [r, setR] = useState<GitShowResult | null>(null)
   useEffect(() => {
     let live = true
@@ -464,7 +632,11 @@ function CommitFiles({ paneId, sha }: { paneId: string; sha: string }) {
   return (
     <div className="gh-files">
       {files.map((f) => (
-        <FileDiff key={f.path} file={f} initiallyOpen={files.length === 1} />
+        <FileDiff
+          key={f.path}
+          file={f}
+          initiallyOpen={fileStartsOpen('commit', files.length, collapsed)}
+        />
       ))}
       {r.truncated ? (
         <div className="dp-empty">Too large; only the first part is shown.</div>
@@ -473,8 +645,118 @@ function CommitFiles({ paneId, sha }: { paneId: string; sha: string }) {
   )
 }
 
+/** What the Changes tab shows: today's uncommitted files, or one of the read-only sources. */
+type SourceKind = 'uncommitted' | DiffSourceKind | 'commit'
+const SOURCES: SourceKind[] = ['uncommitted', 'turn', 'branch', 'commit']
+const SOURCE_LABEL: Record<SourceKind, string> = {
+  uncommitted: 'Uncommitted',
+  turn: 'Last turn',
+  branch: 'Branch',
+  commit: 'Commit'
+}
+const SOURCE_TITLE: Record<SourceKind, string> = {
+  uncommitted: 'Changes since the last commit; choose files and commit them',
+  turn: 'What the chat’s last turn changed (from its checkpoints)',
+  branch: 'Everything on this branch since it left the remote’s default branch',
+  commit: 'A commit picked in History (View changes)'
+}
+
+interface Picked {
+  sha: string
+  subject: string
+}
+
+/**
+ * Last turn / Branch / a commit, read-only. `stamp` changes when the folder's changes or the
+ * chat's state move (or on Refresh), and the diff is asked again.
+ */
+function SourceView({
+  paneId,
+  kind,
+  commit,
+  stamp
+}: {
+  paneId: string
+  kind: Exclude<SourceKind, 'uncommitted'>
+  commit: Picked | null
+  stamp: string
+}) {
+  const { api } = useServices()
+  const collapsed = usePref('diffCollapsed')
+  const key = kind === 'commit' ? `${paneId}:${commit?.sha}:${stamp}` : `${paneId}:${kind}:${stamp}`
+  const got = useAnswer<GitSourceDiffResult | GitShowResult | null>(key, () =>
+    kind === 'commit'
+      ? commit
+        ? api.git.show(paneId, commit.sha)
+        : Promise.resolve(null)
+      : api.git.sourceDiff(paneId, kind)
+  )
+  const r = got?.r
+  const files = useMemo(() => (r?.ok ? parsePatch(r.patch) : []), [r])
+  if (kind === 'commit' && !commit)
+    return <div className="dp-empty">Open a commit in History and choose View changes.</div>
+  if (!r) return <div className="dp-empty">Loading…</div>
+  if (!r.ok) return <div className="dp-empty">{r.error}</div>
+  const added = files.reduce((n, f) => n + f.added, 0)
+  const removed = files.reduce((n, f) => n + f.removed, 0)
+  let what: string
+  if (kind === 'commit') what = `${commit!.sha.slice(0, 7)} · ${commit!.subject}`
+  else if (kind === 'branch' && 'base' in r) what = `Since ${r.base}, committed and uncommitted`
+  else if ('base' in r)
+    what = `Turn of ${r.at ? new Date(r.at * 1000).toLocaleTimeString(undefined, clockOpts()) : 'this chat'}${r.live ? ' · still running, against the files now' : ''}`
+  else what = ''
+  const none =
+    kind === 'turn'
+      ? 'This turn changed no files.'
+      : kind === 'branch'
+        ? 'No changes on this branch.'
+        : 'No file changes in this commit.'
+  return (
+    <>
+      <div className="dp-what">
+        <span className="dp-what-t" title={what}>
+          {what}
+        </span>
+        {files.length ? (
+          <span className="df-n">
+            <span className="add">+{added}</span> <span className="del">−{removed}</span>
+          </span>
+        ) : null}
+      </div>
+      {files.length ? (
+        files.map((f) => (
+          <FileDiff
+            key={f.path}
+            file={f}
+            initiallyOpen={fileStartsOpen('source', files.length, collapsed)}
+          />
+        ))
+      ) : (
+        <div className="dp-empty">{none}</div>
+      )}
+      {kind === 'branch' && files.length ? (
+        <div className="hint dp-foot-note">
+          New files git doesn’t track yet are under Uncommitted.
+        </div>
+      ) : null}
+      {r.truncated ? (
+        <div className="dp-empty">The diff is too large; only the first part is shown.</div>
+      ) : null}
+    </>
+  )
+}
+
 /** The commit graph: every branch and tag, newest first, a page at a time. */
-function History({ paneId, reload }: { paneId: string; reload: string }) {
+function History({
+  paneId,
+  reload,
+  onView
+}: {
+  paneId: string
+  reload: string
+  /** View changes: the commit's diff in the Changes tab. */
+  onView: (c: Picked) => void
+}) {
   const { api } = useServices()
   const [commits, setCommits] = useState<GitCommit[] | null>(null)
   const [more, setMore] = useState(false)
@@ -529,7 +811,7 @@ function History({ paneId, reload }: { paneId: string; reload: string }) {
               <button
                 className="gh-main"
                 aria-expanded={on}
-                title={`${c.sha.slice(0, 10)} · ${new Date(c.time).toLocaleString()}`}
+                title={`${c.sha.slice(0, 10)} · ${new Date(c.time).toLocaleString(undefined, clockOpts())}`}
                 onClick={() => setOpen(on ? null : c.sha)}
               >
                 <span className="gh-subj">
@@ -545,6 +827,15 @@ function History({ paneId, reload }: { paneId: string; reload: string }) {
                   {ago(c.time, now)}
                 </span>
               </button>
+              {on ? (
+                <button
+                  className="btn gh sm gh-view"
+                  title="Show this commit in the Changes tab"
+                  onClick={() => onView({ sha: c.sha, subject: c.subject })}
+                >
+                  View changes
+                </button>
+              ) : null}
             </div>
             {on ? (
               <div className="gh-open">
@@ -566,19 +857,60 @@ function History({ paneId, reload }: { paneId: string; reload: string }) {
   )
 }
 
-/** How often an open Changes panel looks for new edits; the same pace as the git poll. */
+/** How often an open Changes panel looks for new edits; the same pace as the git poll
+ * (scaled by Settings → Background activity). */
 const DIFF_POLL_MS = 5000
 
+type Tab = 'changes' | 'history' | 'pr' | 'issues'
+const TABS: { id: Tab; label: string; title?: string }[] = [
+  { id: 'changes', label: 'Changes' },
+  { id: 'history', label: 'History' },
+  { id: 'pr', label: 'PR', title: 'Pull request (through gh)' },
+  { id: 'issues', label: 'Issues', title: 'Issues (through gh)' }
+]
+
 export function DiffPanel() {
-  const { api } = useServices()
+  const { api, store } = useServices()
   const actions = useActions()
   const paneId = useApp((s) => s.focusedPaneId)
   const pane = useApp((s) => (s.focusedPaneId ? findPane(s.config, s.focusedPaneId)?.pane : null))
   const git = useApp((s) => (s.focusedPaneId ? s.git[s.focusedPaneId] : undefined))
+  // A turn starting or ending moves Last turn even when the changed-file count stays.
+  const status = useApp((s) => (s.focusedPaneId ? s.runtime[s.focusedPaneId]?.status : undefined))
   const width = useApp((s) => s.config.settings.diffWidth)
+  const split = usePref('diffLayout') === 'split'
+  const collapsed = usePref('diffCollapsed')
+  const activity = usePref('activity')
   const panelRef = useRef<HTMLElement>(null)
   const [nonce, setNonce] = useState(0)
-  const [tab, setTab] = useState<'changes' | 'history'>('changes')
+  const [tab, setTab] = useState<Tab>('changes')
+  // The Changes tab's source and the commit History picked, both for one pane only.
+  const [source, setSource] = useState<{
+    paneId: string
+    kind: SourceKind
+    commit: Picked | null
+  } | null>(null)
+  const mine = source && source.paneId === paneId ? source : null
+  const kind: SourceKind = mine?.kind ?? 'uncommitted'
+  const commitPick = mine?.commit ?? null
+  const pick = (k: SourceKind, commit = commitPick): void => {
+    if (paneId) setSource({ paneId, kind: k, commit })
+  }
+  // A chat's "View diff" (turn files) asks for its last turn, once per ask.
+  const sourceAsk = useApp((s) => s.diffSourceAsk)
+  const [takenSource, setTakenSource] = useState<number | null>(null)
+  if (sourceAsk && sourceAsk.id !== takenSource) {
+    setTakenSource(sourceAsk.id)
+    setSource({
+      paneId: sourceAsk.paneId,
+      kind: sourceAsk.source,
+      commit: sourceAsk.paneId === paneId ? commitPick : null
+    })
+    setTab('changes')
+  }
+  useEffect(() => {
+    if (takenSource !== null) store.getState().takeDiffSourceAsk(takenSource)
+  }, [store, takenSource])
   // Each fetch is stamped with what it was for; a stale stamp means a newer one is loading.
   const stamp = `${paneId}:${nonce}:${git?.changed}:${git?.branch}`
   const [loaded, setLoaded] = useState<{
@@ -604,18 +936,21 @@ export function DiffPanel() {
   useEffect(() => {
     if (!paneId) return
     let busy = false
-    const t = setInterval(() => {
-      if (busy || document.hidden) return
-      busy = true
-      void api.git.diff(paneId).then((result) => {
-        busy = false
-        setLoaded((cur) =>
-          cur?.stamp === stamp && !sameDiff(cur.result, result) ? { ...cur, result } : cur
-        )
-      })
-    }, DIFF_POLL_MS)
+    const t = setInterval(
+      () => {
+        if (busy || document.hidden) return
+        busy = true
+        void api.git.diff(paneId).then((result) => {
+          busy = false
+          setLoaded((cur) =>
+            cur?.stamp === stamp && !sameDiff(cur.result, result) ? { ...cur, result } : cur
+          )
+        })
+      },
+      activityInterval(activity, DIFF_POLL_MS)
+    )
     return () => clearInterval(t)
-  }, [api, paneId, stamp])
+  }, [api, paneId, stamp, activity])
   // Never another pane's files: they are committed and discarded by path.
   const result = loaded && loaded.paneId === paneId ? loaded.result : null
 
@@ -698,6 +1033,8 @@ export function DiffPanel() {
       </div>
     ) : null
   const untracked = changes.filter((c) => c.status === '?')
+  // The pane whose repository the tabs read; null shows `body` (no pane, not a repository).
+  const repo = pane && paneId && git?.repo !== false ? paneId : null
 
   let body: ReactNode
   if (!pane) body = <div className="dp-empty">Focus a pane to see its changes.</div>
@@ -716,6 +1053,7 @@ export function DiffPanel() {
             <FileDiff
               key={f.path}
               file={f}
+              initiallyOpen={fileStartsOpen('uncommitted', files.length, collapsed)}
               before={c ? checkbox(c) : null}
               after={c ? discardButton(c) : null}
               below={c ? ask(c) : null}
@@ -753,15 +1091,17 @@ export function DiffPanel() {
       />
       <div className="dp-hd">
         <div className="seg dp-tabs" role="tablist" aria-label="Changes panel">
-          {(['changes', 'history'] as const).map((t) => (
+          {TABS.map((t) => (
             <button
-              key={t}
+              key={t.id}
               role="tab"
-              aria-selected={tab === t}
-              className={`seg-btn${tab === t ? ' on' : ''}`}
-              onClick={() => setTab(t)}
+              aria-selected={tab === t.id}
+              aria-label={t.title?.replace(/ \(.*\)$/, '')}
+              title={t.title}
+              className={`seg-btn${tab === t.id ? ' on' : ''}`}
+              onClick={() => setTab(t.id)}
             >
-              {t === 'changes' ? 'Changes' : 'History'}
+              {t.label}
             </button>
           ))}
         </div>
@@ -778,10 +1118,10 @@ export function DiffPanel() {
             }}
           >
             <IconBranch small />
-            {git.branch}
+            <span className="dp-branch-t">{git.branch}</span>
           </button>
         ) : null}
-        {files.length && tab === 'changes' ? (
+        {files.length && tab === 'changes' && kind === 'uncommitted' ? (
           <span className="df-n">
             <span className="add">+{added}</span> <span className="del">−{removed}</span>
           </span>
@@ -791,7 +1131,7 @@ export function DiffPanel() {
           className="icon-btn sm"
           aria-label="Refresh"
           title="Refresh"
-          disabled={loading || !pane}
+          disabled={!pane || (loading && tab === 'changes' && kind === 'uncommitted')}
           onClick={() => setNonce((n) => n + 1)}
         >
           <IconRestart small />
@@ -806,16 +1146,69 @@ export function DiffPanel() {
         </button>
       </div>
       {pane ? <div className="dp-sub mono">{pane.cwd}</div> : null}
+      {tab === 'changes' && repo ? (
+        <div className="dp-src">
+          <div className="seg" role="group" aria-label="Diff source">
+            {SOURCES.map((k) => (
+              <button
+                key={k}
+                className={`seg-btn${kind === k ? ' on' : ''}`}
+                aria-pressed={kind === k}
+                title={SOURCE_TITLE[k]}
+                onClick={() => pick(k)}
+              >
+                {SOURCE_LABEL[k]}
+              </button>
+            ))}
+          </div>
+          <span className="dp-sp" />
+          <div className="seg" role="group" aria-label="Diff layout">
+            {(['unified', 'split'] as const).map((l) => (
+              <button
+                key={l}
+                className={`seg-btn${(l === 'split') === split ? ' on' : ''}`}
+                aria-pressed={(l === 'split') === split}
+                title={l === 'split' ? 'Old on the left, new on the right' : 'One column'}
+                onClick={() => actions.setPref('diffLayout', l)}
+              >
+                {l === 'split' ? 'Split' : 'Unified'}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="dp-bd" role="tabpanel">
-        {tab === 'history' && pane && paneId && git?.repo !== false ? (
+        {!repo ? (
+          body
+        ) : tab === 'history' ? (
           // Keyed by pane: a list loading for one pane never lands in another's (#140).
           <History
-            key={paneId}
-            paneId={paneId}
+            key={repo}
+            paneId={repo}
             reload={`${nonce}:${git?.branch}:${git?.ahead}:${git?.behind}`}
+            onView={(c) => {
+              pick('commit', c)
+              setTab('changes')
+            }}
           />
-        ) : (
+        ) : tab === 'pr' ? (
+          <PullRequestTab
+            key={repo}
+            paneId={repo}
+            branch={git?.branch ?? null}
+            reload={`${nonce}:${git?.branch}`}
+          />
+        ) : tab === 'issues' ? (
+          <IssuesTab key={repo} paneId={repo} reload={String(nonce)} />
+        ) : kind === 'uncommitted' ? (
           body
+        ) : (
+          <SourceView
+            paneId={repo}
+            kind={kind}
+            commit={commitPick}
+            stamp={`${nonce}:${git?.changed}:${git?.branch}:${git?.ahead}:${kind === 'turn' ? status : ''}`}
+          />
         )}
       </div>
       {pane && paneId && git?.repo ? (

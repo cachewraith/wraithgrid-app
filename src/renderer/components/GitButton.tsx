@@ -1,7 +1,7 @@
 // The top bar's Git button (#162): the focused pane's branch and changed-file count, always in
 // sight, and the git actions behind one click: changes, commit / pull / push (done in the
 // Changes panel with its usual confirms), switch branch, and a new pane on a branch of its own.
-import { useState, type MouseEvent } from 'react'
+import { useState, type CSSProperties, type MouseEvent } from 'react'
 import { useActions, useApp } from '../app/services'
 import { findPane } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
@@ -87,6 +87,8 @@ export function GitButton() {
           .filter(Boolean)
           .join(' · ')}
         onClick={open}
+        // In a lone chat's row the branch keeps about 8 characters (refresh.css).
+        style={{ '--br-min': Math.min(branch.length, 8) } as CSSProperties}
       >
         <IconBranch small />
         <span className="top-git-b">{branch}</span>

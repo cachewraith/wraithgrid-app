@@ -7,6 +7,8 @@ import { ago } from '../lib/time'
 import { ContextMenu, menuPoint, type MenuPoint } from './ContextMenu'
 import { ProjectIcon } from './ProjectIcon'
 import { TeamSection } from './TeamSection'
+import { CliSessionsSection } from './CliSessionsSection'
+import { ProjectActionsSection } from './ProjectActionsSection'
 import { ProjectMcpSection } from './McpView'
 import { WorktreeSetupSection } from './WorktreeSetupSection'
 import { IconCompose, IconSearch, IconTrash } from './icons'
@@ -27,7 +29,7 @@ export function useNow(): number {
   return now
 }
 
-/** The trash button on a chat row: asks before anything is deleted. */
+/** The trash button on a chat row: asks before anything is deleted (unless set not to). */
 function DeleteButton({ wsId, pane }: { wsId: string; pane: Pane }) {
   const actions = useActions()
   return (
@@ -35,7 +37,7 @@ function DeleteButton({ wsId, pane }: { wsId: string; pane: Pane }) {
       className="pj-del"
       aria-label={`Delete ${pane.title}`}
       title="Delete chat"
-      onClick={() => actions.openModal({ kind: 'deleteChat', wsId, paneId: pane.id })}
+      onClick={() => actions.requestDeleteChat(wsId, pane.id)}
     >
       <IconTrash small />
     </button>
@@ -131,6 +133,7 @@ export function ProjectView() {
         </header>
 
         <TeamSection ws={ws} now={now} />
+        <ProjectActionsSection ws={ws} />
         <ProjectMcpSection ws={ws} />
         {ws.machineId ? null : <WorktreeSetupSection ws={ws} />}
 
@@ -197,6 +200,8 @@ export function ProjectView() {
           <p className="pj-none">No chats match “{query}”.</p>
         ) : null}
 
+        <CliSessionsSection ws={ws} now={now} />
+
         {menu ? (
           <ContextMenu
             at={menu.at}
@@ -215,8 +220,7 @@ export function ProjectView() {
                 icon: <IconTrash small />,
                 danger: true,
                 divider: true,
-                onSelect: () =>
-                  actions.openModal({ kind: 'deleteChat', wsId: ws.id, paneId: menu.pane.id })
+                onSelect: () => actions.requestDeleteChat(ws.id, menu.pane.id)
               }
             ]}
           />

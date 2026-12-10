@@ -6,7 +6,10 @@ import type {
   PtyDataEvent,
   PreviewEventMessage,
   PtyExitEvent,
+  UpdateAvailable,
   UpdateProgress,
+  UnsupportedVersion,
+  AnnouncementsEvent,
   UsageLimitsEvent,
   WraithApi
 } from '@shared/ipc-contract'
@@ -28,12 +31,17 @@ const api: WraithApi = {
     resize: (paneId, cols, rows) => ipcRenderer.send(IPC.ptyResize, { paneId, cols, rows }),
     kill: (paneId) => ipcRenderer.send(IPC.ptyKill, { paneId }),
     onData: (cb) => subscribe<PtyDataEvent>(IPC.ptyData, cb),
-    onExit: (cb) => subscribe<PtyExitEvent>(IPC.ptyExit, cb)
+    onExit: (cb) => subscribe<PtyExitEvent>(IPC.ptyExit, cb),
+    list: () => ipcRenderer.invoke(IPC.ptyList, {}),
+    read: (paneId) => ipcRenderer.invoke(IPC.ptyRead, { paneId })
   },
   chat: {
     start: (args) => ipcRenderer.invoke(IPC.chatStart, args),
     moveAccount: (paneId, toAccountId, sessionId) =>
       ipcRenderer.invoke(IPC.chatMoveAccount, { paneId, toAccountId, sessionId }),
+    cliSessions: (workspaceId) => ipcRenderer.invoke(IPC.chatCliSessions, { workspaceId }),
+    cliTranscript: (workspaceId, accountId, sessionId) =>
+      ipcRenderer.invoke(IPC.chatCliTranscript, { workspaceId, accountId, sessionId }),
     send: (paneId, text, images, checkpoint) =>
       ipcRenderer.send(IPC.chatSend, { paneId, text, images, checkpoint }),
     rewindPreview: (paneId, turnId) =>
@@ -45,6 +53,7 @@ const api: WraithApi = {
     setModel: (paneId, model) => ipcRenderer.send(IPC.chatSetModel, { paneId, model }),
     setMode: (paneId, mode) => ipcRenderer.send(IPC.chatSetMode, { paneId, mode }),
     stop: (paneId, forget) => ipcRenderer.send(IPC.chatStop, { paneId, forget }),
+    alive: () => ipcRenderer.invoke(IPC.chatAlive, {}),
     onEvent: (cb) => subscribe<ChatEventMessage>(IPC.chatEvent, cb),
     load: (paneId) => ipcRenderer.invoke(IPC.chatLoad, { paneId }),
     save: (paneId, data) => ipcRenderer.send(IPC.chatSave, { paneId, data }),
@@ -106,6 +115,13 @@ const api: WraithApi = {
     onProgress: (cb) => subscribe<UpdateProgress>(IPC.updateProgress, cb),
     onShow: (cb) => subscribe<void>(IPC.updateShow, () => cb())
   },
+  live: {
+    poll: (reason) => ipcRenderer.send(IPC.livePoll, { reason }),
+    onUpdate: (cb) => subscribe<UpdateAvailable>(IPC.updateAvailable, cb),
+    onUnsupported: (cb) => subscribe<UnsupportedVersion>(IPC.updateUnsupported, cb),
+    onAnnouncements: (cb) => subscribe<AnnouncementsEvent>(IPC.cloudAnnouncements, cb),
+    onReveal: (cb) => subscribe<'update' | 'note'>(IPC.liveReveal, cb)
+  },
   project: {
     suggestIcons: (wsId) => ipcRenderer.invoke(IPC.projectSuggestIcons, { wsId })
   },
@@ -133,6 +149,12 @@ const api: WraithApi = {
     log: (paneId, skip) => ipcRenderer.invoke(IPC.gitLog, { paneId, skip }),
     show: (paneId, sha) => ipcRenderer.invoke(IPC.gitShow, { paneId, sha }),
     openPullRequest: (paneId) => ipcRenderer.invoke(IPC.gitOpenPr, { paneId }),
+    prDraft: (paneId) => ipcRenderer.invoke(IPC.gitPrDraft, { paneId }),
+    createPullRequest: (req) => ipcRenderer.invoke(IPC.gitCreatePr, req),
+    sourceDiff: (paneId, source) => ipcRenderer.invoke(IPC.gitSourceDiff, { paneId, source }),
+    prView: (paneId) => ipcRenderer.invoke(IPC.gitPrView, { paneId }),
+    issues: (paneId, state) => ipcRenderer.invoke(IPC.gitIssues, { paneId, state }),
+    issue: (paneId, number) => ipcRenderer.invoke(IPC.gitIssue, { paneId, number }),
     checkWorktree: (cwd) => ipcRenderer.invoke(IPC.gitWorktreeCheck, { cwd }),
     removeWorktree: (cwd, force) => ipcRenderer.invoke(IPC.gitWorktreeRemove, { cwd, force }),
     clone: (url, parent, branch) => ipcRenderer.invoke(IPC.gitClone, { url, parent, branch })
@@ -150,7 +172,7 @@ const api: WraithApi = {
     track: () => {}
   },
   backup: {
-    save: (text) => ipcRenderer.invoke(IPC.backupSave, { text }),
+    save: (text, markdownName) => ipcRenderer.invoke(IPC.backupSave, { text, markdownName }),
     open: () => ipcRenderer.invoke(IPC.backupOpen, {})
   },
   themes: {
@@ -208,7 +230,8 @@ const api: WraithApi = {
   },
   notify: {
     pane: (paneId, title, body) => ipcRenderer.send(IPC.notifyPane, { paneId, title, body }),
-    onReveal: (cb) => subscribe<string>(IPC.paneReveal, cb)
+    onReveal: (cb) => subscribe<string>(IPC.paneReveal, cb),
+    app: (kind, title, body) => ipcRenderer.send(IPC.notifyApp, { kind, title, body })
   },
   machines: {
     sshHosts: () => ipcRenderer.invoke(IPC.machineSshHosts),
@@ -218,6 +241,10 @@ const api: WraithApi = {
     onAction: (cb) =>
       subscribe<{ id: number; action: CliAction }>(IPC.cliAction, (m) => cb(m.id, m.action)),
     reply: (id, result) => ipcRenderer.send(IPC.cliResult, { id, result })
+  },
+  speech: {
+    speak: (text) => ipcRenderer.invoke(IPC.voiceSpeak, { text }),
+    stop: () => ipcRenderer.invoke(IPC.voiceStopSpeaking, {})
   },
   links: {
     take: () => ipcRenderer.invoke(IPC.appTakeLink, {}),

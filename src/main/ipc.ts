@@ -15,6 +15,8 @@ import {
   type IpcMainInvokeEvent
 } from 'electron'
 import type { z } from 'zod'
+import { ARGS_CLIS, CLI_ARGS_PREF, extraArgs, type ArgsCli } from '@shared/cli-args'
+import type { Prefs } from '@shared/prefs'
 import { marketplaceOf } from '@shared/mods'
 import { contractHome } from '@shared/paths'
 import { PROJECT_MARKER_FILES, suggestProjectIcons, type MarkerFile } from '@shared/project-icons'
@@ -29,9 +31,19 @@ import {
   chatSetModeArgs,
   chatStartArgs,
   chatMoveAccountArgs,
+  chatCliSessionsArgs,
+  chatCliTranscriptArgs,
+  type CliSessionsResult,
+  type CliTranscriptResult,
   chatStopArgs,
+  noArgs,
+  type AliveChat,
+  type HostPane,
   chatRewindArgs,
+  voiceSpeakArgs,
+  voiceStopSpeakingArgs,
   type ChatStartResult,
+  type SpeakResult,
   accountCreateDirArgs,
   accountDeleteDirArgs,
   loginAccountArgs,
@@ -43,6 +55,14 @@ import {
   updateInstallArgs,
   updateNotesArgs,
   gitPaneArgs,
+  gitCreatePrArgs,
+  gitSourceDiffArgs,
+  gitIssuesArgs,
+  gitIssueArgs,
+  type GitSourceDiffResult,
+  type GitPrViewResult,
+  type GitIssuesResult,
+  type GitIssueResult,
   projectIconArgs,
   gitWorktreeAddArgs,
   gitCloneArgs,
@@ -91,6 +111,8 @@ import {
   type ThemeImportResult,
   type ThemeListResult,
   notifyPaneArgs,
+  notifyAppArgs,
+  livePollArgs,
   previewCaptureArgs,
   previewCaptureFrameArgs,
   previewPaneArgs,
@@ -104,6 +126,7 @@ import {
   type CliActionResult,
   ptyCreateArgs,
   ptyKillArgs,
+  ptyReadArgs,
   ptyResizeArgs,
   ptyWriteArgs,
   type AccountMods,
@@ -115,6 +138,8 @@ import {
   type GitWorktreeResult,
   type GitCloneResult,
   type GitActionResult,
+  type GitCreatePrResult,
+  type GitPrDraftResult,
   type GitRaceCompareResult,
   type GitWorktreeSetupResult,
   type ModCatalogResult,
@@ -126,6 +151,7 @@ import {
   type ModInstallResult,
   type ModInfo,
   type PtyCreateResult,
+  type PtyReadResult,
   type SharedApplyResult,
   type SharedReportEntry,
   type ShellOption,
@@ -147,7 +173,7 @@ import {
 } from './clipboard-image'
 import { detectClaude, findOnPath, resolveClaudePath } from './claude-detect'
 import { AGENT_CLI_BIN, CONTINUE_AS_CLIS, type AgentCli } from '@shared/agent-clis'
-import type { Account, Config } from '@shared/types'
+import { ownerPaneId, type Account, type Config } from '@shared/types'
 import type { ConfigStore } from './config-store'
 import {
   GITHUB_REPO,
@@ -195,6 +221,8 @@ import {
   gitStatus,
   listBranches,
   pullRequestLink,
+  prDraft,
+  createPullRequest,
   pullBranch,
   pushBranch,
   gitLog,
@@ -204,6 +232,7 @@ import {
   type GitRunner
 } from './git'
 import { folderFacts, NO_FOLDER } from './git-folder'
+import { branchDiff, issueList, issueView, prView } from './git-review'
 import {
   accountsRoot,
   isStrictlyInside,
@@ -237,6 +266,13 @@ import { readPicked } from './chat/attach'
 import { makeFileLister, rankPaths } from './chat/files'
 import { listFolder } from './folders'
 import { copyCodexRollout, copyTranscript } from './chat/transcript'
+import {
+  mergeSessions,
+  readTranscript,
+  scanAccount,
+  type CliAccount,
+  type ProjectFolder
+} from './chat/cli-sessions'
 import { LOGIN_FLOWS, type Logins } from './login'
 import { detectDevCommand, PREVIEW_PARTITION, shellLaunch } from '@shared/preview'
 import { readProjectFiles, type DevServers } from './preview'
@@ -251,13 +287,34 @@ import type { ChatChild, ChatLaunch, ChatSessions } from './chat/sessions'
 import { NOT_GIT, type Checkpoints } from './chat/checkpoints'
 import type { UpdateChecker } from './update-check'
 import type { UpdateInstaller } from './update-install'
+import { noteHeadline } from '@shared/whats-new'
+
+/**
+ * A newer release with its notes' headline and whether it installs here: electron-updater
+ * does on Windows and Linux; macOS builds offer the release page (createInstaller in app.ts).
+ */
+export function withHeadline(r: UpdateCheckResult): UpdateCheckResult {
+  if (r.status !== 'available') return r
+  return { ...r, headline: noteHeadline(r.latest.notes), inPlace: process.platform !== 'darwin' }
+}
+
+/** A chat CLI's extra arguments from Settings, flags Wraithgrid sets left out. */
+function chatExtraArgs(cli: string, prefs: Prefs): string[] {
+  if (!(ARGS_CLIS as readonly string[]).includes(cli)) return []
+  const c = cli as ArgsCli
+  const line = prefs[CLI_ARGS_PREF[c]]
+  return typeof line === 'string' ? extraArgs(c, line, process.platform === 'win32').args : []
+}
 
 export interface IpcDeps {
   getWindow: () => BrowserWindow | null
   /** The `wraithgrid://` link waiting for the renderer, once (links.ts). */
   takeLink?: () => string | null
   store: ConfigStore
-  ptys: Pick<PaneRouter, 'create' | 'spawnOn' | 'attach' | 'write' | 'resize' | 'kill' | 'probe'>
+  ptys: Pick<
+    PaneRouter,
+    'create' | 'spawnOn' | 'attach' | 'write' | 'resize' | 'kill' | 'probe' | 'list' | 'read'
+  >
   homeDir: string
   desktop: DesktopInfo
   /** Resolves once PATH from the login shell is merged in (launcher-started sessions). */
@@ -280,8 +337,14 @@ export interface IpcDeps {
   /** Called after a valid config replaced the old one. */
   onConfigChanged?: (prev: Config, next: Config) => void
   git: GitRunner
+  /** GitHub's `gh` for pull requests made in the app; none: gh counts as not installed. */
+  gh?: GitRunner
   /** Shows an OS notification about a pane; a click should bring that pane forward. */
   notifyPane: (paneId: string, title: string, body: string) => void
+  /** A newer version or a server note; a click should send `live:reveal` with the kind. */
+  notifyApp?: (kind: 'update' | 'note', title: string, body: string) => void
+  /** Live checks (src/shared/live-alerts.ts): the renderer started or the window came back. */
+  livePoll?: (reason: 'start' | 'focus') => void
   /** Chat panes' headless CLI processes (ADR 0002). */
   chats: ChatSessions
   /** Where each chat pane's conversation view is saved (`<paneId>.json`). */
@@ -299,7 +362,8 @@ export interface IpcDeps {
 }
 
 /** The PORT of a pane on a Wraithgrid worktree (#168), from its project's saved ports. */
-export function panePort(cfg: Config, paneId: string): number | null {
+export function panePort(cfg: Config, ptyId: string): number | null {
+  const paneId = ownerPaneId(ptyId)
   for (const ws of cfg.workspaces) {
     const pane = ws.panes.find((p) => p.id === paneId)
     if (pane) return worktreePortOf(ws.worktreePorts, pane.cwd)
@@ -310,7 +374,9 @@ export function panePort(cfg: Config, paneId: string): number | null {
 const log = (msg: string): void => console.warn(`[wraithgrid] ${msg}`)
 
 /** The machine a pane's workspace runs on (H5); null: this computer. */
-export function machineOfPane(cfg: Config, paneId: string): string | null {
+export function machineOfPane(cfg: Config, ptyId: string): string | null {
+  // A chat's drawer shell and side chat run where its chat's project runs.
+  const paneId = ownerPaneId(ptyId)
   return cfg.workspaces.find((w) => w.panes.some((p) => p.id === paneId))?.machineId ?? null
 }
 const fileExists = (f: string): Promise<boolean> =>
@@ -511,6 +577,67 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     fail('Could not switch the account')
   )
 
+  // "From claude and codex" on the project page: sessions the CLIs keep for the project's
+  // folders (its own, its worktrees', its chats') that are no chat here yet. Folders and
+  // accounts come from main's config, never from the window.
+  const cliProject = (workspaceId: string) => {
+    const cfg = store.get()
+    const ws = cfg.workspaces.find((w) => w.id === workspaceId)
+    if (!ws) return { error: 'That project is gone.' } as const
+    if (ws.machineId) return { error: 'Only on this computer for now' } as const
+    const seen = new Set<string>()
+    const folders: ProjectFolder[] = []
+    for (const c of [
+      ws.folder,
+      ...ws.worktreePorts.map((w) => w.dir),
+      ...ws.panes.map((p) => p.cwd),
+      ...ws.history.map((h) => h.pane.cwd)
+    ]) {
+      const p = c.trim() ? resolveUserPath(c, homeDir) : ''
+      if (p && !seen.has(p) && folders.length < 32) {
+        seen.add(p)
+        folders.push({ configured: c, path: p })
+      }
+    }
+    const toCli = (a: (typeof cfg.accounts)[number]): CliAccount | null =>
+      a.cli === 'claude' || a.cli === 'codex'
+        ? { id: a.id, cli: a.cli, dir: resolveUserPath(a.configDir, homeDir) }
+        : null
+    const accounts = [...cfg.accounts]
+      .sort((a, b) => Number(b.id === ws.accountId) - Number(a.id === ws.accountId))
+      .map(toCli)
+      .filter((a): a is CliAccount => !!a)
+    return { cfg, folders, accounts } as const
+  }
+  handle(
+    IPC.chatCliSessions,
+    chatCliSessionsArgs,
+    async (a): Promise<CliSessionsResult> => {
+      const p = cliProject(a.workspaceId)
+      if (p.error !== undefined) return fail(p.error)
+      const known = new Set(
+        p.cfg.workspaces
+          .flatMap((w) => [...w.panes, ...w.history.map((h) => h.pane)])
+          .flatMap((x) => (x.chatSessionId ? [x.chatSessionId] : []))
+      )
+      const rows = await Promise.all(p.accounts.map((acc) => scanAccount(acc, p.folders)))
+      return { ok: true, sessions: mergeSessions(rows, known) }
+    },
+    fail('Could not read the sessions.')
+  )
+  handle(
+    IPC.chatCliTranscript,
+    chatCliTranscriptArgs,
+    async (a): Promise<CliTranscriptResult> => {
+      const p = cliProject(a.workspaceId)
+      if (p.error !== undefined) return fail(p.error)
+      const acc = p.accounts.find((x) => x.id === a.accountId)
+      if (!acc) return fail('That account is gone.')
+      return readTranscript(acc, p.folders, a.sessionId)
+    },
+    fail('Could not read the conversation.')
+  )
+
   // Bumped by every chat start and stop of a pane: a start still waiting on PATH or the
   // shared brain when a newer start or a stop came in spawns nothing (#135).
   const chatGen = new Map<string, number>()
@@ -551,7 +678,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
               model: a.model,
               effort: a.effort,
               mode: a.mode
-            })
+            }),
+            // The user's extra arguments (Settings → Agent CLIs), after Wraithgrid's own.
+            ...chatExtraArgs(account.cli, cfg.settings.prefs)
           ],
           resume: false,
           cols: 80,
@@ -649,6 +778,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       deps.checkpoints?.forget(a.paneId, pane ? resolveUserPath(pane.cwd, homeDir) : null)
     }
   })
+  handle(IPC.chatAlive, noArgs, (): AliveChat[] => chats.alive(), [])
   handle(
     IPC.chatLoad,
     chatPaneArgs,
@@ -671,6 +801,24 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   listen(IPC.ptyWrite, ptyWriteArgs, (a) => ptys.write(a.paneId, a.data))
   listen(IPC.ptyResize, ptyResizeArgs, (a) => ptys.resize(a.paneId, a.cols, a.rows))
   listen(IPC.ptyKill, ptyKillArgs, (a) => ptys.kill(a.paneId))
+  // The Running page: this computer's host panes. Whether a shell runs a job in front is read
+  // from /proc in the Tauri app only; here it is unknown.
+  handle(
+    IPC.ptyList,
+    noArgs,
+    async (): Promise<HostPane[]> =>
+      (await ptys.list()).map((p) => ({
+        paneId: p.paneId,
+        pid: p.pid,
+        state: p.state,
+        foreground: null
+      })),
+    []
+  )
+  handle(IPC.ptyRead, ptyReadArgs, (a) => ptys.read(a.paneId), {
+    ok: false,
+    error: 'Refused'
+  } as PtyReadResult)
 
   // ---- Config ----------------------------------------------------------------------
 
@@ -791,10 +939,13 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
     async (a): Promise<SimpleResult | null> => {
       const win = deps.getWindow()
       if (!win) return null
+      const md = a.markdownName
       const res = await dialog.showSaveDialog(win, {
-        title: 'Export settings',
-        defaultPath: path.join(homeDir, 'wraithgrid-settings.json'),
-        filters: [{ name: 'Wraithgrid settings', extensions: ['json'] }]
+        title: md ? 'Save plan' : 'Export settings',
+        defaultPath: path.join(homeDir, md ?? 'wraithgrid-settings.json'),
+        filters: md
+          ? [{ name: 'Markdown', extensions: ['md'] }]
+          : [{ name: 'Wraithgrid settings', extensions: ['json'] }]
       })
       if (res.canceled || !res.filePath) return null
       await writeFileAtomic(res.filePath, a.text)
@@ -1154,7 +1305,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       if (a.reason === 'launch' && !deps.isPackaged) {
         return { status: 'skipped', current: app.getVersion() }
       }
-      const r = await deps.updates.check()
+      const r = withHeadline(await deps.updates.check())
       if (r.status === 'error') log(`update check failed: ${r.error}`)
       deps.onUpdateCheck?.(r)
       if (a.reason === 'launch') deps.onLaunchUpdateCheck?.(r)
@@ -1310,12 +1461,17 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       const root = newWorktreesRoot(homeDir, store.get().settings.prefs.worktreeFolder)
       if (!root) return fail('The worktree folder in Settings must be a full path.')
       await deps.envReady
-      const r = await addWorktree(deps.git, cwd, a.branch, root, a.reuse, a.from, a.base)
+      const prefs = store.get().settings.prefs
+      const r = await addWorktree(deps.git, cwd, a.branch, root, a.reuse, a.from, a.base, {
+        fromRemote: prefs.worktreeFromRemote,
+        submodules: prefs.worktreeSubmodules
+      })
       if (!r.ok) return r
       log(
         `created worktree ${contractHome(r.dir, homeDir)} on ${a.from === 'new' ? 'new ' : ''}branch ${a.branch}`
       )
-      return { ok: true, dir: contractHome(r.dir, homeDir) }
+      const dir = contractHome(r.dir, homeDir)
+      return r.note ? { ok: true, dir, note: r.note } : { ok: true, dir }
     },
     fail('Could not create the worktree')
   )
@@ -1623,6 +1779,89 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       return { ok: true, detail: 'Opened in your browser' }
     },
     fail('Could not open the pull request page')
+  )
+
+  // Pull requests through gh (git.ts); without gh the renderer opens the compare page.
+  const gh: GitRunner =
+    deps.gh ??
+    (() => Promise.reject(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' })))
+
+  handle(
+    IPC.gitPrDraft,
+    gitPaneArgs,
+    async (a): Promise<GitPrDraftResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return prDraft(deps.git, gh, cwd)
+    },
+    fail('Could not read the branch')
+  )
+
+  handle(
+    IPC.gitCreatePr,
+    gitCreatePrArgs,
+    async ({ paneId, ...req }): Promise<GitCreatePrResult> => {
+      const cwd = paneCwd(paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return createPullRequest(deps.git, gh, cwd, req)
+    },
+    fail('Could not create the pull request')
+  )
+
+  // The Changes panel's read-only sources (git-review.ts; a turn's from the checkpoints).
+  handle(
+    IPC.gitSourceDiff,
+    gitSourceDiffArgs,
+    async (a): Promise<GitSourceDiffResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      const plain = store.get().settings.prefs.diffIgnoreWhitespace
+      if (a.source === 'branch') return branchDiff(deps.git, cwd, plain)
+      const here = localCwd(a.paneId)
+      if (!here || !deps.checkpoints) return fail('This chat’s turns have no checkpoints here.')
+      return deps.checkpoints.turnDiff(a.paneId, here, plain)
+    },
+    fail('Could not read the diff')
+  )
+
+  // Pull request review and issues through gh (git-review.ts).
+  handle(
+    IPC.gitPrView,
+    gitPaneArgs,
+    async (a): Promise<GitPrViewResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return prView(deps.git, gh, cwd)
+    },
+    fail('Could not read the pull request')
+  )
+
+  handle(
+    IPC.gitIssues,
+    gitIssuesArgs,
+    async (a): Promise<GitIssuesResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return issueList(deps.git, gh, cwd, a.state)
+    },
+    fail('Could not list the issues')
+  )
+
+  handle(
+    IPC.gitIssue,
+    gitIssueArgs,
+    async (a): Promise<GitIssueResult> => {
+      const cwd = paneCwd(a.paneId)
+      if (!cwd) return fail('That pane is gone.')
+      await deps.envReady
+      return issueView(deps.git, gh, cwd, a.number)
+    },
+    fail('Could not read the issue')
   )
 
   // ---- Shells ----------------------------------------------------------------------
@@ -2162,6 +2401,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   listen(IPC.notifyPane, notifyPaneArgs, (a) => {
     if (paneCwd(a.paneId)) deps.notifyPane(a.paneId, a.title, a.body)
   })
+  listen(IPC.notifyApp, notifyAppArgs, (a) => deps.notifyApp?.(a.kind, a.title, a.body))
+  listen(IPC.livePoll, livePollArgs, (a) => deps.livePoll?.(a.reason))
 
   // ---- App info --------------------------------------------------------------------
 
@@ -2181,6 +2422,23 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
         }
       : null
   )
+
+  // ---- Read aloud ------------------------------------------------------------------
+  // Chromium has voices of its own on every OS, so this build has no OS speech fallback.
+
+  handle(
+    IPC.voiceSpeak,
+    voiceSpeakArgs,
+    (): SpeakResult => ({
+      ok: false,
+      code: 'unavailable',
+      error: 'No speech voice on this computer'
+    }),
+    { ok: false, error: 'Invalid request' } as SpeakResult
+  )
+  handle(IPC.voiceStopSpeaking, voiceStopSpeakingArgs, () => ({ ok: true }) as const, {
+    ok: true
+  } as const)
 
   // ---- Machines (H5) -----------------------------------------------------------------
 

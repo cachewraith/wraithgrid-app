@@ -124,7 +124,8 @@ export function ContextMenu({
             // By position: a two-step item changes its label between clicks.
             key={i}
           >
-            {it.divider ? <div className="cm-sep" role="separator" /> : null}
+            {/* A line above the first item would only frame the menu's own edge. */}
+            {it.divider && i > 0 ? <div className="cm-sep" role="separator" /> : null}
             {it.heading ? (
               <div className="cm-hd" aria-hidden="true">
                 {it.heading}

@@ -1,3 +1,40 @@
+# What's new in 2.16.0: update alerts, a Running page, and pull requests from the app
+
+*v2.16.0 · 2026-12-10*
+
+On a Mac with Wraithgrid 2.12 or older: that version can't update itself. Quit it, delete Wraithgrid from Applications, then download this version below and open it. From then on it updates itself.
+
+Wraithgrid now tells you about a new version while it is open, chats get a page that shows everything running, and the Changes panel makes pull requests and reads issues. Your projects, chats and accounts stay as they are.
+
+| New | What it does |
+|---|---|
+| Update alerts while it runs | Wraithgrid looks for a new version every 30 minutes and when you come back to the window. A plain bar at the top says "Wraithgrid X is ready" with Update now, What's new and Later, and a desktop notification says so once. Notes from Wraithgrid show the same way. Settings → Updates and about → Update alerts: bar and notification, bar only, or off |
+| Running page | Every chat, side chat, terminal and dev server that runs now, with Stop, Stop idle and Stop all. Click a row to see what runs there without leaving the page |
+| Sidebar styles | List, Cards or Compact, in Settings → Appearance → Sidebar |
+| Pull requests and issues | The Changes panel makes a pull request (title, description, base, Draft; it pushes first), shows its checks, reviews and comments, and lists issues you can start a chat from |
+| Changes from any point | See uncommitted changes, the last turn, the whole branch or one commit, side by side or in one column |
+| Pinned, settled and snoozed chats | Pin the chats you keep going back to; settle a finished one or snooze it until later, with Undo |
+| Fork, side chats and Read aloud | Fork a chat from any reply, ask a quick question in a side chat without disturbing the main one, and have an answer read aloud |
+| Find in chat | Ctrl+F (⌘F) finds words in a chat, Enter jumps to the next |
+| Plan card | A plan the agent proposes shows as a card you can copy, save, approve or keep refining |
+| Files changed after a turn | "3 files changed +40 −12" under a turn that edited files; click a file to see its diff |
+| Terminal under a chat | Ctrl+` opens a terminal in the chat's folder below it; hiding it keeps the shell |
+| Carbon themes | Carbon and Carbon Light, the new default for new installs, and an optional centered chat layout |
+| Your own shortcuts | Settings → Keyboard lists every command; record a new key for any of them, or reset it |
+| More settings | Order of projects and chats, a 12- or 24-hour clock, the quit key, chat width, code font, tool calls shown, extra arguments per agent, how often Wraithgrid works in the background, and more |
+| Sessions from your agents | A project's page lists the conversations your agents kept for its folders and reopens them as chats |
+| Usage totals | Totals for 24 hours, 7, 30 and 90 days, per account and model |
+| Drafts and a stash | An unsent message stays with its chat across restarts; Ctrl+S puts a prompt aside for later |
+
+| Fix | What changed |
+|---|---|
+| Easier to read | Text, hints and focus rings keep a readable contrast in every theme, and buttons are easier to hit |
+| Plan files in the Files row | The agent's own plan file no longer counts as a file the turn changed |
+| Waiting chats | A chat waiting for you now says "needs you" everywhere, the same in the sidebar and on the Running page |
+| Small layout fixes | Side chats, split diffs, the branch and snooze menus and the keyboard page no longer cut off or misalign |
+
+---
+
 # What's new in 2.15.0: steps on a timeline, a Warm sound, and no more stuck Thinking
 
 *v2.15.0 · 2026-12-05*

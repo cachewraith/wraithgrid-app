@@ -1,5 +1,5 @@
 import { useActions, usePref } from '../../app/services'
-import { IS_MAC, SHORTCUT_HINT, isVoiceKey } from '../../app/shortcuts'
+import { IS_MAC, SHORTCUT_HINT, isCommandKey } from '../../app/shortcuts'
 import {
   EMPTY_HISTORY,
   editKind,
@@ -18,6 +18,7 @@ import {
   useId,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ClipboardEvent,
@@ -55,9 +56,11 @@ import {
   fileQuery,
   mentionQuery,
   rankSlash,
+  slashMenuItems,
   slashQuery,
   type SlashItem
 } from '../../lib/slash'
+import { enterSends } from '../../lib/send-key'
 import { SlashMenu, slashOptionId } from './SlashMenu'
 import { ImageViewer } from './ImageViewer'
 import { QUOTES_MAX, makeQuote, withQuotes, type Quote } from '../../lib/quotes'
@@ -67,6 +70,9 @@ import type { VoiceApi } from '@shared/ipc-contract'
 import { addToDraft } from '../../lib/first-screen'
 import { useTypewriter, useVoiceTyping } from './useVoiceTyping'
 import { VoiceRecorder } from './VoiceRecorder'
+import { draftSaver, loadDraft, localStore } from '../../lib/drafts'
+import { dropStash, pushStash, readStash, takeStash, type Stashed } from '../../lib/stash'
+import { StashMenu } from './StashMenu'
 
 interface Props {
   placeholder: string
@@ -118,6 +124,8 @@ interface Props {
   onDown?: () => boolean
   /** "Race this prompt…" (#168): the box's text to several agents at once; no prop, no button. */
   onRace?: (text: string) => void
+  /** The chat's pane id: its unsent text and quotes are kept under it (`wg.draft.<id>`). */
+  draftKey?: string
 }
 
 /** What the first screen's rows do to the box (#176): add to it, queue it, focus it. */
@@ -125,6 +133,8 @@ export interface ComposerHandle {
   add: (text: string) => void
   queue: (when: number | 'reset') => void
   focus: () => void
+  /** What Send would send now (text, reports and quotes), left in the box. */
+  text: () => string
 }
 
 const hm = (ms: number): string => toLocal(ms).slice(11)
@@ -171,16 +181,20 @@ export function Composer({
   handle,
   onDraft,
   onDown,
-  onRace
+  onRace,
+  draftKey
 }: Props) {
   const [laterMenu, setLaterMenu] = useState<MenuPoint | null>(null)
   /** "At a time…": the date field in place of the menu. */
   const [laterAt, setLaterAt] = useState<string | null>(null)
   const sendWith = usePref('sendWith')
+  const slashSkills = usePref('slashSkills')
   /** Enter or Ctrl+Enter (⌘Enter) sends, as set; the other one starts a new line. */
   const sends = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean =>
-    sendWith === 'enter' ? !e.shiftKey : e.ctrlKey || e.metaKey
-  const [text, setText] = useState('')
+    enterSends(sendWith, e, text)
+  // What was left unsent in this chat last time (switching chats, a restart).
+  const [saved] = useState(() => (draftKey ? loadDraft(localStore(), draftKey) : null))
+  const [text, setText] = useState(saved?.text ?? '')
   const [images, setImages] = useState<ChatImage[]>([])
   /** The pasted image open full size before sending (#163). */
   const [preview, setPreview] = useState<number | null>(null)
@@ -189,11 +203,26 @@ export function Composer({
   /** Reports handed in (a preview's), sent as text after the message. */
   const [notes, setNotes] = useState<{ label: string; text: string }[]>([])
   /** Parts of the chat this message replies to (#164), sent first as blockquotes. */
-  const [quotes, setQuotes] = useState<Quote[]>([])
+  const [quotes, setQuotes] = useState<Quote[]>(saved?.quotes ?? [])
   /** The quote card shown whole. */
   const [quoteOpen, setQuoteOpen] = useState<number | null>(null)
   const ref = useRef<HTMLTextAreaElement>(null)
   const listId = useId().replace(/:/g, '')
+  // The draft is written a moment after each change, and at once when the box goes.
+  const saver = useMemo(() => (draftKey ? draftSaver(localStore(), draftKey) : null), [draftKey])
+  const typed = useRef(false)
+  useEffect(() => {
+    // Not on mount: the draft just read needs no write.
+    if (typed.current) saver?.update({ text, quotes })
+    typed.current = true
+  }, [saver, text, quotes])
+  useEffect(() => () => saver?.flush(), [saver])
+  // The prompt stash (Ctrl+S): its list while open, above the box.
+  const [stash, setStash] = useState<{
+    at: { x: number; y: number }
+    width: number
+    items: Stashed[]
+  } | null>(null)
 
   // The `/` menu: open while the first word starts with `/` and the caret is in it; a
   // `$word` anywhere opens it with the skills named that way (codex, #96), an `@word` with the
@@ -222,7 +251,7 @@ export function Composer({
       ? null
       : at
         ? found
-        : rankSlash(mention ? mentions : commands, query)
+        : rankSlash(mention ? mentions : slashMenuItems(commands, slashSkills), query)
   // A `$` that names no skill (a price, a shell variable), or an `@` no file matches, shows nothing.
   const open = ranked !== null && (!(mention || at) || ranked.length > 0)
   const items = ranked ?? []
@@ -378,9 +407,10 @@ export function Composer({
   }, [vs])
 
   const pick = (item: SlashItem): void => {
-    if (item.group === 'app') {
+    if (item.group === 'app' && !item.argumentHint) {
       note('')
       setText('')
+      saver?.clear()
       onCommand?.(item)
       return
     }
@@ -453,6 +483,8 @@ export function Composer({
       voiceAt.current = null // what's in the box is what's sent
       voice.cancel()
     }
+    // Cleared first: a send may carry the chat on under a new id, which takes the draft along.
+    saver?.clear()
     onSend(withNotes(withAttachments(text.trim(), files)), images)
     nav.current = NOT_BROWSING
     // Ctrl+Z right after sending puts the draft's text back.
@@ -482,10 +514,38 @@ export function Composer({
       setText('')
       clearParts()
     },
-    focus: () => ref.current?.focus({ preventScroll: true })
+    focus: () => ref.current?.focus({ preventScroll: true }),
+    text: () => (text.trim() ? withNotes(text) : '')
   }))
   const hasText = text.trim().length > 0
   useEffect(() => onDraft?.(hasText), [hasText, onDraft])
+
+  const openStash = (): void => {
+    const box = ref.current?.closest('.cc-box')?.getBoundingClientRect()
+    if (!box) return
+    setStash({
+      at: { x: box.left, y: box.top - 6 },
+      width: Math.min(box.width, 420),
+      items: readStash(localStore())
+    })
+  }
+  const closeStash = (): void => {
+    setStash(null)
+    ref.current?.focus({ preventScroll: true })
+  }
+  const unstash = (item: Stashed): void => {
+    const got = takeStash(localStore(), item.id)
+    setStash(null)
+    if (!got) return
+    // The box was empty when the list opened; anything typed since stays before it.
+    const next = text.trim() ? `${text}\n\n${got.text}` : got.text
+    nav.current = NOT_BROWSING
+    note(next)
+    setText(next)
+    setCaret(next.length)
+    setDismissed(next)
+    placeCaret.current = { text: next, at: next.length, focus: true }
+  }
 
   const attach = (add: ChatPickResult): void => {
     setImages((cur) => [...cur, ...add.images].slice(0, CHAT_IMAGES_MAX))
@@ -743,8 +803,8 @@ export function Composer({
           onSelect={syncCaret}
           onPaste={onPaste}
           onKeyDown={(e) => {
-            // The voice shortcut (Ctrl+Shift+M, ⌘⇧M): start, or done.
-            if (voice && isVoiceKey(e, IS_MAC)) {
+            // The voice shortcut (Ctrl+Shift+M, ⌘⇧M by default): start, or done.
+            if (voice && isCommandKey('voice', e, 'chat', IS_MAC)) {
               e.preventDefault()
               voice.toggle()
               return
@@ -766,6 +826,18 @@ export function Composer({
                 voice.toggle()
                 return
               }
+            }
+            // Prompt stash: the text set aside, or with an empty box, the list to take one back.
+            if (isCommandKey('stash', e, 'chat', IS_MAC) && !recUi && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              e.stopPropagation()
+              if (text.trim()) {
+                pushStash(localStore(), text)
+                nav.current = NOT_BROWSING
+                note('')
+                setText('')
+              } else openStash()
+              return
             }
             // Undo / redo (#187): the box's own steps; never the browser's, nor a shortcut's.
             if (isUndoKey(e, IS_MAC) || isRedoKey(e, IS_MAC)) {
@@ -926,6 +998,16 @@ export function Composer({
           />
         ) : null}
       </div>
+      {stash ? (
+        <StashMenu
+          at={stash.at}
+          width={stash.width}
+          items={stash.items}
+          onPick={unstash}
+          onDrop={(item) => setStash({ ...stash, items: dropStash(localStore(), item.id) })}
+          onClose={closeStash}
+        />
+      ) : null}
       {laterMenu && sendLater ? (
         <ContextMenu
           at={laterMenu}

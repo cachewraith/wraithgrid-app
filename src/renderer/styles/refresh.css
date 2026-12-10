@@ -908,6 +908,10 @@
 .set-c .inpt.time {
   width: 104px;
 }
+/* The Snooze menu's presets: the default list fits on one line. */
+.set-c .inpt.set-snooze {
+  width: 300px;
+}
 .set-c .ui-select {
   min-width: 132px;
   max-width: 240px;
@@ -1227,17 +1231,29 @@ button.fb-th {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* One grid for the whole file: old and new are two equal halves on every row (a grid per row
+   let each long line move the split). Hunk lines span both; a long line wraps under its own
+   text, after its number, so both sides stay in sight. */
 .df-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   overflow-x: auto;
 }
+.df-split > .dl {
+  grid-column: 1 / -1;
+}
 .df-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  min-width: max-content;
+  display: contents;
 }
 .df-pair .dl {
+  display: flex;
   min-width: 0;
   min-height: 1.55em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.df-pair .dl-no {
+  flex: none;
 }
 .set-prof {
   display: flex;
@@ -1290,4 +1306,166 @@ button.fb-th {
 }
 .empty-lay > span {
   margin-right: 6px;
+}
+
+/* ---- Usage: a range's totals (24h / 7d / 30d / 90d) ------------------------------------------ */
+
+/* One quiet cell per number between two hairlines; no boxes. */
+.u-tot {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  column-gap: 16px;
+  margin: 0 0 18px;
+  border-top: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
+}
+.u-tot-c {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 11px 0 12px;
+}
+.u-tot-l,
+.u-tot-s {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.u-tot-l {
+  font-size: 12px;
+  color: var(--mu);
+}
+.u-tot-n {
+  font-family: var(--font-ui);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--tx);
+}
+.u-tot-s {
+  font-size: 11.5px;
+  color: var(--fa);
+}
+.u-tbl .u-dim {
+  color: var(--fa);
+}
+
+/* ---- A lone chat's header: the title and branch keep their room (layout fix) ---------------- */
+
+/* The layout presets fold into one "Layout" menu when the row runs short; the title keeps
+   about 16 characters (`--ph-min`, its own length when shorter) and the branch about 8
+   (`--br-min`), so neither is squeezed to "Spl…" / "· 2". Capped by the pane's width. */
+.top-git.lay-menu {
+  display: none;
+}
+.ph.solo .top-git:is(.top-act, .lay-menu) {
+  flex: none;
+  min-width: 0;
+}
+.ph.solo .ph-title {
+  min-width: min(calc(var(--ph-min, 16) * 0.76ch + 2px), 40cqw);
+}
+.ph.solo .top-git {
+  min-width: min(calc(var(--br-min, 8) * 0.92ch + 40px), 26cqw);
+}
+.ph.solo .top-git.dirty {
+  min-width: min(calc(var(--br-min, 8) * 0.92ch + 64px), 30cqw);
+}
+/* The project name in front gives way first. */
+.ph.solo .top-link {
+  flex: 0 3 auto;
+  min-width: 48px;
+}
+.ph.solo .top-link .i {
+  flex: none;
+}
+.ph.solo .top-link .top-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container pane (max-width: 1040px) {
+  .ph.solo .seg.lay-seg {
+    display: none;
+  }
+  .ph.solo .top-git.lay-menu {
+    display: inline-flex;
+  }
+  /* Actions keeps its icon; its name is in the tooltip. */
+  .ph.solo .top-act .top-git-b {
+    display: none;
+  }
+}
+@container pane (max-width: 900px) {
+  /* Then the Layout button and the usage pill drop their words (the tooltips keep them). */
+  .ph.solo .lay-menu .top-git-b,
+  .ph.solo .u-pill-who,
+  .ph.solo .u-pill-who + span {
+    display: none;
+  }
+}
+@container pane (max-width: 800px) {
+  /* About a 1440px window with the sidebar and the Changes panel open: tighter gaps, the
+     branch down to about 6 characters; the title keeps its 16. */
+  .ph.solo {
+    gap: 6px;
+  }
+  .ph.solo .ph-tools {
+    gap: 2px;
+  }
+  .ph.solo .top-git {
+    padding: 0 7px;
+  }
+  .ph.solo .top-git.dirty {
+    min-width: min(calc(min(var(--br-min, 8), 6) * 0.92ch + 58px), 30cqw);
+  }
+  .ph.solo .top-link {
+    min-width: 30px;
+  }
+}
+@container pane (max-width: 680px) {
+  /* Narrower still (a small window with Changes open): every part shares what is left, so
+     the window buttons at the end never get pushed out. */
+  .ph.solo .ph-title {
+    min-width: min(calc(var(--ph-min, 16) * 0.76ch + 2px), 16cqw);
+  }
+  .ph.solo .top-git,
+  .ph.solo .top-git.dirty {
+    min-width: min(calc(min(var(--br-min, 8), 6) * 0.92ch + 58px), 11cqw);
+  }
+  .ph.solo .top-link {
+    min-width: 30px;
+  }
+}
+
+/* Settings → Agent CLIs → Extra arguments: one line per chat CLI. */
+.set-args li {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 3px 0;
+}
+/* The label column of the CLI paths rows above: 110px, one line. */
+.set-args .set-args-cli {
+  flex: none;
+  width: 110px;
+  padding-top: 8px;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mu);
+}
+.set-args .set-args-in {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  white-space: normal;
+}
+.set-args .set-args-in .inpt {
+  width: 100%;
 }

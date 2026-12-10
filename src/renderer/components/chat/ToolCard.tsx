@@ -11,9 +11,11 @@ import {
   stepMs,
   stepState,
   stepTextOf,
+  type StepState,
   type ToolItem
 } from '../../lib/chat-steps'
 import { useTicker } from '../UsageView'
+import { isPlanTool } from '../../lib/chat-plan'
 import { CopyButton, Markdown } from './Markdown'
 import {
   IconCheck,
@@ -28,7 +30,7 @@ import {
   IconTool
 } from '../icons'
 
-const KIND_ICON: Record<ToolKind, (p: { small?: boolean }) => ReactNode> = {
+export const KIND_ICON: Record<ToolKind, (p: { small?: boolean }) => ReactNode> = {
   shell: IconTerminal,
   edit: IconRename,
   read: IconFile,
@@ -73,6 +75,14 @@ const KIND_RUNNING: Record<ToolKind, string> = {
   agent: 'Agent',
   todo: 'Tasks',
   other: 'Using'
+}
+
+/** A step's first word as its row says it: "Failed", "Run", "Running" or "Ran". */
+export function stepVerb(kind: ToolKind, state: StepState): string {
+  if (state === 'error') return 'Failed'
+  return (state === 'running' ? KIND_RUNNING : state === 'waiting' ? KIND_WAITING : KIND_LABEL)[
+    kind
+  ]
 }
 
 export function Preview({ preview, live = false }: { preview: ToolPreview; live?: boolean }) {
@@ -196,11 +206,7 @@ export const ToolCard = memo(function ToolCard({
         disabled={!hasBody}
       >
         <span className={`ct-name${running ? ' sweep' : ''}`}>
-          {state === 'error'
-            ? 'Failed'
-            : (running ? KIND_RUNNING : state === 'waiting' ? KIND_WAITING : KIND_LABEL)[
-                item.toolKind
-              ]}
+          {stepVerb(item.toolKind, state)}
         </span>
         <span className="ct-what">
           <span className={`ct-sub${item.toolKind === 'todo' ? ' ui' : ''}`}>{text}</span>
@@ -278,6 +284,40 @@ export function ApprovalBar({
   onDecide: (decision: ApprovalDecision) => void
 }) {
   const Icon = KIND_ICON[item.toolKind]
+  // A proposed plan: the plan card above shows it; approving it leaves plan mode.
+  if (isPlanTool(item.name))
+    return (
+      <div className="ca" role="alertdialog" aria-label="Approve the plan?">
+        <div className="ca-q">
+          <span className="ca-ic">
+            <IconList small />
+          </span>
+          <span>
+            Approve the <strong>plan</strong>?
+          </span>
+          <span className="ca-sub" title="It leaves plan mode and starts on it.">
+            It leaves plan mode and starts on it.
+          </span>
+        </div>
+        <div className="ca-btns">
+          <button className="btn pri" onClick={() => onDecide('allow')}>
+            Approve
+          </button>
+          {item.approval?.canAlways ? (
+            <button
+              className="btn"
+              title="Approve, and remember it the way the agent suggests (e.g. accept edits for this session)"
+              onClick={() => onDecide('always')}
+            >
+              Always allow
+            </button>
+          ) : null}
+          <button className="btn gh ca-deny" onClick={() => onDecide('deny')}>
+            Keep planning
+          </button>
+        </div>
+      </div>
+    )
   return (
     <div className="ca" role="alertdialog" aria-label={`Allow ${item.name}?`}>
       <div className="ca-q">

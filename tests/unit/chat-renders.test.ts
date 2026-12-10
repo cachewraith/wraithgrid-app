@@ -80,7 +80,12 @@ const pane = (id: string): Pane => ({
   model: 'opus',
   effort: 'high',
   chatMode: 'default',
-  teamAgentId: null
+  teamAgentId: null,
+  pinned: false,
+  drawer: null,
+  settled: false,
+  snoozeUntil: null,
+  lastTurnAt: null
 })
 
 /** Turns of an answer and a finished tool each, then the turn is over. */
@@ -99,6 +104,8 @@ let root: Root
 let host: HTMLElement
 let view: (visible: boolean) => ReactNode
 let emit: (e: ChatEvent) => void
+let emitTo: (paneId: string, e: ChatEvent) => void
+let appStore: ReturnType<typeof createAppStore>
 
 const total = (m: Map<string, number>): number => [...m.values()].reduce((a, b) => a + b, 0)
 const settled = (): number => total(drawn.answers) + total(drawn.tools)
@@ -125,6 +132,8 @@ beforeEach(async () => {
   const config: Config = { ...base, accounts: [account], workspaces: [ws], activeWorkspace: ws.id }
   store.setState({ config, focusedPaneId: 'p1', ready: true })
   emit = (e) => fake.emit('p1', e)
+  emitTo = fake.emit
+  appStore = store
   view = (visible) =>
     createElement(ServicesProvider, {
       services,
@@ -175,5 +184,39 @@ describe('a long chat renders no settled message again (#178)', () => {
     // Only the new answer drew (streamed text shows under any of its partial texts).
     const old = [...drawn.answers].filter(([text]) => /^answer \d+$/.test(text))
     expect(total(new Map(old)) + total(drawn.tools)).toBe(before)
+  })
+})
+
+describe('a side chat', () => {
+  it('opens beside the chat, renders no settled message again, and adds an answer as a quote', async () => {
+    const before = settled()
+    await act(async () => {
+      await appStore.getState().openSideChat('p1', 'What does answer 3 mean?', null)
+    })
+    const panel = host.querySelector('.sc-panel')
+    expect(panel?.querySelector('.sc-note')?.textContent).toBe('Not saved')
+    // Its own transcript: the question, then the answer as it streams.
+    await act(async () => emitTo('p1-side', { t: 'busy', busy: true }))
+    await act(async () => emitTo('p1-side', { t: 'text', id: 's1', delta: 'side answer' }))
+    await act(async () => {
+      emitTo('p1-side', { t: 'turnEnd', costUsd: null, durationMs: 10, error: null })
+      emitTo('p1-side', { t: 'busy', busy: false })
+    })
+    expect(panel?.textContent).toContain('What does answer 3 mean?')
+    const old = [...drawn.answers].filter(([text]) => /^answer \d+$/.test(text))
+    expect(total(new Map(old)) + total(drawn.tools)).toBe(before)
+
+    // Add to chat: the answer goes into the main chat's box as a quote, not sent.
+    const add = [...(panel?.querySelectorAll('button') ?? [])].find((b) =>
+      b.textContent?.includes('Add to chat')
+    )!
+    await act(async () => add.click())
+    expect(host.querySelector('.chat .cc-quotes')?.textContent).toContain('side answer')
+
+    // Closing ends it.
+    const close = panel?.querySelector<HTMLButtonElement>('[aria-label="Close side chat"]')
+    await act(async () => close!.click())
+    expect(host.querySelector('.sc-panel')).toBeNull()
+    expect(appStore.getState().sideChats.p1).toBeUndefined()
   })
 })

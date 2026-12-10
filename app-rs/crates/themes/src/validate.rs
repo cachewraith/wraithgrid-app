@@ -10,8 +10,8 @@ use serde_json::{Map, Value};
 use crate::prefs::ThemeName;
 use crate::theme::{
     MonoFont, TerminalColor, ThemeBorder, ThemeColor, ThemeColors, ThemeDensity, ThemeDepth,
-    ThemeFile, ThemeMotion, ThemeRadius, ThemeStyle, ThemeTerminalColors, UiFont, CHAT_TEXT_MAX,
-    CHAT_TEXT_MIN,
+    ThemeFile, ThemeLayout, ThemeMotion, ThemeRadius, ThemeStyle, ThemeTerminalColors, UiFont,
+    CHAT_TEXT_MAX, CHAT_TEXT_MIN,
 };
 
 /// One validation problem: where (`colors.bg`) and what.
@@ -250,7 +250,7 @@ fn terminal(v: Option<&Value>) -> Check<ThemeTerminalColors> {
     Ok(out)
 }
 
-const STYLE_KEYS: [&str; 9] = [
+const STYLE_KEYS: [&str; 10] = [
     "font",
     "monoFont",
     "chatTextSize",
@@ -260,6 +260,7 @@ const STYLE_KEYS: [&str; 9] = [
     "density",
     "motion",
     "frameGradient",
+    "layout",
 ];
 
 fn style(v: Option<&Value>) -> Check<ThemeStyle> {
@@ -287,6 +288,9 @@ fn style(v: Option<&Value>) -> Check<ThemeStyle> {
             one_of(v, ThemeMotion::ALL, ThemeMotion::as_str)
         })?,
         frame_gradient: optional(o, "frameGradient", boolean)?,
+        layout: optional(o, "layout", |v| {
+            one_of(v, ThemeLayout::ALL, ThemeLayout::as_str)
+        })?,
     };
     no_other_keys(o, |k| STYLE_KEYS.contains(&k))?;
     Ok(s)

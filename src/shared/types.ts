@@ -91,7 +91,10 @@ export {
   AGENT_CLI_SPECS,
   type AgentCli
 } from './agent-clis'
-/** App shortcuts a user can rebind; focus arrows, workspace digits and font size stay fixed. */
+/**
+ * Every command a key can run (the keymap, `src/renderer/app/shortcuts.ts`). Focus arrows,
+ * project digits and app zoom stay fixed. Mirrored by `ShortcutId` in app-rs core types.rs.
+ */
 export const SHORTCUT_IDS = [
   'newPane',
   'closePane',
@@ -101,9 +104,34 @@ export const SHORTCUT_IDS = [
   'shortcuts',
   'settings',
   'nextApproval',
-  'feedback'
+  'feedback',
+  'find',
+  'stash',
+  'voice',
+  'reply',
+  'drawer',
+  'focusNext',
+  'focusPrev',
+  'newChat',
+  'toggleSidebar',
+  'pinChat',
+  'settleChat',
+  'forkChat',
+  'sideChat',
+  'readAloud'
 ] as const
 export type ShortcutId = (typeof SHORTCUT_IDS)[number]
+/**
+ * Where a key works: anywhere, with focus in a chat pane (transcript, message box), in a
+ * terminal (an xterm, the drawer's too), or anywhere but a terminal.
+ */
+export const SHORTCUT_WHENS = ['always', 'chat', 'terminal', 'notTerminal'] as const
+export type ShortcutWhen = (typeof SHORTCUT_WHENS)[number]
+/**
+ * A saved override: a chord (`mod+shift+KeyN`, `ctrl+Backquote`, `shift+F6`; the command's
+ * own `when`), or both parts, where a null chord means no key.
+ */
+export type ShortcutSetting = string | { chord: string | null; when: ShortcutWhen }
 
 export interface Account {
   id: string
@@ -188,6 +216,76 @@ export interface Pane {
   chatMode: ChatMode | null
   /** The project team agent it was started as (#79), so Start team focuses it. */
   teamAgentId: string | null
+  /** Shown in the sidebar's Pinned section; closing the chat unpins it. */
+  pinned: boolean
+  /** A chat's terminal drawer: shown or hidden, and its height; null/absent: never opened. */
+  drawer: PaneDrawer | null
+  /** Done for now: listed in its project's "Settled" group; new activity brings it back. */
+  settled: boolean
+  /** Hidden until then (ISO, UTC, `SNOOZE_UNTIL_PATTERN`) in the "Snoozed" group; null: not. */
+  snoozeUntil: string | null
+  /** When its last turn ended (ms); null: none since this was saved. Auto-settle reads it. */
+  lastTurnAt: number | null
+}
+
+/** A snooze's wake time as `Date#toISOString` writes it; the same check in Rust (config.rs). */
+export const SNOOZE_UNTIL_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+
+/** Named commands saved on a project, each run in a terminal in its folder. */
+export const PROJECT_ACTIONS_MAX = 20
+export const PROJECT_ACTION_NAME_MAX = 40
+export const PROJECT_ACTION_COMMAND_MAX = 2000
+
+export interface ProjectAction {
+  id: string
+  name: string
+  /** One shell line, typed into a new terminal in the project's folder. */
+  command: string
+  /** An icon id (the project icon set) or ''. */
+  icon: string
+}
+
+/** The shell docked under a chat: its own host pty, `drawerPaneId`. */
+export interface PaneDrawer {
+  open: boolean
+  /** In CSS px; drawn at most DRAWER_MAX_SHARE of the pane. */
+  height: number
+}
+export const DRAWER_HEIGHT_DEFAULT = 280
+export const DRAWER_HEIGHT_MIN = 180
+/** Saved heights above this are a bad value (the pane clamps lower anyway). */
+export const DRAWER_HEIGHT_SAVED_MAX = 4000
+export const DRAWER_MAX_SHARE = 0.75
+const DRAWER_SUFFIX = '-drawer'
+
+/** The host pty id of a pane's drawer shell (still an id: `[A-Za-z0-9_-]`, ≤ 64). */
+export function drawerPaneId(paneId: string): string {
+  return `${paneId.slice(0, 64 - DRAWER_SUFFIX.length)}${DRAWER_SUFFIX}`
+}
+
+/** The pane a pty belongs to: a drawer's chat, else the id itself. Same in Rust (config.rs). */
+export function drawerOwnerId(ptyId: string): string {
+  return ptyId.endsWith(DRAWER_SUFFIX) ? ptyId.slice(0, -DRAWER_SUFFIX.length) : ptyId
+}
+
+const SIDE_SUFFIX = '-side'
+
+/** The chat session id of a pane's side chat (a temporary chat docked in it, never saved). */
+export function sidePaneId(paneId: string): string {
+  return `${paneId.slice(0, 64 - SIDE_SUFFIX.length)}${SIDE_SUFFIX}`
+}
+
+/** True for a side chat's session id: it has no saved view and no checkpoints. */
+export function isSidePaneId(id: string): boolean {
+  return id.endsWith(SIDE_SUFFIX)
+}
+
+/**
+ * The pane an id belongs to, for its account, folder, machine and PORT: a drawer's or side
+ * chat's pane, else the id itself. Same in Rust (`pane_owner` in config.rs).
+ */
+export function ownerPaneId(id: string): string {
+  return isSidePaneId(id) ? id.slice(0, -SIDE_SUFFIX.length) : drawerOwnerId(id)
 }
 
 /** Agents saved on a project and started together (#79). */
@@ -244,6 +342,10 @@ export interface Workspace {
   worktreePorts: WorktreePort[]
   /** Races (#168): one prompt to several agents, each on its own worktree. */
   races: Race[]
+  /** Its actions: named commands run in a terminal in its folder; [] = none. */
+  actions: ProjectAction[]
+  /** When it was made (ms); missing on projects from before it was kept. */
+  createdAt?: number
 }
 
 export const RACE_RUNNERS_MIN = 2
@@ -333,8 +435,11 @@ export interface Settings {
   shellArgs: string[]
   /** Binary overrides for the non-claude CLIs; a missing or empty entry is found on PATH. */
   cliPaths: Partial<Record<AgentCli, string>>
-  /** Rebound shortcuts as `mod+shift+KeyN` (key codes); a missing entry keeps the default. */
-  shortcuts: Partial<Record<ShortcutId, string>>
+  /**
+   * Changed keys only, by command: a chord string (`mod+shift+KeyN`, key codes; saved before
+   * `when` existed and still written when only the chord changed) or `{ chord, when }`.
+   */
+  shortcuts: Partial<Record<ShortcutId, ShortcutSetting>>
   /**
    * Local mod folders (claude plugins under development) that every claude pane loads,
    * passed as CLAUDE_CODE_PLUGIN_DIRS. May start with `~`.

@@ -26,7 +26,16 @@ function firstTargets(accounts: Account[], preferred: string | null): RaceTarget
   ]
 }
 
-export function RaceDialog({ paneId, prompt }: { paneId: string | null; prompt: string }) {
+export function RaceDialog({
+  paneId,
+  prompt,
+  focus
+}: {
+  paneId: string | null
+  prompt: string
+  /** 'runners': opened from "Send to several models…", so the runner list has the focus. */
+  focus?: 'runners'
+}) {
   const { api } = useServices()
   const actions = useActions()
   const config = useApp((s) => s.config)
@@ -175,6 +184,8 @@ export function RaceDialog({ paneId, prompt }: { paneId: string | null; prompt: 
                   <select
                     className="inpt sans"
                     aria-label={`Runner ${i + 1} account`}
+                    // An empty box leaves the focus on the prompt, to type one first.
+                    data-autofocus={focus === 'runners' && prompt && i === 0 ? true : undefined}
                     value={t.accountId}
                     onChange={(e) => setTarget(i, { accountId: e.target.value, model: null })}
                   >

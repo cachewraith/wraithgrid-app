@@ -2,6 +2,7 @@
 // what of a run folds into one line. Pure, so the rules are tested without a window.
 import type { ToolKind } from '@shared/chat'
 import type { ChatItem } from './chat-thread'
+import { isPlanTool } from './chat-plan'
 
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 export type StepState = 'waiting' | 'denied' | 'running' | 'stopped' | 'error' | 'done'
@@ -251,6 +252,8 @@ export interface PlanOptions {
   thinking: 'collapsed' | 'hidden' | 'open'
   /** Settings → Tool calls: Collapsed. */
   fold: boolean
+  /** Settings → Tool calls shown (`chatToolCalls`); 'all' when unset. */
+  toolCalls?: ToolCalls
   /** Runs opened by hand. */
   open: ReadonlySet<string>
   /** Set while the reader is up in the chat: only these may be folded, so nothing moves. */
@@ -279,8 +282,23 @@ function stays(it: ToolItem, state: StepState): boolean {
     state === 'running' ||
     it.toolKind === 'todo' ||
     !!it.result ||
-    !!it.approval?.questions?.length
+    !!it.approval?.questions?.length ||
+    isPlanTool(it.name)
   )
+}
+
+export type ToolCalls = 'all' | 'hideSuccessful' | 'zen' | 'hideAll'
+
+/**
+ * Left out of the chat by Settings → Tool calls shown. Hide successful: steps that finished
+ * well; zen and hide all: every step but one asking (an approval, a question), one that failed,
+ * and a proposed plan. A plan and questions are things to read, so neither ever goes. Zen drops
+ * them; hide all folds them under their run's summary line (`planSteps`).
+ */
+export function toolHidden(it: ToolItem, state: StepState, mode: ToolCalls): boolean {
+  if (mode === 'all' || isPlanTool(it.name) || it.approval?.questions?.length) return false
+  if (mode === 'hideSuccessful') return state === 'done'
+  return state !== 'waiting' && state !== 'error'
 }
 
 export function planSteps(items: readonly ChatItem[], o: PlanOptions): StepPlan {
@@ -296,8 +314,16 @@ export function planSteps(items: readonly ChatItem[], o: PlanOptions): StepPlan 
       o.turnStartedAt !== null &&
       it.at < o.turnStartedAt
     )
+  const shows = o.toolCalls ?? 'all'
+  const hideAll = shows === 'hideAll'
   const rows: RowPlan[] = items.map((it, i) => ({
-    skip: it.kind === 'thinking' && (o.thinking === 'hidden' || !it.text.trim()),
+    skip:
+      it.kind === 'thinking'
+        ? o.thinking === 'hidden' || !it.text.trim()
+        : it.kind === 'tool' &&
+          shows !== 'all' &&
+          !hideAll &&
+          toolHidden(it, stepState(it, current(it, i)), shows),
     current: current(it, i),
     run: '',
     lead: false,
@@ -326,27 +352,34 @@ export function planSteps(items: readonly ChatItem[], o: PlanOptions): StepPlan 
 
   function planRun(start: number, end: number, finished: boolean): void {
     const steps: number[] = []
-    for (let i = start; i <= end; i++) if (items[i]!.kind === 'tool') steps.push(i)
+    // A step left out by Tool calls shown is not one of the run's.
+    for (let i = start; i <= end; i++)
+      if (items[i]!.kind === 'tool' && !rows[i]!.skip) steps.push(i)
     const tool = (i: number): ToolItem => items[i] as ToolItem
     const id = items[start]!.id
     const cut = finished ? end + 1 : (steps[steps.length - LIVE_STEPS] ?? start)
     const may = (i: number): boolean => i < cut && (!o.held || o.held.has(items[i]!.id))
-    const gone = o.fold
-      ? steps.filter(
-          (i) =>
-            may(i) &&
-            !stays(tool(i), stepState(tool(i), rows[i]!.current)) &&
-            // Edited files come back when the run is done, unless someone reads further up.
-            !(finished && tool(i).toolKind === 'edit' && !o.held?.has(items[i]!.id))
-        )
-      : []
-    const folding = gone.length >= MIN_FOLD
+    // Hide all: every step it leaves out folds, running or not, however few, whatever the
+    // Tool calls setting; the run keeps its summary line.
+    const gone = hideAll
+      ? steps.filter((i) => toolHidden(tool(i), stepState(tool(i), rows[i]!.current), shows))
+      : o.fold
+        ? steps.filter(
+            (i) =>
+              may(i) &&
+              !stays(tool(i), stepState(tool(i), rows[i]!.current)) &&
+              // Edited files come back when the run is done, unless someone reads further up.
+              !(finished && tool(i).toolKind === 'edit' && !o.held?.has(items[i]!.id))
+          )
+        : []
+    const folding = gone.length >= (hideAll ? 1 : MIN_FOLD)
     const open = o.open.has(id)
     if (folding) {
       const hidden = gone.map(tool)
-      const sum = finished
-        ? runSummary(hidden)
-        : { label: plural(hidden.length, 'earlier step'), failed: '' }
+      const sum =
+        finished || hideAll
+          ? runSummary(hidden)
+          : { label: plural(hidden.length, 'earlier step'), failed: '' }
       const ms = finished ? hidden.reduce((n, s) => n + stepMs(s), 0) : 0
       heads.set(id, { ...sum, ms: ms >= SHOW_TIME_MS ? ms : 0, open, down: false })
     }

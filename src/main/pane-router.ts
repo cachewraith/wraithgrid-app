@@ -1,7 +1,8 @@
 // Sends each pane's process work to the host that runs it: this computer's, or a remote
 // machine's over ssh (H5). Which one comes from the config: the pane's workspace machine.
+import type { PtyReadResult } from '@shared/ipc-contract'
 import type { Machine } from '@shared/types'
-import type { SpawnRequest, SpawnResult } from '../host/protocol'
+import type { PaneSummary, SpawnRequest, SpawnResult } from '../host/protocol'
 import type { AttachResult, PaneHost, ProbeResult } from './pane-host'
 import type { SpawnSpec } from './spawn-resolve'
 
@@ -43,6 +44,19 @@ export class PaneRouter {
 
   kill(paneId: string): void {
     this.hostOf(paneId)?.kill(paneId)
+  }
+
+  /** This computer's host panes (the Running page); a machine's stay on that machine. */
+  list(): Promise<PaneSummary[]> {
+    return this.deps.local.list()
+  }
+
+  /** A pane's screen as its host keeps it (the Running page's viewer). */
+  read(paneId: string): Promise<PtyReadResult> {
+    const host = this.hostOf(paneId)
+    return host
+      ? host.read(paneId)
+      : Promise.resolve({ ok: false, error: 'Its machine was removed.' })
   }
 
   /** Connects to a machine once, to show in Settings whether it works. */

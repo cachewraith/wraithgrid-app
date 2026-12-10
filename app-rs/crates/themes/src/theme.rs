@@ -354,6 +354,15 @@ str_enum! {
     }
 }
 
+str_enum! {
+    /// Chat layout: `lane` centers the chat in a reading column with right-hand bubbles
+    /// (`data-layout`).
+    pub enum ThemeLayout {
+        Classic = "classic",
+        Lane = "lane",
+    }
+}
+
 /// A theme's style; every key optional.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -378,6 +387,8 @@ pub struct ThemeStyle {
     /// A faint accent glow over the window frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_gradient: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<ThemeLayout>,
 }
 
 /// A theme as a file holds it (and as the built-ins are written). Serializes to the file's
@@ -477,6 +488,48 @@ fn built_in(
 
 #[rustfmt::skip]
 static BUILT_IN_THEMES: LazyLock<Vec<AppTheme>> = LazyLock::new(|| vec![
+    built_in(
+        "carbon", "Carbon", ThemeName::Dark,
+        ThemeStyle {
+            font: Some(UiFont::System), radius: Some(ThemeRadius::Medium),
+            depth: Some(ThemeDepth::Flat), border: Some(ThemeBorder::Thin),
+            chat_text_size: Some(14), layout: Some(ThemeLayout::Lane), ..Default::default()
+        },
+        [
+            "#000000", "#000000", "#111111", "#1e1e1e",
+            "#1a1a1a", "#262626", "#f5f5f5", "#a3a3a3", "#969696",
+            "#3b6ff0", "#8fb0ff", "#3a6cec", "#2f5fd6",
+            "#ffffff", "#000000", "#34d399", "#fbbf24", "#f87171",
+            "#60a5fa", "#161616", "#121212", "#000000",
+            "#1e1e1e", "#0d0d0d", "#34d3991f", "#f871711f",
+        ],
+        ["#000000", "#f5f5f5", "#8fb0ff", "#3b6ff061"],
+        [
+            "#1a1a1a", "#f87171", "#34d399", "#fbbf24", "#60a5fa", "#c084fc", "#22d3ee", "#e5e5e5",
+            "#737373", "#fca5a5", "#6ee7b7", "#fde68a", "#93c5fd", "#d8b4fe", "#67e8f9", "#ffffff",
+        ],
+    ),
+    built_in(
+        "carbon-light", "Carbon Light", ThemeName::Light,
+        ThemeStyle {
+            font: Some(UiFont::System), radius: Some(ThemeRadius::Medium),
+            depth: Some(ThemeDepth::Flat), border: Some(ThemeBorder::Thin),
+            chat_text_size: Some(14), layout: Some(ThemeLayout::Lane), ..Default::default()
+        },
+        [
+            "#fcfcfc", "#fafafa", "#ffffff", "#f4f4f5",
+            "#e4e4e7", "#d4d4d8", "#18181b", "#52525b", "#63636b",
+            "#1f4fd6", "#1a44b8", "#1f4fd6", "#1a44b8",
+            "#ffffff", "#fcfcfc", "#04694c", "#9a4a06", "#b91c1c",
+            "#1d4ed8", "#f0f0f1", "#f4f4f5", "#fafafa",
+            "#ebebed", "#fafafa", "#0478571a", "#b91c1c1a",
+        ],
+        ["#fcfcfc", "#18181b", "#1a44b8", "#1f4fd638"],
+        [
+            "#18181b", "#b91c1c", "#047857", "#b45309", "#1d4ed8", "#7e22ce", "#0e7490", "#d4d4d8",
+            "#71717a", "#dc2626", "#059669", "#d97706", "#2563eb", "#9333ea", "#0891b2", "#52525b",
+        ],
+    ),
     built_in(
         "wg-graphite-dark", "Graphite", ThemeName::Dark,
         ThemeStyle {
@@ -699,8 +752,8 @@ static BUILT_IN_THEMES: LazyLock<Vec<AppTheme>> = LazyLock::new(|| vec![
     ),
 ]);
 
-/// The built-in themes: Graphite, Iris and Sand (dark and light, #175), then wraith, midnight,
-/// clay (dark), daylight, paper (light).
+/// The built-in themes: Carbon (dark and light, lane layout), Graphite, Iris and Sand
+/// (dark and light, #175), then wraith, midnight, clay (dark), daylight, paper (light).
 pub fn built_in_themes() -> &'static [AppTheme] {
     &BUILT_IN_THEMES
 }

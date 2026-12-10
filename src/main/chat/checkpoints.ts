@@ -7,6 +7,8 @@ import { execFile } from 'node:child_process'
 import { copyFile, lstat, rm, rmdir, stat, utimes } from 'node:fs/promises'
 import path from 'node:path'
 import type { RewindChange, RewindFile, RewindPreview, RewindResult } from '@shared/chat'
+import type { GitSourceDiffResult } from '@shared/ipc-contract'
+import { diffHow, readPatch } from '../git-review'
 
 export const CHECKPOINT_NS = 'refs/wraithgrid/checkpoints'
 export const UNDO_NS = 'refs/wraithgrid/undo'
@@ -19,6 +21,7 @@ const KEY = /^[A-Za-z0-9_-]{1,64}$/
 
 export const NOT_GIT =
   'This folder isn’t a git repository, so its files can’t be rewound. The conversation can.'
+const NO_TURN = 'No turn of this chat has a checkpoint yet: send a message first.'
 const MISSING =
   'There is no checkpoint for this message: it was sent before checkpoints, or too long ago.'
 
@@ -122,6 +125,31 @@ export class Checkpoints {
       const latest = this.marks.get(paneId)?.turn
       if (r.ok && latest) await this.markEnd(cwd, paneId, latest).catch(() => {})
       return r
+    })
+  }
+
+  /**
+   * The pane's latest turn as a patch (Changes → Last turn): its checkpoint against its end,
+   * or against the work tree now while it runs. Read-only (a temporary index, refs listed).
+   */
+  turnDiff(paneId: string, cwd: string, ignoreWhitespace: boolean): Promise<GitSourceDiffResult> {
+    return this.queue(async () => {
+      try {
+        if (!KEY.test(paneId)) return { ok: false, error: NO_TURN }
+        const repo = await this.open(cwd)
+        if (!repo) return { ok: false, error: 'This folder isn’t a git repository.' }
+        const last = (await this.list(repo.top, paneId)).at(-1)
+        if (!last) return { ok: false, error: NO_TURN }
+        const to = last.end ?? (await this.workTree(repo))
+        const { patch, truncated } = await readPatch(
+          (args, at) => this.git(args, at),
+          ['diff', ...diffHow(ignoreWhitespace), last.commit, to, '--'],
+          repo.top
+        )
+        return { ok: true, patch, truncated, base: last.turn, live: !last.end, at: last.time }
+      } catch (e) {
+        return { ok: false, error: msg(e) }
+      }
     })
   }
 

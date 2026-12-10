@@ -93,7 +93,7 @@
 }
 /* The one global focus ring (base.css had a second); the sidebar draws its own inset one. */
 :focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--acc) 60%, transparent);
+  outline: 2px solid var(--acct);
   outline-offset: 1px;
 }
 .inpt:focus-visible,
@@ -658,18 +658,12 @@
   border-radius: calc(7px * var(--rs, 1));
   background: none;
   color: var(--fa);
-  opacity: 0.6;
   cursor: pointer;
   transition:
-    opacity 0.15s,
     background 0.15s,
     color 0.15s;
 }
-/* Always there (quiet), so delete is findable without hovering. */
-.pj-hrow:hover .pj-del,
-.pj-del:focus-visible {
-  opacity: 1;
-}
+/* Always there (quiet, in the faint color), so delete is findable without hovering. */
 .pj-del:hover {
   background: var(--raise);
   color: var(--err);
@@ -1000,6 +994,28 @@
 
 /* ---- Zoom badge ------------------------------------------------------------------- */
 
+/* Ctrl+Q held or pressed once (Settings → Quit key): what to do to quit. */
+.quit-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  z-index: 60;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  color: var(--tx);
+  font-size: 13px;
+  pointer-events: none;
+  translate: -50% 0;
+  animation: quit-hint-in var(--ui-time) var(--ui-ease);
+}
+@keyframes quit-hint-in {
+  from {
+    opacity: 0;
+    translate: -50% 4px;
+  }
+}
 .zoom-badge {
   position: fixed;
   left: 50%;

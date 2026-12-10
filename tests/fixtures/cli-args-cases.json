@@ -1,0 +1,91 @@
+[
+  { "cli": "claude", "text": "", "windows": false, "args": [], "dropped": [], "error": false },
+  {
+    "cli": "claude",
+    "text": "--add-dir ../shared --append-system-prompt 'Be brief, please.'",
+    "windows": false,
+    "args": ["--add-dir", "../shared", "--append-system-prompt", "Be brief, please."],
+    "dropped": [],
+    "error": false
+  },
+  {
+    "cli": "claude",
+    "text": "--resume abc --model=opus -p --verbose --session-id x --output-format text",
+    "windows": false,
+    "args": ["--verbose"],
+    "dropped": ["--resume abc", "--model=opus", "-p", "--session-id x", "--output-format text"],
+    "error": false
+  },
+  {
+    "cli": "claude",
+    "text": "-pc --debug -- hi there",
+    "windows": false,
+    "args": ["--debug"],
+    "dropped": ["-pc", "-- hi there"],
+    "error": false
+  },
+  {
+    "cli": "claude",
+    "text": "--settings \"a \\\"b\\\" \\\\c\" one\\ two 'x\\y'",
+    "windows": false,
+    "args": ["--settings", "a \"b\" \\c", "one two", "x\\y"],
+    "dropped": [],
+    "error": false
+  },
+  {
+    "cli": "claude",
+    "text": "--x 'open",
+    "windows": false,
+    "args": [],
+    "dropped": [],
+    "error": true
+  },
+  {
+    "cli": "claude",
+    "text": "--x \"open",
+    "windows": false,
+    "args": [],
+    "dropped": [],
+    "error": true
+  },
+  {
+    "cli": "claude",
+    "text": "--verbose a&b --debug 100%",
+    "windows": true,
+    "args": ["--verbose", "--debug"],
+    "dropped": ["a&b", "100%"],
+    "error": false
+  },
+  {
+    "cli": "claude",
+    "text": "--resume --debug",
+    "windows": false,
+    "args": ["--debug"],
+    "dropped": ["--resume"],
+    "error": false
+  },
+  {
+    "cli": "codex",
+    "text": "-c model_reasoning_summary=detailed -m gpt-5 --full-auto -s read-only",
+    "windows": false,
+    "args": ["-c", "model_reasoning_summary=detailed"],
+    "dropped": ["-m gpt-5", "--full-auto", "-s read-only"],
+    "error": false
+  },
+  {
+    "cli": "agy",
+    "text": "--print= --conversation 7 -c --sandbox",
+    "windows": false,
+    "args": ["--sandbox"],
+    "dropped": ["--print=", "--conversation 7", "-c"],
+    "error": false
+  },
+  {
+    "cli": "codex",
+    "text": "  -c   a=1   ",
+    "windows": false,
+    "args": ["-c", "a=1"],
+    "dropped": [],
+    "error": false
+  }
+]

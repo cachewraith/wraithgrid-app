@@ -27,6 +27,7 @@ import type {
   PtyDataEvent,
   UsageLimitsEvent,
   PtyExitEvent,
+  UpdateCheckResult,
   UpdateProgress
 } from '@shared/ipc-contract'
 import type { ChatEventMessage } from '@shared/chat'
@@ -37,9 +38,15 @@ import { Logins } from './login'
 import { DevServers } from './preview'
 import { isLocalUrl, PREVIEW_PARTITION, type PreviewRequestFailure } from '@shared/preview'
 import type { GitRunner } from './git'
-import { resolveTheme, type CloseMode, type Machine, type ThemeName } from '@shared/types'
+import {
+  ownerPaneId,
+  resolveTheme,
+  type CloseMode,
+  type Machine,
+  type ThemeName
+} from '@shared/types'
 import { ConfigStore } from './config-store'
-import { machineOfPane, registerIpc, type IpcHandle } from './ipc'
+import { machineOfPane, registerIpc, withHeadline, type IpcHandle } from './ipc'
 import { linkFromArgs, validLink } from './links'
 import { PaneRouter } from './pane-router'
 import { prepareRemote } from './remote-bin'
@@ -47,7 +54,8 @@ import { remotePlan } from './remote-plan'
 import { openSshLink, runSsh, sshArgs, type SshLink } from './ssh'
 import { configFilePath, resolveUserPath, userDataDir } from './paths'
 import { UsageStore } from './usage-store'
-import { UsagePoller } from './usage-poll'
+import { POLL_MS as USAGE_POLL_MS, UsagePoller } from './usage-poll'
+import { activityInterval, activityPaused } from '@shared/background-activity'
 import {
   detectDesktop,
   extraBinDirs,
@@ -63,16 +71,13 @@ import { PaneHost, type MismatchChoice } from './pane-host'
 import { CommunityCatalog } from './mod-community'
 import { UpdateChecker } from './update-check'
 import { UpdateInstaller } from './update-install'
-import { notifyIfNew, type UpdateNotice } from './update-notify'
+import { LIVE_TICK_MS, liveDue, type LiveTrigger } from '@shared/live-alerts'
 import { ReleaseNotesStore } from './release-notes'
 
 app.setPath('userData', userDataDir(app.getPath('appData'), process.env))
 
 // Windows only shows toasts for an app with an AppUserModelID (matches electron-builder appId).
 if (process.platform === 'win32') app.setAppUserModelId('dev.cachewraith.wraithgrid')
-
-/** While the app stays open, look for a new release this often (GitHub allows 60/h). */
-const UPDATE_RECHECK_MS = 6 * 60 * 60 * 1000
 
 // Two instances would overwrite each other's config; focus the first one instead.
 if (!app.requestSingleInstanceLock()) {
@@ -104,6 +109,7 @@ function send(
     | PtyDataEvent
     | PtyExitEvent
     | UpdateProgress
+    | UpdateCheckResult
     | ChatEventMessage
     | UsageLimitsEvent
     | LoginEvent
@@ -118,7 +124,9 @@ function send(
 // What chat turns used and each account's plan limits, as the chat events pass by.
 const usage = new UsageStore({
   file: path.join(app.getPath('userData'), 'usage.json'),
-  owner: (paneId) => {
+  owner: (id) => {
+    // A side chat's turns count for its chat's account and project.
+    const paneId = ownerPaneId(id)
     for (const w of store.get().workspaces) {
       const p = w.panes.find((x) => x.id === paneId)
       if (p) return { accountId: p.accountId, workspaceId: w.id, title: p.title }
@@ -336,7 +344,10 @@ function createWindow(hidden = false): void {
   })
   mainWindow = win
   // Only while someone can see it: no polling with the window closed (agents kept running).
-  usagePoll.start()
+  usagePoll.start(
+    () => activityInterval(store.get().settings.prefs.activity, USAGE_POLL_MS),
+    () => activityPaused(store.get().settings.prefs.activity, !win.isVisible() || win.isMinimized())
+  )
 
   win.once('ready-to-show', () => {
     if (!hidden) win.show()
@@ -638,22 +649,16 @@ app.on('open-url', (e, url) => {
   if (app.isReady()) reopenWindow()
 })
 
-/** A native notification; clicking it brings the window back at Settings → Updates. */
-function showUpdateNotice(notice: UpdateNotice): void {
+/** A newer version or a server note; clicking brings the window back at its bar or note. */
+function showAppNotice(kind: 'update' | 'note', title: string, body: string): void {
   if (!Notification.isSupported()) return
-  const n = new Notification({
-    title: notice.title,
-    body: notice.body,
-    icon: path.join(__dirname, '../../build/icon.png')
-  })
+  const n = new Notification({ title, body, icon: path.join(__dirname, '../../build/icon.png') })
   n.on('click', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) {
-      void shell.openExternal(notice.url)
-      return
-    }
+    if (!mainWindow || mainWindow.isDestroyed()) return
     if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
     mainWindow.focus()
-    send(IPC.updateShow)
+    send(IPC.liveReveal, kind)
   })
   n.show()
 }
@@ -696,6 +701,36 @@ const runGit: GitRunner = (args, cwd, opts) =>
       },
       (err, stdout, stderr) => {
         // Past maxBuffer, `stdout` is what came before: a big diff shows that much (#140).
+        if (err) reject(Object.assign(err, { stderr: String(stderr), stdout: String(stdout) }))
+        else resolve(String(stdout))
+      }
+    )
+  })
+
+/**
+ * GitHub's `gh` for pull requests made in the app (git.ts): no shell, no prompts, no colour.
+ * Its output is only parsed for the link, never logged.
+ */
+const runGh: GitRunner = (args, cwd, opts) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      'gh',
+      args,
+      {
+        cwd,
+        timeout: opts?.slow ? 180_000 : 15_000,
+        maxBuffer: 1024 * 1024,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          GH_PROMPT_DISABLED: '1',
+          GH_NO_UPDATE_NOTIFIER: '1',
+          GH_SPINNER_DISABLED: '1',
+          NO_COLOR: '1',
+          GIT_TERMINAL_PROMPT: '0'
+        }
+      },
+      (err, stdout, stderr) => {
         if (err) reject(Object.assign(err, { stderr: String(stderr), stdout: String(stdout) }))
         else resolve(String(stdout))
       }
@@ -824,10 +859,6 @@ void app.whenReady().then(() => {
     currentVersion: app.getVersion(),
     fetch: (url, init) => net.fetch(url, init)
   })
-  const notifyDeps = {
-    stateFile: path.join(app.getPath('userData'), 'update-notified.json'),
-    show: showUpdateNotice
-  }
   const releaseNotes = new ReleaseNotesStore({
     file: path.join(app.getPath('userData'), 'release-notes.json'),
     currentVersion: app.getVersion(),
@@ -835,19 +866,24 @@ void app.whenReady().then(() => {
   })
   const releaseNotesReady = releaseNotes.start()
   // Every check that reached GitHub keeps the latest release's notes for after the update.
-  const remember = (r: Parameters<typeof notifyIfNew>[0]): void => {
+  const remember = (r: UpdateCheckResult): void => {
     if (r.status === 'available' || r.status === 'current') void releaseNotes.remember(r.latest)
   }
-  const notify = (r: Parameters<typeof notifyIfNew>[0]): void => {
-    remember(r)
-    void notifyIfNew(r, notifyDeps).catch(() => {})
+  // Live checks (src/shared/live-alerts.ts): what they find goes to the renderer, which decides
+  // on the bar and the notification. Electron has no Wraithgrid account: updates only.
+  let liveLast: number | null = null
+  const livePoll = (trigger: LiveTrigger): void => {
+    const { settings } = store.get()
+    const now = Date.now()
+    if (!liveDue(trigger, liveLast, now, settings.prefs.activity)) return
+    liveLast = now
+    if (!app.isPackaged || !settings.checkUpdatesOnLaunch) return
+    void updates.check().then((r) => {
+      remember(r)
+      if (r.status === 'available') send(IPC.updateAvailable, withHeadline(r))
+    })
   }
-  if (app.isPackaged) {
-    setInterval(() => {
-      if (!store.get().settings.checkUpdatesOnLaunch) return
-      void updates.check().then(notify)
-    }, UPDATE_RECHECK_MS).unref()
-  }
+  setInterval(() => livePoll('timer'), LIVE_TICK_MS).unref()
   Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null)
   hardenSessions()
   ipcHandle = registerIpc({
@@ -867,11 +903,13 @@ void app.whenReady().then(() => {
     themeFetch: (url, init) => net.fetch(url, init),
     appVersion: app.getVersion(),
     installer: createInstaller(),
-    onLaunchUpdateCheck: notify,
     onUpdateCheck: remember,
+    livePoll,
+    notifyApp: showAppNotice,
     releaseNotes: () => releaseNotesReady.then(() => releaseNotes.view()),
     isPackaged: app.isPackaged,
     git: runGit,
+    gh: runGh,
     notifyPane: showPaneNotice,
     chats,
     checkpoints,

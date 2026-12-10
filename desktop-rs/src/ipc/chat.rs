@@ -3,13 +3,15 @@
 //! `src/main/chat/*.ts`), its events sent to the window as `chat:event` `{ paneId, event }`
 //! (the same `ChatEvent` shapes as src/shared/chat.ts), the saved chat views
 //! (`<user data>/chats/<paneId>.json`, shared with the Electron and GPUI apps), the attach
-//! dialog, the `@` file menu, and checkpoints to rewind a turn (#170, `checkpoints.rs`).
+//! dialog, the `@` file menu, checkpoints to rewind a turn (#170, `checkpoints.rs`), and the
+//! sessions the CLIs keep on disk for a project (`cli_sessions.rs`).
 //!
 //! Other groups can listen to `chat:event` on the Rust side too (`app.listen`): the usage
 //! store records `turnEnd` usage and `limits` from it, as `usage.onChatEvent` did. Before the
 //! app quits, [`shutdown`] has the window save its views and stops every chat's CLI.
 
 mod checkpoints;
+mod cli_sessions;
 mod env;
 
 use std::collections::HashMap;
@@ -54,6 +56,8 @@ const GIT_MAX: usize = 32 << 20;
 
 pub struct Chats {
     sessions: Mutex<HashMap<String, ChatSession>>,
+    /// When each session started (ms since the epoch), for `chat:alive`.
+    started: Mutex<HashMap<String, u64>>,
     /// Bumped by every start and stop of a pane: a start still waiting on PATH or the shared
     /// brain when a newer start or a stop came in spawns nothing (#135).
     gens: Mutex<HashMap<String, u64>>,
@@ -94,6 +98,7 @@ impl Chats {
 
     /// Stops the pane's process (quietly: no exit event) and hands it back to wait on.
     fn stop(&self, pane_id: &str) -> Option<ChatSession> {
+        self.started.lock().unwrap().remove(pane_id);
         let s = self.sessions.lock().unwrap().remove(pane_id)?;
         s.stop();
         Some(s)
@@ -103,6 +108,7 @@ impl Chats {
 pub fn setup(app: &AppHandle) {
     app.manage(Chats {
         sessions: Mutex::new(HashMap::new()),
+        started: Mutex::new(HashMap::new()),
         gens: Mutex::new(HashMap::new()),
         writes: AtomicUsize::new(0),
         writes_done: tokio::sync::Notify::new(),
@@ -195,9 +201,66 @@ pub fn stop_all(app: &AppHandle) {
         .drain()
         .map(|(_, s)| s)
         .collect();
+    chats.started.lock().unwrap().clear();
     for s in &all {
         s.stop();
     }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// One session as the Running page sees it.
+struct AliveRow {
+    pane_id: String,
+    running: bool,
+    busy: bool,
+    pid: u32,
+    started_at: Option<u64>,
+}
+
+/// `chat:alive`: the sessions whose process runs (not ended, no stop asked), oldest first.
+fn alive_json(rows: Vec<AliveRow>) -> Value {
+    let mut rows: Vec<AliveRow> = rows.into_iter().filter(|r| r.running).collect();
+    rows.sort_by(|a, b| {
+        a.started_at
+            .unwrap_or(0)
+            .cmp(&b.started_at.unwrap_or(0))
+            .then_with(|| a.pane_id.cmp(&b.pane_id))
+    });
+    Value::Array(
+        rows.into_iter()
+            .map(|r| {
+                json!({
+                    "paneId": r.pane_id,
+                    "pid": r.pid,
+                    "busy": r.busy,
+                    "startedAt": r.started_at.unwrap_or(0),
+                })
+            })
+            .collect(),
+    )
+}
+
+fn alive(chats: &Chats) -> Value {
+    let started = chats.started.lock().unwrap().clone();
+    let rows = chats
+        .sessions
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, s)| AliveRow {
+            pane_id: id.clone(),
+            running: s.is_running(),
+            busy: s.is_busy(),
+            pid: s.pid(),
+            started_at: started.get(id).copied(),
+        })
+        .collect();
+    alive_json(rows)
 }
 
 /// Chats mid-turn or with background work: what a quit would cut short (#137).
@@ -299,8 +362,10 @@ fn config(app: &AppHandle) -> Config {
         .clone()
 }
 
-/// The machine a pane's workspace runs on (H5); None: this computer.
+/// The machine a pane's workspace runs on (H5); None: this computer. A side chat
+/// (`<paneId>-side`) runs where its chat's project runs.
 fn machine_of_pane(cfg: &Config, pane_id: &str) -> Option<String> {
+    let pane_id = wraithgrid_core::config::pane_owner(pane_id);
     cfg.workspaces
         .iter()
         .find(|w| w.panes.iter().any(|p| p.id == pane_id))
@@ -420,6 +485,24 @@ async fn start(app: &AppHandle, p: &Value) -> Value {
     launch.args = args;
     launch.env = req.env;
     launch.options = a.options;
+    // The user's extra arguments (Settings → Agent CLIs), after Wraithgrid's own; flags it
+    // sets itself are left out.
+    let cli = account.cli.as_str();
+    if let Some(key) = wraithgrid_chat::extra_args::pref_key(cli) {
+        let line = prefs::text(&cfg.settings.prefs, key);
+        match wraithgrid_chat::extra_args::extra_args(cli, line, cfg!(windows)) {
+            Ok((extra, dropped)) => {
+                if !dropped.is_empty() {
+                    eprintln!(
+                        "wraithgrid: {cli}: left out extra arguments Wraithgrid sets: {}",
+                        dropped.len()
+                    );
+                }
+                launch.extra_args = extra;
+            }
+            Err(e) => eprintln!("wraithgrid: {cli}: extra arguments ignored: {e}"),
+        }
+    }
     let sink_app = app.clone();
     let pane_id = a.pane_id.clone();
     if let Some(cwd) = pane_cwd(&cfg, &a.pane_id) {
@@ -440,6 +523,11 @@ async fn start(app: &AppHandle, p: &Value) -> Value {
         Ok(session) => {
             let pid = session.pid();
             // A start that raced another one (#135): the older process must not run on unseen.
+            chats
+                .started
+                .lock()
+                .unwrap()
+                .insert(a.pane_id.clone(), now_ms());
             if let Some(old) = chats.sessions.lock().unwrap().insert(a.pane_id, session) {
                 old.stop();
             }
@@ -586,6 +674,8 @@ pub async fn handle(app: &AppHandle, channel: &str, p: Value) -> Option<Result<V
     Some(Ok(match channel {
         "chat:start" => start(app, &p).await,
         "chat:moveAccount" => move_account(app, &p).await,
+        "chat:cliSessions" => cli_sessions::list(app, &p).await,
+        "chat:cliTranscript" => cli_sessions::transcript(app, &p).await,
         "chat:send" => {
             let images = match p.get("images") {
                 None | Some(Value::Null) => Some(Vec::new()),
@@ -681,6 +771,7 @@ pub async fn handle(app: &AppHandle, channel: &str, p: Value) -> Option<Result<V
             }
             Value::Null
         }
+        "chat:alive" => alive(&chats),
         "chat:stop" => {
             if let (Some(pane_id), Some(forget)) =
                 (id(&p, "paneId"), p.get("forget").and_then(Value::as_bool))
@@ -726,6 +817,35 @@ pub async fn handle(app: &AppHandle, channel: &str, p: Value) -> Option<Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alive_lists_running_sessions_oldest_first() {
+        let row = |id: &str, running: bool, busy: bool, at: Option<u64>| AliveRow {
+            pane_id: id.into(),
+            running,
+            busy,
+            pid: 7,
+            started_at: at,
+        };
+        let v = alive_json(vec![
+            row("b", true, false, Some(20)),
+            row("gone", false, false, Some(5)),
+            row("a", true, true, Some(10)),
+            row("c-side", true, false, None),
+        ]);
+        let ids: Vec<&str> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["paneId"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["c-side", "a", "b"]);
+        assert_eq!(v[1]["busy"], true);
+        assert_eq!(v[1]["startedAt"], 10);
+        assert_eq!(v[1]["pid"], 7);
+        assert_eq!(v[0]["startedAt"], 0);
+        assert_eq!(alive_json(vec![]), json!([]));
+    }
 
     #[test]
     fn zero_days_keeps_every_checkpoint() {

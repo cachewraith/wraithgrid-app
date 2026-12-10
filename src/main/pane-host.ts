@@ -2,7 +2,7 @@
 // protocol and offers main the same create/write/resize/kill surface PtyManager had, plus
 // attach. Sockets and process start are injected so it can be tested over a memory stream.
 import type { Duplex } from 'node:stream'
-import type { MachineTestResult, PtyExitEvent } from '@shared/ipc-contract'
+import type { MachineTestResult, PtyExitEvent, PtyReadResult } from '@shared/ipc-contract'
 import {
   FrameReader,
   PROTOCOL_VERSION,
@@ -268,6 +268,31 @@ export class PaneHost {
     } catch (err) {
       return { ok: false, error: (err as Error).message }
     }
+  }
+
+  /**
+   * Every pane the host keeps (any client's), with its state, over the link this window already
+   * has; empty without one (a background poll never dials, so it can't start or ask about one).
+   */
+  async list(): Promise<PaneSummary[]> {
+    const live = this.live()
+    const conn = live ? await live.catch(() => null) : null
+    if (!conn) return []
+    const r = await conn.request({ t: 'list' })
+    return r.ok && 'panes' in r ? r.panes : []
+  }
+
+  /**
+   * A pane's screen as the host keeps it (plain text, the visible rows), over the link this
+   * window already has: the Running page's viewer never dials or starts a host.
+   */
+  async read(paneId: string): Promise<PtyReadResult> {
+    const live = this.live()
+    const conn = live ? await live.catch(() => null) : null
+    if (!conn) return { ok: false, error: 'The background host isn’t connected.' }
+    const r = await conn.request({ t: 'read', paneId })
+    if (!r.ok) return { ok: false, error: r.error }
+    return { ok: true, text: 'text' in r ? r.text : '' }
   }
 
   /** Panes still running in the host (any client's); 0 when no host runs. */

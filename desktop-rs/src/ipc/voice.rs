@@ -2,6 +2,7 @@
 //! download, then record → stop → text. The work is in crate::voice; events go out as
 //! `voice:progress` (download), `voice:level` (how loud, while recording), `voice:partial` (the
 //! words so far, while recording) and `voice:ended` (a recording that hit its time limit).
+//! `voice:speak` / `voice:stopSpeaking`: Read aloud's OS speech (crate::speech), the other way.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,6 +12,7 @@ use tauri::{AppHandle, Manager};
 
 use wraithgrid_core::prefs;
 
+use crate::speech::{self, SpeakError, Speaker};
 use crate::voice::{self, Engine, Live, Recording};
 
 #[derive(Default)]
@@ -20,10 +22,41 @@ pub struct Voice {
     engine: Arc<Engine>,
     downloading: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
+    speaker: Arc<Speaker>,
+}
+
+/// Quitting: what Read aloud is saying stops with the app.
+pub fn stop_speaking(app: &AppHandle) {
+    app.state::<Voice>().speaker.stop();
 }
 
 pub fn setup(app: &AppHandle) {
     app.manage(Voice::default());
+    // Frees the speech model once it has been idle for the time chosen in Settings
+    // (`voiceUnload`; by default it stays loaded, as it always did).
+    let idle_app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("voice-unload".into())
+        .spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            let after = {
+                let store = idle_app.state::<super::config::Store>();
+                let store = store.0.lock().unwrap();
+                voice::unload_after(prefs::text(&store.get().settings.prefs, "voiceUnload"))
+            };
+            let v = idle_app.state::<Voice>();
+            let recording = v.rec.lock().unwrap().is_some();
+            if v.engine.unload_if_idle(after, recording) {
+                eprintln!("wraithgrid: voice: freed the idle speech model");
+            }
+        });
+}
+
+/// Translate into English (Settings → voiceTranslate).
+fn translate(app: &AppHandle) -> bool {
+    let store = app.state::<super::config::Store>();
+    let store = store.0.lock().unwrap();
+    prefs::flag(&store.get().settings.prefs, "voiceTranslate")
 }
 
 /// The language chosen in Settings; None: detected.
@@ -42,7 +75,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 pub async fn handle(
     app: &AppHandle,
     channel: &str,
-    _payload: Value,
+    payload: Value,
 ) -> Option<Result<Value, String>> {
     let v = app.state::<Voice>();
     Some(Ok(match channel {
@@ -93,6 +126,7 @@ pub async fn handle(
                     json!({ "ok": false, "code": "no_model", "error": "Download the speech model first." }),
                 ));
             }
+            v.engine.set_translate(translate(app));
             // A new recording replaces one left running (another chat's box).
             v.live.lock().unwrap().take();
             v.rec.lock().unwrap().take();
@@ -143,6 +177,35 @@ pub async fn handle(
                 Ok(Ok(text)) => json!({ "ok": true, "text": text }),
                 Ok(Err(e)) | Err(e) => super::fail(e),
             }
+        }
+        "voice:speak" => {
+            let Some(text) = payload
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|t| !t.trim().is_empty() && t.chars().count() <= speech::TEXT_MAX)
+                .map(String::from)
+            else {
+                return Some(Ok(super::fail("Invalid request")));
+            };
+            let rate = {
+                let store = app.state::<super::config::Store>();
+                let store = store.0.lock().unwrap();
+                prefs::number(&store.get().settings.prefs, "readSpeed").clamp(50, 200) as u32
+            };
+            let speaker = v.speaker.clone();
+            match blocking(move || speaker.speak(speech::Os::current(), &text, rate)).await {
+                Ok(Ok(stopped)) => json!({ "ok": true, "stopped": stopped }),
+                Ok(Err(SpeakError::Unavailable)) => json!({
+                    "ok": false,
+                    "code": "unavailable",
+                    "error": "No speech voice on this computer"
+                }),
+                Ok(Err(SpeakError::Failed(e))) | Err(e) => super::fail(e),
+            }
+        }
+        "voice:stopSpeaking" => {
+            v.speaker.stop();
+            super::ok()
         }
         "voice:cancel" => {
             v.live.lock().unwrap().take();

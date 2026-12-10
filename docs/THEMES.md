@@ -73,6 +73,7 @@ of being applied.
 | `density` | `compact`, `comfortable`, `spacious` | `comfortable` |
 | `motion` | `on`, `reduced` (no animations), `off` (no animations or transitions) | `on` |
 | `frameGradient` | `true` for a faint accent glow over the window frame | `false` |
+| `layout` | `classic`, `lane` (chat in a centered reading column, your messages as right-hand bubbles) | `classic` |
 
 Geist and JetBrains Mono come with Wraithgrid; the other fonts are used when installed on the
 computer, else Geist / JetBrains Mono. The system's reduce-motion setting always wins over

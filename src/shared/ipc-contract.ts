@@ -12,6 +12,7 @@ import {
   type ApprovalDecision,
   type ChatAnswers,
   type ChatMode,
+  type ChatEvent,
   type ChatEventMessage,
   type ChatImage,
   type ChatPickResult,
@@ -79,6 +80,34 @@ export const chatMoveAccountArgs = z.object({
   toAccountId: idSchema,
   sessionId: chatSessionIdSchema
 })
+/** The project page's "From claude and codex": main resolves folders and accounts itself. */
+export const chatCliSessionsArgs = z.object({ workspaceId: idSchema })
+/** One of those sessions, read as entries for the view when it is opened. */
+export const chatCliTranscriptArgs = z.object({
+  workspaceId: idSchema,
+  accountId: idSchema,
+  sessionId: chatSessionIdSchema
+})
+/** A session a CLI keeps on disk for the project that is no chat here yet. */
+export const cliSessionSchema = z.object({
+  cli: z.enum(['claude', 'codex']),
+  accountId: idSchema,
+  sessionId: chatSessionIdSchema,
+  /** The first message, on one line, at most 80 characters. */
+  title: z.string().max(200),
+  startedAt: z.number().nullable(),
+  modifiedAt: z.number(),
+  /** Messages both ways, when the whole file was read. */
+  messages: z.number().nullable(),
+  /** The project folder it ran in, as the config writes it: the chat opens there. */
+  cwd: z.string().min(1).max(4096)
+})
+export type CliSession = z.infer<typeof cliSessionSchema>
+export type CliSessionsResult = { ok: true; sessions: CliSession[] } | { ok: false; error: string }
+/** A message the user sent, or an event folded into the view like a live one. */
+export type CliTranscriptEntry = { at: number | null } & ({ user: string } | { event: ChatEvent })
+export type CliTranscriptResult =
+  { ok: true; entries: CliTranscriptEntry[]; cwd: string } | { ok: false; error: string }
 export const chatSendArgs = z.object({
   paneId: idSchema,
   text: z.string().max(CHAT_TEXT_MAX),
@@ -118,6 +147,40 @@ export const chatSaveArgs = z.object({ paneId: idSchema, data: z.string().max(CH
 export const ptyWriteArgs = z.object({ paneId: idSchema, data: z.string().max(1_000_000) })
 export const ptyResizeArgs = z.object({ paneId: idSchema, cols: dim, rows: dim })
 export const ptyKillArgs = z.object({ paneId: idSchema })
+/** The Running page's viewer: a pty's screen as plain text, from the host's own copy. */
+export const ptyReadArgs = z.object({ paneId: idSchema })
+export type PtyReadResult = { ok: true; text: string } | { ok: false; error: string }
+/** The Running page asks with no arguments (`chat:alive`, `pty:list`). */
+export const noArgs = z.object({}).optional()
+/** A chat CLI process main runs now (`chat:alive`): busy or idle, never just a saved session. */
+export const aliveChatSchema = z.object({
+  paneId: idSchema,
+  pid: z.number().int().nullable(),
+  /** Mid-turn or with background work. */
+  busy: z.boolean(),
+  /** When it started (ms since the epoch). */
+  startedAt: z.number()
+})
+export type AliveChat = z.infer<typeof aliveChatSchema>
+/**
+ * A pane this computer's background host keeps (`pty:list`), any window's. `foreground`: a job
+ * runs in front of its shell (Linux, read from /proc); null where that can't be known.
+ */
+export const hostPaneSchema = z.object({
+  paneId: idSchema,
+  pid: z.number().int(),
+  state: z.enum(['running', 'idle', 'blocked', 'exited']),
+  foreground: z.boolean().nullable()
+})
+export type HostPane = z.infer<typeof hostPaneSchema>
+/** Whatever came back, as valid rows only (an older main may answer something else). */
+export function parseRows<T>(schema: z.ZodType<T>, raw: unknown): T[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((r) => {
+    const p = schema.safeParse(r)
+    return p.success ? [p.data] : []
+  })
+}
 export const pickPathArgs = z.object({ defaultPath: z.string().max(4096).optional() })
 export const claudeDetectArgs = z.object({ override: z.string().max(4096).optional() })
 export const accountCreateDirArgs = z.object({
@@ -152,6 +215,8 @@ export const folderPathArgs = z.object({ path: z.string().max(4096) })
 export const sharedApplyArgs = z.object({ mode: z.enum(SHARED_MODES) })
 /** `launch` checks are skipped in unpackaged (dev and test) builds; `manual` always runs. */
 export const updateCheckArgs = z.object({ reason: z.enum(['launch', 'manual']) })
+/** Live checks (src/shared/live-alerts.ts): the renderer started, or the window came to the front. */
+export const livePollArgs = z.object({ reason: z.enum(['start', 'focus']) })
 export const updateInstallArgs = z.object({})
 export const updateNotesArgs = z.object({})
 /** git runs in the pane's folder as main has it in its own config, never a renderer path. */
@@ -220,6 +285,27 @@ export const gitCommitArgs = z.object({
   /** Only these files (as the diff lists them); null commits everything. */
   files: z.array(z.string().min(1).max(4096)).min(1).max(5000).nullable().default(null)
 })
+/** A pull request made in the app through gh; main checks the base against git's own list. */
+export const PR_TITLE_MAX = 256
+export const PR_BODY_MAX = 65_536
+export const gitCreatePrArgs = z.object({
+  paneId: idSchema,
+  title: z.string().max(PR_TITLE_MAX),
+  body: z.string().max(PR_BODY_MAX),
+  base: z.string().min(1).max(255),
+  draft: z.boolean()
+})
+export type GitCreatePrArgs = z.infer<typeof gitCreatePrArgs>
+/** The Changes panel's read-only sources: the chat's last turn, or the whole branch. */
+export const DIFF_SOURCES = ['turn', 'branch'] as const
+export type DiffSourceKind = (typeof DIFF_SOURCES)[number]
+export const gitSourceDiffArgs = z.object({ paneId: idSchema, source: z.enum(DIFF_SOURCES) })
+/** The repository's issues through gh (Issues tab). */
+export const gitIssuesArgs = z.object({ paneId: idSchema, state: z.enum(['open', 'closed']) })
+export const gitIssueArgs = z.object({
+  paneId: idSchema,
+  number: z.number().int().min(1).max(1_000_000_000)
+})
 export const gitDiscardArgs = z.object({
   paneId: idSchema,
   path: z.string().min(1).max(4096),
@@ -228,6 +314,10 @@ export const gitDiscardArgs = z.object({
 /** A worktree folder under ~/.wraithgrid/worktrees; main checks that before touching it. */
 export const gitWorktreeArgs = z.object({ cwd: z.string().min(1).max(4096) })
 export const gitWorktreeRemoveArgs = gitWorktreeArgs.extend({ force: z.boolean() })
+/** Idle worktrees to remove (Settings → Git and worktrees); each is checked again in main. */
+export const gitWorktreeCleanupArgs = z.object({
+  dirs: z.array(z.string().min(1).max(4096)).max(200)
+})
 /** A race runner's worktree and its `race/…` branch, both gone. */
 export const gitRaceDiscardArgs = gitWorktreeRemoveArgs
 export const modsListArgs = z.object({})
@@ -280,7 +370,12 @@ export const themesNoArgs = z.object({})
 export const themesDeleteArgs = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/) })
 export const themesExportArgs = z.object({ theme: themeFileSchema })
 export const BACKUP_MAX = 256 * 1024
-export const backupSaveArgs = z.object({ text: z.string().max(BACKUP_MAX) })
+/** A Markdown file the save dialog suggests (a plan): lowercase slug + `.md`, nothing else. */
+export const MARKDOWN_NAME = /^[a-z0-9][a-z0-9-]{0,78}\.md$/
+export const backupSaveArgs = z.object({
+  text: z.string().max(BACKUP_MAX),
+  markdownName: z.string().regex(MARKDOWN_NAME).optional()
+})
 export const backupOpenArgs = z.object({})
 /** A settings file the user picked, as text; the renderer checks what is in it. */
 export type BackupOpenResult = { ok: true; text: string } | { ok: false; error: string } | null
@@ -359,8 +454,22 @@ export interface PreviewEventMessage {
   event: PreviewEvent
 }
 
+/** Read aloud's OS speech (`voice:speak`): the text, at most SPEAK_TEXT_MAX chars. */
+export const SPEAK_TEXT_MAX = 20_000
+export const voiceSpeakArgs = z.object({
+  text: z.string().min(1).max(SPEAK_TEXT_MAX)
+})
+export const voiceStopSpeakingArgs = z.object({})
+
 export const notifyPaneArgs = z.object({
   paneId: idSchema,
+  title: z.string().min(1).max(120),
+  body: z.string().max(300)
+})
+
+/** A newer version or a server note; a click sends `live:reveal` with the kind. */
+export const notifyAppArgs = z.object({
+  kind: z.enum(['update', 'note']),
   title: z.string().min(1).max(120),
   body: z.string().max(300)
 })
@@ -435,10 +544,46 @@ export interface ReleaseInfo {
 }
 
 export type UpdateCheckResult =
-  | { status: 'available'; current: string; latest: ReleaseInfo; checkedAt: number }
+  | {
+      status: 'available'
+      current: string
+      latest: ReleaseInfo
+      checkedAt: number
+      /** The notes' title or first line, plain text (older mains: absent). */
+      headline?: string | null
+      /** This copy installs it itself; false: only the release page (absent: unknown). */
+      inPlace?: boolean
+    }
   | { status: 'current'; current: string; latest: ReleaseInfo; checkedAt: number }
   | { status: 'skipped'; current: string }
   | { status: 'error'; current: string; error: string; checkedAt: number }
+
+/** A live check found a newer release (`update:available`). */
+export type UpdateAvailable = Extract<UpdateCheckResult, { status: 'available' }>
+
+/** This version is below the server's `minAppVersion` (`update:unsupported`). */
+export interface UnsupportedVersion {
+  current: string
+  minVersion: string
+}
+
+/** One of the server's announcements (`GET /v1/announcements`, read by app-rs cloud notices.rs). */
+export interface Announcement {
+  id: string
+  title: string
+  /** Plain text, never rendered as HTML. */
+  body: string
+  createdAt: string | null
+  /** https only; null without one. */
+  url: string | null
+  level: 'info' | 'update' | 'important'
+}
+
+/** `cloud:announcements`: the signed-in user's, newest first. */
+export interface AnnouncementsEvent {
+  userId: string
+  announcements: Announcement[]
+}
 
 /** Where an in-app update is; sent from main while it downloads and installs. */
 export type UpdateProgress =
@@ -497,7 +642,18 @@ export type GitDiffResult =
   | { ok: true; patch: string; truncated: boolean; changes: GitChange[] }
   | { ok: false; error: string }
 
-export type GitWorktreeResult = { ok: true; dir: string } | { ok: false; error: string }
+export type GitWorktreeResult =
+  | {
+      ok: true
+      dir: string
+      /** Something went another way: offline (started from HEAD), submodules not checked out. */
+      note?: string
+    }
+  | { ok: false; error: string }
+/** What the idle-worktree cleanup did: the folders removed, and why the others stayed. */
+export type GitCleanupResult =
+  | { ok: true; removed: string[]; kept: { dir: string; why: string }[] }
+  | { ok: false; error: string }
 export type GitHeadResult =
   { ok: true; branch: string | null; sha: string } | { ok: false; error: string }
 /** `error`: the setup command failed (its last lines); the worktree is still usable. */
@@ -574,6 +730,77 @@ export interface FolderFacts {
 }
 
 export type GitActionResult = { ok: true; detail: string } | { ok: false; error: string }
+/**
+ * Whether `gh` can make the pull request (else the compare page opens, saying why) and the
+ * form's starting values: title = last commit subject, body = commit subjects since `base`.
+ */
+export type GhState = 'ready' | 'missing' | 'signed-out' | 'not-github'
+export interface PrDraft {
+  gh: GhState
+  branch: string
+  /** The remote's default branch, one of `bases`. */
+  base: string
+  bases: string[]
+  title: string
+  body: string
+}
+export type GitPrDraftResult = { ok: true; draft: PrDraft } | { ok: false; error: string }
+/** `existed`: gh said the branch already had this open pull request. */
+export type GitCreatePrResult =
+  { ok: true; url: string; existed: boolean } | { ok: false; error: string }
+/**
+ * A read-only patch for Last turn / Branch: `base` = the turn's id or `origin/main`; `live` =
+ * the new side is the work tree now (a running turn); `at` = the turn's checkpoint time (s).
+ */
+export type GitSourceDiffResult =
+  | { ok: true; patch: string; truncated: boolean; base: string; live: boolean; at: number | null }
+  | { ok: false; error: string }
+export type PrState = 'open' | 'draft' | 'merged' | 'closed'
+export type CheckState = 'pass' | 'fail' | 'pending' | 'skipped' | 'neutral'
+/** A comment on a pull request or issue; `at` is an ISO time or ''. */
+export interface GhComment {
+  author: string
+  body: string
+  at: string
+}
+/** The branch's pull request as gh reads it (links: https only, the page github.com only). */
+export interface PrView {
+  number: number
+  title: string
+  body: string
+  state: PrState
+  url: string
+  head: string
+  base: string
+  reviewDecision: 'approved' | 'changes-requested' | 'review-required' | null
+  mergeable: 'mergeable' | 'conflicting' | null
+  checks: { name: string; state: CheckState; url: string | null }[]
+  reviews: (GhComment & { state: string })[]
+  comments: GhComment[]
+}
+/** `pr` null: gh found no pull request for the branch, or `gh` says why it can't be asked. */
+export type GitPrViewResult =
+  { ok: true; gh: GhState; pr: PrView | null } | { ok: false; error: string }
+export interface IssueRow {
+  number: number
+  title: string
+  labels: string[]
+  author: string
+  updatedAt: string
+  url: string
+}
+export type GitIssuesResult =
+  { ok: true; gh: GhState; issues: IssueRow[] } | { ok: false; error: string }
+export interface IssueView {
+  number: number
+  title: string
+  body: string
+  author: string
+  labels: string[]
+  comments: GhComment[]
+  url: string
+}
+export type GitIssueResult = { ok: true; issue: IssueView } | { ok: false; error: string }
 /** `existing`: the folder already held a clone of that repository and is used as it is. */
 export type GitCloneResult =
   { ok: true; dir: string; existing: boolean } | { ok: false; error: string }
@@ -733,12 +960,27 @@ export interface WraithApi {
     kill(paneId: string): void
     onData(cb: (e: PtyDataEvent) => void): () => void
     onExit(cb: (e: PtyExitEvent) => void): () => void
+    /** Panes this computer's background host keeps, with their state (the Running page). */
+    list(): Promise<HostPane[]>
+    /**
+     * A pane's screen as the host keeps it (plain text, the visible rows), without attaching:
+     * a second view of a pty another view owns. Never starts a host.
+     */
+    read(paneId: string): Promise<PtyReadResult>
   }
   /** Chat panes (ADR 0002): the CLI runs headless and speaks ChatEvents. */
   chat: {
     start(args: ChatStartArgs): Promise<ChatStartResult>
     /** Copies the conversation to another claude account's dir (the chat must be stopped). */
     moveAccount(paneId: string, toAccountId: string, sessionId: string): Promise<SimpleResult>
+    /** Sessions the project's claude/codex accounts keep for its folders that are no chat yet. */
+    cliSessions(workspaceId: string): Promise<CliSessionsResult>
+    /** One of those sessions as entries for the view. */
+    cliTranscript(
+      workspaceId: string,
+      accountId: string,
+      sessionId: string
+    ): Promise<CliTranscriptResult>
     /** `checkpoint`: the message's id; a checkpoint of the folder is saved before it goes (#170). */
     send(paneId: string, text: string, images: ChatImage[], checkpoint?: string): void
     /** What rewinding the files to before message `turnId` would change (#170). */
@@ -753,6 +995,8 @@ export interface WraithApi {
     setMode(paneId: string, mode: ChatMode): void
     /** Stops the process; `forget` also deletes the saved conversation view. */
     stop(paneId: string, forget: boolean): void
+    /** The chat CLI processes running now, side chats included (the Running page). */
+    alive(): Promise<AliveChat[]>
     onEvent(cb: (m: ChatEventMessage) => void): () => void
     /** The conversation view saved for this pane, as `save` got it. */
     load(paneId: string): Promise<string | null>
@@ -785,6 +1029,11 @@ export interface WraithApi {
     minimize(): void
     maximize(): void
     close(): void
+    /**
+     * Quits the app (Ctrl+Q), asking about running agents as the close button does; Tauri
+     * only.
+     */
+    quit?(): void
     /** Chats work, or none does: main holds sleep off when Settings says so (Tauri only). */
     keepAwake?(on: boolean): void
     /** Main saved a "remember my choice" from the close dialog. */
@@ -830,6 +1079,20 @@ export interface WraithApi {
     onProgress(cb: (p: UpdateProgress) => void): () => void
     /** The user clicked the new-release notification: show the updates section. */
     onShow(cb: () => void): () => void
+  }
+  /**
+   * Checks while the app runs (every 30 minutes, and when the window comes back after 10):
+   * main runs them and sends what they found; the renderer decides what to show.
+   */
+  live: {
+    /** The renderer is listening (`start`) or the window came to the front (`focus`). */
+    poll(reason: 'start' | 'focus'): void
+    onUpdate(cb: (u: UpdateAvailable) => void): () => void
+    onUnsupported(cb: (u: UnsupportedVersion) => void): () => void
+    /** Tauri only (signed in); the Electron build never sends them. */
+    onAnnouncements(cb: (e: AnnouncementsEvent) => void): () => void
+    /** The user clicked an update or note notification. */
+    onReveal(cb: (kind: 'update' | 'note') => void): () => void
   }
   project: {
     /**
@@ -893,11 +1156,25 @@ export interface WraithApi {
     show(paneId: string, sha: string): Promise<GitShowResult>
     /** Opens the pull-request page for the pane's branch in the browser. */
     openPullRequest(paneId: string): Promise<GitActionResult>
+    /** Whether gh can make a pull request here, and the form's starting values. */
+    prDraft(paneId: string): Promise<GitPrDraftResult>
+    /** Pushes the branch if needed, then `gh pr create` in the pane's folder. */
+    createPullRequest(req: GitCreatePrArgs): Promise<GitCreatePrResult>
+    /** The chat's last turn (its checkpoint against its end or now), or the whole branch. */
+    sourceDiff(paneId: string, source: DiffSourceKind): Promise<GitSourceDiffResult>
+    /** The branch's pull request through gh, with checks, reviews and comments. */
+    prView(paneId: string): Promise<GitPrViewResult>
+    /** The repository's open or closed issues through gh (50 at most). */
+    issues(paneId: string, state: 'open' | 'closed'): Promise<GitIssuesResult>
+    /** One issue with its comments. */
+    issue(paneId: string, number: number): Promise<GitIssueResult>
     /** Branch and uncommitted count of a Wraithgrid worktree, before removing it. */
     checkWorktree(
       cwd: string
     ): Promise<{ ok: true; branch: string | null; changed: number } | { ok: false; error: string }>
     removeWorktree(cwd: string, force: boolean): Promise<GitActionResult>
+    /** Removes idle Wraithgrid worktrees that have nothing to lose (Tauri app only). */
+    cleanupWorktrees?(dirs: string[]): Promise<GitCleanupResult>
     /** Clones a repository for a new project (Tauri app only); returns its folder. */
     clone?(url: string, parent: string, branch: string | null): Promise<GitCloneResult>
   }
@@ -927,7 +1204,8 @@ export interface WraithApi {
   /** Theme files in ~/.wraithgrid/themes. Import and export ask for a file; null = canceled. */
   /** A copy of the settings as a file the user picks (#174). null: cancelled. */
   backup: {
-    save(text: string): Promise<SimpleResult | null>
+    /** With `markdownName`: a Markdown file (a plan) instead of the settings. */
+    save(text: string, markdownName?: string): Promise<SimpleResult | null>
     open(): Promise<BackupOpenResult>
   }
   themes: {
@@ -1015,6 +1293,8 @@ export interface WraithApi {
     /** An OS notification about a pane; clicking it brings the window back to that pane. */
     pane(paneId: string, title: string, body: string): void
     onReveal(cb: (paneId: string) => void): () => void
+    /** A newer version or a server note; a click comes back as `live.onReveal(kind)`. */
+    app(kind: 'update' | 'note', title: string, body: string): void
   }
   machines: {
     /** Host names from ~/.ssh/config, for the Add machine field. */
@@ -1035,6 +1315,8 @@ export interface WraithApi {
     take(): Promise<string | null>
     onLink(cb: () => void): () => void
   }
+  /** Read aloud's fallback when the window has no voice of its own: the OS speech command. */
+  speech: SpeechApi
   /**
    * Voice typing in the chat box (Tauri app only): the microphone, turned into text by a local
    * Whisper model that is downloaded once (`download`). Nothing leaves the computer.
@@ -1216,6 +1498,19 @@ export interface VoiceApi {
   onEnded(cb: () => void): () => void
   /** Everything heard so far while recording, re-read every moment (`stop` gives the final text). */
   onPartial(cb: (text: string) => void): () => void
+}
+
+/**
+ * Speaks with the computer's own speech command (Linux spd-say, then espeak-ng; macOS say;
+ * Windows System.Speech). `stopped`: ended by `stop` or by a newer `speak`.
+ */
+export type SpeakResult =
+  { ok: true; stopped: boolean } | { ok: false; error: string; code?: 'unavailable' }
+
+export interface SpeechApi {
+  /** Resolves once it has been said, stopped, or could not start. One at a time. */
+  speak(text: string): Promise<SpeakResult>
+  stop(): Promise<SimpleResult>
 }
 
 /** The relay socket in main (`relay:event`). */

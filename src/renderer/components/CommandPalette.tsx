@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { PANE_STATUS_LABEL } from '@shared/types'
 import { useActions, useApp } from '../app/services'
-import { currentTheme, findPane, type AppState } from '../app/store'
+import { currentTheme, findPane, paneView, type AppState } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { matches } from '../lib/search'
 import { Initial } from './AccountIcon'
@@ -14,6 +14,7 @@ import {
   IconCompose,
   IconDiff,
   IconFolder,
+  IconImport,
   IconClock,
   IconGlobe,
   IconPlay,
@@ -27,8 +28,16 @@ import {
   IconSettings,
   IconSidebar,
   IconSun,
-  IconUserPlus
+  IconUserPlus,
+  IconPin,
+  IconTerminal,
+  IconFork,
+  IconSettle,
+  IconSnooze,
+  IconArrowUp,
+  IconActivity
 } from './icons'
+import { snoozeChoices, wakeLabel } from '../lib/snooze'
 
 interface Item {
   id: string
@@ -40,7 +49,23 @@ interface Item {
   run: () => void
 }
 
-function buildItems(s: AppState): Item[] {
+/** The focused chat's snooze presets: the palette's second step after "Snooze chat…". */
+function snoozeItemsFor(s: AppState, paneId: string): Item[] {
+  const now = Date.now()
+  return snoozeChoices(now, s.config.settings.prefs.snoozePresets).map((c) => ({
+    id: `snooze:${c.id}`,
+    group: 'Commands',
+    label: `Snooze until ${c.label.toLowerCase()}`,
+    sub: wakeLabel(c.at, now),
+    icon: <IconSnooze />,
+    run: () => {
+      s.snoozePane(paneId, c.at)
+      s.closeModal()
+    }
+  }))
+}
+
+function buildItems(s: AppState, openSnooze: (paneId: string) => void): Item[] {
   const { config } = s
   const items: Item[] = []
   for (const ws of config.workspaces) {
@@ -120,6 +145,84 @@ function buildItems(s: AppState): Item[] {
               ])
         ]
       : []),
+    // Pin or unpin the focused chat (the sidebar's Pinned section).
+    ...(() => {
+      const found = s.focusedPaneId ? findPane(config, s.focusedPaneId) : null
+      if (!found) return []
+      const { pane } = found
+      const chat = paneView(config, pane.id) === 'chat'
+      return [
+        ...(chat
+          ? [
+              {
+                id: 'cmd:fork',
+                group: 'Commands' as const,
+                label: `Fork chat: ${pane.title}`,
+                sub: 'A new chat that carries this conversation on',
+                icon: <IconFork />,
+                run: () => {
+                  s.closeModal()
+                  s.forkChat(pane.id, null)
+                }
+              }
+            ]
+          : []),
+        {
+          id: 'cmd:pin',
+          group: 'Commands' as const,
+          label: `${pane.pinned ? 'Unpin' : 'Pin'} chat: ${pane.title}`,
+          sub: found.ws.name,
+          icon: <IconPin />,
+          run: () => {
+            s.togglePin(pane.id)
+            s.closeModal()
+          }
+        },
+        // Settle or snooze it (the sidebar's groups), or bring it back.
+        pane.settled || pane.snoozeUntil
+          ? {
+              id: 'cmd:wake',
+              group: 'Commands' as const,
+              label: `Back to the list: ${pane.title}`,
+              sub: pane.snoozeUntil ? 'snoozed' : 'settled',
+              icon: <IconArrowUp />,
+              run: () => {
+                s.wakePane(pane.id)
+                s.closeModal()
+              }
+            }
+          : {
+              id: 'cmd:settle',
+              group: 'Commands' as const,
+              label: `Settle chat: ${pane.title}`,
+              sub: 'done for now; back on its next turn',
+              icon: <IconSettle />,
+              run: () => {
+                s.settlePane(pane.id)
+                s.closeModal()
+              }
+            },
+        {
+          id: 'cmd:snooze',
+          group: 'Commands' as const,
+          label: 'Snooze chat…',
+          sub: `${pane.title}: hide it until later`,
+          icon: <IconSnooze />,
+          run: () => openSnooze(pane.id)
+        }
+      ]
+    })(),
+    // The project's actions: each opens a terminal in its folder that runs the command.
+    ...(config.workspaces.find((w) => w.id === config.activeWorkspace)?.actions ?? []).map(
+      (a): Item => ({
+        id: `action:${a.id}`,
+        group: 'Commands',
+        label: `Run action: ${a.name}`,
+        sub: a.command,
+        icon: <IconTerminal />,
+        run: () => void s.runProjectAction(config.activeWorkspace, a.id)
+      })
+    ),
     // A project's team (#79): start it, or stop it while its agents run.
     ...config.workspaces
       .filter((w) => w.team.length)
@@ -173,6 +276,27 @@ function buildItems(s: AppState): Item[] {
       icon: <IconClock />,
       run: () => s.setView('scheduled')
     },
+    {
+      id: 'cmd:running',
+      group: 'Commands',
+      label: 'Running processes…',
+      sub: 'Chats, terminals and dev servers in the background, with Stop',
+      icon: <IconActivity />,
+      run: () => s.setView('running')
+    },
+    // Settings → Appearance → Sidebar, without opening Settings.
+    ...(['list', 'cards', 'compact'] as const)
+      .filter((v) => v !== config.settings.prefs.sidebarStyle)
+      .map((v) => ({
+        id: `cmd:side-style-${v}`,
+        group: 'Commands' as const,
+        label: `Sidebar style: ${v === 'list' ? 'List' : v === 'cards' ? 'Cards' : 'Compact'}`,
+        icon: <IconSidebar />,
+        run: () => {
+          s.setPref('sidebarStyle', v)
+          s.closeModal()
+        }
+      })),
     ...(() => {
       const ws = config.workspaces.find((w) => w.id === config.activeWorkspace)
       return ws && !ws.machineId
@@ -187,6 +311,17 @@ function buildItems(s: AppState): Item[] {
           ]
         : []
     })(),
+    ...(config.workspaces.some((w) => w.id === config.activeWorkspace)
+      ? [
+          {
+            id: 'cmd:cli-sessions',
+            group: 'Commands' as const,
+            label: 'Import a session from claude/codex…',
+            icon: <IconImport />,
+            run: () => s.openCliSessions()
+          }
+        ]
+      : []),
     {
       id: 'cmd:new-project',
       group: 'Commands',
@@ -291,12 +426,20 @@ export function CommandPalette() {
   const state = useApp((s) => s)
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
+  /** "Snooze chat…" picked: the list is that chat's snooze presets. */
+  const [snoozing, setSnoozing] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
   const items = useMemo(() => {
-    const all = buildItems(state)
+    const all = snoozing
+      ? snoozeItemsFor(state, snoozing)
+      : buildItems(state, (paneId) => {
+          setSnoozing(paneId)
+          setQuery('')
+          setCursor(0)
+        })
     return query.trim() ? all.filter((i) => matches(query, `${i.label} ${i.sub ?? ''}`)) : all
-  }, [state, query])
+  }, [state, query, snoozing])
   const at = Math.min(cursor, items.length - 1)
 
   const move = (to: number): void => {
@@ -326,7 +469,9 @@ export function CommandPalette() {
           <IconSearch />
           <input
             value={query}
-            placeholder="Search panes, projects, accounts and commands"
+            placeholder={
+              snoozing ? 'Snooze until…' : 'Search panes, projects, accounts and commands'
+            }
             aria-label="Search"
             aria-controls="cp-list"
             aria-activedescendant={items[at] ? `cp-${at}` : undefined}
@@ -356,7 +501,10 @@ export function CommandPalette() {
                   onClick={() => item.run()}
                 >
                   <span className="cp-ic">{item.icon}</span>
-                  <span className="cp-tx">
+                  <span
+                    className="cp-tx"
+                    title={item.sub ? `${item.label}\n${item.sub}` : item.label}
+                  >
                     <span className="cp-lb">{item.label}</span>
                     {item.sub ? <span className="cp-sb">{item.sub}</span> : null}
                   </span>

@@ -1,5 +1,5 @@
 // The settings screen's pages (#174). An option is listed here once it does something.
-import { useId, useMemo, useState, type FC } from 'react'
+import { useId, useMemo, useState, type FC, type KeyboardEvent } from 'react'
 import {
   CHAT_EFFORTS,
   CHAT_MODE_HINT,
@@ -10,8 +10,8 @@ import {
 } from '@shared/chat'
 import { contractHome } from '@shared/paths'
 import { UI_ZOOM_STEPS, stepZoom, type AutoSwitchMode, type CloseMode } from '@shared/types'
-import { chord } from '../../app/shortcuts'
-import { useActions, useApp, useServices } from '../../app/services'
+import { IS_MAC, chord } from '../../app/shortcuts'
+import { useActions, useApp, usePref, useServices } from '../../app/services'
 import { useCloud } from '../../app/cloud'
 import { playSound } from '../../lib/sounds'
 import { UpdatesCard, WhatsNew } from '../AboutView'
@@ -53,12 +53,14 @@ import {
   PaletteRow,
   SharedRow,
   ShellRow,
-  ShortcutsRow,
   ThemeRow
 } from './OldRows'
+import { KeymapList } from './KeymapRows'
 import type { SettingsPageId } from '../../lib/settings-page'
+import type { SidebarStyle } from '../../lib/sidebar-style'
 import { Row, Stepper, Switch, item, prefPick, prefStep, prefSwitch, type Item } from './rows'
 import { ExportRow, ImportRow, LocationRow, ResetRow, SystemDetailsRow } from './DataRows'
+import { CliArgsRow, ReadVoiceRow, SnoozePresetsRow } from './ExtraRows'
 
 export interface SettingsPage {
   id: SettingsPageId
@@ -262,6 +264,106 @@ function VolumeRow() {
         />
         <span className="set-volume-n">{value}%</span>
       </span>
+    </Row>
+  )
+}
+
+/** Appearance → Contrast: muted text and lines, toward the text or the background. */
+function ContrastRow() {
+  const actions = useActions()
+  const value = useApp((s) => s.config.settings.prefs.contrast)
+  return (
+    <Row title="Contrast" desc="Faint text and lines: 100% is the theme's own.">
+      <span className="set-volume">
+        <input
+          type="range"
+          aria-label="Contrast"
+          min={50}
+          max={200}
+          step={10}
+          value={value}
+          onChange={(e) => actions.setPref('contrast', Number(e.target.value))}
+        />
+        <span className="set-volume-n">{value}%</span>
+      </span>
+    </Row>
+  )
+}
+
+/** Appearance → Sidebar: how chat rows look, with a small drawing of each style. */
+const SIDE_STYLES: { value: SidebarStyle; label: string; desc: string }[] = [
+  { value: 'list', label: 'List', desc: 'One line per chat' },
+  { value: 'cards', label: 'Cards', desc: 'Title, then state and branch' },
+  { value: 'compact', label: 'Compact', desc: 'Short rows for many chats' }
+]
+
+function SideStylePreview({ style }: { style: SidebarStyle }) {
+  if (style === 'cards')
+    return (
+      <span className="ss-pv cards" aria-hidden="true">
+        {[0, 1].map((n) => (
+          <span key={n} className="ss-card">
+            <span className="ss-row">
+              <span className="ss-mk" />
+              <i className="t" />
+            </span>
+            <i className="m" />
+          </span>
+        ))}
+      </span>
+    )
+  const rows = style === 'compact' ? 6 : 4
+  return (
+    <span className={`ss-pv ${style}`} aria-hidden="true">
+      {Array.from({ length: rows }, (_, n) => (
+        <span key={n} className="ss-row">
+          {style === 'list' ? <span className="ss-mk" /> : null}
+          <i />
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function SidebarStyleRow() {
+  const id = useId()
+  const actions = useActions()
+  const value = usePref('sidebarStyle')
+  const pick = (v: SidebarStyle): void => actions.setPref('sidebarStyle', v)
+  const onKey = (e: KeyboardEvent<HTMLDivElement>): void => {
+    const step =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? -1
+          : 0
+    if (!step) return
+    e.preventDefault()
+    const at = SIDE_STYLES.findIndex((o) => o.value === value)
+    const next = SIDE_STYLES[(at + step + SIDE_STYLES.length) % SIDE_STYLES.length]!
+    pick(next.value)
+    e.currentTarget.querySelector<HTMLElement>(`[data-v='${next.value}']`)?.focus()
+  }
+  return (
+    <Row title="Sidebar" desc="How chats are listed in the sidebar." id={id} stack>
+      <div className="ss-pick" role="radiogroup" aria-labelledby={id} onKeyDown={onKey}>
+        {SIDE_STYLES.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            className="ss-opt"
+            data-v={o.value}
+            aria-checked={value === o.value}
+            tabIndex={value === o.value ? 0 : -1}
+            title={o.desc}
+            onClick={() => pick(o.value)}
+          >
+            <SideStylePreview style={o.value} />
+            <span>{o.label}</span>
+          </button>
+        ))}
+      </div>
     </Row>
   )
 }
@@ -520,7 +622,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     id: 'general',
     group: 'App',
     label: 'General',
-    desc: 'Starting, closing and folders.',
+    desc: 'Starting, quitting, the sidebar and folders.',
     icon: IconSettings,
     sections: [
       {
@@ -543,14 +645,80 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'keepAwake',
             'Keep the computer awake while agents work',
             'The screen may still turn off.'
+          ),
+          prefSwitch(
+            'inAppToasts',
+            'Notes in the window',
+            'A small note in the corner when another chat finishes, needs approval or nears its limit.'
           )
         ]
+      },
+      {
+        title: 'Quitting and deleting',
+        items: [
+          prefPick(
+            'quitKey',
+            `Quit with ${chord(['mod', 'Q'])}`,
+            ['At once', 'Hold it a moment', 'Press it twice'],
+            IS_MAC
+              ? 'Asks about running agents as closing the window does.'
+              : 'Asks about running agents as closing the window does. A terminal keeps Ctrl+Q.'
+          ),
+          prefSwitch(
+            'confirmDeleteChat',
+            'Confirm before deleting a chat',
+            'A deleted chat cannot be reopened.'
+          )
+        ]
+      },
+      {
+        title: 'Sidebar',
+        items: [
+          prefPick(
+            'projectOrder',
+            'Project order',
+            ['Manual', 'Recent activity', 'Created'],
+            'Projects can be dragged in Manual only.'
+          ),
+          prefPick(
+            'chatOrder',
+            'Chat order',
+            ['Recent activity', 'Created'],
+            'The chats under each project.'
+          ),
+          prefSwitch(
+            'workingSection',
+            'Working section',
+            'Every chat that works or waits for approval, at the top.'
+          ),
+          prefPick(
+            'usageShows',
+            'Usage shows',
+            ['Used', 'Left'],
+            'The limit bars and numbers here and in the top bar.'
+          )
+        ]
+      },
+      {
+        title: 'Time',
+        items: [prefPick('clock', 'Clock', ['System', '12-hour', '24-hour'], 'Every time shown.')]
       },
       {
         title: 'Folders',
         items: [
           item('Default working directory', FolderRow, 'folder cwd'),
           item('Pinned folders', PinnedRow)
+        ]
+      },
+      {
+        title: 'Background activity',
+        items: [
+          prefPick(
+            'activity',
+            'Background activity',
+            ['Balanced', 'Performance', 'Battery saver'],
+            'How often git and usage are checked. Battery saver checks less, and not while the window is hidden.'
+          )
         ]
       }
     ]
@@ -577,13 +745,36 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           prefPick('uiCorners', 'Corners', ['From theme', 'Small', 'Medium', 'Large']),
           prefPick('paneStyle', 'Panes', ['One sheet', 'Separate cards']),
           prefPick('uiMotion', 'Animations', ['From theme', 'On', 'Faster', 'Off']),
+          prefPick('chatLayout', 'Chat layout', ['From theme', 'Centered lane', 'Classic']),
+          item('Contrast', ContrastRow, 'muted faint lines text'),
+          prefSwitch('fontSmoothing', 'Smooth text', 'Off: the system draws text its own way.'),
           prefSwitch('translucentMenus', 'Translucent menus', 'Can be slow on some graphics.')
+        ]
+      },
+      {
+        title: 'Chats',
+        items: [
+          prefPick('chatWidth', 'Chat width', ['Comfortable', 'Wide', 'Full width']),
+          prefPick(
+            'effortDisplay',
+            'Effort in the message box',
+            ['Name', 'Bars'],
+            'Bars as a narrow message box shows them.'
+          ),
+          prefPick('codeFont', 'Code font', ['From theme'], 'Code in chats.'),
+          prefPick(
+            'codeTextSize',
+            'Code text size',
+            ['From theme', '11 px', '12 px', '13 px', '14 px', '15 px'],
+            'Code blocks, commands and diffs in chats.'
+          )
         ]
       },
       {
         title: 'Around the chats',
         items: [
           prefSwitch('showUsageCard', 'Usage in the sidebar'),
+          item('Sidebar', SidebarStyleRow, 'sidebar style list cards compact rows chats'),
           prefSwitch('showChatCounts', 'Chat counts on projects'),
           prefSwitch('statusBar', 'Status bar', 'Counts, version and shortcuts.')
         ]
@@ -627,9 +818,15 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     id: 'keyboard',
     group: 'App',
     label: 'Keyboard',
-    desc: 'Change the keys of an app shortcut.',
+    desc: 'The key of every command, and where it works.',
     icon: IconKeyboard,
-    sections: [{ items: [item('Keyboard shortcuts', ShortcutsRow, 'keys binding')] }]
+    sections: [
+      {
+        items: [
+          item('Keyboard shortcuts', KeymapList, 'keys binding chord keymap focus F6 when terminal')
+        ]
+      }
+    ]
   },
   {
     id: 'accounts',
@@ -660,7 +857,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           prefPick(
             'sendWith',
             'Send with',
-            ['Enter', chord(['mod', 'Enter'])],
+            ['Enter', chord(['mod', 'Enter']), `Enter, ${chord(['mod', 'Enter'])} past one line`],
             'The other one starts a new line.'
           ),
           prefPick(
@@ -674,6 +871,11 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'Voice typing language',
             ['Detect', 'English', 'Khmer', 'French', 'German', 'Spanish', 'Japanese', 'Chinese'],
             'A chosen one is faster and steadier than detecting it.'
+          ),
+          prefSwitch(
+            'slashSkills',
+            'Skills in the / menu',
+            'Off: Wraithgrid and built-in commands only. Typing $ still lists codex skills.'
           )
         ]
       },
@@ -690,8 +892,72 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           ]),
           prefPick('thinkingView', 'Thinking', ['Collapsed', 'Hidden', 'Open']),
           prefPick('toolView', 'Tool calls', ['Collapsed', 'Open']),
+          prefPick(
+            'chatToolCalls',
+            'Tool calls shown',
+            ['All', 'Hide successful', 'Zen', 'Hide all'],
+            'Zen keeps only the answers, questions, failures and the files changed. Hide all keeps a line per run.'
+          ),
           prefSwitch('wrapCode', 'Wrap long code lines'),
           prefSwitch('showTimes', 'Show message times', 'For messages from now on.')
+        ]
+      },
+      {
+        title: 'Accessibility',
+        items: [
+          prefPick(
+            'announce',
+            'Screen readers hear',
+            ['The state', 'The state and answers', 'Everything'],
+            "Working, done and approvals; then each answer's start; then each step."
+          ),
+          prefSwitch(
+            'titleStatus',
+            'Chat state in the window title',
+            'Working or Approval, for the chat in focus.'
+          )
+        ]
+      },
+      {
+        title: 'Settle and snooze',
+        items: [
+          item('Snooze menu', SnoozePresetsRow, 'snooze presets later remind'),
+          prefPick(
+            'autoSettleDays',
+            'Settle idle chats',
+            [
+              'Never',
+              'After a day',
+              'After 3 days',
+              'After a week',
+              'After 2 weeks',
+              'After 30 days'
+            ],
+            'Chats with no turn for that long. Never pinned ones, or ones working or waiting for you.'
+          )
+        ]
+      },
+      {
+        title: 'Voice and read aloud',
+        items: [
+          prefSwitch(
+            'voiceTranslate',
+            'Translate voice typing to English',
+            'Speak any language; English goes into the box.'
+          ),
+          prefSwitch(
+            'voiceFillers',
+            'Remove filler words',
+            'Um, uh, erm and ah are left out of what goes into the box.'
+          ),
+          prefPick(
+            'voiceUnload',
+            'Free the speech model when idle',
+            ['Never', 'After 2 minutes', 'After 5 minutes', 'After 15 minutes', 'After an hour'],
+            'Frees its memory. Loading it again takes a second or two.'
+          ),
+          prefPick('readSpeed', 'Read aloud speed', ['0.8×', 'Normal', '1.25×', '1.5×']),
+          item('Read aloud voice', ReadVoiceRow, 'speech speak tts')
         ]
       }
     ]
@@ -710,6 +976,12 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           item('Switch account', AutoSwitchRow, 'auto'),
           item('Counts as reached at', SwitchAtRow, 'percent threshold'),
           prefPick('switchOrder', 'Switch order', ['Order in Accounts', 'Most room left']),
+          prefPick(
+            'atLimitNoAccount',
+            'When no account has room',
+            ['Stop', 'Carry on at the reset', 'Snooze until the reset'],
+            'Carry on sends "Continue." to a turn the limit cut off, once the limit resets while Wraithgrid is open.'
+          ),
           prefPick(
             'warnAt',
             'Warn me at',
@@ -748,6 +1020,11 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
         items: [
           item('claude binary', ClaudeBinaryRow, 'path override'),
           item('Other agent CLIs', CliPathsRow, 'codex gemini agy opencode cursor copilot path'),
+          item(
+            'Extra arguments for chats',
+            CliArgsRow,
+            'flags options launch args claude codex agy'
+          ),
           item('Shared instructions and skills', SharedRow, 'CLAUDE.md AGENTS.md brain')
         ]
       },
@@ -836,6 +1113,29 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'When the last chat on a worktree closes',
             ['Ask', 'Keep the folder', 'Remove the folder'],
             'The branch and its commits stay. Uncommitted work is never removed without asking.'
+          ),
+          prefPick(
+            'newChatWhere',
+            'New chats start',
+            ['In the project folder', 'On a new branch'],
+            'What "Work on a new branch" in New chat starts as.'
+          ),
+          prefSwitch(
+            'worktreeFromRemote',
+            'Branch from the remote',
+            "New branches start from origin's default branch, fetched first. Offline, from this folder's commit."
+          ),
+          prefPick(
+            'worktreeSubmodules',
+            'Submodules',
+            ['Leave out', 'Check out, nested ones too', 'Check out, top level only'],
+            'In new worktrees.'
+          ),
+          prefPick(
+            'worktreeCleanupDays',
+            'Remove idle worktrees',
+            ['Never', 'After 7 days', 'After 30 days', 'After 90 days'],
+            'Only ones Wraithgrid made, with every chat closed or settled, nothing uncommitted and no commit that is only there. The branch stays.'
           )
         ]
       },
@@ -843,6 +1143,18 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
         title: 'Changes panel',
         items: [
           prefPick('diffLayout', 'Diff layout', ['Unified', 'Split']),
+          prefPick(
+            'diffColors',
+            'Diff colors',
+            ['Green and red', 'Blue and orange'],
+            'Blue and orange stay apart for red–green color blindness.'
+          ),
+          prefSwitch('diffCollapsed', 'Files start collapsed'),
+          prefSwitch(
+            'openChangesAfterTurn',
+            'Open after a turn that edits files',
+            "Shows the chat's Last turn, for the chat you are in."
+          ),
           prefSwitch('diffIgnoreWhitespace', 'Ignore whitespace changes'),
           prefSwitch('confirmPush', 'Confirm before push')
         ]
@@ -944,6 +1256,12 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'backgroundDownload',
             'Download updates in the background',
             'Installed when you restart.'
+          ),
+          prefPick(
+            'updateAlerts',
+            'Update alerts',
+            ['Bar and notification', 'Bar only', 'Off'],
+            'When a new version or a note from Wraithgrid arrives while the app is open. Off leaves the status bar item only.'
           ),
           item('Send feedback', FeedbackRow, 'bug idea report attach'),
           item('System details', SystemDetailsRow, 'report problem copy'),
