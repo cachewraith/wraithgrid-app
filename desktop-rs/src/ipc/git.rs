@@ -18,13 +18,14 @@ use wraithgrid_core::paths::{
 };
 use wraithgrid_core::prefs;
 use wraithgrid_git::{
-    add_worktree_from, branch_diff, check_worktree, clone_repo, commit_all, commit_files,
-    compare_trees, copy_setup_files, create_pull_request, discard_file, discard_runner,
-    folder_facts, gh_cli, git_diff, git_log, git_show, git_status, head_commit, is_own_worktree,
-    issue_list, issue_view, keep_runner, list_branches, pr_draft, pr_view, pull_branch,
-    pull_request_link, push_branch, remove_worktree, snapshot_tree, suggest_setup_command,
-    switch_branch, top_level_names, turn_diff, valid_commit_id, FolderFacts, GitCli, GitStatus,
-    KeepHow, PrRequest, SwitchTarget, Unavailable, WorktreeFrom, PR_BODY_MAX, PR_TITLE_MAX,
+    add_worktree_with, branch_diff, check_worktree, cleanup_worktree, clone_repo, commit_all,
+    commit_files, compare_trees, copy_setup_files, create_pull_request, discard_file,
+    discard_runner, folder_facts, gh_cli, git_diff, git_log, git_show, git_status, head_commit,
+    is_own_worktree, issue_list, issue_view, keep_runner, list_branches, pr_draft, pr_view,
+    pull_branch, pull_request_link, push_branch, remove_worktree, snapshot_tree,
+    suggest_setup_command, switch_branch, top_level_names, turn_diff, valid_commit_id, FolderFacts,
+    GitCli, GitStatus, KeepHow, PrRequest, Submodules, SwitchTarget, Unavailable, WorktreeFrom,
+    WorktreeOptions, PR_BODY_MAX, PR_TITLE_MAX,
 };
 
 use super::fail;
@@ -107,6 +108,81 @@ fn own_worktree(cwd: &str) -> Option<PathBuf> {
     let inside = dunce::canonicalize(worktrees_root(&home))
         .is_ok_and(|root| is_strictly_inside(&dir, &root));
     (inside || is_own_worktree(&dir)).then_some(dir)
+}
+
+/// The git for a new worktree: one that fetches first (Settings → from the remote) must fail
+/// rather than wait for an ssh host-key or passphrase answer nobody can type.
+fn worktree_git(fetches: bool) -> GitCli {
+    let mut git = GitCli::default();
+    if fetches
+        && std::env::var_os("GIT_SSH_COMMAND").is_none()
+        && std::env::var_os("GIT_SSH").is_none()
+    {
+        git.env
+            .push(("GIT_SSH_COMMAND".into(), "ssh -o BatchMode=yes".into()));
+    }
+    git
+}
+
+/// Idle worktree cleanup (`git:worktreeCleanup`): the window names worktrees whose chats are
+/// all closed or settled; each must also be in this process's own view of things (no open,
+/// unsettled pane on it) and pass every git check in `cleanup_worktree`. Days come from the
+/// config, never the window.
+fn cleanup_worktrees(cfg: &Config, dirs: Vec<String>) -> Value {
+    let days = prefs::number(&cfg.settings.prefs, "worktreeCleanupDays");
+    if days <= 0 {
+        return json!({ "ok": true, "removed": [], "kept": [] });
+    }
+    let home = home_dir();
+    let mut roots = vec![worktrees_root(&home)];
+    if let Ok(chosen) =
+        new_worktrees_root(&home, prefs::text(&cfg.settings.prefs, "worktreeFolder"))
+    {
+        roots.push(chosen);
+    }
+    let real = |p: &std::path::Path| dunce::canonicalize(p).ok();
+    let in_use: Vec<PathBuf> = cfg
+        .workspaces
+        .iter()
+        .flat_map(|w| w.panes.iter())
+        .filter(|p| !p.settled)
+        .filter_map(|p| real(&resolve_user_path(&p.cwd, &home)))
+        .collect();
+    let idle_ms = days * 86_400_000;
+    let now = wraithgrid_git::now_ms();
+    let (mut removed, mut kept) = (Vec::new(), Vec::new());
+    for d in dirs {
+        let dir = resolve_user_path(&d, &home);
+        let Some(real_dir) = real(&dir) else {
+            kept.push(json!({ "dir": d, "why": "not there" }));
+            continue;
+        };
+        if in_use
+            .iter()
+            .any(|u| u == &real_dir || u.starts_with(&real_dir))
+        {
+            kept.push(json!({ "dir": d, "why": "a chat is open on it" }));
+            continue;
+        }
+        let Some(root) = roots
+            .iter()
+            .find(|r| real(r).is_some_and(|r| is_strictly_inside(&real_dir, &r)))
+        else {
+            kept.push(json!({ "dir": d, "why": "outside the worktree folder" }));
+            continue;
+        };
+        match cleanup_worktree(&GitCli::default(), &real_dir, root, idle_ms, now) {
+            Ok(()) => {
+                eprintln!(
+                    "wraithgrid: removed idle worktree {}",
+                    contract_home(&real_dir.to_string_lossy(), &home.to_string_lossy())
+                );
+                removed.push(d);
+            }
+            Err(why) => kept.push(json!({ "dir": d, "why": why })),
+        }
+    }
+    json!({ "ok": true, "removed": removed, "kept": kept })
 }
 
 /// The git for a clone: a big repository takes far longer than a push, and ssh must fail
@@ -300,8 +376,15 @@ pub async fn handle(
                 Some(_) => return invalid(fail("Could not create the worktree")),
             };
             let home = home_dir();
-            let chosen = config(app);
-            let chosen = prefs::text(&chosen.settings.prefs, "worktreeFolder");
+            let cfg = config(app);
+            let opts = WorktreeOptions {
+                from_remote: prefs::flag(&cfg.settings.prefs, "worktreeFromRemote"),
+                submodules: Submodules::parse(prefs::text(
+                    &cfg.settings.prefs,
+                    "worktreeSubmodules",
+                )),
+            };
+            let chosen = prefs::text(&cfg.settings.prefs, "worktreeFolder");
             let root = match new_worktrees_root(&home, chosen) {
                 Ok(root) => root,
                 Err(e) => return Some(Ok(fail(e))),
@@ -314,19 +397,21 @@ pub async fn handle(
                     let branch = branch.to_string();
                     let b = branch.clone();
                     let r = blocking(move || {
-                        add_worktree_from(
-                            &GitCli::default(),
+                        add_worktree_with(
+                            &worktree_git(opts.from_remote),
                             &cwd,
                             &b,
                             &root,
                             reuse,
                             from,
                             base.as_deref(),
+                            opts,
                         )
                     })
                     .await;
                     match r {
-                        Ok(dir) => {
+                        Ok(made) => {
+                            let (dir, note) = (made.dir, made.note);
                             let dir =
                                 contract_home(&dir.to_string_lossy(), &home.to_string_lossy());
                             let new = if from == WorktreeFrom::New {
@@ -335,7 +420,10 @@ pub async fn handle(
                                 ""
                             };
                             eprintln!("wraithgrid: created worktree {dir} on {new}branch {branch}");
-                            json!({ "ok": true, "dir": dir })
+                            match note {
+                                Some(note) => json!({ "ok": true, "dir": dir, "note": note }),
+                                None => json!({ "ok": true, "dir": dir }),
+                            }
                         }
                         Err(e) => fail(e),
                     }
@@ -561,6 +649,26 @@ pub async fn handle(
                 },
             })
             .await
+        }
+        "git:worktreeCleanup" => {
+            let Some(dirs) = payload
+                .get("dirs")
+                .and_then(Value::as_array)
+                .filter(|a| a.len() <= 200)
+                .and_then(|a| {
+                    a.iter()
+                        .map(|v| {
+                            v.as_str()
+                                .filter(|s| !s.is_empty() && s.len() <= 4 * 4096)
+                                .map(String::from)
+                        })
+                        .collect::<Option<Vec<_>>>()
+                })
+            else {
+                return invalid(fail("Could not clean up worktrees"));
+            };
+            let cfg = config(app);
+            blocking(move || cleanup_worktrees(&cfg, dirs)).await
         }
         "git:worktreeRemove" => {
             let (Some(cwd), Some(force)) = (

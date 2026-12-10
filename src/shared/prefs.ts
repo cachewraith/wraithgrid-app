@@ -90,6 +90,29 @@ export const PREFS = {
   diffLayout: one('unified', 'split'),
   diffIgnoreWhitespace: bool(false),
   confirmPush: bool(true),
+  diffColors: one('red-green', 'blue-orange'),
+  diffCollapsed: bool(false),
+  openChangesAfterTurn: bool(false),
+  newChatWhere: one('folder', 'worktree'),
+  worktreeFromRemote: bool(false),
+  worktreeSubmodules: one('none', 'recursive', 'top'),
+  worktreeCleanupDays: num(0, 0, 7, 30, 90),
+  // Chats: the Snooze menu (`Nm`, `Nh`, `HH:MM`, `tomorrow HH:MM`, `mon HH:MM`), settling, limits
+  snoozePresets: text(200, '1h, 18:00, tomorrow 09:00, mon 09:00'),
+  autoSettleDays: num(0, 0, 1, 3, 7, 14, 30),
+  atLimitNoAccount: one('stop', 'resumeAtReset', 'snoozeUntilReset'),
+  // Voice typing and Read aloud (readSpeed in percent)
+  voiceTranslate: bool(false),
+  voiceFillers: bool(false),
+  voiceUnload: one('never', '2m', '5m', '15m', '1h'),
+  readSpeed: num(100, 80, 100, 125, 150),
+  readVoice: text(100),
+  // Background activity: how often git and usage are polled
+  activity: one('balanced', 'performance', 'battery'),
+  // Extra arguments for chat CLIs, after Wraithgrid's own (src/shared/cli-args.ts)
+  cliArgsClaude: text(1000),
+  cliArgsCodex: text(1000),
+  cliArgsAgy: text(1000),
   // Web access
   unpairIdleDays: num(0, 0, 30, 90),
   // Data and storage (0: keep all)

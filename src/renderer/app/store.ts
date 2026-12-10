@@ -42,7 +42,8 @@ import type {
   ChatImage,
   ChatModel
 } from '@shared/chat'
-import { baseName, contractHome, slugify } from '@shared/paths'
+import { baseName, contractHome, expandHome, slugify } from '@shared/paths'
+import { activityInterval, activityPaused } from '@shared/background-activity'
 import { PROJECT_ICON_ID } from '@shared/project-icons'
 import { defaultConfig } from '@shared/schema'
 import { type AccountLimits, EMPTY_USAGE, type UsageData } from '@shared/usage'
@@ -102,7 +103,7 @@ const SCHEDULE_TICK_MS = 15_000
 /** Settle and snooze offer Undo for this long. */
 const HIDE_UNDO_MS = 5000
 /** A chat closed to History comes back unpinned, unsettled and awake. */
-const UNLISTED = { pinned: false, settled: false, snoozeUntil: null } as const
+const UNLISTED = { pinned: false, settled: false, snoozeUntil: null, lastTurnAt: null } as const
 import {
   isWorktreeCwd,
   maybeWorktreeCwd,
@@ -135,7 +136,7 @@ import {
   touchesFiles,
   type RewindMode
 } from '../lib/rewind'
-import { decideSwitch, nextAccount, peakUse } from '../lib/auto-switch'
+import { decideSwitch, isLimitError, nextAccount, peakUse } from '../lib/auto-switch'
 import {
   dueAction,
   nextRun,
@@ -155,7 +156,10 @@ import { lastReplyText, titleFromReply } from '../lib/chat-title'
 import { makeQuote, splitQuotes, withQuotes } from '../lib/quotes'
 import { clearDraft, loadDraft, localStore, saveDraft } from '../lib/drafts'
 import { actionInput, upsertAction } from '../lib/project-actions'
-import { dueSnoozes, isWakeChange, wakeLabel, wakePatch } from '../lib/snooze'
+import { autoSettleIds, dueSnoozes, isWakeChange, wakeLabel, wakePatch } from '../lib/snooze'
+import { RESUME_TEXT, atLimitPlan, dueResumes, limitResetAt } from '../lib/at-limit'
+import { CLEANUP_EVERY_MS, cleanupCandidates, cleanupNotice } from '../lib/worktree-cleanup'
+import { lastTurnEdits } from '../lib/turn-edits'
 import { KeepAwake, isWorking } from '../lib/keep-awake'
 import { deriveStatus, lastErrorLine } from '../lib/status'
 import { setShortcutBindings } from './shortcuts'
@@ -343,7 +347,7 @@ export interface AppState {
   /** Switches waiting for an answer, one dialog at a time, oldest first (#161). */
   switchAsks: SwitchAsk[]
   /** What was just removed and can be put back, for a few seconds; only the latest. */
-  undo: { id: string; text: string; run: () => void; ms?: number } | null
+  undo: { id: string; text: string; run: () => void; ms?: number; plain?: boolean } | null
   focusedPaneId: string | null
   /** The pane under the pointer (the sidebar's usage follows it). */
   hoverPaneId: string | null
@@ -438,6 +442,11 @@ export interface AppState {
   wakePane(paneId: string): void
   /** Brings back the chats whose snooze has run out. */
   tickSnoozes(): void
+  /**
+   * Every schedule tick: chats that carry on at their limit's reset, auto-settle of idle chats
+   * and (once a day) the idle-worktree cleanup, each as Settings has them.
+   */
+  tickChats(): void
   /** Adds a project action, or replaces the one with its id (max PROJECT_ACTIONS_MAX). */
   saveProjectAction(wsId: string, action: ProjectAction): void
   removeProjectAction(wsId: string, actionId: string): void
@@ -944,6 +953,10 @@ export function createAppStore({
   const awake = new KeepAwake((on) => api.window.keepAwake?.(on))
   /** Worktree setups still running (#168), by folder: a chat's first message waits for its own. */
   const setups = new Map<string, Promise<void>>()
+  /** Chats that carry on by themselves when their account's limit resets, by when (ms). */
+  const resumes = new Map<string, number>()
+  /** When the idle-worktree cleanup last ran (ms): at most once a day. */
+  let cleanedAt = 0
 
   /** False only when the CLI's model list says the chosen model has no effort levels. */
   const takesEffort = (models: ChatModel[], model: string | null): boolean => {
@@ -1287,6 +1300,7 @@ export function createAppStore({
         drawer: null,
         settled: false,
         snoozeUntil: null,
+        lastTurnAt: null,
         ...input.team
       }
       spawned.add(id)
@@ -1877,6 +1891,7 @@ export function createAppStore({
             return
           }
           nameFromReply(paneId, e.error)
+          afterTurn(paneId)
           if (e.usage && !usageTimer) {
             // Main has recorded the turn by now; read it back once things settle.
             usageTimer = setTimeout(() => {
@@ -1900,10 +1915,53 @@ export function createAppStore({
           if (title) patchPane(paneId, { title })
         }
 
+        // A turn ended: its time (auto-settle reads it), and with Settings → Open Changes after
+        // a turn, the focused chat's Changes panel on Last turn when the turn edited files.
+        const afterTurn = (paneId: string): void => {
+          const found = findPane(get().config, paneId)
+          if (!found) return
+          patchPane(paneId, { lastTurnAt: now() })
+          const s = get()
+          if (!s.config.settings.prefs.openChangesAfterTurn || s.focusedPaneId !== paneId) return
+          if (found.ws.machineId) return
+          const home = s.info.homeDir
+          const agentDir = accountById(s.config, found.pane.accountId)?.configDir ?? ''
+          const edits = lastTurnEdits(
+            chat.thread(paneId).items,
+            expandHome(found.pane.cwd, home),
+            expandHome(agentDir, home)
+          )
+          if (edits) s.openDiffSource(paneId, 'turn')
+        }
+
+        // At the limit with no account to move to (Settings → Usage and limits): carry on by
+        // itself when the limit resets, or snooze the chat until then. Stop: nothing (as before).
+        const atLimit = (paneId: string, from: Account, error: string | null): void => {
+          const s = get()
+          const mode = s.config.settings.prefs.atLimitNoAccount
+          if (mode === 'stop') return
+          const t = now()
+          const limits = s.usage.limits[from.id]
+          const hit = isLimitError(error)
+          const full = (peakUse(limits, t)?.pct ?? 0) >= 100
+          const resetAt = limitResetAt(limits, t, s.config.settings.autoSwitchAt, hit)
+          const plan = atLimitPlan(mode, resetAt, t, hit, full)
+          if (plan.kind === 'resume') {
+            resumes.set(paneId, plan.at)
+            chat.notice(
+              paneId,
+              'info',
+              `Carries on by itself at ${wakeLabel(plan.at, t)}, when the limit resets.`
+            )
+          } else if (plan.kind === 'snooze') get().snoozePane(paneId, plan.at)
+        }
+
         // After a turn, a chat at its account's limit carries on as the next account of its CLI
         // with room (#61), once the user says so unless switching is set to happen on its own (#161).
         const autoSwitch = async (paneId: string, error: string | null): Promise<void> => {
-          if (get().config.settings.autoSwitchMode === 'off' || switching.has(paneId)) return
+          const off = get().config.settings.autoSwitchMode === 'off'
+          if (switching.has(paneId)) return
+          if (off && get().config.settings.prefs.atLimitNoAccount === 'stop') return
           // The turn's end and "not busy" come as separate messages: let the turn settle.
           for (let i = 0; i < 40 && chat.thread(paneId).busy; i++)
             await new Promise((r) => setTimeout(r, 50))
@@ -1922,6 +1980,11 @@ export function createAppStore({
             s.config.settings.autoSwitchAt,
             error
           )
+          // Switching off: no account to move to; only what to do at the limit.
+          if (off) {
+            if (d.kind !== 'stay') atLimit(paneId, from, error)
+            return
+          }
           const ask = s.config.settings.autoSwitchMode === 'ask'
           if (d.kind === 'stay') {
             toldNoneLeft.delete(paneId)
@@ -1929,6 +1992,7 @@ export function createAppStore({
             return
           }
           if (d.kind === 'none-left') {
+            atLimit(paneId, from, error)
             if (toldNoneLeft.has(paneId)) return
             toldNoneLeft.add(paneId)
             if (ask)
@@ -2012,17 +2076,23 @@ export function createAppStore({
         api.window.onCloseMode((onWindowClose) => get().updateSettings({ onWindowClose }))
         api.cli.onAction((id, action) => api.cli.reply(id, runCliAction(action)))
         // git can take up to its 15 s timeout on a slow repo: polls must not stack (#141).
+        // Settings → Background activity sets the pace (and battery skips while hidden).
         let gitPolling = false
-        setInterval(() => {
-          if (gitPolling) return
+        const gitTick = (): void => {
+          const activity = get().config.settings.prefs.activity
+          setTimeout(gitTick, activityInterval(activity, GIT_POLL_MS))
+          const hidden = typeof document !== 'undefined' && document.hidden
+          if (gitPolling || activityPaused(activity, hidden)) return
           gitPolling = true
           void get()
             .refreshGit()
             .finally(() => (gitPolling = false))
-        }, GIT_POLL_MS)
+        }
+        setTimeout(gitTick, activityInterval(config.settings.prefs.activity, GIT_POLL_MS))
         setInterval(() => {
           get().tickSchedules()
           get().tickSnoozes()
+          get().tickChats()
         }, SCHEDULE_TICK_MS)
         set({
           config,
@@ -2036,6 +2106,7 @@ export function createAppStore({
         setTimeout(() => {
           get().tickSchedules()
           get().tickSnoozes()
+          get().tickChats()
         }, 1500)
         void get().loadThemes()
         void get().loadUsage()
@@ -2200,6 +2271,82 @@ export function createAppStore({
               : w
           )
         }))
+      },
+
+      tickChats() {
+        const t = now()
+        // Limits that have reset: "Continue." to the chats waiting for it.
+        for (const id of dueResumes(resumes, t)) {
+          resumes.delete(id)
+          if (!findPane(get().config, id) || chat.thread(id).busy) continue
+          if (get().runtime[id]?.started) get().chatSend(id, RESUME_TEXT, [])
+          else firstMessages.set(id, RESUME_TEXT)
+        }
+        const s = get()
+        const prefs = s.config.settings.prefs
+        // Auto-settle: chats with no turn for the chosen days. One with no turn time yet starts
+        // counting now.
+        if (prefs.autoSettleDays > 0) {
+          const chats = (w: Workspace): Pane[] =>
+            w.panes.filter((p) => paneView(s.config, p.id) === 'chat')
+          const unstamped = new Set(
+            s.config.workspaces.flatMap((w) =>
+              chats(w)
+                .filter((p) => p.lastTurnAt === null)
+                .map((p) => p.id)
+            )
+          )
+          const due = new Set(
+            s.config.workspaces.flatMap((w) =>
+              autoSettleIds(chats(w), (id) => s.runtime[id]?.status, t, prefs.autoSettleDays)
+            )
+          )
+          if (unstamped.size || due.size)
+            get().updateConfig((c) => ({
+              ...c,
+              workspaces: c.workspaces.map((w) =>
+                w.panes.some((p) => unstamped.has(p.id) || due.has(p.id))
+                  ? {
+                      ...w,
+                      panes: w.panes.map((p) =>
+                        unstamped.has(p.id)
+                          ? { ...p, lastTurnAt: t }
+                          : due.has(p.id)
+                            ? { ...p, settled: true }
+                            : p
+                      )
+                    }
+                  : w
+              )
+            }))
+          if (due.size) {
+            const n = due.size
+            offerUndo(
+              `Settled ${n} idle ${n === 1 ? 'chat' : 'chats'}`,
+              () => [...due].forEach((id) => patchPane(id, { settled: false })),
+              HIDE_UNDO_MS
+            )
+          }
+        }
+        // Idle worktrees, at most once a day (main checks each again and keeps any in doubt).
+        const cleanup = api.git.cleanupWorktrees
+        if (prefs.worktreeCleanupDays > 0 && cleanup && t - cleanedAt >= CLEANUP_EVERY_MS) {
+          cleanedAt = t
+          const dirs = cleanupCandidates(
+            s.config.workspaces,
+            (id) => s.runtime[id]?.status,
+            t,
+            prefs.worktreeCleanupDays
+          )
+          if (dirs.length)
+            void cleanup(dirs.slice(0, 200)).then((r) => {
+              if (!r.ok || !r.removed.length) return
+              for (const dir of r.removed) get().forgetWorktree(dir)
+              set({
+                undo: { id: newId('u'), text: cleanupNotice(r.removed), run: () => {}, plain: true }
+              })
+            })
+        }
       },
 
       saveProjectAction(wsId, action) {
@@ -2472,17 +2619,16 @@ export function createAppStore({
             const copied = res.ok && res.copied.length ? `copied ${res.copied.join(', ')}` : null
             const ran = res.ok && res.command ? `ran ${res.command}` : null
             const port_ = port !== null ? `PORT ${port}` : null
-            setupDone.set(
-              r.dir,
-              !res.ok
-                ? `!Could not set up this worktree: ${res.error}`
-                : res.error
-                  ? `!Worktree setup: ${res.error}`
-                  : `Worktree ready: ${[copied, ran, port_].filter(Boolean).join(' · ') || 'nothing to set up'} (${secs} s)`
-            )
+            const said = !res.ok
+              ? `!Could not set up this worktree: ${res.error}`
+              : res.error
+                ? `!Worktree setup: ${res.error}`
+                : `Worktree ready: ${[copied, ran, port_].filter(Boolean).join(' · ') || 'nothing to set up'} (${secs} s)`
+            // Made another way than Settings asked (offline: from HEAD; submodules failed).
+            setupDone.set(r.dir, r.note ? `!${r.note} ${said.replace(/^!/, '')}` : said)
           })
           .catch(() => {
-            setupDone.set(r.dir, '!Could not set up this worktree.')
+            setupDone.set(r.dir, `!${r.note ? `${r.note} ` : ''}Could not set up this worktree.`)
           })
           .finally(() => setups.delete(r.dir))
         setups.set(r.dir, run)
@@ -2797,6 +2943,8 @@ export function createAppStore({
       },
 
       chatSend(paneId, text, images) {
+        // Sent by hand before the limit reset: no "Continue." after it.
+        resumes.delete(paneId)
         const pane = findPane(get().config, paneId)?.pane
         // The first message names a chat whose name was never changed, until the first reply
         // names it better (#183).

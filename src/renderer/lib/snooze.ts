@@ -3,40 +3,128 @@
 // new activity, and a chat that needs you (approval, sign-in) is never hidden. Wake times are
 // local wall-clock maths, like src/shared/schedule.ts: `new Date(y, m, d, h)` keeps 09:00 at
 // 09:00 across a clock change. Pure, so the store and the tests share it.
+import { PREFS } from '@shared/prefs'
 import type { Pane, PaneStatus } from '@shared/types'
 
-export type SnoozePreset = 'hour' | 'evening' | 'tomorrow' | 'nextWeek'
-
 export interface SnoozeChoice {
-  id: SnoozePreset
+  /** The preset as written in Settings, tidied (`1h`, `tomorrow 09:00`). */
+  id: string
   label: string
   /** The wake time, ms. */
   at: number
 }
 
-const EVENING_HOUR = 18
-const MORNING_HOUR = 9
+/** Settings → Chats → Snooze presets, as the menu has always been. */
+export const DEFAULT_SNOOZE_PRESETS = PREFS.snoozePresets.def
+export const SNOOZE_PRESETS_MAX = 8
 
-/** Local `h`:00 on the day `days` after `now`'s. */
-function localAt(now: number, days: number, h: number): number {
+const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** One preset: after a while, or at a time today, tomorrow or on the next such weekday. */
+export type SnoozePreset =
+  | { kind: 'after'; ms: number; n: number; unit: 'm' | 'h' }
+  | { kind: 'today' | 'tomorrow'; h: number; m: number }
+  | { kind: 'day'; day: number; h: number; m: number }
+
+const TIME = '([01]?\\d|2[0-3]):([0-5]\\d)'
+const AFTER = /^(\d{1,4})\s*([mh])$/
+const TODAY = new RegExp(`^${TIME}$`)
+const TOMORROW = new RegExp(`^tomorrow\\s+${TIME}$`)
+const DAY = new RegExp(`^(${DAYS.join('|')})\\s+${TIME}$`)
+
+/** One entry, or null when it isn't one of the forms (up to a week ahead). */
+export function parseSnoozePreset(raw: string): SnoozePreset | null {
+  const s = raw.trim().toLowerCase()
+  let m = AFTER.exec(s)
+  if (m) {
+    const n = Number(m[1])
+    const unit = m[2] as 'm' | 'h'
+    const ms = n * (unit === 'm' ? 60_000 : 3_600_000)
+    return n >= 1 && ms <= 7 * 86_400_000 ? { kind: 'after', ms, n, unit } : null
+  }
+  if ((m = TODAY.exec(s))) return { kind: 'today', h: Number(m[1]), m: Number(m[2]) }
+  if ((m = TOMORROW.exec(s))) return { kind: 'tomorrow', h: Number(m[1]), m: Number(m[2]) }
+  if ((m = DAY.exec(s)))
+    return {
+      kind: 'day',
+      day: DAYS.indexOf(m[1] as (typeof DAYS)[number]),
+      h: Number(m[2]),
+      m: Number(m[3])
+    }
+  return null
+}
+
+/** The comma-separated entries: the valid ones (at most 8) and the ones left out. */
+export function parseSnoozePresets(text: string): {
+  presets: { id: string; preset: SnoozePreset }[]
+  ignored: string[]
+} {
+  const presets: { id: string; preset: SnoozePreset }[] = []
+  const ignored: string[] = []
+  for (const raw of text.split(',')) {
+    const id = raw.trim().toLowerCase().replace(/\s+/g, ' ')
+    if (!id) continue
+    const preset = parseSnoozePreset(id)
+    if (preset && presets.length < SNOOZE_PRESETS_MAX) presets.push({ id, preset })
+    else ignored.push(raw.trim())
+  }
+  return { presets, ignored }
+}
+
+/** Local `h`:`m` on the day `days` after `now`'s. */
+function localAt(now: number, days: number, h: number, m = 0): number {
   const d = new Date(now)
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h, 0, 0, 0).getTime()
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h, m, 0, 0).getTime()
+}
+
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
+
+/** What the menu calls a preset; the wake time itself is shown beside it. */
+export function snoozeLabel(p: SnoozePreset): string {
+  switch (p.kind) {
+    case 'after':
+      return plural(p.n, p.unit === 'm' ? 'minute' : 'hour')
+    case 'today':
+      return p.h >= 17 ? 'This evening' : p.h >= 12 ? 'This afternoon' : 'This morning'
+    case 'tomorrow':
+      return 'Tomorrow'
+    case 'day':
+      // Monday starts the next week.
+      return p.day === 1 ? 'Next week' : DAY_NAMES[p.day]!
+  }
+}
+
+/** When a preset wakes from `now`; null for a time today that has passed. */
+export function snoozeAt(p: SnoozePreset, now: number): number | null {
+  switch (p.kind) {
+    case 'after':
+      return now + p.ms
+    case 'today': {
+      const at = localAt(now, 0, p.h, p.m)
+      return at > now ? at : null
+    }
+    case 'tomorrow':
+      return localAt(now, 1, p.h, p.m)
+    case 'day': {
+      // The next such day, never today: a Monday's "mon 09:00" is the one after.
+      const days = (p.day - new Date(now).getDay() + 7) % 7 || 7
+      return localAt(now, days, p.h, p.m)
+    }
+  }
 }
 
 /**
- * The presets from `now`: in an hour; this evening at 18:00 (only while that is still ahead);
- * tomorrow at 09:00; next week's Monday at 09:00 (a Monday goes to the one after).
+ * The presets from `now`, as Settings lists them (default: in an hour; this evening at 18:00,
+ * only while that is still ahead; tomorrow at 09:00; next week's Monday at 09:00).
  */
-export function snoozeChoices(now: number): SnoozeChoice[] {
-  const day = new Date(now).getDay()
-  const toMonday = (8 - day) % 7 || 7
-  const evening = localAt(now, 0, EVENING_HOUR)
-  return [
-    { id: 'hour', label: '1 hour', at: now + 3_600_000 },
-    ...(evening > now ? [{ id: 'evening' as const, label: 'This evening', at: evening }] : []),
-    { id: 'tomorrow', label: 'Tomorrow', at: localAt(now, 1, MORNING_HOUR) },
-    { id: 'nextWeek', label: 'Next week', at: localAt(now, toMonday, MORNING_HOUR) }
-  ]
+export function snoozeChoices(now: number, text: string = DEFAULT_SNOOZE_PRESETS): SnoozeChoice[] {
+  const out: SnoozeChoice[] = []
+  for (const { id, preset } of parseSnoozePresets(text).presets) {
+    const at = snoozeAt(preset, now)
+    if (at !== null) out.push({ id, label: snoozeLabel(preset), at })
+  }
+  return out
 }
 
 /** A wake time as the sidebar says it: "18:00", "Tomorrow 09:00", "Mon 09:00", "21 Dec 09:00". */
@@ -112,5 +200,41 @@ export function dueSnoozes(
 ): string[] {
   return panes
     .filter((p) => p.snoozeUntil !== null && (snoozedUntil(p) ?? 0) <= now)
+    .map((p) => p.id)
+}
+
+const DAY_MS = 86_400_000
+
+/** Statuses a chat may be settled in by itself: nothing running, nobody asked. */
+const QUIET: readonly (PaneStatus | null | undefined)[] = [
+  'idle',
+  'done',
+  'exited',
+  null,
+  undefined
+]
+
+/**
+ * Chats that auto-settle (Settings → Chats) settles now: no turn for longer than `days`, not
+ * pinned, settled or snoozed already, nothing running and nothing waiting for the user. A chat
+ * with no turn time yet is left for the store to stamp first. `days` 0: off.
+ */
+export function autoSettleIds(
+  panes: readonly Pick<Pane, 'id' | 'pinned' | 'settled' | 'snoozeUntil' | 'lastTurnAt'>[],
+  statusOf: (id: string) => PaneStatus | null | undefined,
+  now: number,
+  days: number
+): string[] {
+  if (days <= 0) return []
+  return panes
+    .filter(
+      (p) =>
+        !p.pinned &&
+        !p.settled &&
+        p.snoozeUntil === null &&
+        p.lastTurnAt !== null &&
+        now - p.lastTurnAt > days * DAY_MS &&
+        QUIET.includes(statusOf(p.id))
+    )
     .map((p) => p.id)
 }

@@ -49,7 +49,8 @@ const sample = (): Config => ({
           pinned: false,
           drawer: null,
           settled: false,
-          snoozeUntil: null
+          snoozeUntil: null,
+          lastTurnAt: null
         }
       ],
       layout: { type: 'pane', paneId: 'p1' },

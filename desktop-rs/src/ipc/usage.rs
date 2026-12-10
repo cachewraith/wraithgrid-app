@@ -48,14 +48,27 @@ pub fn setup(app: &AppHandle) {
     let store = Arc::new(Mutex::new(store));
     app.manage(Usage(store.clone()));
 
-    // Polls each signed-in claude account's limits every 2 minutes.
+    // Polls each signed-in claude account's limits every 2 minutes (Settings → Background
+    // activity: half that on performance; three times it on battery, and not while hidden).
     let poll_app = app.clone();
     let poll_store = store.clone();
     std::thread::Builder::new()
         .name("usage-poll".into())
         .spawn(move || {
             let mut poller = UsagePoller::new(UsagePollDeps::live());
+            let mut last: Option<std::time::Instant> = None;
             loop {
+                if let Some(at) = last {
+                    std::thread::sleep(Duration::from_secs(1));
+                    let (every, pause) = activity(&poll_app);
+                    if pause && window_hidden(&poll_app) {
+                        continue;
+                    }
+                    if at.elapsed() < every {
+                        continue;
+                    }
+                }
+                last = Some(std::time::Instant::now());
                 let accounts = accounts(&poll_app);
                 for (account_id, limits) in poller.poll_once(&accounts) {
                     poll_store.lock().unwrap().set_limits(&account_id, limits);
@@ -66,7 +79,6 @@ pub fn setup(app: &AppHandle) {
                     );
                 }
                 poll_store.lock().unwrap().flush();
-                std::thread::sleep(Duration::from_millis(POLL_MS as u64));
             }
         })
         .expect("usage poll thread");
@@ -92,6 +104,23 @@ pub fn setup(app: &AppHandle) {
             store.lock().unwrap().tick();
         })
         .expect("usage save thread");
+}
+
+/// The usage poll's interval and whether it pauses while the window is hidden.
+fn activity(app: &AppHandle) -> (Duration, bool) {
+    let store = app.state::<super::config::Store>();
+    let store = store.0.lock().unwrap();
+    let p = &store.get().settings.prefs;
+    (
+        Duration::from_millis(prefs::activity_interval_ms(p, POLL_MS as u64)),
+        prefs::activity_pauses_hidden(p),
+    )
+}
+
+/// The main window is hidden (in the tray) or minimized.
+fn window_hidden(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_none_or(|w| !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false))
 }
 
 fn accounts(app: &AppHandle) -> Vec<UsageAccount> {

@@ -390,9 +390,10 @@ function pressRow(e: PointerEvent<HTMLElement>): void {
 function snoozeItems(
   paneId: string,
   now: number,
-  snooze: (paneId: string, at: number) => void
+  snooze: (paneId: string, at: number) => void,
+  presets: string
 ): MenuItem[] {
-  return snoozeChoices(now).map((c, i) => ({
+  return snoozeChoices(now, presets).map((c, i) => ({
     label: c.label,
     note: wakeLabel(c.at, now),
     heading: i === 0 ? 'Snooze until' : undefined,
@@ -424,6 +425,7 @@ function ChatRow({
   /** When a menu opened: its snooze times count from then. */
   const [openedAt, setOpenedAt] = useState(0)
   const account = useApp((s) => accountById(s.config, pane.accountId))
+  const presets = useApp((s) => s.config.settings.prefs.snoozePresets)
   const status = useApp((s) => s.runtime[pane.id]?.status ?? null)
   const activeAt = useApp((s) => s.runtime[pane.id]?.activeAt ?? null)
   const branch = useApp((s) => s.git[pane.id]?.branch ?? null)
@@ -536,7 +538,7 @@ function ChatRow({
           at={snoozeAt}
           label={`Snooze ${pane.title}`}
           onClose={() => setSnoozeAt(null)}
-          items={snoozeItems(pane.id, openedAt, actions.snoozePane)}
+          items={snoozeItems(pane.id, openedAt, actions.snoozePane, presets)}
         />
       ) : null}
       {menu ? (
@@ -558,7 +560,9 @@ function ChatRow({
                   icon: <IconArrowUp small />,
                   onSelect: () => actions.wakePane(pane.id)
                 },
-            ...(place === 'snoozed' ? [] : snoozeItems(pane.id, openedAt, actions.snoozePane)),
+            ...(place === 'snoozed'
+              ? []
+              : snoozeItems(pane.id, openedAt, actions.snoozePane, presets)),
             {
               label: 'Close chat',
               icon: <IconClose small />,

@@ -73,6 +73,44 @@ pub enum WorktreeFrom {
     Remote,
 }
 
+/// After a new worktree is made: its submodules checked out (Settings → Git and worktrees).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Submodules {
+    #[default]
+    None,
+    /// `git submodule update --init`: the top level only.
+    Top,
+    /// `--recursive`: theirs too.
+    Recursive,
+}
+
+impl Submodules {
+    /// The `worktreeSubmodules` option's value; anything else is none.
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "top" => Submodules::Top,
+            "recursive" => Submodules::Recursive,
+            _ => Submodules::None,
+        }
+    }
+}
+
+/// How a new worktree is made, from the settings: a new branch from `origin/<default branch>`
+/// (fetched first) rather than HEAD, and its submodules.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WorktreeOptions {
+    pub from_remote: bool,
+    pub submodules: Submodules,
+}
+
+/// A worktree made: its folder, and a line for the user when something went another way
+/// (offline: started from HEAD; a submodule that failed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewWorktree {
+    pub dir: PathBuf,
+    pub note: Option<String>,
+}
+
 /// The branch to switch a folder to, as `{ "kind": "local", "name": "main" }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "name", rename_all = "lowercase")]
@@ -252,7 +290,7 @@ pub fn worktree_dir(worktrees_root: &Path, repo_root: &Path, branch: &str) -> Pa
 }
 
 /// Where git keeps a linked worktree's own files: what its `.git` file names.
-fn worktree_git_dir(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn worktree_git_dir(dir: &Path) -> Option<PathBuf> {
     let link = dir.join(".git");
     if !std::fs::symlink_metadata(&link).ok()?.is_file() {
         return None;
@@ -371,6 +409,106 @@ pub fn add_worktree_from(
     from: WorktreeFrom,
     base: Option<&str>,
 ) -> Result<PathBuf, String> {
+    add_worktree_with(
+        run,
+        cwd,
+        branch,
+        worktrees_root,
+        reuse,
+        from,
+        base,
+        WorktreeOptions::default(),
+    )
+    .map(|w| w.dir)
+}
+
+/// Where a new branch from the remote starts: `origin/<its default branch>`, fetched first
+/// (quietly, that branch only when known). Err: the line saying why it starts from HEAD.
+fn remote_start(run: &dyn GitRunner, root: &Path) -> Result<String, String> {
+    let from_head =
+        |why: &str| format!("{why}, so the new branch starts from this folder's commit.");
+    let remotes = run.run(&["remote"], root, false).unwrap_or_default();
+    if !remotes.lines().any(|r| r.trim() == "origin") {
+        return Err(from_head("This repo has no origin remote"));
+    }
+    let head = || {
+        run.run(
+            &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+            root,
+            false,
+        )
+        .ok()
+        .and_then(|r| {
+            r.trim()
+                .strip_prefix("refs/remotes/origin/")
+                .map(String::from)
+        })
+        .filter(|b| valid_branch_name(b))
+    };
+    let known = head();
+    let mut fetch = vec![
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "origin",
+    ];
+    fetch.extend(known.as_deref());
+    if let Err(e) = run.run(&fetch, root, true) {
+        return Err(from_head(&format!(
+            "Couldn\u{2019}t fetch origin ({})",
+            e.first_line()
+        )));
+    }
+    let has = |b: &str| {
+        run.run(
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/remotes/origin/{b}"),
+            ],
+            root,
+            false,
+        )
+        .is_ok()
+    };
+    known
+        .or_else(head)
+        .into_iter()
+        .chain(["main".to_string(), "master".to_string()])
+        .find(|b| has(b))
+        .map(|b| format!("origin/{b}"))
+        .ok_or_else(|| from_head("origin has no default branch here"))
+}
+
+/// Checks out the new worktree's submodules; Err: the line to show (the worktree stays).
+fn init_submodules(run: &dyn GitRunner, dir: &Path, how: Submodules) -> Result<(), String> {
+    if how == Submodules::None || !dir.join(".gitmodules").is_file() {
+        return Ok(());
+    }
+    let mut args = vec!["submodule", "update", "--init"];
+    if how == Submodules::Recursive {
+        args.push("--recursive");
+    }
+    run.run(&args, dir, true)
+        .map(|_| ())
+        .map_err(|e| format!("Submodules weren\u{2019}t checked out: {}", e.first_line()))
+}
+
+/// `add_worktree_from` with the settings' options: a new branch from the remote's default
+/// branch, and submodules after. Their troubles never fail it; they come back as the note.
+#[allow(clippy::too_many_arguments)]
+pub fn add_worktree_with(
+    run: &dyn GitRunner,
+    cwd: &Path,
+    branch: &str,
+    worktrees_root: &Path,
+    reuse: bool,
+    from: WorktreeFrom,
+    base: Option<&str>,
+    opts: WorktreeOptions,
+) -> Result<NewWorktree, String> {
     if !valid_branch_name(branch) {
         return Err(NOT_VALID.into());
     }
@@ -412,7 +550,7 @@ pub fn add_worktree_from(
     }
     let has_git = dir.join(".git").exists();
     if reuse && has_git {
-        return Ok(dir);
+        return Ok(NewWorktree { dir, note: None });
     }
     // Its folder is there on that branch already: git would only say the folder exists.
     if from != WorktreeFrom::New && has_git {
@@ -422,15 +560,31 @@ pub fn add_worktree_from(
             return Err(explain_worktree_error(&line, local));
         }
     }
+    let mut notes: Vec<String> = Vec::new();
+    // A new branch from the remote's default branch, never tracking it: a push then goes to a
+    // branch of its own name, not to main.
+    let start = match (from, base) {
+        (WorktreeFrom::New, None) if opts.from_remote => match remote_start(run, &root) {
+            Ok(start) => Some(start),
+            Err(note) => {
+                notes.push(note);
+                None
+            }
+        },
+        _ => None,
+    };
     let d = dir.to_string_lossy();
     let args: Vec<&str> = match from {
         WorktreeFrom::Local => vec!["worktree", "add", &d, branch],
         WorktreeFrom::Remote => vec!["worktree", "add", "--track", "-b", local, &d, branch],
-        WorktreeFrom::New => {
-            let mut a = vec!["worktree", "add", "-b", branch, &d];
-            a.extend(base);
-            a
-        }
+        WorktreeFrom::New => match start.as_deref() {
+            Some(start) => vec!["worktree", "add", "--no-track", "-b", branch, &d, start],
+            None => {
+                let mut a = vec!["worktree", "add", "-b", branch, &d];
+                a.extend(base);
+                a
+            }
+        },
     };
     // Slow: a big checkout and post-checkout hooks take longer than the status poll's timeout.
     if let Err(err) = run.run(&args, &root, true) {
@@ -445,7 +599,13 @@ pub fn add_worktree_from(
         }
     }
     mark_own_worktree(&dir);
-    Ok(dir)
+    if let Err(note) = init_submodules(run, &dir, opts.submodules) {
+        notes.push(note);
+    }
+    Ok(NewWorktree {
+        dir,
+        note: (!notes.is_empty()).then(|| notes.join(" ")),
+    })
 }
 
 /// Why git would not take this commit message, or None.

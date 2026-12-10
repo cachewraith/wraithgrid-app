@@ -127,7 +127,8 @@ export const paneSchema = z.object({
     .default(null)
     .catch(null),
   settled: z.boolean().default(false).catch(false),
-  snoozeUntil: z.string().regex(SNOOZE_UNTIL_PATTERN).nullable().default(null).catch(null)
+  snoozeUntil: z.string().regex(SNOOZE_UNTIL_PATTERN).nullable().default(null).catch(null),
+  lastTurnAt: z.number().int().nonnegative().nullable().default(null).catch(null)
 })
 
 export const teamAgentSchema = z.object({

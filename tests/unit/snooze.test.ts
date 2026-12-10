@@ -20,7 +20,8 @@ describe('snooze presets (local wall clock)', () => {
   it('a Wednesday afternoon: an hour, this evening 18:00, tomorrow 09:00, Monday 09:00', () => {
     const now = at('2026-12-09T14:20:00') // Wednesday
     const c = snoozeChoices(now)
-    expect(c.map((x) => x.id)).toEqual(['hour', 'evening', 'tomorrow', 'nextWeek'])
+    expect(c.map((x) => x.id)).toEqual(['1h', '18:00', 'tomorrow 09:00', 'mon 09:00'])
+    expect(c.map((x) => x.label)).toEqual(['1 hour', 'This evening', 'Tomorrow', 'Next week'])
     expect(c[0]!.at).toBe(now + 3_600_000)
     expect(c[1]!.at).toBe(at('2026-12-09T18:00:00'))
     expect(c[2]!.at).toBe(at('2026-12-10T09:00:00'))
@@ -29,15 +30,15 @@ describe('snooze presets (local wall clock)', () => {
 
   it('no "this evening" once 18:00 has passed; a Monday goes to the next Monday', () => {
     const c = snoozeChoices(at('2026-12-14T18:00:00')) // Monday, 18:00 sharp
-    expect(c.map((x) => x.id)).toEqual(['hour', 'tomorrow', 'nextWeek'])
-    expect(c.find((x) => x.id === 'nextWeek')!.at).toBe(at('2026-12-21T09:00:00'))
+    expect(c.map((x) => x.id)).toEqual(['1h', 'tomorrow 09:00', 'mon 09:00'])
+    expect(c.find((x) => x.id === 'mon 09:00')!.at).toBe(at('2026-12-21T09:00:00'))
   })
 
   it('a Sunday: next week is tomorrow morning; month and year ends roll over', () => {
     const sun = snoozeChoices(at('2026-12-27T10:00:00'))
-    expect(sun.find((x) => x.id === 'nextWeek')!.at).toBe(at('2026-12-28T09:00:00'))
+    expect(sun.find((x) => x.id === 'mon 09:00')!.at).toBe(at('2026-12-28T09:00:00'))
     const nye = snoozeChoices(at('2026-12-31T23:30:00'))
-    expect(nye.find((x) => x.id === 'tomorrow')!.at).toBe(at('2027-01-01T09:00:00'))
+    expect(nye.find((x) => x.id === 'tomorrow 09:00')!.at).toBe(at('2027-01-01T09:00:00'))
   })
 
   it('says a wake time briefly: time, Tomorrow, weekday, then the date', () => {

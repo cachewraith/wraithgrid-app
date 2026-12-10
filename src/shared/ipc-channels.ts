@@ -62,6 +62,7 @@ export const IPC = {
   gitWorktreeAdd: 'git:worktreeAdd',
   gitWorktreeCheck: 'git:worktreeCheck',
   gitWorktreeRemove: 'git:worktreeRemove',
+  gitWorktreeCleanup: 'git:worktreeCleanup',
   gitCommit: 'git:commit',
   gitDiscard: 'git:discard',
   gitBranches: 'git:branches',

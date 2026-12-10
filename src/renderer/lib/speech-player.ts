@@ -15,6 +15,18 @@ export interface SpeechDeps {
   /** Main's OS speech; resolves when the speaking ends (or is stopped). */
   speak: (text: string) => Promise<SpeakResult>
   stopSpeaking: () => Promise<unknown>
+  /** Settings → Read aloud speed, percent (100: the voice's own); the OS command reads it in main. */
+  rate?: number
+  /** Settings → Read aloud voice: a `speechSynthesis` voice's name; '' or missing: the default. */
+  voice?: string
+}
+
+/** The voice `name` among the window's, or null (the default one speaks). */
+export function pickVoice(
+  voices: readonly SpeechSynthesisVoice[],
+  name: string | undefined
+): SpeechSynthesisVoice | null {
+  return (name && voices.find((v) => v?.name === name)) || null
 }
 
 export class SpeechPlayer {
@@ -51,12 +63,17 @@ export class SpeechPlayer {
     const gen = ++this.gen
     this.playing = key
     this.clearNote()
-    if (deps.synth && deps.utterance && deps.synth.getVoices().length > 0) {
+    const voices = deps.synth?.getVoices() ?? []
+    if (deps.synth && deps.utterance && voices.length > 0) {
       this.via = 'browser'
       const chunks = speechChunks(text)
+      const voice = pickVoice(voices, deps.voice)
+      const rate = deps.rate && deps.rate !== 100 ? deps.rate / 100 : null
       deps.synth.cancel()
       chunks.forEach((c, i) => {
         const u = deps.utterance!(c)
+        if (voice) u.voice = voice
+        if (rate !== null) u.rate = rate
         if (i === chunks.length - 1) u.onend = () => this.ended(gen)
         u.onerror = () => this.ended(gen)
         deps.synth!.speak(u)

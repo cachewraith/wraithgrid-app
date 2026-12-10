@@ -50,6 +50,8 @@ pub struct ChatLaunch {
     pub config_dir: Option<PathBuf>,
     /// The conversation to resume (or the folder's last), model, effort and mode.
     pub options: ArgsOptions,
+    /// The user's extra arguments (Settings → Agent CLIs), after the adapter's own.
+    pub extra_args: Vec<String>,
     /// How long Stop waits for the CLI to end the turn before the chat is marked idle anyway.
     pub interrupt_wait: Duration,
     /// How long a stop waits after SIGTERM before it kills the process tree.
@@ -65,15 +67,18 @@ impl ChatLaunch {
             env: std::env::vars().collect(),
             config_dir: None,
             options: ArgsOptions::default(),
+            extra_args: Vec::new(),
             interrupt_wait: Duration::from_millis(3000),
             stop_grace: Duration::from_millis(2000),
         }
     }
 
-    /// The full argument list for `adapter` (the pane's args, then the adapter's).
+    /// The full argument list for `adapter` (the pane's args, then the adapter's, then the
+    /// user's extra ones).
     pub fn command_args(&self, adapter: &mut dyn ChatAdapter) -> Vec<String> {
         let mut args = self.args.clone();
         args.extend(adapter.args(&self.options));
+        args.extend(self.extra_args.iter().cloned());
         args
     }
 }

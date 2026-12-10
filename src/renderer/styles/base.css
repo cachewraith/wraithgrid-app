@@ -2570,10 +2570,10 @@ button.dp-branch:hover:not(:disabled) {
   white-space: nowrap;
 }
 .df-n .add {
-  color: var(--ok);
+  color: var(--dadd);
 }
 .df-n .del {
-  color: var(--err);
+  color: var(--ddel);
 }
 .df-note {
   padding: 10px 12px;
@@ -2595,12 +2595,12 @@ button.dp-branch:hover:not(:disabled) {
   min-width: max-content;
 }
 .dl-add {
-  background: var(--addbg);
-  color: var(--ok);
+  background: var(--dadd-bg);
+  color: var(--dadd);
 }
 .dl-del {
-  background: var(--delbg);
-  color: var(--err);
+  background: var(--ddel-bg);
+  color: var(--ddel);
 }
 .dl-hunk {
   color: var(--cy);

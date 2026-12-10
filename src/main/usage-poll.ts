@@ -76,10 +76,20 @@ export class UsagePoller {
     this.now = deps.now ?? Date.now
   }
 
-  start(intervalMs = POLL_MS): void {
+  /**
+   * Polls now, then every `every()` ms (read each second, so a Settings change applies at
+   * once); a second where `paused()` says so is skipped (Background activity: battery while
+   * the window is hidden).
+   */
+  start(every: () => number = () => POLL_MS, paused: () => boolean = () => false): void {
     if (this.timer) return
+    let last = this.now()
     void this.poll()
-    this.timer = setInterval(() => void this.poll(), intervalMs)
+    this.timer = setInterval(() => {
+      if (paused() || this.now() - last < every()) return
+      last = this.now()
+      void this.poll()
+    }, 1000)
   }
 
   stop(): void {

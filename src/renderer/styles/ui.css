@@ -3208,11 +3208,11 @@ input[type='color']::-webkit-color-swatch {
 }
 .race-stats .add,
 .race-files .add {
-  color: var(--ok);
+  color: var(--dadd);
 }
 .race-stats .del,
 .race-files .del {
-  color: var(--err);
+  color: var(--ddel);
 }
 .race-files {
   margin: 0;

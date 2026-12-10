@@ -32,6 +32,31 @@ pub fn stop_speaking(app: &AppHandle) {
 
 pub fn setup(app: &AppHandle) {
     app.manage(Voice::default());
+    // Frees the speech model once it has been idle for the time chosen in Settings
+    // (`voiceUnload`; by default it stays loaded, as it always did).
+    let idle_app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("voice-unload".into())
+        .spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            let after = {
+                let store = idle_app.state::<super::config::Store>();
+                let store = store.0.lock().unwrap();
+                voice::unload_after(prefs::text(&store.get().settings.prefs, "voiceUnload"))
+            };
+            let v = idle_app.state::<Voice>();
+            let recording = v.rec.lock().unwrap().is_some();
+            if v.engine.unload_if_idle(after, recording) {
+                eprintln!("wraithgrid: voice: freed the idle speech model");
+            }
+        });
+}
+
+/// Translate into English (Settings → voiceTranslate).
+fn translate(app: &AppHandle) -> bool {
+    let store = app.state::<super::config::Store>();
+    let store = store.0.lock().unwrap();
+    prefs::flag(&store.get().settings.prefs, "voiceTranslate")
 }
 
 /// The language chosen in Settings; None: detected.
@@ -101,6 +126,7 @@ pub async fn handle(
                     json!({ "ok": false, "code": "no_model", "error": "Download the speech model first." }),
                 ));
             }
+            v.engine.set_translate(translate(app));
             // A new recording replaces one left running (another chat's box).
             v.live.lock().unwrap().take();
             v.rec.lock().unwrap().take();
@@ -161,8 +187,13 @@ pub async fn handle(
             else {
                 return Some(Ok(super::fail("Invalid request")));
             };
+            let rate = {
+                let store = app.state::<super::config::Store>();
+                let store = store.0.lock().unwrap();
+                prefs::number(&store.get().settings.prefs, "readSpeed").clamp(50, 200) as u32
+            };
             let speaker = v.speaker.clone();
-            match blocking(move || speaker.speak(speech::Os::current(), &text)).await {
+            match blocking(move || speaker.speak(speech::Os::current(), &text, rate)).await {
                 Ok(Ok(stopped)) => json!({ "ok": true, "stopped": stopped }),
                 Ok(Err(SpeakError::Unavailable)) => json!({
                     "ok": false,

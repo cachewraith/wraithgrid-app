@@ -278,6 +278,10 @@ export const gitDiscardArgs = z.object({
 /** A worktree folder under ~/.wraithgrid/worktrees; main checks that before touching it. */
 export const gitWorktreeArgs = z.object({ cwd: z.string().min(1).max(4096) })
 export const gitWorktreeRemoveArgs = gitWorktreeArgs.extend({ force: z.boolean() })
+/** Idle worktrees to remove (Settings → Git and worktrees); each is checked again in main. */
+export const gitWorktreeCleanupArgs = z.object({
+  dirs: z.array(z.string().min(1).max(4096)).max(200)
+})
 /** A race runner's worktree and its `race/…` branch, both gone. */
 export const gitRaceDiscardArgs = gitWorktreeRemoveArgs
 export const modsListArgs = z.object({})
@@ -559,7 +563,18 @@ export type GitDiffResult =
   | { ok: true; patch: string; truncated: boolean; changes: GitChange[] }
   | { ok: false; error: string }
 
-export type GitWorktreeResult = { ok: true; dir: string } | { ok: false; error: string }
+export type GitWorktreeResult =
+  | {
+      ok: true
+      dir: string
+      /** Something went another way: offline (started from HEAD), submodules not checked out. */
+      note?: string
+    }
+  | { ok: false; error: string }
+/** What the idle-worktree cleanup did: the folders removed, and why the others stayed. */
+export type GitCleanupResult =
+  | { ok: true; removed: string[]; kept: { dir: string; why: string }[] }
+  | { ok: false; error: string }
 export type GitHeadResult =
   { ok: true; branch: string | null; sha: string } | { ok: false; error: string }
 /** `error`: the setup command failed (its last lines); the worktree is still usable. */
@@ -1051,6 +1066,8 @@ export interface WraithApi {
       cwd: string
     ): Promise<{ ok: true; branch: string | null; changed: number } | { ok: false; error: string }>
     removeWorktree(cwd: string, force: boolean): Promise<GitActionResult>
+    /** Removes idle Wraithgrid worktrees that have nothing to lose (Tauri app only). */
+    cleanupWorktrees?(dirs: string[]): Promise<GitCleanupResult>
     /** Clones a repository for a new project (Tauri app only); returns its folder. */
     clone?(url: string, parent: string, branch: string | null): Promise<GitCloneResult>
   }

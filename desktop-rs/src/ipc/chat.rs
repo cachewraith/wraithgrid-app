@@ -424,6 +424,24 @@ async fn start(app: &AppHandle, p: &Value) -> Value {
     launch.args = args;
     launch.env = req.env;
     launch.options = a.options;
+    // The user's extra arguments (Settings → Agent CLIs), after Wraithgrid's own; flags it
+    // sets itself are left out.
+    let cli = account.cli.as_str();
+    if let Some(key) = wraithgrid_chat::extra_args::pref_key(cli) {
+        let line = prefs::text(&cfg.settings.prefs, key);
+        match wraithgrid_chat::extra_args::extra_args(cli, line, cfg!(windows)) {
+            Ok((extra, dropped)) => {
+                if !dropped.is_empty() {
+                    eprintln!(
+                        "wraithgrid: {cli}: left out extra arguments Wraithgrid sets: {}",
+                        dropped.len()
+                    );
+                }
+                launch.extra_args = extra;
+            }
+            Err(e) => eprintln!("wraithgrid: {cli}: extra arguments ignored: {e}"),
+        }
+    }
     let sink_app = app.clone();
     let pane_id = a.pane_id.clone();
     if let Some(cwd) = pane_cwd(&cfg, &a.pane_id) {

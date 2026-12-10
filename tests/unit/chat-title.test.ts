@@ -99,7 +99,8 @@ describe('the store names a new chat from its first reply (#183)', () => {
       pinned: false,
       drawer: null,
       settled: false,
-      snoozeUntil: null
+      snoozeUntil: null,
+      lastTurnAt: null
     }
     const ws: Workspace = {
       ...base.workspaces[0]!,

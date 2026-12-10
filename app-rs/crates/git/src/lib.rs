@@ -7,6 +7,7 @@
 //! every git call is blocking, so callers run it off the UI thread.
 
 pub mod checkpoint;
+mod cleanup;
 mod clone;
 pub mod commit_graph;
 pub mod diff;
@@ -25,6 +26,7 @@ pub use checkpoint::{
     rewind_files, rewind_preview, snapshot, turn_diff, FileChange, RewindFile, RewindPlan,
     Snapshot, Unavailable, CHECKPOINTS_KEPT,
 };
+pub use cleanup::{cleanup_keep_reason, cleanup_worktree, now_ms};
 pub use clone::{clone_repo, repo_dir_name, valid_clone_url, Cloned, CLONE_URL_MAX};
 pub use commit_graph::{layout_graph, ref_labels, Edge, GraphCommit, GraphRow, RefKind, RefLabel};
 pub use diff::{parse_patch, same_diff, DiffFile, DiffLine, DiffLineKind, DiffStatus};
