@@ -147,6 +147,37 @@ export const chatSaveArgs = z.object({ paneId: idSchema, data: z.string().max(CH
 export const ptyWriteArgs = z.object({ paneId: idSchema, data: z.string().max(1_000_000) })
 export const ptyResizeArgs = z.object({ paneId: idSchema, cols: dim, rows: dim })
 export const ptyKillArgs = z.object({ paneId: idSchema })
+/** The Running page asks with no arguments (`chat:alive`, `pty:list`). */
+export const noArgs = z.object({}).optional()
+/** A chat CLI process main runs now (`chat:alive`): busy or idle, never just a saved session. */
+export const aliveChatSchema = z.object({
+  paneId: idSchema,
+  pid: z.number().int().nullable(),
+  /** Mid-turn or with background work. */
+  busy: z.boolean(),
+  /** When it started (ms since the epoch). */
+  startedAt: z.number()
+})
+export type AliveChat = z.infer<typeof aliveChatSchema>
+/**
+ * A pane this computer's background host keeps (`pty:list`), any window's. `foreground`: a job
+ * runs in front of its shell (Linux, read from /proc); null where that can't be known.
+ */
+export const hostPaneSchema = z.object({
+  paneId: idSchema,
+  pid: z.number().int(),
+  state: z.enum(['running', 'idle', 'blocked', 'exited']),
+  foreground: z.boolean().nullable()
+})
+export type HostPane = z.infer<typeof hostPaneSchema>
+/** Whatever came back, as valid rows only (an older main may answer something else). */
+export function parseRows<T>(schema: z.ZodType<T>, raw: unknown): T[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((r) => {
+    const p = schema.safeParse(r)
+    return p.success ? [p.data] : []
+  })
+}
 export const pickPathArgs = z.object({ defaultPath: z.string().max(4096).optional() })
 export const claudeDetectArgs = z.object({ override: z.string().max(4096).optional() })
 export const accountCreateDirArgs = z.object({
@@ -881,6 +912,8 @@ export interface WraithApi {
     kill(paneId: string): void
     onData(cb: (e: PtyDataEvent) => void): () => void
     onExit(cb: (e: PtyExitEvent) => void): () => void
+    /** Panes this computer's background host keeps, with their state (the Running page). */
+    list(): Promise<HostPane[]>
   }
   /** Chat panes (ADR 0002): the CLI runs headless and speaks ChatEvents. */
   chat: {
@@ -909,6 +942,8 @@ export interface WraithApi {
     setMode(paneId: string, mode: ChatMode): void
     /** Stops the process; `forget` also deletes the saved conversation view. */
     stop(paneId: string, forget: boolean): void
+    /** The chat CLI processes running now, side chats included (the Running page). */
+    alive(): Promise<AliveChat[]>
     onEvent(cb: (m: ChatEventMessage) => void): () => void
     /** The conversation view saved for this pane, as `save` got it. */
     load(paneId: string): Promise<string | null>

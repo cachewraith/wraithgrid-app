@@ -36,6 +36,9 @@ import {
   type CliSessionsResult,
   type CliTranscriptResult,
   chatStopArgs,
+  noArgs,
+  type AliveChat,
+  type HostPane,
   chatRewindArgs,
   voiceSpeakArgs,
   voiceStopSpeakingArgs,
@@ -294,7 +297,10 @@ export interface IpcDeps {
   /** The `wraithgrid://` link waiting for the renderer, once (links.ts). */
   takeLink?: () => string | null
   store: ConfigStore
-  ptys: Pick<PaneRouter, 'create' | 'spawnOn' | 'attach' | 'write' | 'resize' | 'kill' | 'probe'>
+  ptys: Pick<
+    PaneRouter,
+    'create' | 'spawnOn' | 'attach' | 'write' | 'resize' | 'kill' | 'probe' | 'list'
+  >
   homeDir: string
   desktop: DesktopInfo
   /** Resolves once PATH from the login shell is merged in (launcher-started sessions). */
@@ -754,6 +760,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       deps.checkpoints?.forget(a.paneId, pane ? resolveUserPath(pane.cwd, homeDir) : null)
     }
   })
+  handle(IPC.chatAlive, noArgs, (): AliveChat[] => chats.alive(), [])
   handle(
     IPC.chatLoad,
     chatPaneArgs,
@@ -776,6 +783,20 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   listen(IPC.ptyWrite, ptyWriteArgs, (a) => ptys.write(a.paneId, a.data))
   listen(IPC.ptyResize, ptyResizeArgs, (a) => ptys.resize(a.paneId, a.cols, a.rows))
   listen(IPC.ptyKill, ptyKillArgs, (a) => ptys.kill(a.paneId))
+  // The Running page: this computer's host panes. Whether a shell runs a job in front is read
+  // from /proc in the Tauri app only; here it is unknown.
+  handle(
+    IPC.ptyList,
+    noArgs,
+    async (): Promise<HostPane[]> =>
+      (await ptys.list()).map((p) => ({
+        paneId: p.paneId,
+        pid: p.pid,
+        state: p.state,
+        foreground: null
+      })),
+    []
+  )
 
   // ---- Config ----------------------------------------------------------------------
 

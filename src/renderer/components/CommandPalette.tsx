@@ -34,7 +34,8 @@ import {
   IconFork,
   IconSettle,
   IconSnooze,
-  IconArrowUp
+  IconArrowUp,
+  IconActivity
 } from './icons'
 import { snoozeChoices, wakeLabel } from '../lib/snooze'
 
@@ -275,6 +276,27 @@ function buildItems(s: AppState, openSnooze: (paneId: string) => void): Item[] {
       icon: <IconClock />,
       run: () => s.setView('scheduled')
     },
+    {
+      id: 'cmd:running',
+      group: 'Commands',
+      label: 'Running processes…',
+      sub: 'Chats, terminals and dev servers in the background, with Stop',
+      icon: <IconActivity />,
+      run: () => s.setView('running')
+    },
+    // Settings → Appearance → Sidebar, without opening Settings.
+    ...(['list', 'cards', 'compact'] as const)
+      .filter((v) => v !== config.settings.prefs.sidebarStyle)
+      .map((v) => ({
+        id: `cmd:side-style-${v}`,
+        group: 'Commands' as const,
+        label: `Sidebar style: ${v === 'list' ? 'List' : v === 'cards' ? 'Cards' : 'Compact'}`,
+        icon: <IconSidebar />,
+        run: () => {
+          s.setPref('sidebarStyle', v)
+          s.closeModal()
+        }
+      })),
     ...(() => {
       const ws = config.workspaces.find((w) => w.id === config.activeWorkspace)
       return ws && !ws.machineId

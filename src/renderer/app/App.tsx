@@ -24,6 +24,7 @@ import { RaceDialog } from '../components/RaceDialog'
 import { RaceKeepDialog } from '../components/RaceKeepDialog'
 import { RaceBar, RaceView } from '../components/RaceView'
 import { JobDialog, ScheduledView } from '../components/ScheduledView'
+import { RunningView, useRunningPoll } from '../components/RunningView'
 import { StartTeamDialog, StopTeamDialog } from '../components/TeamSection'
 import { TitleBar } from '../components/TitleBar'
 import { TopBar } from '../components/TopBar'
@@ -471,6 +472,7 @@ export function App() {
   useAppearance()
   useDiffColors()
   useNoStrayDrops()
+  useRunningPoll()
 
   const account = useCloud()
   // Until signed in (or while that's not known yet) the account gate covers everything.
@@ -493,6 +495,7 @@ export function App() {
                 {view === 'project' ? <ProjectView /> : null}
                 {view === 'usage' ? <UsageView /> : null}
                 {view === 'scheduled' ? <ScheduledView /> : null}
+                {view === 'running' ? <RunningView /> : null}
                 {SETTINGS_VIEWS.has(view) ? <SettingsView /> : null}
                 {view === 'race' ? <RaceView /> : null}
               </div>

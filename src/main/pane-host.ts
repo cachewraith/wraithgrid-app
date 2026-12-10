@@ -270,6 +270,18 @@ export class PaneHost {
     }
   }
 
+  /**
+   * Every pane the host keeps (any client's), with its state, over the link this window already
+   * has; empty without one (a background poll never dials, so it can't start or ask about one).
+   */
+  async list(): Promise<PaneSummary[]> {
+    const live = this.live()
+    const conn = live ? await live.catch(() => null) : null
+    if (!conn) return []
+    const r = await conn.request({ t: 'list' })
+    return r.ok && 'panes' in r ? r.panes : []
+  }
+
   /** Panes still running in the host (any client's); 0 when no host runs. */
   async liveCount(): Promise<number> {
     const conn = await this.existing()

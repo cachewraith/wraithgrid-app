@@ -254,6 +254,9 @@ export const IconClock = make(
 
 export const IconChevron = make(<path d="M6 4l4 4-4 4" />)
 
+/** Running (background work): a pulse line. */
+export const IconActivity = make(<path d="M1.5 8.5h3l1.8-4.5 3.4 8 1.8-3.5h3" />)
+
 // Chat view (ADR 0002): tool kinds, the composer and the view switch.
 export const IconTerminal = make(
   <>

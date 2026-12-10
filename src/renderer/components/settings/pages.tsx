@@ -1,5 +1,5 @@
 // The settings screen's pages (#174). An option is listed here once it does something.
-import { useId, useMemo, useState, type FC } from 'react'
+import { useId, useMemo, useState, type FC, type KeyboardEvent } from 'react'
 import {
   CHAT_EFFORTS,
   CHAT_MODE_HINT,
@@ -11,7 +11,7 @@ import {
 import { contractHome } from '@shared/paths'
 import { UI_ZOOM_STEPS, stepZoom, type AutoSwitchMode, type CloseMode } from '@shared/types'
 import { IS_MAC, chord } from '../../app/shortcuts'
-import { useActions, useApp, useServices } from '../../app/services'
+import { useActions, useApp, usePref, useServices } from '../../app/services'
 import { useCloud } from '../../app/cloud'
 import { playSound } from '../../lib/sounds'
 import { UpdatesCard, WhatsNew } from '../AboutView'
@@ -57,6 +57,7 @@ import {
 } from './OldRows'
 import { KeymapList } from './KeymapRows'
 import type { SettingsPageId } from '../../lib/settings-page'
+import type { SidebarStyle } from '../../lib/sidebar-style'
 import { Row, Stepper, Switch, item, prefPick, prefStep, prefSwitch, type Item } from './rows'
 import { ExportRow, ImportRow, LocationRow, ResetRow, SystemDetailsRow } from './DataRows'
 import { CliArgsRow, ReadVoiceRow, SnoozePresetsRow } from './ExtraRows'
@@ -285,6 +286,85 @@ function ContrastRow() {
         />
         <span className="set-volume-n">{value}%</span>
       </span>
+    </Row>
+  )
+}
+
+/** Appearance → Sidebar: how chat rows look, with a small drawing of each style. */
+const SIDE_STYLES: { value: SidebarStyle; label: string; desc: string }[] = [
+  { value: 'list', label: 'List', desc: 'One line per chat' },
+  { value: 'cards', label: 'Cards', desc: 'Where, title, then state and branch' },
+  { value: 'compact', label: 'Compact', desc: 'Short rows for many chats' }
+]
+
+function SideStylePreview({ style }: { style: SidebarStyle }) {
+  if (style === 'cards')
+    return (
+      <span className="ss-pv cards" aria-hidden="true">
+        {[0, 1].map((n) => (
+          <span key={n} className="ss-card">
+            <span className="ss-row">
+              <span className="ss-mk" />
+              <i className="m" />
+            </span>
+            <i className="t" />
+            <i className="m" />
+          </span>
+        ))}
+      </span>
+    )
+  const rows = style === 'compact' ? 6 : 4
+  return (
+    <span className={`ss-pv ${style}`} aria-hidden="true">
+      {Array.from({ length: rows }, (_, n) => (
+        <span key={n} className="ss-row">
+          {style === 'list' ? <span className="ss-mk" /> : null}
+          <i />
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function SidebarStyleRow() {
+  const id = useId()
+  const actions = useActions()
+  const value = usePref('sidebarStyle')
+  const pick = (v: SidebarStyle): void => actions.setPref('sidebarStyle', v)
+  const onKey = (e: KeyboardEvent<HTMLDivElement>): void => {
+    const step =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? -1
+          : 0
+    if (!step) return
+    e.preventDefault()
+    const at = SIDE_STYLES.findIndex((o) => o.value === value)
+    const next = SIDE_STYLES[(at + step + SIDE_STYLES.length) % SIDE_STYLES.length]!
+    pick(next.value)
+    e.currentTarget.querySelector<HTMLElement>(`[data-v='${next.value}']`)?.focus()
+  }
+  return (
+    <Row title="Sidebar" desc="How chats are listed in the sidebar." id={id} stack>
+      <div className="ss-pick" role="radiogroup" aria-labelledby={id} onKeyDown={onKey}>
+        {SIDE_STYLES.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            className="ss-opt"
+            data-v={o.value}
+            aria-checked={value === o.value}
+            tabIndex={value === o.value ? 0 : -1}
+            title={o.desc}
+            onClick={() => pick(o.value)}
+          >
+            <SideStylePreview style={o.value} />
+            <span>{o.label}</span>
+          </button>
+        ))}
+      </div>
     </Row>
   )
 }
@@ -695,6 +775,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
         title: 'Around the chats',
         items: [
           prefSwitch('showUsageCard', 'Usage in the sidebar'),
+          item('Sidebar', SidebarStyleRow, 'sidebar style list cards compact rows chats'),
           prefSwitch('showChatCounts', 'Chat counts on projects'),
           prefSwitch('statusBar', 'Status bar', 'Counts, version and shortcuts.')
         ]

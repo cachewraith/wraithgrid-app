@@ -1,0 +1,109 @@
+// Settings → Appearance → Sidebar (`sidebarStyle`): what a chat row says in each style. List
+// keeps today's row; Cards spreads a chat over two or three lines (where it is, its title, then
+// its state, branch and pull request); Compact is one short line with a dot and a word only
+// when the chat is doing something. Pure, so the rules are tested apart from the sidebar.
+import type { Prefs } from '@shared/prefs'
+import type { PaneStatus } from '@shared/types'
+
+export type SidebarStyle = Prefs['sidebarStyle']
+
+/** How a state looks: its color class. Always shown with its word (never color alone). */
+export type RowTone = 'working' | 'warn' | 'done' | 'bad'
+
+export interface RowState {
+  /** The word shown, capitalized. */
+  word: string
+  tone: RowTone
+  /** The icon beside the word; working has its sweep instead. */
+  icon: 'approve' | 'login' | 'done' | 'failed' | null
+}
+
+/**
+ * A chat's state as a word, or null when there is nothing to say (idle, seen). `exitCode`:
+ * how an exited one ended (a clean exit is "Stopped", anything else "Failed").
+ */
+export function rowState(
+  status: PaneStatus | null,
+  exitCode: number | null = null
+): RowState | null {
+  switch (status) {
+    case 'running':
+    case 'starting':
+      return { word: 'Working', tone: 'working', icon: null }
+    case 'background':
+      return { word: 'Background', tone: 'working', icon: null }
+    case 'approval':
+      return { word: 'Approve', tone: 'warn', icon: 'approve' }
+    case 'login':
+      return { word: 'Sign in', tone: 'warn', icon: 'login' }
+    case 'done':
+      return { word: 'Done', tone: 'done', icon: 'done' }
+    case 'exited':
+      return exitCode === 0
+        ? { word: 'Stopped', tone: 'done', icon: null }
+        : { word: 'Failed', tone: 'bad', icon: 'failed' }
+    default:
+      return null
+  }
+}
+
+export interface CardFacts {
+  status: PaneStatus | null
+  exitCode?: number | null
+  /** The branch its folder is on; null outside git or on a detached HEAD. */
+  branch: string | null
+  /** Changed, staged and untracked files there. */
+  changed: number
+  /** A pull request made for that branch, when known. */
+  pr: number | null
+}
+
+/** A card's third line: its parts, or null when there is nothing to say (the card is 2 lines). */
+export interface CardDetail {
+  state: RowState | null
+  branch: string | null
+  /** "3 changed", when there are changes on that branch. */
+  changes: string | null
+  /** "#42". */
+  pr: string | null
+}
+
+export function cardDetail(f: CardFacts): CardDetail | null {
+  const state = rowState(f.status, f.exitCode ?? null)
+  const branch = f.branch?.trim() || null
+  const changes = branch && f.changed > 0 ? `${f.changed} changed` : null
+  const pr = branch && f.pr !== null && f.pr > 0 ? `#${f.pr}` : null
+  if (!state && !branch) return null
+  return { state, branch, changes, pr }
+}
+
+/**
+ * A card's first line names where the chat is when that isn't obvious: its project in the
+ * Pinned and Working sections (chats from every project), else its account.
+ */
+export function cardMeta(
+  project: string | null | undefined,
+  account: string | null | undefined
+): string | null {
+  return project?.trim() || account?.trim() || null
+}
+
+/** Compact: the dot and word, only while the chat is not idle. */
+export function compactState(
+  status: PaneStatus | null,
+  exitCode: number | null = null
+): RowState | null {
+  return rowState(status, exitCode)
+}
+
+/**
+ * How many hover buttons a row shows: all of them when the title keeps at least `keep` (~60%)
+ * of the row beside them, else one (the rest stay in the row's menu). `rowPx`: the row's width,
+ * `fixedPx`: everything that isn't the title or the buttons (indent, padding, dot).
+ */
+export function hoverButtons(rowPx: number, fixedPx: number, all: number, keep = 0.6): number {
+  const BUTTON = 23
+  const room = (n: number): number => rowPx - fixedPx - n * BUTTON - 9
+  for (let n = all; n > 1; n--) if (room(n) >= rowPx * keep) return n
+  return Math.min(all, 1)
+}

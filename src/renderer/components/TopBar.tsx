@@ -89,11 +89,13 @@ export function TopBar() {
                 ? 'MCP servers'
                 : view === 'usage'
                   ? 'Usage'
-                  : view === 'scheduled'
-                    ? 'Scheduled'
-                    : view === 'race'
-                      ? 'Race'
-                      : 'Settings'}
+                  : view === 'running'
+                    ? 'Running'
+                    : view === 'scheduled'
+                      ? 'Scheduled'
+                      : view === 'race'
+                        ? 'Race'
+                        : 'Settings'}
         </span>
         <div className="top-sp" />
         <UtilityButtons />

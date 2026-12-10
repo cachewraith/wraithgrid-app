@@ -396,6 +396,28 @@ impl PaneHost {
             .unwrap_or_default()
     }
 
+    /// Every pane the host keeps (any client's), joining a host of this version that runs but
+    /// never starting, restarting or asking about one; empty otherwise (the Running page's poll).
+    pub fn list_existing(self: &Arc<Self>) -> Vec<PaneSummary> {
+        let c = match self.live() {
+            Some(c) => c,
+            None => {
+                let _guard = self.opening.lock().unwrap();
+                match self.live().map_or_else(|| self.dial_with(true), Ok) {
+                    Ok(c) => {
+                        *self.conn.lock().unwrap() = Some(c.clone());
+                        c
+                    }
+                    Err(_) => return vec![],
+                }
+            }
+        };
+        let r = c.request(|id| ClientFrame::List { id });
+        r.0.get("panes")
+            .and_then(|p| serde_json::from_value(p.clone()).ok())
+            .unwrap_or_default()
+    }
+
     /// Panes still running in the host (any client's); 0 when no host runs.
     pub fn live_count(self: &Arc<Self>) -> usize {
         match self.existing() {
@@ -466,6 +488,11 @@ impl PaneHost {
     }
 
     fn dial(self: &Arc<Self>) -> Result<Arc<HostConnection>, DialError> {
+        self.dial_with(false)
+    }
+
+    /// `quiet`: a host of another protocol is left alone (closed, no question, no restart).
+    fn dial_with(self: &Arc<Self>, quiet: bool) -> Result<Arc<HostConnection>, DialError> {
         let stream = (self.deps.connect)().map_err(|e| DialError::Other(e.to_string()))?;
         let token = (self.deps.read_token)().map_err(|e| DialError::Other(e.to_string()))?;
         let weak = Arc::downgrade(self);
@@ -522,6 +549,10 @@ impl PaneHost {
         )
         .map_err(DialError::Other)?;
         if conn.welcome.protocol != PROTOCOL_VERSION {
+            if quiet {
+                conn.close();
+                return Err(DialError::Other("another version's host".into()));
+            }
             return Err(self.mismatch(conn));
         }
         conn.send(&ClientFrame::Config {
@@ -737,6 +768,38 @@ mod tests {
             .unwrap()
             .iter()
             .all(|e| !matches!(e, HostEvent::Exit { pane_id, .. } if pane_id == "p1")));
+    }
+
+    #[test]
+    fn listing_leaves_another_versions_host_alone() {
+        use std::sync::atomic::AtomicUsize;
+        let (starts, asks) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (s2, a2) = (starts.clone(), asks.clone());
+        let host = PaneHost::new(PaneHostDeps {
+            connect: Box::new(|| Ok(fake_host(0))),
+            start: Box::new(move || {
+                s2.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            }),
+            read_token: Box::new(|| Ok("tok\n".into())),
+            app_version: "2.0.0".into(),
+            on_event: Arc::new(|_| {}),
+            on_mismatch: Box::new(move |_, _| {
+                a2.fetch_add(1, Ordering::Relaxed);
+                MismatchChoice::Keep
+            }),
+            start_timeout: Duration::from_millis(300),
+            hello_timeout: Duration::from_secs(2),
+        });
+        // An older host with no panes would be restarted by a start; a listing never does.
+        assert!(host.list_existing().is_empty());
+        assert_eq!(starts.load(Ordering::Relaxed), 0);
+        assert_eq!(asks.load(Ordering::Relaxed), 0);
+        assert!(host.live().is_none());
+        // This version's host is joined and listed.
+        let same = host_with(1, Arc::new(Mutex::new(Vec::new())));
+        assert!(same.list_existing().is_empty());
+        assert!(same.live().is_some());
     }
 
     #[test]

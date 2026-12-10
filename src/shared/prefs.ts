@@ -56,6 +56,7 @@ export const PREFS = {
   chatLayout: one('theme', 'lane', 'classic'),
   showUsageCard: bool(true),
   showChatCounts: bool(true),
+  sidebarStyle: one('list', 'cards', 'compact'),
   contrast: int(50, 200, 100),
   chatWidth: one('comfortable', 'wide', 'full'),
   effortDisplay: one('label', 'bars'),

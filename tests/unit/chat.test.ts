@@ -826,6 +826,32 @@ describe('chat sessions', () => {
     await sessions.stopAll()
   })
 
+  it('alive lists running processes with busy and start time; a stopped one is gone', async () => {
+    const children = [new FakeChild(), new FakeChild()]
+    let n = 0
+    let t = 1000
+    const sessions = new ChatSessions({
+      spawn: () => children[n++] as unknown as ChatChild,
+      emit: () => {},
+      stopGraceMs: 50,
+      now: () => t
+    })
+    const launch = { file: 'claude', args: [], cwd: '/', env: {} }
+    sessions.start('b', launch, createClaudeAdapter())
+    t = 500
+    sessions.start('a-side', launch, createClaudeAdapter())
+    sessions.send('b', 'hi', [])
+    expect(sessions.alive()).toEqual([
+      { paneId: 'a-side', pid: 4242, busy: false, startedAt: 500 },
+      { paneId: 'b', pid: 4242, busy: true, startedAt: 1000 }
+    ])
+    const stopped = sessions.stop('b')
+    expect(sessions.alive().map((x) => x.paneId)).toEqual(['a-side'])
+    await stopped
+    await sessions.stopAll()
+    expect(sessions.alive()).toEqual([])
+  })
+
   it('interrupt goes over the pipe, not a signal', async () => {
     const { child, sessions } = setup()
     sessions.interrupt('p1')

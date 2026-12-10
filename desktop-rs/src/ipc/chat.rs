@@ -56,6 +56,8 @@ const GIT_MAX: usize = 32 << 20;
 
 pub struct Chats {
     sessions: Mutex<HashMap<String, ChatSession>>,
+    /// When each session started (ms since the epoch), for `chat:alive`.
+    started: Mutex<HashMap<String, u64>>,
     /// Bumped by every start and stop of a pane: a start still waiting on PATH or the shared
     /// brain when a newer start or a stop came in spawns nothing (#135).
     gens: Mutex<HashMap<String, u64>>,
@@ -96,6 +98,7 @@ impl Chats {
 
     /// Stops the pane's process (quietly: no exit event) and hands it back to wait on.
     fn stop(&self, pane_id: &str) -> Option<ChatSession> {
+        self.started.lock().unwrap().remove(pane_id);
         let s = self.sessions.lock().unwrap().remove(pane_id)?;
         s.stop();
         Some(s)
@@ -105,6 +108,7 @@ impl Chats {
 pub fn setup(app: &AppHandle) {
     app.manage(Chats {
         sessions: Mutex::new(HashMap::new()),
+        started: Mutex::new(HashMap::new()),
         gens: Mutex::new(HashMap::new()),
         writes: AtomicUsize::new(0),
         writes_done: tokio::sync::Notify::new(),
@@ -197,9 +201,66 @@ pub fn stop_all(app: &AppHandle) {
         .drain()
         .map(|(_, s)| s)
         .collect();
+    chats.started.lock().unwrap().clear();
     for s in &all {
         s.stop();
     }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// One session as the Running page sees it.
+struct AliveRow {
+    pane_id: String,
+    running: bool,
+    busy: bool,
+    pid: u32,
+    started_at: Option<u64>,
+}
+
+/// `chat:alive`: the sessions whose process runs (not ended, no stop asked), oldest first.
+fn alive_json(rows: Vec<AliveRow>) -> Value {
+    let mut rows: Vec<AliveRow> = rows.into_iter().filter(|r| r.running).collect();
+    rows.sort_by(|a, b| {
+        a.started_at
+            .unwrap_or(0)
+            .cmp(&b.started_at.unwrap_or(0))
+            .then_with(|| a.pane_id.cmp(&b.pane_id))
+    });
+    Value::Array(
+        rows.into_iter()
+            .map(|r| {
+                json!({
+                    "paneId": r.pane_id,
+                    "pid": r.pid,
+                    "busy": r.busy,
+                    "startedAt": r.started_at.unwrap_or(0),
+                })
+            })
+            .collect(),
+    )
+}
+
+fn alive(chats: &Chats) -> Value {
+    let started = chats.started.lock().unwrap().clone();
+    let rows = chats
+        .sessions
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, s)| AliveRow {
+            pane_id: id.clone(),
+            running: s.is_running(),
+            busy: s.is_busy(),
+            pid: s.pid(),
+            started_at: started.get(id).copied(),
+        })
+        .collect();
+    alive_json(rows)
 }
 
 /// Chats mid-turn or with background work: what a quit would cut short (#137).
@@ -462,6 +523,11 @@ async fn start(app: &AppHandle, p: &Value) -> Value {
         Ok(session) => {
             let pid = session.pid();
             // A start that raced another one (#135): the older process must not run on unseen.
+            chats
+                .started
+                .lock()
+                .unwrap()
+                .insert(a.pane_id.clone(), now_ms());
             if let Some(old) = chats.sessions.lock().unwrap().insert(a.pane_id, session) {
                 old.stop();
             }
@@ -705,6 +771,7 @@ pub async fn handle(app: &AppHandle, channel: &str, p: Value) -> Option<Result<V
             }
             Value::Null
         }
+        "chat:alive" => alive(&chats),
         "chat:stop" => {
             if let (Some(pane_id), Some(forget)) =
                 (id(&p, "paneId"), p.get("forget").and_then(Value::as_bool))
@@ -750,6 +817,35 @@ pub async fn handle(app: &AppHandle, channel: &str, p: Value) -> Option<Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alive_lists_running_sessions_oldest_first() {
+        let row = |id: &str, running: bool, busy: bool, at: Option<u64>| AliveRow {
+            pane_id: id.into(),
+            running,
+            busy,
+            pid: 7,
+            started_at: at,
+        };
+        let v = alive_json(vec![
+            row("b", true, false, Some(20)),
+            row("gone", false, false, Some(5)),
+            row("a", true, true, Some(10)),
+            row("c-side", true, false, None),
+        ]);
+        let ids: Vec<&str> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["paneId"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["c-side", "a", "b"]);
+        assert_eq!(v[1]["busy"], true);
+        assert_eq!(v[1]["startedAt"], 10);
+        assert_eq!(v[1]["pid"], 7);
+        assert_eq!(v[0]["startedAt"], 0);
+        assert_eq!(alive_json(vec![]), json!([]));
+    }
 
     #[test]
     fn zero_days_keeps_every_checkpoint() {

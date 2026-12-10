@@ -8,8 +8,10 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use wraithgrid_core::agent_cli::AgentCli;
+use wraithgrid_core::host::protocol::PaneSummary;
 use wraithgrid_core::pane_env::Os;
 use wraithgrid_core::paths::home_dir;
+use wraithgrid_core::procfs::read_foreground_job;
 use wraithgrid_core::spawn::{resolve_spawn, ResolveContext, SpawnSpec};
 use wraithgrid_mods::{SharedBrains, SharedMode};
 
@@ -197,6 +199,23 @@ fn create(app: &AppHandle, a: CreateArgs) -> Value {
     }
 }
 
+fn list_json(panes: Vec<PaneSummary>) -> Value {
+    Value::Array(
+        panes
+            .into_iter()
+            .map(|p| {
+                let live = p.exit.is_none() && p.state != "exited";
+                json!({
+                    "paneId": p.pane_id,
+                    "pid": p.pid,
+                    "state": if live { p.state.as_str() } else { "exited" },
+                    "foreground": if live { read_foreground_job(p.pid) } else { None },
+                })
+            })
+            .collect(),
+    )
+}
+
 pub async fn handle(
     app: &AppHandle,
     channel: &str,
@@ -236,6 +255,14 @@ pub async fn handle(
                 }
             }
             Value::Null
+        }
+        // The Running page: this computer's host panes, and whether a job runs in front of
+        // a shell (Linux /proc). Joins a host that runs; never starts one.
+        "pty:list" => {
+            let panes = app.state::<Arc<Panes>>().inner().clone();
+            tauri::async_runtime::spawn_blocking(move || list_json(panes.local().list_existing()))
+                .await
+                .unwrap_or_else(|_| Value::Array(vec![]))
         }
         "pty:kill" => {
             if let Some(pane) = args::id(&payload, "paneId") {

@@ -1,0 +1,295 @@
+/* Sidebar styles (Settings → Appearance → Sidebar, `sidebarStyle`): Cards and Compact chat
+   rows. List has no rules here: it is today's row. Everything is under `.side[data-side-style]`
+   and loaded after lane.css, so it wins over parts.css/lane.css row sizes without touching them.
+   Plain rows: a rounded hover/selected fill, no boxes or shadows; a state is always a word or an
+   icon beside its color. The selected chat's title is bold in every style (list: 500). */
+
+.side[data-side-style] .side-chats {
+  container: side-chats / inline-size;
+}
+.side[data-side-style] .sch-wrap > .side-chat .sch-t {
+  min-width: 0;
+}
+
+/* ---- Cards: 2–3 lines per chat ------------------------------------------------------------ */
+
+.side[data-side-style='cards'] .side-chats:not(.side-pins) {
+  padding-left: 22px;
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+  height: auto;
+  min-height: 64px;
+  padding: 8px 10px;
+  border-radius: calc(8px * var(--rs, 1));
+  font-size: 14px;
+  line-height: 1.35;
+}
+.side[data-side-style='cards'] .side-chats > .side-chat {
+  padding-left: 10px;
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat .sch-t {
+  flex: none;
+  font-size: 14px;
+  font-weight: 500;
+}
+.side[data-side-style='cards'] .sch-wrap > .side-chat:is(.on, .press) .sch-t {
+  font-weight: 650;
+}
+.sc-l1,
+.sc-l3 {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--fa);
+  white-space: nowrap;
+}
+.sc-l1 {
+  gap: 6px;
+  height: 18px;
+}
+.sc-l1 .provider-logo,
+.sc-l1 > .i {
+  flex: none;
+}
+.sc-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side[data-side-style] .sc-l1 .sch-when {
+  flex: none;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+/* Hovered: the buttons take the time's place on line 1; the title below keeps its width. */
+.side[data-side-style='cards'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-l1 {
+  padding-right: calc(var(--sch-acts, 1) * 23px);
+}
+.side[data-side-style='cards'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-l1 .sch-when {
+  display: none;
+}
+.side[data-side-style='cards'] .sch-acts {
+  top: 6px;
+  right: 6px;
+  margin-top: 0;
+}
+.sc-l3 {
+  gap: 10px;
+  height: 17px;
+  overflow: hidden;
+}
+.sc-l3 .sch-st {
+  display: inline-block;
+  flex: none;
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.sc-st {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.sc-st .i {
+  width: 12px;
+  height: 12px;
+}
+.sc-st.warn {
+  color: var(--warn);
+}
+.sc-st.done {
+  color: var(--ok);
+}
+.sc-st.bad {
+  color: var(--err);
+}
+.sc-br {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.sc-br .i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.sc-brn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc-ch,
+.sc-pr {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Compact: one 26px line ---------------------------------------------------------------- */
+
+.side[data-side-style='compact'] .sch-wrap > .side-chat,
+.side[data-side-style='compact'] .side-chats > .side-chat {
+  height: calc(26px * var(--dens, 1));
+  gap: 6px;
+  padding: 0 8px 0 24px;
+  font-size: 13px;
+}
+.side[data-side-style='compact'] .side-pins .sch-wrap > .side-chat {
+  padding-left: 10px;
+}
+.side[data-side-style='compact'] .sch-wrap > .side-chat .sch-st {
+  font-size: 12px;
+}
+/* The dot keeps its place when idle (no color, nothing to say), so titles never shift. */
+.sc-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+}
+.sc-dot.working {
+  background: var(--ok);
+}
+.sc-dot.warn {
+  background: var(--warn);
+}
+.sc-dot.done {
+  background: var(--ok);
+}
+.sc-dot.bad {
+  background: var(--err);
+}
+/* Hovered: the buttons, and nothing else beside the title (the dot hides with its word, never
+   left alone as a color). */
+.side[data-side-style='compact'] .sch-wrap:is(:hover, :focus-within, .menu) > .side-chat {
+  padding-right: calc(var(--sch-acts, 1) * 23px + 9px);
+}
+.side[data-side-style='compact']
+  .sch-wrap:is(:hover, :focus-within, .menu)
+  > .side-chat
+  :is(.sch-st, .sc-st, .sch-when, .sch-pj) {
+  display: none;
+}
+.side[data-side-style='compact'] .sch-wrap:is(:hover, :focus-within, .menu) .sc-dot {
+  visibility: hidden;
+}
+/* The title keeps ~60% of the row on hover (lib/sidebar-style.ts `hoverButtons`, 36px fixed):
+   narrower rows show fewer buttons; the rest stay in the row's menu. */
+@container side-chats (width < 285px) {
+  .side[data-side-style='compact'] .sch-wrap:is(:hover, :focus-within, .menu) > .side-chat {
+    padding-right: calc(min(var(--sch-acts, 1), 2) * 23px + 9px);
+  }
+  .side[data-side-style='compact'] .sch-acts > :nth-child(n + 3) {
+    display: none;
+  }
+}
+@container side-chats (width < 228px) {
+  .side[data-side-style='compact'] .sch-wrap:is(:hover, :focus-within, .menu) > .side-chat {
+    padding-right: 32px;
+  }
+  .side[data-side-style='compact'] .sch-acts > :nth-child(n + 2) {
+    display: none;
+  }
+}
+
+/* ---- Settings → Appearance → Sidebar: a small drawing of each style ------------------------- */
+
+.ss-pick {
+  display: flex;
+  gap: 8px;
+}
+.ss-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 112px;
+  padding: 6px;
+  border: 0;
+  border-radius: calc(8px * var(--rs, 1));
+  background: none;
+  color: var(--mu);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ss-opt:hover {
+  background: color-mix(in srgb, var(--tx) 5.5%, transparent);
+}
+.ss-opt[aria-checked='true'] {
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+  color: var(--tx);
+  font-weight: 600;
+}
+.ss-opt:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--acct);
+}
+.ss-pv {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  height: 58px;
+  padding: 6px;
+  overflow: hidden;
+  border-radius: calc(6px * var(--rs, 1));
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.ss-pv i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tx) 22%, transparent);
+}
+.ss-pv i.m {
+  width: 45%;
+  background: color-mix(in srgb, var(--tx) 12%, transparent);
+}
+.ss-pv i.t {
+  width: 80%;
+}
+.ss-pv .ss-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ss-pv .ss-row > i {
+  flex: 1;
+}
+.ss-pv .ss-mk {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tx) 30%, transparent);
+}
+.ss-pv.list {
+  gap: 7px;
+}
+.ss-pv.cards {
+  gap: 2px;
+}
+.ss-pv.cards .ss-card + .ss-card {
+  margin-top: 5px;
+}
+.ss-pv .ss-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ss-pv.compact {
+  gap: 5px;
+}

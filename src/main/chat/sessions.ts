@@ -30,6 +30,8 @@ export interface ChatSessionsDeps {
   /** Ends a process that ignored the polite stop (Windows: the whole tree). */
   forceKill?(pid: number): void
   stopGraceMs?: number
+  /** The clock (tests); Date.now otherwise. */
+  now?(): number
   /** How long Stop waits for the CLI to end the turn before the chat is marked idle anyway. */
   interruptWaitMs?: number
 }
@@ -50,6 +52,8 @@ interface Session {
   stopTimer: NodeJS.Timeout | null
   /** Background work was running when last heard of: it dies with the process. */
   background: boolean
+  /** When it started (ms), for the Running page. */
+  startedAt: number
 }
 
 const LINE_MAX = 16_000_000
@@ -82,6 +86,19 @@ export class ChatSessions {
     return n
   }
 
+  /** Every process running now (`chat:alive`), oldest first; a stopping one is gone already. */
+  alive(): { paneId: string; pid: number | null; busy: boolean; startedAt: number }[] {
+    return [...this.sessions.entries()]
+      .filter(([, s]) => !s.stopping)
+      .map(([paneId, s]) => ({
+        paneId,
+        pid: s.child.pid ?? null,
+        busy: s.turns > 0 || s.background,
+        startedAt: s.startedAt
+      }))
+      .sort((a, b) => a.startedAt - b.startedAt || a.paneId.localeCompare(b.paneId))
+  }
+
   start(paneId: string, launch: ChatLaunch, adapter: ChatAdapter): { pid: number | null } {
     // A start that raced another one (#135): the older process must not run on unseen.
     if (this.sessions.has(paneId)) void this.stop(paneId)
@@ -95,7 +112,8 @@ export class ChatSessions {
       interrupted: false,
       failed: false,
       stopTimer: null,
-      background: false
+      background: false,
+      startedAt: (this.deps.now ?? Date.now)()
     }
     this.sessions.set(paneId, s)
     const emit = (e: ChatEvent): void => this.deps.emit(paneId, e)
