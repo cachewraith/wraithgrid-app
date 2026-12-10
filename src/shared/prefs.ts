@@ -140,7 +140,9 @@ export const PREFS = {
   shareUsageStats: bool(true),
   // Updates
   channel: one('stable', 'beta'),
-  backgroundDownload: bool(false)
+  backgroundDownload: bool(false),
+  // A newer version or a server note while the app runs: bar + notification, bar only, or off
+  updateAlerts: one('notify', 'bar', 'off')
 } as const
 
 type Value<S> = S extends Bool

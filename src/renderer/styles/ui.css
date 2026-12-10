@@ -3324,6 +3324,132 @@ input[type='color']::-webkit-color-swatch {
   color: var(--fa);
   flex: none;
 }
+/* Live alerts (LiveBars.tsx): a newer version, an unsupported one, an important announcement. */
+.live-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 10px 4px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--mu);
+  min-width: 0;
+  animation: ui-view-in var(--ui-time) var(--ui-ease);
+}
+.live-bar-t {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.live-bar-k {
+  flex: none;
+  color: var(--tx);
+}
+.live-bar-d {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-bar[data-tone='warn'] .live-bar-k::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+  vertical-align: 1px;
+}
+@container main (max-width: 640px) {
+  .live-bar-d {
+    display: none;
+  }
+}
+.live-notes {
+  position: fixed;
+  right: 18px;
+  /* Where the in-app notes go (Toasts), above a chat's message box; clear of the bars on top. */
+  bottom: 132px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 28px));
+  border-radius: var(--ctl-r);
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    var(--shadow-pop);
+  overflow: hidden;
+}
+.live-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 8px 9px 14px;
+  font-size: 13px;
+  color: var(--tx);
+  animation: undo-in var(--ui-time) var(--ui-ease);
+}
+.live-note + .live-note {
+  border-top: 1px solid var(--hair);
+}
+.live-note-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.live-note-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-note-x {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: none;
+  color: var(--mu);
+  font-size: 15px;
+  line-height: 1;
+}
+.live-note-x:hover,
+.live-note-x:focus-visible {
+  background: var(--hover);
+  color: var(--tx);
+}
+.live-note-d {
+  margin: 0;
+  padding-right: 6px;
+  font-size: 12px;
+  color: var(--mu);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.live-note-a {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acct);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 @container main (max-width: 760px) {
   .race-cols {
     grid-template-columns: 1fr !important;

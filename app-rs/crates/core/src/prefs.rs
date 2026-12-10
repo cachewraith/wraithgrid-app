@@ -112,6 +112,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("shareUsageStats", Bool(true)),
     ("channel", One(&["stable", "beta"])),
     ("backgroundDownload", Bool(false)),
+    ("updateAlerts", One(&["notify", "bar", "off"])),
 ];
 
 impl Pref {

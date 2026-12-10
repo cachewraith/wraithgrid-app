@@ -6,7 +6,10 @@ import type {
   PtyDataEvent,
   PreviewEventMessage,
   PtyExitEvent,
+  UpdateAvailable,
   UpdateProgress,
+  UnsupportedVersion,
+  AnnouncementsEvent,
   UsageLimitsEvent,
   WraithApi
 } from '@shared/ipc-contract'
@@ -111,6 +114,13 @@ const api: WraithApi = {
     notes: () => ipcRenderer.invoke(IPC.updateNotes, {}),
     onProgress: (cb) => subscribe<UpdateProgress>(IPC.updateProgress, cb),
     onShow: (cb) => subscribe<void>(IPC.updateShow, () => cb())
+  },
+  live: {
+    poll: (reason) => ipcRenderer.send(IPC.livePoll, { reason }),
+    onUpdate: (cb) => subscribe<UpdateAvailable>(IPC.updateAvailable, cb),
+    onUnsupported: (cb) => subscribe<UnsupportedVersion>(IPC.updateUnsupported, cb),
+    onAnnouncements: (cb) => subscribe<AnnouncementsEvent>(IPC.cloudAnnouncements, cb),
+    onReveal: (cb) => subscribe<'update' | 'note'>(IPC.liveReveal, cb)
   },
   project: {
     suggestIcons: (wsId) => ipcRenderer.invoke(IPC.projectSuggestIcons, { wsId })
@@ -220,7 +230,8 @@ const api: WraithApi = {
   },
   notify: {
     pane: (paneId, title, body) => ipcRenderer.send(IPC.notifyPane, { paneId, title, body }),
-    onReveal: (cb) => subscribe<string>(IPC.paneReveal, cb)
+    onReveal: (cb) => subscribe<string>(IPC.paneReveal, cb),
+    app: (kind, title, body) => ipcRenderer.send(IPC.notifyApp, { kind, title, body })
   },
   machines: {
     sshHosts: () => ipcRenderer.invoke(IPC.machineSshHosts),

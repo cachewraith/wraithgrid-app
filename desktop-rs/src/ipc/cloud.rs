@@ -14,9 +14,9 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use wraithgrid_cloud::{
-    authorize_url, device_name, fetch_photo, image_kind, install_id, platform, server_url,
-    write_private, ApiError, Callback, Client, DeviceInfo, Listener, Pkce, SavedSession,
-    TokenGrant, UploadFile, PROVIDERS, SESSION_FILE,
+    authorize_url, device_name, fetch_photo, image_kind, install_id, parse_announcements, platform,
+    server_url, write_private, ApiError, Callback, Client, DeviceInfo, Listener, Pkce,
+    SavedSession, TokenGrant, UploadFile, PROVIDERS, SESSION_FILE,
 };
 use wraithgrid_core::paths::current_user_data_dir;
 
@@ -250,6 +250,24 @@ pub(super) fn usage_report(app: &AppHandle, body: Value) -> Option<Result<Value,
 
 pub(super) fn signed_in(app: &AppHandle) -> bool {
     app.state::<Cloud>().token().is_some()
+}
+
+/// The server's public config (blocking; live.rs reads `minAppVersion`); None offline.
+pub(super) fn public_config(app: &AppHandle) -> Option<Value> {
+    app.state::<Cloud>().client.config().ok()
+}
+
+/// The signed-in user's id and announcements (blocking); None when signed out or unreachable.
+/// A 401 is left to the rotation, which signs out.
+pub(super) fn announcements(app: &AppHandle) -> Option<(String, Vec<Value>)> {
+    let cloud = app.state::<Cloud>();
+    let (token, user) = {
+        let session = cloud.session.lock().unwrap();
+        let s = session.as_ref()?;
+        (s.token.clone(), s.user["id"].as_str()?.to_owned())
+    };
+    let answer = cloud.client.announcements(&token).ok()?;
+    Some((user, parse_announcements(&answer)))
 }
 
 /// A one-time relay ticket, as the WebSocket URL to open (relay.rs connects to it).

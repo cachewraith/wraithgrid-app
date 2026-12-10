@@ -1257,6 +1257,12 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'Download updates in the background',
             'Installed when you restart.'
           ),
+          prefPick(
+            'updateAlerts',
+            'Update alerts',
+            ['Bar and notification', 'Bar only', 'Off'],
+            'When a new version or a note from Wraithgrid arrives while the app is open. Off leaves the status bar item only.'
+          ),
           item('Send feedback', FeedbackRow, 'bug idea report attach'),
           item('System details', SystemDetailsRow, 'report problem copy'),
           item("What's new", WhatsNew, 'release notes changelog')

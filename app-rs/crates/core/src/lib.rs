@@ -11,6 +11,7 @@ pub mod folders;
 pub mod host;
 pub mod ids;
 pub mod layout;
+pub mod live;
 pub mod login;
 pub mod pane_env;
 pub mod paths;
