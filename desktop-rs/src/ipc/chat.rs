@@ -3,13 +3,15 @@
 //! `src/main/chat/*.ts`), its events sent to the window as `chat:event` `{ paneId, event }`
 //! (the same `ChatEvent` shapes as src/shared/chat.ts), the saved chat views
 //! (`<user data>/chats/<paneId>.json`, shared with the Electron and GPUI apps), the attach
-//! dialog, the `@` file menu, and checkpoints to rewind a turn (#170, `checkpoints.rs`).
+//! dialog, the `@` file menu, checkpoints to rewind a turn (#170, `checkpoints.rs`), and the
+//! sessions the CLIs keep on disk for a project (`cli_sessions.rs`).
 //!
 //! Other groups can listen to `chat:event` on the Rust side too (`app.listen`): the usage
 //! store records `turnEnd` usage and `limits` from it, as `usage.onChatEvent` did. Before the
 //! app quits, [`shutdown`] has the window save its views and stops every chat's CLI.
 
 mod checkpoints;
+mod cli_sessions;
 mod env;
 
 use std::collections::HashMap;
@@ -588,6 +590,8 @@ pub async fn handle(app: &AppHandle, channel: &str, p: Value) -> Option<Result<V
     Some(Ok(match channel {
         "chat:start" => start(app, &p).await,
         "chat:moveAccount" => move_account(app, &p).await,
+        "chat:cliSessions" => cli_sessions::list(app, &p).await,
+        "chat:cliTranscript" => cli_sessions::transcript(app, &p).await,
         "chat:send" => {
             let images = match p.get("images") {
                 None | Some(Value::Null) => Some(Vec::new()),

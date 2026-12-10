@@ -7,6 +7,7 @@ import { ago } from '../lib/time'
 import { ContextMenu, menuPoint, type MenuPoint } from './ContextMenu'
 import { ProjectIcon } from './ProjectIcon'
 import { TeamSection } from './TeamSection'
+import { CliSessionsSection } from './CliSessionsSection'
 import { ProjectActionsSection } from './ProjectActionsSection'
 import { ProjectMcpSection } from './McpView'
 import { WorktreeSetupSection } from './WorktreeSetupSection'
@@ -198,6 +199,8 @@ export function ProjectView() {
         {total > 0 && !open.length && !history.length ? (
           <p className="pj-none">No chats match “{query}”.</p>
         ) : null}
+
+        <CliSessionsSection ws={ws} now={now} />
 
         {menu ? (
           <ContextMenu

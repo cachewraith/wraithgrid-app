@@ -13,6 +13,7 @@ pub mod adapter;
 pub mod agy;
 pub mod attach;
 pub mod claude;
+pub mod cli_sessions;
 pub mod codex;
 pub mod compose;
 pub mod files;

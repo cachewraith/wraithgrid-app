@@ -12,6 +12,7 @@ import {
   type ApprovalDecision,
   type ChatAnswers,
   type ChatMode,
+  type ChatEvent,
   type ChatEventMessage,
   type ChatImage,
   type ChatPickResult,
@@ -79,6 +80,34 @@ export const chatMoveAccountArgs = z.object({
   toAccountId: idSchema,
   sessionId: chatSessionIdSchema
 })
+/** The project page's "From claude and codex": main resolves folders and accounts itself. */
+export const chatCliSessionsArgs = z.object({ workspaceId: idSchema })
+/** One of those sessions, read as entries for the view when it is opened. */
+export const chatCliTranscriptArgs = z.object({
+  workspaceId: idSchema,
+  accountId: idSchema,
+  sessionId: chatSessionIdSchema
+})
+/** A session a CLI keeps on disk for the project that is no chat here yet. */
+export const cliSessionSchema = z.object({
+  cli: z.enum(['claude', 'codex']),
+  accountId: idSchema,
+  sessionId: chatSessionIdSchema,
+  /** The first message, on one line, at most 80 characters. */
+  title: z.string().max(200),
+  startedAt: z.number().nullable(),
+  modifiedAt: z.number(),
+  /** Messages both ways, when the whole file was read. */
+  messages: z.number().nullable(),
+  /** The project folder it ran in, as the config writes it: the chat opens there. */
+  cwd: z.string().min(1).max(4096)
+})
+export type CliSession = z.infer<typeof cliSessionSchema>
+export type CliSessionsResult = { ok: true; sessions: CliSession[] } | { ok: false; error: string }
+/** A message the user sent, or an event folded into the view like a live one. */
+export type CliTranscriptEntry = { at: number | null } & ({ user: string } | { event: ChatEvent })
+export type CliTranscriptResult =
+  { ok: true; entries: CliTranscriptEntry[]; cwd: string } | { ok: false; error: string }
 export const chatSendArgs = z.object({
   paneId: idSchema,
   text: z.string().max(CHAT_TEXT_MAX),
@@ -843,6 +872,14 @@ export interface WraithApi {
     start(args: ChatStartArgs): Promise<ChatStartResult>
     /** Copies the conversation to another claude account's dir (the chat must be stopped). */
     moveAccount(paneId: string, toAccountId: string, sessionId: string): Promise<SimpleResult>
+    /** Sessions the project's claude/codex accounts keep for its folders that are no chat yet. */
+    cliSessions(workspaceId: string): Promise<CliSessionsResult>
+    /** One of those sessions as entries for the view. */
+    cliTranscript(
+      workspaceId: string,
+      accountId: string,
+      sessionId: string
+    ): Promise<CliTranscriptResult>
     /** `checkpoint`: the message's id; a checkpoint of the folder is saved before it goes (#170). */
     send(paneId: string, text: string, images: ChatImage[], checkpoint?: string): void
     /** What rewinding the files to before message `turnId` would change (#170). */

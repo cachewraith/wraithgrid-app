@@ -29,6 +29,10 @@ import {
   chatSetModeArgs,
   chatStartArgs,
   chatMoveAccountArgs,
+  chatCliSessionsArgs,
+  chatCliTranscriptArgs,
+  type CliSessionsResult,
+  type CliTranscriptResult,
   chatStopArgs,
   chatRewindArgs,
   voiceSpeakArgs,
@@ -253,6 +257,13 @@ import { readPicked } from './chat/attach'
 import { makeFileLister, rankPaths } from './chat/files'
 import { listFolder } from './folders'
 import { copyCodexRollout, copyTranscript } from './chat/transcript'
+import {
+  mergeSessions,
+  readTranscript,
+  scanAccount,
+  type CliAccount,
+  type ProjectFolder
+} from './chat/cli-sessions'
 import { LOGIN_FLOWS, type Logins } from './login'
 import { detectDevCommand, PREVIEW_PARTITION, shellLaunch } from '@shared/preview'
 import { readProjectFiles, type DevServers } from './preview'
@@ -530,6 +541,67 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       )
     },
     fail('Could not switch the account')
+  )
+
+  // "From claude and codex" on the project page: sessions the CLIs keep for the project's
+  // folders (its own, its worktrees', its chats') that are no chat here yet. Folders and
+  // accounts come from main's config, never from the window.
+  const cliProject = (workspaceId: string) => {
+    const cfg = store.get()
+    const ws = cfg.workspaces.find((w) => w.id === workspaceId)
+    if (!ws) return { error: 'That project is gone.' } as const
+    if (ws.machineId) return { error: 'Only on this computer for now' } as const
+    const seen = new Set<string>()
+    const folders: ProjectFolder[] = []
+    for (const c of [
+      ws.folder,
+      ...ws.worktreePorts.map((w) => w.dir),
+      ...ws.panes.map((p) => p.cwd),
+      ...ws.history.map((h) => h.pane.cwd)
+    ]) {
+      const p = c.trim() ? resolveUserPath(c, homeDir) : ''
+      if (p && !seen.has(p) && folders.length < 32) {
+        seen.add(p)
+        folders.push({ configured: c, path: p })
+      }
+    }
+    const toCli = (a: (typeof cfg.accounts)[number]): CliAccount | null =>
+      a.cli === 'claude' || a.cli === 'codex'
+        ? { id: a.id, cli: a.cli, dir: resolveUserPath(a.configDir, homeDir) }
+        : null
+    const accounts = [...cfg.accounts]
+      .sort((a, b) => Number(b.id === ws.accountId) - Number(a.id === ws.accountId))
+      .map(toCli)
+      .filter((a): a is CliAccount => !!a)
+    return { cfg, folders, accounts } as const
+  }
+  handle(
+    IPC.chatCliSessions,
+    chatCliSessionsArgs,
+    async (a): Promise<CliSessionsResult> => {
+      const p = cliProject(a.workspaceId)
+      if (p.error !== undefined) return fail(p.error)
+      const known = new Set(
+        p.cfg.workspaces
+          .flatMap((w) => [...w.panes, ...w.history.map((h) => h.pane)])
+          .flatMap((x) => (x.chatSessionId ? [x.chatSessionId] : []))
+      )
+      const rows = await Promise.all(p.accounts.map((acc) => scanAccount(acc, p.folders)))
+      return { ok: true, sessions: mergeSessions(rows, known) }
+    },
+    fail('Could not read the sessions.')
+  )
+  handle(
+    IPC.chatCliTranscript,
+    chatCliTranscriptArgs,
+    async (a): Promise<CliTranscriptResult> => {
+      const p = cliProject(a.workspaceId)
+      if (p.error !== undefined) return fail(p.error)
+      const acc = p.accounts.find((x) => x.id === a.accountId)
+      if (!acc) return fail('That account is gone.')
+      return readTranscript(acc, p.folders, a.sessionId)
+    },
+    fail('Could not read the conversation.')
   )
 
   // Bumped by every chat start and stop of a pane: a start still waiting on PATH or the

@@ -1,6 +1,7 @@
 import { playSound } from '../lib/sounds'
 import { moveItem } from '../lib/reorder'
 import { EMPTY_THREAD, addNotice, newThread } from '../lib/chat-thread'
+import { threadFromCli } from '../lib/cli-sessions'
 import { crossedLimit, mayNotify, maySound } from '../lib/notify-rules'
 import type { PrefKey, Prefs } from '@shared/prefs'
 import type { SettingsPageId } from '../lib/settings-page'
@@ -11,6 +12,7 @@ import type {
   ClaudeDetectResult,
   CliAction,
   CliActionResult,
+  CliSession,
   DiffSourceKind,
   GitActionResult,
   GitStatus,
@@ -368,6 +370,8 @@ export interface AppState {
   }
   /** A Settings section to scroll to once, then cleared. */
   settingsAnchor: 'updates' | null
+  /** A project page section to open and scroll to once, then cleared. */
+  projectAnchor: 'cliSessions' | null
   /** The settings page shown (#174). */
   settingsPage: SettingsPageId
   /** Branch and change count per pane, polled for the active workspace. */
@@ -551,6 +555,14 @@ export interface AppState {
   openProject(wsId: string): void
   /** Reopens a closed chat from History; it carries on its conversation. */
   reopenChat(wsId: string, paneId: string): void
+  /** The active project's page, scrolled to "From claude and codex" (opened). */
+  openCliSessions(): void
+  clearProjectAnchor(): void
+  /**
+   * Opens a session a CLI keeps on disk as a chat in project `wsId`: it resumes that session and
+   * shows its past messages. An error to show, or null.
+   */
+  openCliSession(wsId: string, row: CliSession): Promise<string | null>
   /** Deletes a chat, open (stops it, not archived) or in History, with its saved view. */
   deleteChat(wsId: string, paneId: string): void
   /** The pane's name in its header and the sidebar; empty goes back to the folder name. */
@@ -1813,6 +1825,7 @@ export function createAppStore({
         updatedTo: null
       },
       settingsAnchor: null,
+      projectAnchor: null,
       settingsPage: 'general',
       git: {},
       diffOpen: false,
@@ -2927,6 +2940,73 @@ export function createAppStore({
         if (!get().config.workspaces.some((w) => w.id === wsId)) return
         get().switchWorkspace(wsId)
         set({ view: 'project' })
+      },
+
+      openCliSessions() {
+        const id = get().config.activeWorkspace
+        if (!get().config.workspaces.some((w) => w.id === id)) return
+        get().openProject(id)
+        set({ projectAnchor: 'cliSessions' })
+      },
+
+      clearProjectAnchor() {
+        set({ projectAnchor: null })
+      },
+
+      async openCliSession(wsId, row) {
+        const ws = get().config.workspaces.find((w) => w.id === wsId)
+        if (!ws) return 'That project is gone.'
+        if (ws.machineId) return 'Only on this computer for now'
+        // Already a chat (opened a moment ago, or a double click): show that one.
+        const known = (): boolean => {
+          for (const w of get().config.workspaces) {
+            const open = w.panes.find((p) => p.chatSessionId === row.sessionId)
+            if (open) {
+              get().revealPane(open.id)
+              return true
+            }
+            const closed = w.history.find((h) => h.pane.chatSessionId === row.sessionId)
+            if (closed) {
+              get().reopenChat(w.id, closed.pane.id)
+              return true
+            }
+          }
+          return false
+        }
+        if (known()) return null
+        const account = accountById(get().config, row.accountId)
+        if (!account) return 'That account is gone.'
+        const r = await api.chat.cliTranscript(wsId, row.accountId, row.sessionId)
+        if (!r.ok) return r.error
+        if (known()) return null
+        if (!get().config.workspaces.some((w) => w.id === wsId)) return 'That project is gone.'
+        track('feature.chat.cli-import')
+        if (get().config.activeWorkspace !== wsId) get().switchWorkspace(wsId)
+        const id = addPaneToActive({
+          accountId: account.id,
+          cwd: r.cwd,
+          args: [],
+          shell: false,
+          view: 'chat',
+          slotId: null
+        })
+        patchPane(id, {
+          title: row.title || autoTitle({ cwd: r.cwd, shell: false }),
+          chatSessionId: row.sessionId,
+          resume: true,
+          hasConversation: true
+        })
+        // The past messages show like a resumed chat's; the CLI resumes the session itself.
+        chat.begin(
+          id,
+          threadFromCli(
+            r.entries,
+            row.sessionId,
+            `Opened from ${row.cli}’s history · ${account.name}`,
+            now()
+          )
+        )
+        return null
       },
 
       reopenChat(wsId, paneId) {
