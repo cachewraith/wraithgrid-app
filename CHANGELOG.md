@@ -2,6 +2,7 @@
 
 ## 2026-12-10
 
+- [ui] Fixes from the headless screenshot pass: side chat panel class no longer collides with sidebar rows (`sc-panel`), split diff aligned in one grid, branch/snooze/keymap clipping, race prompt rows, side chat steps keep their verb column, Copy/Add to chat once per answer (files: SideChat.tsx, lib/side-answers.ts, chat.css, App.tsx, focus-cycle.ts, refresh.css, changes.css, DiffPanel.tsx, Sidebar.tsx, sidebar.css, KeymapRows.tsx, ui.css)
 - [keys] One keymap: every command (old shortcuts, find/stash/voice/reply/drawer, new chat, sidebar, pin, settle, fork, side chat, read aloud, F6/Shift+F6 focus cycling) has a chord + when (always/chat/terminal/notTerminal); Settings → Keyboard lists all with search, record, when picker, Reset/Reset all; `settings.shortcuts` takes `{ chord, when }` beside old strings, a bad entry drops alone (TS + Rust) (files: app/shortcuts.ts, lib/focus-cycle.ts, settings/KeymapRows.tsx, ShortcutsSheet.tsx, App.tsx, Terminal.tsx, shared/{types,schema}.ts, app-rs/crates/core/src/{config,types,shortcuts}.rs)
 - [chat] Project page "From claude and codex": sessions the CLIs keep on disk for the project's folders, opened as chats that resume them (`chat:cliSessions`, `chat:cliTranscript`); palette "Import a session from claude/codex…" (files: app-rs/crates/chat/src/cli_sessions.rs, desktop-rs/src/ipc/chat/cli_sessions.rs, src/main/chat/cli-sessions.ts, CliSessionsSection.tsx, lib/cli-sessions.ts, store.ts, ProjectView.tsx, ipc-contract.ts, parts.css)
 
