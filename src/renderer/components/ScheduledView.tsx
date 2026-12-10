@@ -16,7 +16,7 @@ import { contractHome } from '@shared/paths'
 import { useActions, useApp, useServices } from '../app/services'
 import { newId } from '../lib/ids'
 import { projectFolder } from '../lib/team'
-import { ago } from '../lib/time'
+import { ago, hhmm } from '../lib/time'
 import { fmtUntil } from '../lib/usage-format'
 import { ContextMenu, menuPoint, type MenuPoint } from './ContextMenu'
 import { Dialog } from './Dialog'
@@ -87,7 +87,7 @@ export function ScheduledView() {
                         <span className="sch-m">
                           {j.nextAt === null
                             ? 'after the reset'
-                            : `${fmtWhen(j.nextAt, now)} · ${j.nextAt > now ? `in ${fmtUntil(j.nextAt, now)}` : 'now'}`}
+                            : `${fmtWhen(j.nextAt, now, hhmm)} · ${j.nextAt > now ? `in ${fmtUntil(j.nextAt, now)}` : 'now'}`}
                         </span>
                       </div>
                     </div>
@@ -177,7 +177,7 @@ export function ScheduledView() {
                               ? j.when.kind === 'reset'
                                 ? 'after the reset'
                                 : '–'
-                              : `${fmtWhen(j.nextAt, now)} · ${j.nextAt > now ? `in ${fmtUntil(j.nextAt, now)}` : 'now'}`}
+                              : `${fmtWhen(j.nextAt, now, hhmm)} · ${j.nextAt > now ? `in ${fmtUntil(j.nextAt, now)}` : 'now'}`}
                         </span>
                       </div>
                       <div className="sch-cell">
@@ -662,7 +662,7 @@ export function JobDialog({ jobId }: { jobId: string | null }) {
           </fieldset>
           {upcoming.length ? (
             <p className="job-wide job-note">
-              Next runs: {upcoming.map((t) => fmtWhen(t, now)).join(' · ')}
+              Next runs: {upcoming.map((t) => fmtWhen(t, now, hhmm)).join(' · ')}
             </p>
           ) : null}
         </div>

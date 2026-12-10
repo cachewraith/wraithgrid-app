@@ -17,6 +17,13 @@
 :root[data-layout='lane'][data-theme='light'] {
   --lane-edge: color-mix(in srgb, var(--tx) 8%, transparent);
 }
+/* Appearance → Chat width: wide, or the whole pane. */
+:root[data-layout='lane'][data-width='wide'] {
+  --lane-w: 60rem;
+}
+:root[data-layout='lane'][data-width='full'] {
+  --lane-w: 100%;
+}
 
 /* ---- The column ------------------------------------------------------------------------ */
 

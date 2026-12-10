@@ -342,6 +342,8 @@ export interface Workspace {
   races: Race[]
   /** Its actions: named commands run in a terminal in its folder; [] = none. */
   actions: ProjectAction[]
+  /** When it was made (ms); missing on projects from before it was kept. */
+  createdAt?: number
 }
 
 export const RACE_RUNNERS_MIN = 2

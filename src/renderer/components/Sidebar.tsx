@@ -55,13 +55,14 @@ import {
   IconSettle,
   IconSnooze
 } from './icons'
-import { ago } from '../lib/time'
+import { ago, clockTime } from '../lib/time'
 import { useNow } from './ProjectView'
-import { fmtDayMonth, limitAccounts } from '../lib/usage-format'
+import { fmtDayMonth, limitAccounts, shownPct, type UsageShows } from '../lib/usage-format'
 import { sessionLimitLabel, useSessionLimit, useTicker } from './UsageView'
 import { nextAccount } from '../lib/auto-switch'
 import { liveWindow, type UsageWindow as UsageWin } from '@shared/usage'
 import { pinnedChats } from '../lib/project-actions'
+import { orderChats, orderProjects, workingChats } from '../lib/side-order'
 import {
   chatPlace,
   groupChats,
@@ -99,10 +100,13 @@ const SIDE_MOVE_MS = 260
 function WorkspaceRow({
   w,
   index,
+  manual,
   onMove
 }: {
   w: Workspace
   index: number
+  /** Settings → Project order is Manual: it can be moved. */
+  manual: boolean
   onMove: (id: string, index: number) => void
 }) {
   const counts = usePref('showChatCounts')
@@ -122,7 +126,9 @@ function WorkspaceRow({
   const [menu, setMenu] = useState<MenuPoint | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
-  const key = index < 9 ? index + 1 : null
+  // Ctrl+1…9 go by the arranged order, whatever order Settings shows the projects in.
+  const saved = config.workspaces.findIndex((x) => x.id === w.id)
+  const key = saved >= 0 && saved < 9 ? saved + 1 : null
   const canDelete = config.workspaces.length > 1
   const panes = w.panes.length
   const teamOn = w.panes.some((p) => w.team.some((a) => a.id === p.teamAgentId))
@@ -215,9 +221,10 @@ function WorkspaceRow({
           title={[w.name, count, busy ? state : null].filter(Boolean).join(' · ') + hint}
           onMouseDown={keepFocus}
           onClick={() => actions.openProject(w.id)}
-          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          aria-keyshortcuts={manual ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           onKeyDown={(e) => {
             if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+              if (!manual) return
               if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
               e.preventDefault()
               onMove(w.id, index + (e.key === 'ArrowUp' ? -1 : 1))
@@ -306,7 +313,7 @@ function WorkspaceRow({
               icon: <ProjectIcon icon={w.icon} size={14} />,
               onSelect: () => actions.openModal({ kind: 'projectIcon', wsId: w.id })
             },
-            ...(config.workspaces.length > 1
+            ...(manual && config.workspaces.length > 1
               ? [
                   {
                     label: 'Move to top',
@@ -596,6 +603,27 @@ function PinnedChats() {
   )
 }
 
+/** Settings → Working section: every chat that works or waits for an approval, under Pinned. */
+function WorkingChats() {
+  const workspaces = useApp((s) => s.config.workspaces)
+  const runtime = useApp((s) => s.runtime)
+  const now = useNow()
+  const busy = workingChats(workspaces, (id) => runtime[id]?.status)
+  if (!busy.length) return null
+  return (
+    <>
+      <div className="sec-hd">
+        <span>Working ({busy.length})</span>
+      </div>
+      <div className="side-chats side-pins" role="group" aria-label="Working chats">
+        {busy.map(({ pane, ws }) => (
+          <ChatRow key={pane.id} pane={pane} now={now} project={ws.name} />
+        ))}
+      </div>
+    </>
+  )
+}
+
 /** "Snoozed 1" / "Settled 2" under a project's chats: closed until clicked. */
 function ChatGroup({
   label,
@@ -634,16 +662,15 @@ function ChatGroup({
 }
 
 /**
- * A project's open chats, most recently active first (never-active ones keep their order),
- * then its Snoozed and Settled groups; an empty project offers "New chat" instead.
+ * A project's open chats in Settings → Chat order (by default most recently active first,
+ * never-active ones keeping their order), then its Snoozed and Settled groups; an empty project
+ * offers "New chat" instead.
  */
 function ProjectChats({ w, id, onNewChat }: { w: Workspace; id: string; onNewChat: () => void }) {
   const runtime = useApp((s) => s.runtime)
+  const order = usePref('chatOrder')
   const now = useNow()
-  const sorted = w.panes
-    .map((pane) => ({ pane, at: runtime[pane.id]?.activeAt ?? -1 }))
-    .sort((a, b) => b.at - a.at)
-    .map(({ pane }) => pane)
+  const sorted = orderChats(w.panes, order, (paneId) => runtime[paneId]?.activeAt)
   const groups = groupChats(sorted, (paneId) => runtime[paneId]?.status, now)
   return (
     <div className="side-chats" id={id} role="group" aria-label={`Chats in ${w.name}`}>
@@ -665,32 +692,34 @@ function ProjectChats({ w, id, onNewChat }: { w: Workspace; id: string; onNewCha
 /** When a window resets: the time today, else the day ("13:40", "06 Dec"; #190). */
 function resetLabel(at: number, now: number): string {
   const d = new Date(at)
-  return at - now < 20 * 3_600_000
-    ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    : fmtDayMonth(at)
+  return at - now < 20 * 3_600_000 ? clockTime(d, { hourCycle: 'h23' }) : fmtDayMonth(at)
 }
 
 function UsageWindow({
   name,
   w,
   now,
-  mark
+  mark,
+  shows
 }: {
   name: string
   w: UsageWin
   now: number
   mark: number
+  shows: UsageShows
 }) {
   const pct = Math.round(w.utilization * 100)
   const sev = pct >= 95 ? ' full' : pct >= 80 ? ' hot' : ''
+  // Settings → Usage shows: the bar and number are what is left, the mark where that runs low.
+  const bar = shownPct(pct, shows)
   return (
     <span className={`su-win${sev}`}>
       <span>{name}</span>
       <span className="su-meter">
-        <i style={{ width: `${Math.min(pct, 100)}%` }} />
-        <b style={{ left: `${mark}%` }} />
+        <i style={{ width: `${Math.min(bar, 100)}%` }} />
+        <b style={{ left: `${shownPct(mark, shows)}%` }} />
       </span>
-      <span className="su-pct">{pct}%</span>
+      <span className="su-pct">{bar}%</span>
       <span className="su-at">{resetLabel(w.resetsAt, now)}</span>
     </span>
   )
@@ -711,6 +740,7 @@ function SidebarUsage() {
   const auto = useApp((s) => s.config.settings.autoSwitchMode !== 'off')
   const at = useApp((s) => s.config.settings.autoSwitchAt)
   const order = usePref('switchOrder')
+  const shows = usePref('usageShows')
   const now = useTicker(60_000)
   const account = accounts.find((a) => a.id === limit.account?.id) ?? null
   const lim = account ? limits[account.id] : undefined
@@ -721,8 +751,8 @@ function SidebarUsage() {
     <button
       className={`side-use${on ? ' on' : ''}`}
       aria-current={on ? 'page' : undefined}
-      aria-label={`${sessionLimitLabel(limit)}; open the Usage screen`}
-      title={sessionLimitLabel(limit)}
+      aria-label={`${sessionLimitLabel(limit, shows)}; open the Usage screen`}
+      title={sessionLimitLabel(limit, shows)}
       onClick={() => actions.setView('usage')}
     >
       <span className="su-hd">
@@ -734,8 +764,8 @@ function SidebarUsage() {
         <span className="su-nm">{account?.name ?? 'Usage'}</span>
         <IconChevron small className="su-go" />
       </span>
-      {five ? <UsageWindow name="5h" w={five} now={now} mark={at} /> : null}
-      {week ? <UsageWindow name="week" w={week} now={now} mark={at} /> : null}
+      {five ? <UsageWindow name="5h" w={five} now={now} mark={at} shows={shows} /> : null}
+      {week ? <UsageWindow name="week" w={week} now={now} mark={at} shows={shows} /> : null}
       {!five && !week ? (
         <span className="su-ft">
           {account && !limitAccounts([account]).length
@@ -745,7 +775,7 @@ function SidebarUsage() {
       ) : null}
       {(five || week) && next ? (
         <span className="su-ft">
-          at {at}% switches to <b>{next.name}</b>
+          at {shownPct(at, shows)}%{shows === 'left' ? ' left' : ''} switches to <b>{next.name}</b>
         </span>
       ) : null}
     </button>
@@ -990,7 +1020,19 @@ export function Sidebar() {
   const indRef = useRef<HTMLDivElement>(null)
   const config = useApp((s) => s.config)
   const view = useApp((s) => s.view)
-  const { workspaces } = config
+  const projectOrder = usePref('projectOrder')
+  const manual = projectOrder === 'manual'
+  const working = usePref('workingSection')
+  // Settings → Project order: worked out in the selector, so only a new order renders.
+  const orderKey = useApp((s) =>
+    orderProjects(s.config.workspaces, projectOrder, (id) => s.runtime[id]?.activeAt)
+      .map((w) => w.id)
+      .join('\n')
+  )
+  const workspaces = (() => {
+    const byId = new Map(config.workspaces.map((w) => [w.id, w]))
+    return orderKey.split('\n').flatMap((id) => byId.get(id) ?? [])
+  })()
 
   // The project holding the focused chat opens its dropdown (#67), once per focus change.
   const focusWs = useApp(
@@ -1116,7 +1158,12 @@ export function Sidebar() {
         </span>
         {collapsed ? (
           <>
-            <div className="rail" ref={listRef} onPointerDown={onPointerDown} onDragStart={noDrag}>
+            <div
+              className="rail"
+              ref={listRef}
+              onPointerDown={manual ? onPointerDown : undefined}
+              onDragStart={noDrag}
+            >
               <button
                 className="icon-btn"
                 aria-label={`${newLabel} (${SHORTCUT_HINT.newPane})`}
@@ -1182,13 +1229,14 @@ export function Sidebar() {
               </button>
             </nav>
             <div
-              className={`sec side-list${workspaces.length > 1 ? ' sortable' : ''}`}
+              className={`sec side-list${manual && workspaces.length > 1 ? ' sortable' : ''}`}
               ref={listRef}
-              onPointerDown={onPointerDown}
+              onPointerDown={manual ? onPointerDown : undefined}
               onDragStart={noDrag}
             >
               <div className="side-ind" ref={indRef} aria-hidden="true" />
               <PinnedChats />
+              {working ? <WorkingChats /> : null}
               <div className="sec-hd">
                 <span>Projects</span>
                 <button
@@ -1200,7 +1248,7 @@ export function Sidebar() {
                 </button>
               </div>
               {workspaces.map((w, i) => (
-                <WorkspaceRow key={w.id} w={w} index={i} onMove={move} />
+                <WorkspaceRow key={w.id} w={w} index={i} manual={manual} onMove={move} />
               ))}
             </div>
             {usageCard ? <SidebarUsage /> : null}

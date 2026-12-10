@@ -15,6 +15,7 @@ import type {
   ToolKind,
   ToolPreview
 } from '@shared/chat'
+import { clockTime } from './time'
 
 export interface ToolApproval {
   reqId: string
@@ -437,7 +438,7 @@ export function markAnswered(
   const next = { ...t, items }
   if (on === null) return next
   const verb = decision === 'deny' ? 'Denied' : decision === 'always' ? 'Always allowed' : 'Allowed'
-  const time = new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const time = clockTime(now)
   return addNotice(next, 'info', `${verb} from web · ${on} · ${time}`)
 }
 

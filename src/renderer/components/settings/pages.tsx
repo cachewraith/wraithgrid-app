@@ -10,7 +10,7 @@ import {
 } from '@shared/chat'
 import { contractHome } from '@shared/paths'
 import { UI_ZOOM_STEPS, stepZoom, type AutoSwitchMode, type CloseMode } from '@shared/types'
-import { chord } from '../../app/shortcuts'
+import { IS_MAC, chord } from '../../app/shortcuts'
 import { useActions, useApp, useServices } from '../../app/services'
 import { useCloud } from '../../app/cloud'
 import { playSound } from '../../lib/sounds'
@@ -259,6 +259,28 @@ function VolumeRow() {
           onPointerUp={commit}
           onKeyUp={commit}
           onBlur={commit}
+        />
+        <span className="set-volume-n">{value}%</span>
+      </span>
+    </Row>
+  )
+}
+
+/** Appearance → Contrast: muted text and lines, toward the text or the background. */
+function ContrastRow() {
+  const actions = useActions()
+  const value = useApp((s) => s.config.settings.prefs.contrast)
+  return (
+    <Row title="Contrast" desc="Faint text and lines: 100% is the theme's own.">
+      <span className="set-volume">
+        <input
+          type="range"
+          aria-label="Contrast"
+          min={50}
+          max={200}
+          step={10}
+          value={value}
+          onChange={(e) => actions.setPref('contrast', Number(e.target.value))}
         />
         <span className="set-volume-n">{value}%</span>
       </span>
@@ -520,7 +542,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     id: 'general',
     group: 'App',
     label: 'General',
-    desc: 'Starting, closing and folders.',
+    desc: 'Starting, quitting, the sidebar and folders.',
     icon: IconSettings,
     sections: [
       {
@@ -543,8 +565,63 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'keepAwake',
             'Keep the computer awake while agents work',
             'The screen may still turn off.'
+          ),
+          prefSwitch(
+            'inAppToasts',
+            'Notes in the window',
+            'A small note in the corner when another chat finishes, needs approval or nears its limit.'
           )
         ]
+      },
+      {
+        title: 'Quitting and deleting',
+        items: [
+          prefPick(
+            'quitKey',
+            `Quit with ${chord(['mod', 'Q'])}`,
+            ['At once', 'Hold it a moment', 'Press it twice'],
+            IS_MAC
+              ? 'Asks about running agents as closing the window does.'
+              : 'Asks about running agents as closing the window does. A terminal keeps Ctrl+Q.'
+          ),
+          prefSwitch(
+            'confirmDeleteChat',
+            'Confirm before deleting a chat',
+            'A deleted chat cannot be reopened.'
+          )
+        ]
+      },
+      {
+        title: 'Sidebar',
+        items: [
+          prefPick(
+            'projectOrder',
+            'Project order',
+            ['Manual', 'Recent activity', 'Created'],
+            'Projects can be dragged in Manual only.'
+          ),
+          prefPick(
+            'chatOrder',
+            'Chat order',
+            ['Recent activity', 'Created'],
+            'The chats under each project.'
+          ),
+          prefSwitch(
+            'workingSection',
+            'Working section',
+            'Every chat that works or waits for approval, at the top.'
+          ),
+          prefPick(
+            'usageShows',
+            'Usage shows',
+            ['Used', 'Left'],
+            'The limit bars and numbers here and in the top bar.'
+          )
+        ]
+      },
+      {
+        title: 'Time',
+        items: [prefPick('clock', 'Clock', ['System', '12-hour', '24-hour'], 'Every time shown.')]
       },
       {
         title: 'Folders',
@@ -578,7 +655,28 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           prefPick('paneStyle', 'Panes', ['One sheet', 'Separate cards']),
           prefPick('uiMotion', 'Animations', ['From theme', 'On', 'Faster', 'Off']),
           prefPick('chatLayout', 'Chat layout', ['From theme', 'Centered lane', 'Classic']),
+          item('Contrast', ContrastRow, 'muted faint lines text'),
+          prefSwitch('fontSmoothing', 'Smooth text', 'Off: the system draws text its own way.'),
           prefSwitch('translucentMenus', 'Translucent menus', 'Can be slow on some graphics.')
+        ]
+      },
+      {
+        title: 'Chats',
+        items: [
+          prefPick('chatWidth', 'Chat width', ['Comfortable', 'Wide', 'Full width']),
+          prefPick(
+            'effortDisplay',
+            'Effort in the message box',
+            ['Name', 'Bars'],
+            'Bars as a narrow message box shows them.'
+          ),
+          prefPick('codeFont', 'Code font', ['From theme'], 'Code in chats.'),
+          prefPick(
+            'codeTextSize',
+            'Code text size',
+            ['From theme', '11 px', '12 px', '13 px', '14 px', '15 px'],
+            'Code blocks, commands and diffs in chats.'
+          )
         ]
       },
       {
@@ -667,7 +765,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           prefPick(
             'sendWith',
             'Send with',
-            ['Enter', chord(['mod', 'Enter'])],
+            ['Enter', chord(['mod', 'Enter']), `Enter, ${chord(['mod', 'Enter'])} past one line`],
             'The other one starts a new line.'
           ),
           prefPick(
@@ -681,6 +779,11 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'Voice typing language',
             ['Detect', 'English', 'Khmer', 'French', 'German', 'Spanish', 'Japanese', 'Chinese'],
             'A chosen one is faster and steadier than detecting it.'
+          ),
+          prefSwitch(
+            'slashSkills',
+            'Skills in the / menu',
+            'Off: Wraithgrid and built-in commands only. Typing $ still lists codex skills.'
           )
         ]
       },
@@ -700,11 +803,27 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           prefPick(
             'chatToolCalls',
             'Tool calls shown',
-            ['All', 'Hide successful', 'Zen'],
-            'Zen keeps only the answers, questions, failures and the files changed.'
+            ['All', 'Hide successful', 'Zen', 'Hide all'],
+            'Zen keeps only the answers, questions, failures and the files changed. Hide all keeps a line per run.'
           ),
           prefSwitch('wrapCode', 'Wrap long code lines'),
           prefSwitch('showTimes', 'Show message times', 'For messages from now on.')
+        ]
+      },
+      {
+        title: 'Accessibility',
+        items: [
+          prefPick(
+            'announce',
+            'Screen readers hear',
+            ['The state', 'The state and answers', 'Everything'],
+            "Working, done and approvals; then each answer's start; then each step."
+          ),
+          prefSwitch(
+            'titleStatus',
+            'Chat state in the window title',
+            'Working or Approval, for the chat in focus.'
+          )
         ]
       }
     ]

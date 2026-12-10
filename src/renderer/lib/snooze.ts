@@ -4,6 +4,7 @@
 // local wall-clock maths, like src/shared/schedule.ts: `new Date(y, m, d, h)` keeps 09:00 at
 // 09:00 across a clock change. Pure, so the store and the tests share it.
 import type { Pane, PaneStatus } from '@shared/types'
+import { hhmm } from './time'
 
 export type SnoozePreset = 'hour' | 'evening' | 'tomorrow' | 'nextWeek'
 
@@ -42,7 +43,7 @@ export function snoozeChoices(now: number): SnoozeChoice[] {
 /** A wake time as the sidebar says it: "18:00", "Tomorrow 09:00", "Mon 09:00", "21 Dec 09:00". */
 export function wakeLabel(at: number, now: number): string {
   const d = new Date(at)
-  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const time = hhmm(d)
   const days = Math.round((localAt(at, 0, 12) - localAt(now, 0, 12)) / 86_400_000)
   if (days <= 0) return time
   if (days === 1) return `Tomorrow ${time}`

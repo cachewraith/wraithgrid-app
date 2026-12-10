@@ -16,7 +16,7 @@ import {
   type UsageRow,
   type UsageWindow
 } from '@shared/usage'
-import { useActions, useApp } from '../app/services'
+import { useActions, useApp, usePref } from '../app/services'
 import {
   fmtCost,
   fmtTokens,
@@ -27,7 +27,9 @@ import {
   sideAccount,
   panesOpen,
   panesPerAccount,
-  severity
+  severity,
+  shownPct,
+  type UsageShows
 } from '../lib/usage-format'
 import { AccountAvatar } from './ProviderLogo'
 import { IconChevron, IconGauge } from './icons'
@@ -560,8 +562,8 @@ export function useSessionLimit(side = false): SessionLimit {
   }
 }
 
-/** "work: 42% of the current session limit", or why there is no number. */
-export function sessionLimitLabel(l: SessionLimit): string {
+/** "work: 42% of the current session limit" (or "58% of it left"), or why there is no number. */
+export function sessionLimitLabel(l: SessionLimit, shows: UsageShows = 'used'): string {
   const who = l.named && l.account ? `${l.account.name}: ` : ''
   // With several accounts, say whose this is (#49): panes can each run another one.
   const whose =
@@ -570,8 +572,11 @@ export function sessionLimitLabel(l: SessionLimit): string {
         ? ` (the ${l.focused === 'hover' ? 'pointed-at' : 'focused'} chat’s account)`
         : ' (the account new chats use)'
       : ''
+  const limit = `the ${l.window === 'week' ? 'weekly' : 'current session'} limit`
   if (l.pct !== null)
-    return `Usage: ${who}${l.pct}% of the ${l.window === 'week' ? 'weekly' : 'current session'} limit${whose}`
+    return shows === 'left'
+      ? `Usage: ${who}${shownPct(l.pct, shows)}% of ${limit} left${whose}`
+      : `Usage: ${who}${l.pct}% of ${limit}${whose}`
   return l.named && l.account
     ? `Usage: no limits from ${l.account.name} yet (they show after its first chat turn)`
     : 'Usage'
@@ -582,8 +587,10 @@ export function UsageButton() {
   const actions = useActions()
   const on = useApp((s) => s.view === 'usage')
   const limit = useSessionLimit()
-  const label = sessionLimitLabel(limit)
-  const pct = limit.pct !== null ? `${limit.pct}%` : null
+  const shows = usePref('usageShows')
+  const label = sessionLimitLabel(limit, shows)
+  const pct =
+    limit.pct !== null ? `${shownPct(limit.pct, shows)}%${shows === 'left' ? ' left' : ''}` : null
   const text =
     limit.named && limit.account ? (
       <>

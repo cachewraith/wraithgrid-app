@@ -19,7 +19,13 @@ body {
   color: var(--tx);
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
+}
+/* Appearance → Smooth text off: the system's own rendering. */
+:root[data-smooth='off'] body {
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
 }
 
 button {

@@ -25,7 +25,7 @@ import { findPane, type GitAsk } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
 import { lineNumbers, parsePatch, sameDiff, splitRows, type DiffFile } from '../lib/diff'
 import { layoutGraph, refLabels, type GraphRow } from '../lib/commit-graph'
-import { ago } from '../lib/time'
+import { ago, clockOpts } from '../lib/time'
 import { useAnswer } from '../lib/use-answer'
 import { EdgeResizer } from './EdgeResizer'
 import { IssuesTab, PullRequestTab } from './GitReview'
@@ -691,7 +691,7 @@ function SourceView({
   if (kind === 'commit') what = `${commit!.sha.slice(0, 7)} · ${commit!.subject}`
   else if (kind === 'branch' && 'base' in r) what = `Since ${r.base}, committed and uncommitted`
   else if ('base' in r)
-    what = `Turn of ${r.at ? new Date(r.at * 1000).toLocaleTimeString() : 'this chat'}${r.live ? ' · still running, against the files now' : ''}`
+    what = `Turn of ${r.at ? new Date(r.at * 1000).toLocaleTimeString(undefined, clockOpts()) : 'this chat'}${r.live ? ' · still running, against the files now' : ''}`
   else what = ''
   const none =
     kind === 'turn'
@@ -793,7 +793,7 @@ function History({
               <button
                 className="gh-main"
                 aria-expanded={on}
-                title={`${c.sha.slice(0, 10)} · ${new Date(c.time).toLocaleString()}`}
+                title={`${c.sha.slice(0, 10)} · ${new Date(c.time).toLocaleString(undefined, clockOpts())}`}
                 onClick={() => setOpen(on ? null : c.sha)}
               >
                 <span className="gh-subj">

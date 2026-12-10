@@ -226,7 +226,9 @@ export const workspaceSchema = z.object({
     .max(PROJECT_ACTIONS_MAX)
     .transform((a) => a.filter((x) => x !== null))
     .default([])
-    .catch([])
+    .catch([]),
+  /** When it was made, for Settings → Project order: Created. Older projects have none. */
+  createdAt: z.number().int().nonnegative().optional().catch(undefined)
 })
 
 /** Never starts with `-` (it would be read as an ssh option) and has no spaces or quotes. */

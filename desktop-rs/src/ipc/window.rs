@@ -376,6 +376,24 @@ pub async fn handle(
         let _ = tauri::async_runtime::spawn_blocking(move || awake.set(on)).await;
         return Some(Ok(Value::Null));
     }
+    if channel == "window:quit" {
+        // Ctrl+Q: the close button's question about running agents, then a real quit
+        // (keeping them running leaves them to the next start, like the tray's Quit).
+        let closing = app.state::<Arc<Closing>>();
+        if !closing.deciding.swap(true, Ordering::SeqCst) {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let choice = choose_on_close(&app);
+                app.state::<Arc<Closing>>()
+                    .deciding
+                    .store(false, Ordering::SeqCst);
+                if let Some(intent) = choice {
+                    quit(&app, intent);
+                }
+            });
+        }
+        return Some(Ok(Value::Null));
+    }
     let window = app.get_webview_window("main")?;
     Some(match channel {
         "window:minimize" => window

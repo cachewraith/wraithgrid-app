@@ -26,6 +26,7 @@ import {
 } from '../icons'
 import { AGENT_CLI_SPECS, AGENT_PROVIDER_LABEL, type AgentCli } from '@shared/agent-clis'
 import { ProviderLogo } from '../ProviderLogo'
+import { usePref } from '../../app/services'
 import { modelTabs, shortModelLabel, tabOf, type ModelTab } from '../../lib/model-groups'
 
 /**
@@ -373,6 +374,8 @@ export function EffortPicker({
   openSignal?: number
   onEffort: (effort: ChatEffort | null) => void
 }) {
+  // Settings → Effort in the message box: the bars alone, as a narrow box shows them.
+  const bars = usePref('effortDisplay') === 'bars'
   const levels = efforts.filter((e): e is ChatEffort =>
     (CHAT_EFFORTS as readonly string[]).includes(e)
   )
@@ -380,7 +383,13 @@ export function EffortPicker({
   const label = effort ? EFFORT_LABEL[effort] : 'Auto effort'
   return (
     <ChipMenu
-      label={<Fit full={label} short={<EffortGlyph effort={effort} />} />}
+      label={
+        bars ? (
+          <EffortGlyph effort={effort} />
+        ) : (
+          <Fit full={label} short={<EffortGlyph effort={effort} />} />
+        )
+      }
       ariaLabel={`Effort: ${label}. Change`}
       popLabel="Effort"
       openSignal={openSignal}

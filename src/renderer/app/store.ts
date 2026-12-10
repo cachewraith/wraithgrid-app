@@ -2,7 +2,7 @@ import { playSound } from '../lib/sounds'
 import { moveItem } from '../lib/reorder'
 import { EMPTY_THREAD, addNotice, newThread } from '../lib/chat-thread'
 import { threadFromCli } from '../lib/cli-sessions'
-import { crossedLimit, mayNotify, maySound } from '../lib/notify-rules'
+import { crossedLimit, mayNotify, maySound, mayToast } from '../lib/notify-rules'
 import type { PrefKey, Prefs } from '@shared/prefs'
 import type { SettingsPageId } from '../lib/settings-page'
 import { createStore, type StoreApi } from 'zustand/vanilla'
@@ -160,6 +160,7 @@ import { KeepAwake, isWorking } from '../lib/keep-awake'
 import { deriveStatus, lastErrorLine } from '../lib/status'
 import { setShortcutBindings } from './shortcuts'
 import { eventName, track } from '../lib/usage-track'
+import { clockTime } from '../lib/time'
 
 export interface ExitInfo {
   code: number
@@ -246,6 +247,16 @@ export interface DiffSourceAsk {
 }
 
 /** A chat at its account's limit, waiting for an answer before it switches account (#161). */
+/** An in-app note (Settings → In-app notes); a click shows its chat. */
+export interface Toast {
+  id: string
+  paneId: string
+  title: string
+  body: string
+}
+/** In-app notes on screen at once. */
+const TOASTS_MAX = 3
+
 export interface SwitchAsk {
   paneId: string
   fromId: string
@@ -344,6 +355,8 @@ export interface AppState {
   switchAsks: SwitchAsk[]
   /** What was just removed and can be put back, for a few seconds; only the latest. */
   undo: { id: string; text: string; run: () => void; ms?: number } | null
+  /** Settings → In-app notes: a chat that finished or waits, while another one is in view. */
+  toasts: Toast[]
   focusedPaneId: string | null
   /** The pane under the pointer (the sidebar's usage follows it). */
   hoverPaneId: string | null
@@ -405,6 +418,10 @@ export interface AppState {
   cancelClose(): void
   /** Hides the Undo notice, and puts back what it offers if asked. */
   closeUndo(id: string, putBack: boolean): void
+  /** Hides an in-app note; `open`: its chat is shown too. */
+  closeToast(id: string, open: boolean): void
+  /** Deletes a chat, asking first unless Settings → Confirm before deleting a chat is off. */
+  requestDeleteChat(wsId: string, paneId: string): void
   /** Adds or replaces an agent of a project's team (#79); it applies from its next start. */
   saveTeamAgent(wsId: string, agent: TeamAgent): void
   removeTeamAgent(wsId: string, agentId: string): void
@@ -1309,6 +1326,15 @@ export function createAppStore({
       return id
     }
 
+    /** An in-app note (Settings → In-app notes); the newest few only. */
+    const showToast = (paneId: string, title: string, body: string): void =>
+      set({
+        toasts: [
+          ...get().toasts.filter((t) => t.paneId !== paneId),
+          { id: newId('t'), paneId, title, body }
+        ].slice(-TOASTS_MAX)
+      })
+
     /** Only for what can truly be put back: `run` restores it exactly. */
     const offerUndo = (text: string, run: () => void, ms?: number): void =>
       set({ undo: { id: newId('u'), text, run, ms } })
@@ -1504,12 +1530,18 @@ export function createAppStore({
       // A first reading says nothing new: the app just started.
       if (before === null || !crossedLimit(before, after, prefs.warnAt)) return
       const at = new Date(now())
-      if (!maySound('limit', s.config.settings, at)) return
       const account = accountById(s.config, accountId)
       const pane = s.config.workspaces
         .flatMap((w) => w.panes)
         .find((p) => p.accountId === accountId)
       if (!account || !pane) return
+      if (mayToast('limit', s.config.settings, at, windowFocused()) && !attending(pane.id))
+        showToast(
+          pane.id,
+          `${account.name} is at ${Math.round(after!)}%`,
+          'It nears one of its limits.'
+        )
+      if (!maySound('limit', s.config.settings, at)) return
       playSound(prefs.notifySound, 'limit', prefs.notifyVolume)
       if (!mayNotify('limit', s.config.settings, at, windowFocused())) return
       api.notify.pane(
@@ -1692,9 +1724,17 @@ export function createAppStore({
       const login = to === 'login' && from !== 'login'
       const kind = asks ? 'approval' : done ? 'finished' : login ? 'login' : null
       const at = new Date(now())
-      if (!kind || !maySound(kind, s.config.settings, at)) return
+      if (!kind) return
       const found = findPane(s.config, paneId)
       if (!found || found.pane.shell) return
+      // Looking at another chat: a note in the window as well, when Settings asks for one.
+      if (kind !== 'login' && mayToast(kind, s.config.settings, at, windowFocused()))
+        showToast(
+          paneId,
+          `${found.pane.title} ${asks ? 'needs approval' : 'is done'}`,
+          found.ws.name
+        )
+      if (!maySound(kind, s.config.settings, at)) return
       const { prefs } = s.config.settings
       playSound(prefs.notifySound, done ? 'done' : 'ask', prefs.notifyVolume)
       if (!mayNotify(kind, s.config.settings, at, windowFocused())) return
@@ -1808,6 +1848,7 @@ export function createAppStore({
       modal: null,
       switchAsks: [],
       undo: null,
+      toasts: [],
       focusedPaneId: null,
       hoverPaneId: null,
       zoomedPaneId: null,
@@ -2127,6 +2168,19 @@ export function createAppStore({
 
       cancelClose() {
         set({ closingPaneId: null })
+      },
+
+      closeToast(id, open) {
+        const toast = get().toasts.find((t) => t.id === id)
+        if (!toast) return
+        set({ toasts: get().toasts.filter((t) => t.id !== id) })
+        if (open && findPane(get().config, toast.paneId)) get().revealPane(toast.paneId)
+      },
+
+      requestDeleteChat(wsId, paneId) {
+        if (get().config.settings.prefs.confirmDeleteChat)
+          get().openModal({ kind: 'deleteChat', wsId, paneId })
+        else get().deleteChat(wsId, paneId)
       },
 
       closeUndo(id, putBack) {
@@ -2894,10 +2948,7 @@ export function createAppStore({
             effort: null,
             chatMode: null
           })
-          const at = new Date(now()).toLocaleTimeString(undefined, {
-            hour: '2-digit',
-            minute: '2-digit'
-          })
+          const at = clockTime(now())
           chat.prepareHandoff(
             id,
             handoff,
@@ -2925,10 +2976,7 @@ export function createAppStore({
           }
         }
         patchPane(paneId, { accountId })
-        const at = new Date(now()).toLocaleTimeString(undefined, {
-          hour: '2-digit',
-          minute: '2-digit'
-        })
+        const at = clockTime(now())
         chat.notice(paneId, 'divider', `Continued as ${to.name} · ${at}`)
         // Restart as the new account; the conversation resumes by its id.
         set({ runtime: { ...get().runtime, [paneId]: freshRuntime({ requested: true }) } })
@@ -3590,7 +3638,8 @@ export function createAppStore({
           worktreeSetup: defaultWorktreeSetup(),
           worktreePorts: [],
           races: [],
-          actions: []
+          actions: [],
+          createdAt: now()
         }
         set({ config: { ...s.config, workspaces: [...s.config.workspaces, ws] } })
         get().switchWorkspace(ws.id)

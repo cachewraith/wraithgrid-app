@@ -926,6 +926,11 @@ export interface WraithApi {
     minimize(): void
     maximize(): void
     close(): void
+    /**
+     * Quits the app (Ctrl+Q), asking about running agents as the close button does; Tauri
+     * only.
+     */
+    quit?(): void
     /** Chats work, or none does: main holds sleep off when Settings says so (Tauri only). */
     keepAwake?(on: boolean): void
     /** Main saved a "remember my choice" from the close dialog. */
