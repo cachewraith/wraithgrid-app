@@ -67,7 +67,7 @@ function targets(doc: Document): Record<FocusArea, HTMLElement | null> {
         HTMLElement | undefined) ??
       firstFocusable(pane.querySelector('.pv-host, .chat-host, .term-host')))
     : null
-  const sideChat = shownEl(pane) ? pane.querySelector('aside.side-chat') : null
+  const sideChat = shownEl(pane) ? pane.querySelector('aside.sc-panel') : null
   const sideEl = shownEl(sideChat)
     ? ((sideChat.querySelector('textarea') as HTMLElement | null) ?? firstFocusable(sideChat))
     : null
@@ -89,7 +89,7 @@ function targets(doc: Document): Record<FocusArea, HTMLElement | null> {
 function areaOf(el: Element | null): FocusArea | null {
   if (!el) return null
   if (el.closest('.pdrawer')) return 'drawer'
-  if (el.closest('aside.side-chat')) return 'side'
+  if (el.closest('aside.sc-panel')) return 'side'
   if (el.closest('aside.side')) return 'sidebar'
   if (el.closest('aside.dp')) return 'changes'
   if (el.closest('section.pane')) return 'pane'

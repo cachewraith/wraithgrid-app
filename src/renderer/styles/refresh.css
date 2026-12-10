@@ -1227,17 +1227,29 @@ button.fb-th {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* One grid for the whole file: old and new are two equal halves on every row (a grid per row
+   let each long line move the split). Hunk lines span both; a long line wraps under its own
+   text, after its number, so both sides stay in sight. */
 .df-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   overflow-x: auto;
 }
+.df-split > .dl {
+  grid-column: 1 / -1;
+}
 .df-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  min-width: max-content;
+  display: contents;
 }
 .df-pair .dl {
+  display: flex;
   min-width: 0;
   min-height: 1.55em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.df-pair .dl-no {
+  flex: none;
 }
 .set-prof {
   display: flex;

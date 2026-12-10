@@ -132,6 +132,17 @@
   text-underline-offset: 2px;
 }
 
+/* The header's branch: with four tabs it runs short, so its name ends in an ellipsis (a bare
+   text node in the flex button was cut mid-word instead). */
+.dp-branch .i {
+  flex: none;
+}
+.dp-branch-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* The Changes tab's source (Uncommitted / Last turn / Branch / Commit) and layout switches,
    one hairline row under the folder; a read-only source says what it compares. */
 .dp-src {

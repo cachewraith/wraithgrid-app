@@ -152,7 +152,7 @@ function SideChatBody({ paneId, sideId, started, error, quote, onAdd }: Props) {
   const working = thread.busy && !approval && !streamingId
 
   return (
-    <aside className="side-chat" aria-label="Side chat">
+    <aside className="sc-panel" aria-label="Side chat">
       <header className="sc-head">
         <IconSideChat small />
         <span className="sc-title">Side chat</span>

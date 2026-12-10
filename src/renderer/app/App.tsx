@@ -158,7 +158,7 @@ function useGlobalShortcuts(): void {
           if (!chatId) break
           const focusBox = (): void =>
             document
-              .querySelector<HTMLElement>('section.pane.focused aside.side-chat textarea')
+              .querySelector<HTMLElement>('section.pane.focused aside.sc-panel textarea')
               ?.focus()
           if (s.sideChats[chatId]) focusBox()
           else {

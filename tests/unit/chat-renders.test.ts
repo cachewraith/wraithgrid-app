@@ -192,7 +192,7 @@ describe('a side chat', () => {
     await act(async () => {
       await appStore.getState().openSideChat('p1', 'What does answer 3 mean?', null)
     })
-    const panel = host.querySelector('.side-chat')
+    const panel = host.querySelector('.sc-panel')
     expect(panel?.querySelector('.sc-note')?.textContent).toBe('Not saved')
     // Its own transcript: the question, then the answer as it streams.
     await act(async () => emitTo('p1-side', { t: 'busy', busy: true }))
@@ -215,7 +215,7 @@ describe('a side chat', () => {
     // Closing ends it.
     const close = panel?.querySelector<HTMLButtonElement>('[aria-label="Close side chat"]')
     await act(async () => close!.click())
-    expect(host.querySelector('.side-chat')).toBeNull()
+    expect(host.querySelector('.sc-panel')).toBeNull()
     expect(appStore.getState().sideChats.p1).toBeUndefined()
   })
 })

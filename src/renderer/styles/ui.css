@@ -2927,8 +2927,10 @@ input[type='color']::-webkit-color-swatch {
 .race-bd {
   gap: 14px;
 }
-.race-bd textarea {
+/* `.inpt` sizes a one-line field (height 34px): the prompt keeps its four rows. */
+.race-bd textarea.inpt {
   resize: vertical;
+  height: auto;
   min-height: 76px;
   padding: 8px 10px;
   line-height: 1.5;

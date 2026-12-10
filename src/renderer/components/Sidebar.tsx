@@ -534,7 +534,6 @@ function ChatRow({
       {snoozeAt ? (
         <ContextMenu
           at={snoozeAt}
-          width={240}
           label={`Snooze ${pane.title}`}
           onClose={() => setSnoozeAt(null)}
           items={snoozeItems(pane.id, openedAt, actions.snoozePane)}

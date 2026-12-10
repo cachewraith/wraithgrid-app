@@ -2565,7 +2565,7 @@ li.done > .md-box,
 /* ---- Side chat (`/side`, Ask in side chat) ------------------------------------------------ */
 /* Docked on the right inside the chat pane: one sheet, a hairline on its left. */
 
-.side-chat {
+.sc-panel {
   flex: none;
   width: 360px;
   max-width: 60%;

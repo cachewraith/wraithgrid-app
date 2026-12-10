@@ -1093,7 +1093,7 @@ export function DiffPanel() {
             }}
           >
             <IconBranch small />
-            {git.branch}
+            <span className="dp-branch-t">{git.branch}</span>
           </button>
         ) : null}
         {files.length && tab === 'changes' && kind === 'uncommitted' ? (

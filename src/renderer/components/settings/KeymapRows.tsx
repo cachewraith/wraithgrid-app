@@ -26,11 +26,12 @@ import { Select } from '../Select'
 
 const WHEN_OPTIONS = SHORTCUT_WHENS.map((w) => ({ value: w, label: WHEN_LABEL[w] }))
 
-function Keys({ keys }: { keys: string[] }) {
+/** `chord`: one binding, so a `/` is the key itself, not the "↑ / ↓" separator. */
+function Keys({ keys, chord = false }: { keys: string[]; chord?: boolean }) {
   return (
     <>
       {keys.map((k, i) =>
-        k === '…' || k === '/' ? <span key={i}>{k}</span> : <kbd key={i}>{k}</kbd>
+        !chord && (k === '…' || k === '/') ? <span key={i}>{k}</span> : <kbd key={i}>{k}</kbd>
       )}
     </>
   )
@@ -164,7 +165,7 @@ export function KeymapList() {
                       Press the new keys…
                     </span>
                   ) : entry.chord ? (
-                    <Keys keys={bindingKeys(entry.chord)} />
+                    <Keys keys={bindingKeys(entry.chord)} chord />
                   ) : (
                     <span className="km-none">None</span>
                   )}

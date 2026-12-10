@@ -203,6 +203,19 @@
   width: 12px;
   height: 12px;
 }
+/* In those groups a wake time ("Tomorrow 09:00") shares the row with the title instead of
+   pushing it down to "Ex…": both give way and end in an ellipsis (the tooltip has both). */
+.side-grp ~ .sch-wrap .sch-t {
+  flex: 1 1 auto;
+}
+.side-grp ~ .sch-wrap .sch-when {
+  flex: 0 1 auto;
+  min-width: 5ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
 .side-pins .side-chat {
   padding-left: 10px;
 }
