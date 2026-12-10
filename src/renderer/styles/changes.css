@@ -302,7 +302,7 @@
   background: var(--err);
 }
 .gr-dot.pending {
-  background: var(--warn);
+  background: var(--cy);
 }
 .gr-cname {
   flex: 1;
@@ -326,9 +326,12 @@
 .gr-rst.approved {
   color: var(--ok);
 }
-.gr-cst.pending,
 .gr-dec.review-required {
   color: var(--warn);
+}
+/* Running is work in progress (info); amber stays for what waits on you. */
+.gr-cst.pending {
+  color: var(--cy);
 }
 .gr-dec {
   margin: 0 0 6px;

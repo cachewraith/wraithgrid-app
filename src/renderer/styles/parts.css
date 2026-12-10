@@ -8,7 +8,11 @@
   --pop-r: calc(12px * var(--rs, 1));
   --ctl-r: calc(8px * var(--rs, 1));
   --row-r: calc(7px * var(--rs, 1));
-  --ring: 0 0 0 1px color-mix(in srgb, var(--tx) 34%, transparent);
+  /* 50%: at 34% the ring fell under 3:1 against the field fill in every theme. */
+  --ring: 0 0 0 1px color-mix(in srgb, var(--tx) 50%, transparent);
+  /* Faint text on a raised surface's fills (menus, dialogs, a selected row): moved most of the
+     way to muted, so it keeps 4.5:1 on their hover and selection fills and stays below muted. */
+  --fa-up: color-mix(in srgb, var(--fa) 40%, var(--mu));
 }
 /* Themes name opaque borders; on every surface they are drawn as hairlines instead. */
 body {
@@ -114,7 +118,7 @@ body {
 .btn.danger,
 .btn.dng {
   background: color-mix(in srgb, var(--err) 14%, transparent);
-  color: var(--err);
+  color: color-mix(in srgb, var(--err) 82%, var(--tx));
 }
 .btn.danger:hover:not(:disabled),
 .btn.dng:hover:not(:disabled) {
@@ -721,8 +725,19 @@ a.link,
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
+/* The accent text color, solid: tuned per theme to read on its surfaces, so the ring keeps 3:1
+   (the accent at 75% alpha fell to 2.3–2.9:1 on Carbon, Graphite and Daylight). */
 :focus-visible {
-  outline-color: color-mix(in srgb, var(--acc) 75%, transparent);
+  outline-color: var(--acct);
+}
+/* Placeholders were Chromium's own #757575 (3.6–4.2:1 on field fills); faint is checked at 4.5:1. */
+::placeholder {
+  color: var(--fa);
+  opacity: 1;
+}
+/* Raised surfaces and selected rows: faint text sits on stronger fills there. */
+:is(.dlg, .cm, .mp-pop, .ui-select-list, .slash, .cq, .side-chat.on) {
+  --fa: var(--fa-up);
 }
 
 /* ---- Pages: every one starts at the same edge, reads as a document, rows split by hairlines -------- */
@@ -995,11 +1010,17 @@ select.inpt option {
 .ted-seg button {
   border: 0;
   border-radius: var(--ctl-r);
-  background: var(--fill);
+  background: none;
 }
+.ted-seg button:hover {
+  background: var(--fill);
+  color: var(--tx);
+}
+/* The picked option is the one filled: a 6% vs 10.5% fill on every option hardly told them apart. */
 .ted-seg button.on,
 .ted-seg button[aria-checked='true'] {
   background: var(--fill2);
+  color: var(--tx);
 }
 .pv-tb,
 .pv-bar {
@@ -1068,6 +1089,11 @@ input[type='range'] {
   .cc-meta .mp-btn {
     padding: 0 6px;
   }
+}
+/* A chip down to its icon is still a 24px target. */
+.cc-meta .mp-btn {
+  min-width: 24px;
+  justify-content: center;
 }
 @container ccrow (max-width: 430px) {
   .cc-meta .mp-acct .mp-account-name,

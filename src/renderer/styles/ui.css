@@ -379,7 +379,7 @@ kbd,
   box-shadow: none;
 }
 .inpt:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--acc) 60%, transparent);
+  outline: 2px solid var(--acct);
   outline-offset: 2px;
 }
 .seg {
@@ -1143,13 +1143,14 @@ input[type='color']::-webkit-color-swatch {
   align-items: center;
   gap: 5px;
   flex: none;
+  min-height: 24px;
   padding: 3px 8px;
   border: 0;
   border-radius: calc(6px * var(--rs, 1));
   background: none;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: color-mix(in srgb, var(--fa) 70%, transparent);
+  color: var(--fa);
   cursor: pointer;
 }
 .cq-tab:hover {
@@ -1211,7 +1212,7 @@ input[type='color']::-webkit-color-swatch {
   background: var(--sel);
 }
 .cq-opt:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--acc) 60%, transparent);
+  outline: 2px solid var(--acct);
   outline-offset: -2px;
 }
 .cq-k {
@@ -1319,14 +1320,8 @@ input[type='color']::-webkit-color-swatch {
   flex: 1;
 }
 
-/* The message box while the questions wait: dimmed, still usable. */
-.cc.wait .cc-box {
-  opacity: 0.55;
-  transition: opacity 0.2s;
-}
-.cc.wait .cc-box:focus-within {
-  opacity: 1;
-}
+/* The message box while the questions wait stays as it is: still usable (Stop, model, mode), and
+   its placeholder says what to do. A 55% fade put its live buttons under 3:1. */
 
 /* ---- Scheduled chats (#77, cards #118): flat borderless cards, mono times ---------- */
 
@@ -2678,7 +2673,7 @@ input[type='color']::-webkit-color-swatch {
   background: var(--raise);
 }
 .add-opt:focus-visible {
-  outline: 1px solid var(--acc);
+  outline: 1px solid var(--acct);
   outline-offset: 1px;
 }
 .add-radio {

@@ -35,7 +35,9 @@ function Notice({
       onFocus={() => setFocus(true)}
       onBlur={() => setFocus(false)}
     >
-      <span className="undo-t">{text}</span>
+      <span className="undo-t" title={text}>
+        {text}
+      </span>
       {plain ? null : (
         <button className="btn gh sm" onClick={() => actions.closeUndo(id, true)}>
           Undo

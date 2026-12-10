@@ -228,7 +228,7 @@ export const BUILT_IN_THEMES: AppTheme[] = [
     mode: 'dark',
     colors: {
       bg: '#000000', sidebar: '#000000', panel: '#111111', raised: '#1e1e1e',
-      line: '#1a1a1a', lineStrong: '#262626', text: '#f5f5f5', muted: '#a3a3a3', faint: '#8f8f8f',
+      line: '#1a1a1a', lineStrong: '#262626', text: '#f5f5f5', muted: '#a3a3a3', faint: '#969696',
       accent: '#3b6ff0', accentText: '#8fb0ff', accentFill: '#3a6cec', accentFillHover: '#2f5fd6',
       onAccent: '#ffffff', terminal: '#000000', ok: '#34d399', warn: '#fbbf24', err: '#f87171',
       info: '#60a5fa', selection: '#161616', hover: '#121212', frame: '#000000',
@@ -252,9 +252,9 @@ export const BUILT_IN_THEMES: AppTheme[] = [
     mode: 'light',
     colors: {
       bg: '#fcfcfc', sidebar: '#fafafa', panel: '#ffffff', raised: '#f4f4f5',
-      line: '#e4e4e7', lineStrong: '#d4d4d8', text: '#18181b', muted: '#52525b', faint: '#71717a',
+      line: '#e4e4e7', lineStrong: '#d4d4d8', text: '#18181b', muted: '#52525b', faint: '#63636b',
       accent: '#1f4fd6', accentText: '#1a44b8', accentFill: '#1f4fd6', accentFillHover: '#1a44b8',
-      onAccent: '#ffffff', terminal: '#fcfcfc', ok: '#047857', warn: '#b45309', err: '#b91c1c',
+      onAccent: '#ffffff', terminal: '#fcfcfc', ok: '#04694c', warn: '#9a4a06', err: '#b91c1c',
       info: '#1d4ed8', selection: '#f0f0f1', hover: '#f4f4f5', frame: '#fafafa',
       userBubble: '#ebebed', codeBlock: '#fafafa', diffAdd: '#0478571a', diffDel: '#b91c1c1a'
     },

@@ -72,11 +72,12 @@ pub struct ContrastIssue {
 
 /// Text and buttons, and the WCAG AA level each needs (4.5 text, 3 large/UI).
 #[rustfmt::skip]
-const PAIRS: [(ThemeColor, ThemeColor, &str, f64); 9] = [
+const PAIRS: [(ThemeColor, ThemeColor, &str, f64); 10] = [
     (ThemeColor::Text, ThemeColor::Bg, "Text on the background", 4.5),
     (ThemeColor::Text, ThemeColor::Panel, "Text on menus and cards", 4.5),
     (ThemeColor::Muted, ThemeColor::Bg, "Muted text on the background", 4.5),
     (ThemeColor::Faint, ThemeColor::Bg, "Hints and timestamps on the background", 4.5),
+    (ThemeColor::Faint, ThemeColor::Raised, "Hints on menus and dialogs", 4.5),
     (ThemeColor::AccentText, ThemeColor::Bg, "Links and accent text", 4.5),
     (ThemeColor::OnAccent, ThemeColor::AccentFill, "Button text on accent buttons", 4.5),
     (ThemeColor::Text, ThemeColor::UserBubble, "Your messages in chat", 4.5),

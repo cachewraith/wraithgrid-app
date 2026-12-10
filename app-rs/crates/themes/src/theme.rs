@@ -497,7 +497,7 @@ static BUILT_IN_THEMES: LazyLock<Vec<AppTheme>> = LazyLock::new(|| vec![
         },
         [
             "#000000", "#000000", "#111111", "#1e1e1e",
-            "#1a1a1a", "#262626", "#f5f5f5", "#a3a3a3", "#8f8f8f",
+            "#1a1a1a", "#262626", "#f5f5f5", "#a3a3a3", "#969696",
             "#3b6ff0", "#8fb0ff", "#3a6cec", "#2f5fd6",
             "#ffffff", "#000000", "#34d399", "#fbbf24", "#f87171",
             "#60a5fa", "#161616", "#121212", "#000000",
@@ -518,9 +518,9 @@ static BUILT_IN_THEMES: LazyLock<Vec<AppTheme>> = LazyLock::new(|| vec![
         },
         [
             "#fcfcfc", "#fafafa", "#ffffff", "#f4f4f5",
-            "#e4e4e7", "#d4d4d8", "#18181b", "#52525b", "#71717a",
+            "#e4e4e7", "#d4d4d8", "#18181b", "#52525b", "#63636b",
             "#1f4fd6", "#1a44b8", "#1f4fd6", "#1a44b8",
-            "#ffffff", "#fcfcfc", "#047857", "#b45309", "#b91c1c",
+            "#ffffff", "#fcfcfc", "#04694c", "#9a4a06", "#b91c1c",
             "#1d4ed8", "#f0f0f1", "#f4f4f5", "#fafafa",
             "#ebebed", "#fafafa", "#0478571a", "#b91c1c1a",
         ],

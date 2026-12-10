@@ -37,6 +37,34 @@ fn flags_only_the_themes_own_pairs_that_fall_short_with_a_fix() {
 }
 
 #[test]
+fn carbon_and_the_175_themes_pass_every_check() {
+    let own: Vec<_> = built_in_themes()
+        .iter()
+        .filter(|t| t.id.starts_with("wg-") || t.id.starts_with("carbon"))
+        .collect();
+    assert_eq!(own.len(), 8);
+    for t in own {
+        assert!(contrast_issues(t).is_empty(), "{}", t.id);
+    }
+}
+
+#[test]
+fn faint_hints_are_judged_on_menus_too() {
+    let t = parse_theme_file(&serde_json::json!({
+        "name": "x", "mode": "light",
+        "colors": { "bg": "#ffffff", "text": "#111111", "accent": "#1f4fd6",
+                    "faint": "#71717a", "raised": "#e4e4e7" }
+    }))
+    .unwrap();
+    let issues = contrast_issues(&t);
+    assert_eq!(issues.len(), 1);
+    assert_eq!(
+        (issues[0].fg, issues[0].bg),
+        (ThemeColor::Faint, ThemeColor::Raised)
+    );
+}
+
+#[test]
 fn the_built_ins_pass_for_body_text() {
     for t in built_in_themes() {
         let text: Vec<_> = contrast_issues(t)

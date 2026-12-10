@@ -479,7 +479,10 @@ export function CommandPalette() {
                   onClick={() => item.run()}
                 >
                   <span className="cp-ic">{item.icon}</span>
-                  <span className="cp-tx">
+                  <span
+                    className="cp-tx"
+                    title={item.sub ? `${item.label}\n${item.sub}` : item.label}
+                  >
                     <span className="cp-lb">{item.label}</span>
                     {item.sub ? <span className="cp-sb">{item.sub}</span> : null}
                   </span>

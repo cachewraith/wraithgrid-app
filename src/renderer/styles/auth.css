@@ -172,7 +172,7 @@
   background: var(--hover);
 }
 .auth-back:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--acct);
   outline-offset: 1px;
 }
 /* "Step 2 of 3" over the forgot-password titles. */
@@ -210,7 +210,7 @@
   cursor: default;
 }
 .auth-link:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--acct);
   outline-offset: 2px;
   border-radius: 3px;
 }

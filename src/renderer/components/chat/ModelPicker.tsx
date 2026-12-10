@@ -57,7 +57,8 @@ function EffortGlyph({ effort }: { effort: ChatEffort | null }) {
           width={2}
           height={2 + i * 2}
           rx={0.5}
-          opacity={i < n ? 1 : 0.3}
+          // The unlit bars still read at 3:1: with Auto (none lit) they are the whole button.
+          opacity={i < n ? 1 : 0.65}
         />
       ))}
     </svg>

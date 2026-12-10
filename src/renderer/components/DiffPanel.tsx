@@ -216,12 +216,13 @@ function DiscardAsk({
             ? `Delete ${change.path}? It is in no commit, so it cannot be brought back.`
             : `Discard the changes in ${change.path}${hidden ? ', hidden whitespace changes too' : ''}? This cannot be undone.`)}
       </span>
+      {/* Answers that say what happens: keep or lose the changes, not Cancel/OK. */}
       <button className="btn gh sm" autoFocus onClick={onClose}>
-        {error ? 'Close' : 'Cancel'}
+        {error ? 'Close' : isNew(change) ? 'Keep file' : 'Keep changes'}
       </button>
       {error ? null : (
         <button className="btn dng sm" disabled={busy} onClick={() => void discard()}>
-          {isNew(change) ? 'Delete' : 'Discard'}
+          {isNew(change) ? 'Delete file' : 'Discard changes'}
         </button>
       )}
     </div>

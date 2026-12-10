@@ -290,7 +290,9 @@ export function ApprovalBar({
           <span>
             Approve the <strong>plan</strong>?
           </span>
-          <span className="ca-sub">It leaves plan mode and starts on it.</span>
+          <span className="ca-sub" title="It leaves plan mode and starts on it.">
+            It leaves plan mode and starts on it.
+          </span>
         </div>
         <div className="ca-btns">
           <button className="btn pri" onClick={() => onDecide('allow')}>

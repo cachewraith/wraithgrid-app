@@ -16,7 +16,7 @@ export const RunLine = memo(function RunLine({
     <div className={`chat-it run-line${down ? ' sp-down' : ''}`}>
       <button className="ct-run" aria-expanded={open} onClick={() => onToggle(run)}>
         <IconChevron small className="ct-chev" />
-        <span className="ct-sum">
+        <span className="ct-sum" title={failed ? `${label}, ${failed}` : label}>
           {label}
           {failed ? (
             <>

@@ -258,14 +258,8 @@
   height: calc(30px * var(--dens, 1));
   color: var(--fa);
 }
-/* Empty projects keep a faint chevron so every project lines up on the left edge (#87). */
-.proj-empty .ws-tg {
-  opacity: 0.35;
-}
-.proj-empty .ws-tg:hover,
-.proj-empty .ws-tg:focus-visible {
-  opacity: 1;
-}
+/* Empty projects keep their chevron so every project lines up on the left edge (#87); it opens a
+   "New chat" row, so it reads like the others (a 35% fade was 1.6:1). */
 .sec-n {
   margin-left: 4px;
   font-variant-numeric: tabular-nums;
@@ -373,10 +367,6 @@
 .acct-sw.open {
   background: var(--hover);
 }
-.acct-sw:hover .acct-chev,
-.acct-sw.open .acct-chev {
-  opacity: 1;
-}
 .acct-sw.compact {
   justify-content: center;
   padding: 4px;
@@ -403,7 +393,6 @@
 .acct-chev {
   color: var(--fa);
   transform: rotate(-90deg);
-  opacity: 0.7;
   transition: transform var(--side-t) var(--side-ease);
 }
 .acct-sw.open .acct-chev {
@@ -635,6 +624,10 @@
 }
 .sch-st.warn {
   color: var(--warn);
+}
+/* On a selected row's fill, amber steps toward the text color to keep 4.5:1 in light themes. */
+.side-chat:is(.on, :hover) .sch-st.warn {
+  color: color-mix(in srgb, var(--warn) 80%, var(--tx));
 }
 .sch-st.working {
   color: transparent;

@@ -443,7 +443,7 @@ kbd,
   flex: 1;
 }
 .hidden-chip {
-  height: 22px;
+  height: 24px;
   padding: 0 8px;
   border-radius: calc(11px * var(--rs, 1));
   border: 1px solid var(--line2);
@@ -2332,7 +2332,7 @@ kbd,
   color: var(--tx);
 }
 .top-git:focus-visible {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--acct);
   outline-offset: 1px;
 }
 .top-git .i {

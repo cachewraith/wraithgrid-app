@@ -53,6 +53,7 @@ const PAIRS: { fg: ThemeColorName; bg: ThemeColorName; label: string; need: numb
   { fg: 'text', bg: 'panel', label: 'Text on menus and cards', need: 4.5 },
   { fg: 'muted', bg: 'bg', label: 'Muted text on the background', need: 4.5 },
   { fg: 'faint', bg: 'bg', label: 'Hints and timestamps on the background', need: 4.5 },
+  { fg: 'faint', bg: 'raised', label: 'Hints on menus and dialogs', need: 4.5 },
   { fg: 'accentText', bg: 'bg', label: 'Links and accent text', need: 4.5 },
   { fg: 'onAccent', bg: 'accentFill', label: 'Button text on accent buttons', need: 4.5 },
   { fg: 'text', bg: 'userBubble', label: 'Your messages in chat', need: 4.5 },
