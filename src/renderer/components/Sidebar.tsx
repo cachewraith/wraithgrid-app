@@ -478,23 +478,21 @@ function CardBody({
       <span className="sc-mark">{mark}</span>
       <span className="sc-body">
         {meta ? <span className="sc-meta">{meta}</span> : null}
-        <span className="sc-top">
-          <span className="sch-t">{pane.title}</span>
+        <span className="sch-t">{pane.title}</span>
+        {/* Always a second line: state and branch on the left, the time on the right. The
+            hover buttons take the time's place, so the title never moves. */}
+        <span className="sc-l3">
+          {detail?.state ? <StateWord state={detail.state} status={status} /> : null}
+          {detail?.branch ? (
+            <span className="sc-br">
+              <IconBranch small />
+              <span className="sc-brn">{detail.branch}</span>
+              {detail.changes ? <span className="sc-ch">{detail.changes}</span> : null}
+            </span>
+          ) : null}
+          {detail?.pr ? <span className="sc-pr">{detail.pr}</span> : null}
           {when ? <span className="sch-when">{when}</span> : null}
         </span>
-        {detail ? (
-          <span className="sc-l3">
-            {detail.state ? <StateWord state={detail.state} status={status} /> : null}
-            {detail.branch ? (
-              <span className="sc-br">
-                <IconBranch small />
-                <span className="sc-brn">{detail.branch}</span>
-                {detail.changes ? <span className="sc-ch">{detail.changes}</span> : null}
-              </span>
-            ) : null}
-            {detail.pr ? <span className="sc-pr">{detail.pr}</span> : null}
-          </span>
-        ) : null}
       </span>
     </span>
   )
@@ -553,7 +551,8 @@ function ChatRow({
   const account = useApp((s) => accountById(s.config, pane.accountId))
   const presets = useApp((s) => s.config.settings.prefs.snoozePresets)
   const status = useApp((s) => s.runtime[pane.id]?.status ?? null)
-  const activeAt = useApp((s) => s.runtime[pane.id]?.activeAt ?? null)
+  // This session's activity, else the saved time of its last turn (chats restored at launch).
+  const activeAt = useApp((s) => s.runtime[pane.id]?.activeAt ?? null) ?? pane.lastTurnAt
   const branch = useApp((s) => s.git[pane.id]?.branch ?? null)
   const on = useApp((s) => s.focusedPaneId === pane.id && s.view === 'grid')
   const style = usePref('sidebarStyle')
