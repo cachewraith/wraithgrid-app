@@ -66,7 +66,7 @@ import { TurnFiles } from './TurnFiles'
 import { FindBar } from './FindBar'
 import { planOf } from '../../lib/chat-plan'
 import { turnEdits, type TurnEdits } from '../../lib/turn-edits'
-import { IS_MAC, isFindKey } from '../../app/shortcuts'
+import { IS_MAC, isCommandKey, keyContext } from '../../app/shortcuts'
 import { sideCommand } from '../../lib/fork'
 import { SideChat } from './SideChat'
 
@@ -717,14 +717,13 @@ function ChatViewBody({ paneId, visible, focused }: Props) {
   )
   // What each finished turn changed: the same objects while its steps are, so rows keep still.
   const edits = useMemo(() => turnEdits(all, cwdAbs, agentDir), [all, cwdAbs, agentDir])
-  // Find in chat (Ctrl+F / ⌘F) while this chat is focused; a focused terminal keeps the key.
+  // Find in chat (Ctrl+F / ⌘F by default) while this chat is focused, where its `when` says.
   const [find, setFind] = useState(0)
   useEffect(() => {
     if (!focused || !visible || first) return
     const onKey = (e: KeyboardEvent): void => {
-      if (!isFindKey(e, IS_MAC)) return
       const at = e.target instanceof Element ? e.target : null
-      if (at?.closest('.xterm') || store.getState().modal) return
+      if (!isCommandKey('find', e, keyContext(at, true), IS_MAC) || store.getState().modal) return
       e.preventDefault()
       e.stopPropagation()
       setFind((n) => n + 1)

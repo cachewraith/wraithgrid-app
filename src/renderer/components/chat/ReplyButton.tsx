@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { IS_MAC, SHORTCUT_HINT, isReplyKey } from '../../app/shortcuts'
+import { IS_MAC, SHORTCUT_HINT, isCommandKey, keyContext } from '../../app/shortcuts'
 import { fenceCode } from '../../lib/quotes'
 import { IconReply, IconSideChat } from '../icons'
 
@@ -102,7 +102,7 @@ export function ReplyButton({
     }
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') setAt(null)
-      else if (isReplyKey(e, IS_MAC)) {
+      else if (isCommandKey('reply', e, keyContext(e.target as Element | null, true), IS_MAC)) {
         const r = chatRange(scroller)
         if (!r) return
         e.preventDefault()

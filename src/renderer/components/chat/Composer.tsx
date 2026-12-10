@@ -1,5 +1,5 @@
 import { useActions, usePref } from '../../app/services'
-import { IS_MAC, SHORTCUT_HINT, isStashKey, isVoiceKey } from '../../app/shortcuts'
+import { IS_MAC, SHORTCUT_HINT, isCommandKey } from '../../app/shortcuts'
 import {
   EMPTY_HISTORY,
   editKind,
@@ -800,8 +800,8 @@ export function Composer({
           onSelect={syncCaret}
           onPaste={onPaste}
           onKeyDown={(e) => {
-            // The voice shortcut (Ctrl+Shift+M, ⌘⇧M): start, or done.
-            if (voice && isVoiceKey(e, IS_MAC)) {
+            // The voice shortcut (Ctrl+Shift+M, ⌘⇧M by default): start, or done.
+            if (voice && isCommandKey('voice', e, 'chat', IS_MAC)) {
               e.preventDefault()
               voice.toggle()
               return
@@ -825,7 +825,7 @@ export function Composer({
               }
             }
             // Prompt stash: the text set aside, or with an empty box, the list to take one back.
-            if (isStashKey(e, IS_MAC) && !recUi && !e.nativeEvent.isComposing) {
+            if (isCommandKey('stash', e, 'chat', IS_MAC) && !recUi && !e.nativeEvent.isComposing) {
               e.preventDefault()
               e.stopPropagation()
               if (text.trim()) {

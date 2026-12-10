@@ -99,17 +99,44 @@ str_enum!(ChatEffort { Low = "low", Medium = "medium", High = "high", Xhigh = "x
 
 str_enum!(SplitDir { Row = "row", Col = "col" });
 
-str_enum!(ShortcutId {
-    NewPane = "newPane",
-    ClosePane = "closePane",
-    ToggleZoom = "toggleZoom",
-    Palette = "palette",
-    Diff = "diff",
-    Shortcuts = "shortcuts",
-    Settings = "settings",
-    NextApproval = "nextApproval",
-    Feedback = "feedback",
-});
+str_enum!(
+    /// Every command a key can run (the keymap, `SHORTCUT_IDS` in src/shared/types.ts).
+    ShortcutId {
+        NewPane = "newPane",
+        ClosePane = "closePane",
+        ToggleZoom = "toggleZoom",
+        Palette = "palette",
+        Diff = "diff",
+        Shortcuts = "shortcuts",
+        Settings = "settings",
+        NextApproval = "nextApproval",
+        Feedback = "feedback",
+        Find = "find",
+        Stash = "stash",
+        Voice = "voice",
+        Reply = "reply",
+        Drawer = "drawer",
+        FocusNext = "focusNext",
+        FocusPrev = "focusPrev",
+        NewChat = "newChat",
+        ToggleSidebar = "toggleSidebar",
+        PinChat = "pinChat",
+        SettleChat = "settleChat",
+        ForkChat = "forkChat",
+        SideChat = "sideChat",
+        ReadAloud = "readAloud",
+    }
+);
+
+str_enum!(
+    /// Where a key works: anywhere, in a chat pane, in a terminal, or anywhere but a terminal.
+    ShortcutWhen {
+        Always = "always",
+        Chat = "chat",
+        Terminal = "terminal",
+        NotTerminal = "notTerminal",
+    }
+);
 
 pub const FONT_SIZE_MIN: i64 = 10;
 pub const FONT_SIZE_MAX: i64 = 20;
