@@ -30,6 +30,7 @@ import { TitleBar } from '../components/TitleBar'
 import { TopBar } from '../components/TopBar'
 import { UndoNotice } from '../components/UndoNotice'
 import { Toasts } from '../components/Toasts'
+import { LiveBars, LiveNotes } from '../components/LiveBars'
 import { setClock } from '../lib/time'
 import { WorkspaceSwitcher } from '../components/WorkspaceSwitcher'
 import { NewProjectDialog } from '../components/NewProjectDialog'
@@ -488,6 +489,7 @@ export function App() {
           <Sidebar />
           <main className="main">
             <TopBar />
+            <LiveBars />
             <RaceBar />
             <div className="work">
               <div className="content">
@@ -511,6 +513,7 @@ export function App() {
           </div>
         ) : null}
         <UndoNotice />
+        <LiveNotes />
         <Toasts />
         <Modals />
         <AutoSwitchDialog />

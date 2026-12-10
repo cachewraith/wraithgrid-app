@@ -9,6 +9,8 @@ import { withoutStopped, type RunKind, type RunningSnapshot } from '../lib/runni
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type {
   AccountMods,
+  Announcement,
+  AnnouncementsEvent,
   AppInfo,
   ClaudeDetectResult,
   CliAction,
@@ -22,6 +24,8 @@ import type {
   PtyExitEvent,
   ReleaseNotesView,
   SharedReportEntry,
+  UnsupportedVersion,
+  UpdateAvailable,
   UpdateCheckResult,
   UpdateProgress,
   WraithApi
@@ -158,6 +162,18 @@ import { turnFailed, waitsItsTurn, type QueuedMessage } from '../lib/chat-queue'
 import { lastReplyText, titleFromReply } from '../lib/chat-title'
 import { makeQuote, splitQuotes, withQuotes } from '../lib/quotes'
 import { clearDraft, loadDraft, localStore, saveDraft } from '../lib/drafts'
+import {
+  LATER_MS,
+  alertPlan,
+  announcementNotice,
+  cleanAnnouncement,
+  markNotified,
+  markSeen,
+  readSeen,
+  sortAnnouncements,
+  updateNotice,
+  wasNotified
+} from '../lib/live-alerts'
 import { actionInput, upsertAction } from '../lib/project-actions'
 import { autoSettleIds, dueSnoozes, isWakeChange, wakeLabel, wakePatch } from '../lib/snooze'
 import { RESUME_TEXT, atLimitPlan, dueResumes, limitResetAt } from '../lib/at-limit'
@@ -400,6 +416,23 @@ export interface AppState {
     notes: ReleaseNotesView | null
     /** "Updated to …" shown once after an update; null once seen or dismissed. */
     updatedTo: string | null
+  }
+  /** What the live checks found (lib/live-alerts.ts): the bars and notes over the main area. */
+  alerts: {
+    /** The release the update bar offers; null: none, or Update alerts is off. */
+    update: UpdateAvailable | null
+    /** Later: the bar stays hidden until then (this run only). */
+    laterUntil: number
+    /** A background download of this version runs first; the alert waits for it. */
+    waiting: string | null
+    /** This version is below the server's minimum: a bar that stays. */
+    unsupported: UnsupportedVersion | null
+    /** Important announcements not dismissed yet, newest first. */
+    important: Announcement[]
+    /** Quiet notes (update/info) until dismissed. */
+    notes: Announcement[]
+    /** Whose announcements these are (seen ids are kept per user). */
+    userId: string | null
   }
   /** A Settings section to scroll to once, then cleared. */
   settingsAnchor: 'updates' | null
@@ -763,6 +796,16 @@ export interface AppState {
   cancelUpdate(): void
   /** Hides the one-time "Updated to …" notice. */
   dismissUpdated(): void
+  /** A newer release from a live or launch check: status bar, then bar/notification as set. */
+  liveUpdate(u: UpdateAvailable): void
+  /** Later on the update bar: hidden for 24 h or until the next launch. */
+  laterUpdate(): void
+  /** A notification was clicked: show its bar again. */
+  liveReveal(kind: 'update' | 'note'): void
+  liveUnsupported(u: UnsupportedVersion): void
+  liveAnnouncements(e: AnnouncementsEvent): void
+  /** Closes an announcement's bar or note for good. */
+  dismissAnnouncement(id: string): void
 
   // ui
   setView(view: View): void
@@ -1015,6 +1058,31 @@ export function createAppStore({
       const cur = get().runtime[paneId]
       if (!cur) return
       set({ runtime: { ...get().runtime, [paneId]: { ...cur, ...patch } } })
+    }
+
+    /**
+     * A newer release to tell about (lib/live-alerts.ts): the update bar, and the notification
+     * once per version while the window is in the background; `ready`: downloaded already.
+     */
+    const raiseUpdate = (u: UpdateAvailable, ready: boolean): void => {
+      const { prefs } = get().config.settings
+      const version = u.latest.version
+      const storage = localStore()
+      const focused = windowFocused()
+      const plan = alertPlan(prefs, {
+        already: wasNotified(storage, version),
+        focused,
+        at: new Date()
+      })
+      if (!plan.bar) return
+      set({ alerts: { ...get().alerts, update: u } })
+      if (plan.notify) {
+        const n = updateNotice(version, ready)
+        api.notify.app('update', n.title, n.body)
+      }
+      // Seen: in a notification, or in the bar with the window in front. In the quiet hours it
+      // stays unannounced, so a later check can still notify.
+      if (plan.notify || focused) markNotified(storage, version)
     }
 
     /** Changes one pane's saved fields, wherever its workspace is. */
@@ -1921,6 +1989,15 @@ export function createAppStore({
         notes: null,
         updatedTo: null
       },
+      alerts: {
+        update: null,
+        laterUntil: 0,
+        waiting: null,
+        unsupported: null,
+        important: [],
+        notes: [],
+        userId: null
+      },
       settingsAnchor: null,
       projectAnchor: null,
       settingsPage: 'general',
@@ -2153,8 +2230,24 @@ export function createAppStore({
           if (account && !account.signedIn) get().markSignedIn(account.id)
         })
         setInterval(refreshStatuses, 500)
-        api.update.onProgress((install) => set({ update: { ...get().update, install } }))
+        api.update.onProgress((install) => {
+          set({ update: { ...get().update, install } })
+          // A background download finished: now say it is ready.
+          const { alerts, update } = get()
+          if (install.phase === 'ready' && alerts.waiting === install.version) {
+            set({ alerts: { ...alerts, waiting: null } })
+            if (update.result?.status === 'available') raiseUpdate(update.result, true)
+          }
+        })
         api.update.onShow(() => get().showUpdates())
+        api.live.onUpdate((u) => get().liveUpdate(u))
+        api.live.onUnsupported((u) => get().liveUnsupported(u))
+        api.live.onAnnouncements((e) => get().liveAnnouncements(e))
+        api.live.onReveal((kind) => get().liveReveal(kind))
+        // Main runs the checks every 30 minutes; coming back to the window asks too (it keeps to
+        // at most one round in 10 minutes).
+        if (typeof window !== 'undefined')
+          window.addEventListener('focus', () => api.live.poll('focus'))
         api.notify.onReveal((paneId) => get().revealPane(paneId))
         api.window.onCloseMode((onWindowClose) => get().updateSettings({ onWindowClose }))
         api.cli.onAction((id, action) => api.cli.reply(id, runCliAction(action)))
@@ -2195,6 +2288,7 @@ export function createAppStore({
         void get().loadUsage()
         void get().refreshGit()
         if (config.settings.checkUpdatesOnLaunch) void get().checkForUpdates('launch')
+        api.live.poll('start')
         void api.update.notes().then((notes) =>
           set({
             update: { ...get().update, notes, updatedTo: notes.updatedFrom ? notes.current : null }
@@ -4485,8 +4579,9 @@ export function createAppStore({
             result: result.status === 'skipped' ? get().update.result : result
           }
         })
-        if (result.status === 'available' && get().config.settings.prefs.backgroundDownload)
-          void get().installUpdate()
+        if (result.status !== 'available') return
+        if (reason === 'launch') get().liveUpdate(result)
+        else if (get().config.settings.prefs.backgroundDownload) void get().installUpdate()
       },
 
       async installUpdate() {
@@ -4502,6 +4597,12 @@ export function createAppStore({
               installError: { error: r.error, manual: r.manual }
             }
           })
+        }
+        // A background download that didn't finish: say there is a version, as without one.
+        const { alerts, update } = get()
+        if (!r.ok && alerts.waiting) {
+          set({ alerts: { ...alerts, waiting: null } })
+          if (update.result?.status === 'available') raiseUpdate(update.result, false)
         }
       },
 
@@ -4521,6 +4622,86 @@ export function createAppStore({
 
       dismissUpdated() {
         if (get().update.updatedTo) set({ update: { ...get().update, updatedTo: null } })
+      },
+
+      liveUpdate(u) {
+        const s = get()
+        // The status bar and sidebar item, whatever Update alerts says.
+        if (!s.update.checking) set({ update: { ...s.update, result: u } })
+        const { prefs } = s.config.settings
+        const version = u.latest.version
+        const install = get().update.install
+        if (install.phase !== 'idle') {
+          // Already on its way (or ready): only the bar.
+          if (prefs.updateAlerts !== 'off' && s.alerts.waiting !== version)
+            set({ alerts: { ...get().alerts, update: u } })
+          return
+        }
+        if (prefs.backgroundDownload && u.inPlace !== false) {
+          set({ alerts: { ...get().alerts, waiting: version } })
+          void get().installUpdate()
+          return
+        }
+        raiseUpdate(u, false)
+      },
+
+      laterUpdate() {
+        const until = Date.now() + LATER_MS
+        set({ alerts: { ...get().alerts, laterUntil: until } })
+        setTimeout(() => {
+          if (get().alerts.laterUntil === until) set({ alerts: { ...get().alerts, laterUntil: 0 } })
+        }, LATER_MS)
+      },
+
+      liveReveal(kind) {
+        if (kind === 'update') set({ alerts: { ...get().alerts, laterUntil: 0 } })
+      },
+
+      liveUnsupported(u) {
+        const cur = get().alerts.unsupported
+        if (cur?.minVersion !== u.minVersion) set({ alerts: { ...get().alerts, unsupported: u } })
+      },
+
+      liveAnnouncements(e) {
+        const list = e.announcements
+          .map(cleanAnnouncement)
+          .filter((a): a is Announcement => a !== null)
+        const store = localStore()
+        const sorted = sortAnnouncements(list, readSeen(store, e.userId), Date.now())
+        markSeen(store, e.userId, sorted.seen)
+        const alerts = get().alerts
+        const sameUser = alerts.userId === e.userId
+        const known = new Set(sameUser ? alerts.notes.map((a) => a.id) : [])
+        const notes = [
+          ...sorted.notes.filter((a) => !known.has(a.id)),
+          ...(sameUser ? alerts.notes : [])
+        ].slice(0, 3)
+        set({
+          alerts: { ...get().alerts, userId: e.userId, important: sorted.important, notes }
+        })
+        // One notification per round, for the newest new note.
+        const newest = sorted.notes[0]
+        const plan = alertPlan(get().config.settings.prefs, {
+          already: false,
+          focused: windowFocused(),
+          at: new Date()
+        })
+        if (newest && plan.notify) {
+          const n = announcementNotice(newest)
+          api.notify.app('note', n.title, n.body)
+        }
+      },
+
+      dismissAnnouncement(id) {
+        const alerts = get().alerts
+        if (alerts.userId) markSeen(localStore(), alerts.userId, [id])
+        set({
+          alerts: {
+            ...alerts,
+            important: alerts.important.filter((a) => a.id !== id),
+            notes: alerts.notes.filter((a) => a.id !== id)
+          }
+        })
       },
 
       // ---- ui ------------------------------------------------------------------

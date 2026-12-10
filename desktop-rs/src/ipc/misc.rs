@@ -1,7 +1,7 @@
 //! The system channels of ipc.ts: sign-in (`login:*`), `claude:detect`, account config
-//! dirs, `shared:apply`, `shell:list`, `clipboard:image`, `notify:pane`, machines (H5) and
-//! the `wraithgrid` CLI's relayed commands (`cli:result`; `cli:action` goes out from
-//! sys/panes.rs).
+//! dirs, `shared:apply`, `shell:list`, `clipboard:image`, `notify:pane`, `notify:app`,
+//! machines (H5) and the `wraithgrid` CLI's relayed commands (`cli:result`; `cli:action` goes
+//! out from sys/panes.rs).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -437,6 +437,20 @@ pub async fn handle(
                 {
                     crate::sys::notify::pane_notice(app, pane, title, body);
                 }
+            }
+            Value::Null
+        }
+        // Live alerts (src/renderer/lib/live-alerts.ts decides when: Settings, quiet hours).
+        "notify:app" => {
+            let kind = match p.get("kind").and_then(Value::as_str) {
+                Some("update") => Some("update"),
+                Some("note") => Some("note"),
+                _ => None,
+            };
+            let title = args::string(&p, "title", 1, 120);
+            let body = args::string(&p, "body", 0, 300);
+            if let (Some(kind), Some(title), Some(body)) = (kind, title, body) {
+                crate::sys::notify::app_notice(app, kind, title, body);
             }
             Value::Null
         }

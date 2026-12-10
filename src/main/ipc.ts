@@ -111,6 +111,8 @@ import {
   type ThemeImportResult,
   type ThemeListResult,
   notifyPaneArgs,
+  notifyAppArgs,
+  livePollArgs,
   previewCaptureArgs,
   previewCaptureFrameArgs,
   previewPaneArgs,
@@ -285,6 +287,16 @@ import type { ChatChild, ChatLaunch, ChatSessions } from './chat/sessions'
 import { NOT_GIT, type Checkpoints } from './chat/checkpoints'
 import type { UpdateChecker } from './update-check'
 import type { UpdateInstaller } from './update-install'
+import { noteHeadline } from '@shared/whats-new'
+
+/**
+ * A newer release with its notes' headline and whether it installs here: electron-updater
+ * does on Windows and Linux; macOS builds offer the release page (createInstaller in app.ts).
+ */
+export function withHeadline(r: UpdateCheckResult): UpdateCheckResult {
+  if (r.status !== 'available') return r
+  return { ...r, headline: noteHeadline(r.latest.notes), inPlace: process.platform !== 'darwin' }
+}
 
 /** A chat CLI's extra arguments from Settings, flags Wraithgrid sets left out. */
 function chatExtraArgs(cli: string, prefs: Prefs): string[] {
@@ -329,6 +341,10 @@ export interface IpcDeps {
   gh?: GitRunner
   /** Shows an OS notification about a pane; a click should bring that pane forward. */
   notifyPane: (paneId: string, title: string, body: string) => void
+  /** A newer version or a server note; a click should send `live:reveal` with the kind. */
+  notifyApp?: (kind: 'update' | 'note', title: string, body: string) => void
+  /** Live checks (src/shared/live-alerts.ts): the renderer started or the window came back. */
+  livePoll?: (reason: 'start' | 'focus') => void
   /** Chat panes' headless CLI processes (ADR 0002). */
   chats: ChatSessions
   /** Where each chat pane's conversation view is saved (`<paneId>.json`). */
@@ -1289,7 +1305,7 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       if (a.reason === 'launch' && !deps.isPackaged) {
         return { status: 'skipped', current: app.getVersion() }
       }
-      const r = await deps.updates.check()
+      const r = withHeadline(await deps.updates.check())
       if (r.status === 'error') log(`update check failed: ${r.error}`)
       deps.onUpdateCheck?.(r)
       if (a.reason === 'launch') deps.onLaunchUpdateCheck?.(r)
@@ -2385,6 +2401,8 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
   listen(IPC.notifyPane, notifyPaneArgs, (a) => {
     if (paneCwd(a.paneId)) deps.notifyPane(a.paneId, a.title, a.body)
   })
+  listen(IPC.notifyApp, notifyAppArgs, (a) => deps.notifyApp?.(a.kind, a.title, a.body))
+  listen(IPC.livePoll, livePollArgs, (a) => deps.livePoll?.(a.reason))
 
   // ---- App info --------------------------------------------------------------------
 

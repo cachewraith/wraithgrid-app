@@ -7,6 +7,7 @@
 
 pub mod api;
 pub mod loopback;
+pub mod notices;
 pub mod pkce;
 pub mod session;
 pub mod stats;
@@ -16,6 +17,7 @@ pub use api::{
     TokenGrant, UploadFile,
 };
 pub use loopback::{Callback, Listener};
+pub use notices::{min_app_version, parse_announcements};
 pub use pkce::Pkce;
 pub use session::{install_id, write_private, SavedSession, INSTALL_ID_FILE, SESSION_FILE};
 pub use stats::{local_day, valid_event, UsageStats, STATS_FILE};

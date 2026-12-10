@@ -1,11 +1,12 @@
 //! `update:*` (src/main/update-check.ts, update-install.ts, release-notes.ts): GitHub releases
 //! of cachewraith/wraithgrid through core::update (package kind, SHA256SUMS check, install),
 //! and About's release notes through core::release_notes with docs/WHATS-NEW.md bundled.
+//! Checks while the app runs (every 30 minutes, on focus) are live.rs's; it sends what they find
+//! as `update:available`, and the renderer decides on the bar and the notification.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -19,8 +20,7 @@ const WHATS_NEW: &str = include_str!("../../../docs/WHATS-NEW.md");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Unauthenticated GitHub API calls are limited to 60 an hour: repeated checks reuse the last.
 const MIN_CHECK_MS: i64 = 30_000;
-const RECHECK: Duration = Duration::from_secs(6 * 60 * 60);
-const PACKAGED: bool = !cfg!(debug_assertions);
+pub(super) const PACKAGED: bool = !cfg!(debug_assertions);
 
 #[derive(Default)]
 struct State {
@@ -78,28 +78,24 @@ pub fn setup(app: &AppHandle) {
         busy: tauri::async_runtime::Mutex::new(()),
         updated_from,
     });
-    if PACKAGED {
-        let app = app.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(RECHECK);
-            let on = app
-                .state::<super::config::Store>()
-                .0
-                .lock()
-                .unwrap()
-                .get()
-                .settings
-                .check_updates_on_launch;
-            if on {
-                tauri::async_runtime::block_on(check(&app, true));
-            }
-        });
+}
+
+/// Whether this copy can install an update itself: not a build from source, and on macOS not
+/// run from the dmg or Downloads (App Translocation). Otherwise the release page is the way.
+fn in_place() -> bool {
+    let exe = std::env::current_exe().unwrap_or_default();
+    match update::package_kind(&exe, |k| std::env::var(k).ok()) {
+        PackageKind::Manual => false,
+        PackageKind::Mac => {
+            !update_mac::bundle_of(&exe).is_some_and(|b| update_mac::is_translocated(&b))
+        }
+        _ => true,
     }
 }
 
 /// One check at a time, at most one request every 30 s; keeps the latest notes for after the
-/// update and, when `notify`, announces a newer release once per version.
-async fn check(app: &AppHandle, notify: bool) -> Value {
+/// update. A newer release also carries its notes' headline and whether it installs in place.
+pub(super) async fn check(app: &AppHandle) -> Value {
     let updates = app.state::<Updates>();
     let _busy = updates.busy.lock().await;
     let beta = beta(app);
@@ -120,7 +116,14 @@ async fn check(app: &AppHandle, notify: bool) -> Value {
     let checked_at = now_ms();
     let (answer, latest) = match &result {
         CheckResult::Available { current, latest } => (
-            json!({ "status": "available", "current": current, "latest": release_json(latest), "checkedAt": checked_at }),
+            json!({
+                "status": "available",
+                "current": current,
+                "latest": release_json(latest),
+                "checkedAt": checked_at,
+                "headline": release_notes::headline(&latest.notes),
+                "inPlace": in_place(),
+            }),
             Some(latest.clone()),
         ),
         CheckResult::Current { current, latest } => (
@@ -137,26 +140,9 @@ async fn check(app: &AppHandle, notify: bool) -> Value {
     };
     if let Some(latest) = &latest {
         release_notes::remember(&notes_file(), latest);
-        if notify && matches!(result, CheckResult::Available { .. }) {
-            let state = current_user_data_dir().join("update-notified.json");
-            if let Some((title, body)) = release_notes::notice_once(&state, VERSION, latest) {
-                notify_os(&title, &body);
-            }
-        }
     }
     updates.state.lock().unwrap().last = Some((answer.clone(), checked_at, beta));
     answer
-}
-
-/// The new-release notice through the desktop's notifier (no click action here).
-fn notify_os(title: &str, body: &str) {
-    if cfg!(target_os = "linux") {
-        let _ = std::process::Command::new("notify-send")
-            .args(["--app-name=Wraithgrid", title, body])
-            .spawn();
-    } else {
-        eprintln!("wraithgrid: {title}: {body}");
-    }
 }
 
 fn install_fail(error: &str, manual: bool) -> Value {
@@ -347,7 +333,7 @@ pub async fn handle(
     Some(Ok(match channel {
         "update:check" => match payload.get("reason").and_then(Value::as_str) {
             Some("launch") if !PACKAGED => json!({ "status": "skipped", "current": VERSION }),
-            Some(reason @ ("launch" | "manual")) => check(app, reason == "launch").await,
+            Some("launch" | "manual") => check(app).await,
             _ => {
                 eprintln!("wraithgrid: refused update:check: invalid arguments");
                 json!({ "status": "error", "current": VERSION, "error": "The update check failed.", "checkedAt": now_ms() })

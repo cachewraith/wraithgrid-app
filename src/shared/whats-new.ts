@@ -157,3 +157,39 @@ export function noteParts(md: string): NoteParts {
     fixed
   }
 }
+
+/** Longest headline the update bar shows (HEADLINE_MAX in app-rs release_notes.rs). */
+export const HEADLINE_MAX = 120
+
+/**
+ * The one line the update bar shows for a release: its notes' title, else the intro's first
+ * line; plain text (links keep their words, no `**` or backticks), capitalized, at most
+ * HEADLINE_MAX characters. Null for empty notes. app-rs release_notes.rs `headline` is the same.
+ */
+export function noteHeadline(notes: string): string | null {
+  const parts = noteParts(notes)
+  const raw =
+    parts.title ??
+    parts.intro
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l && !l.startsWith('|') && !l.startsWith('#')) ??
+    null
+  if (raw === null) return null
+  const text = raw
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^[-*> ]+/, '')
+    .replace(/[*`]/g, '')
+    .replace(/__/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+  const chars = [...text]
+  if (!chars.length) return null
+  const cap = chars[0]!.toUpperCase() + chars.slice(1).join('')
+  if (chars.length <= HEADLINE_MAX) return cap
+  return `${[...cap]
+    .slice(0, HEADLINE_MAX - 1)
+    .join('')
+    .trimEnd()}…`
+}

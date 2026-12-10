@@ -215,6 +215,8 @@ export const folderPathArgs = z.object({ path: z.string().max(4096) })
 export const sharedApplyArgs = z.object({ mode: z.enum(SHARED_MODES) })
 /** `launch` checks are skipped in unpackaged (dev and test) builds; `manual` always runs. */
 export const updateCheckArgs = z.object({ reason: z.enum(['launch', 'manual']) })
+/** Live checks (src/shared/live-alerts.ts): the renderer started, or the window came to the front. */
+export const livePollArgs = z.object({ reason: z.enum(['start', 'focus']) })
 export const updateInstallArgs = z.object({})
 export const updateNotesArgs = z.object({})
 /** git runs in the pane's folder as main has it in its own config, never a renderer path. */
@@ -465,6 +467,13 @@ export const notifyPaneArgs = z.object({
   body: z.string().max(300)
 })
 
+/** A newer version or a server note; a click sends `live:reveal` with the kind. */
+export const notifyAppArgs = z.object({
+  kind: z.enum(['update', 'note']),
+  title: z.string().min(1).max(120),
+  body: z.string().max(300)
+})
+
 export interface SharedReportEntry {
   account: string
   item: string
@@ -535,10 +544,46 @@ export interface ReleaseInfo {
 }
 
 export type UpdateCheckResult =
-  | { status: 'available'; current: string; latest: ReleaseInfo; checkedAt: number }
+  | {
+      status: 'available'
+      current: string
+      latest: ReleaseInfo
+      checkedAt: number
+      /** The notes' title or first line, plain text (older mains: absent). */
+      headline?: string | null
+      /** This copy installs it itself; false: only the release page (absent: unknown). */
+      inPlace?: boolean
+    }
   | { status: 'current'; current: string; latest: ReleaseInfo; checkedAt: number }
   | { status: 'skipped'; current: string }
   | { status: 'error'; current: string; error: string; checkedAt: number }
+
+/** A live check found a newer release (`update:available`). */
+export type UpdateAvailable = Extract<UpdateCheckResult, { status: 'available' }>
+
+/** This version is below the server's `minAppVersion` (`update:unsupported`). */
+export interface UnsupportedVersion {
+  current: string
+  minVersion: string
+}
+
+/** One of the server's announcements (`GET /v1/announcements`, read by app-rs cloud notices.rs). */
+export interface Announcement {
+  id: string
+  title: string
+  /** Plain text, never rendered as HTML. */
+  body: string
+  createdAt: string | null
+  /** https only; null without one. */
+  url: string | null
+  level: 'info' | 'update' | 'important'
+}
+
+/** `cloud:announcements`: the signed-in user's, newest first. */
+export interface AnnouncementsEvent {
+  userId: string
+  announcements: Announcement[]
+}
 
 /** Where an in-app update is; sent from main while it downloads and installs. */
 export type UpdateProgress =
@@ -1035,6 +1080,20 @@ export interface WraithApi {
     /** The user clicked the new-release notification: show the updates section. */
     onShow(cb: () => void): () => void
   }
+  /**
+   * Checks while the app runs (every 30 minutes, and when the window comes back after 10):
+   * main runs them and sends what they found; the renderer decides what to show.
+   */
+  live: {
+    /** The renderer is listening (`start`) or the window came to the front (`focus`). */
+    poll(reason: 'start' | 'focus'): void
+    onUpdate(cb: (u: UpdateAvailable) => void): () => void
+    onUnsupported(cb: (u: UnsupportedVersion) => void): () => void
+    /** Tauri only (signed in); the Electron build never sends them. */
+    onAnnouncements(cb: (e: AnnouncementsEvent) => void): () => void
+    /** The user clicked an update or note notification. */
+    onReveal(cb: (kind: 'update' | 'note') => void): () => void
+  }
   project: {
     /**
      * Icons that fit a project, read from its folder's marker files (#80); [] when remote,
@@ -1234,6 +1293,8 @@ export interface WraithApi {
     /** An OS notification about a pane; clicking it brings the window back to that pane. */
     pane(paneId: string, title: string, body: string): void
     onReveal(cb: (paneId: string) => void): () => void
+    /** A newer version or a server note; a click comes back as `live.onReveal(kind)`. */
+    app(kind: 'update' | 'note', title: string, body: string): void
   }
   machines: {
     /** Host names from ~/.ssh/config, for the Add machine field. */
