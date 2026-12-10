@@ -85,8 +85,12 @@ test('usage: limits from claude fill the button and panel; turns are recorded', 
     await expect(page.locator('.u-sum')).toContainText(
       '<$0.01 over 1 turn and 11K tokens in the last 7 days'
     )
-    await expect(page.locator('.u-tbl').first()).toContainText('main111K<$0.01')
-    await expect(page.locator('.u-tbl').nth(1)).toContainText('count my tokens')
+    // Totals: the breakdown by account (and by model); Spend: by project, then by chat. Picked by
+    // their section, not their position, since the range breakdown tables come first.
+    await expect(page.locator('.u-tbl-bd').first()).toContainText('work111K88%<$0.01')
+    const spend = page.getByRole('region', { name: 'Spend' })
+    await expect(spend.locator('.u-tbl').first()).toContainText('main111K<$0.01')
+    await expect(spend.locator('.u-tbl').nth(1)).toContainText('count my tokens')
     await expect(page.locator('.uc-col')).toHaveCount(7)
 
     await page.getByRole('radio', { name: '30 days' }).click()

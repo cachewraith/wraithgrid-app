@@ -199,11 +199,42 @@ function sortRows<T>(rows: T[], value: (r: T) => string | number, d: SortDir): T
 }
 
 // Turns are kept per local day, so "24h" reads today's: said so in its tooltip.
-const RANGES: { id: UsageRange; label: string; sentence: string; title: string }[] = [
-  { id: '24h', label: '24h', sentence: 'today', title: 'Today (usage is kept per day)' },
-  { id: '7d', label: '7d', sentence: 'in the last 7 days', title: 'The last 7 days' },
-  { id: '30d', label: '30d', sentence: 'in the last 30 days', title: 'The last 30 days' },
-  { id: '90d', label: '90d', sentence: 'in the last 90 days', title: 'The last 90 days' }
+const RANGES: {
+  id: UsageRange
+  label: string
+  /** The full words a screen reader says for the short label. */
+  name: string
+  sentence: string
+  title: string
+}[] = [
+  {
+    id: '24h',
+    label: '24h',
+    name: '24 hours',
+    sentence: 'today',
+    title: 'Today (usage is kept per day)'
+  },
+  {
+    id: '7d',
+    label: '7d',
+    name: '7 days',
+    sentence: 'in the last 7 days',
+    title: 'The last 7 days'
+  },
+  {
+    id: '30d',
+    label: '30d',
+    name: '30 days',
+    sentence: 'in the last 30 days',
+    title: 'The last 30 days'
+  },
+  {
+    id: '90d',
+    label: '90d',
+    name: '90 days',
+    sentence: 'in the last 90 days',
+    title: 'The last 90 days'
+  }
 ]
 
 /** "62%", or "–" with no prompt tokens to measure. */
@@ -334,6 +365,7 @@ export function UsageView() {
                 className={`seg-btn${range === x.id ? ' on' : ''}`}
                 role="radio"
                 aria-checked={range === x.id}
+                aria-label={x.name}
                 title={x.title}
                 onClick={() => setRange(x.id)}
               >
