@@ -59,6 +59,7 @@ import { KeymapList } from './KeymapRows'
 import type { SettingsPageId } from '../../lib/settings-page'
 import { Row, Stepper, Switch, item, prefPick, prefStep, prefSwitch, type Item } from './rows'
 import { ExportRow, ImportRow, LocationRow, ResetRow, SystemDetailsRow } from './DataRows'
+import { CliArgsRow, ReadVoiceRow, SnoozePresetsRow } from './ExtraRows'
 
 export interface SettingsPage {
   id: SettingsPageId
@@ -629,6 +630,17 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           item('Default working directory', FolderRow, 'folder cwd'),
           item('Pinned folders', PinnedRow)
         ]
+      },
+      {
+        title: 'Background activity',
+        items: [
+          prefPick(
+            'activity',
+            'Background activity',
+            ['Balanced', 'Performance', 'Battery saver'],
+            'How often git and usage are checked. Battery saver checks less, and not while the window is hidden.'
+          )
+        ]
       }
     ]
   },
@@ -825,6 +837,48 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'Working or Approval, for the chat in focus.'
           )
         ]
+      },
+      {
+        title: 'Settle and snooze',
+        items: [
+          item('Snooze menu', SnoozePresetsRow, 'snooze presets later remind'),
+          prefPick(
+            'autoSettleDays',
+            'Settle idle chats',
+            [
+              'Never',
+              'After a day',
+              'After 3 days',
+              'After a week',
+              'After 2 weeks',
+              'After 30 days'
+            ],
+            'Chats with no turn for that long. Never pinned ones, or ones working or waiting for you.'
+          )
+        ]
+      },
+      {
+        title: 'Voice and read aloud',
+        items: [
+          prefSwitch(
+            'voiceTranslate',
+            'Translate voice typing to English',
+            'Speak any language; English goes into the box.'
+          ),
+          prefSwitch(
+            'voiceFillers',
+            'Remove filler words',
+            'Um, uh, erm and ah are left out of what goes into the box.'
+          ),
+          prefPick(
+            'voiceUnload',
+            'Free the speech model when idle',
+            ['Never', 'After 2 minutes', 'After 5 minutes', 'After 15 minutes', 'After an hour'],
+            'Frees its memory. Loading it again takes a second or two.'
+          ),
+          prefPick('readSpeed', 'Read aloud speed', ['0.8×', 'Normal', '1.25×', '1.5×']),
+          item('Read aloud voice', ReadVoiceRow, 'speech speak tts')
+        ]
       }
     ]
   },
@@ -842,6 +896,12 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
           item('Switch account', AutoSwitchRow, 'auto'),
           item('Counts as reached at', SwitchAtRow, 'percent threshold'),
           prefPick('switchOrder', 'Switch order', ['Order in Accounts', 'Most room left']),
+          prefPick(
+            'atLimitNoAccount',
+            'When no account has room',
+            ['Stop', 'Carry on at the reset', 'Snooze until the reset'],
+            'Carry on sends "Continue." to a turn the limit cut off, once the limit resets while Wraithgrid is open.'
+          ),
           prefPick(
             'warnAt',
             'Warn me at',
@@ -880,6 +940,11 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
         items: [
           item('claude binary', ClaudeBinaryRow, 'path override'),
           item('Other agent CLIs', CliPathsRow, 'codex gemini agy opencode cursor copilot path'),
+          item(
+            'Extra arguments for chats',
+            CliArgsRow,
+            'flags options launch args claude codex agy'
+          ),
           item('Shared instructions and skills', SharedRow, 'CLAUDE.md AGENTS.md brain')
         ]
       },
@@ -968,6 +1033,29 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
             'When the last chat on a worktree closes',
             ['Ask', 'Keep the folder', 'Remove the folder'],
             'The branch and its commits stay. Uncommitted work is never removed without asking.'
+          ),
+          prefPick(
+            'newChatWhere',
+            'New chats start',
+            ['In the project folder', 'On a new branch'],
+            'What "Work on a new branch" in New chat starts as.'
+          ),
+          prefSwitch(
+            'worktreeFromRemote',
+            'Branch from the remote',
+            "New branches start from origin's default branch, fetched first. Offline, from this folder's commit."
+          ),
+          prefPick(
+            'worktreeSubmodules',
+            'Submodules',
+            ['Leave out', 'Check out, nested ones too', 'Check out, top level only'],
+            'In new worktrees.'
+          ),
+          prefPick(
+            'worktreeCleanupDays',
+            'Remove idle worktrees',
+            ['Never', 'After 7 days', 'After 30 days', 'After 90 days'],
+            'Only ones Wraithgrid made, with every chat closed or settled, nothing uncommitted and no commit that is only there. The branch stays.'
           )
         ]
       },
@@ -975,6 +1063,18 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
         title: 'Changes panel',
         items: [
           prefPick('diffLayout', 'Diff layout', ['Unified', 'Split']),
+          prefPick(
+            'diffColors',
+            'Diff colors',
+            ['Green and red', 'Blue and orange'],
+            'Blue and orange stay apart for red–green color blindness.'
+          ),
+          prefSwitch('diffCollapsed', 'Files start collapsed'),
+          prefSwitch(
+            'openChangesAfterTurn',
+            'Open after a turn that edits files',
+            "Shows the chat's Last turn, for the chat you are in."
+          ),
           prefSwitch('diffIgnoreWhitespace', 'Ignore whitespace changes'),
           prefSwitch('confirmPush', 'Confirm before push')
         ]

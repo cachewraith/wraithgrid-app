@@ -53,7 +53,8 @@ import { remotePlan } from './remote-plan'
 import { openSshLink, runSsh, sshArgs, type SshLink } from './ssh'
 import { configFilePath, resolveUserPath, userDataDir } from './paths'
 import { UsageStore } from './usage-store'
-import { UsagePoller } from './usage-poll'
+import { POLL_MS as USAGE_POLL_MS, UsagePoller } from './usage-poll'
+import { activityInterval, activityPaused } from '@shared/background-activity'
 import {
   detectDesktop,
   extraBinDirs,
@@ -344,7 +345,10 @@ function createWindow(hidden = false): void {
   })
   mainWindow = win
   // Only while someone can see it: no polling with the window closed (agents kept running).
-  usagePoll.start()
+  usagePoll.start(
+    () => activityInterval(store.get().settings.prefs.activity, USAGE_POLL_MS),
+    () => activityPaused(store.get().settings.prefs.activity, !win.isVisible() || win.isMinimized())
+  )
 
   win.once('ready-to-show', () => {
     if (!hidden) win.show()

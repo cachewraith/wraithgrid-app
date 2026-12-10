@@ -38,6 +38,8 @@ pub struct SpeakCmd {
     pub program: &'static str,
     pub args: Vec<String>,
     pub stdin: Option<String>,
+    /// Variables set for it (Windows: the speed, read by the fixed script).
+    pub env: Vec<(&'static str, String)>,
 }
 
 /// Fixed: reads the text from stdin as UTF-8 and speaks it. Nothing is ever put into it.
@@ -45,6 +47,32 @@ const WINDOWS_SCRIPT: &str = "[Console]::InputEncoding = [System.Text.Encoding]:
 Add-Type -AssemblyName System.Speech; \
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
 $s.Speak([Console]::In.ReadToEnd())";
+
+/// The same, setting the voice's speed from `WG_SPEECH_RATE` (SAPI's -10…10); used only when
+/// a speed other than the usual one is chosen. Still nothing is ever put into it.
+const WINDOWS_RATE_SCRIPT: &str = "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; \
+Add-Type -AssemblyName System.Speech; \
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
+$s.Rate = [int]$env:WG_SPEECH_RATE; \
+$s.Speak([Console]::In.ReadToEnd())";
+
+/// Read aloud's speed (`readSpeed`, percent: 80, 100, 125, 150), as each command takes it.
+/// spd-say: -100…100 around 0; espeak-ng and say: words a minute around 175; SAPI: -10…10,
+/// where 10 is about three times as fast.
+pub fn rate_arg(os: Os, program: &str, pct: u32) -> Option<String> {
+    let pct = pct.clamp(50, 200) as i64;
+    if pct == 100 {
+        return None;
+    }
+    Some(match (os, program) {
+        (Os::Linux, "spd-say") => (pct - 100).clamp(-100, 100).to_string(),
+        (Os::Windows, _) => {
+            let r = 10.0 * (pct as f64 / 100.0).ln() / 3f64.ln();
+            (r.round() as i64).clamp(-10, 10).to_string()
+        }
+        _ => ((175 * pct + 50) / 100).to_string(),
+    })
+}
 
 /// The text as it may be spoken: control characters (NUL included) dropped, at most TEXT_MAX
 /// chars.
@@ -55,39 +83,69 @@ pub fn clean(text: &str) -> String {
         .collect()
 }
 
-/// The commands to try, in order, for `text` (already `clean`).
+/// The commands to try, in order, for `text` (already `clean`), at the usual speed.
+#[cfg(test)]
 pub fn commands(os: Os, text: &str) -> Vec<SpeakCmd> {
+    commands_at(os, text, 100)
+}
+
+/// `commands` at `rate` percent of the usual speed (100: exactly the usual commands).
+pub fn commands_at(os: Os, text: &str, rate: u32) -> Vec<SpeakCmd> {
+    let r = |program: &str| rate_arg(os, program, rate);
     match os {
-        Os::Linux => vec![
+        Os::Linux => {
+            let mut spd: Vec<String> = vec!["--wait".into()];
+            spd.extend(r("spd-say").map(|n| format!("--rate={n}")));
             // `--` ends the options: a reply starting with `-` is still text.
-            SpeakCmd {
-                program: "spd-say",
-                args: vec!["--wait".into(), "--".into(), text.into()],
-                stdin: None,
-            },
-            SpeakCmd {
-                program: "espeak-ng",
-                args: vec!["--stdin".into()],
-                stdin: Some(text.into()),
-            },
-        ],
+            spd.extend(["--".into(), text.into()]);
+            let mut espeak: Vec<String> = vec!["--stdin".into()];
+            if let Some(n) = r("espeak-ng") {
+                espeak.extend(["-s".into(), n]);
+            }
+            vec![
+                SpeakCmd {
+                    program: "spd-say",
+                    args: spd,
+                    stdin: None,
+                    env: vec![],
+                },
+                SpeakCmd {
+                    program: "espeak-ng",
+                    args: espeak,
+                    stdin: Some(text.into()),
+                    env: vec![],
+                },
+            ]
+        }
         // With no text in its arguments, say reads stdin.
         Os::Mac => vec![SpeakCmd {
             program: "say",
-            args: vec![],
+            args: r("say").map_or_else(Vec::new, |n| vec!["-r".into(), n]),
             stdin: Some(text.into()),
+            env: vec![],
         }],
-        Os::Windows => vec![SpeakCmd {
-            program: "powershell.exe",
-            args: vec![
-                "-NoLogo".into(),
-                "-NoProfile".into(),
-                "-NonInteractive".into(),
-                "-Command".into(),
-                WINDOWS_SCRIPT.into(),
-            ],
-            stdin: Some(text.into()),
-        }],
+        Os::Windows => {
+            let rate = r("powershell.exe");
+            let script = if rate.is_some() {
+                WINDOWS_RATE_SCRIPT
+            } else {
+                WINDOWS_SCRIPT
+            };
+            vec![SpeakCmd {
+                program: "powershell.exe",
+                args: vec![
+                    "-NoLogo".into(),
+                    "-NoProfile".into(),
+                    "-NonInteractive".into(),
+                    "-Command".into(),
+                    script.into(),
+                ],
+                stdin: Some(text.into()),
+                env: rate
+                    .map(|n| vec![("WG_SPEECH_RATE", n)])
+                    .unwrap_or_default(),
+            }]
+        }
     }
 }
 
@@ -97,6 +155,7 @@ pub fn cancel_command(program: &str) -> Option<SpeakCmd> {
         program: "spd-say",
         args: vec!["--cancel".into()],
         stdin: None,
+        env: vec![],
     })
 }
 
@@ -130,6 +189,7 @@ impl Speaking {
 fn build(cmd: &SpeakCmd) -> Command {
     let mut c = Command::new(cmd.program);
     c.args(&cmd.args)
+        .envs(cmd.env.iter().map(|(k, v)| (k, v)))
         .stdin(if cmd.stdin.is_some() {
             Stdio::piped()
         } else {
@@ -161,9 +221,10 @@ impl Speaker {
         }
     }
 
-    /// Says `text` and returns once it was said (false) or stopped (true). Blocking.
-    pub fn speak(&self, os: Os, text: &str) -> Result<bool, SpeakError> {
-        self.run(commands(os, &clean(text)))
+    /// Says `text` at `rate` percent of the usual speed and returns once it was said (false)
+    /// or stopped (true). Blocking.
+    pub fn speak(&self, os: Os, text: &str, rate: u32) -> Result<bool, SpeakError> {
+        self.run(commands_at(os, &clean(text), rate))
     }
 
     /// The first of `cmds` that runs says it; one not on this computer is skipped, one that
@@ -266,7 +327,8 @@ mod tests {
             vec![SpeakCmd {
                 program: "say",
                 args: vec![],
-                stdin: Some("hello".into())
+                stdin: Some("hello".into()),
+                env: vec![],
             }]
         );
     }
@@ -281,6 +343,40 @@ mod tests {
         assert!(c[0].args.iter().all(|a| !a.contains("Remove-Item")));
         assert_eq!(c[0].args.last().unwrap(), WINDOWS_SCRIPT);
         assert!(c[0].args.contains(&"-NoProfile".to_string()));
+    }
+
+    #[test]
+    fn the_speed_goes_to_each_command_and_the_usual_speed_changes_nothing() {
+        let text = "-hi";
+        for os in [Os::Linux, Os::Mac, Os::Windows] {
+            assert_eq!(commands_at(os, text, 100), commands(os, text));
+        }
+        assert_eq!(
+            commands(Os::Linux, text)[0].args,
+            vec!["--wait", "--", text]
+        );
+        let fast = commands_at(Os::Linux, text, 150);
+        assert_eq!(fast[0].args, vec!["--wait", "--rate=50", "--", text]);
+        assert_eq!(fast[1].args, vec!["--stdin", "-s", "263"]);
+        let slow = commands_at(Os::Linux, text, 80);
+        assert_eq!(slow[0].args, vec!["--wait", "--rate=-20", "--", text]);
+        assert_eq!(slow[1].args, vec!["--stdin", "-s", "140"]);
+        assert_eq!(commands_at(Os::Mac, text, 125)[0].args, vec!["-r", "219"]);
+        let win = &commands_at(Os::Windows, text, 150)[0];
+        assert_eq!(win.args.last().unwrap(), WINDOWS_RATE_SCRIPT);
+        assert_eq!(win.env, vec![("WG_SPEECH_RATE", "4".to_string())]);
+        assert_eq!(
+            rate_arg(Os::Windows, "powershell.exe", 80).as_deref(),
+            Some("-2")
+        );
+        assert_eq!(
+            rate_arg(Os::Windows, "powershell.exe", 125).as_deref(),
+            Some("2")
+        );
+        // Still never the text in the script.
+        assert!(!win.args.iter().any(|a| a == text));
+        // Out of range is held to 50–200 %.
+        assert_eq!(rate_arg(Os::Linux, "spd-say", 1000).as_deref(), Some("100"));
     }
 
     #[test]
@@ -306,6 +402,7 @@ mod tests {
             program,
             args: args.iter().map(|a| a.to_string()).collect(),
             stdin: None,
+            env: vec![],
         }
     }
 
@@ -326,6 +423,7 @@ mod tests {
             program: "cat",
             args: vec![],
             stdin: Some("x".repeat(200_000)),
+            env: vec![],
         };
         assert_eq!(s.run(vec![cat]), Ok(false));
     }

@@ -9,6 +9,7 @@ import { LoginDialog } from '../components/LoginDialog'
 import { BranchPicker } from '../components/BranchPicker'
 import { ProjectIconPicker } from '../components/ProjectIconPicker'
 import { DiffPanel } from '../components/DiffPanel'
+import { diffColorVars } from '../lib/diff-colors'
 import { NewPaneDialog } from '../components/NewPaneDialog'
 import { PaneGrid } from '../components/PaneGrid'
 import { ProjectView } from '../components/ProjectView'
@@ -321,6 +322,17 @@ function useAppearance(): void {
   }, [theme, accent, palette, drawn, prefs])
 }
 
+/** Added and removed lines' colors (Settings → Git and worktrees), as root variables. */
+function useDiffColors(): void {
+  const choice = useApp((s) => s.config.settings.prefs.diffColors)
+  const mode = useApp((s) => drawnTheme(s).mode)
+  useEffect(() => {
+    const root = document.documentElement
+    for (const [name, value] of Object.entries(diffColorVars(choice, mode)))
+      root.style.setProperty(name, value)
+  }, [choice, mode])
+}
+
 /** "110%" for a moment after the zoom changes, like a browser. */
 function ZoomBadge() {
   const zoom = useApp((s) => s.config.settings.uiZoom)
@@ -457,6 +469,7 @@ export function App() {
   useGlobalShortcuts()
   useDenseSidebar()
   useAppearance()
+  useDiffColors()
   useNoStrayDrops()
 
   const account = useCloud()

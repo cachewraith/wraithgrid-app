@@ -146,3 +146,19 @@ export function turnEdits(
   }
   return out
 }
+
+/**
+ * The edits of the turn that just ended: the steps after the turn before it (the ended turn's
+ * own marker, if it is in already, is skipped). Null when it changed no file.
+ */
+export function lastTurnEdits(
+  items: readonly ChatItem[],
+  cwd = '',
+  agentDir = ''
+): TurnEdits | null {
+  let end = items.length
+  if (end && items[end - 1]!.kind === 'turn') end--
+  let start = end
+  while (start > 0 && items[start - 1]!.kind !== 'turn') start--
+  return summarizeTurnEdits(items.slice(start, end), cwd, agentDir)
+}

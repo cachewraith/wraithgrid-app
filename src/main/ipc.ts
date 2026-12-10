@@ -15,6 +15,8 @@ import {
   type IpcMainInvokeEvent
 } from 'electron'
 import type { z } from 'zod'
+import { ARGS_CLIS, CLI_ARGS_PREF, extraArgs, type ArgsCli } from '@shared/cli-args'
+import type { Prefs } from '@shared/prefs'
 import { marketplaceOf } from '@shared/mods'
 import { contractHome } from '@shared/paths'
 import { PROJECT_MARKER_FILES, suggestProjectIcons, type MarkerFile } from '@shared/project-icons'
@@ -278,6 +280,14 @@ import type { ChatChild, ChatLaunch, ChatSessions } from './chat/sessions'
 import { NOT_GIT, type Checkpoints } from './chat/checkpoints'
 import type { UpdateChecker } from './update-check'
 import type { UpdateInstaller } from './update-install'
+
+/** A chat CLI's extra arguments from Settings, flags Wraithgrid sets left out. */
+function chatExtraArgs(cli: string, prefs: Prefs): string[] {
+  if (!(ARGS_CLIS as readonly string[]).includes(cli)) return []
+  const c = cli as ArgsCli
+  const line = prefs[CLI_ARGS_PREF[c]]
+  return typeof line === 'string' ? extraArgs(c, line, process.platform === 'win32').args : []
+}
 
 export interface IpcDeps {
   getWindow: () => BrowserWindow | null
@@ -644,7 +654,9 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
               model: a.model,
               effort: a.effort,
               mode: a.mode
-            })
+            }),
+            // The user's extra arguments (Settings → Agent CLIs), after Wraithgrid's own.
+            ...chatExtraArgs(account.cli, cfg.settings.prefs)
           ],
           resume: false,
           cols: 80,
@@ -1406,12 +1418,17 @@ export function registerIpc(deps: IpcDeps): IpcHandle {
       const root = newWorktreesRoot(homeDir, store.get().settings.prefs.worktreeFolder)
       if (!root) return fail('The worktree folder in Settings must be a full path.')
       await deps.envReady
-      const r = await addWorktree(deps.git, cwd, a.branch, root, a.reuse, a.from, a.base)
+      const prefs = store.get().settings.prefs
+      const r = await addWorktree(deps.git, cwd, a.branch, root, a.reuse, a.from, a.base, {
+        fromRemote: prefs.worktreeFromRemote,
+        submodules: prefs.worktreeSubmodules
+      })
       if (!r.ok) return r
       log(
         `created worktree ${contractHome(r.dir, homeDir)} on ${a.from === 'new' ? 'new ' : ''}branch ${a.branch}`
       )
-      return { ok: true, dir: contractHome(r.dir, homeDir) }
+      const dir = contractHome(r.dir, homeDir)
+      return r.note ? { ok: true, dir, note: r.note } : { ok: true, dir }
     },
     fail('Could not create the worktree')
   )

@@ -52,7 +52,9 @@ const speech = new SpeechPlayer(() => ({
       ? null
       : (text) => new SpeechSynthesisUtterance(text),
   speak: (text) => api.speech.speak(text),
-  stopSpeaking: () => api.speech.stop()
+  stopSpeaking: () => api.speech.stop(),
+  rate: store.getState().config.settings.prefs.readSpeed,
+  voice: store.getState().config.settings.prefs.readVoice
 }))
 const services: Services = { api, bus, chat, rects, store, relay, speech }
 

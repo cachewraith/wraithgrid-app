@@ -243,6 +243,37 @@ describe('with a real repository', { timeout: REAL_GIT_TIMEOUT }, () => {
     })
   })
 
+  it('starts a new worktree from the fetched origin default branch, else from HEAD with a note', async () => {
+    const none = await addWorktree(realGit, dir, 'feat/n', wt, false, 'new', null, {
+      fromRemote: true
+    })
+    expect(none.ok && none.note).toMatch(/^This repo has no origin remote/)
+    const bare = path.join(wt, 'origin.git')
+    await realGit(['init', '-q', '--bare', '-b', 'main', bare], wt)
+    await realGit(['remote', 'add', 'origin', bare], dir)
+    await realGit(['push', '-q', '-u', 'origin', 'main'], dir)
+    await realGit(['remote', 'set-head', 'origin', 'main'], dir)
+    const pushed = (await realGit(['rev-parse', 'HEAD'], dir)).trim()
+    await writeFile(path.join(dir, 'local.txt'), 'l\n')
+    await realGit(['add', '.'], dir)
+    await realGit(['commit', '-qm', 'local'], dir)
+    const r = await addWorktree(realGit, dir, 'feat/r', wt, false, 'new', null, {
+      fromRemote: true
+    })
+    expect(r).toEqual({ ok: true, dir: path.join(wt, path.basename(dir), 'feat-r') })
+    expect(r.ok && (await realGit(['rev-parse', 'HEAD'], r.dir)).trim()).toBe(pushed)
+    // No upstream: a push never goes to main.
+    await expect(
+      realGit(['rev-parse', '--abbrev-ref', '@{u}'], r.ok ? r.dir : dir)
+    ).rejects.toThrow()
+    await rm(bare, { recursive: true, force: true })
+    const off = await addWorktree(realGit, dir, 'feat/o', wt, false, 'new', null, {
+      fromRemote: true
+    })
+    expect(off.ok && off.note).toMatch(/^Couldn’t fetch origin .*this folder's commit\.$/)
+    expect(off.ok && (await realGit(['rev-parse', 'HEAD'], off.dir)).trim()).not.toBe(pushed)
+  })
+
   it('commits everything, then pushes the branch with an upstream on the first push', async () => {
     expect(await commitAll(realGit, dir, '  ')).toEqual({
       ok: false,

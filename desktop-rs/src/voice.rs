@@ -473,10 +473,39 @@ pub fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
         .collect()
 }
 
-/// The loaded model, kept after the first use (loading takes a second or two).
+/// The loaded model, kept after the first use (loading takes a second or two), until it has
+/// been idle for the time chosen in Settings (`voiceUnload`; never by default).
 #[derive(Default)]
 pub struct Engine {
     ctx: Mutex<Option<Arc<WhisperContext>>>,
+    /// Translate what is said into English (`voiceTranslate`), set at each recording's start.
+    translate: AtomicBool,
+    /// When the model was last loaded or used.
+    used: Mutex<Option<Instant>>,
+}
+
+/// How long an idle model stays loaded under `voiceUnload`; None: for good (the default).
+pub fn unload_after(choice: &str) -> Option<Duration> {
+    match choice {
+        "2m" => Some(Duration::from_secs(2 * 60)),
+        "5m" => Some(Duration::from_secs(5 * 60)),
+        "15m" => Some(Duration::from_secs(15 * 60)),
+        "1h" => Some(Duration::from_secs(60 * 60)),
+        _ => None,
+    }
+}
+
+/// Whether a model idle since `used` goes now: never while recording or with no limit.
+pub fn should_unload(
+    used: Option<Instant>,
+    now: Instant,
+    after: Option<Duration>,
+    recording: bool,
+) -> bool {
+    match (used, after) {
+        (Some(used), Some(after)) => !recording && now.saturating_duration_since(used) >= after,
+        _ => false,
+    }
 }
 
 /// whisper.cpp is built for this x86-64 baseline (.cargo/config.toml: GGML_NATIVE=OFF); on an
@@ -501,8 +530,26 @@ pub fn cpu_supported() -> Result<(), String> {
 }
 
 impl Engine {
+    /// Translate the next recording into English (`voiceTranslate`).
+    pub fn set_translate(&self, on: bool) {
+        self.translate.store(on, Ordering::Relaxed);
+    }
+
+    /// Frees the model when it has been idle long enough (`after`); true when it did. A pass
+    /// under way keeps its own handle, so it finishes.
+    pub fn unload_if_idle(&self, after: Option<Duration>, recording: bool) -> bool {
+        let used = *self.used.lock().unwrap();
+        if !should_unload(used, Instant::now(), after, recording) {
+            return false;
+        }
+        let gone = self.ctx.lock().unwrap().take().is_some();
+        *self.used.lock().unwrap() = None;
+        gone
+    }
+
     fn context(&self) -> Result<Arc<WhisperContext>, String> {
         cpu_supported()?;
+        *self.used.lock().unwrap() = Some(Instant::now());
         let mut slot = self.ctx.lock().unwrap();
         if let Some(c) = slot.as_ref() {
             return Ok(c.clone());
@@ -554,7 +601,7 @@ impl Engine {
             .map_err(|e| format!("Couldn't start the speech model: {e}"))?;
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(Some(lang.unwrap_or("auto")));
-        params.set_translate(false);
+        params.set_translate(self.translate.load(Ordering::Relaxed));
         params.set_n_threads(threads());
         params.set_no_context(true);
         params.set_no_timestamps(true);
@@ -598,6 +645,7 @@ impl Engine {
                 }
             }
         }
+        *self.used.lock().unwrap() = Some(Instant::now());
         let spoken = lang.or_else(|| whisper_rs::get_lang_str(state.full_lang_id_from_state()));
         Ok((clean(&text), spoken))
     }
@@ -629,6 +677,35 @@ pub fn clean(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_stays_loaded_unless_an_idle_time_is_chosen() {
+        assert_eq!(unload_after("never"), None);
+        assert_eq!(unload_after("bogus"), None);
+        assert_eq!(unload_after("5m"), Some(Duration::from_secs(300)));
+        assert_eq!(unload_after("1h"), Some(Duration::from_secs(3600)));
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_secs(301);
+        let five = unload_after("5m");
+        assert!(should_unload(Some(t0), later, five, false));
+        assert!(
+            !should_unload(Some(t0), later, five, true),
+            "never while recording"
+        );
+        assert!(!should_unload(
+            Some(t0),
+            t0 + Duration::from_secs(299),
+            five,
+            false
+        ));
+        assert!(
+            !should_unload(Some(t0), later, None, false),
+            "never: kept for good"
+        );
+        assert!(!should_unload(None, later, five, false), "nothing loaded");
+        // Nothing loaded: nothing to free.
+        assert!(!Engine::default().unload_if_idle(five, false));
+    }
 
     #[test]
     fn only_the_offered_languages_are_passed_on() {

@@ -23,7 +23,15 @@ import {
 import { useActions, useApp, useServices, usePref } from '../app/services'
 import { findPane, type GitAsk } from '../app/store'
 import { SHORTCUT_HINT } from '../app/shortcuts'
-import { lineNumbers, parsePatch, sameDiff, splitRows, type DiffFile } from '../lib/diff'
+import {
+  fileStartsOpen,
+  lineNumbers,
+  parsePatch,
+  sameDiff,
+  splitRows,
+  type DiffFile
+} from '../lib/diff'
+import { activityInterval } from '@shared/background-activity'
 import { layoutGraph, refLabels, type GraphRow } from '../lib/commit-graph'
 import { ago, clockOpts } from '../lib/time'
 import { useAnswer } from '../lib/use-answer'
@@ -610,6 +618,7 @@ function GraphThrough({ row, width }: { row: GraphRow; width: number }) {
 
 function CommitFiles({ paneId, sha }: { paneId: string; sha: string }) {
   const { api } = useServices()
+  const collapsed = usePref('diffCollapsed')
   const [r, setR] = useState<GitShowResult | null>(null)
   useEffect(() => {
     let live = true
@@ -625,7 +634,11 @@ function CommitFiles({ paneId, sha }: { paneId: string; sha: string }) {
   return (
     <div className="gh-files">
       {files.map((f) => (
-        <FileDiff key={f.path} file={f} initiallyOpen={files.length === 1} />
+        <FileDiff
+          key={f.path}
+          file={f}
+          initiallyOpen={fileStartsOpen('commit', files.length, collapsed)}
+        />
       ))}
       {r.truncated ? (
         <div className="dp-empty">Too large; only the first part is shown.</div>
@@ -671,6 +684,7 @@ function SourceView({
   stamp: string
 }) {
   const { api } = useServices()
+  const collapsed = usePref('diffCollapsed')
   const key = kind === 'commit' ? `${paneId}:${commit?.sha}:${stamp}` : `${paneId}:${kind}:${stamp}`
   const got = useAnswer<GitSourceDiffResult | GitShowResult | null>(key, () =>
     kind === 'commit'
@@ -712,7 +726,13 @@ function SourceView({
         ) : null}
       </div>
       {files.length ? (
-        files.map((f) => <FileDiff key={f.path} file={f} initiallyOpen={files.length <= 30} />)
+        files.map((f) => (
+          <FileDiff
+            key={f.path}
+            file={f}
+            initiallyOpen={fileStartsOpen('source', files.length, collapsed)}
+          />
+        ))
       ) : (
         <div className="dp-empty">{none}</div>
       )}
@@ -839,7 +859,8 @@ function History({
   )
 }
 
-/** How often an open Changes panel looks for new edits; the same pace as the git poll. */
+/** How often an open Changes panel looks for new edits; the same pace as the git poll
+ * (scaled by Settings → Background activity). */
 const DIFF_POLL_MS = 5000
 
 type Tab = 'changes' | 'history' | 'pr' | 'issues'
@@ -860,6 +881,8 @@ export function DiffPanel() {
   const status = useApp((s) => (s.focusedPaneId ? s.runtime[s.focusedPaneId]?.status : undefined))
   const width = useApp((s) => s.config.settings.diffWidth)
   const split = usePref('diffLayout') === 'split'
+  const collapsed = usePref('diffCollapsed')
+  const activity = usePref('activity')
   const panelRef = useRef<HTMLElement>(null)
   const [nonce, setNonce] = useState(0)
   const [tab, setTab] = useState<Tab>('changes')
@@ -915,18 +938,21 @@ export function DiffPanel() {
   useEffect(() => {
     if (!paneId) return
     let busy = false
-    const t = setInterval(() => {
-      if (busy || document.hidden) return
-      busy = true
-      void api.git.diff(paneId).then((result) => {
-        busy = false
-        setLoaded((cur) =>
-          cur?.stamp === stamp && !sameDiff(cur.result, result) ? { ...cur, result } : cur
-        )
-      })
-    }, DIFF_POLL_MS)
+    const t = setInterval(
+      () => {
+        if (busy || document.hidden) return
+        busy = true
+        void api.git.diff(paneId).then((result) => {
+          busy = false
+          setLoaded((cur) =>
+            cur?.stamp === stamp && !sameDiff(cur.result, result) ? { ...cur, result } : cur
+          )
+        })
+      },
+      activityInterval(activity, DIFF_POLL_MS)
+    )
     return () => clearInterval(t)
-  }, [api, paneId, stamp])
+  }, [api, paneId, stamp, activity])
   // Never another pane's files: they are committed and discarded by path.
   const result = loaded && loaded.paneId === paneId ? loaded.result : null
 
@@ -1029,6 +1055,7 @@ export function DiffPanel() {
             <FileDiff
               key={f.path}
               file={f}
+              initiallyOpen={fileStartsOpen('uncommitted', files.length, collapsed)}
               before={c ? checkbox(c) : null}
               after={c ? discardButton(c) : null}
               below={c ? ask(c) : null}

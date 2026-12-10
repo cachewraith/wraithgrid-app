@@ -1436,3 +1436,26 @@ button.fb-th {
     min-width: 30px;
   }
 }
+
+/* Settings → Agent CLIs → Extra arguments: one line per chat CLI. */
+.set-args li {
+  align-items: flex-start;
+  padding: 3px 0;
+}
+.set-args .set-args-cli {
+  flex: none;
+  width: 72px;
+  padding-top: 6px;
+  color: var(--mu);
+}
+.set-args .set-args-in {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  white-space: normal;
+}
+.set-args .set-args-in .inpt {
+  width: 100%;
+}

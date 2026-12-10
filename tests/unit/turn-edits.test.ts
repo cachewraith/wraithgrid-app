@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatItem } from '../../src/renderer/lib/chat-thread'
 import type { ToolItem } from '../../src/renderer/lib/chat-steps'
-import { summarizeTurnEdits, turnEdits } from '../../src/renderer/lib/turn-edits'
+import { lastTurnEdits, summarizeTurnEdits, turnEdits } from '../../src/renderer/lib/turn-edits'
 
 // A turn's "N files changed +A −D" row: which steps count and how lines are estimated.
 const CWD = '/home/me/proj'
@@ -136,5 +136,22 @@ describe('turnEdits', () => {
     const b = turnEdits([...items, user()], CWD)
     expect(b.get(items[2]!.id)).toBe(a.get(items[2]!.id))
     expect(turnEdits(items, '/other').get(items[2]!.id)).not.toBe(a.get(items[2]!.id))
+  })
+})
+
+describe('lastTurnEdits (Open Changes after a turn)', () => {
+  it('reads only the turn that just ended, its end marker in or not', () => {
+    const before = [user(), tool(), turn()]
+    expect(
+      lastTurnEdits([...before, user(), tool({ toolKind: 'shell', name: 'Bash' })], CWD)
+    ).toBeNull()
+    expect(
+      lastTurnEdits([...before, user(), tool({ toolKind: 'shell', name: 'Bash' }), turn()], CWD)
+    ).toBeNull()
+    expect(
+      lastTurnEdits([...before, user(), tool(), turn()], CWD)?.files.map((f) => f.path)
+    ).toEqual(['a.ts'])
+    expect(lastTurnEdits([user(), write(`${CWD}/b.ts`, 'x')], CWD)?.files[0]?.path).toBe('b.ts')
+    expect(lastTurnEdits([], CWD)).toBeNull()
   })
 })

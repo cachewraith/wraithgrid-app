@@ -51,7 +51,7 @@ interface Item {
 /** The focused chat's snooze presets: the palette's second step after "Snooze chat…". */
 function snoozeItemsFor(s: AppState, paneId: string): Item[] {
   const now = Date.now()
-  return snoozeChoices(now).map((c) => ({
+  return snoozeChoices(now, s.config.settings.prefs.snoozePresets).map((c) => ({
     id: `snooze:${c.id}`,
     group: 'Commands',
     label: `Snooze until ${c.label.toLowerCase()}`,

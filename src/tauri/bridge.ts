@@ -229,6 +229,7 @@ const api: WraithApi = {
     issue: (paneId, number) => call(IPC.gitIssue, { paneId, number }),
     checkWorktree: (cwd) => call(IPC.gitWorktreeCheck, { cwd }),
     removeWorktree: (cwd, force) => call(IPC.gitWorktreeRemove, { cwd, force }),
+    cleanupWorktrees: (dirs) => call(IPC.gitWorktreeCleanup, { dirs }),
     clone: (url, parent, branch) => call(IPC.gitClone, { url, parent, branch })
   },
   links: {

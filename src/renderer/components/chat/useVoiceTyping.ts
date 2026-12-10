@@ -3,7 +3,8 @@
 // it's said); `heard` is the final text on stop. The first use offers the model's download.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { VoiceApi } from '@shared/ipc-contract'
-import { typeAhead } from '../../lib/voice'
+import { dropFillers, typeAhead } from '../../lib/voice'
+import { usePref } from '../../app/services'
 import { track } from '../../lib/usage-track'
 
 /**
@@ -63,6 +64,12 @@ export function useVoiceTyping(api: VoiceApi | undefined): VoiceTyping | null {
   const [level, setLevel] = useState(0)
   const [heard, setHeard] = useState<{ text: string } | null>(null)
   const [live, setLive] = useState('')
+  // Settings → Remove filler words: applied to the final text only.
+  const fillers = usePref('voiceFillers')
+  const fillersRef = useRef(fillers)
+  useEffect(() => {
+    fillersRef.current = fillers
+  }, [fillers])
   // Read by the event callbacks; written with the state, never during render.
   const stateRef = useRef<VoiceState>({ kind: 'idle' })
   const setState = useCallback((s: VoiceState) => {
@@ -79,7 +86,8 @@ export function useVoiceTyping(api: VoiceApi | undefined): VoiceTyping | null {
     if (!r.ok) setState({ kind: 'error', message: r.error })
     else {
       setState({ kind: 'idle' })
-      if (r.text) setHeard({ text: r.text })
+      const text = fillersRef.current ? dropFillers(r.text) : r.text
+      if (text) setHeard({ text })
     }
   }, [api, setState])
 

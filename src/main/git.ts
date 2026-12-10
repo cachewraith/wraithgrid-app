@@ -272,6 +272,65 @@ export function explainWorktreeError(line: string, branch: string): string {
     : line
 }
 
+/** How a new worktree is made (Settings → Git and worktrees), as `WorktreeOptions` in git.rs. */
+export interface WorktreeOptions {
+  /** A new branch from `origin/<default branch>`, fetched first, instead of HEAD. */
+  fromRemote?: boolean
+  submodules?: 'none' | 'top' | 'recursive'
+}
+
+const BRANCH_LIKE = /^[A-Za-z0-9._/-]{1,100}$/
+
+/**
+ * Where a new branch from the remote starts: `origin/<its default branch>`, fetched first.
+ * `{ note }`: why it starts from HEAD instead (same lines as `remote_start` in git.rs).
+ */
+async function remoteStart(
+  run: GitRunner,
+  root: string
+): Promise<{ start: string } | { note: string }> {
+  const fromHead = (why: string): { note: string } => ({
+    note: `${why}, so the new branch starts from this folder's commit.`
+  })
+  const remotes = await run(['remote'], root).catch(() => '')
+  if (!remotes.split('\n').some((r) => r.trim() === 'origin'))
+    return fromHead('This repo has no origin remote')
+  const head = async (): Promise<string | null> => {
+    const r = await run(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], root).catch(
+      () => ''
+    )
+    const b = r.trim().startsWith('refs/remotes/origin/')
+      ? r.trim().slice('refs/remotes/origin/'.length)
+      : ''
+    return BRANCH_LIKE.test(b) && !b.startsWith('-') ? b : null
+  }
+  const known = await head()
+  try {
+    await run(
+      [
+        'fetch',
+        '--quiet',
+        '--no-tags',
+        '--no-recurse-submodules',
+        'origin',
+        ...(known ? [known] : [])
+      ],
+      root,
+      { slow: true }
+    )
+  } catch (err) {
+    return fromHead(`Couldn\u2019t fetch origin (${firstLine(err)})`)
+  }
+  for (const b of [known ?? (await head()), 'main', 'master']) {
+    if (!b) continue
+    const there = await run(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${b}`], root)
+      .then(() => true)
+      .catch(() => false)
+    if (there) return { start: `origin/${b}` }
+  }
+  return fromHead('origin has no default branch here')
+}
+
 export async function addWorktree(
   run: GitRunner,
   cwd: string,
@@ -282,7 +341,8 @@ export async function addWorktree(
   /** `local`/`remote`: open that branch (a remote one as a new local branch tracking it). */
   from: WorktreeFrom = 'new',
   /** A new branch starts at this commit instead of HEAD: every runner of a race (#168). */
-  base: string | null = null
+  base: string | null = null,
+  opts: WorktreeOptions = {}
 ): Promise<GitWorktreeResult> {
   if (!BRANCH_PATTERN.test(branch)) return { ok: false, error: 'Not a valid branch name.' }
   if (base !== null && (!COMMIT_ID.test(base) || from !== 'new'))
@@ -322,12 +382,23 @@ export async function addWorktree(
         error: explainWorktreeError(`'${local}' is already checked out at '${dir}'`, local)
       }
   }
+  const notes: string[] = []
+  // A new branch from the remote's default branch, never tracking it: a push then goes to a
+  // branch of its own name, not to main.
+  let start: string | null = null
+  if (from === 'new' && base === null && opts.fromRemote) {
+    const r = await remoteStart(run, root)
+    if ('start' in r) start = r.start
+    else notes.push(r.note)
+  }
   const args =
     from === 'local'
       ? ['worktree', 'add', dir, branch]
       : from === 'remote'
         ? ['worktree', 'add', '--track', '-b', local, dir, branch]
-        : ['worktree', 'add', '-b', branch, dir, ...(base ? [base] : [])]
+        : start
+          ? ['worktree', 'add', '--no-track', '-b', branch, dir, start]
+          : ['worktree', 'add', '-b', branch, dir, ...(base ? [base] : [])]
   try {
     // Slow: a big checkout and post-checkout hooks take longer than the status poll's timeout.
     await run(args, root, { slow: true })
@@ -341,7 +412,19 @@ export async function addWorktree(
     }
   }
   await markOwnWorktree(dir)
-  return { ok: true, dir }
+  const subs = opts.submodules ?? 'none'
+  if (subs !== 'none' && existsSync(path.join(dir, '.gitmodules'))) {
+    try {
+      await run(
+        ['submodule', 'update', '--init', ...(subs === 'recursive' ? ['--recursive'] : [])],
+        dir,
+        { slow: true }
+      )
+    } catch (err) {
+      notes.push(`Submodules weren\u2019t checked out: ${firstLine(err)}`)
+    }
+  }
+  return notes.length ? { ok: true, dir, note: notes.join(' ') } : { ok: true, dir }
 }
 
 /** A commit message git takes, or why it is refused. */

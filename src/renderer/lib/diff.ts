@@ -192,3 +192,17 @@ export function sameDiff(a: GitDiffResult, b: GitDiffResult): boolean {
     })
   )
 }
+
+/**
+ * Whether a file in a Changes panel list starts open. Settings → Files start collapsed closes
+ * them all; else as always: uncommitted ones all open, Last turn / branch up to 30 files, a
+ * commit's only when it is the one file.
+ */
+export function fileStartsOpen(
+  list: 'uncommitted' | 'source' | 'commit',
+  count: number,
+  collapsed: boolean
+): boolean {
+  if (collapsed) return false
+  return list === 'uncommitted' ? true : list === 'source' ? count <= 30 : count === 1
+}

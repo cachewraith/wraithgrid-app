@@ -224,6 +224,8 @@ export interface Pane {
   settled: boolean
   /** Hidden until then (ISO, UTC, `SNOOZE_UNTIL_PATTERN`) in the "Snoozed" group; null: not. */
   snoozeUntil: string | null
+  /** When its last turn ended (ms); null: none since this was saved. Auto-settle reads it. */
+  lastTurnAt: number | null
 }
 
 /** A snooze's wake time as `Date#toISOString` writes it; the same check in Rust (config.rs). */

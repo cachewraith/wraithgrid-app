@@ -84,7 +84,8 @@ const pane = (id: string): Pane => ({
   pinned: false,
   drawer: null,
   settled: false,
-  snoozeUntil: null
+  snoozeUntil: null,
+  lastTurnAt: null
 })
 
 /** Turns of an answer and a finished tool each, then the turn is over. */

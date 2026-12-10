@@ -201,7 +201,8 @@ function setup() {
     pinned: true,
     drawer: null,
     settled: false,
-    snoozeUntil: null
+    snoozeUntil: null,
+    lastTurnAt: null
   }
   const ws: Workspace = {
     ...base.workspaces[0]!,

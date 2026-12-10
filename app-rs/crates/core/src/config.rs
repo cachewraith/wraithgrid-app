@@ -100,6 +100,8 @@ pub struct Pane {
     pub settled: bool,
     /// Hidden in the "Snoozed" group until then (`SNOOZE_UNTIL_PATTERN`); None: not snoozed.
     pub snooze_until: Option<String>,
+    /// When its last turn ended (ms); None: none since this was saved (auto-settle).
+    pub last_turn_at: Option<i64>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -958,6 +960,7 @@ const PANE_KEYS: &[&str] = &[
     "drawer",
     "settled",
     "snoozeUntil",
+    "lastTurnAt",
 ];
 
 fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
@@ -995,6 +998,9 @@ fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
         settled: catch(o.get("settled"), false, Value::as_bool),
         snooze_until: catch(o.get("snoozeUntil"), None, |v| {
             nullable(v, |v| str_where(v, is_snooze_until))
+        }),
+        last_turn_at: catch(o.get("lastTurnAt"), None, |v| {
+            nullable(v, |v| v.as_i64().filter(|n| *n >= 0))
         }),
         extra: o.extra(PANE_KEYS),
     })
@@ -1899,6 +1905,39 @@ mod tests {
         assert!(is_snooze_until("2026-12-10T02:00:00.000Z"));
         assert!(!is_snooze_until("2026-12-10T02:00:00.000+07:00"));
         assert!(!is_snooze_until("2026-12-10 02:00:00.000Z"));
+    }
+
+    #[test]
+    fn a_chats_last_turn_time_round_trips_and_old_configs_get_null() {
+        let mut raw = minimal();
+        raw["workspaces"][0]["panes"][0]["lastTurnAt"] = json!(1_765_000_000_000_i64);
+        raw["workspaces"][0]["history"] = json!([
+            { "pane": { "id": "p0", "accountId": "a1", "cwd": "~", "lastTurnAt": -5 }, "closedAt": 1 },
+            { "pane": { "id": "p9", "accountId": "a1", "cwd": "~", "lastTurnAt": 1.5 }, "closedAt": 2 },
+            { "pane": { "id": "p8", "accountId": "a1", "cwd": "~", "lastTurnAt": "yesterday" }, "closedAt": 3 }
+        ]);
+        let c = parse_config(&raw, false).unwrap();
+        let w = &c.workspaces[0];
+        assert_eq!(w.panes[0].last_turn_at, Some(1_765_000_000_000));
+        // Bad values fall back to null, as `.catch(null)` does.
+        assert!(w.history.iter().all(|h| h.pane.last_turn_at.is_none()));
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(
+            out["workspaces"][0]["panes"][0]["lastTurnAt"],
+            json!(1_765_000_000_000_i64)
+        );
+        assert_eq!(
+            parse_config(&out, false).unwrap().workspaces[0],
+            c.workspaces[0]
+        );
+        // Missing (a config from before): always written out as null, for the renderer.
+        let c = parse_config(&minimal(), false).unwrap();
+        let out: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(out["workspaces"][0]["panes"][0]["lastTurnAt"], Value::Null);
+        assert!(out["workspaces"][0]["panes"][0]
+            .as_object()
+            .unwrap()
+            .contains_key("lastTurnAt"));
     }
 
     #[test]

@@ -69,9 +69,12 @@ export function NewPaneDialog({
   )
   const [argsText, setArgsText] = useState('')
   const [shell, setShell] = useState(accounts.length === 0 || !!from?.shell)
-  const [worktree, setWorktree] = useState(!!from || !!project?.worktreePanes)
+  // Settings → New chats work on a new branch: on unless the chat is a plain folder one.
+  const startOnBranch =
+    !!from || !!project?.worktreePanes || settings.prefs.newChatWhere === 'worktree'
+  const [worktree, setWorktree] = useState(startOnBranch)
   const [branch, setBranch] = useState(() =>
-    from || project?.worktreePanes ? suggestBranch(settings.prefs.branchPrefix) : ''
+    startOnBranch ? suggestBranch(settings.prefs.branchPrefix) : ''
   )
   const [busy, setBusy] = useState(false)
   // Opens as a chat: the dialog says so (a shell is a pane).

@@ -478,10 +478,10 @@
   color: var(--fa);
 }
 .rw-ch.add {
-  color: var(--ok);
+  color: var(--dadd);
 }
 .rw-ch.delete {
-  color: var(--err);
+  color: var(--ddel);
 }
 .rw-files .rw-note {
   margin: 0;
@@ -1195,11 +1195,11 @@ li.done > .md-box,
   user-select: none;
 }
 .ct-diff .add {
-  background: var(--addbg);
+  background: var(--dadd-bg);
   color: var(--tx);
 }
 .ct-diff .del {
-  background: var(--delbg);
+  background: var(--ddel-bg);
   color: var(--mu);
 }
 .ct-todos {
@@ -2493,11 +2493,11 @@ li.done > .md-box,
 }
 .cfiles-n b {
   font-weight: 400;
-  color: var(--ok);
+  color: var(--dadd);
 }
 .cfiles-n i {
   font-style: normal;
-  color: var(--err);
+  color: var(--ddel);
 }
 .cfiles-list {
   margin: 2px 0 0 20px;
