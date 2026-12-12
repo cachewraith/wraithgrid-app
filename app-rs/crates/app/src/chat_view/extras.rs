@@ -92,6 +92,13 @@ impl Extras {
 
     /// The message to send or queue: quotes first (#164), then the text, then handed-in
     /// reports; quotes and reports are taken.
+    /// What `take_message` would send for `typed` (quotes first), without taking anything.
+    pub fn take_message_preview(&self, typed: &str) -> String {
+        wraithgrid_chat::compose::with_quotes(&self.quotes, typed)
+            .trim()
+            .to_string()
+    }
+
     pub fn take_message(&mut self, typed: &str) -> String {
         let body = std::iter::once(typed.to_string())
             .chain(self.notes.drain(..).map(|(_, t)| t))
@@ -232,23 +239,57 @@ impl ChatView {
                     .snap_to_window_with_margin(px(4.))
                     .child(
                         div()
-                            .id(SharedString::from(format!("reply-{}", self.pane_id)))
-                            .a11y_button("Reply")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme.border)
-                            .bg(theme.popover)
-                            .shadow_md()
-                            .text_sm()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.secondary))
-                            .child("↩ Reply")
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.reply_from_selection(window, cx)
-                            })),
+                            .flex()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("reply-{}", self.pane_id)))
+                                    .a11y_button("Reply")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.popover)
+                                    .shadow_md()
+                                    .text_sm()
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(theme.secondary))
+                                    .child("↩ Reply")
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reply_from_selection(window, cx)
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("ask-side-{}", self.pane_id)))
+                                    .a11y_button("Ask in side chat")
+                                    .ml_1()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.popover)
+                                    .shadow_md()
+                                    .text_sm()
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(theme.secondary))
+                                    .child("Ask in side chat")
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let text = match this.x.reply_at.take() {
+                                            Some((_, t)) => t,
+                                            None => TextSelection::selected_text(window, cx),
+                                        };
+                                        TextSelection::clear(window, cx);
+                                        this.ask_side_about(text, window, cx)
+                                    })),
+                            ),
                     ),
             )
             .with_priority(2)

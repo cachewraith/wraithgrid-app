@@ -19,6 +19,7 @@ anyhow.workspace = true
 futures = "=0.3.34"
 gpui-kit = "=0.9.1"
 gpui-webview = "=0.9.1"
+markdown = "=1.0.0"
 serde_json.workspace = true
 wraithgrid-cloud = { path = "../cloud" }
 wraithgrid-core = { path = "../core" }

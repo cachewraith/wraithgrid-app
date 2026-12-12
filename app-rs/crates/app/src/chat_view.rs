@@ -42,6 +42,7 @@ mod extras;
 mod files;
 mod find;
 mod first;
+mod fork;
 mod glide;
 mod ic;
 mod jump;
@@ -49,6 +50,7 @@ mod pickers;
 mod plan;
 mod quotes;
 mod script;
+mod side;
 mod steps;
 mod timeline;
 mod transcript;
@@ -58,6 +60,10 @@ pub use drafts::delete_draft;
 
 pub use extras::Queued;
 pub use first::{chat_slug, FirstChat, FirstCtx, LimitSay};
+pub use fork::{
+    fork_divider, fork_items, fork_title, has_message, seed as fork_seed, settle_approvals,
+    with_seed_field, FORK_SEED_HEADER,
+};
 
 const SAVE_DELAY: Duration = Duration::from_millis(800);
 
@@ -119,6 +125,12 @@ pub enum ChatViewEvent {
     OpenProject(String),
     Reveal(String),
     SendInWorktree(String),
+    /// Fork this chat from a reply (None: from its end) into a new chat (`forkChat`).
+    Fork(Option<String>),
+    /// Read this answer aloud, or stop it (`<pane>:<item>`, its markdown).
+    ReadAloud(String, String),
+    /// Its side chat opened (the Running page lists it).
+    SideOpened,
 }
 
 /// The `/`, `$` or `@` menu over the composer (`SlashMenu`): its items, the sigil that opened
@@ -190,6 +202,11 @@ pub struct ChatView {
     list_head: Option<String>,
     /// Items that arrived while the chat was open, and when: they rise in (`chat-rise`).
     fresh: HashMap<String, std::time::Instant>,
+    /// A fork's or side chat's earlier conversation, sent once ahead of the first message
+    /// (`seed` in the saved view).
+    seed: Option<String>,
+    /// The side chat docked on the right, while open (`side.rs`).
+    side: Option<(Entity<side::SideChat>, Subscription)>,
     /// A wheel glide in progress (`glide.rs`).
     glide: glide::Glide,
     /// Jump to latest: the pill's fade, the "new" mark and a smooth jump (`jump.rs`).
@@ -239,7 +256,9 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let thread = ChatThread::parse(load_view(&views_dir, &pane_id).as_deref());
+        let raw = load_view(&views_dir, &pane_id);
+        let thread = ChatThread::parse(raw.as_deref());
+        let seed = fork::seed_field(raw.as_deref());
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder("Starting…")
@@ -283,6 +302,8 @@ impl ChatView {
             fresh: HashMap::new(),
             glide: Default::default(),
             jp: Default::default(),
+            seed,
+            side: None,
             box_w: Default::default(),
             plan: steps::StepPlan::default(),
             folded_prev: Vec::new(),
@@ -558,9 +579,14 @@ impl ChatView {
     /// Debug builds only: types `text` into the composer and sends it, for tests.
     pub fn send_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if cfg!(debug_assertions) {
-            self.set_box(text.to_string(), None, window, cx);
-            self.send(window, cx);
+            self.send_now(text, window, cx);
         }
+    }
+
+    /// Sends `text` as if typed and sent (the first message of a worktree chat).
+    pub fn send_now(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_box(text.to_string(), None, window, cx);
+        self.send(window, cx);
     }
 
     /// Puts `text` in the box with the caret at `caret` (the end when None). Setting a value
@@ -597,7 +623,24 @@ impl ChatView {
             return cx.notify();
         }
         self.x.dismissed = None;
-        let all = build_slash_items(&self.thread.commands, &self.thread.terminal_only);
+        let mut all = build_slash_items(&self.thread.commands, &self.thread.terminal_only);
+        // `/side` (alias `/btw`) is this app's own, as in the Tauri app's slash list.
+        let at = all
+            .iter()
+            .rposition(|c| c.group == wraithgrid_chat::slash::SlashGroup::App)
+            .map_or(0, |i| i + 1);
+        all.insert(
+            at,
+            SlashItem {
+                name: "side".into(),
+                description: "Ask a side question in a separate chat beside this one".into(),
+                argument_hint: "<question>".into(),
+                aliases: vec!["btw".into()],
+                group: wraithgrid_chat::slash::SlashGroup::App,
+                source: None,
+                sigil: '/',
+            },
+        );
         let mentions: Vec<SlashItem> = all.iter().filter(|c| c.sigil == '$').cloned().collect();
         let next = if let Some(q) = slash_query(&text, caret) {
             // Shown even when nothing matches: "No command matches".
@@ -1060,6 +1103,17 @@ impl ChatView {
             return;
         }
         let typed = self.composer.read(cx).value().trim().to_string();
+        // `/side <question>` and `/btw`: asked in the side chat, not here (`sideCommand`).
+        if self.images.is_empty() {
+            let full = self.x.take_message_preview(&typed);
+            if let Some((question, quote)) = side::side_command(&full) {
+                self.x.quotes.clear();
+                self.set_box(String::new(), None, window, cx);
+                self.clear_draft();
+                self.menu = None;
+                return self.open_side(&question, quote.as_deref(), window, cx);
+            }
+        }
         if self.x.quotes.is_empty() && self.x.notes.is_empty() {
             if let Some(cmd) = leading_command(&typed).filter(|c| c.rest.trim().is_empty()) {
                 if self.app_command(&cmd.name, window, cx) {
@@ -1097,8 +1151,9 @@ impl ChatView {
             self.x.sent.insert(id.clone(), shown);
             self.make_thumbs(id, images.clone(), cx);
         }
+        let wire = self.take_seed(&text);
         if let Some(session) = &self.session {
-            if !session.send(&text, &images, &files) {
+            if !session.send(&wire, &images, &files) {
                 self.error = Some("The message is too long to send.".into());
             }
         }
@@ -1208,7 +1263,8 @@ impl ChatView {
     }
 
     pub fn save(&self) {
-        if let Err(e) = save_view(&self.views_dir, &self.pane_id, &self.thread.serialize()) {
+        let view = fork::with_seed_field(&self.thread.serialize(), self.seed.as_deref());
+        if let Err(e) = save_view(&self.views_dir, &self.pane_id, &view) {
             eprintln!("[wraithgrid] could not save chat {}: {e}", self.pane_id);
         }
     }
@@ -1492,9 +1548,19 @@ impl Render for ChatView {
             )
             .child(footer)
         };
-        root.children(self.popover_scrim(window, cx))
+        let main = root
+            .children(self.popover_scrim(window, cx))
             .children(self.reply_button(cx))
-            .children(viewer)
+            .children(viewer);
+        match &self.side {
+            // The side chat docks on the right of the whole chat (`.sc-panel`).
+            Some((side, _)) => div()
+                .size_full()
+                .flex()
+                .child(main.flex_1().min_w_0())
+                .child(side.clone()),
+            None => main,
+        }
     }
 }
 

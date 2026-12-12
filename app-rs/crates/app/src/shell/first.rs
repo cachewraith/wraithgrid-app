@@ -254,7 +254,7 @@ impl Shell {
                             let text = text.clone();
                             cx.on_next_frame(window, move |this, window, cx| {
                                 if let Some(chat) = this.chats.get(&pane).cloned() {
-                                    chat.update(cx, |c, cx| c.send_text(&text, window, cx));
+                                    chat.update(cx, |c, cx| c.send_now(&text, window, cx));
                                 }
                             });
                             None

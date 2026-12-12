@@ -135,7 +135,12 @@ impl SettingsView {
                     SOUNDS.iter().map(|(_, l)| l.to_string()).collect(),
                     SOUNDS.iter().position(|(v, _)| now == *v),
                     notify,
-                    |this, i, _, cx| this.set_pref("notifySound", Value::from(SOUNDS[i].0), cx),
+                    |this, i, _, cx| {
+                        this.set_pref("notifySound", Value::from(SOUNDS[i].0), cx);
+                        // A pick plays what it sounds like (`SoundRow`).
+                        let v = this.volume.read(cx).value().start().round() as i64;
+                        crate::sounds::play(SOUNDS[i].0, crate::sounds::SoundEvent::Done, v);
+                    },
                     window,
                     cx,
                 );
