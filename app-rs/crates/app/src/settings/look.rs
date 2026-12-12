@@ -1,0 +1,885 @@
+//! Appearance and Terminal: the theme cards and their tools, the accent, the terminal colors
+//! and font (`ThemeRow`, `AccentRow`, `PaletteRow`, `FontRow` in OldRows.tsx).
+
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::{error_text, hint_owned, row, small_button, stepper_el, z, SettingsView, ThemeMenu};
+use crate::a11y::A11y as _;
+use crate::theme_editor::{ThemeEditor, ThemeEditorEvent};
+use crate::themes_gallery::{ThemesGallery, ThemesGalleryEvent};
+use wraithgrid_core::paths::{home_dir, themes_root};
+use wraithgrid_core::types::*;
+use wraithgrid_themes::{AppTheme, ThemeFile, ThemeName, UiColors};
+
+/// Swatch color per accent, the same value as `--acc` in tokens.css.
+fn accent_swatch(a: Accent) -> u32 {
+    match a {
+        Accent::Violet => 0x7c5cff,
+        Accent::Blue => 0x3b82f6,
+        Accent::Teal => 0x14b8a6,
+        Accent::Amber => 0xf59e0b,
+        Accent::Rose | Accent::Theme => 0xf43f5e,
+    }
+}
+
+impl SettingsView {
+    // ---- Themes ------------------------------------------------------------------------------
+
+    /// The editor draws its draft over the whole app until it closes.
+    pub(super) fn toggle_theme_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.theme_editor.take().is_some() {
+            crate::theme_editor::apply_settings(&self.config.settings, Some(window), cx);
+            return cx.notify();
+        }
+        let editor = cx.new(|cx| ThemeEditor::new(&self.config.settings, window, cx));
+        cx.subscribe_in(
+            &editor,
+            window,
+            |this, _, event: &ThemeEditorEvent, window, cx| {
+                this.reload_themes();
+                if let ThemeEditorEvent::Saved(t) = event {
+                    this.choose_theme(t, cx);
+                }
+                this.theme_editor = None;
+                crate::theme_editor::apply_settings(&this.config.settings, Some(window), cx);
+                cx.notify();
+            },
+        )
+        .detach();
+        let restore = cx.on_release(|this, cx| {
+            crate::theme_editor::apply_settings(&this.config.settings, None, cx)
+        });
+        self.theme_editor = Some((editor, restore));
+        cx.notify();
+    }
+
+    pub(super) fn toggle_themes_gallery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.themes_gallery.take().is_some() {
+            return cx.notify();
+        }
+        let gallery = cx.new(|cx| ThemesGallery::new(window, cx));
+        cx.subscribe_in(
+            &gallery,
+            window,
+            |this, _, event: &ThemesGalleryEvent, window, cx| {
+                this.reload_themes();
+                match event {
+                    ThemesGalleryEvent::Use(t) => this.choose_theme(t, cx),
+                    ThemesGalleryEvent::Changed => {}
+                    ThemesGalleryEvent::Close => this.themes_gallery = None,
+                }
+                // Theme files may have changed under the same settings.
+                crate::theme_editor::apply_settings(&this.config.settings, Some(window), cx);
+                cx.notify();
+            },
+        )
+        .detach();
+        self.themes_gallery = Some(gallery);
+        cx.notify();
+    }
+
+    pub(super) fn reload_themes(&mut self) {
+        let (themes, problems) = wraithgrid_themes::all_themes(&themes_root(&home_dir()));
+        self.themes = themes;
+        self.theme_problems = problems;
+    }
+
+    /// `chooseTheme`: drawn now; also the theme for its mode when following the OS.
+    pub(super) fn choose_theme(&mut self, t: &AppTheme, cx: &mut Context<Self>) {
+        let t = t.clone();
+        self.update(cx, move |s| crate::theme_editor::choose_theme(s, &t));
+    }
+
+    pub(super) fn import_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pick = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = pick.await else {
+                return;
+            };
+            let Some(src) = paths.into_iter().next() else {
+                return;
+            };
+            let imported = cx
+                .background_spawn(async move {
+                    wraithgrid_themes::import_theme(&src, &themes_root(&home_dir()))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.reload_themes();
+                match imported {
+                    Ok(Ok(id)) => {
+                        this.theme_error = None;
+                        if let Some(t) = this.themes.iter().find(|t| t.id == id).cloned() {
+                            this.choose_theme(&t, cx);
+                        }
+                        crate::theme_editor::apply_settings(
+                            &this.config.settings,
+                            Some(window),
+                            cx,
+                        );
+                    }
+                    Ok(Err(e)) => this.theme_error = Some(e),
+                    Err(_) => this.theme_error = Some("Could not import the theme".into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Export…: a theme as a file anywhere, written as a theme file is.
+    pub(super) fn export_theme(&mut self, theme: ThemeFile, cx: &mut Context<Self>) {
+        let text = wraithgrid_themes::theme_file_text(&theme);
+        let name = format!("{}.json", wraithgrid_themes::theme_slug(&theme.name));
+        let pick = cx.prompt_for_new_path(&home_dir(), Some(&name));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = pick.await else {
+                return;
+            };
+            let error = std::fs::write(&path, text)
+                .err()
+                .map(|_| "Could not export the theme".to_string());
+            let _ = this.update(cx, |this, cx| {
+                this.theme_error = error;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn open_themes_folder(&mut self, cx: &mut Context<Self>) {
+        let dir = themes_root(&home_dir());
+        match std::fs::create_dir_all(&dir) {
+            Ok(()) => {
+                self.theme_error = None;
+                cx.open_with_system(&dir);
+            }
+            Err(e) => self.theme_error = Some(format!("Could not open the themes folder: {e}")),
+        }
+        cx.notify();
+    }
+
+    pub(super) fn delete_theme(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        match wraithgrid_themes::delete_theme(&id, &themes_root(&home_dir())) {
+            Ok(_) => self.theme_error = None,
+            Err(e) => self.theme_error = Some(e.to_string()),
+        }
+        self.reload_themes();
+        crate::theme_editor::apply_settings(&self.config.settings, Some(window), cx);
+        cx.notify();
+    }
+    /// The theme chosen, and the one drawn now (it differs while following the OS).
+    pub(super) fn picked_and_drawn(&self, dark_os: bool) -> (AppTheme, ThemeFile) {
+        let ts = crate::theme::theme_settings(&self.config.settings);
+        let (picked, drawn) = wraithgrid_themes::drawn_theme(&self.themes, &ts, dark_os);
+        (picked.clone(), drawn)
+    }
+
+    pub(super) fn theme_row(&mut self, dark_os: bool, cx: &mut Context<Self>) -> AnyElement {
+        let (picked, drawn) = self.picked_and_drawn(dark_os);
+        self.theme_row_with(&picked, &drawn, dark_os, cx)
+    }
+
+    pub(super) fn accent_row(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let (picked, _) = self.picked_and_drawn(crate::theme::system_dark(window));
+        row(
+            "Accent color",
+            "Buttons, selection, focus rings and the terminal cursor. Theme keeps the theme's own.",
+            cx,
+        )
+        .child(self.accent_swatches(&picked, cx))
+        .into_any_element()
+    }
+
+    pub(super) fn palette_row(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let s = self.config.settings.clone();
+        let theme = cx.theme().clone();
+        let (_, drawn) = self.picked_and_drawn(crate::theme::system_dark(window));
+        let palettes: Vec<AnyElement> =
+            TerminalPalette::ALL
+                .iter()
+                .map(|p| {
+                    let p = *p;
+                    let tp = wraithgrid_themes::TerminalPalette::parse(p.as_str())
+                        .unwrap_or(wraithgrid_themes::TerminalPalette::Match);
+                    let t = wraithgrid_themes::terminal_theme(tp, &drawn);
+                    let on = s.terminal_palette == p;
+                    let hex = |h: &str| crate::shell::parse_hex(h).unwrap_or(theme.foreground);
+                    let (hover, sel) = (
+                        theme.foreground.opacity(0.055),
+                        theme.foreground.opacity(0.09),
+                    );
+                    div()
+                        .id(SharedString::from(format!("palette-{}", p.as_str())))
+                        .role(Role::RadioButton)
+                        .aria_label(wraithgrid_themes::palette_label(tp))
+                        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                        .w(z(132.))
+                        .p(z(6.))
+                        .flex()
+                        .flex_col()
+                        .gap(z(6.))
+                        .rounded(z(8.))
+                        .cursor_pointer()
+                        .when(on, |d| d.bg(sel))
+                        .hover(move |d| d.bg(if on { sel } else { hover }))
+                        .child(
+                            div()
+                                .px_2()
+                                .py_1()
+                                .rounded(z(6.))
+                                .bg(hex(&t.background))
+                                .text_color(hex(&t.foreground))
+                                .font_family(crate::terminal::mono(cx))
+                                .text_xs()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .child(div().text_color(hex(&t.cursor)).child("> "))
+                                        .child("claude"),
+                                )
+                                .child(div().flex().gap(px(3.)).children((1..=6).map(|i| {
+                                    div().size(px(8.)).rounded_full().bg(hex(&t.ansi[i]))
+                                }))),
+                        )
+                        .child(
+                            div()
+                                .text_size(z(12.))
+                                .text_color(if on {
+                                    theme.foreground
+                                } else {
+                                    theme.muted_foreground
+                                })
+                                .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
+                                .child(wraithgrid_themes::palette_label(tp)),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.update(cx, move |s| s.terminal_palette = p)
+                        }))
+                        .into_any_element()
+                })
+                .collect();
+        row(
+            "Terminal colors",
+            "Match app uses the theme's own terminal colors. The others keep theirs in every theme.",
+            cx,
+        )
+        .child(div().flex().flex_wrap().gap(z(8.)).children(palettes))
+        .into_any_element()
+    }
+
+    pub(super) fn font_row(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let s = self.config.settings.clone();
+        let theme = cx.theme().clone();
+        let (_, drawn) = self.picked_and_drawn(crate::theme::system_dark(window));
+        let term = wraithgrid_themes::terminal_theme(
+            wraithgrid_themes::TerminalPalette::parse(s.terminal_palette.as_str())
+                .unwrap_or(wraithgrid_themes::TerminalPalette::Match),
+            &drawn,
+        );
+        let (fill, fill2) = (super::fill(cx), super::fill2(cx));
+        let fonts: Vec<AnyElement> = TerminalFont::ALL
+            .iter()
+            .map(|f| {
+                let f = *f;
+                let on = s.font_family == f;
+                div()
+                    .id(SharedString::from(format!("font-{}", f.as_str())))
+                    .a11y_toggle(f.as_str(), on)
+                    .h(z(30.))
+                    .px(z(12.))
+                    .flex()
+                    .items_center()
+                    .rounded(z(6.))
+                    .text_size(z(13.))
+                    .cursor_pointer()
+                    .bg(if on { fill2 } else { fill })
+                    .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .hover(move |d| d.bg(fill2))
+                    .font_family(self.font_face(f.as_str(), cx))
+                    .child(f.as_str())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update(cx, move |s| s.font_family = f)
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let size = s.font_size;
+        row(
+            "Terminal font",
+            "Applies to every pane. Monospace fonts only; a font that is not installed falls back to your system monospace.",
+            cx,
+        )
+        .child(div().flex().flex_wrap().gap(z(8.)).children(fonts))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(z(12.))
+                .child(div().text_size(z(13.)).text_color(theme.muted_foreground).child("Size"))
+                .child(stepper_el(
+                    "fontsize",
+                    "Terminal font size",
+                    format!("{size} px"),
+                    size <= FONT_SIZE_MIN,
+                    size >= FONT_SIZE_MAX,
+                    |this, d, cx| {
+                        this.update(cx, move |s| {
+                            s.font_size = (s.font_size + d).clamp(FONT_SIZE_MIN, FONT_SIZE_MAX)
+                        })
+                    },
+                    cx,
+                )),
+        )
+        .child(font_preview(
+            self.font_face(s.font_family.as_str(), cx),
+            s.font_size as f32,
+            &term,
+            theme.foreground,
+        ))
+        .into_any_element()
+    }
+
+    /// The family a font is drawn in: itself if installed, else the terminal's monospace.
+    pub(super) fn font_face(&self, family: &str, cx: &App) -> SharedString {
+        if self.installed_fonts.iter().any(|f| f == family) {
+            SharedString::from(family.to_string())
+        } else {
+            crate::terminal::mono(cx)
+        }
+    }
+
+    pub(super) fn accent_swatches(&self, picked: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let current = self.config.settings.accent;
+        let own = rgba_h(UiColors::from_vars(&wraithgrid_themes::theme_vars(&picked.theme)).accent);
+        let swatch = |a: Accent, color: Hsla, cx: &mut Context<Self>| {
+            let on = current == a;
+            let label = if a == Accent::Theme {
+                "Theme accent".to_string()
+            } else {
+                let n = a.as_str();
+                format!("{}{}", n[..1].to_uppercase(), &n[1..])
+            };
+            div()
+                .id(SharedString::from(format!("accent-{}", a.as_str())))
+                .role(Role::RadioButton)
+                .aria_label(label.clone())
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .size(px(26.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .bg(color)
+                .border_2()
+                .border_color(if on {
+                    theme.foreground
+                } else {
+                    transparent_black()
+                })
+                .text_xs()
+                .text_color(white())
+                .when(on, |d| d.child("✓"))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.update(cx, move |s| s.accent = a)))
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(swatch(Accent::Theme, own, cx))
+            .child(div().w(px(1.)).h(px(18.)).bg(theme.border))
+            .children(
+                Accent::ALL
+                    .iter()
+                    .filter(|a| **a != Accent::Theme)
+                    .map(|a| swatch(*a, rgb(accent_swatch(*a)).into(), cx))
+                    .collect::<Vec<_>>(),
+            )
+    }
+
+    /// Theme: a card per theme drawn in its own colors, Import/Export/folder/reload, and the
+    /// follow-the-OS switch (`ThemeRow`).
+    pub(super) fn theme_row_with(
+        &mut self,
+        picked: &AppTheme,
+        drawn: &ThemeFile,
+        dark_os: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let s = self.config.settings.clone();
+        let theme = cx.theme().clone();
+        let follow = s.theme == ThemePreference::System;
+        let dark =
+            wraithgrid_themes::pick_theme(&self.themes, &s.theme_dark, ThemeName::Dark).clone();
+        let light =
+            wraithgrid_themes::pick_theme(&self.themes, &s.theme_light, ThemeName::Light).clone();
+        let drawn_id = picked.id.clone();
+        let cards: Vec<AnyElement> = self
+            .themes
+            .clone()
+            .into_iter()
+            .map(|t| {
+                let on = t.id == drawn_id;
+                let slot = follow && !on && (t.id == dark.id || t.id == light.id);
+                let sub = format!(
+                    "{}{}{}",
+                    if t.mode == ThemeName::Dark {
+                        "Dark"
+                    } else {
+                        "Light"
+                    },
+                    if t.built_in { "" } else { " · yours" },
+                    if slot {
+                        if t.mode == ThemeName::Dark {
+                            " · when the OS is dark"
+                        } else {
+                            " · when the OS is light"
+                        }
+                    } else {
+                        ""
+                    }
+                );
+                let title = match &t.author {
+                    Some(a) => format!("{} by {a}", t.name),
+                    None => t.name.clone(),
+                };
+                let (pick, menu_id) = (t.clone(), t.id.clone());
+                div()
+                    .id(SharedString::from(format!("theme-{}", t.id)))
+                    .role(Role::RadioButton)
+                    .aria_label(t.name.clone())
+                    .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                    .w(px(150.))
+                    .p_1()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .rounded_lg()
+                    .border_1()
+                    .cursor_pointer()
+                    .border_color(if on { theme.ring } else { theme.border })
+                    .when(on, |d| d.bg(theme.secondary))
+                    .hover(|d| d.bg(theme.secondary))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
+                    })
+                    .child(theme_preview(&t.theme))
+                    .child(
+                        div()
+                            .px_1()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .text_sm()
+                            .child(div().flex_1().truncate().child(t.name.clone()))
+                            .when(on, |d| d.child(div().text_color(theme.ring).child("✓"))),
+                    )
+                    .child(
+                        div()
+                            .px_1()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .truncate()
+                            .child(sub),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose_theme(&pick, cx)))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            this.confirm_delete = false;
+                            this.theme_menu = Some((ThemeMenu::Card(menu_id.clone()), e.position));
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let mode_now = if drawn.mode == ThemeName::Dark {
+            ThemePreference::Dark
+        } else {
+            ThemePreference::Light
+        };
+        let note = if follow {
+            format!(
+                "Your desktop is {} now. Dark uses {}, light uses {}: pick a card of each kind to change them.",
+                if dark_os { "dark" } else { "light" },
+                dark.name,
+                light.name
+            )
+        } else {
+            format!("{} is on for the whole app.", picked.name)
+        };
+        let problems = self.theme_problems.clone();
+        row(
+            "Theme",
+            "Built in, or your own: a theme is a small JSON file of colors you can import and share.",
+            cx,
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    small_button("theme-browse", "Browse community…", true, cx)
+                        .aria_expanded(self.themes_gallery.is_some())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.toggle_themes_gallery(window, cx)
+                        })),
+                )
+                .child(
+                    small_button("theme-customize", "Customize…", true, cx)
+                        .aria_expanded(self.theme_editor.is_some())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.toggle_theme_editor(window, cx)
+                        })),
+                )
+                .child(
+                    small_button("theme-import", "Import theme…", true, cx).on_click(
+                        cx.listener(|this, _, window, cx| this.import_theme(window, cx)),
+                    ),
+                )
+                .child(
+                    small_button("theme-more", "⋯", true, cx)
+                        .aria_label("More theme actions")
+                        .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                            this.theme_menu = Some((ThemeMenu::Actions, e.position()));
+                            cx.notify();
+                        })),
+                ),
+        )
+        .children(self.themes_gallery.clone())
+        .children(self.theme_editor.as_ref().map(|(e, _)| e.clone()))
+        .child(div().flex().flex_wrap().gap_2().children(cards))
+        .child(
+            Switch::new("theme-follow")
+                .checked(follow)
+                .label("Follow the OS light or dark setting")
+                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                    let next = if *on { ThemePreference::System } else { mode_now };
+                    this.update(cx, move |s| s.theme = next);
+                })),
+        )
+        .child(hint_owned(note, cx))
+        .when_some(self.theme_error.clone(), |d, e| d.child(error_text(e, cx)))
+        .when(!problems.is_empty(), |d| {
+            d.child(
+                div()
+                    .id("theme-problems")
+                    .role(Role::Status)
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.warning)
+                    .text_xs()
+                    .child(if problems.len() == 1 {
+                        "A theme file could not be loaded:".to_string()
+                    } else {
+                        format!("{} theme files could not be loaded:", problems.len())
+                    })
+                    .children(problems.into_iter().map(|p| {
+                        div()
+                            .flex()
+                            .gap_1()
+                            .child(div().font_family(crate::terminal::mono(cx)).child(p.file))
+                            .child(format!("— {}", p.error))
+                    })),
+            )
+        })
+        .into_any_element()
+    }
+
+    /// The Theme row's menus, over a scrim that closes them.
+    pub(super) fn theme_menu_layer(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (menu, at) = self.theme_menu.clone()?;
+        let theme = cx.theme().clone();
+        let size = window.viewport_size();
+        let item = |id: &'static str, label: String, danger: bool| {
+            div()
+                .id(id)
+                .role(Role::MenuItem)
+                .aria_label(label.clone())
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|d| d.bg(theme.secondary))
+                .when(danger, |d| d.text_color(theme.danger))
+                .child(label)
+        };
+        let close = |this: &mut Self, cx: &mut Context<Self>| {
+            this.theme_menu = None;
+            this.confirm_delete = false;
+            cx.notify();
+        };
+        let ts = crate::theme::theme_settings(&self.config.settings);
+        let dark_os = crate::theme::system_dark(window);
+        let (picked, _) = wraithgrid_themes::drawn_theme(&self.themes, &ts, dark_os);
+        let mut list = div()
+            .id("theme-menu")
+            .role(Role::Menu)
+            .absolute()
+            .left(at.x.min(size.width - px(250.)))
+            .top(at.y.min(size.height - px(120.)))
+            .w(px(240.))
+            .p_1()
+            .flex()
+            .flex_col()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.popover)
+            .shadow_lg()
+            .text_sm()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        match menu {
+            ThemeMenu::Actions => {
+                let file = picked.theme.clone();
+                list =
+                    list.aria_label("Theme actions")
+                        .child(
+                            item("tm-export", format!("Export {}…", picked.name), false).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    close(this, cx);
+                                    this.export_theme(file.clone(), cx);
+                                }),
+                            ),
+                        )
+                        .child(
+                            item("tm-folder", "Open themes folder".into(), false).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    close(this, cx);
+                                    this.open_themes_folder(cx);
+                                }),
+                            ),
+                        )
+                        .child(item("tm-reload", "Reload themes".into(), false).on_click(
+                            cx.listener(move |this, _, window, cx| {
+                                close(this, cx);
+                                this.reload_themes();
+                                crate::theme_editor::apply_settings(
+                                    &this.config.settings,
+                                    Some(window),
+                                    cx,
+                                );
+                            }),
+                        ));
+            }
+            ThemeMenu::Card(id) => {
+                let t = self.themes.iter().find(|t| t.id == id).cloned()?;
+                let (use_t, file, del) = (t.clone(), t.theme.clone(), t.id.clone());
+                list = list
+                    .aria_label(format!("Theme {}", t.name))
+                    .child(
+                        item("tm-use", "Use this theme".into(), false).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                close(this, cx);
+                                this.choose_theme(&use_t, cx);
+                            },
+                        )),
+                    )
+                    .child(
+                        item(
+                            "tm-card-export",
+                            if t.built_in {
+                                "Export as a starting point…".into()
+                            } else {
+                                "Export…".into()
+                            },
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            close(this, cx);
+                            this.export_theme(file.clone(), cx);
+                        })),
+                    )
+                    .when(!t.built_in, |d| {
+                        d.child(div().h(px(1.)).my_1().bg(theme.border)).child(
+                            item(
+                                "tm-delete",
+                                if self.confirm_delete {
+                                    "Click again to delete".into()
+                                } else {
+                                    "Delete theme".into()
+                                },
+                                true,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    if !this.confirm_delete {
+                                        this.confirm_delete = true;
+                                        return cx.notify();
+                                    }
+                                    close(this, cx);
+                                    this.delete_theme(del.clone(), window, cx);
+                                },
+                            )),
+                        )
+                    });
+            }
+        }
+        Some(
+            deferred(
+                anchored().position(point(px(0.), px(0.))).child(
+                    div()
+                        .id("theme-scrim")
+                        .occlude()
+                        .w(size.width)
+                        .h(size.height)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| close(this, cx)),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, _, _, cx| close(this, cx)),
+                        )
+                        .child(list),
+                ),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
+    }
+}
+
+fn rgba_h(c: wraithgrid_themes::Rgba) -> Hsla {
+    Rgba {
+        r: c.r,
+        g: c.g,
+        b: c.b,
+        a: c.a,
+    }
+    .into()
+}
+
+/// A small window drawn in a theme's own colors: sidebar, a chat bubble, the accent.
+fn theme_preview(t: &ThemeFile) -> Div {
+    let c = UiColors::from_vars(&wraithgrid_themes::theme_vars(t));
+    let line = |color: Hsla, w: f32| div().h(px(4.)).w(px(w)).rounded_full().bg(color);
+    div()
+        .h(px(70.))
+        .w_full()
+        .rounded_md()
+        .overflow_hidden()
+        .flex()
+        .border_1()
+        .border_color(rgba_h(c.line))
+        .child(
+            div()
+                .w(px(38.))
+                .h_full()
+                .bg(rgba_h(c.sidebar))
+                .p(px(6.))
+                .flex()
+                .flex_col()
+                .gap(px(5.))
+                .child(line(rgba_h(c.accent), 24.))
+                .child(line(rgba_h(c.faint), 22.))
+                .child(line(rgba_h(c.faint), 14.)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .h_full()
+                .bg(rgba_h(c.bg))
+                .p(px(7.))
+                .flex()
+                .flex_col()
+                .gap(px(5.))
+                .child(
+                    div().flex().justify_end().child(
+                        div()
+                            .w(px(44.))
+                            .h(px(11.))
+                            .rounded_md()
+                            .bg(rgba_h(c.user_bubble)),
+                    ),
+                )
+                .child(line(rgba_h(c.muted), 60.))
+                .child(line(rgba_h(c.muted), 36.))
+                .child(
+                    div()
+                        .w(px(24.))
+                        .h(px(9.))
+                        .rounded_sm()
+                        .bg(rgba_h(c.accent_fill)),
+                ),
+        )
+}
+
+/// A few lines of a claude session in the terminal font and colors (`.prev`).
+fn font_preview(
+    family: SharedString,
+    size: f32,
+    t: &wraithgrid_themes::TerminalTheme,
+    fallback: Hsla,
+) -> Stateful<Div> {
+    let hex = |h: &str| crate::shell::parse_hex(h).unwrap_or(fallback);
+    let (fg, dim, acc, ok) = (
+        hex(&t.foreground),
+        hex(&t.ansi[8]),
+        hex(&t.cursor),
+        hex(&t.ansi[2]),
+    );
+    let span = |text: &'static str, color: Hsla| div().text_color(color).child(text);
+    let line = || div().flex().whitespace_nowrap();
+    div()
+        .id("font-preview")
+        .role(Role::Group)
+        .aria_label("Font preview")
+        .p_3()
+        .rounded_md()
+        .bg(hex(&t.background))
+        .font_family(family)
+        .text_size(px(size))
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .child(
+            line()
+                .child(span("> ", acc))
+                .child(span("fix the failing auth test", fg)),
+        )
+        .child(
+            line()
+                .child(span("● ", ok))
+                .child(span("Bash", fg))
+                .child(span("(pnpm test auth)", dim)),
+        )
+        .child(
+            line()
+                .child(span("  ⎿  ", dim))
+                .child(span("PASS", ok))
+                .child(span(" src/auth/auth.controller.spec.ts", dim)),
+        )
+        .child(line().child(span(
+            "  13 + import { Throttle } from '@nestjs/throttler';",
+            ok,
+        )))
+        .child(line().child(span("  0O 1lI {}[] => !== ─│╭╮ ✻ ⎿", dim)))
+}

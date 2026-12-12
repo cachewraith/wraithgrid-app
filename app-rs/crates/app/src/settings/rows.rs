@@ -1,0 +1,788 @@
+//! The rows written by hand (`pages.tsx`, `DataRows.tsx`, `ExtraRows.tsx`): settings outside
+//! `prefs`, and options that need more than a switch or a pick.
+
+use gpui_kit::component::input::Input;
+use gpui_kit::component::slider::Slider;
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use serde_json::Value;
+
+use super::logic;
+use super::pages::Hand;
+use super::{
+    ghost_button, hint, mode_hint, mode_label, row, set_row, small_button, stepper_el, switch, z,
+    Field, SettingsEvent, SettingsLink, SettingsView,
+};
+use crate::a11y::A11y as _;
+use wraithgrid_core::paths::{config_file_path, contract_home, current_user_data_dir, home_dir};
+use wraithgrid_core::types::*;
+
+/// claude's own aliases (from its model list); any other model name goes in the field.
+const FALLBACK_MODELS: &[(&str, &str)] =
+    &[("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")];
+
+const PINS_MAX: usize = 20;
+const BACKUP_MAX: u64 = 256 * 1024;
+
+impl SettingsView {
+    pub(super) fn hand_row(
+        &mut self,
+        h: Hand,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let s = self.config.settings.clone();
+        let notify = s.notify_panes;
+        let mac = cfg!(target_os = "macos");
+        let mod_key = if mac { "⌘" } else { "Ctrl+" };
+        match h {
+            Hand::Profile => self.profile_rows(window, cx),
+            Hand::Theme => self.theme_row(crate::theme::system_dark(window), cx),
+            Hand::Accent => self.accent_row(window, cx),
+            Hand::Palette => self.palette_row(window, cx),
+            Hand::Font => self.font_row(window, cx),
+            Hand::ClaudeBinary => self.claude_row(cx),
+            Hand::CliPaths => self.cli_paths_row(cx),
+            Hand::CliArgs => self.cli_args_row(cx),
+            Hand::Shared => self.shared_row(cx),
+            Hand::Shell => self.shell_row(cx),
+            Hand::Keymap => self.keymap(window, cx),
+            Hand::Close => {
+                const CLOSE: [(CloseMode, &str); 3] = [
+                    (CloseMode::Ask, "Ask each time"),
+                    (CloseMode::Keep, "Keep agents running"),
+                    (CloseMode::Stop, "Stop agents and quit"),
+                ];
+                let pick = self.select(
+                    "pick-close",
+                    "When the window closes",
+                    CLOSE.iter().map(|(_, l)| l.to_string()).collect(),
+                    CLOSE.iter().position(|(m, _)| *m == s.on_window_close),
+                    true,
+                    |this, i, _, cx| {
+                        let m = CLOSE[i].0;
+                        this.update(cx, move |s| s.on_window_close = m)
+                    },
+                    window,
+                    cx,
+                );
+                set_row(
+                    "When the window closes",
+                    Some("Kept agents go on using CPU and your plan. The tray icon brings them back.".into()),
+                    false,
+                    false,
+                    pick,
+                    cx,
+                )
+            }
+            Hand::Folder => set_row(
+                "Default working directory",
+                Some("Where the folder picker opens.".into()),
+                false,
+                false,
+                div()
+                    .w(z(320.))
+                    .child(self.field_row(Field::DefaultCwd, Some(true), cx)),
+                cx,
+            ),
+            Hand::Pinned => self.pinned_row(cx),
+            Hand::Zoom => {
+                let zoom = s.ui_zoom;
+                let min = zoom <= UI_ZOOM_STEPS[0] + 1e-6;
+                let max = zoom >= UI_ZOOM_STEPS[UI_ZOOM_STEPS.len() - 1] - 1e-6;
+                set_row(
+                    "Interface size",
+                    Some(format!("{mod_key}+ and {mod_key}- change it anywhere.").into()),
+                    false,
+                    false,
+                    stepper_el(
+                        "zoom",
+                        "Interface size",
+                        format!("{}%", (zoom * 100.0).round()),
+                        min,
+                        max,
+                        |this, d, cx| {
+                            this.update(cx, move |s| s.ui_zoom = step_zoom(s.ui_zoom, d as i8))
+                        },
+                        cx,
+                    ),
+                    cx,
+                )
+            }
+            Hand::Notify => set_row(
+                "Show notifications",
+                Some("Desktop notifications for chats you aren't looking at. Click one to open it.".into()),
+                false,
+                false,
+                Switch::new("notify-panes")
+                    .checked(notify)
+                    .on_click(cx.listener(|this, v: &bool, _, cx| {
+                        let v = *v;
+                        this.update(cx, move |s| s.notify_panes = v)
+                    })),
+                cx,
+            ),
+            Hand::Sound => {
+                const SOUNDS: [(&str, &str); 4] =
+                    [("warm", "Warm"), ("soft", "Soft"), ("chime", "Chime"), ("none", "None")];
+                let now = self.pref("notifySound");
+                let pick = self.select(
+                    "pick-sound",
+                    "Sound",
+                    SOUNDS.iter().map(|(_, l)| l.to_string()).collect(),
+                    SOUNDS.iter().position(|(v, _)| now == *v),
+                    notify,
+                    |this, i, _, cx| this.set_pref("notifySound", Value::from(SOUNDS[i].0), cx),
+                    window,
+                    cx,
+                );
+                set_row("Sound", None, !notify, false, pick, cx)
+            }
+            Hand::Volume => {
+                let off = !notify || self.pref("notifySound") == "none";
+                let v = self.volume.read(cx).value().start().round() as i64;
+                set_row(
+                    "Volume",
+                    None,
+                    off,
+                    false,
+                    self.slider_el(self.volume.clone(), "Volume", v, off),
+                    cx,
+                )
+            }
+            Hand::Contrast => {
+                let v = self.contrast.read(cx).value().start().round() as i64;
+                set_row(
+                    "Contrast",
+                    Some("Faint text and lines: 100% is the theme's own.".into()),
+                    false,
+                    false,
+                    self.slider_el(self.contrast.clone(), "Contrast", v, false),
+                    cx,
+                )
+            }
+            Hand::SidebarStyle => super::sidebar_style_row(
+                crate::chat_places::SidebarStyle::parse(
+                    self.pref("sidebarStyle").as_str().unwrap_or("list"),
+                ),
+                cx,
+            ),
+            Hand::Quiet => {
+                let on = self.pref("quietHours") == "on";
+                let time = |field: Field, this: &Self| {
+                    div()
+                        .w(z(104.))
+                        .child(Input::new(&this.input(field)))
+                };
+                let errors: Vec<String> = [Field::QuietFrom, Field::QuietTo]
+                    .iter()
+                    .filter_map(|f| self.error(*f))
+                    .collect();
+                let control = div()
+                    .flex()
+                    .items_center()
+                    .gap(z(8.))
+                    .when(on, |d| {
+                        d.child(time(Field::QuietFrom, self))
+                            .child(time(Field::QuietTo, self))
+                    })
+                    .child(
+                        Switch::new("quiet-hours")
+                            .checked(on)
+                            .on_click(cx.listener(|this, v: &bool, _, cx| {
+                                let v = if *v { "on" } else { "off" };
+                                this.set_pref("quietHours", Value::from(v), cx)
+                            })),
+                    );
+                let desc = errors
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Approvals still come through.".into());
+                set_row("Quiet hours", Some(desc.into()), !notify, false, control, cx)
+            }
+            Hand::Model => {
+                let mut values: Vec<Option<String>> = vec![None];
+                let mut labels = vec!["Account default".to_string()];
+                for (v, l) in FALLBACK_MODELS {
+                    values.push(Some(v.to_string()));
+                    labels.push(l.to_string());
+                }
+                // A model typed in the Tauri app, or set by hand.
+                if let Some(m) = s.chat_model.clone().filter(|m| !values.contains(&Some(m.clone()))) {
+                    labels.push(m.clone());
+                    values.push(Some(m));
+                }
+                let at = values.iter().position(|v| *v == s.chat_model);
+                let pick = self.select(
+                    "pick-model",
+                    "Model",
+                    labels,
+                    at,
+                    true,
+                    move |this, i, window, cx| {
+                        let v = values[i].clone().unwrap_or_default();
+                        this.set_field(Field::ChatModel, v, window, cx)
+                    },
+                    window,
+                    cx,
+                );
+                set_row(
+                    "Model",
+                    Some("Each chat can switch from its message box.".into()),
+                    false,
+                    false,
+                    pick,
+                    cx,
+                )
+            }
+            Hand::Effort => {
+                let values: Vec<Option<ChatEffort>> = std::iter::once(None)
+                    .chain(ChatEffort::ALL.iter().map(|e| Some(*e)))
+                    .collect();
+                let labels = values
+                    .iter()
+                    .map(|e| e.map_or("Default", super::effort_label).to_string())
+                    .collect();
+                let at = values.iter().position(|e| *e == s.chat_effort);
+                let pick = self.select(
+                    "pick-effort",
+                    "Effort",
+                    labels,
+                    at,
+                    true,
+                    move |this, i, _, cx| {
+                        let e = values[i];
+                        this.update(cx, move |s| s.chat_effort = e)
+                    },
+                    window,
+                    cx,
+                );
+                set_row(
+                    "Effort",
+                    Some("Higher is slower and uses more of your plan.".into()),
+                    false,
+                    false,
+                    pick,
+                    cx,
+                )
+            }
+            Hand::Mode => {
+                const MODES: [ChatMode; 5] = [
+                    ChatMode::Default,
+                    ChatMode::AcceptEdits,
+                    ChatMode::Plan,
+                    ChatMode::Auto,
+                    ChatMode::DontAsk,
+                ];
+                let mode = s.chat_mode.unwrap_or(ChatMode::Default);
+                let pick = self.select(
+                    "pick-mode",
+                    "Mode",
+                    MODES.iter().map(|m| mode_label(*m).to_string()).collect(),
+                    MODES.iter().position(|m| *m == mode),
+                    true,
+                    |this, i, _, cx| {
+                        let m = MODES[i];
+                        this.update(cx, move |s| {
+                            s.chat_mode = (m != ChatMode::Default).then_some(m)
+                        })
+                    },
+                    window,
+                    cx,
+                );
+                set_row(
+                    "Mode",
+                    Some(format!("{}. Full access is only offered per chat.", mode_hint(mode)).into()),
+                    false,
+                    false,
+                    pick,
+                    cx,
+                )
+            }
+            Hand::AutoSwitch => {
+                const SWITCH: [(AutoSwitchMode, &str); 3] = [
+                    (AutoSwitchMode::Ask, "Ask first"),
+                    (AutoSwitchMode::Auto, "Automatically"),
+                    (AutoSwitchMode::Off, "Off"),
+                ];
+                let pick = self.select(
+                    "pick-autoswitch",
+                    "Switch account",
+                    SWITCH.iter().map(|(_, l)| l.to_string()).collect(),
+                    SWITCH.iter().position(|(m, _)| *m == s.auto_switch_mode),
+                    true,
+                    |this, i, _, cx| {
+                        let m = SWITCH[i].0;
+                        this.update(cx, move |s| s.auto_switch_mode = m)
+                    },
+                    window,
+                    cx,
+                );
+                set_row(
+                    "Switch account",
+                    Some("The chat carries on, with the whole conversation, as the next account of the same CLI with room.".into()),
+                    false,
+                    false,
+                    pick,
+                    cx,
+                )
+            }
+            Hand::SwitchAt => {
+                let off = s.auto_switch_mode == AutoSwitchMode::Off;
+                let mut at: Vec<i64> = vec![80, 90, 95, 100, s.auto_switch_at];
+                at.sort_unstable();
+                at.dedup();
+                let pick = self.select(
+                    "pick-switchat",
+                    "Counts as reached at",
+                    at.iter().map(|p| format!("{p}%")).collect(),
+                    at.iter().position(|p| *p == s.auto_switch_at),
+                    !off,
+                    move |this, i, _, cx| {
+                        let p = at[i];
+                        this.update(cx, move |s| s.auto_switch_at = p)
+                    },
+                    window,
+                    cx,
+                );
+                set_row("Counts as reached at", None, off, false, pick, cx)
+            }
+            Hand::UsageLink => set_row(
+                "Limits and spend",
+                Some("Every account's windows, and what chats used.".into()),
+                false,
+                false,
+                small_button("open-usage", "Open usage", true, cx).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.flush(cx);
+                        cx.emit(SettingsEvent::Open(SettingsLink::Usage))
+                    },
+                )),
+                cx,
+            ),
+            Hand::Gpu => set_row(
+                "Draw with the GPU",
+                Some("Keeps mods that animate all the time smooth.".into()),
+                false,
+                false,
+                Switch::new("gpu-terminal")
+                    .checked(s.gpu_terminal)
+                    .on_click(cx.listener(|this, v: &bool, _, cx| {
+                        let v = *v;
+                        this.update(cx, move |s| s.gpu_terminal = v)
+                    })),
+                cx,
+            ),
+            Hand::BranchPrefix => set_row(
+                "Branch name prefix",
+                Some("Put before the branch of a new worktree, like feat/.".into()),
+                false,
+                false,
+                div().w(z(220.)).child(self.field_row(Field::BranchPrefix, None, cx)),
+                cx,
+            ),
+            Hand::WorktreeFolder => set_row(
+                "Worktree folder",
+                Some("Where new worktrees are made. The ones there now stay.".into()),
+                false,
+                false,
+                div()
+                    .w(z(320.))
+                    .child(self.field_row(Field::WorktreeFolder, Some(true), cx)),
+                cx,
+            ),
+            Hand::Snooze => {
+                let text = self.input(Field::Snooze).read(cx).value().to_string();
+                let ignored = logic::snooze_ignored(&text);
+                let desc = if ignored.is_empty() {
+                    format!(
+                        "Comma-separated: 30m, 2h, 18:00, tomorrow 09:00, mon 09:00. Up to {}.",
+                        logic::SNOOZE_PRESETS_MAX
+                    )
+                } else {
+                    format!("Left out: {}", ignored.join(", "))
+                };
+                let default = logic::pref_default_text("snoozePresets");
+                let control = div()
+                    .flex()
+                    .items_center()
+                    .gap(z(8.))
+                    .child(div().w(z(300.)).child(self.field_row(Field::Snooze, None, cx)))
+                    .when(text != default, |d| {
+                        d.child(small_button("snooze-reset", "Reset", true, cx).on_click(
+                            cx.listener(move |this, _, window, cx| {
+                                this.set_field(Field::Snooze, default.into(), window, cx)
+                            }),
+                        ))
+                    });
+                set_row("Snooze menu", Some(desc.into()), false, false, control, cx)
+            }
+            Hand::ReadVoice => {
+                let saved = self.pref("readVoice").as_str().unwrap_or("").to_string();
+                let mut labels = vec!["Default".to_string()];
+                if !saved.is_empty() {
+                    labels.push(format!("{saved} (not here)"));
+                }
+                let pick = self.select(
+                    "pick-readvoice",
+                    "Read aloud voice",
+                    labels,
+                    Some(if saved.is_empty() { 0 } else { 1 }),
+                    true,
+                    |this, i, _, cx| {
+                        if i == 0 {
+                            this.set_pref("readVoice", Value::from(""), cx)
+                        }
+                    },
+                    window,
+                    cx,
+                );
+                set_row(
+                    "Read aloud voice",
+                    Some("This window has no voices of its own: the computer's speech command reads aloud.".into()),
+                    false,
+                    false,
+                    pick,
+                    cx,
+                )
+            }
+            Hand::Feedback => set_row(
+                "Send feedback",
+                Some("Report a bug or share an idea, with files.".into()),
+                false,
+                false,
+                small_button("send-feedback", "Send feedback", true, cx).on_click(cx.listener(
+                    |_, _, _, cx| cx.emit(SettingsEvent::Open(SettingsLink::Feedback)),
+                )),
+                cx,
+            ),
+            Hand::Updates => match self.about.clone() {
+                Some(about) => div()
+                    .py(z(16.))
+                    .child(about.update(cx, |a, cx| a.updates_element(cx)))
+                    .into_any_element(),
+                None => div().into_any_element(),
+            },
+            Hand::WhatsNew => match self.about.clone() {
+                Some(about) => div()
+                    .py(z(16.))
+                    .child(about.update(cx, |a, cx| a.whats_new_element(cx)))
+                    .into_any_element(),
+                None => div().into_any_element(),
+            },
+            Hand::SystemDetails => set_row(
+                "System details",
+                Some("For a report you write yourself.".into()),
+                false,
+                false,
+                small_button(
+                    "copy-details",
+                    if self.copied { "Copied" } else { "Copy details" },
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(system_details()));
+                    this.copied = true;
+                    cx.notify();
+                })),
+                cx,
+            ),
+            Hand::Location => {
+                let path = config_file_path(&current_user_data_dir())
+                    .to_string_lossy()
+                    .into_owned();
+                let home = home_dir().to_string_lossy().into_owned();
+                set_row(
+                    "Settings file",
+                    Some(contract_home(&path, &home).into()),
+                    false,
+                    false,
+                    div(),
+                    cx,
+                )
+            }
+            Hand::Export => set_row(
+                "Export settings",
+                Some(
+                    self.export_note
+                        .clone()
+                        .unwrap_or_else(|| "Looks, options and shortcuts. Never logins.".into())
+                        .into(),
+                ),
+                false,
+                false,
+                small_button("export-settings", "Export…", true, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.export(cx))),
+                cx,
+            ),
+            Hand::Import => set_row(
+                "Import settings",
+                Some(
+                    self.import_note
+                        .clone()
+                        .unwrap_or_else(|| "From a file Export made.".into())
+                        .into(),
+                ),
+                false,
+                false,
+                small_button("import-settings", "Import…", true, cx)
+                    .on_click(cx.listener(|this, _, window, cx| this.import(window, cx))),
+                cx,
+            ),
+            Hand::Reset => {
+                let asking = self.reset_asking;
+                let theme = cx.theme().clone();
+                let control = if asking {
+                    div()
+                        .flex()
+                        .gap(z(8.))
+                        .child(ghost_button("reset-cancel", "Cancel", cx).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.reset_asking = false;
+                                cx.notify();
+                            },
+                        )))
+                        .child(
+                            small_button("reset-confirm", "Reset settings", true, cx)
+                                .bg(theme.danger.opacity(0.14))
+                                .text_color(theme.danger)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.reset_asking = false;
+                                    this.patch(cx, |c| {
+                                        c.settings = logic::reset_settings(&c.settings)
+                                    });
+                                    this.reload_fields(window, cx);
+                                })),
+                        )
+                } else {
+                    div().child(small_button("reset-ask", "Reset…", true, cx).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.reset_asking = true;
+                            cx.notify();
+                        }),
+                    ))
+                };
+                set_row(
+                    "Reset all settings",
+                    Some(
+                        if asking {
+                            "Looks, options and shortcuts go back to their defaults."
+                        } else {
+                            "Accounts, projects, chats and paths are kept."
+                        }
+                        .into(),
+                    ),
+                    false,
+                    false,
+                    control,
+                    cx,
+                )
+            }
+            Hand::Cli => row(
+                "Command line",
+                "Lets the wraithgrid command, and agents in your panes, list panes, read their screens, type into them, wait for them and open new ones. Only your user can connect; nothing listens on the network.",
+                cx,
+            )
+            .child(switch(
+                "cli",
+                "Allow wraithgrid commands",
+                s.cli_access,
+                |s, v| s.cli_access = v,
+                cx,
+            ))
+            .child(hint(
+                "wraithgrid list, read <pane>, send <pane> <text>, wait <pane> --until idle, new, split <pane>, stop. Run wraithgrid help for details.",
+                cx,
+            ))
+            .into_any_element(),
+            Hand::Machines => row(
+                "Machines",
+                "Run a workspace's panes on another computer over ssh: right-click the workspace, then Run on. Its agents keep running there when you disconnect or quit. The other computer needs Wraithgrid installed (wraithgrid on PATH) and ssh with a key or agent.",
+                cx,
+            )
+            .child(self.machines.clone())
+            .into_any_element(),
+        }
+    }
+
+    /// A range (`input type=range`) and its value.
+    pub(super) fn slider_el(
+        &self,
+        state: Entity<gpui_kit::component::slider::SliderState>,
+        label: &'static str,
+        value: i64,
+        off: bool,
+    ) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap(z(10.))
+            .child(
+                div()
+                    .w(z(160.))
+                    .child(Slider::new(&state).disabled(off).accessibility_label(label)),
+            )
+            .child(div().w(z(40.)).text_size(z(13.)).child(format!("{value}%")))
+    }
+
+    pub(super) fn pinned_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let pins = self.config.settings.pinned_folders.clone();
+        let list = pins.iter().enumerate().map(|(i, p)| {
+            let gone = p.clone();
+            div()
+                .min_h(z(30.))
+                .flex()
+                .items_center()
+                .gap(z(8.))
+                .text_color(theme.muted_foreground)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
+                        .font_family(crate::terminal::mono(cx))
+                        .text_size(z(12.5))
+                        .child(p.clone()),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("unpin-{i}")))
+                        .a11y_button(format!("Unpin {p}"))
+                        .size(z(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(z(6.))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(theme.foreground.opacity(0.06)))
+                        .child("✕")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let gone = gone.clone();
+                            this.update(cx, move |s| s.pinned_folders.retain(|x| *x != gone))
+                        })),
+                )
+        });
+        let full = pins.len() >= PINS_MAX;
+        set_row(
+            "Pinned folders",
+            Some("Shown first in the New chat folder picker.".into()),
+            false,
+            true,
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(z(6.))
+                .children(list)
+                .child(div().child(
+                    small_button("pin-folder", "Pin a folder…", !full, cx).when(!full, |d| {
+                        d.on_click(cx.listener(|this, _, window, cx| this.pin_folder(window, cx)))
+                    }),
+                )),
+            cx,
+        )
+    }
+
+    pub(super) fn pin_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pick = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = pick.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let home = home_dir().to_string_lossy().into_owned();
+            let dir = contract_home(&path.to_string_lossy(), &home);
+            let _ = this.update(cx, |this, cx| {
+                this.update(cx, move |s| {
+                    if !s.pinned_folders.contains(&dir) && s.pinned_folders.len() < PINS_MAX {
+                        s.pinned_folders.push(dir.clone());
+                    }
+                })
+            });
+        })
+        .detach();
+    }
+
+    // ---- Data and storage ------------------------------------------------------------------
+
+    pub(super) fn export(&mut self, cx: &mut Context<Self>) {
+        let text = logic::export_settings(&self.config.settings);
+        let pick = cx.prompt_for_new_path(&home_dir(), Some("wraithgrid-settings.json"));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = pick.await else {
+                return;
+            };
+            let note = match std::fs::write(&path, text) {
+                Ok(()) => "Saved.".to_string(),
+                Err(e) => format!("Could not save it: {e}"),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.export_note = Some(note);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pick = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = pick.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let text = match std::fs::metadata(&path) {
+                Ok(m) if m.len() > BACKUP_MAX => {
+                    Err("That file is too large to be a settings backup.".to_string())
+                }
+                _ => std::fs::read_to_string(&path).map_err(|e| format!("Could not read it: {e}")),
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                let result =
+                    text.and_then(|t| logic::import_settings(&t, &this.config.settings).map(|_| t));
+                match result {
+                    Ok(t) => {
+                        this.patch(cx, move |c| {
+                            if let Ok(next) = logic::import_settings(&t, &c.settings) {
+                                c.settings = next;
+                            }
+                        });
+                        this.reload_fields(window, cx);
+                        this.import_note = Some("Imported.".into());
+                    }
+                    Err(e) => this.import_note = Some(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+/// What "Copy details" puts on the clipboard.
+fn system_details() -> String {
+    format!(
+        "Wraithgrid {}\n{} {}",
+        crate::runtime::APP_VERSION,
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    )
+}

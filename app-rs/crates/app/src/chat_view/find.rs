@@ -1,0 +1,869 @@
+//! Find in chat (Ctrl+F / ⌘F; `FindBar.tsx`, `lib/chat-find.ts`): a small bar at the chat's
+//! top right; Enter goes to the next match, Shift+Enter the one before, Esc closes it.
+//!
+//! The transcript is virtualized, so the matches are looked for in the items' text, not in what
+//! is drawn: what a row shows (its words, an opened step's output; a folded step shows none).
+//! An answer is markdown: it is counted in its text as it reads, and once drawn, marked in what
+//! its view rendered, by the match's place among the answer's matches.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::time::{Duration, Instant};
+
+use gpui_kit::component::input::{self, Input, InputEvent, InputState};
+use gpui_kit::component::text::{RangeHighlight, RenderedText, TextViewState};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use wraithgrid_chat::compose::split_quotes;
+use wraithgrid_chat::present::{relative_to, tool_verb, turn_footer};
+use wraithgrid_chat::slash::{leading_command, split_mentions};
+use wraithgrid_chat::ChatItem;
+
+use super::steps::RowPlan;
+use super::ChatView;
+use crate::a11y::A11y as _;
+
+/// More matches than this are not marked (a one-letter query in a long chat).
+pub const FIND_MAX: usize = 999;
+/// How long the transcript must be still before the matches are looked for again.
+const RESEARCH: Duration = Duration::from_millis(250);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hit {
+    /// Index of the text it is in.
+    pub node: usize,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Lower case that keeps each character's length, so offsets found in it hold in the original
+/// (a character whose lower case is longer, e.g. "İ", is searched as written).
+fn fold(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            let mut low = c.to_lowercase();
+            match (low.next(), low.next()) {
+                (Some(l), None) if l.len_utf8() == c.len_utf8() => l,
+                _ => c,
+            }
+        })
+        .collect()
+}
+
+/// Every place `query` occurs in `texts`, ignoring case, in order. A match never spans two
+/// texts.
+pub fn find_in_texts<S: AsRef<str>>(texts: &[S], query: &str, max: usize) -> Vec<Hit> {
+    let q = fold(query);
+    let mut hits = Vec::new();
+    if q.trim().is_empty() {
+        return hits;
+    }
+    for (node, text) in texts.iter().enumerate() {
+        if hits.len() >= max {
+            break;
+        }
+        let hay = fold(text.as_ref());
+        let mut from = 0;
+        while let Some(at) = hay[from..].find(&q) {
+            let start = from + at;
+            hits.push(Hit {
+                node,
+                start,
+                end: start + q.len(),
+            });
+            if hits.len() >= max {
+                break;
+            }
+            from = start + q.len();
+        }
+    }
+    hits
+}
+
+/// The next (`forward`) or previous match, wrapping around; None when there are none.
+pub fn step_find(cur: Option<usize>, total: usize, forward: bool) -> Option<usize> {
+    if total == 0 {
+        return None;
+    }
+    Some(match cur {
+        Some(c) if c < total => {
+            if forward {
+                (c + 1) % total
+            } else {
+                (c + total - 1) % total
+            }
+        }
+        _ if forward => 0,
+        _ => total - 1,
+    })
+}
+
+/// "3 of 12", "No results", "999+" past the cap.
+pub fn find_count(cur: Option<usize>, total: usize) -> String {
+    if total == 0 {
+        return "No results".into();
+    }
+    let n = if total >= FIND_MAX {
+        format!("{FIND_MAX}+")
+    } else {
+        total.to_string()
+    };
+    format!("{} of {n}", cur.map_or(1, |c| c.min(total - 1) + 1))
+}
+
+/// Markdown as it reads, about what the view renders: fences, heading and list marks, emphasis,
+/// link targets and table rules left out. Counts an answer's matches before it is drawn.
+pub fn plain_markdown(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut fence: Option<&str> = None;
+    for line in src.lines() {
+        let t = line.trim_start();
+        if let Some(f) = fence {
+            if t.starts_with(f) {
+                fence = None;
+            } else {
+                out.push_str(line);
+                out.push('\n');
+            }
+            continue;
+        }
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = Some(&t[..3]);
+            continue;
+        }
+        if t.starts_with('|') && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
+            continue;
+        }
+        let mut l = t;
+        loop {
+            let before = l;
+            if let Some(r) = l.strip_prefix('>') {
+                l = r.trim_start();
+            }
+            let hashes = l.len() - l.trim_start_matches('#').len();
+            if (1..=6).contains(&hashes) && l[hashes..].starts_with(' ') {
+                l = l[hashes..].trim_start();
+            }
+            for m in ["- [ ] ", "- [x] ", "- ", "* ", "+ "] {
+                if let Some(r) = l.strip_prefix(m) {
+                    l = r;
+                }
+            }
+            let digits = l.len() - l.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            if digits > 0 && (l[digits..].starts_with(". ") || l[digits..].starts_with(") ")) {
+                l = l[digits + 2..].trim_start();
+            }
+            if l == before {
+                break;
+            }
+        }
+        out.push_str(&inline_plain(l));
+        out.push('\n');
+    }
+    out
+}
+
+/// One line's inline markdown as it reads: `[text](url)` is its text; code ticks, `**`, `__`,
+/// `~~` and table bars go.
+fn inline_plain(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix("![").or_else(|| rest.strip_prefix('[')) {
+            if let Some(close) = r.find("](") {
+                if let Some(end) = r[close + 2..].find(')') {
+                    out.push_str(&inline_plain(&r[..close]));
+                    rest = &r[close + 2 + end + 1..];
+                    continue;
+                }
+            }
+        }
+        let skip = ["**", "__", "~~", "`"]
+            .iter()
+            .find(|m| rest.starts_with(**m))
+            .map(|m| m.len());
+        if let Some(n) = skip {
+            rest = &rest[n..];
+            continue;
+        }
+        let c = rest.chars().next().unwrap_or(' ');
+        out.push(if c == '|' { ' ' } else { c });
+        rest = &rest[c.len_utf8()..];
+    }
+    out.trim().to_string()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Plain,
+    Markdown,
+}
+
+/// A match in the transcript: the item, which of its texts, where, and its place among that
+/// text's matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FindHit {
+    pub item: usize,
+    pub field: usize,
+    pub start: usize,
+    pub end: usize,
+    pub ord: usize,
+}
+
+/// Every match of `query` in the items' texts, in reading order, `max` at most.
+pub fn search_fields(
+    fields: impl IntoIterator<Item = (usize, Vec<(Kind, String)>)>,
+    query: &str,
+    max: usize,
+) -> Vec<FindHit> {
+    let mut out = Vec::new();
+    if query.trim().is_empty() {
+        return out;
+    }
+    for (item, texts) in fields {
+        if out.len() >= max {
+            break;
+        }
+        let plain: Vec<String> = texts
+            .into_iter()
+            .map(|(k, t)| match k {
+                Kind::Plain => t,
+                Kind::Markdown => plain_markdown(&t),
+            })
+            .collect();
+        let mut ord = (usize::MAX, 0);
+        for h in find_in_texts(&plain, query, max - out.len()) {
+            ord = if ord.0 == h.node {
+                (h.node, ord.1 + 1)
+            } else {
+                (h.node, 0)
+            };
+            out.push(FindHit {
+                item,
+                field: h.node,
+                start: h.start,
+                end: h.end,
+                ord: ord.1,
+            });
+        }
+    }
+    out
+}
+
+/// A sent message's texts in the order its bubble draws them: each quote, the `/command`, then
+/// each part of the text (a mention chip is not searched: an empty text keeps the places).
+pub fn user_fields(text: &str) -> (Vec<String>, Option<String>, Vec<(bool, String)>) {
+    let (quotes, body) = split_quotes(text);
+    let cmd = leading_command(&body);
+    let rest = cmd.as_ref().map_or(body.as_str(), |c| c.rest.as_str());
+    let parts = split_mentions(rest)
+        .into_iter()
+        .map(|p| {
+            if p.mention {
+                (true, p.text)
+            } else {
+                (false, p.text.trim().to_string())
+            }
+        })
+        .collect();
+    (quotes, cmd.map(|c| format!("/{}", c.name)), parts)
+}
+
+/// The tool step's searched texts: its verb and what it ran on, then its output when open.
+pub const TOOL_VERB: usize = 0;
+pub const TOOL_SUBTITLE: usize = 1;
+pub const TOOL_OUTPUT: usize = 2;
+
+/// The find bar and what it found.
+pub(super) struct Find {
+    input: Entity<InputState>,
+    query: String,
+    hits: Vec<FindHit>,
+    cur: Option<usize>,
+    /// What the matches were found in: the query and the transcript's shape.
+    found_for: Option<(String, u64)>,
+    found_at: Option<Instant>,
+    /// A look again once the transcript has been still a moment.
+    again: Option<Task<()>>,
+    /// After typing or a step: the current match is brought into view once found.
+    aim: bool,
+    /// A drawn answer's match to scroll to inside it: (item, field, ord), and since when.
+    reveal: Option<(usize, usize, usize, Instant)>,
+    _sub: Subscription,
+}
+
+/// Answers marked last, by markdown id: for what query and current match, in which rendering.
+type Marks = HashMap<String, (String, Option<usize>, RenderedText)>;
+
+#[derive(Default)]
+pub(super) struct FindBox {
+    bar: Option<Find>,
+    marks: Marks,
+}
+
+impl ChatView {
+    /// Ctrl+F (⌘F): the bar opens, or takes the keys again with its text selected.
+    pub fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.thread.items.is_empty() {
+            return;
+        }
+        if self.find.bar.is_none() {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in chat"));
+            let sub = cx.subscribe_in(
+                &input,
+                window,
+                |this, input, e: &InputEvent, _, cx| match e {
+                    InputEvent::Change => {
+                        let q = input.read(cx).value().to_string();
+                        // Enter can report a change that changed nothing: the place stays.
+                        if let Some(f) = this.find.bar.as_mut().filter(|f| f.query != q) {
+                            f.query = q;
+                            f.cur = Some(0);
+                            f.aim = true;
+                        }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { shift, .. } => this.find_step(!shift, cx),
+                    _ => {}
+                },
+            );
+            self.find.bar = Some(Find {
+                input,
+                query: String::new(),
+                hits: Vec::new(),
+                cur: None,
+                found_for: None,
+                found_at: None,
+                again: None,
+                aim: false,
+                reveal: None,
+                _sub: sub,
+            });
+        }
+        if let Some(f) = &self.find.bar {
+            let input = f.input.clone();
+            input.update(cx, |i, cx| {
+                i.focus(window, cx);
+                i.select_all(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// Esc or ×: the marks go and the box has the keys again.
+    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find.bar = None;
+        self.clear_marks(cx);
+        self.composer.update(cx, |c, cx| c.focus(window, cx));
+        cx.notify();
+    }
+
+    fn clear_marks(&mut self, cx: &mut Context<Self>) {
+        for id in std::mem::take(&mut self.find.marks).into_keys() {
+            if let Some(state) = self.markdown.get(&id) {
+                state.update(cx, |s, cx| s.clear_range_highlights(cx));
+            }
+        }
+    }
+
+    /// Debug builds' script: the query typed into the bar.
+    pub(super) fn debug_find(&mut self, q: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(f) = &mut self.find.bar {
+            let input = f.input.clone();
+            f.query = q.to_string();
+            f.cur = Some(0);
+            f.aim = true;
+            input.update(cx, |i, cx| i.set_value(q.to_string(), window, cx));
+        }
+    }
+
+    pub(super) fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if let Some(f) = &mut self.find.bar {
+            let total = f.hits.len();
+            f.cur = step_find(
+                f.cur.map(|c| c.min(total.saturating_sub(1))),
+                total,
+                forward,
+            );
+            f.aim = true;
+        }
+        cx.notify();
+    }
+
+    /// The transcript's shape: when it changes under an open query, the matches are looked
+    /// for again.
+    fn find_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let items = &self.thread.items;
+        items.len().hash(&mut h);
+        if let Some(last) = items.last() {
+            last.id().hash(&mut h);
+            match last {
+                ChatItem::Assistant { text, .. } | ChatItem::Thinking { text, .. } => {
+                    text.len().hash(&mut h)
+                }
+                ChatItem::Tool(t) => {
+                    t.output.as_ref().map(|o| o.len()).hash(&mut h);
+                    t.subtitle.len().hash(&mut h);
+                }
+                _ => {}
+            }
+        }
+        let mut opened: Vec<&String> = self.x.opened.iter().collect();
+        opened.sort();
+        opened.hash(&mut h);
+        for r in &self.plan.rows {
+            r.folded.hash(&mut h);
+        }
+        h.finish()
+    }
+
+    /// The texts of item `ix` that can be found, as its row shows them.
+    fn find_fields(&self, ix: usize, row: &RowPlan, open: &HashSet<String>) -> Vec<(Kind, String)> {
+        if row.folded || row.skip {
+            return Vec::new();
+        }
+        let Some(item) = self.thread.items.get(ix) else {
+            return Vec::new();
+        };
+        let plain = |t: &str| (Kind::Plain, t.to_string());
+        match item {
+            ChatItem::User { text, .. } => {
+                let (quotes, cmd, parts) = user_fields(text);
+                quotes
+                    .iter()
+                    .map(|q| match super::quotes::quoted_code(q) {
+                        Some((code, _)) => plain(&code),
+                        None => plain(q),
+                    })
+                    .chain(std::iter::once(plain(cmd.as_deref().unwrap_or(""))))
+                    .chain(parts.iter().map(|(m, t)| plain(if *m { "" } else { t })))
+                    .collect()
+            }
+            ChatItem::Assistant { text, .. } => vec![(Kind::Markdown, text.clone())],
+            ChatItem::Thinking { id, text } if open.contains(id) => vec![plain(text)],
+            ChatItem::Tool(t) => {
+                if let Some(plan) = super::plan::plan_of(t) {
+                    return vec![(Kind::Markdown, plan)];
+                }
+                if t.approval.as_ref().is_some_and(|a| a.questions.is_some()) {
+                    return Vec::new();
+                }
+                let cwd = self.setup.cwd.to_string_lossy();
+                let mut out = vec![
+                    plain(tool_verb(t.tool_kind).unwrap_or(&t.name)),
+                    plain(relative_to(&t.subtitle, &cwd)),
+                ];
+                let opened = open.contains(&format!("tool:{}", t.id))
+                    != (t.tool_kind == wraithgrid_chat::ToolKind::Todo);
+                if let (true, Some(o)) = (opened, &t.output) {
+                    out.push(plain(o));
+                }
+                out
+            }
+            ChatItem::Notice { text, .. } => vec![plain(text)],
+            ChatItem::Turn {
+                cost_usd,
+                duration_ms,
+                error,
+                ..
+            } => match error {
+                Some(e) => vec![plain(e)],
+                None => vec![plain(
+                    &turn_footer(*cost_usd, *duration_ms).unwrap_or_default(),
+                )],
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    /// Before the frame: the matches again when the query or the transcript changed (the
+    /// transcript only once it has been still a moment), and the current one into view.
+    pub(super) fn sync_find(&mut self, cx: &mut Context<Self>) {
+        let Some(f) = &self.find.bar else {
+            return;
+        };
+        let key = self.find_key();
+        let query = f.query.clone();
+        let stale = f.found_for.as_ref() != Some(&(query.clone(), key));
+        let same_query = f.found_for.as_ref().is_some_and(|(q, _)| *q == query);
+        let recent = f.found_at.is_some_and(|t| t.elapsed() < RESEARCH);
+        if stale && same_query && recent {
+            // Streaming: look again once it is still.
+            if f.again.is_none() {
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(RESEARCH).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(f) = &mut this.find.bar {
+                            f.again = None;
+                        }
+                        cx.notify();
+                    });
+                });
+                if let Some(f) = &mut self.find.bar {
+                    f.again = Some(task);
+                }
+            }
+        } else if stale {
+            let open = self.x.opened.clone();
+            let plan = &self.plan.rows;
+            let hits = search_fields(
+                (0..self.thread.items.len()).map(|ix| {
+                    let row = plan.get(ix).cloned().unwrap_or_default();
+                    (ix, self.find_fields(ix, &row, &open))
+                }),
+                &query,
+                FIND_MAX,
+            );
+            if let Some(f) = &mut self.find.bar {
+                f.hits = hits;
+                f.found_for = Some((query, key));
+                f.found_at = Some(Instant::now());
+                let total = f.hits.len();
+                f.cur = (total > 0).then(|| f.cur.unwrap_or(0).min(total - 1));
+            }
+        }
+        self.aim_find();
+    }
+
+    /// The current match in view: its row, then (an answer) the line it is on.
+    fn aim_find(&mut self) {
+        let Some(f) = &mut self.find.bar else {
+            return;
+        };
+        if !f.aim || f.found_for.as_ref().is_none_or(|(q, _)| *q != f.query) {
+            return;
+        }
+        f.aim = false;
+        let Some(hit) = f.cur.and_then(|c| f.hits.get(c)).copied() else {
+            return;
+        };
+        let markdown = self
+            .find_fields_kind(hit.item, hit.field)
+            .is_some_and(|k| k == Kind::Markdown);
+        if markdown {
+            if let Some(f) = &mut self.find.bar {
+                f.reveal = Some((hit.item, hit.field, hit.ord, Instant::now()));
+            }
+        }
+        let shown = self
+            .list
+            .bounds_for_item(hit.item)
+            .zip(Some(self.list.viewport_bounds()))
+            .is_some_and(|(b, v)| b.top() >= v.top() && b.bottom() <= v.bottom());
+        if !shown {
+            self.x.unstuck = true;
+            self.list.pause_following_tail();
+            self.list.scroll_to_reveal_item(hit.item);
+        }
+    }
+
+    fn find_fields_kind(&self, ix: usize, _field: usize) -> Option<Kind> {
+        match self.thread.items.get(ix)? {
+            ChatItem::Assistant { .. } => Some(Kind::Markdown),
+            ChatItem::Tool(t) if super::plan::plan_of(t).is_some() => Some(Kind::Markdown),
+            _ => Some(Kind::Plain),
+        }
+    }
+
+    /// The matches in text `field` of item `ix`, and which of them is current.
+    fn hits_in(&self, ix: usize, field: usize) -> (Vec<Range<usize>>, Option<usize>) {
+        let Some(f) = &self.find.bar else {
+            return (Vec::new(), None);
+        };
+        let from = f.hits.partition_point(|h| h.item < ix);
+        let mut out = Vec::new();
+        let mut cur = None;
+        for (k, h) in f.hits[from..].iter().enumerate() {
+            if h.item != ix {
+                break;
+            }
+            if h.field == field {
+                if f.cur == Some(from + k) {
+                    cur = Some(out.len());
+                }
+                out.push(h.start..h.end);
+            }
+        }
+        (out, cur)
+    }
+
+    /// Plain text with its matches marked (all amber, the current one stronger).
+    pub(super) fn marked(&self, ix: usize, field: usize, text: String, cx: &App) -> AnyElement {
+        let (ranges, cur) = self.hits_in(ix, field);
+        // A text drawn otherwise than searched (it changed since): nothing marked that isn't
+        // in it.
+        let fits = |r: &Range<usize>| {
+            r.end <= text.len() && text.is_char_boundary(r.start) && text.is_char_boundary(r.end)
+        };
+        if ranges.is_empty() || !ranges.iter().all(fits) {
+            return text.into_any_element();
+        }
+        let warn = cx.theme().warning;
+        let marks = ranges.into_iter().enumerate().map(|(k, r)| {
+            (
+                r,
+                HighlightStyle {
+                    background_color: Some(warn.opacity(if Some(k) == cur { 0.65 } else { 0.3 })),
+                    ..Default::default()
+                },
+            )
+        });
+        StyledText::new(text)
+            .with_highlights(marks)
+            .into_any_element()
+    }
+
+    /// Whether text `field` of item `ix` has a match (its row draws it marked).
+    pub(super) fn has_hits(&self, ix: usize, field: usize) -> bool {
+        self.find.bar.as_ref().is_some_and(|f| {
+            let from = f.hits.partition_point(|h| h.item < ix);
+            f.hits[from..]
+                .iter()
+                .take_while(|h| h.item == ix)
+                .any(|h| h.field == field)
+        })
+    }
+
+    /// An answer's matches marked in what its view rendered; the current one scrolled to once.
+    pub(super) fn mark_markdown(
+        &mut self,
+        ix: usize,
+        field: usize,
+        id: &str,
+        state: &Entity<TextViewState>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(f) = &self.find.bar else {
+            return;
+        };
+        let query = f.query.clone();
+        let (_, cur) = self.hits_in(ix, field);
+        let rendered = state.read(cx).rendered_text();
+        let reveal = f
+            .reveal
+            .filter(|(i, fl, _, at)| {
+                *i == ix && *fl == field && at.elapsed() < Duration::from_secs(2)
+            })
+            .map(|(_, _, ord, _)| ord);
+        let want = (query.clone(), cur, rendered.clone());
+        let same = self.find.marks.get(id) == Some(&want);
+        if same && reveal.is_none() {
+            return;
+        }
+        let hits = find_in_texts(&[rendered.as_str()], &query, FIND_MAX);
+        let warn = cx.theme().warning;
+        // A match drawn differently than counted: the current mark falls on the nearest one.
+        let cur = cur.map(|c| c.min(hits.len().saturating_sub(1)));
+        if !same {
+            let marks: Vec<RangeHighlight> = hits
+                .iter()
+                .enumerate()
+                .map(|(k, h)| {
+                    RangeHighlight::new(
+                        h.start..h.end,
+                        warn.opacity(if Some(k) == cur { 0.65 } else { 0.3 }),
+                    )
+                })
+                .collect();
+            state.update(cx, |s, cx| {
+                if marks.is_empty() {
+                    s.clear_range_highlights(cx);
+                } else {
+                    let _ = s.set_range_highlights(marks, cx);
+                }
+            });
+            self.find.marks.insert(id.to_string(), want);
+        }
+        if let Some(ord) = reveal {
+            // Not parsed yet: tried again next frame.
+            if let Some(h) = hits.get(ord.min(hits.len().saturating_sub(1))) {
+                let range = h.start..h.end;
+                state.update(cx, |s, cx| {
+                    let _ = s.reveal_range(range, cx);
+                });
+                if let Some(f) = &mut self.find.bar {
+                    f.reveal = None;
+                }
+            }
+        }
+    }
+
+    /// The bar at the chat's top right (`chat-find`): the field, "3 of 12", ↑ ↓ ×.
+    pub(super) fn find_bar(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let f = self.find.bar.as_ref()?;
+        let theme = cx.theme().clone();
+        let total = f.hits.len();
+        let count = if f.query.trim().is_empty() {
+            String::new()
+        } else {
+            find_count(f.cur, total)
+        };
+        let focused = f
+            .input
+            .read(cx)
+            .focus_handle(cx)
+            .contains_focused(window, cx);
+        let button = |id: &'static str, label: &'static str, glyph: &'static str, on: bool| {
+            div()
+                .id(id)
+                .a11y_button(label)
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .text_size(px(12.))
+                .text_color(theme.muted_foreground)
+                .when(on, |d| {
+                    d.cursor_pointer()
+                        .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
+                })
+                .when(!on, |d| d.opacity(0.4))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+                })
+                .child(glyph)
+        };
+        Some(
+            div()
+                .id(SharedString::from(format!("find-{}", self.pane_id)))
+                .role(Role::Search)
+                .aria_label("Find in chat")
+                .occlude()
+                .absolute()
+                .top(px(8.))
+                .right(px(16.))
+                .h(px(32.))
+                .pl(px(10.))
+                .pr(px(4.))
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .rounded(px(10.))
+                .bg(theme.popover)
+                .border_1()
+                .border_color(if focused {
+                    theme.muted_foreground
+                } else {
+                    theme.border
+                })
+                .text_size(px(12.))
+                .capture_action(cx.listener(|this, _: &input::Escape, window, cx| {
+                    this.close_find(window, cx);
+                    cx.stop_propagation();
+                }))
+                .child(
+                    div()
+                        .w(px(180.))
+                        .child(Input::new(&f.input).appearance(false).text_size(px(12.5))),
+                )
+                .child(
+                    div()
+                        .min_w(px(64.))
+                        .px(px(6.))
+                        .text_color(theme.muted_foreground)
+                        .text_right()
+                        .whitespace_nowrap()
+                        .child(count),
+                )
+                .child(
+                    button("find-prev", "Previous (Shift+Enter)", "↑", total > 0)
+                        .on_click(cx.listener(|this, _, _, cx| this.find_step(false, cx))),
+                )
+                .child(
+                    button("find-next", "Next (Enter)", "↓", total > 0)
+                        .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
+                )
+                .child(
+                    button("find-close", "Close (Esc)", "✕", true)
+                        .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // `gpui_kit::*` has a `test` of its own.
+    use core::prelude::v1::test;
+
+    #[test]
+    fn finds_every_place_ignoring_case() {
+        let hits = find_in_texts(&["Order orders", "no", "ORDER"], "order", FIND_MAX);
+        assert_eq!(
+            hits,
+            vec![
+                Hit {
+                    node: 0,
+                    start: 0,
+                    end: 5
+                },
+                Hit {
+                    node: 0,
+                    start: 6,
+                    end: 11
+                },
+                Hit {
+                    node: 2,
+                    start: 0,
+                    end: 5
+                },
+            ]
+        );
+        assert!(find_in_texts(&["x"], "  ", FIND_MAX).is_empty());
+        assert_eq!(find_in_texts(&["aaaa"], "a", 3).len(), 3);
+        // Offsets stay in the original even where lower case would grow it.
+        let h = find_in_texts(&["İx order"], "order", FIND_MAX);
+        assert_eq!(&"İx order"[h[0].start..h[0].end], "order");
+    }
+
+    #[test]
+    fn steps_wrap_and_count_reads() {
+        assert_eq!(step_find(None, 3, true), Some(0));
+        assert_eq!(step_find(None, 3, false), Some(2));
+        assert_eq!(step_find(Some(2), 3, true), Some(0));
+        assert_eq!(step_find(Some(0), 3, false), Some(2));
+        assert_eq!(step_find(Some(1), 0, true), None);
+        assert_eq!(find_count(Some(2), 12), "3 of 12");
+        assert_eq!(find_count(None, 0), "No results");
+        assert_eq!(find_count(Some(0), FIND_MAX), "1 of 999+");
+    }
+
+    #[test]
+    fn markdown_is_searched_as_it_reads() {
+        let md = "### Step\n\n**Fixed.** `GET /orders` [the docs](http://x/orders)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst orders = 1\n```\n- one\n1. two";
+        let plain = plain_markdown(md);
+        assert!(plain.contains("Step\n"));
+        assert!(plain.contains("Fixed. GET /orders the docs"));
+        assert!(!plain.contains("http"));
+        assert!(plain.contains("const orders = 1"));
+        assert!(plain.contains("\none\ntwo\n"));
+        assert!(!plain.contains("---"));
+        let hits = search_fields(
+            [
+                (0, vec![(Kind::Plain, "orders here".to_string())]),
+                (3, vec![(Kind::Markdown, md.to_string())]),
+            ],
+            "orders",
+            FIND_MAX,
+        );
+        assert_eq!(hits.len(), 3);
+        assert_eq!((hits[1].item, hits[1].ord), (3, 0));
+        assert_eq!((hits[2].item, hits[2].ord), (3, 1));
+    }
+
+    #[test]
+    fn a_message_is_searched_as_its_bubble_draws_it() {
+        let (quotes, cmd, parts) = user_fields("> quoted\n\n/review look at @src/a.ts now");
+        assert_eq!(quotes, ["quoted"]);
+        assert_eq!(cmd.as_deref(), Some("/review"));
+        assert_eq!(parts[0], (false, "look at".to_string()));
+        assert!(parts[1].0);
+        assert_eq!(parts[2], (false, "now".to_string()));
+    }
+}

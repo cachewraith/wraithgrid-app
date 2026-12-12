@@ -1,0 +1,840 @@
+//! The conversation itself (`Item`, `ToolCard`, `ApprovalBar` and the first screen of
+//! ChatView.tsx): messages with their chips and images, answers with Copy, tool calls as a
+//! line that opens, notices and turn footers, the working line, and the approval pinned over
+//! the box. How each row is worded is the chat crate's `present` module.
+
+use std::sync::Arc;
+
+use gpui_kit::base::SelectableText;
+use gpui_kit::component::text::TextView;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use wraithgrid_chat::present::{
+    plain_first_line, relative_to, tool_glyph, tool_state, tool_verb, turn_footer, ToolState,
+};
+use wraithgrid_chat::{ApprovalDecision, ChatItem, ItemLevel, ToolItem, ToolKind, ToolPreview};
+
+use super::ChatView;
+use crate::a11y::A11y as _;
+
+/// How long streamed text must stop growing before the working line shows under it again
+/// (#129): the turn goes on unseen (e.g. Claude writing a big tool call).
+pub(super) const TEXT_QUIET_MS: i64 = 1200;
+
+/// A saved thumbnail (`data:image/png;base64,…`) as an image to draw.
+fn decode_thumb(url: &str) -> Option<Arc<Image>> {
+    use base64::Engine as _;
+    let (head, data) = url.split_once(";base64,")?;
+    let format = match head.strip_prefix("data:image/")? {
+        "png" => ImageFormat::Png,
+        "jpeg" => ImageFormat::Jpeg,
+        "gif" => ImageFormat::Gif,
+        "webp" => ImageFormat::Webp,
+        _ => return None,
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    Some(Arc::new(Image::from_bytes(format, bytes)))
+}
+
+/// A small "Copy" in a code block's corner.
+pub(super) fn code_copy(code: SharedString, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .id("copy")
+        .a11y_button("Copy code")
+        .px_2()
+        .py(px(1.))
+        .rounded_md()
+        .text_xs()
+        .cursor_pointer()
+        .text_color(theme.muted_foreground)
+        .hover(|d| d.bg(theme.secondary))
+        .child("Copy")
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()))
+        })
+        .into_any_element()
+}
+
+impl ChatView {
+    /// Claude asked questions and waits on them (the box dims; the card is above it).
+    pub(super) fn asking(&self) -> bool {
+        self.thread.busy
+            && self
+                .thread
+                .pending_approval()
+                .is_some_and(|t| t.approval.as_ref().is_some_and(|a| a.questions.is_some()))
+    }
+
+    /// The tool call waiting on Allow / Deny: only while its turn runs.
+    fn pending_tool(&self) -> Option<ToolItem> {
+        self.thread
+            .busy
+            .then(|| self.thread.pending_approval())
+            .flatten()
+            .filter(|t| t.approval.as_ref().is_some_and(|a| a.questions.is_none()))
+            .cloned()
+    }
+
+    /// Each item of the conversation as a row; items that draw nothing have no row (and no
+    /// gap).
+    pub(super) fn transcript_row(
+        &mut self,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let busy = self.thread.busy;
+        let last = self.thread.items.len().checked_sub(1);
+        let item = self.thread.items.get(ix)?.clone();
+        let streaming = (busy && Some(ix) == last)
+            .then(|| match &item {
+                ChatItem::Assistant { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .flatten();
+        {
+            let item = &item;
+            let row = match item {
+                ChatItem::User {
+                    id,
+                    text,
+                    images,
+                    thumbs,
+                } => Some(self.user_row(ix, id, text, *images, thumbs.as_deref(), cx)),
+                ChatItem::Assistant { id, text } => {
+                    Some(self.answer_row(ix, id, text, streaming.as_ref() == Some(id), cx))
+                }
+                ChatItem::Thinking { id, text } => {
+                    (!text.trim().is_empty()).then(|| self.thinking(ix, id, text, cx))
+                }
+                ChatItem::Tool(t) => Some(match super::plan::plan_of(t) {
+                    Some(plan) => {
+                        let live = self.plan.rows.get(ix).is_some_and(|r| r.current);
+                        self.plan_card(ix, t, &plan, live, cx)
+                    }
+                    None => self.tool_card(ix, t, busy, cx),
+                }),
+                ChatItem::Notice { level, text, .. } => Some(self.notice(ix, *level, text, cx)),
+                ChatItem::Turn {
+                    cost_usd,
+                    duration_ms,
+                    error,
+                    ..
+                } => {
+                    let foot = match error {
+                        Some(e) => Some(self.notice(ix, ItemLevel::Error, e, cx)),
+                        None => turn_footer(*cost_usd, *duration_ms).map(|line| {
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(self.marked(ix, 0, line, cx))
+                                .into_any_element()
+                        }),
+                    };
+                    let files = self.turn_files(ix, cx);
+                    match (files, foot) {
+                        (None, None) => None,
+                        (f, foot) => Some(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .children(f)
+                                .children(foot)
+                                .into_any_element(),
+                        ),
+                    }
+                }
+                ChatItem::Handoff {
+                    id,
+                    text,
+                    messages,
+                    from_cli,
+                    to_cli,
+                    divider,
+                } => Some(self.handoff(id, text, *messages, from_cli, to_cli, divider, cx)),
+            };
+            row
+        }
+    }
+
+    /// A sent message: the quotes it replies to above the bubble (#184), then its images and
+    /// the text with `/command` and `@path` as chips (`UserText`); the text can be selected.
+    fn user_row(
+        &mut self,
+        ix: usize,
+        id: &str,
+        text: &str,
+        images: u64,
+        thumbs: Option<&[String]>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let (quotes, cmd, text_parts) = super::find::user_fields(text);
+        let shown = self.x.sent.get(id).cloned().or_else(|| {
+            let thumbs = thumbs?;
+            Some(
+                self.x
+                    .thumbs
+                    .entry(id.to_string())
+                    .or_insert_with(|| thumbs.iter().filter_map(|t| decode_thumb(t)).collect())
+                    .clone(),
+            )
+        });
+        let shown = shown.filter(|s| !s.is_empty());
+        let tiles = shown.as_ref().map(|list| {
+            let n = list.len();
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .children(list.iter().enumerate().map(|(i, image)| {
+                    let all = list.clone();
+                    div()
+                        .id(SharedString::from(format!("sent-{id}-{i}")))
+                        .a11y_button(format!("Open image {} of {n}", i + 1))
+                        .size(px(if n == 1 { 160. } else { 72. }))
+                        .rounded_md()
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(theme.border)
+                        .cursor_pointer()
+                        .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_viewer(all.clone(), i, window, cx)
+                        }))
+                }))
+        });
+        // Saved before thumbnails, or still being made: the count.
+        let count = (shown.is_none() && images > 0).then(|| {
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(format!(
+                    "{images} image{}",
+                    if images == 1 { "" } else { "s" }
+                ))
+        });
+        let chip = |label: String, mention: bool| {
+            div()
+                .flex_none()
+                .px_1()
+                .rounded_sm()
+                .bg(if mention {
+                    theme.info.opacity(0.15)
+                } else {
+                    theme.primary.opacity(0.15)
+                })
+                .font_family(crate::terminal::mono(cx))
+                .text_sm()
+                .child(label)
+        };
+        // The texts' places as find counts them: the quotes, the command, then the parts.
+        let q = quotes.len();
+        let mut parts: Vec<AnyElement> = Vec::new();
+        if let Some(c) = cmd {
+            parts.push(chip(c, false).into_any_element());
+        }
+        for (k, (mention, part)) in text_parts.into_iter().enumerate() {
+            let field = q + 1 + k;
+            parts.push(if mention {
+                chip(part, true).into_any_element()
+            } else if part.is_empty() {
+                continue;
+            } else if self.has_hits(ix, field) {
+                // Marked while find shows its matches; selectable again once it closes.
+                self.marked(ix, field, part, cx)
+            } else {
+                SelectableText::new(SharedString::from(format!("utext-{id}-{k}")), part)
+                    .into_any_element()
+            });
+        }
+        let cards = (!quotes.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap(px(3.))
+                .max_w_full()
+                .children(
+                    quotes
+                        .into_iter()
+                        .enumerate()
+                        .map(|(k, quote)| self.sent_quote(ix, id, k, quote, cx)),
+                )
+        });
+        let bubble = (!parts.is_empty() || tiles.is_some() || count.is_some() || cards.is_none())
+            .then(|| {
+                div()
+                    .max_w_full()
+                    .px_4()
+                    .py(px(9.))
+                    .rounded(px(18.))
+                    .bg(theme.muted)
+                    .text_size(px(14.))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(tiles)
+                    .children(count)
+                    .when(!parts.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_baseline()
+                                .gap_x_1()
+                                .children(parts),
+                        )
+                    })
+            });
+        div()
+            .flex()
+            .justify_end()
+            .child(
+                div()
+                    .max_w(relative(0.85))
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap_1()
+                    .children(cards)
+                    .children(bubble),
+            )
+            .into_any_element()
+    }
+
+    /// An answer: markdown with Copy on each code block, and "Copy answer" once it is done.
+    fn answer_row(
+        &mut self,
+        ix: usize,
+        id: &str,
+        text: &str,
+        streaming: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let state = self.markdown(id, text, cx);
+        self.mark_markdown(ix, 0, id, &state, cx);
+        let theme = cx.theme().clone();
+        let copied = self.x.copied.as_deref() == Some(id);
+        let (key, whole) = (id.to_string(), text.to_string());
+        let group = SharedString::from(format!("ans-{id}"));
+        div()
+            .group(group.clone())
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_size(px(14.))
+            .line_height(relative(1.65))
+            .child(
+                TextView::new(&state)
+                    .selectable(true)
+                    .code_block_actions(|block, _, cx| code_copy(block.code(), cx)),
+            )
+            .when(!streaming && !text.trim().is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .invisible()
+                        .group_hover(group, |d| d.visible())
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("copy-{id}")))
+                                .a11y_button("Copy answer")
+                                .px_1()
+                                .rounded_sm()
+                                .text_xs()
+                                .cursor_pointer()
+                                .text_color(theme.muted_foreground)
+                                .hover(|d| d.bg(theme.secondary))
+                                .child(if copied { "✓ Copied" } else { "Copy" })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(whole.clone()));
+                                    this.flash_copied(key.clone(), cx);
+                                })),
+                        ),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// The Copy button shows a tick for a moment.
+    pub(super) fn flash_copied(&mut self, id: String, cx: &mut Context<Self>) {
+        self.x.copied = Some(id.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(1200))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.x.copied.as_deref() == Some(id.as_str()) {
+                    this.x.copied = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// A notice: a line across the chat, or a boxed note (`cnote`).
+    fn notice(
+        &self,
+        ix: usize,
+        level: ItemLevel,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let marked = self.marked(ix, 0, text.to_string(), cx);
+        let theme = cx.theme();
+        match level {
+            ItemLevel::Divider => div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(div().flex_1().h(px(1.)).bg(theme.border))
+                .child(marked)
+                .child(div().flex_1().h(px(1.)).bg(theme.border))
+                .into_any_element(),
+            ItemLevel::Error => div()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.danger.opacity(0.4))
+                .bg(theme.danger.opacity(0.08))
+                .text_sm()
+                .text_color(theme.danger)
+                .child(marked)
+                .into_any_element(),
+            ItemLevel::Info => div()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .bg(theme.secondary)
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(marked)
+                .into_any_element(),
+        }
+    }
+
+    /// A tool's input, as the card (and the approval bar) shows it, in a box that scrolls
+    /// past a height.
+    fn preview(&self, key: &str, p: &ToolPreview, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let mono = crate::terminal::mono(cx);
+        let boxed = |id: String| {
+            div()
+                .id(SharedString::from(id))
+                .max_h(px(320.))
+                .overflow_y_scroll()
+                .rounded_md()
+                .font_family(mono.clone())
+                .text_xs()
+        };
+        match p {
+            ToolPreview::Code { text } => boxed(format!("code-{key}"))
+                .p_2()
+                .bg(theme.secondary)
+                .child(text.clone())
+                .into_any_element(),
+            ToolPreview::Diff {
+                path,
+                before,
+                after,
+            } => {
+                // Lines wrap rather than run out of the card.
+                let lines = before
+                    .lines()
+                    .map(|l| (false, l))
+                    .chain(after.lines().map(|l| (true, l)))
+                    .map(|(add, l)| {
+                        div()
+                            .px_2()
+                            .flex()
+                            .gap_1()
+                            .bg(if add {
+                                theme.success.opacity(0.12)
+                            } else {
+                                theme.danger.opacity(0.12)
+                            })
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(theme.muted_foreground)
+                                    .child(if add { "+" } else { "-" }),
+                            )
+                            .child(div().flex_1().min_w_0().child(l.to_string()))
+                    });
+                boxed(format!("diff-{key}"))
+                    .border_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .px_2()
+                            .py_1()
+                            .text_color(theme.muted_foreground)
+                            .child(path.clone()),
+                    )
+                    .children(lines)
+                    .into_any_element()
+            }
+            ToolPreview::Todos { items } => div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .text_size(px(13.))
+                .children(items.iter().map(|i| {
+                    use wraithgrid_chat::TodoStatus as S;
+                    // Done: a muted tick; the one in progress: a filled dot; the rest: a dot.
+                    let (mark, mark_color) = match i.status {
+                        S::Done => ("✓", theme.success),
+                        S::Active => ("•", theme.foreground),
+                        S::Pending => ("•", theme.muted_foreground),
+                    };
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_color(if i.status == S::Active {
+                            theme.foreground
+                        } else {
+                            theme.muted_foreground
+                        })
+                        .child(div().w(px(14.)).text_color(mark_color).child(mark))
+                        .child(i.text.clone())
+                }))
+                .into_any_element(),
+        }
+    }
+
+    /// One tool call (`ToolCard`): a line (mark, verb, path, state, chevron) that opens to its
+    /// input and output. Closed by default, except the task list.
+    fn tool_card(
+        &mut self,
+        ix: usize,
+        t: &ToolItem,
+        live: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use super::find::{TOOL_OUTPUT, TOOL_SUBTITLE, TOOL_VERB};
+        let theme = cx.theme().clone();
+        let state = tool_state(t, live);
+        // Claude's questions (#127): one quiet line; the questions are in the card below.
+        if let Some(asked) = t
+            .approval
+            .as_ref()
+            .and_then(|a| a.questions.as_ref().map(|q| q.len()))
+            .filter(|n| *n > 0)
+        {
+            let waiting = state == ToolState::Waiting;
+            let word = match t.approval.as_ref().and_then(|a| a.decided) {
+                _ if waiting => "waiting for you",
+                Some(ApprovalDecision::Deny) => "skipped",
+                Some(_) => "answered",
+                None => "",
+            };
+            return div()
+                .px_2()
+                .py_1()
+                .flex()
+                .gap_2()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child("?")
+                .child(div().flex_1().child(format!(
+                    "Claude {} {asked} {}",
+                    if waiting { "asks" } else { "asked" },
+                    if asked == 1 { "question" } else { "questions" }
+                )))
+                .child(div().text_xs().child(word))
+                .into_any_element();
+        }
+        let key = format!("tool:{}", t.id);
+        let has_body = t.preview.is_some()
+            || t.output.as_ref().is_some_and(|o| !o.trim().is_empty())
+            || t.result.is_some();
+        // A task list starts open; "opened" then means closed.
+        let open = has_body && (self.x.opened.contains(&key) != (t.tool_kind == ToolKind::Todo));
+        let cwd = self.setup.cwd.to_string_lossy().into_owned();
+        let subtitle = relative_to(&t.subtitle, &cwd).to_string();
+        let name = tool_verb(t.tool_kind).unwrap_or(&t.name).to_string();
+        let state_el = {
+            let (text, color) = match state {
+                ToolState::Running => ("running…", theme.muted_foreground),
+                ToolState::Waiting => ("needs approval", theme.warning),
+                ToolState::Stopped => ("stopped", theme.muted_foreground),
+                ToolState::Denied => ("✕ denied", theme.danger),
+                ToolState::Error => ("✕", theme.danger),
+                // Done is quiet: color only for state that needs a look.
+                ToolState::Done => ("✓", theme.muted_foreground),
+            };
+            div().flex_none().text_xs().text_color(color).child(text)
+        };
+        let decided = match t.approval.as_ref().and_then(|a| a.decided) {
+            Some(ApprovalDecision::Allow) => Some("allowed"),
+            Some(ApprovalDecision::Always) => Some("always allowed"),
+            _ => None,
+        };
+        let head_key = key.clone();
+        let header = div()
+            .id(SharedString::from(format!("toolh-{}", t.id)))
+            .role(Role::Button)
+            .aria_label(format!("{name} {subtitle}"))
+            .when(has_body, |d| d.aria_expanded(open))
+            .h(px(30.))
+            .px_2()
+            .rounded_md()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_size(px(13.))
+            .when(has_body, |d| {
+                d.cursor_pointer()
+                    .hover(|d| d.bg(theme.secondary))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&head_key, cx)))
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(14.))
+                    .text_color(theme.muted_foreground)
+                    .child(tool_glyph(t.tool_kind)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(theme.muted_foreground)
+                    .child(self.marked(ix, TOOL_VERB, name, cx)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(crate::terminal::mono(cx))
+                    .text_size(px(12.5))
+                    .text_color(theme.foreground)
+                    .child(self.marked(ix, TOOL_SUBTITLE, subtitle, cx)),
+            )
+            .when_some(decided, |d, s| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(s),
+                )
+            })
+            .child(state_el)
+            .when(has_body && open, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child("▾"),
+                )
+            });
+        // A task's result, closed: its first line, which opens the card.
+        let peek = t.result.as_ref().filter(|_| !open).map(|r| {
+            let open_key = key.clone();
+            div()
+                .id(SharedString::from(format!("toolr-{}", t.id)))
+                .px_2()
+                .pb_1()
+                .truncate()
+                .text_xs()
+                .cursor_pointer()
+                .text_color(if r.ok {
+                    theme.muted_foreground
+                } else {
+                    theme.danger
+                })
+                .child(plain_first_line(&r.text))
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&open_key, cx)))
+        });
+        let body = open.then(|| {
+            let preview = t.preview.as_ref().map(|p| self.preview(&t.id, p, cx));
+            let output = t.output.as_ref().filter(|o| !o.trim().is_empty()).map(|o| {
+                div()
+                    .id(SharedString::from(format!("out-{}", t.id)))
+                    .max_h(px(320.))
+                    .overflow_y_scroll()
+                    .p_2()
+                    .rounded_md()
+                    .bg(theme.secondary)
+                    .font_family(crate::terminal::mono(cx))
+                    .text_xs()
+                    .when(t.is_error, |d| d.text_color(theme.danger))
+                    .child(self.marked(ix, TOOL_OUTPUT, o.clone(), cx))
+            });
+            let result = t.result.as_ref().map(|r| {
+                let state = self.markdown(&format!("res:{}", t.id), &r.text, cx);
+                div()
+                    .text_sm()
+                    .when(!r.ok, |d| d.text_color(theme.danger))
+                    .child(
+                        TextView::new(&state)
+                            .selectable(true)
+                            .code_block_actions(|block, _, cx| code_copy(block.code(), cx)),
+                    )
+            });
+            div()
+                .px_2()
+                .pb_2()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .children(preview)
+                .children(output)
+                .children(result)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .child(header)
+            .children(peek)
+            .children(body.map(|b| b.pl(px(30.))))
+            .into_any_element()
+    }
+
+    /// The question over the box while the agent waits to run a tool (`ApprovalBar`).
+    pub(super) fn approval_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = self.pending_tool()?;
+        let a = t.approval.clone()?;
+        let theme = cx.theme().clone();
+        // A proposed plan: the plan card above shows it; approving it leaves plan mode.
+        let is_plan = super::plan::is_plan_tool(&t.name);
+        let preview = t
+            .preview
+            .as_ref()
+            .filter(|p| !is_plan && !matches!(p, ToolPreview::Todos { .. }))
+            .map(|p| self.preview(&format!("ask-{}", t.id), p, cx));
+        let (verb, what, sub, yes, no) = if is_plan {
+            (
+                "Approve the ",
+                "plan?".to_string(),
+                "It leaves plan mode and starts on it.".to_string(),
+                "Approve",
+                "Keep planning",
+            )
+        } else {
+            (
+                "Allow ",
+                format!("{}?", t.name),
+                t.subtitle.clone(),
+                "Allow",
+                "Deny",
+            )
+        };
+        let button = |id: String, label: &'static str, primary: bool| {
+            div()
+                .id(SharedString::from(id))
+                .a11y_button(label)
+                .h(px(32.))
+                .px_3()
+                .flex()
+                .items_center()
+                .rounded_lg()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                // The solid button: near-white on dark, near-black on light (`--solid`).
+                .when(primary, |d| {
+                    d.bg(theme.foreground)
+                        .text_color(theme.background)
+                        .hover(|d| d.opacity(0.9))
+                })
+                .when(!primary, |d| {
+                    d.text_color(theme.muted_foreground)
+                        .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
+                })
+                .child(label)
+        };
+        let (allow, always, deny) = (a.req_id.clone(), a.req_id.clone(), a.req_id.clone());
+        Some(
+            div()
+                .id(SharedString::from(format!("ask-{}", self.pane_id)))
+                .role(Role::AlertDialog)
+                .aria_label(format!("{verb}{what}"))
+                .mb_2()
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .rounded(px(16.))
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.popover)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(theme.warning)
+                                .child(if is_plan {
+                                    "☰"
+                                } else {
+                                    tool_glyph(t.tool_kind)
+                                }),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .child(verb)
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child(what))
+                                .flex(),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme.muted_foreground)
+                                .child(sub),
+                        ),
+                )
+                .children(preview)
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(button(format!("allow-{}", a.req_id), yes, true).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.approve(allow.clone(), ApprovalDecision::Allow, cx)
+                            }),
+                        ))
+                        .when(a.can_always, |d| {
+                            d.child(
+                                button(format!("always-{}", a.req_id), "Always allow", false)
+                                    .tooltip(|window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(
+                                            "Allow, and remember it the way the agent suggests",
+                                        )
+                                        .build(window, cx)
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.approve(always.clone(), ApprovalDecision::Always, cx)
+                                    })),
+                            )
+                        })
+                        .child(div().flex_1())
+                        .child(button(format!("deny-{}", a.req_id), no, false).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.approve(deny.clone(), ApprovalDecision::Deny, cx)
+                            }),
+                        )),
+                )
+                .into_any_element(),
+        )
+    }
+}

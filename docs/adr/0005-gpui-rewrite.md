@@ -1,6 +1,7 @@
 # ADR 0005: Rewrite the desktop app in Rust with GPUI
 
-- Status: **Rejected** (2026-11-27): the Tauri app (desktop-rs) ships instead, and the GPUI
+- Status: **Reopened** (2026-12-12): revived on feat/gpui-carbon-20261212 with the current
+  Carbon look and a virtualized chat (see DECISIONS 2026-12-12). Was: **Rejected** (2026-11-27): the Tauri app (desktop-rs) ships instead, and the GPUI
   app (`app-rs/crates/app`) and `gpui-spike/` were removed; both stay in git history and on
   feat/gpui-rewrite-20261112. Was: Proposed (2026-11-12), issue #166.
 

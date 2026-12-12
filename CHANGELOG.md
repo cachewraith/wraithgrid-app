@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-12
+
+- [gpui] GPUI rewrite revived on feat/gpui-carbon-20261212: `app-rs/crates/app` restored from 4d5785a^ and built against today's crates (keymap entries + `when`, `git_diff` whitespace flag, beta update channel, new `Pane` fields); version 2.16.0 (files: app-rs/crates/app/**, app-rs/Cargo.lock)
+- [gpui] Chat transcript is a virtualized GPUI `list` (only rows in view are laid out; follows the end until the reader scrolls up); a sidebar toggle on a 1000-item chat: first frame 10.9 ms vs 10.4 ms for an empty chat (debug, Xvfb), where the Tauri app took 221 ms (files: chat_view.rs, chat_view/{transcript,extras}.rs, shell/bench.rs)
+- [gpui] Current look in GPUI: 760px reading column, quiet tool rows, user bubble, hover Copy, composer card with round send/stop, approval card (solid Allow, plain Deny), task list marks, flat markdown tables; run folding ("Ran 2 commands") + step timeline ported from lib/chat-steps.ts with tests (files: chat_view/{steps,timeline,transcript,pickers,extras}.rs, theme.rs)
+- [gpui] Window shell restyled to the Carbon look: sidebar order (Running row, usage + account at the bottom), plain top bar, panes on one rounded sheet, hairline pane splits, status bar off by default, quiet update text (files: shell.rs, shell/{sidebar,top_bar,status_bar,icons}.rs)
+- [gpui] Wraithgrid account in GPUI: session load/rotate (start + daily), sign-in gate with email/password and Google/GitHub in the browser; create account / reset open the web app (files: cloud.rs, auth_gate.rs, shell.rs, Cargo.toml)
+- [gpui] Running page (chats/terminals/dev servers, Stop / Stop idle / Stop all, peek viewer), sidebar styles List/Cards/Compact, pinned/settled/snoozed chats with Undo, update bar (Update now · What's new · Later) (files: running_view.rs, chat_places.rs, shell/{running,update_bar}.rs, shell/sidebar/chats.rs, shell.rs, shell/sidebar.rs)
+- [gpui] Settings as grouped pages with search and every 2.16 row, Keyboard page (keys + where it works, record/reset), account menu with Profile/Feedback/Sign out, usage totals 24h/7d/30d/90d (files: settings.rs, settings/*.rs, profile.rs, shell/account.rs, usage_view.rs, cloud.rs, about_view.rs)
+- [gpui] Chat: find in chat (Ctrl+F), drafts + stash (Ctrl+S), plan card, "N files changed" with inline diffs, reply quote cards, Working line/logo, first screen (files: chat_view/{find,drafts,plan,files,quotes,first,working,script}.rs, chat_view.rs, transcript.rs, extras.rs)
+- [perf] Found why a sidebar toggle lags on long chats in the Tauri app: `.main`/`.pane` size containers make WebKitGTK restyle the whole chat on every width change (221 ms first frame at 1000 items). A fix (breakpoints as `data-mw`/`data-pw` attributes, 10 ms) is stashed on main as "sidebar lag fix", not applied (files: none on this branch)
+
 ## 2026-12-10
 
 - [ci] build.yml e2e green again: usage.spec picks the Spend tables by their section and checks the new per-account table; the Usage range buttons have full accessible names ("30 days", not "30d") (files: tests/e2e/usage.spec.ts, src/renderer/components/UsageView.tsx)
