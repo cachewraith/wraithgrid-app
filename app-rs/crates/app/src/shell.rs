@@ -772,6 +772,14 @@ impl Shell {
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.config().clone();
         let palette = cx.new(|cx| Palette::new(&config, window, cx));
+        let statuses = self.pane_statuses();
+        let chat = self.palette_chat();
+        palette.update(cx, |p, _| {
+            p.add_statuses(&statuses);
+            if let Some(chat) = chat {
+                p.add_chat_commands(chat);
+            }
+        });
         self.add_git_commands(&palette, cx);
         cx.subscribe_in(
             &palette,
@@ -853,6 +861,10 @@ impl Shell {
                         let id = this.add_pane(None, Some(account), cwd, vec![], false, true, cx);
                         this.focused = Some(id);
                     }
+                    PaletteCommand::TogglePin(id) => this.toggle_pin(&id, cx),
+                    PaletteCommand::Settle(id) => this.settle_pane(&id, cx),
+                    PaletteCommand::Wake(id) => this.wake_pane(&id, cx),
+                    PaletteCommand::Snooze(id, at) => this.snooze_pane(&id, at, cx),
                 }
                 this.close_modal(window, cx);
             },
@@ -903,7 +915,15 @@ impl Shell {
         }
         match std::env::var("WRAITHGRID_OPEN").as_deref() {
             Ok("new-pane") => self.open_new_pane(window, cx),
-            Ok("palette") => self.open_palette(window, cx),
+            // Once the chats are up and one is focused, as a real Ctrl+K would find them.
+            Ok("palette") => cx
+                .spawn_in(window, async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(1500))
+                        .await;
+                    let _ = this.update_in(cx, |this, window, cx| this.open_palette(window, cx));
+                })
+                .detach(),
             Ok("settings") => self.open_settings(window, cx),
             Ok(what @ ("theme-editor" | "themes")) => {
                 self.open_settings(window, cx);

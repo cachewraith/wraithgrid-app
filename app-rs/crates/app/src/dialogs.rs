@@ -1428,6 +1428,25 @@ pub enum PaletteCommand {
         account: String,
         cwd: String,
     },
+    /// The focused chat (`CommandPalette.tsx`): pin or unpin, settle, back to the list, or
+    /// snooze until a preset's time (ms).
+    TogglePin(String),
+    Settle(String),
+    Wake(String),
+    Snooze(String, i64),
+}
+
+/// The focused chat, as the palette offers its commands.
+pub struct PaletteChat {
+    pub id: String,
+    pub title: String,
+    pub project: String,
+    pub pinned: bool,
+    /// Settled or snoozed: the palette offers "Back to the list".
+    pub snoozed: bool,
+    pub settled: bool,
+    /// The snooze presets from now: label and wake time (ms), and that time as written.
+    pub snooze: Vec<(String, i64, String)>,
 }
 
 /// What a palette row does.
@@ -1437,6 +1456,8 @@ enum Does {
     Command(PaletteCommand),
     /// "Switch project…": the same list, projects only.
     SwitchProject,
+    /// "Snooze chat…": the list becomes that chat's snooze presets.
+    SnoozeMenu,
 }
 
 pub enum PaletteEvent {
@@ -1470,6 +1491,8 @@ enum Mark {
     Icon(&'static str),
     /// A name's initial (`Initial`): an account, or `$` for a shell.
     Initial(String),
+    /// A project's own icon (`ProjectIcon`), the folder when it has none.
+    Project(String),
 }
 
 struct Item {
@@ -1513,8 +1536,13 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::SetTheme { dark: true } => "Moon",
             PaletteCommand::SetTheme { dark: false } => "Sun",
             PaletteCommand::NewPaneAs { .. } => "Chat",
+            PaletteCommand::TogglePin(_) => "Pin",
+            PaletteCommand::Settle(_) => "Settle",
+            PaletteCommand::Wake(_) => "ArrowUp",
+            PaletteCommand::Snooze(..) => "Snooze",
         },
         Does::SwitchProject => "Sidebar",
+        Does::SnoozeMenu => "Snooze",
     };
     Mark::Icon(name)
 }
@@ -1537,15 +1565,85 @@ fn hint_for(action: &Does, keys: &[(ShortcutId, String)]) -> String {
         .unwrap_or_default()
 }
 
+/// The focused chat's palette rows, and the snooze presets' rows for "Snooze chat…"'s second
+/// step (`CommandPalette.tsx`, `snoozeItemsFor`).
+fn chat_items(chat: PaletteChat) -> (Vec<Item>, Vec<Item>) {
+    let command = |label: String, detail: String, action: Does| Item {
+        group: Group::Commands,
+        label,
+        detail,
+        mark: mark_for(&action),
+        hint: String::new(),
+        action,
+    };
+    let id = chat.id.clone();
+    let pin = command(
+        format!(
+            "{} chat: {}",
+            if chat.pinned { "Unpin" } else { "Pin" },
+            chat.title
+        ),
+        chat.project.clone(),
+        Does::Command(PaletteCommand::TogglePin(id.clone())),
+    );
+    let place = if chat.settled || chat.snoozed {
+        command(
+            format!("Back to the list: {}", chat.title),
+            if chat.snoozed { "snoozed" } else { "settled" }.into(),
+            Does::Command(PaletteCommand::Wake(id.clone())),
+        )
+    } else {
+        command(
+            format!("Settle chat: {}", chat.title),
+            "done for now; back on its next turn".into(),
+            Does::Command(PaletteCommand::Settle(id.clone())),
+        )
+    };
+    let snooze_menu = command(
+        "Snooze chat…".into(),
+        format!("{}: hide it until later", chat.title),
+        Does::SnoozeMenu,
+    );
+    let presets = chat
+        .snooze
+        .into_iter()
+        .map(|(label, at, when)| {
+            command(
+                format!("Snooze until {}", label.to_lowercase()),
+                when,
+                Does::Command(PaletteCommand::Snooze(id.clone(), at)),
+            )
+        })
+        .collect();
+    (vec![pin, place, snooze_menu], presets)
+}
+
 pub struct Palette {
     query: Entity<InputState>,
     items: Vec<Item>,
     selected: usize,
     /// "Switch project…": only projects are listed.
     projects_only: bool,
+    /// "Snooze chat…" picked: the list is that chat's presets (`snoozeItemsFor`).
+    snooze_items: Vec<Item>,
+    snoozing: bool,
     scroll: ScrollHandle,
     focus: ModalFocus,
     _subscription: Subscription,
+}
+
+/// `PANE_STATUS_LABEL`: the word a pane row ends on.
+pub(crate) fn pane_status_label(s: &str) -> &'static str {
+    match s {
+        "starting" => "starting",
+        "running" => "running",
+        "background" => "in background",
+        "done" => "done",
+        "approval" => "needs approval",
+        "exited" => "exited",
+        "login" => "login needed",
+        _ => "idle",
+    }
 }
 
 /// `matches` (lib/search.ts): every word of `query` appears in `text` (case-insensitive).
@@ -1677,7 +1775,7 @@ impl Palette {
         }
         for w in &config.workspaces {
             items.push(Item {
-                mark: Mark::Icon("Folder"),
+                mark: Mark::Project(w.icon.clone()),
                 hint: String::new(),
                 group: Group::Projects,
                 label: w.name.clone(),
@@ -1729,9 +1827,48 @@ impl Palette {
             items,
             selected: 0,
             projects_only: false,
+            snooze_items: Vec::new(),
+            snoozing: false,
             scroll: ScrollHandle::new(),
             focus: ModalFocus::child_first(),
             _subscription: sub,
+        }
+    }
+
+    /// Each pane row's status word after its account and project ("· idle",
+    /// `PANE_STATUS_LABEL`).
+    pub fn add_statuses(&mut self, statuses: &std::collections::HashMap<String, &'static str>) {
+        for item in &mut self.items {
+            if let Does::Run(PaletteAction::FocusPane { pane, .. }) = &item.action {
+                if let Some(s) = statuses.get(pane) {
+                    item.detail = format!("{} · {}", item.detail, pane_status_label(s));
+                }
+            }
+        }
+    }
+
+    /// The focused chat's commands after Show changes (`CommandPalette.tsx`): Pin or Unpin,
+    /// Settle (or Back to the list while settled or snoozed), and Snooze chat… with its presets
+    /// as a second step. Called before `add_git_commands`, which goes in front of them.
+    pub fn add_chat_commands(&mut self, chat: PaletteChat) {
+        let at = self
+            .items
+            .iter()
+            .position(|i| i.action == Does::Run(PaletteAction::Changes))
+            .map_or(self.items.len(), |i| i + 1);
+        let (add, snooze) = chat_items(chat);
+        for (n, item) in add.into_iter().enumerate() {
+            self.items.insert(at + n, item);
+        }
+        self.snooze_items = snooze;
+    }
+
+    /// The rows on show: the snooze presets after "Snooze chat…", else everything.
+    fn list(&self) -> &[Item] {
+        if self.snoozing {
+            &self.snooze_items
+        } else {
+            &self.items
         }
     }
 
@@ -1777,14 +1914,10 @@ impl Palette {
 
     fn matches(&self, cx: &App) -> Vec<usize> {
         let q = self.query.read(cx).value().to_string();
-        (0..self.items.len())
-            .filter(|&i| !self.projects_only || self.items[i].group == Group::Projects)
-            .filter(|&i| {
-                fuzzy_match(
-                    &format!("{} {}", self.items[i].label, self.items[i].detail),
-                    &q,
-                )
-            })
+        let items = self.list();
+        (0..items.len())
+            .filter(|&i| !self.projects_only || items[i].group == Group::Projects)
+            .filter(|&i| fuzzy_match(&format!("{} {}", items[i].label, items[i].detail), &q))
             .collect()
     }
 
@@ -1794,18 +1927,29 @@ impl Palette {
         cx.notify();
     }
 
-    fn run(&mut self, cx: &mut Context<Self>) {
+    fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(&i) = self.matches(cx).get(self.selected) {
-            self.run_item(i, cx);
+            self.run_item(i, window, cx);
         }
     }
 
-    fn run_item(&mut self, i: usize, cx: &mut Context<Self>) {
-        match self.items[i].action.clone() {
+    fn run_item(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.list().get(i) else {
+            return;
+        };
+        match item.action.clone() {
             Does::Run(action) => cx.emit(PaletteEvent::Run(action)),
             Does::Command(command) => cx.emit(command),
             Does::SwitchProject => {
                 self.projects_only = true;
+                self.select(0, cx);
+            }
+            Does::SnoozeMenu => {
+                self.snoozing = true;
+                self.query.update(cx, |q, cx| {
+                    q.set_value("", window, cx);
+                    q.set_placeholder("Snooze until…", window, cx);
+                });
                 self.select(0, cx);
             }
         }
@@ -1822,106 +1966,112 @@ impl Render for Palette {
         let (mu, fg, sel) = (theme.muted_foreground, theme.foreground, fill2(&theme));
         let matches = self.matches(cx);
         let selected = self.selected.min(matches.len().saturating_sub(1));
-        let rows = matches
-            .iter()
-            .enumerate()
-            .map(|(n, &i)| {
-                let item = &self.items[i];
-                let on = n == selected;
-                let head = (n == 0 || self.items[matches[n - 1]].group != item.group)
-                    .then(|| item.group.label());
-                let mark = match &item.mark {
-                    Mark::Icon(name) => ic(name, 16., if on { fg } else { mu }),
-                    Mark::Initial(name) => initial_mark(name, 18., cx).into_any_element(),
-                };
-                // One child per item (header and row), so the scroll handle's index is the item's.
-                div()
-                    .flex()
-                    .flex_col()
-                    .when_some(head, |d, h| {
-                        d.child(
+        let rows =
+            matches
+                .iter()
+                .enumerate()
+                .map(|(n, &i)| {
+                    let item = &self.list()[i];
+                    let on = n == selected;
+                    let head = (n == 0 || self.list()[matches[n - 1]].group != item.group)
+                        .then(|| item.group.label());
+                    let mark = match &item.mark {
+                        Mark::Icon(name) => ic(name, 16., if on { fg } else { mu }),
+                        Mark::Initial(name) => initial_mark(name, 18., cx).into_any_element(),
+                        Mark::Project(icon) => {
+                            crate::shell::project_mark(icon, 16., if on { fg } else { mu })
+                        }
+                    };
+                    // One child per item (header and row), so the scroll handle's index is the item's.
+                    div()
+                        .flex()
+                        .flex_col()
+                        .when_some(head, |d, h| {
+                            d.child(
+                                div()
+                                    .px(px(10.))
+                                    .pt(px(10.))
+                                    .pb(px(4.))
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(mu)
+                                    .child(h),
+                            )
+                        })
+                        .child(
                             div()
-                                .px(px(10.))
-                                .pt(px(10.))
-                                .pb(px(4.))
-                                .text_size(px(12.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(mu)
-                                .child(h),
-                        )
-                    })
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("palette-{i}")))
-                            .role(Role::ListBoxOption)
-                            .aria_label(format!("{} {}", item.label, item.detail))
-                            .aria_selected(on)
-                            .when(on, |d| d.aria_active_descendant())
-                            .min_h(px(46.))
-                            .px(px(12.))
-                            .py(px(8.))
-                            .rounded(px(7.))
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .cursor_pointer()
-                            .when(on, |d| d.bg(sel))
-                            .child(
-                                div()
-                                    .w(px(20.))
-                                    .flex_none()
-                                    .flex()
-                                    .justify_center()
-                                    .child(mark),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .items_baseline()
-                                    .gap(px(10.))
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .max_w_full()
-                                            .truncate()
-                                            .text_size(px(14.))
-                                            .text_color(fg)
-                                            .child(item.label.clone()),
-                                    )
-                                    .when(!item.detail.is_empty(), |d| {
-                                        d.child(
-                                            div()
-                                                .min_w_0()
-                                                .truncate()
-                                                .text_size(px(12.))
-                                                .text_color(mu)
-                                                .child(item.detail.clone()),
-                                        )
-                                    }),
-                            )
-                            .when(!item.hint.is_empty(), |d| {
-                                d.child(
+                                .id(SharedString::from(format!("palette-{i}")))
+                                .role(Role::ListBoxOption)
+                                .aria_label(format!("{} {}", item.label, item.detail))
+                                .aria_selected(on)
+                                .when(on, |d| d.aria_active_descendant())
+                                .min_h(px(46.))
+                                .px(px(12.))
+                                .py(px(8.))
+                                .rounded(px(7.))
+                                .flex()
+                                .items_center()
+                                .gap(px(12.))
+                                .cursor_pointer()
+                                .when(on, |d| d.bg(sel))
+                                .child(
                                     div()
+                                        .w(px(20.))
                                         .flex_none()
-                                        .text_size(px(12.))
-                                        .text_color(mu)
-                                        .child(item.hint.clone()),
+                                        .flex()
+                                        .justify_center()
+                                        .child(mark),
                                 )
-                            })
-                            // The selection follows the pointer, as in the React list.
-                            .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                                if this.selected != n {
-                                    this.selected = n;
-                                    cx.notify();
-                                }
-                            }))
-                            .on_click(cx.listener(move |this, _, _, cx| this.run_item(i, cx))),
-                    )
-            })
-            .collect::<Vec<_>>();
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .items_baseline()
+                                        .gap(px(10.))
+                                        .overflow_hidden()
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .max_w_full()
+                                                .truncate()
+                                                .text_size(px(14.))
+                                                .text_color(fg)
+                                                .child(item.label.clone()),
+                                        )
+                                        .when(!item.detail.is_empty(), |d| {
+                                            d.child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_size(px(12.))
+                                                    .text_color(mu)
+                                                    .child(item.detail.clone()),
+                                            )
+                                        }),
+                                )
+                                .when(!item.hint.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .flex_none()
+                                            .text_size(px(12.))
+                                            .text_color(mu)
+                                            .child(item.hint.clone()),
+                                    )
+                                })
+                                // The selection follows the pointer, as in the React list.
+                                .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                                    if this.selected != n {
+                                        this.selected = n;
+                                        cx.notify();
+                                    }
+                                }))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.run_item(i, window, cx)
+                                })),
+                        )
+                })
+                .collect::<Vec<_>>();
         let count = matches.len();
         let query = self.query.read(cx).value().to_string();
         div()
@@ -1938,14 +2088,27 @@ impl Render for Palette {
             .bg(theme.popover)
             .shadow_lg()
             .overflow_hidden()
-            .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+            .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 match e.keystroke.key.as_str() {
                     "escape" if this.projects_only => {
                         this.projects_only = false;
                         this.select(0, cx);
                     }
+                    // Back from the snooze presets to everything.
+                    "escape" if this.snoozing => {
+                        this.snoozing = false;
+                        this.query.update(cx, |q, cx| {
+                            q.set_value("", window, cx);
+                            q.set_placeholder(
+                                "Search panes, projects, accounts and commands",
+                                window,
+                                cx,
+                            );
+                        });
+                        this.select(0, cx);
+                    }
                     "escape" => cx.emit(PaletteEvent::Cancel),
-                    "enter" => this.run(cx),
+                    "enter" => this.run(window, cx),
                     _ => return,
                 }
                 cx.stop_propagation();
@@ -2936,6 +3099,63 @@ impl Render for ChoiceDialog {
 
 #[cfg(test)]
 mod tests {
+    use super::{chat_items, pane_status_label, Does, PaletteChat, PaletteCommand};
+
+    fn chat(pinned: bool, settled: bool, snoozed: bool) -> PaletteChat {
+        PaletteChat {
+            id: "p1".into(),
+            title: "fix login".into(),
+            project: "web".into(),
+            pinned,
+            snoozed,
+            settled,
+            snooze: vec![
+                ("In 1 hour".into(), 1_000, "15:00".into()),
+                ("Tomorrow".into(), 2_000, "Tomorrow 09:00".into()),
+            ],
+        }
+    }
+
+    #[test]
+    fn chat_commands_as_in_the_react_palette() {
+        let (rows, presets) = chat_items(chat(false, false, false));
+        let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Pin chat: fix login",
+                "Settle chat: fix login",
+                "Snooze chat…"
+            ]
+        );
+        assert_eq!(rows[0].detail, "web");
+        assert_eq!(rows[1].detail, "done for now; back on its next turn");
+        assert_eq!(rows[2].detail, "fix login: hide it until later");
+        assert!(rows[2].action == Does::SnoozeMenu);
+        assert_eq!(presets[0].label, "Snooze until in 1 hour");
+        assert_eq!(presets[1].detail, "Tomorrow 09:00");
+        assert!(presets[1].action == Does::Command(PaletteCommand::Snooze("p1".into(), 2_000)));
+    }
+
+    #[test]
+    fn a_pinned_settled_or_snoozed_chat_offers_the_way_back() {
+        let (rows, _) = chat_items(chat(true, true, false));
+        assert_eq!(rows[0].label, "Unpin chat: fix login");
+        assert_eq!(rows[1].label, "Back to the list: fix login");
+        assert_eq!(rows[1].detail, "settled");
+        assert!(rows[1].action == Does::Command(PaletteCommand::Wake("p1".into())));
+        let (rows, _) = chat_items(chat(false, false, true));
+        assert_eq!(rows[1].detail, "snoozed");
+    }
+
+    #[test]
+    fn status_words() {
+        assert_eq!(pane_status_label("idle"), "idle");
+        assert_eq!(pane_status_label("approval"), "needs approval");
+        assert_eq!(pane_status_label("background"), "in background");
+        assert_eq!(pane_status_label("login"), "login needed");
+    }
+
     #[test]
     fn fuzzy() {
         assert!(super::fuzzy_match("WraithGrid · org-info", "grid org"));

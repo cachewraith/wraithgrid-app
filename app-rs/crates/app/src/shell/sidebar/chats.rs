@@ -117,7 +117,7 @@ impl Shell {
     }
 
     /// `snoozePane`: hidden in its project's Snoozed group until `at` (ms).
-    fn snooze_pane(&mut self, id: &str, at: i64, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn snooze_pane(&mut self, id: &str, at: i64, cx: &mut Context<Self>) {
         let now = wraithgrid_usage::now_ms();
         let Some(p) = self.find_pane(id) else { return };
         if at <= now {
@@ -152,6 +152,42 @@ impl Shell {
         } else {
             self.settle_pane(&id, cx);
         }
+    }
+
+    /// The focused chat as the palette offers its commands (Pin, Settle, Snooze…).
+    pub(in crate::shell) fn palette_chat(&self) -> Option<crate::dialogs::PaletteChat> {
+        let id = self.focused.clone()?;
+        let config = self.config();
+        let (ws, pane) = config
+            .workspaces
+            .iter()
+            .find_map(|w| w.panes.iter().find(|p| p.id == id).map(|p| (w, p)))?;
+        let presets = wraithgrid_core::prefs::text(&config.settings.prefs, "snoozePresets");
+        let presets = if presets.trim().is_empty() {
+            DEFAULT_SNOOZE_PRESETS
+        } else {
+            presets
+        };
+        let now = wraithgrid_usage::now_ms();
+        Some(crate::dialogs::PaletteChat {
+            id: pane.id.clone(),
+            title: if pane.title.is_empty() {
+                "pane".into()
+            } else {
+                pane.title.clone()
+            },
+            project: ws.name.clone(),
+            pinned: pane.pinned,
+            snoozed: pane.snooze_until.is_some(),
+            settled: pane.settled,
+            snooze: snooze_choices(&chrono::Local, now, presets)
+                .into_iter()
+                .map(|c| {
+                    let when = wake_label(&chrono::Local, c.at, now);
+                    (c.label, c.at, when)
+                })
+                .collect(),
+        })
     }
 
     /// Settle or snooze, with an Undo that puts both flags back as they were.

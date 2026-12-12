@@ -49,16 +49,7 @@ fn ago(then: i64, now: i64) -> String {
 
 /// `PANE_STATUS_LABEL`.
 fn status_label(s: &str) -> &'static str {
-    match s {
-        "starting" => "starting",
-        "running" => "running",
-        "background" => "in background",
-        "done" => "done",
-        "approval" => "needs approval",
-        "exited" => "exited",
-        "login" => "login needed",
-        _ => "idle",
-    }
+    crate::dialogs::pane_status_label(s)
 }
 
 /// "~/proj · 1 open · 2 in history".
