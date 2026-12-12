@@ -47,7 +47,7 @@ jobs:
         run: >
           sudo apt-get update && sudo apt-get install -y
           libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libxkbcommon-dev libxkbcommon-x11-dev
-          libxcb1-dev libwayland-dev libvulkan-dev libfontconfig1-dev libssl-dev
+          libxcb1-dev libwayland-dev libvulkan-dev libfontconfig1-dev libssl-dev libasound2-dev
       - name: cargo fmt, clippy, test
         shell: bash
         run: |
@@ -67,7 +67,7 @@ jobs:
           # desktop-file-utils: appimagetool refuses to run without desktop-file-validate.
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libvulkan-dev \
-            libfontconfig1-dev libssl-dev zstd ruby ruby-dev rpm libarchive-tools imagemagick \
+            libfontconfig1-dev libssl-dev libasound2-dev zstd ruby ruby-dev rpm libarchive-tools imagemagick \
             desktop-file-utils
           sudo gem install --no-document fpm -v 1.16.0
           curl -fsSL -o /usr/local/bin/appimagetool \
@@ -77,6 +77,14 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path host-rs/Cargo.toml
           cargo build --release --locked --manifest-path app-rs/Cargo.toml -p wraithgrid
+      # whisper.cpp (voice typing) must be the fixed x86-64 baseline (.cargo/config.toml), not the
+      # runner's AVX-512: the only AVX-512 allowed is crc32fast's, run after a CPU check.
+      - name: No AVX-512 from whisper.cpp
+        shell: bash
+        run: |
+          n=$(objdump -d --no-show-raw-insn app-rs/target/release/wraithgrid | grep -cE '%zmm[0-9]' || true)
+          echo "AVX-512 instructions in the app: $n"
+          test "$n" -lt 100
       - name: Starts (headless, fresh profile)
         shell: bash
         run: |

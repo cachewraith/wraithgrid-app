@@ -5581,22 +5581,18 @@ version = "2.16.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "cpal",
  "dunce",
  "futures-util",
  "gtk",
  "notify-rust",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tokio",
  "tokio-tungstenite",
- "ureq",
  "webkit2gtk",
- "whisper-rs",
  "windows-sys 0.61.2",
  "wraithgrid-chat",
  "wraithgrid-cloud",
@@ -5607,6 +5603,7 @@ dependencies = [
  "wraithgrid-schedule",
  "wraithgrid-themes",
  "wraithgrid-usage",
+ "wraithgrid-voice",
 ]
 
 [[package]]
@@ -5670,6 +5667,17 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "wraithgrid-voice"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "sha2 0.11.1",
+ "ureq",
+ "whisper-rs",
+ "wraithgrid-core",
 ]
 
 [[package]]

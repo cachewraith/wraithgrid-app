@@ -52,6 +52,7 @@ mod theme_editor;
 mod themes_gallery;
 mod tray;
 mod usage_view;
+mod voice;
 mod web_access;
 
 use std::sync::Arc;
