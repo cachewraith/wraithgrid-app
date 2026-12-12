@@ -8,9 +8,9 @@ name: gpui
 on:
   push:
     branches: [main]
-    paths: ['app-rs/**', 'host-rs/**', '.github/workflows/gpui.yml']
+    paths: ['app-rs/**', '.cargo/**', 'host-rs/**', '.github/workflows/gpui.yml']
   pull_request:
-    paths: ['app-rs/**', 'host-rs/**', '.github/workflows/gpui.yml']
+    paths: ['app-rs/**', '.cargo/**', 'host-rs/**', '.github/workflows/gpui.yml']
   workflow_dispatch:
     inputs:
       release_tag:

@@ -8,9 +8,9 @@ name: desktop
 on:
   push:
     branches: [main]
-    paths: ['app-rs/**', 'desktop-rs/**', 'host-rs/**', 'src/**', '.github/workflows/desktop.yml']
+    paths: ['app-rs/**', '.cargo/**', 'desktop-rs/**', 'host-rs/**', 'src/**', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['app-rs/**', 'desktop-rs/**', 'host-rs/**', 'src/**', '.github/workflows/desktop.yml']
+    paths: ['app-rs/**', '.cargo/**', 'desktop-rs/**', 'host-rs/**', 'src/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
     inputs:
       release_tag:
