@@ -172,17 +172,11 @@ pub(super) fn hex(c: Hsla) -> (String, f32) {
 }
 
 /// The icon at `size` CSS px in `color`; `bg` fills the Settings knobs.
-pub(super) fn glyph(g: Glyph, size: f32, color: Hsla, bg: Hsla) -> Img {
-    let (c, a) = hex(color);
-    let (bg, _) = hex(bg);
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16" fill="none" stroke="{c}" stroke-opacity="{a:.3}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{}</svg>"#,
-        g.body().replace("{bg}", &bg)
-    );
-    img(svg_image(svg)).size(z(size)).flex_none()
+pub(super) fn glyph(g: Glyph, size: f32, color: Hsla, _bg: Hsla) -> Svg {
+    crate::icons::stroke(g.body(), z(size), color)
 }
 
 /// A small icon (`.i.s`, 14 px).
-pub(super) fn small(g: Glyph, color: Hsla, bg: Hsla) -> Img {
+pub(super) fn small(g: Glyph, color: Hsla, bg: Hsla) -> Svg {
     glyph(g, 14., color, bg)
 }

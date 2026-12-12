@@ -7,6 +7,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// How long a new row counts as arriving (its rise, 220ms, plus a frame or two).
+const FRESH: Duration = Duration::from_millis(300);
+
 /// The reading column (`--chat-col` at the default Chat width, Comfortable).
 const CHAT_COL: f32 = 760.;
 
@@ -37,6 +40,7 @@ mod extras;
 mod files;
 mod find;
 mod first;
+mod ic;
 mod pickers;
 mod plan;
 mod quotes;
@@ -169,6 +173,8 @@ pub struct ChatView {
     list: ListState,
     /// The first item's id when the list was last synced: another conversation resets it.
     list_head: Option<String>,
+    /// Items that arrived while the chat was open, and when: they rise in (`chat-rise`).
+    fresh: HashMap<String, std::time::Instant>,
     /// Runs and their folds for this frame (`steps.rs`), and which rows were folded last
     /// frame: a row that folds or opens is measured again.
     plan: steps::StepPlan,
@@ -250,6 +256,7 @@ impl ChatView {
             views_dir,
             list,
             list_head: None,
+            fresh: HashMap::new(),
             plan: steps::StepPlan::default(),
             folded_prev: Vec::new(),
             menu_scroll: ScrollHandle::new(),
@@ -1233,6 +1240,11 @@ impl ChatView {
             }
         } else if want > have {
             self.list.splice(have - 1..have, want - have + 1);
+            let now = std::time::Instant::now();
+            self.fresh.retain(|_, at| now - *at < FRESH);
+            for it in &self.thread.items[have - 1..] {
+                self.fresh.insert(it.id().to_string(), now);
+            }
         }
     }
 
@@ -1322,7 +1334,15 @@ impl ChatView {
         };
         // A run's rows touch, so its timeline is one line; everything else is 16px apart.
         let tight = plan.joined;
-        div()
+        // A row that just arrived rises in (`.chat-it.enter`: chat-rise 0.22s ease-out); one
+        // scrolled back into view later doesn't.
+        let rising = self
+            .thread
+            .items
+            .get(ix)
+            .and_then(|it| self.fresh.get(it.id()).map(|at| (it.id().to_string(), *at)))
+            .filter(|(_, at)| at.elapsed() < FRESH);
+        let entry = div()
             .w_full()
             .flex()
             .justify_center()
@@ -1334,8 +1354,18 @@ impl ChatView {
                     .max_w(px(CHAT_COL))
                     .map(|d| if tight { d } else { d.pb_4() })
                     .child(row),
+            );
+        match rising {
+            Some((id, _)) => crate::motion::rise(
+                entry,
+                SharedString::from(format!("rise-{id}")),
+                220,
+                6.,
+                crate::motion::ease_out(),
             )
-            .into_any_element()
+            .into_any_element(),
+            None => entry.into_any_element(),
+        }
     }
 }
 
@@ -1702,7 +1732,7 @@ impl ChatView {
                                             gpui_kit::component::tooltip::Tooltip::new("Stop (Esc)")
                                                 .build(window, cx)
                                         })
-                                        .child("■")
+                                        .child(ic::ic("Stop", 14., theme.foreground))
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
                                 )
                             })
@@ -1730,7 +1760,7 @@ impl ChatView {
                                         })
                                         .build(window, cx)
                                     })
-                                    .child("↑")
+                                    .child(ic::ic("ArrowUp", 15., theme.background))
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.send(window, cx)),
                                     )

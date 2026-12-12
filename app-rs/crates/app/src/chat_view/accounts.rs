@@ -260,7 +260,8 @@ impl ChatView {
                 .hover(|d| d.bg(theme.secondary))
                 .when(open, |d| d.bg(theme.secondary))
                 .child(crate::shell::provider_mark(&cur.cli, &cur.name, 12., cx))
-                .child(format!("{} ▾", cur.name))
+                .child(cur.name.clone())
+                .child(super::ic::picker_chevron(open, theme.muted_foreground))
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_account_picker(window, cx)))
                 .children(list.map(|l| super::pickers::above(l, false)))
                 .into_any_element(),
@@ -359,7 +360,9 @@ impl ChatView {
                         )
                         .into_any_element(),
                 })
-                .child(div().w(px(12.)).when(on, |d| d.child("✓")))
+                .child(div().w(px(12.)).when(on, |d| {
+                    d.child(super::ic::ic("Check", 12., theme.foreground))
+                }))
                 .on_mouse_move(cx.listener(move |this, _, _, cx| {
                     if let Some(p) = &mut this.account_picker {
                         if p.active != i {

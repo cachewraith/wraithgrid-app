@@ -38,9 +38,25 @@ const DEFAULT_ICON: &str = "ms:folder";
 /// Enough icons to browse; typing finds the rest.
 const PICKER_MAX: usize = 140;
 
+/// How far a fold has gone (0..1), eased like the CSS (`--side-ease`).
+fn slide_t(at: std::time::Instant) -> f32 {
+    const SIDE_T: f32 = 120.;
+    let x = (at.elapsed().as_secs_f32() * 1000. / SIDE_T).min(1.);
+    if x >= 1. {
+        1.
+    } else {
+        (crate::motion::ui_ease())(x)
+    }
+}
+
 /// The sidebar's own state, kept on the shell.
 #[derive(Default)]
 pub(super) struct SidebarState {
+    /// Folding or unfolding: when it started, and the widths it goes between (`.side`'s
+    /// `transition: width 120ms cubic-bezier(0.2, 0, 0, 1)`).
+    slide: Option<(std::time::Instant, f32, f32)>,
+    /// Whether it was folded last frame, to notice a toggle.
+    was_collapsed: Option<bool>,
     menu: Option<Menu>,
     rename: Option<Rename>,
     picker: Option<Picker>,
@@ -242,9 +258,14 @@ fn icon_or_folder(id: &str) -> Option<&'static SvgIcon> {
 }
 
 fn svg_of(icon: &SvgIcon, color: Hsla) -> String {
+    svg_sized(icon, color, 32.)
+}
+
+/// `svg_of` declared at `size` px: GPUI draws images at 2×, so a 16px mark shrinks 2:1.
+fn svg_sized(icon: &SvgIcon, color: Hsla, size: f32) -> String {
     let (c, _) = hex(color);
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewBox="0 0 {} {}">{}</svg>"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{size:.0}" height="{size:.0}" viewBox="0 0 {} {}">{}</svg>"#,
         icon.width,
         icon.height,
         icon.body.replace("currentColor", &c)
@@ -258,7 +279,7 @@ fn project_icon(id: &str, size: f32, color: Hsla) -> AnyElement {
         .then(|| project_icons().get(id))
         .flatten();
     match chosen {
-        Some(icon) => img(svg_image(svg_of(icon, color)))
+        Some(icon) => img(svg_image(svg_sized(icon, color, size)))
             .size(z(size))
             .flex_none()
             .into_any_element(),
@@ -700,7 +721,48 @@ impl Shell {
             .sidebar
             .drag_width
             .unwrap_or(self.config().settings.sidebar_width as f32);
-        let panel = self.side_panel(collapsed, width, narrow, window, cx);
+        // Folding slides the edge; the content keeps its full width meanwhile, so it is
+        // revealed or clipped instead of reflowing (`.side.moving`).
+        let target = if collapsed { RAIL_W } else { width };
+        let toggled = self
+            .sidebar
+            .was_collapsed
+            .is_some_and(|was| was != collapsed);
+        self.sidebar.was_collapsed = Some(collapsed);
+        if toggled && !narrow {
+            let from = match self.sidebar.slide {
+                Some((at, a, b)) => a + (b - a) * slide_t(at),
+                None => {
+                    if collapsed {
+                        width
+                    } else {
+                        RAIL_W
+                    }
+                }
+            };
+            self.sidebar.slide = Some((std::time::Instant::now(), from, target));
+        }
+        let sliding = self.sidebar.slide.and_then(|(at, a, b)| {
+            let t = slide_t(at);
+            (t < 1.).then_some(a + (b - a) * t)
+        });
+        if sliding.is_none() {
+            self.sidebar.slide = None;
+        }
+        let panel = match sliding {
+            Some(w) => {
+                window.request_animation_frame();
+                div()
+                    .h_full()
+                    .w(z(w))
+                    .overflow_hidden()
+                    .child(self.side_panel(false, width, narrow, window, cx))
+                    .into_any_element()
+            }
+            None => self
+                .side_panel(collapsed, width, narrow, window, cx)
+                .into_any_element(),
+        };
         let drawer = (narrow && self.sidebar.drawer)
             .then(|| self.side_panel(false, width, narrow, window, cx));
         let menu = self.side_menu_layer(viewport, window, cx);
@@ -2070,7 +2132,7 @@ impl Shell {
         width: Option<f32>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> AnyElement {
         self.menu_card(
             "side-menu",
             label,

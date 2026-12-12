@@ -66,13 +66,8 @@ fn hex(c: Hsla) -> (String, f32) {
 }
 
 /// The icon at `size` px in `color`.
-pub fn icon(i: Icon, size: f32, color: Hsla) -> Img {
-    let (c, a) = hex(color);
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16" fill="none" stroke="{c}" stroke-opacity="{a:.3}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{}</svg>"#,
-        i.body()
-    );
-    img(svg_image(svg)).size(px(size)).flex_none()
+pub fn icon(i: Icon, size: f32, color: Hsla) -> Svg {
+    crate::icons::stroke(i.body(), px(size), color)
 }
 
 /// Offline provider marks (`provider-logos.json`): body and view box size.

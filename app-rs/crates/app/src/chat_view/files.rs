@@ -357,7 +357,7 @@ impl ChatView {
             .gap_2()
             .cursor_pointer()
             .hover(|d| d.text_color(theme.foreground))
-            .child(div().text_xs().child(if open { "⌄" } else { "›" }))
+            .child(super::ic::chevron(open, 12., theme.muted_foreground))
             .child(format!(
                 "{n} {} changed",
                 if n == 1 { "file" } else { "files" }

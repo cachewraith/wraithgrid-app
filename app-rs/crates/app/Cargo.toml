@@ -31,6 +31,10 @@ wraithgrid-themes = { path = "../themes" }
 wraithgrid-usage = { path = "../usage" }
 wry = { package = "lb-wry", version = "=0.53.3" }
 
+[dev-dependencies]
+# The icon test parses every icon as GPUI will (already in the lock through GPUI).
+usvg = "=0.46.0"
+
 # Windows icon resource (build.rs); already in the lock file through GPUI's manifest.
 [build-dependencies]
 embed-resource = "=3.0.12"

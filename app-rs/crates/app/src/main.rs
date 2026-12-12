@@ -17,12 +17,15 @@ mod cli_tty;
 mod cloud;
 mod dialogs;
 mod folder_picker;
+mod icons;
+mod icons_svg;
 mod keymap;
 mod keys;
 mod login_dialog;
 mod machines_row;
 mod mods_glue;
 mod mods_view;
+mod motion;
 mod preview_view;
 mod profile;
 mod project_view;
@@ -96,43 +99,45 @@ fn main() {
         });
     }
 
-    gpui_kit::application().run(move |cx| {
-        gpui_kit::init(cx);
-        cx.set_app_identity("dev.cachewraith.wraithgrid", "Wraithgrid");
-        Theme::change(ThemeMode::Dark, None, cx);
-        let mono = terminal::resolve_mono(store.get().settings.font_family.as_str(), cx);
-        cx.set_global(terminal::MonoFont(mono));
-        let shell = cx.new(|cx| {
-            let mut shell = Shell::new(store, host, router, blocked);
-            if updated {
-                shell.updated_to = Some(runtime::APP_VERSION.to_string());
-            }
-            shell.listen_for_commands(cx);
-            shell.check_updates_on_launch(cx);
-            shell.start_usage(cx);
-            if let Some(rx) = second_launches {
-                shell.listen_for_second_launch(rx, cx);
-            }
-            shell
-        });
-        // The window may close while the app keeps running in the tray (`keepInTray`).
-        cx.set_quit_mode(QuitMode::Explicit);
-        cx.on_window_closed({
-            let shell = shell.clone();
-            move |cx, _| {
-                if !shell.read(cx).in_tray() {
-                    shell.update(cx, |s, cx| {
-                        s.flush();
-                        s.flush_chats(cx);
-                    });
-                    cx.quit();
+    gpui_kit::application()
+        .with_assets(icons::AppAssets::new())
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            cx.set_app_identity("dev.cachewraith.wraithgrid", "Wraithgrid");
+            Theme::change(ThemeMode::Dark, None, cx);
+            let mono = terminal::resolve_mono(store.get().settings.font_family.as_str(), cx);
+            cx.set_global(terminal::MonoFont(mono));
+            let shell = cx.new(|cx| {
+                let mut shell = Shell::new(store, host, router, blocked);
+                if updated {
+                    shell.updated_to = Some(runtime::APP_VERSION.to_string());
                 }
-            }
-        })
-        .detach();
-        open_main_window(shell, cx);
-        cx.activate(true);
-    });
+                shell.listen_for_commands(cx);
+                shell.check_updates_on_launch(cx);
+                shell.start_usage(cx);
+                if let Some(rx) = second_launches {
+                    shell.listen_for_second_launch(rx, cx);
+                }
+                shell
+            });
+            // The window may close while the app keeps running in the tray (`keepInTray`).
+            cx.set_quit_mode(QuitMode::Explicit);
+            cx.on_window_closed({
+                let shell = shell.clone();
+                move |cx, _| {
+                    if !shell.read(cx).in_tray() {
+                        shell.update(cx, |s, cx| {
+                            s.flush();
+                            s.flush_chats(cx);
+                        });
+                        cx.quit();
+                    }
+                }
+            })
+            .detach();
+            open_main_window(shell, cx);
+            cx.activate(true);
+        });
 }
 
 /// The window, around the shell: at launch, and again when the tray opens it.

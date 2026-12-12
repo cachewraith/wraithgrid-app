@@ -399,7 +399,7 @@ impl ChatView {
                         .invisible()
                         .group_hover(group.clone(), |d| d.visible())
                         .hover(|d| d.bg(theme.muted).text_color(theme.foreground))
-                        .child("✕")
+                        .child(super::ic::ic("Close", 12., theme.muted_foreground))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             let left = drop_stash(&this.views_dir, &del);

@@ -38,7 +38,7 @@ impl Shell {
         let (line, _) = hex(theme.input);
         let (plus, _) = hex(theme.link);
         let art = img(svg_image(format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" fill="none" stroke-width="2"><rect x="4" y="4" width="26" height="26" rx="6" stroke="{acc}" stroke-dasharray="4 4"/><rect x="34" y="4" width="26" height="26" rx="6" stroke="{line}"/><rect x="4" y="34" width="26" height="26" rx="6" stroke="{line}"/><rect x="34" y="34" width="26" height="26" rx="6" stroke="{line}"/><path d="M17 12v10M12 17h10" stroke="{plus}" stroke-linecap="round"/></svg>"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke-width="2"><rect x="4" y="4" width="26" height="26" rx="6" stroke="{acc}" stroke-dasharray="4 4"/><rect x="34" y="4" width="26" height="26" rx="6" stroke="{line}"/><rect x="4" y="34" width="26" height="26" rx="6" stroke="{line}"/><rect x="34" y="34" width="26" height="26" rx="6" stroke="{line}"/><path d="M17 12v10M12 17h10" stroke="{plus}" stroke-linecap="round"/></svg>"#
         )))
         .size(z(64.))
         .flex_none();

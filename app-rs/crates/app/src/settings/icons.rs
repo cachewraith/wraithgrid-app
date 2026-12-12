@@ -92,25 +92,7 @@ thread_local! {
     static IMAGES: RefCell<HashMap<String, Arc<Image>>> = RefCell::new(HashMap::new());
 }
 
-fn hex(c: Hsla) -> (String, f32) {
-    let c = Rgba::from(c);
-    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    (format!("#{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b)), c.a)
-}
-
 /// The icon at `size` CSS px (following the app zoom) in `color`; `bg` fills its knobs.
-pub(crate) fn icon(i: PageIcon, size: f32, color: Hsla, bg: Hsla) -> Img {
-    let (c, a) = hex(color);
-    let (bg, _) = hex(bg);
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16" fill="none" stroke="{c}" stroke-opacity="{a:.3}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{}</svg>"#,
-        i.body().replace("{bg}", &bg)
-    );
-    let image = IMAGES.with(|m| {
-        m.borrow_mut()
-            .entry(svg.clone())
-            .or_insert_with(|| Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes())))
-            .clone()
-    });
-    img(image).size(rems(size / 16.0)).flex_none()
+pub(crate) fn icon(i: PageIcon, size: f32, color: Hsla, _bg: Hsla) -> Svg {
+    crate::icons::stroke(i.body(), rems(size / 16.0), color)
 }

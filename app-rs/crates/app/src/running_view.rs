@@ -650,24 +650,9 @@ fn z(v: f32) -> Rems {
 }
 
 /// A stroke icon (`icons.tsx`) as an SVG image in `color`.
-fn icon(body: &'static str, size: f32, color: Hsla) -> Img {
-    let c = Rgba::from(color);
-    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16" fill="none" stroke="#{:02x}{:02x}{:02x}" stroke-opacity="{:.3}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"##,
-        b(c.r),
-        b(c.g),
-        b(c.b),
-        c.a
-    );
-    img(Arc::new(Image::from_bytes(
-        ImageFormat::Svg,
-        svg.into_bytes(),
-    )))
-    .size(z(size))
-    .flex_none()
+fn icon(body: &'static str, size: f32, color: Hsla) -> Svg {
+    crate::icons::stroke(body, z(size), color)
 }
-use std::sync::Arc;
 
 const GLOBE: &str = r#"<circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.6 1.6 2.3 3.4 2.3 5.5S9.6 11.9 8 13.5C6.4 11.9 5.7 10.1 5.7 8S6.4 4.1 8 2.5z"/>"#;
 const SIDE_CHAT: &str = r#"<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M9.5 3v10M11 6h1.5M11 8.5h1.5"/>"#;

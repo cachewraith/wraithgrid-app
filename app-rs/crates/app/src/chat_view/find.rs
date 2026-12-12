@@ -725,7 +725,7 @@ impl ChatView {
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
                 })
-                .child(glyph)
+                .child(super::ic::ic(glyph, 14., theme.muted_foreground))
         };
         Some(
             div()
@@ -770,15 +770,15 @@ impl ChatView {
                         .child(count),
                 )
                 .child(
-                    button("find-prev", "Previous (Shift+Enter)", "↑", total > 0)
+                    button("find-prev", "Previous (Shift+Enter)", "ArrowUp", total > 0)
                         .on_click(cx.listener(|this, _, _, cx| this.find_step(false, cx))),
                 )
                 .child(
-                    button("find-next", "Next (Enter)", "↓", total > 0)
+                    button("find-next", "Next (Enter)", "ArrowDown", total > 0)
                         .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
                 )
                 .child(
-                    button("find-close", "Close (Esc)", "✕", true)
+                    button("find-close", "Close (Esc)", "Close", true)
                         .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
                 )
                 .into_any_element(),

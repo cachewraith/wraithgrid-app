@@ -11,7 +11,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::present::{
-    plain_first_line, relative_to, tool_glyph, tool_state, tool_verb, turn_footer, ToolState,
+    plain_first_line, relative_to, tool_state, tool_verb, turn_footer, ToolState,
 };
 use wraithgrid_chat::{ApprovalDecision, ChatItem, ItemLevel, ToolItem, ToolKind, ToolPreview};
 
@@ -573,7 +573,20 @@ impl ChatView {
                 // Done is quiet: color only for state that needs a look.
                 ToolState::Done => ("✓", theme.muted_foreground),
             };
-            div().flex_none().text_xs().text_color(color).child(text)
+            // A mark is an icon (`IconCheck` / `IconClose`), a state is a word.
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_1()
+                .text_xs()
+                .text_color(color)
+                .map(|d| match text {
+                    "✓" => d.child(super::ic::ic("Check", 14., color)),
+                    "✕" => d.child(super::ic::ic("Close", 13., color)),
+                    "✕ denied" => d.child(super::ic::ic("Close", 13., color)).child("denied"),
+                    t => d.child(t),
+                })
         };
         let decided = match t.approval.as_ref().and_then(|a| a.decided) {
             Some(ApprovalDecision::Allow) => Some("allowed"),
@@ -598,13 +611,11 @@ impl ChatView {
                     .hover(|d| d.bg(theme.secondary))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&head_key, cx)))
             })
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(14.))
-                    .text_color(theme.muted_foreground)
-                    .child(tool_glyph(t.tool_kind)),
-            )
+            .child(div().flex_none().w(px(14.)).child(super::ic::ic(
+                super::ic::tool_icon(t.tool_kind),
+                14.,
+                theme.muted_foreground,
+            )))
             .child(
                 div()
                     .flex_none()
@@ -632,13 +643,11 @@ impl ChatView {
             })
             .child(state_el)
             .when(has_body && open, |d| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("▾"),
-                )
+                d.child(div().flex_none().child(super::ic::chevron(
+                    true,
+                    13.,
+                    theme.muted_foreground,
+                )))
             });
         // A task's result, closed: its first line, which opens the card.
         let peek = t.result.as_ref().filter(|_| !open).map(|r| {
@@ -777,16 +786,15 @@ impl ChatView {
                         .items_center()
                         .gap_2()
                         .text_sm()
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(theme.warning)
-                                .child(if is_plan {
-                                    "☰"
-                                } else {
-                                    tool_glyph(t.tool_kind)
-                                }),
-                        )
+                        .child(div().flex_none().child(super::ic::ic(
+                            if is_plan {
+                                "List"
+                            } else {
+                                super::ic::tool_icon(t.tool_kind)
+                            },
+                            15.,
+                            theme.warning,
+                        )))
                         .child(
                             div()
                                 .flex_none()

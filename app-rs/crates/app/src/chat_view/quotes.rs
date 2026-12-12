@@ -163,7 +163,7 @@ impl ChatView {
                         .invisible()
                         .group_hover(group, |d| d.visible())
                         .hover(|d| d.text_color(theme.foreground))
-                        .child("✕")
+                        .child(super::ic::ic("Close", 12., theme.muted_foreground))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             if i < this.x.quotes.len() {

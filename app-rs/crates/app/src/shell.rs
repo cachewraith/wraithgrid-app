@@ -4496,6 +4496,21 @@ impl Render for Shell {
         let top_row = self.top_row(window, cx);
         let update_bar = self.update_bar(cx);
         let grid = self.grid(window, cx);
+        // A page (Settings, Usage, Running…) rises in as it opens (`refresh-rise`, 180ms
+        // ui-ease, 4px); the panes don't move.
+        let view = self.side_view();
+        let grid = if view == "grid" {
+            grid
+        } else {
+            crate::motion::rise(
+                div().size_full().child(grid),
+                SharedString::from(format!("page-{view}")),
+                180,
+                4.,
+                crate::motion::ui_ease(),
+            )
+            .into_any_element()
+        };
         let pane_menu = self.pane_menu_layer(window, cx);
         let utility_menu = self.utility_menu_layer(window, cx);
         // Off unless Settings turns it on (`statusBar`, off by default as in the Tauri app).
@@ -4676,7 +4691,8 @@ impl Render for Shell {
                         .child(
                             div()
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .child(modal),
+                                // `pol-pop`: a dialog rises in over 0.22s.
+                                .child(crate::motion::rise_in(modal, "modal", 220, 6.)),
                         ),
                 )
             })

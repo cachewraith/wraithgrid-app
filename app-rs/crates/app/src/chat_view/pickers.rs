@@ -39,7 +39,8 @@ pub(super) fn above(menu: impl IntoElement, right: bool) -> AnyElement {
                     })
                     .offset(point(px(0.), px(-6.)))
                     .snap_to_window_with_margin(px(8.))
-                    .child(menu),
+                    // `pol-up`: a picker rises in over 0.2s.
+                    .child(crate::motion::rise_in(menu, "pop", 200, 6.)),
             )
             .with_priority(2),
         )
@@ -115,7 +116,9 @@ fn option(
                     )
                 }),
         )
-        .child(div().flex_none().w(px(12.)).when(on, |d| d.child("✓")))
+        .child(div().flex_none().w(px(12.)).when(on, |d| {
+            d.child(super::ic::ic("Check", 12., theme.foreground))
+        }))
 }
 
 /// The quiet line under a list.
@@ -389,7 +392,9 @@ impl ChatView {
                     })
                     .hover(|d| d.bg(theme.secondary))
                     .when(open, |d| d.bg(theme.secondary))
-                    .child(format!("{label} ▾"))
+                    .gap_1()
+                    .child(label)
+                    .child(super::ic::picker_chevron(open, theme.muted_foreground))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let was = this.picker == Some(which);
                         this.close_popovers(cx);

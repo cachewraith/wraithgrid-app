@@ -136,6 +136,22 @@ impl Shell {
         run: MenuRun<A>,
         window: &mut Window,
         cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let card = self.menu_card_inner(id, label, items, width, run, window, cx);
+        // `cm-in`: menus fade in over 110ms.
+        crate::motion::fade_in(card, SharedString::from(format!("menu-{id}")), 110)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn menu_card_inner<A: Clone + 'static>(
+        &mut self,
+        id: &'static str,
+        label: &'static str,
+        items: Vec<MenuItem<A>>,
+        width: Option<f32>,
+        run: MenuRun<A>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let p = pal(cx);
         let focus = self

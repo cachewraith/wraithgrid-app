@@ -642,7 +642,9 @@ impl ChatView {
                             )
                         }),
                 )
-                .child(div().w(px(14.)).child(if on { "✓" } else { "" }))
+                .child(div().w(px(14.)).when(on, |d| {
+                    d.child(super::ic::ic("Check", 14., theme.foreground))
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| this.pick(label.clone(), cx)))
         });
         let other = q.other[at].clone();
@@ -848,7 +850,7 @@ impl ChatView {
             .tooltip(|window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new("Send later").build(window, cx)
             })
-            .child("◷")
+            .child(super::ic::ic("Clock", 15., theme.muted_foreground))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !enabled {
                     return;
@@ -1065,7 +1067,7 @@ impl ChatView {
                     .items_center()
                     .gap_2()
                     .text_sm()
-                    .child("◷")
+                    .child(super::ic::ic("Clock", 14., theme.muted_foreground))
                     .child(
                         div()
                             .flex_1()
@@ -1156,7 +1158,7 @@ impl ChatView {
             .text_color(theme.muted_foreground)
             .cursor_pointer()
             .hover(|d| d.bg(theme.secondary))
-            .child("📎")
+            .child(super::ic::ic("Paperclip", 15., theme.muted_foreground))
             .tooltip(|window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new("Attach files (or drop them here)")
                     .build(window, cx)
@@ -1244,7 +1246,7 @@ impl ChatView {
                         .shadow_md()
                         .cursor_pointer()
                         .hover(|d| d.bg(theme.secondary))
-                        .child("↓")
+                        .child(super::ic::ic("ArrowDown", 14., theme.foreground))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.follow_end();
                             cx.notify();
@@ -1283,7 +1285,11 @@ impl ChatView {
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .cursor_pointer()
-                    .child(format!("{} Thought process", if open { "▾" } else { "▸" }))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(super::ic::chevron(open, 12., theme.muted_foreground))
+                    .child("Thought process")
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx))),
             )
             .when(open, |d| {
@@ -1363,9 +1369,12 @@ impl ChatView {
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(super::ic::chevron(open, 12., theme.muted_foreground))
                         .child(format!(
-                            "{} Handoff from {from} · {messages} messages · {}",
-                            if open { "▾" } else { "▸" },
+                            "Handoff from {from} · {messages} messages · {}",
                             if open { "hide" } else { "show" }
                         ))
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx))),

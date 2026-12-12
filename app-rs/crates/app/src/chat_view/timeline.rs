@@ -133,7 +133,7 @@ impl ChatView {
             .when(!h.failed.is_empty(), |d| {
                 d.child(div().text_color(theme.danger).child(h.failed.clone()))
             })
-            .child(div().text_xs().child(if h.open { "⌄" } else { "›" }))
+            .child(super::ic::chevron(h.open, 12., theme.muted_foreground))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx)))
             .into_any_element()
     }
