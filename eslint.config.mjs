@@ -14,7 +14,10 @@ export default tseslint.config(
       'playwright-report/**',
       // Cargo build output (whisper.cpp's CMake writes .ts dependency files there).
       'desktop-rs/target/**',
-      'host-rs/target/**'
+      'host-rs/target/**',
+      'app-rs/target/**',
+      // Generated from annotate-page.ts (scripts/gen-annotate-picker.ts) for the GPUI preview.
+      'app-rs/crates/app/assets/annotate-picker.js'
     ]
   },
   js.configs.recommended,
