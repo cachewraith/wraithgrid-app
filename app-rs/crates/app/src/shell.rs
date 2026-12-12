@@ -76,6 +76,7 @@ mod team;
 mod top_bar;
 mod tray;
 mod update_bar;
+mod web;
 
 pub use machines::{probe_text, remote_host};
 
@@ -229,6 +230,8 @@ pub struct Shell {
     running: running::RunningState,
     /// The update bar's Later and its 30-minute check (2.16, `update_bar.rs`).
     alerts: update_bar::UpdateBar,
+    /// Web access: the relay socket and paired browsers (#194, `web.rs`).
+    web: web::Web,
 }
 
 impl Shell {
@@ -335,6 +338,7 @@ impl Shell {
             was_dense: false,
             running: Default::default(),
             alerts: Default::default(),
+            web: Default::default(),
         }
     }
 
@@ -353,6 +357,7 @@ impl Shell {
         })
         .detach();
         self._git_task = Some(self.start_git_poll(cx));
+        self.start_web(window, cx);
         // Rewind checkpoints older than Settings keeps them: shortly after start, then daily.
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -1133,6 +1138,7 @@ impl Shell {
                     }
                 }
                 SettingsEvent::Open(link) => this.open_settings_link(*link, window, cx),
+                SettingsEvent::Web(a) => this.web_action(a.clone(), cx),
                 SettingsEvent::Close => {
                     this.settings_view = None;
                     this.close_modal(window, cx);
@@ -4934,6 +4940,7 @@ impl Render for Shell {
                     |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
                 ))
             })
+            .children(self.web_request_dialog(cx))
             .into_any_element()
     }
 }

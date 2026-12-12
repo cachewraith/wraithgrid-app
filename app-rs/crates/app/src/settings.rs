@@ -45,6 +45,7 @@ mod look;
 pub(crate) mod pages;
 mod rows;
 pub(crate) mod screen;
+mod web;
 
 use icons::{icon, PageIcon};
 use pages::{Item, Page, PageId, Row};
@@ -76,6 +77,8 @@ pub enum SettingsEvent {
     RestartClaudePanes,
     /// Open another screen or dialog.
     Open(SettingsLink),
+    /// Web access: pair, remove, on/off (`shell/web.rs`).
+    Web(crate::web_access::WebAction),
     Close,
 }
 
@@ -206,6 +209,9 @@ pub struct SettingsView {
     export_note: Option<String>,
     import_note: Option<String>,
     reset_asking: bool,
+    /// Web access: the browser whose Remove was clicked once, and the link copied.
+    web_confirm: Option<String>,
+    web_copied: bool,
     copied: bool,
     /// Profile: the password form and sign out.
     profile: account::ProfileState,
@@ -389,6 +395,8 @@ impl SettingsView {
             export_note: None,
             import_note: None,
             reset_asking: false,
+            web_confirm: None,
+            web_copied: false,
             copied: false,
             profile,
             screen: None,

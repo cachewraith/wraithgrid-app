@@ -1,0 +1,24 @@
+[package]
+name = "wraithgrid-relay"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Web access (the relay): the pure parts of src/shared/relay/{crypto,messages}.ts and
+# src/renderer/lib/relay/wire.ts, byte-identical with them (the web app runs the same TS), plus the
+# server's relay frames (wraithgrid-protocol src/relay.ts). No I/O, no state beyond counters.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+base64 = "=0.22.1"
+# HChaCha20 + ChaCha20-Poly1305 with a 24-byte nonce; alloc for Vec-returning encrypt/decrypt.
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc"] }
+# Nonces and secret keys.
+getrandom = "=0.3.4"
+hkdf = "=0.13.0"
+sha2 = "=0.11.1"
+# The pairing link's `server` is checked as `new URL()` does (zod's z.url()).
+url = "=2.5.8"
+# Keys are kept as base64url strings and loaded per use: StaticSecret, no RNG feature needed.
+x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }

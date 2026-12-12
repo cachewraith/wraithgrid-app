@@ -357,7 +357,7 @@ impl Shell {
     }
 
     /// When a chat last worked (this session), else its saved last turn.
-    fn chat_active_at(&self, p: &Pane) -> Option<i64> {
+    pub(in crate::shell) fn chat_active_at(&self, p: &Pane) -> Option<i64> {
         self.sidebar
             .active_at
             .get(&p.id)

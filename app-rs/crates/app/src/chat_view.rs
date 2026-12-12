@@ -55,6 +55,7 @@ mod side;
 mod steps;
 mod timeline;
 mod transcript;
+mod web;
 mod working;
 pub use accounts::AccountChoice;
 pub use drafts::delete_draft;

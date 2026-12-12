@@ -58,6 +58,7 @@ impl PageId {
 /// Rows written by hand: anything more than one `prefs` option.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Hand {
+    Web,
     Profile,
     Close,
     Folder,
@@ -494,6 +495,7 @@ pub(crate) const PAGES: &[Page] = &[
         id: PageId::Web, group: "Connections", label: "Web access", icon: PageIcon::Globe, cloud: true, view: false,
         desc: "Use this computer's projects from a browser.",
         sections: &[sec(None, &[
+            hand("Web access", Hand::Web, "browser pair relay remote phone"),
             pick("unpairIdleDays", "Unpair browsers not seen for", &["Never", "30 days", "90 days"], Some("Counted from when this computer last saw the browser.")),
         ])],
     },

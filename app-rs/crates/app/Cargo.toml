@@ -27,11 +27,14 @@ wraithgrid-core = { path = "../core" }
 wraithgrid-chat = { path = "../chat" }
 wraithgrid-git = { path = "../git" }
 wraithgrid-mods = { path = "../mods" }
+wraithgrid-relay = { path = "../relay" }
 wraithgrid-remote = { path = "../remote" }
 wraithgrid-schedule = { path = "../schedule" }
 wraithgrid-themes = { path = "../themes" }
 wraithgrid-usage = { path = "../usage" }
 wry = { package = "lb-wry", version = "=0.53.3" }
+# Web access (#194): the relay WebSocket, blocking on its own thread (rustls, webpki roots).
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
 # The icon test parses every icon as GPUI will (already in the lock through GPUI).

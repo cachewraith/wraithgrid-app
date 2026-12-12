@@ -1,0 +1,14 @@
+[
+  {"kind": "user", "id": "u1", "text": "look\n\"here\"\u0001", "images": 3, "thumbs": ["data:image/png;base64,AAAA", "https://x/y.png"]},
+  {"kind": "assistant", "id": "a1", "text": "Sure: ünïcödé ✓ 😀"},
+  {"kind": "thinking", "id": "th", "text": "hmm"},
+  {"kind": "handoff", "id": "h1", "text": "x", "messages": 2, "fromCli": "claude", "toCli": "codex", "divider": "Continued as home · 14:32"},
+  {"kind": "notice", "id": "n1", "level": "error", "text": "It broke"},
+  {"kind": "turn", "id": "t0", "costUsd": 0.1, "durationMs": 64500, "error": null},
+  {"kind": "turn", "id": "t1", "costUsd": null, "durationMs": null, "error": "Stopped"},
+  {"kind": "tool", "id": "tA", "name": "Edit", "toolKind": "edit", "subtitle": "src/a.rs", "preview": {"type": "diff", "path": "src/a.rs", "before": "a", "after": "b"}, "output": null, "isError": false, "approval": {"reqId": "req-1", "canAlways": true, "decided": null, "at": 5000}},
+  {"kind": "tool", "id": "tB", "name": "Bash", "toolKind": "shell", "subtitle": "ls", "preview": {"type": "code", "text": "ls"}, "output": null, "isError": false, "approval": {"reqId": "req-2", "canAlways": false, "decided": null, "at": 6000}},
+  {"kind": "tool", "id": "tC", "name": "AskUserQuestion", "toolKind": "other", "subtitle": "", "preview": null, "output": null, "isError": false, "approval": {"reqId": "q1", "canAlways": false, "decided": null, "at": 1, "questions": [{"question": "Which?", "header": "Pick", "multiSelect": true, "options": [{"label": "A", "description": "first"}]}]}},
+  {"kind": "tool", "id": "tD", "name": "Read", "toolKind": "read", "subtitle": "b.rs", "preview": {"type": "todos", "items": [{"text": "do", "status": "active"}]}, "output": "fine", "isError": false, "approval": {"reqId": "r3", "canAlways": true, "decided": "always", "at": 2, "on": "My phone"}, "result": {"ok": true, "text": "the result"}},
+  {"kind": "tool", "id": "tE", "name": "Bash", "toolKind": "shell", "subtitle": "false", "preview": null, "output": "boom", "isError": true, "approval": null}
+]
