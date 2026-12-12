@@ -129,11 +129,11 @@ impl ChatView {
                     .border_1()
                     .border_color(theme.input),
             )
+            .child(super::ic::chevron(h.open, 12., theme.muted_foreground))
             .child(h.label.clone())
             .when(!h.failed.is_empty(), |d| {
                 d.child(div().text_color(theme.danger).child(h.failed.clone()))
             })
-            .child(super::ic::chevron(h.open, 12., theme.muted_foreground))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx)))
             .into_any_element()
     }

@@ -769,7 +769,7 @@ impl Shell {
                             .size(z(6.))
                             .rounded_full()
                             .bg(dot)
-                            .group_hover(group.clone(), |s| s.invisible()),
+                            .group_hover(group.clone(), |s| s.opacity(0.)),
                     )
                     .child(div().flex_1().min_w(px(0.)).truncate().child(title.clone()))
                     .when_some(project, |d, pj| {

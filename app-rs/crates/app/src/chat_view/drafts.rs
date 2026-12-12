@@ -396,8 +396,8 @@ impl ChatView {
                         .rounded(px(6.))
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .invisible()
-                        .group_hover(group.clone(), |d| d.visible())
+                        .opacity(0.)
+                        .group_hover(group.clone(), |d| d.opacity(1.))
                         .hover(|d| d.bg(theme.muted).text_color(theme.foreground))
                         .child(super::ic::ic("Close", 12., theme.muted_foreground))
                         .on_click(cx.listener(move |this, _, _, cx| {

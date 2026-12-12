@@ -10,8 +10,10 @@ use std::time::Duration;
 /// How long a new row counts as arriving (its rise, 220ms, plus a frame or two).
 const FRESH: Duration = Duration::from_millis(300);
 
-/// The reading column (`--chat-col` at the default Chat width, Comfortable).
+/// The reading column (`--chat-col` at the default Chat width, Comfortable): the box and
+/// bars under the thread use all of it, the messages its inside (`.chat-col` pads 20px).
 const CHAT_COL: f32 = 760.;
+const TEXT_COL: f32 = CHAT_COL - 40.;
 
 use crate::a11y::A11y as _;
 use futures::StreamExt as _;
@@ -40,6 +42,7 @@ mod extras;
 mod files;
 mod find;
 mod first;
+mod glide;
 mod ic;
 mod pickers;
 mod plan;
@@ -175,6 +178,8 @@ pub struct ChatView {
     list_head: Option<String>,
     /// Items that arrived while the chat was open, and when: they rise in (`chat-rise`).
     fresh: HashMap<String, std::time::Instant>,
+    /// A wheel glide in progress (`glide.rs`).
+    glide: glide::Glide,
     /// Runs and their folds for this frame (`steps.rs`), and which rows were folded last
     /// frame: a row that folds or opens is measured again.
     plan: steps::StepPlan,
@@ -257,6 +262,7 @@ impl ChatView {
             list,
             list_head: None,
             fresh: HashMap::new(),
+            glide: Default::default(),
             plan: steps::StepPlan::default(),
             folded_prev: Vec::new(),
             menu_scroll: ScrollHandle::new(),
@@ -1351,7 +1357,7 @@ impl ChatView {
             .child(
                 div()
                     .w_full()
-                    .max_w(px(CHAT_COL))
+                    .max_w(px(TEXT_COL))
                     .map(|d| if tight { d } else { d.pb_4() })
                     .child(row),
             );
@@ -1384,6 +1390,7 @@ impl Render for ChatView {
         // Following the answer: the end stays in view as it grows, and as the box, a question
         // or an approval takes room under it.
         self.sync_list();
+        self.glide_step(window);
         self.sync_plan();
         self.sync_find(cx);
         self.sync_first_box(cx);
@@ -1449,9 +1456,11 @@ impl Render for ChatView {
                             .on_mouse_up(MouseButton::Left, cx.listener(Self::thread_mouse_up))
                             .flex_1()
                             .min_h(px(0.))
+                            .relative()
                             .flex()
                             .flex_col()
-                            .child(thread),
+                            .child(thread)
+                            .child(self.glide_layer(cx)),
                     )
                     .children(jump)
                     .children(find),
@@ -1712,7 +1721,6 @@ impl ChatView {
                                     .child(f)
                             }))
                             .child(self.attach_button(cx))
-                            .child(self.later_button(cx))
                             .when(busy, |d| {
                                 d.child(
                                     div()
@@ -1724,18 +1732,20 @@ impl ChatView {
                                         .items_center()
                                         .justify_center()
                                         .rounded_full()
-                                        .bg(theme.secondary)
-                                        .text_size(px(11.))
+                                        .bg(theme.foreground)
                                         .cursor_pointer()
-                                        .hover(|d| d.bg(theme.secondary_active))
+                                        .hover(|d| d.opacity(0.85))
                                         .tooltip(|window, cx| {
                                             gpui_kit::component::tooltip::Tooltip::new("Stop (Esc)")
                                                 .build(window, cx)
                                         })
-                                        .child(ic::ic("Stop", 14., theme.foreground))
+                                        .child(
+                                            div().size(px(9.)).rounded(px(2.)).bg(theme.background),
+                                        )
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
                                 )
                             })
+                            .child(self.later_button(cx))
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).
                                 let label = if busy { "Queue" } else { "Send" };

@@ -238,6 +238,7 @@ impl ChatView {
             .pb(px(4.))
             .child(
                 TextView::new(&state)
+                    .style(super::ic::md_style(cx.theme().muted_foreground))
                     .selectable(true)
                     .code_block_actions(|block, _, cx| {
                         super::transcript::code_copy(block.code(), cx)

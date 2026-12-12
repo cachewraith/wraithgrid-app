@@ -160,8 +160,8 @@ impl ChatView {
                         .border_color(theme.input)
                         .bg(theme.background)
                         .text_size(px(10.))
-                        .invisible()
-                        .group_hover(group, |d| d.visible())
+                        .opacity(0.)
+                        .group_hover(group, |d| d.opacity(1.))
                         .hover(|d| d.text_color(theme.foreground))
                         .child(super::ic::ic("Close", 12., theme.muted_foreground))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -324,8 +324,8 @@ impl ChatView {
                     .text_size(px(11.5))
                     .text_color(theme.muted_foreground)
                     .cursor_pointer()
-                    .invisible()
-                    .group_hover(group, |d| d.visible())
+                    .opacity(0.)
+                    .group_hover(group, |d| d.opacity(1.))
                     .hover(|d| d.text_color(theme.foreground).underline())
                     .tooltip(|window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new("Scroll to where this came from")

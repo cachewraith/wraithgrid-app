@@ -392,9 +392,7 @@ impl ChatView {
                     })
                     .hover(|d| d.bg(theme.secondary))
                     .when(open, |d| d.bg(theme.secondary))
-                    .gap_1()
                     .child(label)
-                    .child(super::ic::picker_chevron(open, theme.muted_foreground))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let was = this.picker == Some(which);
                         this.close_popovers(cx);

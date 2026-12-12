@@ -451,24 +451,35 @@ impl ChatView {
                     .text_size(px(12.5))
                     .text_color(theme.muted_foreground)
                     .whitespace_nowrap()
-                    .when(clickable, |d| {
-                        d.child(
-                            div()
-                                .hidden()
-                                .group_hover(group.clone(), |s| s.flex())
-                                .text_color(theme.foreground.opacity(0.75))
-                                .child(go_label),
-                        )
-                    })
+                    .relative()
+                    // On hover the row's end gives way to what a click does. Cross-faded with
+                    // opacity: hover must never change display (see motion.rs's test).
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(11.))
-                            .when(clickable, |d| d.group_hover(group.clone(), |s| s.hidden()))
+                            .when(clickable, |d| {
+                                d.group_hover(group.clone(), |s| s.opacity(0.))
+                            })
                             .children(end)
                             .child(div().w(px(44.)).text_right().child(when)),
-                    ),
+                    )
+                    .when(clickable, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .right_0()
+                                .top_0()
+                                .bottom_0()
+                                .flex()
+                                .items_center()
+                                .opacity(0.)
+                                .group_hover(group.clone(), |s| s.opacity(1.))
+                                .text_color(theme.foreground.opacity(0.75))
+                                .child(go_label),
+                        )
+                    }),
             )
             .when_some(
                 match action {

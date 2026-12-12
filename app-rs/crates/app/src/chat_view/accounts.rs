@@ -260,8 +260,6 @@ impl ChatView {
                 .hover(|d| d.bg(theme.secondary))
                 .when(open, |d| d.bg(theme.secondary))
                 .child(crate::shell::provider_mark(&cur.cli, &cur.name, 12., cx))
-                .child(cur.name.clone())
-                .child(super::ic::picker_chevron(open, theme.muted_foreground))
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_account_picker(window, cx)))
                 .children(list.map(|l| super::pickers::above(l, false)))
                 .into_any_element(),

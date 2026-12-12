@@ -1500,7 +1500,10 @@ fn switch(
     set: fn(&mut Settings, bool),
     cx: &mut Context<SettingsView>,
 ) -> Switch {
+    // `.sw.on`: the accent, as in the React app.
+    let accent = crate::theme::accent(cx);
     Switch::new(key)
+        .color(accent)
         .checked(on)
         .label(label)
         .on_click(cx.listener(move |this, v: &bool, _, cx| {

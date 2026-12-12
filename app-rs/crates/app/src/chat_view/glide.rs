@@ -1,0 +1,80 @@
+//! Smooth wheel scrolling for the transcript, as the web view gave it: a mouse wheel notch
+//! glides over a few frames instead of jumping 60px at once. A touchpad's pixel deltas are
+//! already smooth and pass through to the list untouched.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use super::ChatView;
+use gpui_kit::*;
+
+/// Pixels per wheel line, as the list counts them.
+const LINE: f32 = 20.;
+/// How much of what is left each frame takes (about 150ms to settle at 60fps).
+const EASE: f32 = 0.26;
+
+/// What is left to scroll (positive: down), shared with the wheel listener.
+#[derive(Clone, Default)]
+pub(super) struct Glide(Rc<Cell<f32>>);
+
+impl ChatView {
+    /// An invisible layer over the thread that takes wheel notches before the list does
+    /// (capture phase) when nothing over the thread is in the way (popovers occlude it).
+    pub(super) fn glide_layer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let glide = self.glide.clone();
+        let view = cx.entity().downgrade();
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                let glide = glide.clone();
+                let view = view.clone();
+                window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture
+                        || e.delta.precise()
+                        || e.source != ScrollSource::Pointer
+                        || !hitbox.is_hovered(window)
+                    {
+                        return;
+                    }
+                    let dy = e.delta.pixel_delta(px(LINE)).y;
+                    // Wheel up (positive) scrolls toward the top.
+                    glide.0.set(glide.0.get() - f32::from(dy));
+                    cx.stop_propagation();
+                    if let Some(view) = view.upgrade() {
+                        view.update(cx, |_, cx| cx.notify());
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// One frame of a glide: part of what is left, then the next frame. Reaching the end
+    /// follows the answer again, as the list's own scrolling does.
+    pub(super) fn glide_step(&mut self, window: &mut Window) {
+        let left = self.glide.0.get();
+        if left == 0. {
+            return;
+        }
+        let step = if left.abs() < 1. { left } else { left * EASE };
+        self.glide.0.set(left - step);
+        self.list.scroll_by(px(step));
+        if step < 0. {
+            self.x.unstuck = true;
+        } else if self.glide.0.get() == 0. && self.at_end() {
+            self.follow_end();
+        }
+        window.request_animation_frame();
+    }
+
+    /// The last entry's bottom is in view. (`is_scrolled_to_end` says nothing while rows
+    /// out of sight were never measured, which in a long chat is almost always.)
+    fn at_end(&self) -> bool {
+        let last = self.list.item_count().saturating_sub(1);
+        let view = self.list.viewport_bounds();
+        self.list
+            .bounds_for_item(last)
+            .is_some_and(|b| b.bottom() <= view.bottom() + px(1.))
+    }
+}

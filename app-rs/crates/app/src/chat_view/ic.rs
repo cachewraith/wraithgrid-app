@@ -23,14 +23,22 @@ pub(super) fn chevron(open: bool, size: f32, color: Hsla) -> AnyElement {
     }
 }
 
-/// A picker's chevron (`.mp-chev`): down, up while its menu is open.
-pub(super) fn picker_chevron(open: bool, color: Hsla) -> AnyElement {
-    let turn = if open { -1. } else { 1. } * std::f32::consts::FRAC_PI_2;
-    match crate::icons::react("Chevron", px(12.), color) {
-        Some(svg) => svg
-            .with_transformation(Transformation::rotate(radians(turn)))
-            .into_any_element(),
-        None => div().into_any_element(),
+/// Markdown as `.md` in chat.css: tables are hairlines between rows on no fill, a muted
+/// header and no frame or column lines (gpui-component draws a filled, framed grid; its
+/// defaults are taken from the theme once at start, so the look is set per text view).
+pub(super) fn md_style(muted: Hsla) -> gpui_kit::component::text::TextViewStyle {
+    let clear = transparent_black();
+    let table = StyleRefinement::default().bg(clear).border_0();
+    let table_head = StyleRefinement::default()
+        .bg(clear)
+        .text_color(muted)
+        .font_weight(FontWeight::MEDIUM);
+    let table_cell = StyleRefinement::default().border_color(clear);
+    gpui_kit::component::text::TextViewStyle {
+        table,
+        table_head,
+        table_cell,
+        ..Default::default()
     }
 }
 

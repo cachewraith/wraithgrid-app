@@ -120,4 +120,44 @@ mod tests {
         // ui-ease (0.2, 0, 0, 1) starts slow and lands soft.
         assert!(ui_ease()(0.1) < 0.2 && ui_ease()(0.6) > 0.85);
     }
+
+    /// GPUI lays out with the style before hover and paints with the hovered one: an element
+    /// hidden by `visibility` that a hover shows gets painted without its layout and the app
+    /// aborts ("must call prepaint before paint"). Hover may change opacity, never visibility.
+    #[test]
+    fn hover_never_toggles_visibility() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stack = vec![src];
+        let pat = regex_lite_free();
+        while let Some(dir) = stack.pop() {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let text = std::fs::read_to_string(&p).unwrap();
+                    for (i, line) in text.lines().enumerate() {
+                        assert!(!pat(line), "{}:{}: {line}", p.display(), i + 1);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `hover(...|x| x.visible())`-like lines, without a regex dependency.
+    fn regex_lite_free() -> impl Fn(&str) -> bool {
+        |line: &str| {
+            let hover = line.contains("hover(");
+            let vis = [
+                ".visible()",
+                ".invisible()",
+                ".flex()",
+                ".block()",
+                ".grid()",
+            ]
+            .iter()
+            .any(|v| line.contains(&format!("| d{v}")) || line.contains(&format!("| s{v}")));
+            hover && vis
+        }
+    }
 }

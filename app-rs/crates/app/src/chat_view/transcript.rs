@@ -272,7 +272,7 @@ impl ChatView {
                     .px_4()
                     .py(px(9.))
                     .rounded(px(18.))
-                    .bg(theme.muted)
+                    .bg(crate::theme::chat_colors(cx).user_bubble)
                     .text_size(px(14.))
                     .flex()
                     .flex_col()
@@ -330,6 +330,7 @@ impl ChatView {
             .line_height(relative(1.65))
             .child(
                 TextView::new(&state)
+                    .style(super::ic::md_style(theme.muted_foreground))
                     .selectable(true)
                     .code_block_actions(|block, _, cx| code_copy(block.code(), cx)),
             )
@@ -337,8 +338,8 @@ impl ChatView {
                 d.child(
                     div()
                         .flex()
-                        .invisible()
-                        .group_hover(group, |d| d.visible())
+                        .opacity(0.)
+                        .group_hover(group, |d| d.opacity(1.))
                         .child(
                             div()
                                 .id(SharedString::from(format!("copy-{id}")))
@@ -438,8 +439,9 @@ impl ChatView {
         };
         match p {
             ToolPreview::Code { text } => boxed(format!("code-{key}"))
-                .p_2()
-                .bg(theme.secondary)
+                .px_3()
+                .py_2()
+                .bg(crate::theme::chat_colors(cx).code_block)
                 .child(text.clone())
                 .into_any_element(),
             ToolPreview::Diff {
@@ -512,6 +514,35 @@ impl ChatView {
         }
     }
 
+    /// A step's first word as its row says it (`stepVerb`): "Failed", "Run", "Running", "Ran".
+    fn step_verb(kind: ToolKind, state: ToolState) -> &'static str {
+        use ToolKind as K;
+        if state == ToolState::Error {
+            return "Failed";
+        }
+        match (state, kind) {
+            (ToolState::Running, K::Shell) => "Running",
+            (ToolState::Running, K::Edit) => "Editing",
+            (ToolState::Running, K::Read) => "Reading",
+            (ToolState::Running, K::Search) => "Searching",
+            (ToolState::Running, K::Web) => "Fetching",
+            (ToolState::Running, K::Other) => "Using",
+            (ToolState::Waiting, K::Shell) => "Run",
+            (ToolState::Waiting, K::Edit) => "Edit",
+            (ToolState::Waiting, K::Search) => "Search",
+            (ToolState::Waiting, K::Web) => "Fetch",
+            (ToolState::Waiting, K::Other) => "Use",
+            (_, K::Shell) => "Ran",
+            (_, K::Edit) => "Edited",
+            (_, K::Read) => "Read",
+            (_, K::Search) => "Searched",
+            (_, K::Web) => "Fetched",
+            (_, K::Agent) => "Agent",
+            (_, K::Todo) => "Tasks",
+            (_, K::Other) => "Used",
+        }
+    }
+
     /// One tool call (`ToolCard`): a line (mark, verb, path, state, chevron) that opens to its
     /// input and output. Closed by default, except the task list.
     fn tool_card(
@@ -562,16 +593,17 @@ impl ChatView {
         let open = has_body && (self.x.opened.contains(&key) != (t.tool_kind == ToolKind::Todo));
         let cwd = self.setup.cwd.to_string_lossy().into_owned();
         let subtitle = relative_to(&t.subtitle, &cwd).to_string();
-        let name = tool_verb(t.tool_kind).unwrap_or(&t.name).to_string();
+        let name = Self::step_verb(t.tool_kind, state).to_string();
+        let _ = tool_verb;
         let state_el = {
+            // `ToolCard.tsx`: only what needs a look says something; done says nothing.
             let (text, color) = match state {
-                ToolState::Running => ("running…", theme.muted_foreground),
-                ToolState::Waiting => ("needs approval", theme.warning),
+                ToolState::Running => ("", theme.muted_foreground),
+                ToolState::Waiting => ("Needs approval", theme.warning),
                 ToolState::Stopped => ("stopped", theme.muted_foreground),
-                ToolState::Denied => ("✕ denied", theme.danger),
-                ToolState::Error => ("✕", theme.danger),
-                // Done is quiet: color only for state that needs a look.
-                ToolState::Done => ("✓", theme.muted_foreground),
+                ToolState::Denied => ("denied", theme.muted_foreground),
+                ToolState::Error => ("failed", theme.danger),
+                ToolState::Done => ("", theme.muted_foreground),
             };
             // A mark is an icon (`IconCheck` / `IconClose`), a state is a word.
             div()
@@ -611,15 +643,18 @@ impl ChatView {
                     .hover(|d| d.bg(theme.secondary))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&head_key, cx)))
             })
-            .child(div().flex_none().w(px(14.)).child(super::ic::ic(
-                super::ic::tool_icon(t.tool_kind),
-                14.,
-                theme.muted_foreground,
-            )))
+            // `--verb`: the step's word in a 68px column, so the subjects line up; the
+            // timeline's dot is the step's mark (no kind icon, `ToolCard.tsx`).
             .child(
                 div()
                     .flex_none()
-                    .text_color(theme.muted_foreground)
+                    .w(px(68.))
+                    .truncate()
+                    .text_color(if state == ToolState::Error {
+                        theme.danger
+                    } else {
+                        theme.muted_foreground
+                    })
                     .child(self.marked(ix, TOOL_VERB, name, cx)),
             )
             .child(
@@ -627,8 +662,9 @@ impl ChatView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .font_family(crate::terminal::mono(cx))
-                    .text_size(px(12.5))
+                    .when(t.tool_kind != ToolKind::Todo, |d| {
+                        d.font_family(crate::fonts::MONO).text_size(px(12.5))
+                    })
                     .text_color(theme.foreground)
                     .child(self.marked(ix, TOOL_SUBTITLE, subtitle, cx)),
             )
@@ -642,10 +678,11 @@ impl ChatView {
                 )
             })
             .child(state_el)
-            .when(has_body && open, |d| {
+            // Something to open: the chevron (`IconChevron`), turned while open.
+            .when(has_body, |d| {
                 d.child(div().flex_none().child(super::ic::chevron(
-                    true,
-                    13.,
+                    open,
+                    12.,
                     theme.muted_foreground,
                 )))
             });
@@ -669,19 +706,25 @@ impl ChatView {
         });
         let body = open.then(|| {
             let preview = t.preview.as_ref().map(|p| self.preview(&t.id, p, cx));
-            let output = t.output.as_ref().filter(|o| !o.trim().is_empty()).map(|o| {
-                div()
-                    .id(SharedString::from(format!("out-{}", t.id)))
-                    .max_h(px(320.))
-                    .overflow_y_scroll()
-                    .p_2()
-                    .rounded_md()
-                    .bg(theme.secondary)
-                    .font_family(crate::terminal::mono(cx))
-                    .text_xs()
-                    .when(t.is_error, |d| d.text_color(theme.danger))
-                    .child(self.marked(ix, TOOL_OUTPUT, o.clone(), cx))
-            });
+            // A task list's own answer says nothing the list doesn't.
+            let output = t
+                .output
+                .as_ref()
+                .filter(|o| !o.trim().is_empty())
+                .filter(|_| t.tool_kind != ToolKind::Todo || t.is_error)
+                .map(|o| {
+                    div()
+                        .id(SharedString::from(format!("out-{}", t.id)))
+                        .max_h(px(320.))
+                        .overflow_y_scroll()
+                        .p_2()
+                        .rounded_md()
+                        .bg(theme.secondary)
+                        .font_family(crate::terminal::mono(cx))
+                        .text_xs()
+                        .when(t.is_error, |d| d.text_color(theme.danger))
+                        .child(self.marked(ix, TOOL_OUTPUT, o.clone(), cx))
+                });
             let result = t.result.as_ref().map(|r| {
                 let state = self.markdown(&format!("res:{}", t.id), &r.text, cx);
                 div()
@@ -689,6 +732,7 @@ impl ChatView {
                     .when(!r.ok, |d| d.text_color(theme.danger))
                     .child(
                         TextView::new(&state)
+                            .style(super::ic::md_style(theme.muted_foreground))
                             .selectable(true)
                             .code_block_actions(|block, _, cx| code_copy(block.code(), cx)),
                     )

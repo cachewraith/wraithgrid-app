@@ -17,6 +17,7 @@ mod cli_tty;
 mod cloud;
 mod dialogs;
 mod folder_picker;
+mod fonts;
 mod icons;
 mod icons_svg;
 mod keymap;
@@ -103,6 +104,7 @@ fn main() {
         .with_assets(icons::AppAssets::new())
         .run(move |cx| {
             gpui_kit::init(cx);
+            fonts::load(cx);
             cx.set_app_identity("dev.cachewraith.wraithgrid", "Wraithgrid");
             Theme::change(ThemeMode::Dark, None, cx);
             let mono = terminal::resolve_mono(store.get().settings.font_family.as_str(), cx);
@@ -145,7 +147,7 @@ pub fn open_main_window(shell: Entity<Shell>, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(1280.), px(800.)),
+            size(px(1400.), px(900.)),
             cx,
         ))),
         titlebar: Some(TitlebarOptions {

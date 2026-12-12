@@ -3,7 +3,7 @@
 //! `wraithgrid-themes` crate; its colors are laid onto gpui-component's theme, and its terminal
 //! palette onto the terminal panes.
 
-use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
 use gpui_kit::*;
 use wraithgrid_core::config::{Config, Settings};
 use wraithgrid_core::paths::home_dir;
@@ -60,6 +60,36 @@ pub struct TerminalColors {
 
 impl Global for TerminalColors {}
 
+/// Theme colours the component theme has no slot for: `--user-bg` (your messages) and
+/// `--code-bg` (code and command boxes).
+#[derive(Clone, Copy)]
+pub struct ChatColors {
+    pub user_bubble: Hsla,
+    pub code_block: Hsla,
+}
+
+impl Global for ChatColors {}
+
+/// `--accf`: switches that are on (`.sw.on`), and other marks of the accent.
+pub fn accent(cx: &App) -> Hsla {
+    cx.try_global::<AccentColor>()
+        .map_or(cx.theme().link, |a| a.0)
+}
+
+#[derive(Clone, Copy)]
+pub struct AccentColor(pub Hsla);
+
+impl Global for AccentColor {}
+
+pub fn chat_colors(cx: &App) -> ChatColors {
+    cx.try_global::<ChatColors>()
+        .copied()
+        .unwrap_or(ChatColors {
+            user_bubble: cx.theme().muted,
+            code_block: cx.theme().secondary,
+        })
+}
+
 /// Lays the resolved theme onto the components and the terminals.
 pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
     Theme::change(
@@ -71,53 +101,69 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
         window,
         cx,
     );
-    let c = &r.colors;
-    let t = &mut Theme::global_mut(cx).colors;
-    t.background = hsla(c.bg);
-    t.foreground = hsla(c.text);
-    t.border = hsla(c.line);
-    t.input = hsla(c.line_strong);
-    t.ring = hsla(c.accent);
-    t.caret = hsla(c.accent);
-    t.selection = hsla(c.selection);
-    t.muted = hsla(c.raised);
-    t.muted_foreground = hsla(c.muted);
-    t.primary = hsla(c.accent_fill);
-    t.primary_hover = hsla(c.accent_fill_hover);
-    t.primary_active = hsla(c.accent_fill_hover);
-    t.primary_foreground = hsla(c.on_accent);
-    t.secondary = hsla(c.hover);
-    t.secondary_hover = hsla(c.hover);
-    t.secondary_active = hsla(c.selection);
-    t.secondary_foreground = hsla(c.text);
-    t.accent = hsla(c.hover);
-    t.accent_foreground = hsla(c.text);
-    t.sidebar = hsla(c.sidebar);
-    t.sidebar_foreground = hsla(c.text);
-    t.sidebar_border = hsla(c.line);
-    t.sidebar_accent = hsla(c.hover);
-    t.sidebar_accent_foreground = hsla(c.text);
-    t.title_bar = hsla(c.sidebar);
-    t.title_bar_border = hsla(c.line);
-    t.popover = hsla(c.panel);
-    t.popover_foreground = hsla(c.text);
-    t.danger = hsla(c.err);
-    t.success = hsla(c.ok);
-    t.warning = hsla(c.warn);
-    t.info = hsla(c.info);
-    t.link = hsla(c.accent_text);
-    t.list_hover = hsla(c.hover);
-    t.list_active = hsla(c.selection);
-    t.scrollbar_thumb = hsla(c.line_strong);
-    t.window_border = hsla(c.frame);
-    // Markdown tables read like the Tauri app's: no fills, hairlines between rows, a muted
-    // header row.
-    t.table = hsla(c.bg).opacity(0.);
-    t.table_even = hsla(c.bg).opacity(0.);
-    t.table_head = hsla(c.bg).opacity(0.);
-    t.table_head_foreground = hsla(c.muted);
-    t.table_hover = hsla(c.bg).opacity(0.);
-    t.table_row_border = hsla(c.line);
+    let c = r.colors.clone();
+    // `Theme::update` keeps the component theme's two copies (`colors` and the `tokens`
+    // controls paint with) in step; editing `colors` alone left switches and buttons on
+    // the default palette.
+    Theme::update(cx, |theme| {
+        let c = &c;
+        // `--font-ui` and `--font-mono` (fonts.rs).
+        theme.font_family = crate::fonts::UI.into();
+        theme.mono_font_family = crate::fonts::MONO.into();
+        let t = &mut theme.colors;
+        t.background = hsla(c.bg);
+        t.foreground = hsla(c.text);
+        t.border = hsla(c.line);
+        t.input = hsla(c.line_strong);
+        // `.inpt:focus`: a neutral border, not the accent.
+        t.ring = hsla(c.hover_line);
+        t.caret = hsla(c.accent);
+        t.selection = hsla(c.selection);
+        t.muted = hsla(c.raised);
+        t.muted_foreground = hsla(c.muted);
+        // `.btn.pri`: the solid button, near-white on dark and near-black on light (`--solid`).
+        t.primary = hsla(c.solid);
+        t.primary_hover = hsla(c.solid_hover);
+        t.primary_active = hsla(c.solid_hover);
+        t.primary_foreground = hsla(c.on_solid);
+        t.secondary = hsla(c.hover);
+        t.secondary_hover = hsla(c.hover);
+        t.secondary_active = hsla(c.selection);
+        t.secondary_foreground = hsla(c.text);
+        t.accent = hsla(c.hover);
+        t.accent_foreground = hsla(c.text);
+        t.sidebar = hsla(c.sidebar);
+        t.sidebar_foreground = hsla(c.text);
+        t.sidebar_border = hsla(c.line);
+        t.sidebar_accent = hsla(c.hover);
+        t.sidebar_accent_foreground = hsla(c.text);
+        t.title_bar = hsla(c.sidebar);
+        t.title_bar_border = hsla(c.line);
+        t.popover = hsla(c.panel);
+        t.popover_foreground = hsla(c.text);
+        t.danger = hsla(c.err);
+        t.success = hsla(c.ok);
+        t.warning = hsla(c.warn);
+        t.info = hsla(c.info);
+        t.link = hsla(c.accent_text);
+        t.list_hover = hsla(c.hover);
+        t.list_active = hsla(c.selection);
+        t.scrollbar_thumb = hsla(c.line_strong);
+        t.window_border = hsla(c.frame);
+        // Markdown tables read like the Tauri app's: no fills, hairlines between rows, a muted
+        // header row.
+        t.table = hsla(c.bg).opacity(0.);
+        t.table_even = hsla(c.bg).opacity(0.);
+        t.table_head = hsla(c.bg).opacity(0.);
+        t.table_head_foreground = hsla(c.muted);
+        t.table_hover = hsla(c.bg).opacity(0.);
+        t.table_row_border = hsla(c.line);
+    });
+    cx.set_global(AccentColor(hsla(c.accent_fill)));
+    cx.set_global(ChatColors {
+        user_bubble: hsla(c.user_bubble),
+        code_block: hsla(c.code_block),
+    });
     let term = &r.terminal;
     cx.set_global(TerminalColors {
         ansi: term.ansi.map(hsla),

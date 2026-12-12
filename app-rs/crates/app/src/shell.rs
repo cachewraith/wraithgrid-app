@@ -671,6 +671,26 @@ impl Shell {
         .detach();
     }
 
+    /// A focused pane in the open project, as React's store starts (`focusedPaneId`): its
+    /// first pane when none of its panes is focused, so the sidebar marks the chat in view.
+    fn ensure_focus(&mut self) {
+        let c = self.config();
+        let Some(ws) = c.workspaces.iter().find(|w| w.id == c.active_workspace) else {
+            return;
+        };
+        if self
+            .focused
+            .as_ref()
+            .is_some_and(|f| ws.panes.iter().any(|p| &p.id == f))
+        {
+            return;
+        }
+        let ids: Vec<String> = ws.panes.iter().map(|p| p.id.clone()).collect();
+        self.focused = pane_ids(shown_layout(ws.layout.as_ref(), &ids).as_ref())
+            .into_iter()
+            .next();
+    }
+
     /// `switchWorkspace`: the project's grid, its first pane focused, nothing zoomed or asked;
     /// screens and dialogs close.
     fn select_workspace(&mut self, id: String, cx: &mut Context<Self>) {
@@ -4305,7 +4325,7 @@ fn state_word(status: Option<&str>) -> (String, Tone) {
     let (w, t) = match status {
         Some("running") => ("Working", Tone::Working),
         Some("background") => ("Background", Tone::Working),
-        Some("approval") => ("Approve", Tone::Warn),
+        Some("approval") => ("Needs you", Tone::Warn),
         Some("login") => ("Sign in", Tone::Warn),
         Some("exited") => ("Exited", Tone::Warn),
         Some("starting") | None => ("Starting", Tone::Quiet),
@@ -4432,13 +4452,20 @@ impl Shell {
                 g
             }
         };
-        Some(div().size_full().child(gate).into_any_element())
+        Some(
+            div()
+                .size_full()
+                .font_family(crate::fonts::UI)
+                .child(gate)
+                .into_any_element(),
+        )
     }
 }
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         bench::maybe_start(window, cx);
+        self.ensure_focus();
         if let Some(gate) = self.auth_gate(window, cx) {
             return gate;
         }
@@ -4632,6 +4659,7 @@ impl Render for Shell {
             // edge (`.work`).
             .bg(p.side)
             .text_color(p.tx)
+            .font_family(crate::fonts::UI)
             .text_sm()
             .child(strip)
             .child(
