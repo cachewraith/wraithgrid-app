@@ -135,6 +135,8 @@ pub enum ChatViewEvent {
     SideOpened,
     /// Rewound to an earlier message: the pane starts a new session (no conversation to resume).
     Rewound,
+    /// "Race this prompt" with what is in the box.
+    Race(String),
 }
 
 /// The `/`, `$` or `@` menu over the composer (`SlashMenu`): its items, the sigil that opened
@@ -1887,6 +1889,7 @@ impl ChatView {
                                     250,
                                 ))
                             })
+                            .children(self.race_button(cx))
                             .child(self.later_button(cx))
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).

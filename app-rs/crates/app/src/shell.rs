@@ -68,6 +68,7 @@ mod pane_bars;
 mod pane_menu;
 mod preview;
 mod project_page;
+mod race;
 mod running;
 mod sidebar;
 mod status_bar;
@@ -178,6 +179,8 @@ pub struct Shell {
     settings_view: Option<Entity<SettingsView>>,
     accounts_view: Option<Entity<AccountsView>>,
     usage_view: Option<Entity<UsageView>>,
+    /// The Race page (`shell/race.rs`).
+    race_view: Option<Entity<crate::race_view::RaceView>>,
     mods_view: Option<Entity<ModsView>>,
     scheduled_view: Option<Entity<ScheduledView>>,
     project_view: Option<Entity<ProjectView>>,
@@ -290,6 +293,7 @@ impl Shell {
             settings_view: None,
             accounts_view: None,
             usage_view: None,
+            race_view: None,
             mods_view: None,
             scheduled_view: None,
             project_view: None,
@@ -510,6 +514,7 @@ impl Shell {
         }
         self.refresh_project_view(cx);
         self.refresh_chat_later(cx);
+        self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
         cx.notify();
         if self.store.is_dirty() {
@@ -653,6 +658,7 @@ impl Shell {
                     }
                     // Other first screens say who is working in their folder.
                     this.refresh_first_screens(cx);
+                    this.refresh_race_view(cx);
                     this.refresh_project_view(cx);
                     cx.notify();
                 }
@@ -714,6 +720,7 @@ impl Shell {
                 }
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
+                ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
                 ChatViewEvent::Rewound => {
                     // A new session from here: nothing to resume.
                     let id = pane_id.clone();
@@ -836,11 +843,21 @@ impl Shell {
         let palette = cx.new(|cx| Palette::new(&config, window, cx));
         let statuses = self.pane_statuses();
         let chat = self.palette_chat();
+        let races = self.palette_races();
+        // A race needs a git folder on this computer (`raceable`).
+        let raceable = self.config().active().machine_id.is_none()
+            && self
+                .focused
+                .as_ref()
+                .and_then(|f| self.config().active().panes.iter().find(|p| &p.id == f))
+                .and_then(|p| self.git_heads.get(&p.cwd))
+                .is_some_and(|g| g.repo);
         palette.update(cx, |p, _| {
             p.add_statuses(&statuses);
             if let Some(chat) = chat {
                 p.add_chat_commands(chat);
             }
+            p.add_races(raceable, races);
         });
         self.add_git_commands(&palette, cx);
         cx.subscribe_in(
@@ -923,6 +940,10 @@ impl Shell {
                         let id = this.add_pane(None, Some(account), cwd, vec![], false, true, cx);
                         this.focused = Some(id);
                     }
+                    PaletteCommand::Race => {
+                        return this.open_race_dialog(String::new(), window, cx)
+                    }
+                    PaletteCommand::OpenRace(id) => return this.open_race(&id, window, cx),
                     PaletteCommand::Fork(id) => {
                         this.fork_chat(&id, None, cx);
                     }
@@ -3433,6 +3454,7 @@ impl Shell {
             (self.usage_view.is_some(), "Usage"),
             (self.scheduled_view.is_some(), "Scheduled"),
             (self.running.view.is_some(), "Running"),
+            (self.race_view.is_some(), "Race"),
         ]
         .into_iter()
         .find_map(|(on, t)| on.then_some(t))
@@ -3553,6 +3575,9 @@ impl Shell {
         if let Some(view) = &self.running.view {
             return view.clone().into_any_element();
         }
+        if let Some(view) = &self.race_view {
+            return view.clone().into_any_element();
+        }
         if let Some(message) = &self.blocked {
             return empty_state(message.clone(), cx).into_any_element();
         }
@@ -3575,9 +3600,20 @@ impl Shell {
             .as_ref()
             .and_then(|d| d.current.clone())
             .or_else(|| shown_layout(ws.layout.as_ref(), &ids));
-        match layout {
+        let grid = match layout {
             None => self.empty_project(cx),
             Some(layout) => self.node(&layout, &ws.panes, vec![], window, cx),
+        };
+        // A race still to decide in this project: its bar over the grid (`RaceBar`).
+        match self.race_bar(&ws.id, cx) {
+            Some(bar) => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(bar)
+                .child(div().flex_1().min_h_0().child(grid))
+                .into_any_element(),
+            None => grid,
         }
     }
 
@@ -4707,6 +4743,7 @@ impl Render for Shell {
             Modal::NewPane(d) => d.clone().into_any_element(),
             Modal::Palette(p) => p.clone().into_any_element(),
             Modal::Folder(p) => p.clone().into_any_element(),
+            Modal::Race(d) => d.clone().into_any_element(),
             Modal::Quit(q) => q.clone().into_any_element(),
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
@@ -5242,6 +5279,8 @@ enum Modal {
     Account(AnyView),
     /// "Choose another folder…" on a new chat's first screen (`first.rs`).
     Folder(Entity<crate::folder_picker::FolderPicker>),
+    /// Race this prompt (`dialogs/race.rs`).
+    Race(Entity<crate::dialogs::RaceDialog>),
 }
 
 /// Where the in-app update is (`update-install.ts` phases); About shows it.

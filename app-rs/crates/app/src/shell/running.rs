@@ -97,7 +97,8 @@ impl Shell {
             || self.mods_view.is_some()
             || self.scheduled_view.is_some()
             || self.project_view.is_some()
-            || self.running.view.is_some();
+            || self.running.view.is_some()
+            || self.race_view.is_some();
         if !page || self.blocked.is_some() {
             return;
         }

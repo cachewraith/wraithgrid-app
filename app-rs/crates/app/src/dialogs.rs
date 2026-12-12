@@ -30,6 +30,9 @@ use wraithgrid_git::{
 use crate::a11y::A11y as _;
 use crate::folder_picker::Picking;
 
+mod race;
+pub use race::{RaceDialog, RaceDialogEvent, RaceTarget};
+
 // ---- Shared pieces -------------------------------------------------------------------------
 
 /// Keeps keyboard focus inside a modal (`Dialog.tsx`): its own handle on the first frame
@@ -1440,6 +1443,9 @@ pub enum PaletteCommand {
     },
     /// The focused chat (`CommandPalette.tsx`): pin or unpin, settle, back to the list, or
     /// snooze until a preset's time (ms).
+    /// "Race this prompt…", and a race's page ("Race: compare N runners").
+    Race,
+    OpenRace(String),
     Fork(String),
     TogglePin(String),
     Settle(String),
@@ -1549,6 +1555,7 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::SetTheme { dark: true } => "Moon",
             PaletteCommand::SetTheme { dark: false } => "Sun",
             PaletteCommand::NewPaneAs { .. } => "Chat",
+            PaletteCommand::Race | PaletteCommand::OpenRace(_) => "Race",
             PaletteCommand::Fork(_) => "Fork",
             PaletteCommand::TogglePin(_) => "Pin",
             PaletteCommand::Settle(_) => "Settle",
@@ -1886,6 +1893,46 @@ impl Palette {
             self.items.insert(at + n, item);
         }
         self.snooze_items = snooze;
+    }
+
+    /// "Race this prompt…" (in a git folder here) and each race's page, after the chat's own.
+    pub fn add_races(&mut self, raceable: bool, races: Vec<(String, usize)>) {
+        let at = self
+            .items
+            .iter()
+            .position(|i| i.action == Does::SnoozeMenu)
+            .or_else(|| {
+                self.items
+                    .iter()
+                    .position(|i| i.action == Does::Run(PaletteAction::Changes))
+            })
+            .map_or(self.items.len(), |i| i + 1);
+        let mut add = vec![];
+        if raceable {
+            let action = Does::Command(PaletteCommand::Race);
+            add.push(Item {
+                group: Group::Commands,
+                label: "Race this prompt…".into(),
+                detail: "several agents, each on its own branch; keep the best".into(),
+                mark: mark_for(&action),
+                hint: String::new(),
+                action,
+            });
+        }
+        for (id, n) in races {
+            let action = Does::Command(PaletteCommand::OpenRace(id));
+            add.push(Item {
+                group: Group::Commands,
+                label: format!("Race: compare {n} runners"),
+                detail: String::new(),
+                mark: mark_for(&action),
+                hint: String::new(),
+                action,
+            });
+        }
+        for (n, item) in add.into_iter().enumerate() {
+            self.items.insert(at + n, item);
+        }
     }
 
     /// The rows on show: the snooze presets after "Snooze chat…", else everything.

@@ -188,6 +188,7 @@ impl Shell {
             || self.scheduled_view.is_some()
             || self.project_view.is_some()
             || self.running.view.is_some()
+            || self.race_view.is_some()
             || self.sidebar_popup_open()
             || self.git_menu.is_some()
             || self.pane_menu.is_some()

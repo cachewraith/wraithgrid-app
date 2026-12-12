@@ -33,6 +33,8 @@ mod preview_view;
 mod profile;
 mod project_sections;
 mod project_view;
+mod race;
+mod race_view;
 mod reader;
 mod running_view;
 mod runtime;
