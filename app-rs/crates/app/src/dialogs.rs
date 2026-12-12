@@ -22,7 +22,10 @@ use wraithgrid_core::config::Pane;
 use wraithgrid_core::paths::{contract_home, home_dir, resolve_user_path, worktrees_root};
 use wraithgrid_core::shortcuts::binding_hint;
 use wraithgrid_core::types::ShortcutId;
-use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
+use wraithgrid_git::{
+    add_worktree, clone_repo, repo_dir_name, valid_branch_name, valid_clone_url, GitCli,
+    WorktreeFrom,
+};
 
 use crate::a11y::A11y as _;
 use crate::folder_picker::Picking;
@@ -2334,8 +2337,39 @@ pub struct NewProjectDialog {
     _check: Option<Task<()>>,
     pub error: Option<String>,
     picking: Picking,
+    /// "Start from: A Git repository" (2.5.0): its address, branch and the folder the clone
+    /// goes in; the clone while it runs (the dialog stays until it is done).
+    git: bool,
+    repo: Entity<InputState>,
+    branch: Entity<InputState>,
+    parent: Entity<InputState>,
+    parent_picking: Picking,
+    cloning: Option<Task<()>>,
+    /// The projects' names, lowercased: checked before a clone that could take minutes.
+    taken: Vec<String>,
     focus: ModalFocus,
     _subscriptions: Vec<Subscription>,
+}
+
+/// What was typed, as the URL to clone (`normalizeCloneUrl`): trimmed, GitHub's `owner/repo`
+/// as its https URL; None when it is not one Wraithgrid clones.
+pub fn normalize_clone_url(input: &str) -> Option<String> {
+    let url = input.trim();
+    if let Some((owner, name)) = url.split_once('/') {
+        let owner_ok = (1..=39).contains(&owner.len())
+            && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        let name_ok = (1..=100).contains(&name.len())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            && name != "."
+            && name != "..";
+        if owner_ok && name_ok {
+            let name = name.strip_suffix(".git").unwrap_or(name);
+            return Some(format!("https://github.com/{owner}/{name}.git"));
+        }
+    }
+    valid_clone_url(url).then(|| url.to_string())
 }
 
 impl NewProjectDialog {
@@ -2360,6 +2394,37 @@ impl NewProjectDialog {
                 }
             }),
         ];
+        let repo = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("https://github.com/owner/repo.git or owner/repo")
+        });
+        let branch =
+            cx.new(|cx| InputState::new(window, cx).placeholder("The repository’s default branch"));
+        let start = if config.settings.default_cwd.trim().is_empty() {
+            "~".to_string()
+        } else {
+            config.settings.default_cwd.clone()
+        };
+        let parent = cx.new(|cx| InputState::new(window, cx).default_value(start));
+        let mut subs = subs;
+        subs.push(
+            cx.subscribe_in(&repo, window, |this, _, event: &InputEvent, window, cx| {
+                if let InputEvent::Change = event {
+                    this.error = None;
+                    this.repo_changed(window, cx);
+                }
+            }),
+        );
+        for field in [&branch, &parent] {
+            subs.push(
+                cx.subscribe_in(field, window, |this, _, e: &InputEvent, _, cx| {
+                    if let InputEvent::Change = e {
+                        this.error = None;
+                        cx.notify();
+                    }
+                }),
+            );
+        }
         window.focus(&folder.focus_handle(cx), cx);
         let account = config
             .settings
@@ -2368,6 +2433,17 @@ impl NewProjectDialog {
             .filter(|id| config.account(id).is_some())
             .or_else(|| config.accounts.first().map(|a| a.id.clone()));
         NewProjectDialog {
+            git: false,
+            repo,
+            branch,
+            parent,
+            parent_picking: Picking::new(config),
+            cloning: None,
+            taken: config
+                .workspaces
+                .iter()
+                .map(|w| w.name.to_lowercase())
+                .collect(),
             folder,
             name,
             suggested: String::new(),
@@ -2391,6 +2467,100 @@ impl NewProjectDialog {
 
     fn folder_text(&self, cx: &App) -> String {
         self.folder.read(cx).value().trim().to_string()
+    }
+
+    /// Opens on "A Git repository" (the first screen's "Clone a repository…").
+    pub fn use_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.git = true;
+        self.error = None;
+        window.focus(&self.repo.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn repo_url(&self, cx: &App) -> Option<String> {
+        normalize_clone_url(&self.repo.read(cx).value())
+    }
+
+    fn repo_bad(&self, cx: &App) -> bool {
+        !self.repo.read(cx).value().trim().is_empty() && self.repo_url(cx).is_none()
+    }
+
+    fn branch_text(&self, cx: &App) -> String {
+        self.branch.read(cx).value().trim().to_string()
+    }
+
+    fn branch_bad(&self, cx: &App) -> bool {
+        let b = self.branch_text(cx);
+        !b.is_empty() && !valid_branch_name(&b)
+    }
+
+    /// The name follows the repository's folder name until one is typed.
+    fn repo_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let base = self
+            .repo_url(cx)
+            .map(|u| repo_dir_name(&u))
+            .unwrap_or_default();
+        let typed = self.name.read(cx).value().trim().to_string();
+        if !base.is_empty() && (typed.is_empty() || typed == self.suggested) {
+            self.suggested = base.clone();
+            self.name.update(cx, |n, cx| n.set_value(base, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// Clones into the chosen folder off the UI thread, then makes the project there.
+    fn clone_and_create(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(url) = self.repo_url(cx) else {
+            return self.fail("Paste the address of a Git repository.".into(), cx);
+        };
+        if self.branch_bad(cx) {
+            return self.fail("Not a valid branch name.".into(), cx);
+        }
+        let parent = self.parent.read(cx).value().trim().to_string();
+        if parent.is_empty() {
+            return self.fail("Choose the folder the clone goes in.".into(), cx);
+        }
+        let branch = Some(self.branch_text(cx)).filter(|b| !b.is_empty());
+        let (account, start_chat) = (
+            self.account.clone(),
+            self.start_chat && self.account.is_some(),
+        );
+        let home = home_dir();
+        let dir = resolve_user_path(&parent, &home);
+        self.error = None;
+        self.cloning = Some(cx.spawn(async move |this, cx| {
+            let made = cx
+                .background_executor()
+                .spawn(async move {
+                    // A big repository takes a while: minutes, not git's usual seconds.
+                    let run = GitCli {
+                        timeout: Duration::from_secs(900),
+                        ..GitCli::default()
+                    };
+                    clone_repo(&run, &dir, &url, branch.as_deref())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.cloning = None;
+                match made {
+                    Ok(c) => cx.emit(NewProjectEvent::Create {
+                        name,
+                        folder: contract_home(&c.dir.to_string_lossy(), &home.to_string_lossy()),
+                        account,
+                        start_chat,
+                    }),
+                    Err(e) => this.fail(e, cx),
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Esc and Cancel close it, unless a clone runs (closing would only hide it).
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self.cloning.is_none() {
+            cx.emit(NewProjectEvent::Cancel);
+        }
     }
 
     /// The name follows the folder until one is typed; a local folder is checked.
@@ -2429,16 +2599,33 @@ impl NewProjectDialog {
     }
 
     fn can_create(&self, cx: &App) -> bool {
+        if self.git {
+            return self.cloning.is_none()
+                && !self.name.read(cx).value().trim().is_empty()
+                && self.repo_url(cx).is_some()
+                && !self.branch_bad(cx)
+                && !self.parent.read(cx).value().trim().is_empty();
+        }
         !self.name.read(cx).value().trim().is_empty()
             && !self.folder_text(cx).is_empty()
             && self.folder_check(cx).is_none_or(|c| c.error.is_none())
     }
 
     fn create(&mut self, cx: &mut Context<Self>) {
+        if self.cloning.is_some() {
+            return;
+        }
         let name = self.name.read(cx).value().trim().to_string();
         let folder = self.folder_text(cx);
         if name.is_empty() {
             return self.fail("Give the project a name.".into(), cx);
+        }
+        if self.git {
+            // Checked before a clone that could take minutes, not after it.
+            if self.taken.contains(&name.to_lowercase()) {
+                return self.fail(format!("A project named {name} exists."), cx);
+            }
+            return self.clone_and_create(name, cx);
         }
         if folder.is_empty() {
             return self.fail("Pick the project’s folder.".into(), cx);
@@ -2473,18 +2660,98 @@ impl NewProjectDialog {
     }
 }
 
+impl NewProjectDialog {
+    /// Repository, Branch (optional) and Clone into (`NewProjectDialog.tsx`, git source).
+    fn git_fields(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let bad = self.repo_bad(cx);
+        let dir = self
+            .repo_url(cx)
+            .map_or("repository".to_string(), |u| repo_dir_name(&u));
+        let parent = self.parent.read(cx).value().trim().to_string();
+        let mut out = vec![
+            label("Repository", cx).into_any_element(),
+            Input::new(&self.repo).into_any_element(),
+        ];
+        out.push(if bad {
+            error_line(
+                "npj-repo-error",
+                "Use an https:// or SSH address (git@host:owner/repo), or GitHub’s owner/repo."
+                    .into(),
+                cx,
+            )
+            .into_any_element()
+        } else {
+            hint(
+                "Private repositories use your git credential helper or SSH key.",
+                cx,
+            )
+            .into_any_element()
+        });
+        out.push(label("Branch (optional)", cx).into_any_element());
+        out.push(Input::new(&self.branch).into_any_element());
+        if self.branch_bad(cx) {
+            out.push(
+                error_line("npj-branch-error", "Not a valid branch name.".into(), cx)
+                    .into_any_element(),
+            );
+        }
+        out.push(label("Clone into", cx).into_any_element());
+        out.push(
+            folder_row(
+                &self.parent,
+                None,
+                cx.listener(|this, _, window, cx| {
+                    let parent = this.parent.clone();
+                    Picking::open(
+                        &parent,
+                        |d: &mut Self| &mut d.parent_picking,
+                        |pins, cx| cx.emit(NewProjectEvent::PinFolders(pins)),
+                        this,
+                        window,
+                        cx,
+                    )
+                }),
+                cx,
+            )
+            .into_any_element(),
+        );
+        out.push(
+            hint(
+                format!(
+                    "{dir} in {}",
+                    wraithgrid_core::folders::middle_truncate(&parent, 48)
+                ),
+                cx,
+            )
+            .into_any_element(),
+        );
+        out
+    }
+}
+
 impl EventEmitter<NewProjectEvent> for NewProjectDialog {}
 impl EventEmitter<CreateRemoteProject> for NewProjectDialog {}
 impl EventEmitter<OpenAccounts> for NewProjectDialog {}
 
 impl Render for NewProjectDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(picker) = self.picking.picker.clone() {
+        if let Some(picker) = self
+            .picking
+            .picker
+            .clone()
+            .or_else(|| self.parent_picking.picker.clone())
+        {
             self.focus.refocus_child();
             return picker.into_any_element();
         }
         let focus = self.focus.keep(window, cx);
         let theme = cx.theme().clone();
+        let cloning = self.cloning.is_some();
+        let git_fields = if self.git {
+            self.git_fields(cx)
+        } else {
+            Vec::new()
+        };
         let seg = |id: SharedString, text: String, on: bool, enabled: bool| {
             div()
                 .id(id)
@@ -2546,7 +2813,7 @@ impl Render for NewProjectDialog {
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 match e.keystroke.key.as_str() {
-                    "escape" => cx.emit(NewProjectEvent::Cancel),
+                    "escape" => this.cancel(cx),
                     "enter" => this.create(cx),
                     _ => return,
                 }
@@ -2554,30 +2821,66 @@ impl Render for NewProjectDialog {
             }))
             .child(header(
                 "New project",
-                cx.listener(|_, _, _, cx| cx.emit(NewProjectEvent::Cancel)),
+                cx.listener(|this, _, _, cx| this.cancel(cx)),
                 cx,
             ))
-            .child(label("Folder", cx))
-            .child(folder_row(
-                &self.folder,
-                check.as_ref().and_then(|c| c.branch.clone()),
-                cx.listener(|this, _, window, cx| {
-                    let folder = this.folder.clone();
-                    Picking::open(
-                        &folder,
-                        |d: &mut Self| &mut d.picking,
-                        |pins, cx| cx.emit(NewProjectEvent::PinFolders(pins)),
-                        this,
-                        window,
-                        cx,
+            .child(label("Start from", cx))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        seg(
+                            "npj-src-folder".into(),
+                            "A folder on this computer".into(),
+                            !self.git,
+                            !cloning,
+                        )
+                        .when(!cloning, |d| {
+                            d.on_click(cx.listener(|this, _, window, cx| {
+                                this.git = false;
+                                this.error = None;
+                                window.focus(&this.folder.focus_handle(cx), cx);
+                                cx.notify();
+                            }))
+                        }),
                     )
-                }),
-                cx,
-            ))
-            .when_some(check.and_then(|c| c.error), |d, e| {
+                    .child(
+                        seg(
+                            "npj-src-git".into(),
+                            "A Git repository".into(),
+                            self.git,
+                            !cloning,
+                        )
+                        .when(!cloning, |d| {
+                            d.on_click(cx.listener(|this, _, window, cx| this.use_git(window, cx)))
+                        }),
+                    ),
+            )
+            .children(git_fields)
+            .when(!self.git, |d| d.child(label("Folder", cx)))
+            .when(!self.git, |d| {
+                d.child(folder_row(
+                    &self.folder,
+                    check.as_ref().and_then(|c| c.branch.clone()),
+                    cx.listener(|this, _, window, cx| {
+                        let folder = this.folder.clone();
+                        Picking::open(
+                            &folder,
+                            |d: &mut Self| &mut d.picking,
+                            |pins, cx| cx.emit(NewProjectEvent::PinFolders(pins)),
+                            this,
+                            window,
+                            cx,
+                        )
+                    }),
+                    cx,
+                ))
+            })
+            .when_some(check.and_then(|c| c.error).filter(|_| !self.git), |d, e| {
                 d.child(error_line("npj-folder-error", e, cx))
             })
-            .when(self.folder_text(cx).is_empty(), |d| {
+            .when(!self.git && self.folder_text(cx).is_empty(), |d| {
                 d.child(hint("New chats in the project start there.", cx))
             })
             .child(label("Name", cx))
@@ -2608,7 +2911,7 @@ impl Render for NewProjectDialog {
                         .child(hint("The default account for the project’s chats.", cx))
                 }
             })
-            .when(!self.machines.is_empty(), |d| {
+            .when(!self.machines.is_empty() && !self.git, |d| {
                 d.child(label("Runs on", cx))
                     .child(div().flex().flex_wrap().gap_2().children(machines))
             })
@@ -2664,14 +2967,26 @@ impl Render for NewProjectDialog {
                             .child(hint("Enter to create · Esc to cancel", cx)),
                     )
                     .child(
-                        button("npj-cancel", "Cancel", false, true, cx)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(NewProjectEvent::Cancel))),
+                        button("npj-cancel", "Cancel", false, !cloning, cx)
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                     )
                     .child(
-                        button("npj-create", "Create project", true, can_create, cx)
-                            .when(can_create, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| this.create(cx)))
-                            }),
+                        button(
+                            "npj-create",
+                            if cloning {
+                                "Cloning…"
+                            } else if self.git {
+                                "Clone and create"
+                            } else {
+                                "Create project"
+                            },
+                            true,
+                            can_create,
+                            cx,
+                        )
+                        .when(can_create, |d| {
+                            d.on_click(cx.listener(|this, _, _, cx| this.create(cx)))
+                        }),
                     ),
             )
             .into_any_element()
@@ -3114,6 +3429,28 @@ mod tests {
                 ("Tomorrow".into(), 2_000, "Tomorrow 09:00".into()),
             ],
         }
+    }
+
+    #[test]
+    fn clone_urls_as_typed() {
+        use super::normalize_clone_url as n;
+        assert_eq!(
+            n(" owner/repo "),
+            Some("https://github.com/owner/repo.git".into())
+        );
+        assert_eq!(n("o/r.git"), Some("https://github.com/o/r.git".into()));
+        assert_eq!(
+            n("git@github.com:o/r.git"),
+            Some("git@github.com:o/r.git".into())
+        );
+        assert_eq!(
+            n("https://gitlab.com/g/p"),
+            Some("https://gitlab.com/g/p".into())
+        );
+        assert_eq!(n("file:///etc"), None);
+        assert_eq!(n("o/.."), None);
+        assert_eq!(n("-x/y z"), None);
+        assert_eq!(n(""), None);
     }
 
     #[test]

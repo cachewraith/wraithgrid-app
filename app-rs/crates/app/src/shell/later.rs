@@ -51,8 +51,18 @@ impl Shell {
         });
     }
 
+    /// Each empty chat's first-screen facts (`first.rs`).
+    pub(super) fn refresh_first_screens(&mut self, cx: &mut Context<Self>) {
+        for (id, ctx) in super::first::first_ctxs(self, cx) {
+            if let Some(v) = self.chats.get(&id).cloned() {
+                v.update(cx, |v, cx| v.set_first_ctx(ctx, cx));
+            }
+        }
+    }
+
     /// Each chat's queued messages, and when its account's fuller window resets.
     pub(super) fn refresh_chat_later(&mut self, cx: &mut Context<Self>) {
+        self.refresh_first_screens(cx);
         let now = wraithgrid_usage::now_ms();
         let tz = chrono::Local;
         let c = self.config().clone();

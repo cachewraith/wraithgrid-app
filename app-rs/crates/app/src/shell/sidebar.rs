@@ -69,7 +69,7 @@ pub(super) struct SidebarState {
     /// `view:project`: the drawer closes when it changes.
     place: String,
     /// When each pane was last seen working (`activeAt`, ms).
-    active_at: HashMap<String, i64>,
+    pub(super) active_at: HashMap<String, i64>,
     /// Where each project row was drawn, for its menu opened from the keyboard.
     row_bounds: std::rc::Rc<std::cell::RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// Pinned, settled and snoozed chats: the chat menu, open groups and Undo (`chats.rs`).
