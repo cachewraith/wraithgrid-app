@@ -52,10 +52,12 @@ use crate::usage_view::{UsageView, UsageViewEvent};
 use icons::{glyph, small, z, Glyph};
 
 mod account;
+mod alerts;
 mod auto_switch;
 mod bench;
 mod empty;
 mod first;
+mod fork;
 mod git_button;
 mod handoff;
 mod icons;
@@ -164,6 +166,8 @@ pub struct Shell {
     states: HashMap<String, String>,
     /// When each pane started its current run, for "done" notifications.
     running_since: HashMap<String, std::time::Instant>,
+    /// When each chat started working, for "done" after a real run (`alerts.rs`).
+    chat_since: HashMap<String, std::time::Instant>,
     window_active: bool,
     _poll: Option<Task<()>>,
     save_task: Option<Task<()>>,
@@ -276,6 +280,7 @@ impl Shell {
             drag: None,
             states: HashMap::new(),
             running_since: HashMap::new(),
+            chat_since: HashMap::new(),
             window_active: true,
             _poll: None,
             save_task: None,
@@ -388,8 +393,10 @@ impl Shell {
             if to != "running" {
                 self.running_since.remove(id);
             }
-            if (asks || done) && self.config().settings.notify_panes && !self.attending(id) {
-                self.notify_pane(id, asks, cx);
+            if asks {
+                self.alert(id, crate::sounds::NotifyKind::Approval, cx);
+            } else if done {
+                self.alert(id, crate::sounds::NotifyKind::Finished, cx);
             }
         }
     }
@@ -623,7 +630,10 @@ impl Shell {
                     });
                 }
                 ChatViewEvent::Status(status) => {
-                    this.chat_states.insert(pane_id.clone(), *status);
+                    let from = this.chat_states.insert(pane_id.clone(), *status);
+                    if from != Some(*status) {
+                        this.chat_status_alert(&pane_id, from, *status, cx);
+                    }
                     // Other first screens say who is working in their folder.
                     this.refresh_first_screens(cx);
                     this.refresh_project_view(cx);
@@ -682,6 +692,11 @@ impl Shell {
                 | ChatViewEvent::OpenProject(_)
                 | ChatViewEvent::Reveal(_)
                 | ChatViewEvent::SendInWorktree(_)) => this.first_event(&pane_id, e, window, cx),
+                ChatViewEvent::Fork(reply) => {
+                    this.fork_chat(&pane_id, reply.as_deref(), cx);
+                }
+                ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
+                ChatViewEvent::SideOpened => cx.notify(),
             },
         )
         .detach();
@@ -875,6 +890,9 @@ impl Shell {
                     PaletteCommand::NewPaneAs { account, cwd } => {
                         let id = this.add_pane(None, Some(account), cwd, vec![], false, true, cx);
                         this.focused = Some(id);
+                    }
+                    PaletteCommand::Fork(id) => {
+                        this.fork_chat(&id, None, cx);
                     }
                     PaletteCommand::TogglePin(id) => this.toggle_pin(&id, cx),
                     PaletteCommand::Settle(id) => this.settle_pane(&id, cx),
@@ -1500,6 +1518,7 @@ impl Shell {
                     .await;
                 poller = back;
                 let _ = this.update(cx, |this, cx| {
+                    this.limit_alerts(&limits, cx);
                     this.limits = limits;
                     this.refresh_chat_later(cx);
                     if let Some(view) = this.usage_view.clone() {
@@ -3925,6 +3944,22 @@ impl Shell {
                 self.update(cx, |c| c.settings.ui_zoom = next);
                 self.show_zoom_badge(next, cx);
             }
+            Action::Shortcut(ShortcutId::ForkChat) => {
+                if let Some(id) = self.focused.clone() {
+                    self.fork_chat(&id, None, cx);
+                }
+            }
+            Action::Shortcut(ShortcutId::ReadAloud) => self.read_last_answer(cx),
+            Action::Shortcut(ShortcutId::SideChat) => {
+                if let Some(chat) = self
+                    .focused
+                    .as_ref()
+                    .and_then(|id| self.chats.get(id))
+                    .cloned()
+                {
+                    chat.update(cx, |c, cx| c.side_shortcut(window, cx));
+                }
+            }
             // Commands from the Tauri app's keymap that this app doesn't run yet.
             Action::Shortcut(_) => {}
         }
@@ -5424,7 +5459,29 @@ impl Shell {
             if let Some(job) = self.config().schedules.iter().find(|j| j.id == id).cloned() {
                 self.replace_job(wraithgrid_schedule::settled(job, &end), cx);
             }
-            if let (true, Some(place)) = (end.notify, place) {
+            let rules = &self.config().settings;
+            let (p, minutes) = (
+                crate::sounds::prefs(&rules.prefs),
+                crate::sounds::local_minutes(),
+            );
+            let kind = crate::sounds::NotifyKind::Scheduled;
+            let heard = crate::sounds::may_sound(kind, rules.notify_panes, &p, minutes);
+            let shown = crate::sounds::may_notify(
+                kind,
+                rules.notify_panes,
+                &p,
+                minutes,
+                self.window_active,
+            );
+            if let (true, true, Some(place)) = (end.notify, heard, place) {
+                crate::sounds::play(
+                    wraithgrid_core::prefs::text(&p, "notifySound"),
+                    crate::sounds::SoundEvent::Done,
+                    wraithgrid_core::prefs::number(&p, "notifyVolume"),
+                );
+                if !shown {
+                    continue;
+                }
                 cx.show_system_notification(SystemNotification {
                     tag: format!("run-{id}").into(),
                     title: format!("Scheduled run done · {place}")

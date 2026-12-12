@@ -1433,6 +1433,7 @@ pub enum PaletteCommand {
     },
     /// The focused chat (`CommandPalette.tsx`): pin or unpin, settle, back to the list, or
     /// snooze until a preset's time (ms).
+    Fork(String),
     TogglePin(String),
     Settle(String),
     Wake(String),
@@ -1445,6 +1446,8 @@ pub struct PaletteChat {
     pub title: String,
     pub project: String,
     pub pinned: bool,
+    /// A chat view (not a terminal): it can be forked.
+    pub chat: bool,
     /// Settled or snoozed: the palette offers "Back to the list".
     pub snoozed: bool,
     pub settled: bool,
@@ -1539,6 +1542,7 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::SetTheme { dark: true } => "Moon",
             PaletteCommand::SetTheme { dark: false } => "Sun",
             PaletteCommand::NewPaneAs { .. } => "Chat",
+            PaletteCommand::Fork(_) => "Fork",
             PaletteCommand::TogglePin(_) => "Pin",
             PaletteCommand::Settle(_) => "Settle",
             PaletteCommand::Wake(_) => "ArrowUp",
@@ -1618,7 +1622,18 @@ fn chat_items(chat: PaletteChat) -> (Vec<Item>, Vec<Item>) {
             )
         })
         .collect();
-    (vec![pin, place, snooze_menu], presets)
+    let mut rows = vec![pin, place, snooze_menu];
+    if chat.chat {
+        rows.insert(
+            0,
+            command(
+                format!("Fork chat: {}", chat.title),
+                "A new chat that carries this conversation on".into(),
+                Does::Command(PaletteCommand::Fork(id.clone())),
+            ),
+        );
+    }
+    (rows, presets)
 }
 
 pub struct Palette {
@@ -3422,6 +3437,7 @@ mod tests {
             title: "fix login".into(),
             project: "web".into(),
             pinned,
+            chat: false,
             snoozed,
             settled,
             snooze: vec![
@@ -3472,6 +3488,21 @@ mod tests {
         assert_eq!(presets[0].label, "Snooze until in 1 hour");
         assert_eq!(presets[1].detail, "Tomorrow 09:00");
         assert!(presets[1].action == Does::Command(PaletteCommand::Snooze("p1".into(), 2_000)));
+    }
+
+    #[test]
+    fn a_chat_can_be_forked_first() {
+        let (rows, _) = chat_items(PaletteChat {
+            chat: true,
+            ..chat(false, false, false)
+        });
+        assert_eq!(rows[0].label, "Fork chat: fix login");
+        assert_eq!(
+            rows[0].detail,
+            "A new chat that carries this conversation on"
+        );
+        assert!(rows[0].action == Does::Command(PaletteCommand::Fork("p1".into())));
+        assert_eq!(rows.len(), 4);
     }
 
     #[test]

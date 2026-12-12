@@ -340,6 +340,8 @@ impl ChatView {
                         .flex()
                         .opacity(0.)
                         .group_hover(group, |d| d.opacity(1.))
+                        .items_center()
+                        .gap_1()
                         .child(
                             div()
                                 .id(SharedString::from(format!("copy-{id}")))
@@ -355,9 +357,90 @@ impl ChatView {
                                     cx.write_to_clipboard(ClipboardItem::new_string(whole.clone()));
                                     this.flash_copied(key.clone(), cx);
                                 })),
-                        ),
+                        )
+                        .child(self.read_aloud_button(id, text, cx))
+                        .child(self.fork_button(id, cx)),
+                )
+                .children(
+                    crate::reader::Reader::note_for(cx, &format!("{}:{id}", self.pane_id)).map(
+                        |n| {
+                            div()
+                                .id(SharedString::from(format!("rnote-{id}")))
+                                .role(Role::Status)
+                                .aria_label(n)
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(n)
+                        },
+                    ),
                 )
             })
+            .into_any_element()
+    }
+
+    /// A small icon button under an answer (`.md-copy`).
+    fn answer_tool(
+        &self,
+        id: String,
+        label: &'static str,
+        icon: &'static str,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = cx.theme().clone();
+        div()
+            .id(SharedString::from(id))
+            .a11y_button(label)
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .size(px(22.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_sm()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.secondary))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+            })
+            .child(super::ic::ic(
+                icon,
+                13.,
+                if on {
+                    theme.foreground
+                } else {
+                    theme.muted_foreground
+                },
+            ))
+    }
+
+    /// Read aloud, Stop while it reads (`ReadAloudButton`).
+    fn read_aloud_button(&self, id: &str, text: &str, cx: &mut Context<Self>) -> AnyElement {
+        let key = format!("{}:{id}", self.pane_id);
+        let playing = crate::reader::Reader::is_playing(cx, &key);
+        let (label, icon) = if playing {
+            ("Stop", "Stop")
+        } else {
+            ("Read aloud", "Speaker")
+        };
+        let md = text.to_string();
+        self.answer_tool(format!("read-{id}"), label, icon, playing, cx)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.read_aloud(key.clone(), &md, cx);
+            }))
+            .into_any_element()
+    }
+
+    pub(super) fn read_aloud(&mut self, key: String, md: &str, cx: &mut Context<Self>) {
+        cx.emit(super::ChatViewEvent::ReadAloud(key, md.to_string()));
+    }
+
+    /// Fork from here: a new chat that knows the conversation up to this reply.
+    fn fork_button(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let reply = id.to_string();
+        self.answer_tool(format!("fork-{id}"), "Fork from here", "Fork", false, cx)
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(super::ChatViewEvent::Fork(Some(reply.clone())));
+            }))
             .into_any_element()
     }
 

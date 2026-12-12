@@ -319,6 +319,12 @@ impl SettingsView {
             if let SliderEvent::Release(v) = e {
                 let v = v.start().round() as i64;
                 this.set_pref("notifyVolume", Value::from(v), cx);
+                let sound = this.pref("notifySound");
+                crate::sounds::play(
+                    sound.as_str().unwrap_or("warm"),
+                    crate::sounds::SoundEvent::Done,
+                    v,
+                );
             } else {
                 cx.notify();
             }

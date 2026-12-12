@@ -178,6 +178,7 @@ impl Shell {
             },
             project: ws.name.clone(),
             pinned: pane.pinned,
+            chat: pane.view == wraithgrid_core::types::PaneView::Chat,
             snoozed: pane.snooze_until.is_some(),
             settled: pane.settled,
             snooze: snooze_choices(&chrono::Local, now, presets)
