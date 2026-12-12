@@ -49,6 +49,7 @@ mod jump;
 mod pickers;
 mod plan;
 mod quotes;
+mod rewind;
 mod script;
 mod side;
 mod steps;
@@ -64,6 +65,7 @@ pub use fork::{
     fork_divider, fork_items, fork_title, has_message, seed as fork_seed, settle_approvals,
     with_seed_field, FORK_SEED_HEADER,
 };
+pub use rewind::{forget as forget_checkpoints, prune as prune_checkpoints};
 
 const SAVE_DELAY: Duration = Duration::from_millis(800);
 
@@ -131,6 +133,10 @@ pub enum ChatViewEvent {
     ReadAloud(String, String),
     /// Its side chat opened (the Running page lists it).
     SideOpened,
+    /// Rewound to an earlier message: the pane starts a new session (no conversation to resume).
+    Rewound,
+    /// "Race this prompt" with what is in the box.
+    Race(String),
 }
 
 /// The `/`, `$` or `@` menu over the composer (`SlashMenu`): its items, the sigil that opened
@@ -207,6 +213,8 @@ pub struct ChatView {
     seed: Option<String>,
     /// The side chat docked on the right, while open (`side.rs`).
     side: Option<(Entity<side::SideChat>, Subscription)>,
+    /// The open "Rewind to here" dialog (`rewind.rs`).
+    rw: Option<rewind::RewindBox>,
     /// A wheel glide in progress (`glide.rs`).
     glide: glide::Glide,
     /// Jump to latest: the pill's fade, the "new" mark and a smooth jump (`jump.rs`).
@@ -304,6 +312,7 @@ impl ChatView {
             jp: Default::default(),
             seed,
             side: None,
+            rw: None,
             box_w: Default::default(),
             plan: steps::StepPlan::default(),
             folded_prev: Vec::new(),
@@ -496,6 +505,7 @@ impl ChatView {
                 wraithgrid_usage::store::UsageEvent::Limits(usage_limits(limits)),
             )),
             ChatEvent::TurnEnd { error, usage, .. } => {
+                self.turn_ended();
                 cx.emit(ChatViewEvent::Usage(
                     wraithgrid_usage::store::UsageEvent::TurnEnd(usage.as_ref().map(|u| {
                         wraithgrid_usage::model::TurnUsage {
@@ -840,6 +850,11 @@ impl ChatView {
         }
     }
 
+    /// A picture from elsewhere in the app (Annotate's screenshot) attached to the message.
+    pub fn attach_png(&mut self, png: Vec<u8>, cx: &mut Context<Self>) {
+        self.attach_image(Image::from_bytes(ImageFormat::Png, png), cx);
+    }
+
     fn attach_image(&mut self, image: Image, cx: &mut Context<Self>) {
         use base64::Engine as _;
         let media_type = match image.format {
@@ -1076,6 +1091,17 @@ impl ChatView {
         } else {
             label.to_string()
         };
+        self.add_note(label, text, window, cx);
+    }
+
+    /// A report under its own chip label, sent after the message.
+    pub fn add_note(
+        &mut self,
+        label: String,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.x.notes.push((label, text.to_string()));
         self.composer.update(cx, |c, cx| c.focus(window, cx));
         cx.notify();
@@ -1147,16 +1173,25 @@ impl ChatView {
         }
         files.truncate(wraithgrid_chat::CHAT_FILES_MAX);
         let id = self.thread.add_user_message(&text, images.len(), now_ms());
+        let checkpoint = self.checkpoint(&id);
         if !shown.is_empty() {
             self.x.sent.insert(id.clone(), shown);
             self.make_thumbs(id, images.clone(), cx);
         }
         let wire = self.take_seed(&text);
-        if let Some(session) = &self.session {
-            if !session.send(&wire, &images, &files) {
-                self.error = Some("The message is too long to send.".into());
-            }
-        }
+        // The files' checkpoint first (Rewind), then the message.
+        cx.spawn(async move |this, cx| {
+            let _ = checkpoint.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(session) = &this.session {
+                    if !session.send(&wire, &images, &files) {
+                        this.error = Some("The message is too long to send.".into());
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
         self.set_box(String::new(), None, window, cx);
         self.clear_draft();
         self.menu = None;
@@ -1562,6 +1597,7 @@ impl Render for ChatView {
             .child(footer)
         };
         let main = root
+            .children(self.rewind_dialog(cx))
             .children(self.popover_scrim(window, cx))
             .children(self.reply_button(cx))
             .children(viewer);
@@ -1869,6 +1905,7 @@ impl ChatView {
                                     250,
                                 ))
                             })
+                            .children(self.race_button(cx))
                             .child(self.later_button(cx))
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).

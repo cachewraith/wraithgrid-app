@@ -68,6 +68,7 @@ mod pane_bars;
 mod pane_menu;
 mod preview;
 mod project_page;
+mod race;
 mod running;
 mod sidebar;
 mod status_bar;
@@ -178,6 +179,8 @@ pub struct Shell {
     settings_view: Option<Entity<SettingsView>>,
     accounts_view: Option<Entity<AccountsView>>,
     usage_view: Option<Entity<UsageView>>,
+    /// The Race page (`shell/race.rs`).
+    race_view: Option<Entity<crate::race_view::RaceView>>,
     mods_view: Option<Entity<ModsView>>,
     scheduled_view: Option<Entity<ScheduledView>>,
     project_view: Option<Entity<ProjectView>>,
@@ -290,6 +293,7 @@ impl Shell {
             settings_view: None,
             accounts_view: None,
             usage_view: None,
+            race_view: None,
             mods_view: None,
             scheduled_view: None,
             project_view: None,
@@ -349,6 +353,21 @@ impl Shell {
         })
         .detach();
         self._git_task = Some(self.start_git_poll(cx));
+        // Rewind checkpoints older than Settings keeps them: shortly after start, then daily.
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(60))
+                .await;
+            loop {
+                if this.update(cx, |this, _| this.prune_checkpoints()).is_err() {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_secs(24 * 60 * 60))
+                    .await;
+            }
+        })
+        .detach();
         let host = self.host.clone();
         self._poll = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -495,6 +514,7 @@ impl Shell {
         }
         self.refresh_project_view(cx);
         self.refresh_chat_later(cx);
+        self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
         cx.notify();
         if self.store.is_dirty() {
@@ -638,6 +658,7 @@ impl Shell {
                     }
                     // Other first screens say who is working in their folder.
                     this.refresh_first_screens(cx);
+                    this.refresh_race_view(cx);
                     this.refresh_project_view(cx);
                     cx.notify();
                 }
@@ -699,6 +720,22 @@ impl Shell {
                 }
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
+                ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
+                ChatViewEvent::Rewound => {
+                    // A new session from here: nothing to resume.
+                    let id = pane_id.clone();
+                    this.update(cx, |c| {
+                        for p in c
+                            .workspaces
+                            .iter_mut()
+                            .flat_map(|w| w.panes.iter_mut())
+                            .filter(|p| p.id == id)
+                        {
+                            p.chat_session_id = None;
+                            p.has_conversation = false;
+                        }
+                    });
+                }
             },
         )
         .detach();
@@ -806,11 +843,21 @@ impl Shell {
         let palette = cx.new(|cx| Palette::new(&config, window, cx));
         let statuses = self.pane_statuses();
         let chat = self.palette_chat();
+        let races = self.palette_races();
+        // A race needs a git folder on this computer (`raceable`).
+        let raceable = self.config().active().machine_id.is_none()
+            && self
+                .focused
+                .as_ref()
+                .and_then(|f| self.config().active().panes.iter().find(|p| &p.id == f))
+                .and_then(|p| self.git_heads.get(&p.cwd))
+                .is_some_and(|g| g.repo);
         palette.update(cx, |p, _| {
             p.add_statuses(&statuses);
             if let Some(chat) = chat {
                 p.add_chat_commands(chat);
             }
+            p.add_races(raceable, races);
         });
         self.add_git_commands(&palette, cx);
         cx.subscribe_in(
@@ -893,6 +940,10 @@ impl Shell {
                         let id = this.add_pane(None, Some(account), cwd, vec![], false, true, cx);
                         this.focused = Some(id);
                     }
+                    PaletteCommand::Race => {
+                        return this.open_race_dialog(String::new(), window, cx)
+                    }
+                    PaletteCommand::OpenRace(id) => return this.open_race(&id, window, cx),
                     PaletteCommand::Fork(id) => {
                         this.fork_chat(&id, None, cx);
                     }
@@ -1895,6 +1946,24 @@ impl Shell {
 
     /// `deleteChat`: an open chat is stopped and not archived; a History one is removed. Its
     /// saved view goes either way; the CLI's own session files stay.
+    /// `checkpointKeepDays` (0 keeps them): over every chat's folder here.
+    fn prune_checkpoints(&self) {
+        let c = self.config();
+        let days = wraithgrid_core::prefs::number(&c.settings.prefs, "checkpointKeepDays");
+        let home = home_dir();
+        let mut dirs: Vec<std::path::PathBuf> = c
+            .workspaces
+            .iter()
+            .filter(|w| w.machine_id.is_none())
+            .flat_map(|w| w.panes.iter().chain(w.history.iter().map(|h| &h.pane)))
+            .filter(|p| !p.shell)
+            .map(|p| wraithgrid_core::paths::resolve_user_path(&p.cwd, &home))
+            .collect();
+        dirs.sort();
+        dirs.dedup();
+        crate::chat_view::prune_checkpoints(dirs, days);
+    }
+
     fn delete_chat(&mut self, ws_id: &str, pane_id: &str, cx: &mut Context<Self>) {
         let open = self
             .config()
@@ -1905,6 +1974,19 @@ impl Shell {
             return self.drop_pane(pane_id, false, cx);
         }
         let (ws, id) = (ws_id.to_string(), pane_id.to_string());
+        // Its rewind checkpoints go with it.
+        if let Some(h) = self
+            .config()
+            .workspaces
+            .iter()
+            .flat_map(|w| &w.history)
+            .find(|h| h.pane.id == id)
+        {
+            crate::chat_view::forget_checkpoints(
+                wraithgrid_core::paths::resolve_user_path(&h.pane.cwd, &home_dir()),
+                id.clone(),
+            );
+        }
         self.update(cx, |c| {
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws) {
                 w.history.retain(|h| h.pane.id != id);
@@ -3372,6 +3454,7 @@ impl Shell {
             (self.usage_view.is_some(), "Usage"),
             (self.scheduled_view.is_some(), "Scheduled"),
             (self.running.view.is_some(), "Running"),
+            (self.race_view.is_some(), "Race"),
         ]
         .into_iter()
         .find_map(|(on, t)| on.then_some(t))
@@ -3492,6 +3575,9 @@ impl Shell {
         if let Some(view) = &self.running.view {
             return view.clone().into_any_element();
         }
+        if let Some(view) = &self.race_view {
+            return view.clone().into_any_element();
+        }
         if let Some(message) = &self.blocked {
             return empty_state(message.clone(), cx).into_any_element();
         }
@@ -3514,9 +3600,20 @@ impl Shell {
             .as_ref()
             .and_then(|d| d.current.clone())
             .or_else(|| shown_layout(ws.layout.as_ref(), &ids));
-        match layout {
+        let grid = match layout {
             None => self.empty_project(cx),
             Some(layout) => self.node(&layout, &ws.panes, vec![], window, cx),
+        };
+        // A race still to decide in this project: its bar over the grid (`RaceBar`).
+        match self.race_bar(&ws.id, cx) {
+            Some(bar) => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(bar)
+                .child(div().flex_1().min_h_0().child(grid))
+                .into_any_element(),
+            None => grid,
         }
     }
 
@@ -4646,6 +4743,7 @@ impl Render for Shell {
             Modal::NewPane(d) => d.clone().into_any_element(),
             Modal::Palette(p) => p.clone().into_any_element(),
             Modal::Folder(p) => p.clone().into_any_element(),
+            Modal::Race(d) => d.clone().into_any_element(),
             Modal::Quit(q) => q.clone().into_any_element(),
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
@@ -5181,6 +5279,8 @@ enum Modal {
     Account(AnyView),
     /// "Choose another folder…" on a new chat's first screen (`first.rs`).
     Folder(Entity<crate::folder_picker::FolderPicker>),
+    /// Race this prompt (`dialogs/race.rs`).
+    Race(Entity<crate::dialogs::RaceDialog>),
 }
 
 /// Where the in-app update is (`update-install.ts` phases); About shows it.

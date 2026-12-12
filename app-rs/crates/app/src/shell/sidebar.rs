@@ -599,6 +599,8 @@ impl Shell {
             "project"
         } else if self.running.view.is_some() {
             "running"
+        } else if self.race_view.is_some() {
+            "race"
         } else {
             "grid"
         }
@@ -613,6 +615,7 @@ impl Shell {
         self.scheduled_view = None;
         self.project_view = None;
         self.running.view = None;
+        self.race_view = None;
     }
 
     /// Per frame: who was working, the focused chat's project opening its dropdown, and the

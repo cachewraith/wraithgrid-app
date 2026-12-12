@@ -16,6 +16,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
+
+mod annotate;
 use gpui_webview::WebView;
 use wraithgrid_core::preview::{
     detect_dev_command, is_local_url, preview_report, read_project_files, shell_launch, DevServer,
@@ -61,6 +63,12 @@ pub enum PreviewViewEvent {
     Save { command: String, url: String },
     /// "Attach to chat": the report for the agent.
     Attach { report: String },
+    /// Annotate's "Send to chat": the chip's label, the notes as text and the screenshot.
+    Annotated {
+        label: String,
+        text: String,
+        png: Option<Vec<u8>>,
+    },
     /// Cancel on a project with no command: the pane closes.
     Close,
 }
@@ -119,6 +127,8 @@ pub struct PreviewView {
     /// Back (-1) or Forward (1) pressed: the next load moves in the history, not on.
     stepping: i8,
     log_scroll: ScrollHandle,
+    /// Annotate's notes and state (`annotate.rs`).
+    ann: annotate::Annotate,
     _server_rx: Option<Task<()>>,
     _page_rx: Option<Task<()>>,
 }
@@ -199,6 +209,7 @@ impl PreviewView {
             history_at: 0,
             stepping: 0,
             log_scroll: ScrollHandle::new(),
+            ann: Default::default(),
             _server_rx: None,
             _page_rx: None,
         };
@@ -407,12 +418,19 @@ impl PreviewView {
                 }
                 self.moved_to(&url);
                 self.at = url.clone();
+                // A new document: the picker starts again in it.
+                if self.ann.on {
+                    self.annotate_begin(cx);
+                }
                 self.address
                     .update(cx, |i, cx| i.set_value(url, window, cx));
             }
             PageMsg::External(url) => cx.open_url(&url),
             PageMsg::Ipc(body) => {
                 let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                if v.get("wgAnnotate").is_some() {
+                    return self.annotate_msg(&v["wgAnnotate"], window, cx);
+                }
                 let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
                 match v["kind"].as_str() {
                     Some("error") => self.errors.push(s("message")),
@@ -770,6 +788,7 @@ impl Render for PreviewView {
                                 cx.notify();
                             },
                         )))
+                        .child(self.annotate_button(cx))
                         .child(
                             button(
                                 "pv-attach",
@@ -828,6 +847,7 @@ impl Render for PreviewView {
                         }),
                     }),
             )
+            .children(self.annotate_bar(cx))
             .when(
                 self.show_log || (self.url.is_none() && !self.log.is_empty()),
                 |d| d.child(log),

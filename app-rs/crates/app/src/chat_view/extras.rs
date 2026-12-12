@@ -873,6 +873,36 @@ impl ChatView {
 
     /// The clock beside Send: "Send later", with its list above it. Nothing to queue while
     /// the box is empty.
+    /// "Race this prompt" (`Composer.tsx`): only in a git folder (its branch is known).
+    pub(super) fn race_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.meta.get(1)?;
+        let theme = cx.theme().clone();
+        Some(
+            div()
+                .id(SharedString::from(format!("race-{}", self.pane_id)))
+                .a11y_button("Race this prompt")
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.border)
+                .cursor_pointer()
+                .hover(|d| d.bg(theme.secondary))
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(
+                        "Race this prompt: send it to several agents, each on its own branch, and keep the best",
+                    )
+                    .build(window, cx)
+                })
+                .child(super::ic::ic("Race", 15., theme.muted_foreground))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let text = this.composer.read(cx).value().trim().to_string();
+                    cx.emit(ChatViewEvent::Race(text));
+                }))
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn later_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let on = self.x.later_open();

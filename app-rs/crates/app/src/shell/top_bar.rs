@@ -180,6 +180,7 @@ impl Shell {
             (self.usage_view.is_some(), "Usage"),
             (self.scheduled_view.is_some(), "Scheduled"),
             (self.running.view.is_some(), "Running"),
+            (self.race_view.is_some(), "Race"),
         ]
         .into_iter()
         .find_map(|(on, t)| on.then_some(t));
