@@ -144,11 +144,13 @@ fn working_logo(cli: &str, name: &str, id: SharedString, cx: &App) -> AnyElement
         return crate::shell::provider_mark(cli, name, 15., cx);
     }
     let cli = cli.to_string();
-    div()
-        .relative()
-        .flex_none()
-        .size(px(15.))
-        .with_animation(id, Animation::new(POP).repeat(), move |d, t| {
+    crate::motion::looping(
+        div().relative().flex_none().size(px(15.)),
+        id,
+        POP.as_millis() as u64,
+        0.,
+        |t| t,
+        move |d, t| {
             let frame = ((t * FRAMES as f32) as usize).min(FRAMES - 1);
             d.when_some(logo_frame(&cli, color, frame), |d, image| {
                 d.child(
@@ -159,8 +161,8 @@ fn working_logo(cli: &str, name: &str, id: SharedString, cx: &App) -> AnyElement
                         .size(px(22.5)),
                 )
             })
-        })
-        .into_any_element()
+        },
+    )
 }
 
 /// How bright each character is under the passing light at `t` (0..1): a band about a fifth of
@@ -190,28 +192,29 @@ fn mix(a: Hsla, b: Hsla, k: f32) -> Hsla {
 fn shimmer_label(label: &'static str, id: SharedString, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let (dim, lit) = (theme.muted_foreground, theme.foreground);
-    div()
-        .with_animation(
-            id,
-            Animation::new(Duration::from_millis(2200)).repeat(),
-            move |d, t| {
-                let glow = shimmer_at(label.chars().count(), t);
-                let mut at = 0;
-                let runs = label.chars().zip(glow).map(|(c, k)| {
-                    let r = at..at + c.len_utf8();
-                    at = r.end;
-                    (
-                        r,
-                        HighlightStyle {
-                            color: Some(mix(dim, lit, k)),
-                            ..Default::default()
-                        },
-                    )
-                });
-                d.child(StyledText::new(label).with_highlights(runs.collect::<Vec<_>>()))
-            },
-        )
-        .into_any_element()
+    crate::motion::looping(
+        div(),
+        id,
+        2200,
+        1.,
+        |t| t,
+        move |d, t| {
+            let glow = shimmer_at(label.chars().count(), t);
+            let mut at = 0;
+            let runs = label.chars().zip(glow).map(|(c, k)| {
+                let r = at..at + c.len_utf8();
+                at = r.end;
+                (
+                    r,
+                    HighlightStyle {
+                        color: Some(mix(dim, lit, k)),
+                        ..Default::default()
+                    },
+                )
+            });
+            d.child(StyledText::new(label).with_highlights(runs.collect::<Vec<_>>()))
+        },
+    )
 }
 
 impl ChatView {

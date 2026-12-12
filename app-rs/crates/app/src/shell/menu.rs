@@ -221,10 +221,17 @@ impl Shell {
                         .text_size(z(13.))
                         .text_color(color)
                         .when(it.checked, |d| d.bg(p.sel))
-                        .when(on, |d| d.bg(p.raise))
+                        .when(it.disabled && on, |d| d.bg(p.raise))
+                        .when(!it.checked && !it.disabled, |d| {
+                            crate::motion::hover_fill(
+                                d,
+                                format!("{id}-{i}-fill"),
+                                on.then_some(p.raise),
+                                p.raise,
+                            )
+                        })
                         .when(!it.disabled, |d| {
                             d.cursor_pointer()
-                                .hover(|s| s.bg(p.raise))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     run(this, act.clone(), window, cx)
                                 }))

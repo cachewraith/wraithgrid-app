@@ -1279,9 +1279,13 @@ impl ChatView {
         // Streamed words fade in as they come (#62); text already there shows at once.
         let state = cx.new(|cx| {
             TextViewState::markdown(text, cx).motion(
-                TextViewMotion::default()
-                    .with_stream_fade(Duration::from_millis(240))
-                    .with_stream_fade_stagger(Duration::from_millis(16)),
+                // `.md-w` md-word: under the Animations speed, none with motion off.
+                match crate::motion::ms(380) {
+                    Some(fade) => TextViewMotion::default()
+                        .with_stream_fade(fade)
+                        .with_stream_fade_stagger(Duration::from_millis(16)),
+                    None => TextViewMotion::default(),
+                },
             )
         });
         self.markdown.insert(id.to_string(), state.clone());
@@ -1383,6 +1387,15 @@ impl ChatView {
                 .flatten()
                 .map(|r| self.on_timeline(ix, &plan, r, cx))
                 .map(|r| self.quote_flash(ix, r, cx));
+            // A run's rows come in as it opens (`useFold`, `.cstep-in`).
+            let row = match plan.run {
+                Some(_) => {
+                    let key = format!("{}-step-{ix}", self.pane_id);
+                    let open = !plan.folded;
+                    crate::motion::reveal(key, open && row.is_some(), move || div().children(row))
+                }
+                None => row,
+            };
             let head = head.map(|h| self.run_line(ix, &h, cx));
             match (head, row) {
                 (None, None) => None,
@@ -1830,7 +1843,7 @@ impl ChatView {
                             }))
                             .child(self.attach_button(cx))
                             .when(busy, |d| {
-                                d.child(
+                                d.child(crate::motion::pop_in(
                                     div()
                                         .id(SharedString::from(format!("stop-{}", self.pane_id)))
                                         .a11y_button("Stop (Esc)")
@@ -1851,7 +1864,10 @@ impl ChatView {
                                             div().size(px(9.)).rounded(px(2.)).bg(theme.background),
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
-                                )
+                                    // `chat-pop-in` 0.25s: Stop pops in as the turn starts.
+                                    SharedString::from(format!("stop-in-{}", self.pane_id)),
+                                    250,
+                                ))
                             })
                             .child(self.later_button(cx))
                             .child({

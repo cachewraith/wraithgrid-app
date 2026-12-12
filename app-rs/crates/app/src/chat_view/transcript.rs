@@ -352,7 +352,15 @@ impl ChatView {
                                 .cursor_pointer()
                                 .text_color(theme.muted_foreground)
                                 .hover(|d| d.bg(theme.secondary))
-                                .child(if copied { "✓ Copied" } else { "Copy" })
+                                .child(if copied {
+                                    crate::motion::pop_in(
+                                        "✓ Copied",
+                                        SharedString::from(format!("copied-{id}")),
+                                        300,
+                                    )
+                                } else {
+                                    "Copy".into_any_element()
+                                })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(whole.clone()));
                                     this.flash_copied(key.clone(), cx);
@@ -778,7 +786,12 @@ impl ChatView {
                         .flex_none()
                         .opacity(if open { 1. } else { 0. })
                         .group_hover(head_group.clone(), |s| s.opacity(1.))
-                        .child(super::ic::chevron(open, 12., theme.muted_foreground)),
+                        .child(super::ic::chevron(
+                            format!("{}-toolchev-{}", self.pane_id, t.id),
+                            open,
+                            12.,
+                            theme.muted_foreground,
+                        )),
                 )
             });
         // A task's result, closed: its first line, which opens the card.
@@ -847,7 +860,11 @@ impl ChatView {
             .flex_col()
             .child(header)
             .children(peek)
-            .children(body.map(|b| b.pl(px(30.))))
+            .children(crate::motion::reveal(
+                format!("{}-tool-{}", self.pane_id, t.id),
+                open,
+                move || div().children(body.map(|b| b.pl(px(30.)))),
+            ))
             .into_any_element()
     }
 

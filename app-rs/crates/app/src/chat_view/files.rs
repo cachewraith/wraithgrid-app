@@ -357,7 +357,12 @@ impl ChatView {
             .gap_2()
             .cursor_pointer()
             .hover(|d| d.text_color(theme.foreground))
-            .child(super::ic::chevron(open, 12., theme.muted_foreground))
+            .child(super::ic::chevron(
+                format!("{}-fileschev-{id}", self.pane_id),
+                open,
+                12.,
+                theme.muted_foreground,
+            ))
             .child(format!(
                 "{n} {} changed",
                 if n == 1 { "file" } else { "files" }
@@ -454,7 +459,11 @@ impl ChatView {
                 .text_size(px(12.))
                 .text_color(theme.muted_foreground)
                 .child(div().flex().items_center().gap_3().child(sum).child(go))
-                .children(list)
+                .children(crate::motion::reveal(
+                    format!("{}-files-{id}", self.pane_id),
+                    open,
+                    move || div().children(list),
+                ))
                 .into_any_element(),
         )
     }

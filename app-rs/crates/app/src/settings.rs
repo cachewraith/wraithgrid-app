@@ -8,9 +8,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::switch::Switch;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -925,7 +925,8 @@ impl SettingsView {
                         anchored()
                             .anchor(Anchor::TopRight)
                             .snap_to_window_with_margin(px(8.))
-                            .child(list),
+                            // `refresh-pop` 130ms.
+                            .child(crate::motion::rise_in(list, "pick-list-in", 130, 4.)),
                     )
                     .with_priority(3),
                 )

@@ -1,7 +1,7 @@
 //! Appearance and Terminal: the theme cards and their tools, the accent, the terminal colors
 //! and font (`ThemeRow`, `AccentRow`, `PaletteRow`, `FontRow` in OldRows.tsx).
 
-use gpui_kit::component::switch::Switch;
+use crate::switch::Switch;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

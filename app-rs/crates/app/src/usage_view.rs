@@ -236,13 +236,17 @@ impl UsageView {
                     .rounded_full()
                     .bg(theme.border)
                     .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .rounded_full()
-                            .bg(color)
-                            .w(relative((w.utilization as f32).clamp(0.0, 1.0))),
-                    ),
+                    // `u-grow`: the bar grows to its share.
+                    .child({
+                        let share = (w.utilization as f32).clamp(0.0, 1.0);
+                        crate::motion::animate(
+                            div().h_full().rounded_full().bg(color),
+                            SharedString::from(format!("ubar-{label}")),
+                            250,
+                            crate::motion::ui_ease(),
+                            move |d, t| d.w(relative(share * t)),
+                        )
+                    }),
             )
             .child(
                 div()

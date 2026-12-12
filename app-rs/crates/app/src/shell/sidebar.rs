@@ -1015,8 +1015,13 @@ impl Shell {
                 .text_color(color)
                 .cursor_pointer()
                 .when(on, |d| d.bg(p.tx.opacity(0.09)))
-                .when(!on, |d| {
-                    d.hover(|s| s.bg(p.tx.opacity(0.055)).text_color(p.tx))
+                .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
+                .map(|d| {
+                    if on {
+                        d
+                    } else {
+                        crate::motion::hover_fill(d, id, None, p.tx.opacity(0.055))
+                    }
                 })
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .child(glyph(g, 16., color, p.side))
@@ -1443,8 +1448,18 @@ impl Shell {
                     .gap(z(6.))
                     .rounded(z(7.))
                     .when(on, |d| d.bg(p.tx.opacity(0.09)))
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(0.055)))
-                    .when(!on, |d| d.hover(|s| s.bg(p.tx.opacity(0.055))))
+                    .map(|d| {
+                        if on || menu_open {
+                            d.when(!on, |d| d.bg(p.tx.opacity(0.055)))
+                        } else {
+                            crate::motion::hover_fill(
+                                d,
+                                format!("ws-row-{}", w.id),
+                                None,
+                                p.tx.opacity(0.055),
+                            )
+                        }
+                    })
                     .child(
                         div()
                             .id(SharedString::from(format!("ws-tg-{}", w.id)))
@@ -1459,16 +1474,9 @@ impl Shell {
                             .tooltip(move |window, cx| {
                                 Tooltip::new(tg_tip.clone()).build(window, cx)
                             })
-                            .child(glyph(
-                                if open {
-                                    Glyph::ChevronDown
-                                } else {
-                                    Glyph::ChevronRight
-                                },
-                                12.,
-                                p.fa,
-                                p.side,
-                            ))
+                            .children(crate::icons::react("Chevron", z(12.), p.fa).map(|svg| {
+                                crate::motion::chevron(format!("ws-chev-{}", w.id), open, svg)
+                            }))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_project_open(&tg_id, !open, cx)
                             })),
@@ -1615,7 +1623,13 @@ impl Shell {
             .flex_col()
             .when(i > 0, |d| d.mt(px(1.)))
             .child(head)
-            .when(open, |d| d.child(self.project_chat_list(w, cx)))
+            .children({
+                // `sch-in`: the project's chats come in as it opens.
+                let list = open.then(|| self.project_chat_list(w, cx));
+                crate::motion::reveal(format!("ws-list-{}", w.id), open, move || {
+                    div().children(list)
+                })
+            })
             .into_any_element()
     }
 
@@ -1656,7 +1670,18 @@ impl Shell {
                     .rounded(z(9.))
                     .cursor_pointer()
                     .when(on, |d| d.bg(p.tx.opacity(0.09)))
-                    .when(!on, |d| d.hover(|s| s.bg(p.tx.opacity(0.055))))
+                    .map(|d| {
+                        if on {
+                            d
+                        } else {
+                            crate::motion::hover_fill(
+                                d,
+                                format!("rail-row-{}", w.id),
+                                None,
+                                p.tx.opacity(0.055),
+                            )
+                        }
+                    })
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     // Working, the icon pops (#121) rather than carrying a dot.
                     .child(match icon_or_folder(&w.icon).filter(|_| working) {
@@ -1665,17 +1690,14 @@ impl Shell {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(
-                                img(svg_image(svg_of(icon, p.mu)))
-                                    .flex_none()
-                                    .with_animation(
-                                        SharedString::from(format!("rail-pop-{}", w.id)),
-                                        Animation::new(std::time::Duration::from_millis(1600))
-                                            .repeat()
-                                            .with_easing(bounce(ease_in_out)),
-                                        |i, t| i.size(z(20. + 4. * t)),
-                                    ),
-                            )
+                            .child(crate::motion::looping(
+                                img(svg_image(svg_of(icon, p.mu))).flex_none(),
+                                SharedString::from(format!("rail-pop-{}", w.id)),
+                                1600,
+                                0.,
+                                bounce(ease_in_out),
+                                |i, t| i.size(z(20. + 4. * t)),
+                            ))
                             .into_any_element(),
                         None => project_icon(&w.icon, 20., p.mu),
                     })
@@ -1854,16 +1876,16 @@ impl Shell {
                         )
                         .child(div().text_size(z(11.5)).text_color(p.fa).child(sub)),
                 )
-                .child(glyph(
-                    if open {
-                        Glyph::ChevronDown
-                    } else {
-                        Glyph::ChevronUp
-                    },
-                    14.,
-                    p.fa,
-                    p.side,
-                ))
+                // `.acct-chev`: up while closed, turned down while the menu is open.
+                .children(crate::icons::react("Chevron", z(14.), p.fa).map(|svg| {
+                    crate::motion::turn(
+                        "acct-chev",
+                        open,
+                        svg,
+                        -std::f32::consts::FRAC_PI_2,
+                        std::f32::consts::FRAC_PI_2,
+                    )
+                }))
             })
             // Opens upwards from the switcher, as wide as it (`ContextMenu above`).
             .when_some(menu, |d, menu| {
@@ -2588,15 +2610,14 @@ impl Shell {
 
 /// A Working / Background word: it breathes (#75) rather than carrying a dot.
 fn working_word(el: Div, id: String, color: Hsla) -> AnyElement {
-    el.text_color(color)
-        .with_animation(
-            SharedString::from(id),
-            Animation::new(std::time::Duration::from_millis(1800))
-                .repeat()
-                .with_easing(bounce(ease_in_out)),
-            |d, t| d.opacity(1.0 - 0.45 * t),
-        )
-        .into_any_element()
+    crate::motion::looping(
+        el.text_color(color),
+        SharedString::from(id),
+        1800,
+        0.,
+        bounce(ease_in_out),
+        |d, t| d.opacity(1.0 - 0.45 * t),
+    )
 }
 
 /// A square icon button (`.icon-btn`).
@@ -2612,8 +2633,9 @@ fn icon_btn(id: &'static str, g: Glyph, tip: String, on: bool, p: &Pal) -> State
         .justify_center()
         .rounded(z(6.))
         .cursor_pointer()
-        .when(on, |d| d.bg(p.tx.opacity(0.105)))
-        .hover(|s| s.bg(p.tx.opacity(0.105)))
+        .map(|d| {
+            crate::motion::hover_fill(d, id, on.then(|| p.tx.opacity(0.105)), p.tx.opacity(0.105))
+        })
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .child(glyph(g, 16., p.mu, p.side))
 }

@@ -238,6 +238,7 @@ impl Shell {
         let chrome = detect_desktop(Os::current(), |k| std::env::var(k).ok()).chrome;
         let owners: Arc<std::sync::Mutex<HashMap<String, wraithgrid_usage::store::PaneOwner>>> =
             Arc::new(std::sync::Mutex::new(pane_owners(store.get())));
+        crate::motion::sync(&store.get().settings.prefs);
         Shell {
             cloud: crate::cloud::Cloud::load(),
             gate: None,
@@ -494,6 +495,7 @@ impl Shell {
         }
         self.refresh_project_view(cx);
         self.refresh_chat_later(cx);
+        crate::motion::sync(&self.store.get().settings.prefs);
         cx.notify();
         if self.store.is_dirty() {
             self.save_task = Some(cx.spawn(async move |this, cx| {
@@ -4225,14 +4227,14 @@ impl Shell {
                 .child(word);
             if tone == Tone::Working {
                 // `working` sweeps (#75): the word breathes rather than carrying a dot.
-                el.with_animation(
+                crate::motion::looping(
+                    el,
                     SharedString::from(format!("ph-st-{id}")),
-                    Animation::new(Duration::from_millis(1800))
-                        .repeat()
-                        .with_easing(bounce(ease_in_out)),
+                    1800,
+                    0.,
+                    bounce(ease_in_out),
                     |d, t| d.opacity(1.0 - 0.45 * t),
                 )
-                .into_any_element()
             } else {
                 el.into_any_element()
             }
@@ -4685,7 +4687,8 @@ impl Render for Shell {
                         .justify_end()
                         .items_center()
                         .pb(px(44.))
-                        .child(
+                        // `zoom-badge` 1.2s: in, held, out.
+                        .child(crate::motion::animate(
                             div()
                                 .px(px(14.))
                                 .py(px(6.))
@@ -4698,7 +4701,20 @@ impl Render for Shell {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.tx)
                                 .child(format!("{}%", (z * 100.0).round() as i64)),
-                        ),
+                            SharedString::from(format!("zoom-{z}")),
+                            1200,
+                            |t| t,
+                            |d, t| {
+                                let o = if t < 0.15 {
+                                    t / 0.15
+                                } else if t > 0.75 {
+                                    (1. - t) / 0.25
+                                } else {
+                                    1.
+                                };
+                                d.opacity(o)
+                            },
+                        )),
                 ),
             )
             .with_priority(6)
@@ -4795,7 +4811,7 @@ impl Render for Shell {
             .children(drag_ghost)
             .children(badge)
             .when_some(modal, |d, modal| {
-                d.child(
+                d.child(crate::motion::animate(
                     div()
                         .id("overlay")
                         .absolute()
@@ -4803,7 +4819,6 @@ impl Render for Shell {
                         .flex()
                         .justify_center()
                         .pt(px(64.))
-                        .bg(hsla(0., 0., 0., 0.45))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| this.close_modal(window, cx)),
@@ -4814,7 +4829,12 @@ impl Render for Shell {
                                 // `pol-pop`: a dialog rises in over 0.22s.
                                 .child(crate::motion::rise_in(modal, "modal", 220, 6.)),
                         ),
-                )
+                    // `.scrim` fades in over 0.18s.
+                    "overlay-in",
+                    180,
+                    crate::motion::ui_ease(),
+                    |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
+                ))
             })
             .into_any_element()
     }
@@ -5081,7 +5101,12 @@ impl Shell {
                         cx.listener(move |this, _, _, cx| commit(this, cx)),
                     ),
             )
-            .into_any_element()
+            .map(|d| {
+                // `gh-open` 0.16s: the panel slides in from the right as it opens.
+                crate::motion::animate(d, "changes-open", 160, crate::motion::ui_ease(), |d, t| {
+                    d.opacity(t).left(px(12. * (1. - t)))
+                })
+            })
     }
 }
 
