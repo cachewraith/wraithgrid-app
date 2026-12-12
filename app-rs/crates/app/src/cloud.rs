@@ -169,6 +169,42 @@ impl Cloud {
         Ok(())
     }
 
+    /// Creates an account; the server emails a 6-digit code. Blocking.
+    pub fn sign_up_email(&self, name: &str, email: &str, password: &str) -> Result<(), ApiError> {
+        self.client.email_sign_up(name, email, password)
+    }
+
+    /// The emailed code confirms the address and signs this computer in. Blocking.
+    pub fn verify_email(&self, email: &str, otp: &str) -> Result<(), ApiError> {
+        let grant = self.client.email_verify(email, otp, &this_device())?;
+        self.keep(grant);
+        Ok(())
+    }
+
+    /// Code + new password: every other device is signed out, this one signed in. Blocking.
+    pub fn reset_password(&self, email: &str, otp: &str, password: &str) -> Result<(), ApiError> {
+        let grant = self
+            .client
+            .email_reset_confirm(email, otp, password, &this_device())?;
+        self.keep(grant);
+        Ok(())
+    }
+
+    /// The sign-in providers the server has set up (`google`, `github`); none offline.
+    pub fn providers(&self) -> Vec<String> {
+        self.client
+            .config()
+            .ok()
+            .and_then(|c| {
+                c.get("providers")?.as_array().map(|a| {
+                    a.iter()
+                        .filter_map(|p| p.as_str().map(str::to_string))
+                        .collect()
+                })
+            })
+            .unwrap_or_default()
+    }
+
     /// Ends the session here, and this device on the server (offline the token just expires).
     /// Blocking.
     pub fn sign_out(&self) {
