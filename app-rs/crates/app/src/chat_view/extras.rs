@@ -1219,45 +1219,6 @@ impl ChatView {
 }
 
 impl ChatView {
-    /// "Scroll to the latest message", over the thread's bottom edge once the reader has
-    /// scrolled up.
-    pub(super) fn jump_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.x.unstuck {
-            return None;
-        }
-        let theme = cx.theme();
-        Some(
-            div()
-                .absolute()
-                .right(px(16.))
-                .bottom(px(8.))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("jump-{}", self.pane_id)))
-                        .a11y_button("Scroll to the latest message")
-                        .size(px(28.))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.popover)
-                        .shadow_md()
-                        .cursor_pointer()
-                        .hover(|d| d.bg(theme.secondary))
-                        .child(super::ic::ic("ArrowDown", 14., theme.foreground))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.follow_end();
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
-        )
-    }
-}
-
-impl ChatView {
     /// "Thought process": closed by default, a click shows it all (`cthink`).
     pub(super) fn thinking(
         &self,

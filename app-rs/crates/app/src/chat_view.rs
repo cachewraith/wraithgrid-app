@@ -44,6 +44,7 @@ mod find;
 mod first;
 mod glide;
 mod ic;
+mod jump;
 mod pickers;
 mod plan;
 mod quotes;
@@ -180,6 +181,8 @@ pub struct ChatView {
     fresh: HashMap<String, std::time::Instant>,
     /// A wheel glide in progress (`glide.rs`).
     glide: glide::Glide,
+    /// Jump to latest: the pill's fade, the "new" mark and a smooth jump (`jump.rs`).
+    jp: jump::JumpState,
     /// The message box's width last frame, for its narrow look (`ccrow` breakpoints).
     box_w: std::rc::Rc<std::cell::Cell<f32>>,
     /// Runs and their folds for this frame (`steps.rs`), and which rows were folded last
@@ -241,6 +244,9 @@ impl ChatView {
             let _ = weak.update(cx, |this, cx| {
                 this.x.unstuck = !following;
                 this.x.reply_at = None;
+                if !following {
+                    this.cancel_jump();
+                }
                 cx.notify();
             });
         });
@@ -265,6 +271,7 @@ impl ChatView {
             list_head: None,
             fresh: HashMap::new(),
             glide: Default::default(),
+            jp: Default::default(),
             box_w: Default::default(),
             plan: steps::StepPlan::default(),
             folded_prev: Vec::new(),
@@ -1394,6 +1401,7 @@ impl Render for ChatView {
         // or an approval takes room under it.
         self.sync_list();
         self.glide_step(window);
+        self.sync_jump(window);
         self.sync_plan();
         self.sync_find(cx);
         self.sync_first_box(cx);

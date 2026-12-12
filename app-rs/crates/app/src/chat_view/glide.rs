@@ -17,6 +17,13 @@ const EASE: f32 = 0.26;
 #[derive(Clone, Default)]
 pub(super) struct Glide(Rc<Cell<f32>>);
 
+impl Glide {
+    /// Drops what is left of a wheel glide (a smooth jump takes over).
+    pub(super) fn stop(&self) {
+        self.0.set(0.);
+    }
+}
+
 impl ChatView {
     /// An invisible layer over the thread that takes wheel notches before the list does
     /// (capture phase) when nothing over the thread is in the way (popovers occlude it).
@@ -41,7 +48,10 @@ impl ChatView {
                     glide.0.set(glide.0.get() - f32::from(dy));
                     cx.stop_propagation();
                     if let Some(view) = view.upgrade() {
-                        view.update(cx, |_, cx| cx.notify());
+                        view.update(cx, |this, cx| {
+                            this.cancel_jump();
+                            cx.notify()
+                        });
                     }
                 });
             },
