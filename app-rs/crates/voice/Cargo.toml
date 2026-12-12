@@ -1,0 +1,17 @@
+[package]
+name = "wraithgrid-voice"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Voice typing, shared by the Tauri app (desktop-rs ipc/voice.rs) and the GPUI app: the microphone
+# (ALSA/WASAPI/CoreAudio), Whisper on this computer (whisper.cpp, built with cmake; the repo's
+# .cargo/config.toml keeps it off -march=native), and the model's download + hash check.
+
+[dependencies]
+cpal = "=0.18.2"
+whisper-rs = "=0.16.0"
+ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
+sha2 = "=0.11.1"
+wraithgrid-core = { path = "../core" }

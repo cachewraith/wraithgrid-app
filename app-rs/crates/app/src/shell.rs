@@ -76,6 +76,7 @@ mod team;
 mod top_bar;
 mod tray;
 mod update_bar;
+mod web;
 
 pub use machines::{probe_text, remote_host};
 
@@ -229,6 +230,8 @@ pub struct Shell {
     running: running::RunningState,
     /// The update bar's Later and its 30-minute check (2.16, `update_bar.rs`).
     alerts: update_bar::UpdateBar,
+    /// Web access: the relay socket and paired browsers (#194, `web.rs`).
+    web: web::Web,
 }
 
 impl Shell {
@@ -335,6 +338,7 @@ impl Shell {
             was_dense: false,
             running: Default::default(),
             alerts: Default::default(),
+            web: Default::default(),
         }
     }
 
@@ -353,6 +357,27 @@ impl Shell {
         })
         .detach();
         self._git_task = Some(self.start_git_poll(cx));
+        self.start_web(window, cx);
+        // Voice typing's model is freed once idle for Settings' time (`voiceUnload`).
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_secs(20))
+                .await;
+            let Ok(choice) = this.update(cx, |this, _| {
+                wraithgrid_core::prefs::text(&this.config().settings.prefs, "voiceUnload")
+                    .to_string()
+            }) else {
+                break;
+            };
+            let hub = cx.update(crate::voice::hub);
+            cx.background_spawn(async move {
+                if hub.unload_if_idle(&choice) {
+                    eprintln!("wraithgrid: voice: freed the idle speech model");
+                }
+            })
+            .await;
+        })
+        .detach();
         // Rewind checkpoints older than Settings keeps them: shortly after start, then daily.
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -1133,6 +1158,7 @@ impl Shell {
                     }
                 }
                 SettingsEvent::Open(link) => this.open_settings_link(*link, window, cx),
+                SettingsEvent::Web(a) => this.web_action(a.clone(), cx),
                 SettingsEvent::Close => {
                     this.settings_view = None;
                     this.close_modal(window, cx);
@@ -4013,7 +4039,7 @@ impl Shell {
             }
             Action::Shortcut(ShortcutId::SettleChat) => self.settle_focused(cx),
             // The chat's own commands: find in it, and the box's stash.
-            Action::Shortcut(id @ (ShortcutId::Find | ShortcutId::Stash)) => {
+            Action::Shortcut(id @ (ShortcutId::Find | ShortcutId::Stash | ShortcutId::Voice)) => {
                 let chat = self
                     .focused
                     .as_ref()
@@ -4022,6 +4048,7 @@ impl Shell {
                 if let Some(chat) = chat {
                     chat.update(cx, |c, cx| match id {
                         ShortcutId::Find => c.open_find(window, cx),
+                        ShortcutId::Voice => c.voice_toggle(window, cx),
                         _ => c.stash_key(window, cx),
                     });
                 }
@@ -4677,6 +4704,18 @@ impl Render for Shell {
         if cx.try_global::<TerminalStyle>() != Some(&style) {
             cx.set_global(style);
         }
+        // Voice typing's settings, read by the chat boxes when they record.
+        let voice = {
+            let p = &self.config().settings.prefs;
+            crate::chat_view::VoicePrefs {
+                language: wraithgrid_core::prefs::text(p, "voiceLanguage").to_string(),
+                translate: wraithgrid_core::prefs::flag(p, "voiceTranslate"),
+                fillers: wraithgrid_core::prefs::flag(p, "voiceFillers"),
+            }
+        };
+        if cx.try_global::<crate::chat_view::VoicePrefs>() != Some(&voice) {
+            cx.set_global(voice);
+        }
         if dense && !self.was_dense && !self.config().settings.sidebar_collapsed {
             self.update(cx, |c| c.settings.sidebar_collapsed = true);
         }
@@ -4934,6 +4973,7 @@ impl Render for Shell {
                     |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
                 ))
             })
+            .children(self.web_request_dialog(cx))
             .into_any_element()
     }
 }

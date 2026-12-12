@@ -55,6 +55,8 @@ mod side;
 mod steps;
 mod timeline;
 mod transcript;
+mod voice;
+mod web;
 mod working;
 pub use accounts::AccountChoice;
 pub use drafts::delete_draft;
@@ -66,6 +68,7 @@ pub use fork::{
     with_seed_field, FORK_SEED_HEADER,
 };
 pub use rewind::{forget as forget_checkpoints, prune as prune_checkpoints};
+pub use voice::VoicePrefs;
 
 const SAVE_DELAY: Duration = Duration::from_millis(800);
 
@@ -242,6 +245,8 @@ pub struct ChatView {
     images: Vec<(ChatImage, Arc<Image>)>,
     /// Quotes, history, questions, image viewer and send-later state (`extras`).
     x: extras::Extras,
+    /// Voice typing in the box (`voice.rs`).
+    voice: voice::VoiceUi,
     /// Find in chat (Ctrl+F): its bar and the answers it marked.
     find: find::FindBox,
     /// The unsent draft being written, and the stash's list while open.
@@ -327,6 +332,7 @@ impl ChatView {
             current_account: None,
             images: Vec::new(),
             x: extras::Extras::default(),
+            voice: Default::default(),
             find: find::FindBox::default(),
             drafts: drafts::Drafts::default(),
             turn_files: HashMap::new(),
@@ -352,7 +358,12 @@ impl ChatView {
             window,
             |this, _, e: &InputEvent, window, cx| match e {
                 InputEvent::PressEnter { shift: false, .. } => {
-                    if this.drafts.stash.is_some() {
+                    // Enter while listening writes it down; it doesn't send.
+                    if this.voice.busy() {
+                        if matches!(this.voice.state, voice::VoiceState::Recording(_)) {
+                            this.voice_finish(window, cx);
+                        }
+                    } else if this.drafts.stash.is_some() {
                         this.stash_nav("enter", window, cx);
                     } else if this.menu.as_ref().is_some_and(|m| !m.items.is_empty()) {
                         this.accept_menu(window, cx);
@@ -761,7 +772,7 @@ impl ChatView {
 
     /// Keys that reach the composer as keys (not bound by the text box): Ctrl+Shift+R.
     fn composer_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.extras_key(e, window, cx) {
+        if self.voice_key(e) || self.extras_key(e, window, cx) {
             cx.stop_propagation();
         }
     }
@@ -788,6 +799,16 @@ impl ChatView {
     /// ↑ / ↓ walk earlier prompts; Esc closes a list, else stops a running turn. True when
     /// taken (the box doesn't move its caret).
     fn composer_nav(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Voice typing: Esc throws it away (or closes its bar); the rest waits while it runs.
+        if !matches!(self.voice.state, voice::VoiceState::Idle) {
+            if key == "escape" {
+                self.voice_cancel(cx);
+                return true;
+            }
+            if self.voice.busy() {
+                return true;
+            }
+        }
         if self.stash_nav(key, window, cx) {
             return true;
         }
@@ -1127,6 +1148,10 @@ impl ChatView {
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_send(cx) {
             return;
+        }
+        // Send while recording: what's in the box is what's sent.
+        if self.voice.busy() {
+            self.voice_cancel(cx);
         }
         let typed = self.composer.read(cx).value().trim().to_string();
         // `/side <question>` and `/btw`: asked in the side chat, not here (`sideCommand`).
@@ -1820,6 +1845,7 @@ impl ChatView {
                     .children(self.note_chips(cx))
                     .children(self.file_chips(cx))
                     .children(images)
+                    .children(self.voice_bar(cx))
                     .child(
                         div()
                             .capture_key_down(cx.listener(Self::composer_key))
@@ -1858,7 +1884,9 @@ impl ChatView {
                                     cx.stop_propagation();
                                 }
                             }))
-                            .child(Textarea::new(&self.composer).appearance(false)),
+                            .relative()
+                            .child(Textarea::new(&self.composer).appearance(false))
+                            .children(self.voice_recorder(cx)),
                     )
                     .child(
                         div()
@@ -1907,6 +1935,7 @@ impl ChatView {
                             })
                             .children(self.race_button(cx))
                             .child(self.later_button(cx))
+                            .child(self.mic_button(cx))
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).
                                 let label = if busy { "Queue" } else { "Send" };
