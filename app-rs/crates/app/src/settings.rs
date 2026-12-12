@@ -29,7 +29,10 @@ use wraithgrid_mods::shared_config::SharedReportEntry;
 use wraithgrid_themes::{AppTheme, ThemeProblem};
 
 use crate::about_view::{AboutEvent, AboutView};
+use crate::accounts_view::AccountsView;
 use crate::machines_row::{MachinesEvent, MachinesRow};
+use crate::mcp_view::McpView;
+use crate::mods_view::ModsView;
 use crate::theme_editor::ThemeEditor;
 use crate::themes_gallery::ThemesGallery;
 
@@ -41,6 +44,7 @@ mod logic;
 mod look;
 pub(crate) mod pages;
 mod rows;
+pub(crate) mod screen;
 
 use icons::{icon, PageIcon};
 use pages::{Item, Page, PageId, Row};
@@ -52,7 +56,7 @@ pub type SettingsPatch = Arc<dyn Fn(&mut Config) + Send + Sync>;
 /// Somewhere a row leads outside Settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SettingsLink {
-    /// Pages that are screens of their own.
+    /// Pages that are screens of their own, made by the window and drawn here (`show_*`).
     Accounts,
     Mods,
     Usage,
@@ -91,6 +95,32 @@ enum Field {
     CliArgs(AgentCli),
     QuietFrom,
     QuietTo,
+}
+
+/// A page that is a screen of its own (`page.View`), drawn in the panel beside the nav. The
+/// window makes Accounts and Mods (their events change its state); MCP servers is made here.
+pub(crate) enum Screen {
+    Accounts(Entity<AccountsView>),
+    Mods(Entity<ModsView>),
+    Mcp(Entity<McpView>),
+}
+
+impl Screen {
+    fn page(&self) -> PageId {
+        match self {
+            Screen::Accounts(_) => PageId::Accounts,
+            Screen::Mods(_) => PageId::Mods,
+            Screen::Mcp(_) => PageId::Mcp,
+        }
+    }
+
+    fn element(&self) -> AnyElement {
+        match self {
+            Screen::Accounts(v) => v.clone().into_any_element(),
+            Screen::Mods(v) => v.clone().into_any_element(),
+            Screen::Mcp(v) => v.clone().into_any_element(),
+        }
+    }
 }
 
 /// A context menu in the Theme row: its actions (⋯), or one card's.
@@ -179,6 +209,8 @@ pub struct SettingsView {
     copied: bool,
     /// Profile: the password form and sign out.
     profile: account::ProfileState,
+    /// The screen of the page shown, when it is one (Accounts, MCP servers, Mods).
+    screen: Option<Screen>,
 }
 
 impl SettingsView {
@@ -353,6 +385,7 @@ impl SettingsView {
             reset_asking: false,
             copied: false,
             profile,
+            screen: None,
         };
         view.detect_claude(cx);
         view.find_shells(cx);
@@ -363,6 +396,10 @@ impl SettingsView {
                 .and_then(|p| PageId::parse(&p))
             {
                 view.page = p;
+                // A screen of its own is made once the window listens.
+                if pages::page(p).view {
+                    cx.defer_in(window, move |this, _, cx| this.open_page(p, cx));
+                }
             }
             if let Ok(q) = std::env::var("WRAITHGRID_SETTINGS_SEARCH") {
                 view.search.update(cx, |i, cx| i.set_value(q, window, cx));
@@ -381,8 +418,51 @@ impl SettingsView {
         self.cloud.as_ref().is_some_and(|c| c.signed_in())
     }
 
+    /// Accounts, made by the window, shown as the Accounts page.
+    pub fn show_accounts(&mut self, view: Entity<AccountsView>, cx: &mut Context<Self>) {
+        self.show_screen(Screen::Accounts(view), cx);
+    }
+
+    /// Mods, made by the window, shown as the Mods page.
+    pub fn show_mods(&mut self, view: Entity<ModsView>, cx: &mut Context<Self>) {
+        self.show_screen(Screen::Mods(view), cx);
+    }
+
+    fn show_screen(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        self.flush(cx);
+        self.page = screen.page();
+        self.open_pick = None;
+        self.recording = None;
+        self.screen = Some(screen);
+        cx.notify();
+    }
+
+    /// The Accounts page's view while it shows.
+    pub fn accounts(&self) -> Option<Entity<AccountsView>> {
+        match &self.screen {
+            Some(Screen::Accounts(v)) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// What the top bar calls this screen (`TopBar.tsx`): a page of its own by its name.
+    pub fn title(&self) -> &'static str {
+        match &self.screen {
+            Some(Screen::Accounts(_)) => "Accounts",
+            Some(Screen::Mods(_)) => "Mods",
+            Some(Screen::Mcp(_)) => "MCP servers",
+            None => "Settings",
+        }
+    }
+
     /// The config after the window applied a change (or anything else changed it).
     pub fn sync(&mut self, config: &Config, cx: &mut Context<Self>) {
+        match &self.screen {
+            Some(Screen::Accounts(v)) => v.update(cx, |v, cx| v.sync(config, cx)),
+            Some(Screen::Mods(v)) => v.update(cx, |v, cx| v.set_config(config.clone(), cx)),
+            Some(Screen::Mcp(v)) => v.update(cx, |v, cx| v.set_config(config.clone(), cx)),
+            None => {}
+        }
         // A field still waiting to be saved keeps its typed value.
         let mut next = config.clone();
         for (_, patch, _) in &self.pending {
@@ -471,7 +551,8 @@ impl SettingsView {
         pages::pages(self.signed_in())
     }
 
-    /// A page of its own (Accounts, Mods) opens its screen; any other is shown here.
+    /// A page of its own: Accounts and Mods are made by the window (`show_*`), MCP servers
+    /// here; any other page is drawn from its rows.
     fn open_page(&mut self, id: PageId, cx: &mut Context<Self>) {
         let link = match id {
             PageId::Accounts => Some(SettingsLink::Accounts),
@@ -479,10 +560,22 @@ impl SettingsView {
             _ => None,
         };
         if let Some(link) = link {
+            if self.screen.as_ref().is_some_and(|s| s.page() == id) {
+                return;
+            }
             self.flush(cx);
             cx.emit(SettingsEvent::Open(link));
             return;
         }
+        if id == PageId::Mcp {
+            if !matches!(self.screen, Some(Screen::Mcp(_))) {
+                let config = self.config.clone();
+                let view = cx.new(|cx| McpView::new(config, cx));
+                self.show_screen(Screen::Mcp(view), cx);
+            }
+            return;
+        }
+        self.screen = None;
         self.page = id;
         self.open_pick = None;
         self.recording = None;
@@ -499,16 +592,8 @@ impl SettingsView {
             return;
         };
         cx.stop_propagation();
-        // Arrows skip over the screens of their own; Enter on them would open them.
-        let mut to = next;
-        while pages::page(to).view {
-            match pages::step_page(&pages, to, e.keystroke.key.as_str()) {
-                Some(n) if n != next => to = n,
-                _ => break,
-            }
-        }
         self.search.update(cx, |i, cx| i.set_value("", window, cx));
-        self.open_page(to, cx);
+        self.open_page(next, cx);
     }
 
     // ---- Saving ----------------------------------------------------------------------------
@@ -1258,10 +1343,30 @@ impl Render for SettingsView {
             self.page = PageId::General;
         }
         let nav = self.nav(cx);
-        let (title, rows) = self.body(window, cx);
         let searching = !self.query(cx).is_empty();
+        // A page of its own fills the panel with its view (`.set-view`), unless searching.
+        let screen = self
+            .screen
+            .as_ref()
+            .filter(|s| !searching && s.page() == self.page)
+            .map(|s| {
+                div()
+                    .id("settings-panel")
+                    .role(Role::TabPanel)
+                    .aria_label(pages::page(self.page).label)
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .child(s.element())
+            });
+        let (title, rows) = if screen.is_some() {
+            (SharedString::default(), vec![])
+        } else {
+            self.body(window, cx)
+        };
         let about = self.page == PageId::About && !searching;
         let menu = self.theme_menu_layer(window, cx);
+        let showing_screen = screen.is_some();
         div()
             .track_focus(&self.focus)
             .size_full()
@@ -1290,37 +1395,40 @@ impl Render for SettingsView {
                 cx.emit(SettingsEvent::Close);
             }))
             .child(nav)
-            .child(
-                div()
-                    .id("settings-panel")
-                    .role(Role::TabPanel)
-                    .aria_label(if searching {
-                        SharedString::from("Search results")
-                    } else {
-                        title.clone()
-                    })
-                    .flex_1()
-                    .min_w(px(0.))
-                    .h_full()
-                    .overflow_y_scroll()
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(z(if about { 1080. } else { 720. }) + z(88.))
-                            .pt(z(26.))
-                            .px(z(44.))
-                            .pb(z(60.))
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .text_size(z(20.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(title),
-                            )
-                            .children(rows),
-                    ),
-            )
+            .children(screen)
+            .when(!showing_screen, |d| {
+                d.child(
+                    div()
+                        .id("settings-panel")
+                        .role(Role::TabPanel)
+                        .aria_label(if searching {
+                            SharedString::from("Search results")
+                        } else {
+                            title.clone()
+                        })
+                        .flex_1()
+                        .min_w(px(0.))
+                        .h_full()
+                        .overflow_y_scroll()
+                        .child(
+                            div()
+                                .w_full()
+                                .max_w(z(if about { 1080. } else { 720. }) + z(88.))
+                                .pt(z(26.))
+                                .px(z(44.))
+                                .pb(z(60.))
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_size(z(20.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(title),
+                                )
+                                .children(rows),
+                        ),
+                )
+            })
             .children(menu)
     }
 }

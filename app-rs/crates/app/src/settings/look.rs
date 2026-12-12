@@ -392,7 +392,9 @@ impl SettingsView {
                 })
                 .text_xs()
                 .text_color(white())
-                .when(on, |d| d.child("✓"))
+                .when(on, |d| {
+                    d.children(crate::icons::react("Check", z(13.), white()))
+                })
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
                 })
@@ -460,41 +462,52 @@ impl SettingsView {
                     None => t.name.clone(),
                 };
                 let (pick, menu_id) = (t.clone(), t.id.clone());
+                // `.thm`: the preview with its own ring, the name (and a check) and the kind
+                // under it, no box around them.
+                let edge = if on {
+                    theme.foreground
+                } else {
+                    theme.foreground.opacity(0.12)
+                };
+                let hover_edge = theme.foreground.opacity(0.2);
+                let group = SharedString::from(format!("theme-card-{}", t.id));
                 div()
                     .id(SharedString::from(format!("theme-{}", t.id)))
+                    .group(group.clone())
                     .role(Role::RadioButton)
                     .aria_label(t.name.clone())
                     .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                    .w(px(150.))
-                    .p_1()
+                    .min_w(px(0.))
+                    .pb(z(8.))
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .rounded_lg()
-                    .border_1()
+                    .gap(z(2.))
                     .cursor_pointer()
-                    .border_color(if on { theme.ring } else { theme.border })
-                    .when(on, |d| d.bg(theme.secondary))
-                    .hover(|d| d.bg(theme.secondary))
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
                     })
-                    .child(theme_preview(&t.theme))
+                    .child(theme_preview(&t.theme, on, edge).when(!on, |d| {
+                        d.group_hover(group.clone(), move |d| d.border_color(hover_edge))
+                    }))
                     .child(
                         div()
-                            .px_1()
+                            .mt(z(8.))
+                            .mx(z(4.))
                             .flex()
                             .items_center()
-                            .gap_1()
-                            .text_sm()
-                            .child(div().flex_1().truncate().child(t.name.clone()))
-                            .when(on, |d| d.child(div().text_color(theme.ring).child("✓"))),
+                            .gap(z(6.))
+                            .text_size(z(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(div().min_w(px(0.)).truncate().child(t.name.clone()))
+                            .when(on, |d| {
+                                d.children(crate::icons::react("Check", z(13.), theme.foreground))
+                            }),
                     )
                     .child(
                         div()
-                            .px_1()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
+                            .mx(z(4.))
+                            .text_size(z(11.5))
+                            .text_color(super::faint(cx))
                             .truncate()
                             .child(sub),
                     )
@@ -557,8 +570,7 @@ impl SettingsView {
                     ),
                 )
                 .child(
-                    small_button("theme-more", "⋯", true, cx)
-                        .aria_label("More theme actions")
+                    super::screen::icon_button("theme-more", "More", "More theme actions", 30., cx)
                         .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
                             this.theme_menu = Some((ThemeMenu::Actions, e.position()));
                             cx.notify();
@@ -567,7 +579,7 @@ impl SettingsView {
         )
         .children(self.themes_gallery.clone())
         .children(self.theme_editor.as_ref().map(|(e, _)| e.clone()))
-        .child(div().flex().flex_wrap().gap_2().children(cards))
+        .child(div().grid().grid_cols(4).gap(z(14.)).children(cards))
         .child(
             Switch::new("theme-follow")
                 .color(crate::theme::accent(cx))
@@ -779,56 +791,76 @@ fn rgba_h(c: wraithgrid_themes::Rgba) -> Hsla {
 }
 
 /// A small window drawn in a theme's own colors: sidebar, a chat bubble, the accent.
-fn theme_preview(t: &ThemeFile) -> Div {
+fn theme_preview(t: &ThemeFile, on: bool, edge: Hsla) -> Div {
     let c = UiColors::from_vars(&wraithgrid_themes::theme_vars(t));
-    let line = |color: Hsla, w: f32| div().h(px(4.)).w(px(w)).rounded_full().bg(color);
+    // `.thm-ln`: the faint colour at 55%, the first sidebar line the text colour at 90%.
+    let line = |color: Hsla, short: bool| {
+        div().h(z(4.)).rounded(z(2.)).bg(color).map(|d| {
+            if short {
+                d.w(relative(0.6))
+            } else {
+                d.w_full()
+            }
+        })
+    };
+    let faint = rgba_h(c.faint).opacity(0.55);
     div()
-        .h(px(70.))
+        .h(z(78.))
         .w_full()
-        .rounded_md()
-        .overflow_hidden()
+        .p(z(5.))
         .flex()
-        .border_1()
-        .border_color(rgba_h(c.line))
+        .gap(z(4.))
+        .overflow_hidden()
+        .rounded(z(10.))
+        .bg(rgba_h(c.frame))
+        // The ring: `--edge`, or 2px of the text colour on the chosen one.
+        .border(z(if on { 2. } else { 1. }))
+        .border_color(edge)
         .child(
             div()
-                .w(px(38.))
+                .w(relative(0.3))
                 .h_full()
-                .bg(rgba_h(c.sidebar))
-                .p(px(6.))
+                .py(z(7.))
+                .px(z(5.))
                 .flex()
                 .flex_col()
-                .gap(px(5.))
-                .child(line(rgba_h(c.accent), 24.))
-                .child(line(rgba_h(c.faint), 22.))
-                .child(line(rgba_h(c.faint), 14.)),
+                .gap(z(5.))
+                .rounded(z(5.))
+                .bg(rgba_h(c.sidebar))
+                .child(line(rgba_h(c.text).opacity(0.9), false))
+                .child(line(faint, false))
+                .child(line(faint, true)),
         )
         .child(
             div()
                 .flex_1()
                 .h_full()
-                .bg(rgba_h(c.bg))
-                .p(px(7.))
+                .relative()
+                .p(z(7.))
                 .flex()
                 .flex_col()
-                .gap(px(5.))
+                .gap(z(5.))
+                .rounded(z(5.))
+                .bg(rgba_h(c.bg))
                 .child(
                     div().flex().justify_end().child(
                         div()
-                            .w(px(44.))
-                            .h(px(11.))
-                            .rounded_md()
-                            .bg(rgba_h(c.user_bubble)),
+                            .w(relative(0.45))
+                            .h(z(10.))
+                            .rounded(z(5.))
+                            .bg(rgba_h(c.raised)),
                     ),
                 )
-                .child(line(rgba_h(c.muted), 60.))
-                .child(line(rgba_h(c.muted), 36.))
+                .child(line(faint, false))
+                .child(line(faint, true))
                 .child(
                     div()
-                        .w(px(24.))
-                        .h(px(9.))
-                        .rounded_sm()
-                        .bg(rgba_h(c.accent_fill)),
+                        .absolute()
+                        .right(z(7.))
+                        .bottom(z(7.))
+                        .size(z(14.))
+                        .rounded_full()
+                        .bg(rgba_h(c.accent)),
                 ),
         )
 }

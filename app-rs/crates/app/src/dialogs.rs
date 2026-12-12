@@ -622,6 +622,15 @@ where
 }
 
 impl NewPaneDialog {
+    /// Opened for one account (Accounts' "Open a pane"): it starts picked.
+    pub(crate) fn pick_account(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.accounts.iter().any(|a| a.id == id) {
+            self.account = Some(id);
+            self.shell = false;
+            cx.notify();
+        }
+    }
+
     pub fn new(config: &Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let project = config.active();
         let s = &config.settings;

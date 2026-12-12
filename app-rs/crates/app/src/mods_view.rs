@@ -7,13 +7,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::a11y::A11y as _;
+use crate::settings::screen::{self as ui, field, hair, z, Btn};
 use crate::settings::SettingsPatch;
 use wraithgrid_core::config::Config;
 use wraithgrid_core::paths::{contract_home, home_dir};
@@ -449,73 +449,51 @@ impl Focusable for ModsView {
     }
 }
 
+/// A row's button (`.srow .btn`): a soft fill, 30px, regular weight.
 fn button(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     enabled: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme().clone();
-    let label = label.into();
-    div()
-        .id(id.into())
-        .a11y_button(label.clone())
-        .px_2()
-        .py(px(2.))
-        .rounded_md()
-        .border_1()
-        .border_color(theme.border)
-        .text_xs()
-        .flex_shrink_0()
-        .when(enabled, |d| {
-            d.cursor_pointer().hover(|d| d.bg(theme.secondary))
-        })
-        .when(!enabled, |d| d.opacity(0.45))
-        .child(label)
+    ui::button(id, label, None, Btn::Plain, false, enabled, cx)
+        .h(z(30.))
+        .font_weight(FontWeight::NORMAL)
 }
 
-fn section(title: &'static str, explain: String, cx: &App) -> Div {
-    let theme = cx.theme();
-    div()
-        .max_w(px(820.))
-        .flex()
-        .flex_col()
-        .gap_2()
-        .pb_4()
-        .border_b_1()
-        .border_color(theme.border)
-        .child(div().font_weight(FontWeight::MEDIUM).child(title))
-        .child(
-            div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(explain),
-        )
+/// A row (`.srow`): a hairline, its name and line, then what it holds.
+fn section(title: impl Into<SharedString>, explain: String, cx: &App) -> Div {
+    ui::srow(title, (!explain.is_empty()).then(|| explain.into()), cx)
 }
 
-fn group(title: &'static str, cx: &App) -> Div {
+/// A group's heading (`.sgrp`).
+fn group(title: &'static str, _cx: &App) -> Div {
+    ui::group(title)
+}
+
+/// A quiet line (`.hint`) and an error line (`.hint.err`).
+fn hint_line(t: impl Into<SharedString>, cx: &App) -> Div {
+    ui::hint(t, cx)
+}
+fn err_text(t: impl Into<SharedString>, cx: &App) -> Div {
     div()
-        .pt_2()
-        .text_xs()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(cx.theme().muted_foreground)
-        .child(title.to_uppercase())
+        .text_size(z(13.))
+        .line_height(relative(1.5))
+        .text_color(cx.theme().danger)
+        .child(t.into())
 }
 
 impl ModsView {
     fn installed_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let accounts = self.claude_accounts();
-        let hint = |t: String| div().text_sm().text_color(theme.muted_foreground).child(t);
+        let hint = |t: String| hint_line(t, cx);
         let mut body: Vec<AnyElement> = Vec::new();
         let results = self.installed.clone();
         for r in results.iter().flatten() {
             if let Err(e) = &r.mods {
                 body.push(
-                    div()
-                        .text_sm()
-                        .text_color(theme.danger)
-                        .child(format!("{}: {e}", self.name_of(&r.account_id)))
+                    err_text(format!("{}: {e}", self.name_of(&r.account_id)), cx)
                         .into_any_element(),
                 );
             }
@@ -536,22 +514,17 @@ impl ModsView {
                 }
             }
         }
+        let _ = &theme;
         section(
             if accounts.len() > 1 {
-                "All claude accounts"
+                format!("All {} claude accounts", accounts.len())
             } else {
-                "Your claude account"
+                accounts.first().map_or("This account".to_string(), |(_, n)| n.clone())
             },
             if accounts.len() > 1 {
-                format!(
-                    "One list for all {} accounts: a switch turns a mod on or off in each account that has it.",
-                    accounts.len()
-                )
+                "One list for every account: a switch turns a mod on or off in each account that has it.".to_string()
             } else {
-                format!(
-                    "The mods {} has, as its own claude lists them.",
-                    accounts.first().map_or("this account", |(_, n)| n.as_str())
-                )
+                "The mods this account has, as its own claude lists them.".to_string()
             },
             cx,
         )
@@ -618,12 +591,12 @@ impl ModsView {
         );
         let toggle_row = row.clone();
         div()
-            .py_1()
+            .py(z(10.))
             .flex()
             .items_center()
-            .gap_2()
-            .border_b_1()
-            .border_color(theme.border)
+            .gap(z(10.))
+            .border_t_1()
+            .border_color(hair(cx))
             .child(
                 div()
                     .flex_1()
@@ -638,7 +611,7 @@ impl ModsView {
                             .child(
                                 div()
                                     .id(SharedString::from(format!("mod-name-{key}")))
-                                    .text_sm()
+                                    .text_size(z(13.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .when_some(url, |d, url| {
                                         d.role(Role::Link)
@@ -651,25 +624,25 @@ impl ModsView {
                             )
                             .child(
                                 div()
-                                    .text_xs()
+                                    .text_size(z(12.))
                                     .text_color(theme.muted_foreground)
                                     .child(row.info.version.clone()),
                             ),
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .text_size(z(12.))
                             .text_color(theme.muted_foreground)
                             .child(detail),
                     )
                     .children(row.info.notes.iter().map(|n| {
                         div()
-                            .text_xs()
+                            .text_size(z(12.))
                             .text_color(theme.muted_foreground)
                             .child(n.clone())
                     }))
                     .when_some(self.errors.get(&key).cloned(), |d, e| {
-                        d.child(div().text_xs().text_color(theme.danger).child(e))
+                        d.child(div().text_size(z(12.)).text_color(theme.danger).child(e))
                     }),
             )
             .when(spread, |d| {
@@ -769,33 +742,20 @@ impl ModsView {
         let query = Self::text(&self.query, cx);
         let chip =
             |id: &'static str, label: &'static str, on: bool, s: Source, cx: &mut Context<Self>| {
-                div()
-                    .id(id)
-                    .a11y_toggle(label, on)
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .border_1()
-                    .text_sm()
-                    .cursor_pointer()
-                    .border_color(if on { theme.ring } else { theme.border })
-                    .when(on, |d| d.bg(theme.secondary))
-                    .hover(|d| d.bg(theme.secondary))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.source = s;
-                        this.limit = CATALOG_PAGE;
-                        let missing = match s {
-                            Source::Marketplaces => this.market.is_none(),
-                            Source::Claudemod => this.community.is_none(),
-                        };
-                        if missing {
-                            this.load_catalog(cx);
-                        }
-                        cx.notify();
-                    }))
+                ui::seg_button(id, label, on, cx).on_click(cx.listener(move |this, _, _, cx| {
+                    this.source = s;
+                    this.limit = CATALOG_PAGE;
+                    let missing = match s {
+                        Source::Marketplaces => this.market.is_none(),
+                        Source::Claudemod => this.community.is_none(),
+                    };
+                    if missing {
+                        this.load_catalog(cx);
+                    }
+                    cx.notify();
+                }))
             };
-        let hint = |t: String| div().text_sm().text_color(theme.muted_foreground).child(t);
+        let hint = |t: String| hint_line(t, cx);
         let mut body: Vec<AnyElement> = Vec::new();
         match res {
             None => body.push(
@@ -807,7 +767,7 @@ impl ModsView {
             ),
             Some(Err(e)) => body.push(
                 div()
-                    .text_sm()
+                    .text_size(z(13.))
                     .text_color(theme.danger)
                     .child(e.clone())
                     .into_any_element(),
@@ -881,8 +841,8 @@ impl ModsView {
             ),
             cx,
         )
-        .child(div().flex().gap_2().child(a).child(b))
-        .children(self.query.as_ref().map(Input::new))
+        .child(div().flex().gap(z(4.)).child(a).child(b))
+        .children(self.query.as_ref().map(|q| field(q, None, 38., cx)))
         .children(body)
         .into_any_element()
     }
@@ -932,12 +892,12 @@ impl ModsView {
         let url = m.url.clone();
         let pick = m.clone();
         div()
-            .py_1()
+            .py(z(10.))
             .flex()
             .items_center()
-            .gap_2()
-            .border_b_1()
-            .border_color(theme.border)
+            .gap(z(10.))
+            .border_t_1()
+            .border_color(hair(cx))
             .child(
                 div()
                     .flex_1()
@@ -952,7 +912,7 @@ impl ModsView {
                             .child(
                                 div()
                                     .id(SharedString::from(format!("cat-name-{}", m.id)))
-                                    .text_sm()
+                                    .text_size(z(13.))
                                     .when_some(url, |d, url| {
                                         d.role(Role::Link)
                                             .aria_label(format!(
@@ -966,20 +926,30 @@ impl ModsView {
                                     .child(m.name.clone()),
                             )
                             .when_some(m.version.clone(), |d, v| {
-                                d.child(div().text_xs().text_color(theme.muted_foreground).child(v))
+                                d.child(
+                                    div()
+                                        .text_size(z(12.))
+                                        .text_color(theme.muted_foreground)
+                                        .child(v),
+                                )
                             }),
                     )
                     .when(!m.description.is_empty(), |d| {
-                        d.child(div().text_xs().truncate().child(m.description.clone()))
+                        d.child(
+                            div()
+                                .text_size(z(12.))
+                                .truncate()
+                                .child(m.description.clone()),
+                        )
                     })
                     .child(
                         div()
-                            .text_xs()
+                            .text_size(z(12.))
                             .text_color(theme.muted_foreground)
                             .child(detail),
                     )
                     .when_some(self.errors.get(&m.id).cloned(), |d, e| {
-                        d.child(div().text_xs().text_color(theme.danger).child(e))
+                        d.child(div().text_size(z(12.)).text_color(theme.danger).child(e))
                     }),
             )
             .map(|d| {
@@ -987,7 +957,7 @@ impl ModsView {
                     d.child(
                         div()
                             .px_2()
-                            .text_xs()
+                            .text_size(z(12.))
                             .rounded_md()
                             .bg(theme.secondary)
                             .child(if m.clone.is_some() {
@@ -1016,13 +986,18 @@ impl ModsView {
     fn marketplaces_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let idle = self.busy.is_none();
-        let hint = |t: String| div().text_sm().text_color(theme.muted_foreground).child(t);
+        let hint = |t: String| {
+            div()
+                .text_size(z(13.))
+                .text_color(theme.muted_foreground)
+                .child(t)
+        };
         let mut body: Vec<AnyElement> = Vec::new();
         match &self.marketplaces {
             None => body.push(hint("Asking claude…".into()).into_any_element()),
             Some(Err(e)) => body.push(
                 div()
-                    .text_sm()
+                    .text_size(z(13.))
                     .text_color(theme.danger)
                     .child(e.clone())
                     .into_any_element(),
@@ -1036,17 +1011,17 @@ impl ModsView {
                     let (name, url) = (m.name.clone(), m.url.clone());
                     body.push(
                         div()
-                            .py_1()
+                            .py(z(10.))
                             .flex()
                             .items_center()
-                            .gap_2()
-                            .border_b_1()
-                            .border_color(theme.border)
+                            .gap(z(10.))
+                            .border_t_1()
+                            .border_color(hair(cx))
                             .child(
                                 div()
                                     .id(SharedString::from(format!("market-{}", m.name)))
                                     .flex_1()
-                                    .text_sm()
+                                    .text_size(z(13.))
                                     .when_some(url, |d, url| {
                                         d.role(Role::Link)
                                             .cursor_pointer()
@@ -1056,13 +1031,16 @@ impl ModsView {
                                     .child(m.name.clone()),
                             )
                             .when(list.total > 1, |d| {
-                                d.child(div().text_xs().text_color(theme.muted_foreground).child(
-                                    if m.accounts == list.total {
-                                        format!("all {} accounts", list.total)
-                                    } else {
-                                        format!("{} of {} accounts", m.accounts, list.total)
-                                    },
-                                ))
+                                d.child(
+                                    div()
+                                        .text_size(z(12.))
+                                        .text_color(theme.muted_foreground)
+                                        .child(if m.accounts == list.total {
+                                            format!("all {} accounts", list.total)
+                                        } else {
+                                            format!("{} of {} accounts", m.accounts, list.total)
+                                        }),
+                                )
                             })
                             .child(
                                 button(
@@ -1113,7 +1091,7 @@ impl ModsView {
                 .child(
                     div()
                         .flex_1()
-                        .children(self.market_source.as_ref().map(Input::new)),
+                        .children(self.market_source.as_ref().map(|q| field(q, None, 38., cx))),
                 )
                 .child(
                     button(
@@ -1126,13 +1104,14 @@ impl ModsView {
                         can_add,
                         cx,
                     )
+                    .h(z(38.))
                     .when(can_add, |d| {
                         d.on_click(cx.listener(|this, _, _, cx| this.add_marketplace(cx)))
                     }),
                 ),
         )
         .when_some(self.errors.get("market-add").cloned(), |d, e| {
-            d.child(div().text_xs().text_color(theme.danger).child(e))
+            d.child(div().text_size(z(12.)).text_color(theme.danger).child(e))
         })
         .into_any_element()
     }
@@ -1146,22 +1125,27 @@ impl ModsView {
             let said = name.as_ref().and_then(|n| self.pulled.get(n).cloned());
             let (gone, pull_name) = (d.clone(), name.clone());
             div()
-                .py_1()
+                .py(z(10.))
                 .flex()
                 .items_center()
-                .gap_2()
-                .border_b_1()
-                .border_color(theme.border)
+                .gap(z(10.))
+                .border_t_1()
+                .border_color(hair(cx))
                 .child(
                     div()
                         .flex_1()
                         .truncate()
-                        .text_sm()
+                        .text_size(z(13.))
                         .font_family(crate::terminal::mono(cx))
                         .child(d.clone()),
                 )
                 .when_some(said.clone().flatten(), |r, s| {
-                    r.child(div().text_xs().text_color(theme.muted_foreground).child(s))
+                    r.child(
+                        div()
+                            .text_size(z(12.))
+                            .text_color(theme.muted_foreground)
+                            .child(s),
+                    )
                 })
                 .when_some(pull_name, |r, n| {
                     let running = matches!(said, Some(None));
@@ -1178,19 +1162,24 @@ impl ModsView {
                     )
                 })
                 .child(
-                    button(format!("dir-remove-{d}"), "✕", true, cx)
-                        .aria_label(format!("Remove {d}"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let next: Vec<String> = this
-                                .config
-                                .settings
-                                .mod_dirs
-                                .iter()
-                                .filter(|x| **x != gone)
-                                .cloned()
-                                .collect();
-                            this.set_dirs(next, cx);
-                        })),
+                    ui::icon_button(
+                        format!("dir-remove-{d}"),
+                        "Close",
+                        format!("Remove {d}"),
+                        28.,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let next: Vec<String> = this
+                            .config
+                            .settings
+                            .mod_dirs
+                            .iter()
+                            .filter(|x| **x != gone)
+                            .cloned()
+                            .collect();
+                        this.set_dirs(next, cx);
+                    })),
                 )
         });
         section(
@@ -1208,7 +1197,7 @@ impl ModsView {
         )
         .child(
             div()
-                .text_xs()
+                .text_size(z(12.))
                 .text_color(theme.muted_foreground)
                 .child("Pick the mod's own folder, the one that holds .claude-plugin/plugin.json. Passed to claude as CLAUDE_CODE_PLUGIN_DIRS; claude reloads the mod when its files change."),
         )
@@ -1222,74 +1211,60 @@ impl Render for ModsView {
         let theme = cx.theme().clone();
         let has_claude = !self.claude_accounts().is_empty();
         let notify = self.config.settings.notify_panes;
-        div()
-            .id("mods")
-            .track_focus(&self.focus)
-            .size_full()
-            .overflow_y_scroll()
-            .p_6()
+        let loading = self.loading;
+        let refresh = ui::button(
+            "mods-refresh",
+            if loading { "Refreshing…" } else { "Refresh" },
+            Some("Restart"),
+            Btn::Plain,
+            false,
+            !loading,
+            cx,
+        )
+        .when(!loading, |d| {
+            d.on_click(cx.listener(|this, _, _, cx| {
+                this.refresh(cx);
+                match this.source {
+                    Source::Marketplaces => this.market = None,
+                    Source::Claudemod => this.community = None,
+                }
+                this.load_catalog(cx);
+            }))
+        });
+        let head = ui::head(
+            "Mods",
+            "Mods change claude's own screen: side panes, a band above the prompt, status lines, toasts, commands. Install one once and every claude account has it.",
+            vec![refresh.into_any_element()],
+            cx,
+        )
+        .pb(z(18.));
+        let column = div()
             .flex()
             .flex_col()
-            .gap_4()
-            .bg(theme.background)
-            .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" {
-                    cx.emit(ModsViewEvent::Close);
-                }
-            }))
-            .child(
-                div()
-                    .max_w(px(820.))
-                    .flex()
-                    .items_start()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("Mods"))
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(
-                                "Mods change claude's own screen: side panes, a band above the prompt, status lines, toasts, commands. Install one once and every claude account has it.",
-                            )),
-                    )
-                    .child(
-                        button("mods-refresh", if self.loading { "Refreshing…" } else { "↻ Refresh" }, !self.loading, cx)
-                            .aria_label("Refresh")
-                            .when(!self.loading, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| {
-                                    this.refresh(cx);
-                                    match this.source {
-                                        Source::Marketplaces => this.market = None,
-                                        Source::Claudemod => this.community = None,
-                                    }
-                                    this.load_catalog(cx);
-                                }))
-                            }),
-                    ),
-            )
+            .child(head)
             .when(self.changed, |d| {
                 d.child(
                     div()
                         .id("mods-changed")
                         .role(Role::Status)
-                        .max_w(px(820.))
-                        .p_2()
-                        .rounded_md()
-                        .bg(theme.secondary)
+                        .mt(z(12.))
+                        .py(z(8.))
+                        .px(z(12.))
+                        .rounded(z(8.))
+                        .bg(ui::fill(cx))
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .text_sm()
+                        .gap(z(8.))
+                        .text_size(z(13.))
                         .child(div().flex_1().child(format!(
                             "Running claude panes load mods when they start.{}",
                             self.restarted.map_or(String::new(), |n| format!(" Restarted {n}."))
                         )))
                         .child(
-                            button("mods-restart", "Restart claude panes", true, cx).on_click(
-                                cx.listener(|_, _, _, cx| cx.emit(ModsRequest::RestartClaudePanes)),
-                            ),
+                            ui::button("mods-restart", "Restart claude panes", None, Btn::Ghost, true, true, cx)
+                                .on_click(cx.listener(|_, _, _, cx| {
+                                    cx.emit(ModsRequest::RestartClaudePanes)
+                                })),
                         ),
                 )
             })
@@ -1320,12 +1295,24 @@ impl Render for ModsView {
             .child(
                 section(
                     "Copy and notifications",
+                    "What a mod asks the terminal for, Wraithgrid carries out.".into(),
+                    cx,
+                )
+                .child(hint_line(
                     format!(
-                        "What a mod asks the terminal for, Wraithgrid carries out. Text a mod copies lands on your clipboard. A mod's notification becomes a desktop notification for a pane you aren't looking at{}; claude only sends those once preferredNotifChannel in its settings is ghostty, iterm2 or kitty. Pictures a mod draws show as their text description.",
+                        "Text a mod copies lands on your clipboard. A mod's notification becomes a desktop notification for a pane you aren't looking at{}; claude only sends those once preferredNotifChannel in its settings is ghostty, iterm2 or kitty. Pictures a mod draws show as their text description.",
                         if notify { "" } else { " (pane notifications are off in Settings)" }
                     ),
                     cx,
-                ),
-            )
+                )),
+            );
+        ui::page("mods", 760., column)
+            .track_focus(&self.focus)
+            .text_color(theme.foreground)
+            .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" {
+                    cx.emit(ModsViewEvent::Close);
+                }
+            }))
     }
 }

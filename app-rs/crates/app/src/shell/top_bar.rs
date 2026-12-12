@@ -170,8 +170,11 @@ impl Shell {
                 .bg(p.line)
                 .into_any_element()
         };
+        // Settings names its own screens (Accounts, MCP servers, Mods).
+        let settings_title =
+            (self.settings_view.as_ref()).map_or("Settings", |v| v.read(cx).title());
         let screen = [
-            (self.settings_view.is_some(), "Settings"),
+            (self.settings_view.is_some(), settings_title),
             (self.accounts_view.is_some(), "Accounts"),
             (self.mods_view.is_some(), "Mods"),
             (self.usage_view.is_some(), "Usage"),

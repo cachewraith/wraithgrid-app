@@ -24,6 +24,7 @@ mod keymap;
 mod keys;
 mod login_dialog;
 mod machines_row;
+mod mcp_view;
 mod mods_glue;
 mod mods_view;
 mod motion;

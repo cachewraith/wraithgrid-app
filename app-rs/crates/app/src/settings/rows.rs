@@ -662,7 +662,7 @@ impl SettingsView {
                         .rounded(z(6.))
                         .cursor_pointer()
                         .hover(|d| d.bg(theme.foreground.opacity(0.06)))
-                        .child("✕")
+                        .children(crate::icons::react("Close", z(13.), theme.muted_foreground))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let gone = gone.clone();
                             this.update(cx, move |s| s.pinned_folders.retain(|x| *x != gone))

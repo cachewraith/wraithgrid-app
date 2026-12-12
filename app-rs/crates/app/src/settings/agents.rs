@@ -133,7 +133,7 @@ impl SettingsView {
                     .items_center()
                     .gap_2()
                     .text_sm()
-                    .child(div().text_color(theme.success).child("✓"))
+                    .children(crate::icons::react("Check", px(14.), theme.success))
                     .child(if c.overridden {
                         "Override:"
                     } else {
@@ -439,7 +439,9 @@ impl SettingsView {
                                 .child(sub),
                         ),
                 )
-                .when(on, |d| d.child(div().text_color(theme.ring).child("✓")))
+                .when(on, |d| {
+                    d.children(crate::icons::react("Check", px(14.), theme.foreground))
+                })
         };
         let mut options: Vec<AnyElement> = vec![option(
             "shell-auto".into(),

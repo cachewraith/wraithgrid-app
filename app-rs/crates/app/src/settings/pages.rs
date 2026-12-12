@@ -15,6 +15,7 @@ pub(crate) enum PageId {
     Accounts,
     Chat,
     Limits,
+    Mcp,
     Mods,
     Clis,
     Terminal,
@@ -37,6 +38,7 @@ impl PageId {
             PageId::Accounts => "accounts",
             PageId::Chat => "chat",
             PageId::Limits => "limits",
+            PageId::Mcp => "mcp",
             PageId::Mods => "mods",
             PageId::Clis => "clis",
             PageId::Terminal => "terminal",
@@ -224,7 +226,7 @@ pub(crate) struct Page {
     pub icon: PageIcon,
     /// Only with a Wraithgrid account signed in.
     pub cloud: bool,
-    /// A screen of its own (Accounts, Mods), opened in place of Settings.
+    /// A screen of its own (Accounts, MCP servers, Mods), drawn in the panel beside the nav.
     pub view: bool,
     pub sections: &'static [Section],
 }
@@ -413,6 +415,11 @@ pub(crate) const PAGES: &[Page] = &[
                 pick("warnAt", "Warn me at", &["Off", "70%", "80%", "90%"], Some("One notification.")).notify(),
             ]),
         ],
+    },
+    Page {
+        id: PageId::Mcp, group: "Agents", label: "MCP servers", icon: PageIcon::Server, cloud: false, view: true,
+        desc: "Tools your agents can call.",
+        sections: &[],
     },
     Page {
         id: PageId::Mods, group: "Agents", label: "Mods", icon: PageIcon::Mods, cloud: false, view: true,

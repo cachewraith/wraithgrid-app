@@ -1170,34 +1170,61 @@ impl Shell {
         Ok(())
     }
 
+    /// Settings, open (made when it is not): Accounts, MCP servers and Mods are its pages.
+    fn settings_for_page(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<SettingsView>> {
+        if self.settings_view.is_none() {
+            self.open_settings(window, cx);
+        }
+        self.settings_view.clone()
+    }
+
+    /// Accounts (`setView('accounts')`): a Settings page, drawn by Settings with its nav.
     fn open_accounts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return;
         }
-        self.drop_settings(cx);
         self.usage_view = None;
-        self.mods_view = None;
         self.scheduled_view = None;
         self.project_view = None;
+        let Some(settings) = self.settings_for_page(window, cx) else {
+            return;
+        };
         let config = self.config().clone();
         let view = cx.new(|cx| AccountsView::new(&config, window, cx));
+        // What the chats said about each login, and the plans a status check found.
+        let mut info: HashMap<String, crate::accounts_view::LoginInfo> = HashMap::new();
+        for (pane, chat) in &self.chats {
+            let Some(acc) = config
+                .workspaces
+                .iter()
+                .flat_map(|w| &w.panes)
+                .find(|p| &p.id == pane)
+                .and_then(|p| p.account_id.clone())
+            else {
+                continue;
+            };
+            if let Some(a) = chat.read(cx).thread().account.clone() {
+                let e = info.entry(acc).or_default();
+                e.email = e.email.take().or(a.email);
+                e.plan = e.plan.take().or(a.plan);
+            }
+        }
+        for (acc, plan) in &self.plans {
+            let e = info.entry(acc.clone()).or_default();
+            e.plan = e.plan.take().or(Some(plan.clone()));
+        }
+        view.update(cx, |v, cx| v.set_info(info, cx));
         cx.subscribe_in(
             &view,
             window,
             |this, view, event: &AccountsEvent, window, cx| {
                 let home = home_dir();
                 let mut next = this.config().clone();
-                let result = match event {
-                    AccountsEvent::Add { name, cli, color } => {
-                        wraithgrid_core::accounts::add_account(&mut next, name, color, *cli, &home)
-                            .map(|_| ())
-                    }
-                    AccountsEvent::Rename { id, name } => {
-                        if next.account(id).is_some_and(|a| &a.name == name) {
-                            return;
-                        }
-                        wraithgrid_core::accounts::rename_account(&mut next, id, name)
-                    }
+                match event {
                     AccountsEvent::Remove { id, delete_dir } => {
                         // "Also delete its config dir": only an account's dir inside home.
                         let doomed = match next.account(id).filter(|_| *delete_dir) {
@@ -1256,62 +1283,46 @@ impl Shell {
                             });
                         })
                         .detach();
-                        return;
                     }
-                    AccountsEvent::Import { dir } => {
-                        wraithgrid_core::accounts::import_account(&mut next, dir).map(|_| ())
-                    }
-                    AccountsEvent::MarkSignedIn { id } => {
-                        next.accounts
-                            .iter_mut()
-                            .filter(|a| &a.id == id)
-                            .for_each(|a| a.signed_in = true);
-                        Ok(())
-                    }
-                    AccountsEvent::Folder(op) => {
-                        use crate::accounts_view::FolderOp;
-                        use wraithgrid_core::accounts as acc;
-                        match op {
-                            FolderOp::Create(name) => {
-                                acc::create_folder(&mut next, name);
-                            }
-                            FolderOp::Rename(id, name) => acc::rename_folder(&mut next, id, name),
-                            FolderOp::Toggle(id) => acc::toggle_folder(&mut next, id),
-                            FolderOp::Delete(id) => acc::delete_folder(&mut next, id),
-                            FolderOp::Move(id, to) => {
-                                acc::move_account_to_folder(&mut next, id, to.as_deref())
-                            }
-                        }
-                        this.update(cx, |c| *c = next.clone());
-                        // In place: a folder toggle must not reset the page.
-                        return view.update(cx, |v, cx| v.set_folders(&next, cx));
-                    }
+                    // The login dialog opens over the page; a CLI that signs in in its own
+                    // screen gets a pane, so the page goes.
                     AccountsEvent::Login { id } => {
-                        this.accounts_view = None;
-                        return this.login(id.clone(), window, cx);
+                        this.login(id.clone(), window, cx);
+                        if this.modal.is_none() {
+                            this.drop_settings(cx);
+                        }
+                    }
+                    AccountsEvent::OpenPane { id } => {
+                        this.drop_settings(cx);
+                        this.open_new_pane(window, cx);
+                        if let Some(Modal::NewPane(d)) = &this.modal {
+                            let id = id.clone();
+                            d.update(cx, |d, cx| d.pick_account(id, cx));
+                        }
                     }
                     AccountsEvent::Close => {
-                        this.accounts_view = None;
-                        return this.close_modal(window, cx);
+                        this.drop_settings(cx);
+                        this.close_modal(window, cx);
                     }
-                };
-                match result {
-                    Ok(()) => {
-                        this.update(cx, |c| *c = next);
-                        // Shown in place: a rename keeps the page, its fields and focus.
-                        let config = this.config().clone();
-                        view.update(cx, |v, cx| v.set_config(&config, window, cx));
-                    }
-                    Err(e) => view.update(cx, |v, cx| {
-                        v.error = Some(e);
-                        cx.notify();
-                    }),
+                    _ => match crate::accounts_view::apply(&mut next, event, &home) {
+                        Ok(false) => {}
+                        Ok(true) => {
+                            this.update(cx, |c| *c = next);
+                            // Shown in place: the page keeps its fields and focus.
+                            let config = this.config().clone();
+                            view.update(cx, |v, cx| v.set_config(&config, window, cx));
+                        }
+                        Err(e) => view.update(cx, |v, cx| {
+                            v.error = Some(e);
+                            cx.notify();
+                        }),
+                    },
                 }
             },
         )
         .detach();
+        settings.update(cx, |s, cx| s.show_accounts(view.clone(), cx));
         window.focus(&view.focus_handle(cx), cx);
-        self.accounts_view = Some(view);
         cx.notify();
     }
 
@@ -1600,11 +1611,13 @@ impl Shell {
         if self.blocked.is_some() {
             return;
         }
-        self.drop_settings(cx);
-        self.accounts_view = None;
         self.usage_view = None;
         self.scheduled_view = None;
         self.project_view = None;
+        // A Settings page, drawn by Settings with its nav.
+        let Some(settings) = self.settings_for_page(window, cx) else {
+            return;
+        };
         let config = self.config().clone();
         let view = cx.new(|cx| ModsView::new(config, cx));
         cx.subscribe_in(
@@ -1612,7 +1625,7 @@ impl Shell {
             window,
             |this, _, event: &ModsViewEvent, window, cx| match event {
                 ModsViewEvent::Close => {
-                    this.mods_view = None;
+                    this.drop_settings(cx);
                     this.close_modal(window, cx);
                 }
             },
@@ -1631,8 +1644,8 @@ impl Shell {
             },
         )
         .detach();
+        settings.update(cx, |s, cx| s.show_mods(view.clone(), cx));
         window.focus(&view.focus_handle(cx), cx);
-        self.mods_view = Some(view);
         cx.notify();
     }
 
@@ -2517,7 +2530,8 @@ impl Shell {
     fn open_accounts_for(&mut self, import: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.modal = None;
         self.open_accounts(window, cx);
-        if let Some(view) = self.accounts_view.clone() {
+        let accounts = (self.settings_view.as_ref()).and_then(|s| s.read(cx).accounts());
+        if let Some(view) = accounts {
             view.update(cx, |v, cx| v.start(import, window, cx));
         }
     }

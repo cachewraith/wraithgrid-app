@@ -18,6 +18,7 @@ pub(crate) enum PageIcon {
     Chat,
     Gauge,
     Mods,
+    Server,
     Tool,
     Terminal,
     Branch,
@@ -56,6 +57,7 @@ impl PageIcon {
                 r#"<path d="M2.8 11.5a5.5 5.5 0 1 1 10.4 0"/><path d="M8 9.2l2.6-2.6"/>"#
             }
             PageIcon::Mods => r#"<path d="M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v3"/>"#,
+            PageIcon::Server => crate::icons_svg::react_icon("Server").unwrap_or_default(),
             PageIcon::Tool => {
                 r#"<path d="M10.5 2.8a3 3 0 0 0-3.4 4L3 10.9 5.1 13l4.1-4.1a3 3 0 0 0 4-3.4l-1.8 1.8-1.7-.4-.4-1.7z"/>"#
             }
