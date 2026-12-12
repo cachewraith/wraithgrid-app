@@ -54,7 +54,18 @@ impl Shell {
                     });
                 }
                 PreviewViewEvent::Attach { report, .. } => {
-                    let error = this.attach_to_chat(&id, report, window, cx);
+                    let error = this.attach_to_chat(&id, None, report, None, window, cx);
+                    view.update(cx, |v, cx| v.set_attach_error(error, cx));
+                }
+                PreviewViewEvent::Annotated { label, text, png } => {
+                    let error = this.attach_to_chat(
+                        &id,
+                        Some(label.clone()),
+                        text,
+                        png.clone(),
+                        window,
+                        cx,
+                    );
                     view.update(cx, |v, cx| v.set_attach_error(error, cx));
                 }
                 PreviewViewEvent::Close => this.close_pane(id.clone(), cx),
@@ -70,7 +81,9 @@ impl Shell {
     fn attach_to_chat(
         &mut self,
         preview_id: &str,
+        label: Option<String>,
         report: &str,
+        png: Option<Vec<u8>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<String> {
@@ -129,7 +142,15 @@ impl Shell {
             }
         };
         let chat = self.chat(&target, window, cx);
-        chat.update(cx, |v, cx| v.add_to_draft(report, window, cx));
+        chat.update(cx, |v, cx| {
+            match label {
+                Some(l) => v.add_note(l, report, window, cx),
+                None => v.add_to_draft(report, window, cx),
+            }
+            if let Some(png) = png {
+                v.attach_png(png, cx);
+            }
+        });
         self.focused = Some(target.id.clone());
         cx.notify();
         None

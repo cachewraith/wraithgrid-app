@@ -850,6 +850,11 @@ impl ChatView {
         }
     }
 
+    /// A picture from elsewhere in the app (Annotate's screenshot) attached to the message.
+    pub fn attach_png(&mut self, png: Vec<u8>, cx: &mut Context<Self>) {
+        self.attach_image(Image::from_bytes(ImageFormat::Png, png), cx);
+    }
+
     fn attach_image(&mut self, image: Image, cx: &mut Context<Self>) {
         use base64::Engine as _;
         let media_type = match image.format {
@@ -1086,6 +1091,17 @@ impl ChatView {
         } else {
             label.to_string()
         };
+        self.add_note(label, text, window, cx);
+    }
+
+    /// A report under its own chip label, sent after the message.
+    pub fn add_note(
+        &mut self,
+        label: String,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.x.notes.push((label, text.to_string()));
         self.composer.update(cx, |c, cx| c.focus(window, cx));
         cx.notify();

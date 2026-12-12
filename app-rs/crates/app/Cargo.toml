@@ -45,6 +45,10 @@ embed-resource = "=3.0.12"
 libc = "=0.2.191"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The preview's screenshot for Annotate (#195): the system webview wry builds on.
+webkit2gtk = "=2.0.1"
+cairo-rs = { version = "=0.18.5", features = ["png"] }
+gio = "=0.18.4"
 # The tray icon (StatusNotifierItem over D-Bus), as Electron's Linux tray.
 ksni = { version = "=0.3.7", default-features = false, features = ["blocking", "async-io"] }
 png = "=0.17.16"
