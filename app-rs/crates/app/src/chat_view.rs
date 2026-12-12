@@ -180,6 +180,8 @@ pub struct ChatView {
     fresh: HashMap<String, std::time::Instant>,
     /// A wheel glide in progress (`glide.rs`).
     glide: glide::Glide,
+    /// The message box's width last frame, for its narrow look (`ccrow` breakpoints).
+    box_w: std::rc::Rc<std::cell::Cell<f32>>,
     /// Runs and their folds for this frame (`steps.rs`), and which rows were folded last
     /// frame: a row that folds or opens is measured again.
     plan: steps::StepPlan,
@@ -263,6 +265,7 @@ impl ChatView {
             list_head: None,
             fresh: HashMap::new(),
             glide: Default::default(),
+            box_w: Default::default(),
             plan: steps::StepPlan::default(),
             folded_prev: Vec::new(),
             menu_scroll: ScrollHandle::new(),
@@ -1652,6 +1655,23 @@ impl ChatView {
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.popover)
+                    // Its width for the narrow chips (`@container ccrow`), read after layout.
+                    .relative()
+                    .child({
+                        let w = self.box_w.clone();
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, window, _| {
+                                let now = f32::from(bounds.size.width);
+                                let was = w.replace(now);
+                                if (was <= 640.) != (now <= 640.) {
+                                    window.refresh();
+                                }
+                            },
+                        )
+                        .absolute()
+                        .size_full()
+                    })
                     // Claude's questions are open above: the box dims; it still works.
                     .when(self.asking(), |d| d.opacity(0.6))
                     // Files dropped here are attached (like a paste for images).

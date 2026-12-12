@@ -494,7 +494,7 @@ impl ChatView {
                     use wraithgrid_chat::TodoStatus as S;
                     // Done: a muted tick; the one in progress: a filled dot; the rest: a dot.
                     let (mark, mark_color) = match i.status {
-                        S::Done => ("✓", theme.success),
+                        S::Done => ("", theme.success),
                         S::Active => ("•", theme.foreground),
                         S::Pending => ("•", theme.muted_foreground),
                     };
@@ -507,7 +507,14 @@ impl ChatView {
                         } else {
                             theme.muted_foreground
                         })
-                        .child(div().w(px(14.)).text_color(mark_color).child(mark))
+                        // Done: `IconCheck` (Geist draws "✓" as a root sign).
+                        .child(div().w(px(14.)).text_color(mark_color).map(|d| {
+                            if i.status == S::Done {
+                                d.child(super::ic::ic("Check", 13., mark_color))
+                            } else {
+                                d.child(mark)
+                            }
+                        }))
                         .child(i.text.clone())
                 }))
                 .into_any_element(),
@@ -626,8 +633,10 @@ impl ChatView {
             _ => None,
         };
         let head_key = key.clone();
+        let head_group = SharedString::from(format!("toolg-{}", t.id));
         let header = div()
             .id(SharedString::from(format!("toolh-{}", t.id)))
+            .group(head_group.clone())
             .role(Role::Button)
             .aria_label(format!("{name} {subtitle}"))
             .when(has_body, |d| d.aria_expanded(open))
@@ -679,12 +688,15 @@ impl ChatView {
             })
             .child(state_el)
             // Something to open: the chevron (`IconChevron`), turned while open.
+            // `.ct-chev`: shown while the row is pointed at or open.
             .when(has_body, |d| {
-                d.child(div().flex_none().child(super::ic::chevron(
-                    open,
-                    12.,
-                    theme.muted_foreground,
-                )))
+                d.child(
+                    div()
+                        .flex_none()
+                        .opacity(if open { 1. } else { 0. })
+                        .group_hover(head_group.clone(), |s| s.opacity(1.))
+                        .child(super::ic::chevron(open, 12., theme.muted_foreground)),
+                )
             });
         // A task's result, closed: its first line, which opens the card.
         let peek = t.result.as_ref().filter(|_| !open).map(|r| {

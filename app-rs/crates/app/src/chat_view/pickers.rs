@@ -362,51 +362,62 @@ impl ChatView {
     pub(super) fn choices_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let account = self.account_chip(cx);
         let theme = cx.theme().clone();
-        let mut chip =
-            |id: &'static str, label: String, aria: String, which: Picker, danger: bool| {
-                let open = self.picker == Some(which);
-                let list = open.then(|| match which {
-                    Picker::Model => self.model_list(cx),
-                    Picker::Effort => self.effort_list(cx),
-                    Picker::Mode => self.mode_list(cx),
-                });
-                div()
-                    .id(id)
-                    .relative()
-                    .role(Role::Button)
-                    .aria_label(aria)
-                    .aria_expanded(open)
-                    .flex_none()
-                    .px_2()
-                    .h(px(28.))
-                    .flex()
-                    .items_center()
-                    .rounded_md()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .text_color(if danger {
-                        theme.danger
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .hover(|d| d.bg(theme.secondary))
-                    .when(open, |d| d.bg(theme.secondary))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let was = this.picker == Some(which);
-                        this.close_popovers(cx);
-                        if !was {
-                            this.picker = Some(which);
-                        }
-                        cx.notify();
-                    }))
-                    .children(list.map(|l| above(l, false)))
-            };
+        // A narrow box (a split pane, the Changes panel open): the chips go short, as
+        // `.mp-short` under `@container ccrow (max-width: 640px)`; tooltips keep the words.
+        let narrow = self.box_w.get() > 0. && self.box_w.get() <= 640.;
+        let mut chip = |id: &'static str,
+                        label: String,
+                        short: Option<AnyElement>,
+                        aria: String,
+                        which: Picker,
+                        danger: bool| {
+            let open = self.picker == Some(which);
+            let list = open.then(|| match which {
+                Picker::Model => self.model_list(cx),
+                Picker::Effort => self.effort_list(cx),
+                Picker::Mode => self.mode_list(cx),
+            });
+            div()
+                .id(id)
+                .relative()
+                .role(Role::Button)
+                .aria_label(aria)
+                .aria_expanded(open)
+                .flex_none()
+                .px_2()
+                .h(px(28.))
+                .flex()
+                .items_center()
+                .rounded_md()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .text_color(if danger {
+                    theme.danger
+                } else {
+                    theme.muted_foreground
+                })
+                .hover(|d| d.bg(theme.secondary))
+                .when(open, |d| d.bg(theme.secondary))
+                .map(|d| match short {
+                    Some(s) if narrow => d.px(px(7.)).child(s),
+                    _ => d.child(label),
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let was = this.picker == Some(which);
+                    this.close_popovers(cx);
+                    if !was {
+                        this.picker = Some(which);
+                    }
+                    cx.notify();
+                }))
+                .children(list.map(|l| above(l, false)))
+        };
         let model = self.model_label();
         let model_chip = chip(
             "pick-model",
             model.clone(),
+            Some(short_model_label(&model).into_any_element()),
             format!("Model: {model}. Change"),
             Picker::Model,
             false,
@@ -419,18 +430,37 @@ impl ChatView {
                 .and_then(effort_label)
                 .unwrap_or("Auto effort")
                 .to_string();
+            let lit = EFFORTS
+                .iter()
+                .position(|e| Some(*e) == self.setup.effort.as_deref())
+                .map_or(0, |i| i + 1);
             chip(
                 "pick-effort",
                 label.clone(),
+                Some(effort_bars(lit, theme.muted_foreground)),
                 format!("Effort: {label}. Change"),
                 Picker::Effort,
                 false,
             )
         });
         let mode = self.current_mode();
+        let mode_icon = match mode {
+            ChatMode::Default => "Shield",
+            ChatMode::AcceptEdits => "Pencil",
+            ChatMode::Plan => "List",
+            ChatMode::Auto => "Sparkle",
+            ChatMode::DontAsk => "Skip",
+            ChatMode::BypassPermissions => "Warn",
+        };
+        let mode_color = if mode == ChatMode::BypassPermissions {
+            theme.danger
+        } else {
+            theme.muted_foreground
+        };
         let mode_chip = chip(
             "pick-mode",
             mode.label().to_string(),
+            Some(super::ic::ic(mode_icon, 14., mode_color)),
             format!("Mode: {}. Change (Shift+Tab)", mode.label()),
             Picker::Mode,
             mode == ChatMode::BypassPermissions,
@@ -447,5 +477,86 @@ impl ChatView {
             .children(effort_chip)
             .child(mode_chip)
             .into_any_element()
+    }
+}
+
+/// `CHAT_EFFORTS`, low to max.
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// `shortModelLabel`: "Opus 5.5" stays, "claude-sonnet-4-5 (1M)" becomes "sonnet-4-5"…
+pub(super) fn short_model_label(label: &str) -> String {
+    const SHORT_MAX: usize = 12;
+    let no_paren = {
+        let mut out = String::new();
+        let mut depth = 0;
+        for ch in label.chars() {
+            match ch {
+                '(' => depth += 1,
+                ')' if depth > 0 => {
+                    depth -= 1;
+                    out.push(' ');
+                }
+                _ if depth == 0 => out.push(ch),
+                _ => {}
+            }
+        }
+        out
+    };
+    let lower = no_paren.trim_start().to_lowercase();
+    let rest = if lower.starts_with("claude") {
+        no_paren.trim_start()["claude".len()..].trim_start_matches([' ', '-'])
+    } else {
+        no_paren.trim_start()
+    };
+    let plain = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+    if plain.is_empty() {
+        return label.trim().to_string();
+    }
+    if plain.chars().count() <= SHORT_MAX {
+        return plain;
+    }
+    let words: Vec<&str> = plain.split(' ').collect();
+    if words.len() > 1 {
+        let (first, second) = (words[0], words[1]);
+        if second.starts_with(|c: char| c.is_ascii_digit())
+            && first.chars().count() + second.chars().count() < SHORT_MAX
+        {
+            return format!("{first} {second}");
+        }
+        return first.chars().take(SHORT_MAX).collect();
+    }
+    plain.chars().take(SHORT_MAX).collect()
+}
+
+/// `EffortGlyph`: five rising bars, one more lit per level; Auto lights none.
+fn effort_bars(lit: usize, color: Hsla) -> AnyElement {
+    div()
+        .flex()
+        .items_end()
+        .gap(px(1.))
+        .h(px(12.))
+        .children((0..5).map(|i| {
+            div()
+                .w(px(2.))
+                .h(px(2. + i as f32 * 2.))
+                .rounded(px(0.5))
+                .bg(color.opacity(if i < lit { 1. } else { 0.45 }))
+        }))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod short_tests {
+    use super::short_model_label;
+
+    #[test]
+    fn model_labels_go_short_like_react() {
+        assert_eq!(short_model_label("Opus 5.5"), "Opus 5.5");
+        assert_eq!(short_model_label("Default (recommended)"), "Default");
+        assert_eq!(short_model_label("claude-sonnet-5-5"), "sonnet-5-5");
+        assert_eq!(
+            short_model_label("Sonnet 5.5 with a very long name"),
+            "Sonnet 5.5"
+        );
     }
 }
