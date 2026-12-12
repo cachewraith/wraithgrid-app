@@ -1,0 +1,864 @@
+//! A new chat's first screen (#176; `FirstScreen.tsx`, `lib/first-screen.ts`, `first.css`):
+//! the box about a fifth down, the folder and branch over it, and under it what the folder
+//! offers: its uncommitted files (Review, Commit), the latest commits, the repositories inside
+//! it, or a start for an empty one; then a few starters. Nothing here sends: a row adds to the
+//! box. Read once from git when the screen opens, off the UI thread.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use wraithgrid_git::{FolderFacts, GitCli};
+
+use super::working::{icon, Icon};
+use super::{ChatView, CHAT_COL};
+use crate::a11y::A11y as _;
+
+/// Repositories and files shown before Show all.
+const SHOWN: usize = 4;
+const FILES: usize = 6;
+
+pub struct Starter {
+    pub label: &'static str,
+    pub text: &'static str,
+}
+
+const IN_REPO: &[Starter] = &[
+    Starter {
+        label: "Explain this repo",
+        text: "Explain how this repo is put together: its folders, how they fit, and where to start reading.",
+    },
+    Starter {
+        label: "Fix a bug…",
+        text: "Find and fix this bug. What happens: ",
+    },
+    Starter {
+        label: "Write tests…",
+        text: "Write tests for ",
+    },
+    Starter {
+        label: "Plan a change…",
+        text: "Plan this change before touching any file: ",
+    },
+];
+const ACROSS: &[Starter] = &[
+    Starter {
+        label: "Explain how these repos fit",
+        text: "Explain how the repositories in this folder fit together and which one to open for what.",
+    },
+    Starter {
+        label: "Fix a bug…",
+        text: "Find and fix this bug. What happens: ",
+    },
+    Starter {
+        label: "Change across repos…",
+        text: "Make this change in every repository it touches: ",
+    },
+];
+const PLAIN: &[Starter] = &[
+    Starter {
+        label: "Explain this folder",
+        text: "Explain what is in this folder and how it fits together.",
+    },
+    Starter {
+        label: "Fix a bug…",
+        text: "Find and fix this bug. What happens: ",
+    },
+    Starter {
+        label: "Plan a change…",
+        text: "Plan this change before touching any file: ",
+    },
+];
+
+pub const REVIEW: &str = "Review my uncommitted changes before I commit them.";
+pub const COMMIT: &str = "Commit the uncommitted changes with a message in this repo's style.";
+pub const NEW_PROJECT: &str = "Set up a new project here. It should ";
+
+pub fn starters_for(facts: Option<&FolderFacts>) -> &'static [Starter] {
+    match facts.map(|f| f.kind.as_str()) {
+        Some("empty") => &[],
+        Some("repo") => IN_REPO,
+        Some("folder") if facts.is_some_and(|f| !f.repos.is_empty()) => ACROSS,
+        _ => PLAIN,
+    }
+}
+
+/// What a row adds goes after what is already typed, never in its place.
+pub fn add_to_draft(draft: &str, text: &str) -> String {
+    if draft.trim().is_empty() {
+        text.to_string()
+    } else if draft.ends_with(char::is_whitespace) {
+        format!("{draft}{text}")
+    } else {
+        format!("{draft} {text}")
+    }
+}
+
+/// A changed file as the `@` menu writes it; a path with spaces can't be a mention.
+pub fn file_mention(path: &str) -> String {
+    if path.contains(char::is_whitespace) {
+        format!("\"{path}\" ")
+    } else {
+        format!("@{path} ")
+    }
+}
+
+/// git's letter in words.
+pub fn status_word(s: &str) -> &'static str {
+    match s {
+        "M" => "Modified",
+        "A" => "Added",
+        "D" => "Deleted",
+        "R" => "Renamed",
+        "T" => "Type changed",
+        "U" => "In conflict",
+        "?" => "New",
+        _ => "Changed",
+    }
+}
+
+/// `+12`, `−4`: blank when nothing (or not known, -1).
+fn plus_minus(added: i64, removed: i64) -> (String, String) {
+    (
+        if added > 0 {
+            format!("+{added}")
+        } else {
+            String::new()
+        },
+        if removed > 0 {
+            format!("−{removed}")
+        } else {
+            String::new()
+        },
+    )
+}
+
+/// `now`, `5m`, `3h`, `2d`, `4w`.
+fn ago(then: i64, now: i64) -> String {
+    let s = ((now - then) / 1000).max(0);
+    match s {
+        0..=59 => "now".into(),
+        60..=3599 => format!("{}m", s / 60),
+        3600..=86_399 => format!("{}h", s / 3600),
+        86_400..=604_799 => format!("{}d", s / 86_400),
+        _ => format!("{}w", s / 604_800),
+    }
+}
+
+/// The folder's git facts as read for a folder (None while read; Some(None): nothing to say).
+#[derive(Default)]
+pub(super) struct FirstState {
+    facts: Option<(PathBuf, Option<FolderFacts>)>,
+    reading: Option<(PathBuf, Task<()>)>,
+    all_files: bool,
+    all_repos: bool,
+    /// The box is three lines tall on the first screen (`min-height: 74px`).
+    tall: bool,
+}
+
+/// What a row does, its words on hover.
+enum Go {
+    Add(String),
+    None,
+}
+
+impl ChatView {
+    /// Reads the folder's facts once for the pane's folder.
+    fn read_facts(&mut self, cx: &mut Context<Self>) {
+        let cwd = self.setup.cwd.clone();
+        let have = self.first.facts.as_ref().is_some_and(|(p, _)| *p == cwd);
+        let asked = self.first.reading.as_ref().is_some_and(|(p, _)| *p == cwd);
+        if have || asked {
+            return;
+        }
+        let dir = cwd.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let facts = cx
+                .background_executor()
+                .spawn(async move {
+                    let run = GitCli {
+                        timeout: Duration::from_secs(8),
+                        ..GitCli::default()
+                    };
+                    let quick = GitCli {
+                        timeout: Duration::from_secs(2),
+                        ..GitCli::default()
+                    };
+                    wraithgrid_git::folder_facts(&run, &quick, &dir)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.first.reading = None;
+                let facts = (facts.kind != "none").then_some(facts);
+                this.first.facts = Some((cwd, facts));
+                cx.notify();
+            });
+        });
+        self.first.reading = Some((self.setup.cwd.clone(), task));
+    }
+
+    /// The box's height for the screen: taller on the first one, a line once the chat runs.
+    pub(super) fn sync_first_box(&mut self, cx: &mut Context<Self>) {
+        let first = self.thread.items.is_empty();
+        if self.first.tall != first {
+            self.first.tall = first;
+            let min = if first { 3 } else { 1 };
+            self.composer
+                .update(cx, |c, cx| c.set_auto_grow(min, 10, cx));
+        }
+    }
+
+    fn add_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (draft, _) = self.box_state(cx);
+        let next = add_to_draft(&draft, text);
+        self.x.history = Default::default();
+        // An added `@path` is complete: no menu over it.
+        self.x.dismissed = Some(next.clone());
+        self.set_box(next, None, window, cx);
+        self.composer.update(cx, |c, cx| c.focus(window, cx));
+        cx.notify();
+    }
+
+    /// The first screen around the box: the space over it, the folder line, the box, the
+    /// rows.
+    pub(super) fn first_screen(
+        &mut self,
+        root: Div,
+        footer: Div,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        self.read_facts(cx);
+        let _ = window;
+        let where_line = self.first_where(cx);
+        let rows = self.first_rows(cx);
+        root.child(div().flex_basis(relative(0.17)).flex_shrink_1())
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .px_5()
+                    .child(where_line),
+            )
+            .child(footer.pb_0())
+            .child(
+                div()
+                    .id(SharedString::from(format!("fs-rows-{}", self.pane_id)))
+                    .flex_1()
+                    .min_h_0()
+                    .mt(px(22.))
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .px_5()
+                            .pb(px(14.))
+                            .child(rows),
+                    ),
+            )
+    }
+
+    /// Over the box: the folder (its parent dim, its name bright) and branch (`fs-where`).
+    fn first_where(&self, cx: &App) -> AnyElement {
+        let theme = cx.theme();
+        let home = wraithgrid_core::paths::home_dir();
+        let label = wraithgrid_core::paths::contract_home(
+            &self.setup.cwd.to_string_lossy(),
+            &home.to_string_lossy(),
+        );
+        let name = wraithgrid_core::paths::base_name(&label);
+        let parent = label[..label.len() - name.len()].to_string();
+        let branch = self
+            .first
+            .facts
+            .as_ref()
+            .and_then(|(_, f)| f.as_ref())
+            .and_then(|f| f.branch.clone())
+            .or_else(|| self.meta.get(1).cloned());
+        let mono = crate::terminal::mono(cx);
+        div()
+            .w_full()
+            .max_w(px(CHAT_COL))
+            .min_h(px(30.))
+            .px(px(17.))
+            .pb(px(2.))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .text_size(px(12.5))
+            .text_color(theme.muted_foreground)
+            .child(icon(Icon::Folder, 14., theme.muted_foreground))
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .font_family(mono)
+                    .when(!parent.is_empty(), |d| {
+                        d.child(div().min_w_0().truncate().child(parent))
+                    })
+                    .child(div().flex_none().text_color(theme.foreground).child(name)),
+            )
+            .when_some(branch, |d, b| {
+                d.child(
+                    div()
+                        .ml_2()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .text_color(theme.muted_foreground.opacity(0.9))
+                        .child(icon(Icon::Branch, 14., theme.muted_foreground))
+                        .child(div().min_w_0().truncate().child(b)),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// A group's head (`fs-gh`): its words, then its buttons at the right.
+    fn fs_head(&self, head: AnyElement, side: Vec<AnyElement>, cx: &App) -> Div {
+        let theme = cx.theme();
+        div()
+            .h(px(28.))
+            .pl(px(17.))
+            .pr(px(9.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .text_size(px(12.5))
+            .text_color(theme.muted_foreground)
+            .child(head)
+            .child(div().flex_1())
+            .children(side)
+    }
+
+    fn fs_button(
+        &self,
+        id: String,
+        label: String,
+        cx: &mut Context<Self>,
+        on: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        div()
+            .id(SharedString::from(id))
+            .a11y_button(label.clone())
+            .py(px(3.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .whitespace_nowrap()
+            .text_color(theme.muted_foreground)
+            .cursor_pointer()
+            .hover(|d| {
+                d.bg(theme.foreground.opacity(0.055))
+                    .text_color(theme.foreground)
+            })
+            .child(label)
+            .on_click(cx.listener(move |this, _, window, cx| on(this, window, cx)))
+            .into_any_element()
+    }
+
+    /// One row (`fs-r`): icon, name and detail, what it shows at its end and when; on hover
+    /// the end says what a click does.
+    #[allow(clippy::too_many_arguments)]
+    fn fs_row(
+        &self,
+        id: String,
+        icon_el: AnyElement,
+        name: String,
+        mono: bool,
+        detail: Option<String>,
+        end: Option<AnyElement>,
+        when: String,
+        go: (&'static str, Go),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let group = SharedString::from(format!("fsr-{id}"));
+        let (go_label, action) = go;
+        let typing = !self.composer.read(cx).value().trim().is_empty();
+        let clickable = matches!(action, Go::Add(_));
+        div()
+            .id(SharedString::from(id))
+            .group(group.clone())
+            .when(clickable, |d| d.a11y_button(format!("{name}. {go_label}")))
+            .w_full()
+            .h(px(34.))
+            .px(px(17.))
+            .flex()
+            .items_center()
+            .gap(px(11.))
+            .rounded(px(9.))
+            .text_size(px(13.5))
+            .text_color(theme.foreground)
+            .when(clickable, |d| {
+                d.cursor_pointer()
+                    .hover(|d| d.bg(theme.foreground.opacity(0.055)))
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(16.))
+                    .flex()
+                    .justify_center()
+                    .text_color(theme.muted_foreground)
+                    .child(icon_el),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex_shrink_1()
+                            .min_w(px(60.))
+                            .truncate()
+                            // Typing: the rows step back, in quieter colors that still read.
+                            .when(!typing, |d| d.font_weight(FontWeight::MEDIUM))
+                            .when(typing, |d| d.text_color(theme.muted_foreground))
+                            .when(mono, |d| {
+                                d.font_family(crate::terminal::mono(cx)).text_size(px(12.5))
+                            })
+                            .child(name),
+                    )
+                    .when_some(detail, |d, t| {
+                        d.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(13.))
+                                .text_color(theme.muted_foreground)
+                                .child(t),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(11.))
+                    .text_size(px(12.5))
+                    .text_color(theme.muted_foreground)
+                    .whitespace_nowrap()
+                    .when(clickable, |d| {
+                        d.child(
+                            div()
+                                .hidden()
+                                .group_hover(group.clone(), |s| s.flex())
+                                .text_color(theme.foreground.opacity(0.75))
+                                .child(go_label),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(11.))
+                            .when(clickable, |d| d.group_hover(group.clone(), |s| s.hidden()))
+                            .children(end)
+                            .child(div().w(px(44.)).text_right().child(when)),
+                    ),
+            )
+            .when_some(
+                match action {
+                    Go::Add(t) => Some(t),
+                    Go::None => None,
+                },
+                |d, text| {
+                    d.on_click(
+                        cx.listener(move |this, _, window, cx| this.add_text(&text, window, cx)),
+                    )
+                },
+            )
+            .into_any_element()
+    }
+
+    /// `+12 −4` in the diff colors.
+    fn fs_lines(&self, added: i64, removed: i64, cx: &App) -> AnyElement {
+        let theme = cx.theme();
+        let (add, del) = plus_minus(added, removed);
+        let mono = crate::terminal::mono(cx);
+        div()
+            .flex()
+            .gap(px(6.))
+            .font_family(mono)
+            .text_size(px(12.))
+            .when(!add.is_empty(), |d| {
+                d.child(div().text_color(theme.success).child(add))
+            })
+            .when(!del.is_empty(), |d| {
+                d.child(div().text_color(theme.danger).child(del))
+            })
+            .into_any_element()
+    }
+
+    /// The rows under the box (`fs-rows`), group by group.
+    fn first_rows(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let now = wraithgrid_usage::now_ms();
+        let facts = self.first.facts.as_ref().map(|(_, f)| f.clone());
+        let starting = facts.is_none();
+        let facts = facts.flatten();
+        let mut groups: Vec<AnyElement> = Vec::new();
+        if starting {
+            // Its place is kept while git is read.
+            let bar = |w: Length| {
+                div()
+                    .h(px(8.))
+                    .w(w)
+                    .rounded(px(4.))
+                    .bg(theme.foreground.opacity(0.09))
+            };
+            groups.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(self.fs_head(bar(px(150.).into()).into_any_element(), vec![], cx))
+                    .children([0.46, 0.78, 0.62, 0.70].map(|w| {
+                        div()
+                            .h(px(34.))
+                            .px(px(17.))
+                            .flex()
+                            .items_center()
+                            .gap(px(11.))
+                            .child(icon(Icon::Folder, 14., theme.muted_foreground))
+                            .child(div().flex_1().child(bar(relative(w).into())))
+                            .child(bar(px(20.).into()))
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if let Some(f) = facts
+            .as_ref()
+            .filter(|f| f.kind == "folder" && !f.repos.is_empty())
+        {
+            let n = f.repos.len();
+            let all = self.first.all_repos;
+            let side = (n > SHOWN && !all)
+                .then(|| {
+                    self.fs_button(
+                        "fs-all-repos".into(),
+                        "Show all".into(),
+                        cx,
+                        |this, _, cx| {
+                            this.first.all_repos = true;
+                            cx.notify();
+                        },
+                    )
+                })
+                .into_iter()
+                .collect();
+            let head = self.fs_head(
+                format!(
+                    "{n} {} in this folder",
+                    if n == 1 { "repository" } else { "repositories" }
+                )
+                .into_any_element(),
+                side,
+                cx,
+            );
+            let rows: Vec<AnyElement> = f
+                .repos
+                .iter()
+                .take(if all { n } else { SHOWN })
+                .map(|r| {
+                    let end = (r.changed > 0).then(|| {
+                        div()
+                            .flex()
+                            .gap_1()
+                            .child(format!(
+                                "{} {}",
+                                r.changed,
+                                if r.changed == 1 { "file" } else { "files" }
+                            ))
+                            .child(self.fs_lines(r.added, r.removed, cx))
+                            .into_any_element()
+                    });
+                    let detail = if r.changed > 0 {
+                        r.branch.clone().unwrap_or_else(|| "detached".into())
+                    } else {
+                        r.subject.clone()
+                    };
+                    self.fs_row(
+                        format!("fs-repo-{}", r.name),
+                        icon(Icon::Folder, 14., theme.muted_foreground).into_any_element(),
+                        r.name.clone(),
+                        false,
+                        Some(detail),
+                        end,
+                        if r.time > 0 {
+                            ago(r.time, now)
+                        } else {
+                            String::new()
+                        },
+                        ("", Go::None),
+                        cx,
+                    )
+                })
+                .collect();
+            groups.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(head)
+                    .children(rows)
+                    .into_any_element(),
+            );
+        }
+        if let Some(f) = facts
+            .as_ref()
+            .filter(|f| f.kind == "repo" && !f.files.is_empty())
+        {
+            let all = self.first.all_files;
+            let mut side = Vec::new();
+            if f.files.len() > FILES && !all {
+                let label = if f.changed > f.files.len() {
+                    format!("Show all first {}", f.files.len())
+                } else {
+                    format!("Show all {}", f.files.len())
+                };
+                side.push(
+                    self.fs_button("fs-all-files".into(), label, cx, |this, _, cx| {
+                        this.first.all_files = true;
+                        cx.notify();
+                    }),
+                );
+            }
+            side.push(
+                self.fs_button("fs-review".into(), "Review".into(), cx, |this, w, cx| {
+                    this.add_text(REVIEW, w, cx)
+                }),
+            );
+            side.push(
+                self.fs_button("fs-commit".into(), "Commit".into(), cx, |this, w, cx| {
+                    this.add_text(COMMIT, w, cx)
+                }),
+            );
+            let head = self.fs_head(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child("Not committed")
+                    .child(self.fs_lines(f.added, f.removed, cx))
+                    .into_any_element(),
+                side,
+                cx,
+            );
+            let rows: Vec<AnyElement> = f
+                .files
+                .iter()
+                .take(if all { f.files.len() } else { FILES })
+                .map(|file| {
+                    let word = status_word(&file.status);
+                    let letter = div()
+                        .id(SharedString::from(format!("fs-let-{}", file.path)))
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(word).build(window, cx)
+                        })
+                        .font_family(crate::terminal::mono(cx))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(12.))
+                        .text_color(theme.warning)
+                        .child(file.status.clone())
+                        .into_any_element();
+                    self.fs_row(
+                        format!("fs-file-{}", file.path),
+                        letter,
+                        file.path.clone(),
+                        true,
+                        None,
+                        Some(self.fs_lines(file.added, file.removed, cx)),
+                        String::new(),
+                        ("Add to message", Go::Add(file_mention(&file.path))),
+                        cx,
+                    )
+                })
+                .collect();
+            groups.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(head)
+                    .children(rows)
+                    .into_any_element(),
+            );
+        }
+        if let Some(f) = facts
+            .as_ref()
+            .filter(|f| f.kind == "repo" && !f.commits.is_empty())
+        {
+            let take = if f.files.is_empty() {
+                f.commits.len()
+            } else {
+                2
+            };
+            let head = self.fs_head("Latest commits".into_any_element(), vec![], cx);
+            let rows: Vec<AnyElement> = f
+                .commits
+                .iter()
+                .take(take)
+                .map(|c| {
+                    let sha = div()
+                        .font_family(crate::terminal::mono(cx))
+                        .text_size(px(12.))
+                        .child(c.sha.clone())
+                        .into_any_element();
+                    self.fs_row(
+                        format!("fs-commit-{}", c.sha),
+                        icon(Icon::Commit, 14., theme.muted_foreground).into_any_element(),
+                        c.subject.clone(),
+                        false,
+                        None,
+                        Some(sha),
+                        if c.time > 0 {
+                            ago(c.time, now)
+                        } else {
+                            String::new()
+                        },
+                        // Its id only: a subject is text from others and never goes into a prompt.
+                        ("Add to message", Go::Add(format!("{} ", c.sha))),
+                        cx,
+                    )
+                })
+                .collect();
+            groups.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(head)
+                    .children(rows)
+                    .into_any_element(),
+            );
+        }
+        if facts.as_ref().is_some_and(|f| f.kind == "empty") {
+            let head = self.fs_head("This folder is empty".into_any_element(), vec![], cx);
+            let row = self.fs_row(
+                "fs-new-project".into(),
+                icon(Icon::File, 14., theme.muted_foreground).into_any_element(),
+                "Set up a new project".into(),
+                false,
+                Some("Say what it should do; the stack is picked with you".into()),
+                None,
+                String::new(),
+                ("Add to message", Go::Add(NEW_PROJECT.into())),
+                cx,
+            );
+            groups.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(head)
+                    .child(row)
+                    .into_any_element(),
+            );
+        }
+        let starters = starters_for(facts.as_ref());
+        if !starters.is_empty() && !starting {
+            // Typing: the starters step aside.
+            let typing = !self.composer.read(cx).value().trim().is_empty();
+            groups.push(
+                div()
+                    .id("fs-start")
+                    .role(Role::Group)
+                    .aria_label("Start with")
+                    .px(px(9.))
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(4.))
+                    .gap_y(px(2.))
+                    .when(typing, |d| d.invisible())
+                    .children(starters.iter().enumerate().map(|(i, s)| {
+                        let text = s.text;
+                        div()
+                            .id(SharedString::from(format!("fs-st-{i}")))
+                            .a11y_button(s.label)
+                            .py(px(5.))
+                            .px(px(8.))
+                            .rounded(px(7.))
+                            .text_size(px(13.))
+                            .text_color(theme.muted_foreground)
+                            .cursor_pointer()
+                            .hover(|d| {
+                                d.bg(theme.foreground.opacity(0.055))
+                                    .text_color(theme.foreground)
+                            })
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+                            })
+                            .child(s.label)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.add_text(text, window, cx)
+                            }))
+                    }))
+                    .into_any_element(),
+            );
+        }
+        // Groups apart by one inset hairline.
+        let n = groups.len();
+        div()
+            .w_full()
+            .max_w(px(CHAT_COL + 40.))
+            .flex()
+            .flex_col()
+            .children(groups.into_iter().enumerate().map(|(i, g)| {
+                div()
+                    .relative()
+                    .when(i > 0, |d| {
+                        d.mt(px(10.)).pt(px(10.)).child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(17.))
+                                .right(px(17.))
+                                .h(px(1.))
+                                .bg(theme.border.opacity(0.7)),
+                        )
+                    })
+                    .child(g)
+                    .into_any_element()
+            }))
+            .when(n == 0, |d| d.min_h(px(1.)))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // `gpui_kit::*` has a `test` of its own.
+    use core::prelude::v1::test;
+
+    #[test]
+    fn rows_add_after_what_is_typed() {
+        assert_eq!(add_to_draft("", "@a.ts "), "@a.ts ");
+        assert_eq!(add_to_draft("look at", "@a.ts "), "look at @a.ts ");
+        assert_eq!(add_to_draft("look at ", "@a.ts "), "look at @a.ts ");
+        assert_eq!(file_mention("src/a.ts"), "@src/a.ts ");
+        assert_eq!(file_mention("my file.ts"), "\"my file.ts\" ");
+        assert_eq!(status_word("?"), "New");
+    }
+
+    #[test]
+    fn starters_follow_the_folder() {
+        let mut f = FolderFacts::none();
+        assert_eq!(starters_for(None).len(), PLAIN.len());
+        f.kind = "repo".into();
+        assert_eq!(starters_for(Some(&f))[0].label, "Explain this repo");
+        f.kind = "empty".into();
+        assert!(starters_for(Some(&f)).is_empty());
+        f.kind = "folder".into();
+        assert_eq!(starters_for(Some(&f))[0].label, "Explain this folder");
+    }
+}

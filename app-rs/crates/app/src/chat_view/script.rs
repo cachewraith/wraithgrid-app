@@ -1,0 +1,116 @@
+//! Debug builds only: `WRAITHGRID_CHAT_SCRIPT` drives a chat for headless screenshots, as
+//! `seconds:command` steps split by `;` (e.g. `6:find=orders;7:next;9:files`), in the chat
+//! named by `WRAITHGRID_CHAT_SCRIPT_PANE` (every chat when unset). Commands: `find=<text>`,
+//! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `quote=<text>`, `files` (the last
+//! turn's files and their diffs open), `approve`, `deny`, `focus` (the box), and `key=<keystroke>` (`ctrl-f`,
+//! `enter`, `escape`: pressed in the window).
+
+use std::time::Duration;
+
+use gpui_kit::*;
+use wraithgrid_chat::compose::Quote;
+use wraithgrid_chat::{ApprovalDecision, ChatItem};
+
+use super::ChatView;
+
+impl ChatView {
+    pub(super) fn debug_script(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let Ok(script) = std::env::var("WRAITHGRID_CHAT_SCRIPT") else {
+            return;
+        };
+        if std::env::var("WRAITHGRID_CHAT_SCRIPT_PANE").is_ok_and(|p| p != self.pane_id) {
+            return;
+        }
+        let steps: Vec<(f64, String)> = script
+            .split(';')
+            .filter_map(|s| {
+                let (at, cmd) = s.split_once(':')?;
+                Some((at.trim().parse().ok()?, cmd.trim().to_string()))
+            })
+            .collect();
+        cx.spawn_in(window, async move |this, cx| {
+            let mut now = 0.;
+            for (at, cmd) in steps {
+                if at > now {
+                    cx.background_executor()
+                        .timer(Duration::from_secs_f64(at - now))
+                        .await;
+                    now = at;
+                }
+                if let Some(key) = cmd.strip_prefix("key=").map(str::to_string) {
+                    // A key pressed in the window, as the keyboard would (the shell's
+                    // shortcuts see it first).
+                    // Debug builds only, a few keys each run: leaked for the parser.
+                    let k = Keystroke::parse(Box::leak(key.into_boxed_str())).ok();
+                    if let Some(k) = k {
+                        let _ = cx.update(move |window, cx| window.dispatch_keystroke(k, cx));
+                    }
+                    continue;
+                }
+                let _ = this.update_in(cx, |this, window, cx| this.debug_step(&cmd, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn debug_step(&mut self, cmd: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, arg) = cmd.split_once('=').unwrap_or((cmd, ""));
+        // `+` is a space: the variable is passed through a shell's word splitting.
+        let arg = &arg.replace('+', " ");
+        match name {
+            "find" => {
+                self.open_find(window, cx);
+                self.debug_find(arg, window, cx);
+            }
+            "next" => self.find_step(true, cx),
+            "prev" => self.find_step(false, cx),
+            "type" => self.type_text(arg, window, cx),
+            "send" => self.send_text(arg, window, cx),
+            "stash" => self.stash_key(window, cx),
+            // The box takes the keys, as a click in it would.
+            "focus" => self.composer.update(cx, |c, cx| c.focus(window, cx)),
+            "quote" => {
+                self.x.quotes.push(Quote {
+                    text: arg.replace("\\n", "\n"),
+                    trimmed: false,
+                });
+                self.draft_changed(cx);
+            }
+            "files" => {
+                let last = self
+                    .thread
+                    .items
+                    .iter()
+                    .rposition(|i| matches!(i, ChatItem::Turn { .. }));
+                if let Some(ix) = last {
+                    let id = self.thread.items[ix].id().to_string();
+                    self.x.opened.insert(format!("files:{id}"));
+                    for f in self.debug_turn_paths(ix) {
+                        self.x.opened.insert(format!("file:{id}:{f}"));
+                    }
+                    self.list.remeasure_items(ix..ix + 1);
+                }
+            }
+            "approve" | "deny" => {
+                let req = self
+                    .thread
+                    .pending_approval()
+                    .and_then(|t| t.approval.as_ref())
+                    .map(|a| a.req_id.clone());
+                if let Some(req) = req {
+                    let d = if name == "approve" {
+                        ApprovalDecision::Allow
+                    } else {
+                        ApprovalDecision::Deny
+                    };
+                    self.approve(req, d, cx);
+                }
+            }
+            _ => eprintln!("[wraithgrid] chat script: unknown step {cmd}"),
+        }
+        cx.notify();
+    }
+}
