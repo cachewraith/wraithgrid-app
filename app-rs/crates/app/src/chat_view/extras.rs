@@ -237,7 +237,7 @@ impl ChatView {
                 anchored()
                     .position(at - point(px(0.), px(34.)))
                     .snap_to_window_with_margin(px(4.))
-                    .child(
+                    .child(crate::motion::rise(
                         div()
                             .flex()
                             .child(
@@ -290,7 +290,12 @@ impl ChatView {
                                         this.ask_side_about(text, window, cx)
                                     })),
                             ),
-                    ),
+                        // `chat-reply-in` 0.18s.
+                        SharedString::from(format!("reply-in-{}", self.pane_id)),
+                        180,
+                        4.,
+                        crate::motion::ui_ease(),
+                    )),
             )
             .with_priority(2)
             .into_any_element(),
@@ -1290,21 +1295,28 @@ impl ChatView {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(super::ic::chevron(open, 12., theme.muted_foreground))
+                    .child(super::ic::chevron(
+                        format!("{}-thinkchev-{id}", self.pane_id),
+                        open,
+                        12.,
+                        theme.muted_foreground,
+                    ))
                     .child("Thought process")
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx))),
             )
-            .when(open, |d| {
-                d.child(
+            .children({
+                let (border, mu) = (theme.border, theme.muted_foreground);
+                let body = open.then(|| self.marked(ix, 0, text.to_string(), cx));
+                crate::motion::reveal(format!("{}-think-{id}", self.pane_id), open, || {
                     div()
                         .pl_3()
                         .border_l_2()
-                        .border_color(theme.border)
+                        .border_color(border)
                         .text_sm()
                         .italic()
-                        .text_color(theme.muted_foreground)
-                        .child(self.marked(ix, 0, text.to_string(), cx)),
-                )
+                        .text_color(mu)
+                        .children(body)
+                })
             })
             .into_any_element()
     }
@@ -1374,24 +1386,31 @@ impl ChatView {
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(super::ic::chevron(open, 12., theme.muted_foreground))
+                        .child(super::ic::chevron(
+                            format!("{}-handchev-{id}", self.pane_id),
+                            open,
+                            12.,
+                            theme.muted_foreground,
+                        ))
                         .child(format!(
                             "Handoff from {from} · {messages} messages · {}",
                             if open { "hide" } else { "show" }
                         ))
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx))),
                 )
-                .when(open, |d| {
-                    d.child(
+                .children({
+                    let (border, mono) = (theme.border, crate::terminal::mono(cx));
+                    let text = text.to_string();
+                    crate::motion::reveal(format!("{}-hand-{id}", self.pane_id), open, || {
                         div()
                             .p_2()
                             .rounded_md()
                             .border_1()
-                            .border_color(theme.border)
+                            .border_color(border)
                             .text_xs()
-                            .font_family(crate::terminal::mono(cx))
-                            .child(text.to_string()),
-                    )
+                            .font_family(mono)
+                            .child(text)
+                    })
                 })
             })
             .into_any_element()

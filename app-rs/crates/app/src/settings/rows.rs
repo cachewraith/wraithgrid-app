@@ -1,9 +1,9 @@
 //! The rows written by hand (`pages.tsx`, `DataRows.tsx`, `ExtraRows.tsx`): settings outside
 //! `prefs`, and options that need more than a switch or a pick.
 
+use crate::switch::Switch;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::slider::Slider;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

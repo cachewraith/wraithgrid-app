@@ -194,6 +194,7 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
     });
     cx.set_global(AccentColor(hsla(c.accent_fill)));
     cx.set_global(Density(r.style.density_scale));
+    crate::motion::set_theme_motion(r.style.motion);
     cx.set_global(ChatColors {
         user_bubble: hsla(c.user_bubble),
         code_block: hsla(c.code_block),

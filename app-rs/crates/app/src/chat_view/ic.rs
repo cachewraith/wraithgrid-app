@@ -12,13 +12,10 @@ pub(super) fn ic(name: &str, size: f32, color: Hsla) -> AnyElement {
     }
 }
 
-/// The chevron: pointing right, down when `open`.
-pub(super) fn chevron(open: bool, size: f32, color: Hsla) -> AnyElement {
+/// The chevron: pointing right, down when `open`; it turns when `key`'s fold changes.
+pub(super) fn chevron(key: String, open: bool, size: f32, color: Hsla) -> AnyElement {
     match crate::icons::react("Chevron", px(size), color) {
-        Some(svg) if open => svg
-            .with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
-            .into_any_element(),
-        Some(svg) => svg.into_any_element(),
+        Some(svg) => crate::motion::chevron(key, open, svg),
         None => div().size(px(size)).into_any_element(),
     }
 }

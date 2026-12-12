@@ -33,6 +33,10 @@ pub(in crate::shell) struct Places {
     open_groups: HashSet<String>,
     /// Each chat's status last frame, to see new activity.
     last: HashMap<String, Option<&'static str>>,
+    /// When each chat row was first drawn (a new one slides in, `side-row-in`), and when
+    /// the sidebar first drew (rows there at start don't).
+    born: HashMap<String, std::time::Instant>,
+    started: Option<std::time::Instant>,
     _tick: Option<Task<()>>,
 }
 
@@ -755,8 +759,18 @@ impl Shell {
                         d.font_weight(FontWeight::MEDIUM).bg(p.tx.opacity(0.09))
                     })
                     .when(!on && menu_open, |d| d.bg(p.tx.opacity(0.055)))
-                    .when(!on, |d| {
-                        d.hover(|s| s.bg(p.tx.opacity(0.055)).text_color(p.tx))
+                    .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
+                    .map(|d| {
+                        if on || menu_open {
+                            d
+                        } else {
+                            crate::motion::hover_fill(
+                                d,
+                                format!("side-row-{}", pane.id),
+                                None,
+                                p.tx.opacity(0.055),
+                            )
+                        }
                     })
                     .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 25. + 8.)))
                     .child(mark)
@@ -796,8 +810,18 @@ impl Shell {
                         d.font_weight(FontWeight::SEMIBOLD).bg(p.tx.opacity(0.09))
                     })
                     .when(!on && menu_open, |d| d.bg(p.tx.opacity(0.055)))
-                    .when(!on, |d| {
-                        d.hover(|s| s.bg(p.tx.opacity(0.055)).text_color(p.tx))
+                    .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
+                    .map(|d| {
+                        if on || menu_open {
+                            d
+                        } else {
+                            crate::motion::hover_fill(
+                                d,
+                                format!("side-row-{}", pane.id),
+                                None,
+                                p.tx.opacity(0.055),
+                            )
+                        }
                     })
                     .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 23. + 9.)))
                     .child(
@@ -1096,23 +1120,59 @@ impl Shell {
         // --side-ease), instead of jumping; cards keep their own lift.
         let row = if on && style != SidebarStyle::Cards {
             let fill = p.tx;
-            row.with_animation(
+            crate::motion::animate(
+                row,
                 SharedString::from(format!("sel-{id}")),
-                Animation::new(std::time::Duration::from_millis(120))
-                    .with_easing(crate::motion::ui_ease()),
+                120,
+                crate::motion::ui_ease(),
                 move |d, t| d.bg(fill.opacity(0.09 * t)),
             )
-            .into_any_element()
         } else {
             row.into_any_element()
         };
-        div()
+        // Needs you: the row pulses once (`side-pulse` 0.9s).
+        let pulse_key = SharedString::from(format!("pulse-{}", pane.id));
+        let pulses = crate::motion::track(&pulse_key, loud);
+        let warn = p.warn;
+        let row = if loud && pulses > 0 {
+            crate::motion::animate(
+                div().rounded(z(7.)).child(row),
+                SharedString::from(format!("{pulse_key}-{pulses}")),
+                900,
+                |t| t,
+                move |d, t| d.bg(warn.opacity(0.14 * (1. - (t * 2. - 1.).abs()))),
+            )
+        } else {
+            row
+        };
+        let el = div()
             .group(group)
             .relative()
             .flex_none()
             .child(row)
-            .child(acts)
-            .into_any_element()
+            .child(acts);
+        // A chat that came after the sidebar first drew slides in (`side-row-in` 0.28s).
+        let now_i = std::time::Instant::now();
+        let started = *self.sidebar.places.started.get_or_insert(now_i);
+        let born = *self
+            .sidebar
+            .places
+            .born
+            .entry(pane.id.clone())
+            .or_insert(now_i);
+        if born.duration_since(started) > Duration::from_millis(1500)
+            && born.elapsed() < Duration::from_millis(400)
+        {
+            crate::motion::rise(
+                el,
+                SharedString::from(format!("row-in-{}", pane.id)),
+                280,
+                6.,
+                crate::motion::ui_ease(),
+            )
+        } else {
+            el.into_any_element()
+        }
     }
 
     /// Opens a chat's menu (right-click) or its Snooze menu (the hover button).
@@ -1294,59 +1354,66 @@ impl Shell {
         let x = f32::from(viewport.width) - 18. * zoom - w;
         Some(
             deferred(
-                anchored().position(point(px(x), px(66. * zoom))).child(
-                    div()
-                        .id("undo")
-                        .role(Role::Status)
-                        .aria_label(u.text.clone())
-                        .occlude()
-                        .w(px(w))
-                        .flex()
-                        .justify_end()
-                        .child(
-                            div()
-                                .id("undo-card")
-                                .flex()
-                                .items_center()
-                                .gap(z(10.))
-                                .max_w_full()
-                                .pl(z(14.))
-                                .pr(z(6.))
-                                .py(z(3.))
-                                .rounded(z(8.))
-                                .border_1()
-                                .border_color(p.tx.opacity(0.1))
-                                .bg(p.panel)
-                                .shadow_md()
-                                .text_size(z(13.))
-                                .text_color(p.tx)
-                                .on_hover(cx.listener(|this, h: &bool, _, _| {
-                                    if let Some(u) = this.sidebar.places.undo.as_mut() {
-                                        u.hover = *h;
-                                    }
-                                }))
-                                .child(div().min_w(px(0.)).truncate().child(u.text.clone()))
-                                .child(
-                                    div()
-                                        .id("undo-btn")
-                                        .a11y_button("Undo")
-                                        .flex_none()
-                                        .h(z(26.))
-                                        .px(z(10.))
-                                        .flex()
-                                        .items_center()
-                                        .rounded(z(8.))
-                                        .text_size(z(12.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(p.hover))
-                                        .child("Undo")
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.close_undo(true, cx)),
-                                        ),
-                                ),
-                        ),
-                ),
+                anchored()
+                    .position(point(px(x), px(66. * zoom)))
+                    .child(crate::motion::rise(
+                        div()
+                            .id("undo")
+                            .role(Role::Status)
+                            .aria_label(u.text.clone())
+                            .occlude()
+                            .w(px(w))
+                            .flex()
+                            .justify_end()
+                            .child(
+                                div()
+                                    .id("undo-card")
+                                    .flex()
+                                    .items_center()
+                                    .gap(z(10.))
+                                    .max_w_full()
+                                    .pl(z(14.))
+                                    .pr(z(6.))
+                                    .py(z(3.))
+                                    .rounded(z(8.))
+                                    .border_1()
+                                    .border_color(p.tx.opacity(0.1))
+                                    .bg(p.panel)
+                                    .shadow_md()
+                                    .text_size(z(13.))
+                                    .text_color(p.tx)
+                                    .on_hover(cx.listener(|this, h: &bool, _, _| {
+                                        if let Some(u) = this.sidebar.places.undo.as_mut() {
+                                            u.hover = *h;
+                                        }
+                                    }))
+                                    .child(div().min_w(px(0.)).truncate().child(u.text.clone()))
+                                    .child(
+                                        div()
+                                            .id("undo-btn")
+                                            .a11y_button("Undo")
+                                            .flex_none()
+                                            .h(z(26.))
+                                            .px(z(10.))
+                                            .flex()
+                                            .items_center()
+                                            .rounded(z(8.))
+                                            .text_size(z(12.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(p.hover))
+                                            .child("Undo")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.close_undo(true, cx)
+                                            })),
+                                    ),
+                            ),
+                        // `undo-in`: it rises in.
+                        SharedString::from(format!("undo-in-{}", u.id)),
+                        200,
+                        6.,
+                        crate::motion::ui_ease(),
+                    )),
             )
             .with_priority(6)
             .into_any_element(),

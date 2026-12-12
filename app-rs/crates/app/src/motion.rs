@@ -2,10 +2,306 @@
 //! New chat rows rise (`chat-rise` 0.22s), pages rise (`refresh-rise`, `--ui-time` 180ms),
 //! popovers and dialogs pop up (`pol-up` 0.2s, `pol-pop` 0.22s), menus fade in (`cm-in`
 //! 110ms). Opacity and a few px of travel only; no scaling or bouncing (#25 "calm motion").
+//!
+//! Everything here follows Settings → Appearance → Animations (`uiMotion`) and the theme's
+//! motion (#201, `--motion-x`): Faster halves every duration, Off (or a theme's reduced/off)
+//! shows the end state at once. Folds turn their chevron and reveal what they open; hovers
+//! fade their fill (a hover never changes display or visibility, see the test below).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use gpui_kit::*;
+use wraithgrid_themes::ThemeMotion;
+
+/// `--motion-x` as f32 bits: 1 on, 0.5 faster, 0 off.
+static MOTION_X: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+/// The duration factor now (0: no motion).
+pub fn x() -> f32 {
+    f32::from_bits(MOTION_X.load(Ordering::Relaxed))
+}
+
+/// The factor for the `uiMotion` option (`theme`, `on`, `faster`, `off`) and the theme's own
+/// motion (App.tsx: reduced and off both stop motion).
+pub fn factor(pref: &str, theme: ThemeMotion) -> f32 {
+    let motion = match pref {
+        "on" => "on",
+        "faster" => "faster",
+        "off" => "off",
+        _ => theme.as_str(),
+    };
+    match motion {
+        "on" => 1.,
+        "faster" => 0.5,
+        _ => 0.,
+    }
+}
+
+/// The theme's motion as last applied (`theme::apply`) and the option, so either can change.
+static THEME_MOTION: AtomicU32 = AtomicU32::new(0);
+static PREF_MOTION: AtomicU32 = AtomicU32::new(0);
+
+const PREFS: [&str; 4] = ["theme", "on", "faster", "off"];
+
+fn recompute() {
+    let theme = match THEME_MOTION.load(Ordering::Relaxed) {
+        1 => ThemeMotion::Reduced,
+        2 => ThemeMotion::Off,
+        _ => ThemeMotion::On,
+    };
+    let pref = PREFS[PREF_MOTION.load(Ordering::Relaxed) as usize % PREFS.len()];
+    MOTION_X.store(factor(pref, theme).to_bits(), Ordering::Relaxed);
+}
+
+pub fn set_theme_motion(m: ThemeMotion) {
+    let v = match m {
+        ThemeMotion::On => 0,
+        ThemeMotion::Reduced => 1,
+        ThemeMotion::Off => 2,
+    };
+    THEME_MOTION.store(v, Ordering::Relaxed);
+    recompute();
+}
+
+/// Takes the `uiMotion` option into account (called whenever the config changes).
+pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
+    let pref = wraithgrid_core::prefs::text(prefs, "uiMotion");
+    let at = PREFS.iter().position(|p| *p == pref).unwrap_or(0);
+    PREF_MOTION.store(at as u32, Ordering::Relaxed);
+    recompute();
+}
+
+/// `ms` under the Animations speed; None with motion off.
+pub fn ms(base: u64) -> Option<Duration> {
+    let x = x();
+    (x > 0.).then(|| Duration::from_millis(((base as f32 * x).round() as u64).max(1)))
+}
+
+/// `el` animated by `f` over `base_ms` (eased); with motion off, its end state at once.
+pub fn animate<E: IntoElement + 'static>(
+    el: E,
+    id: impl Into<ElementId>,
+    base_ms: u64,
+    ease: impl Fn(f32) -> f32 + 'static,
+    f: impl Fn(E, f32) -> E + 'static,
+) -> AnyElement {
+    match ms(base_ms) {
+        Some(d) => el
+            .with_animation(id, Animation::new(d).with_easing(ease), f)
+            .into_any_element(),
+        None => f(el, 1.).into_any_element(),
+    }
+}
+
+/// A looping animation (the Working logo, a running dot); still at `rest` with motion off.
+pub fn looping<E: IntoElement + 'static>(
+    el: E,
+    id: impl Into<ElementId>,
+    base_ms: u64,
+    rest: f32,
+    ease: impl Fn(f32) -> f32 + 'static,
+    f: impl Fn(E, f32) -> E + 'static,
+) -> AnyElement {
+    match ms(base_ms) {
+        Some(d) => el
+            .with_animation(id, Animation::new(d).repeat().with_easing(ease), f)
+            .into_any_element(),
+        None => f(el, rest).into_any_element(),
+    }
+}
+
+/// The spring of `chat-pop-in` / `slash-in`: cubic-bezier(0.34, 1.4, 0.64, 1).
+pub fn spring() -> impl Fn(f32) -> f32 + 'static {
+    bezier(0.34, 1.4, 0.64, 1.)
+}
+
+// ---- Things that open, close and hover ------------------------------------------------------
+
+/// Per key: its state, and how many times it changed (so each change animates once).
+#[derive(Clone, Copy)]
+struct Flip {
+    on: bool,
+    count: u32,
+}
+
+thread_local! {
+    static FLIPS: RefCell<HashMap<SharedString, Flip>> = RefCell::new(HashMap::new());
+}
+
+/// Records `key`'s state; how many times it changed so far (0: never, nothing to animate).
+pub fn track(key: &SharedString, on: bool) -> u32 {
+    FLIPS.with(|f| {
+        let mut f = f.borrow_mut();
+        let e = f.entry(key.clone()).or_insert(Flip { on, count: 0 });
+        if e.on != on {
+            e.on = on;
+            e.count += 1;
+        }
+        e.count
+    })
+}
+
+/// The chevron of a fold (`.ct-chev`, `.chev-i`): right when closed, down when open; it turns
+/// over `--ui-time` when the fold changes.
+pub fn chevron(key: impl Into<SharedString>, open: bool, el: Svg) -> AnyElement {
+    turn(key, open, el, 0., std::f32::consts::FRAC_PI_2)
+}
+
+/// An icon that turns between two angles (radians) as `key`'s state changes.
+pub fn turn(
+    key: impl Into<SharedString>,
+    open: bool,
+    el: Svg,
+    closed: f32,
+    opened: f32,
+) -> AnyElement {
+    let key = key.into();
+    let count = track(&key, open);
+    let angle = move |t: f32| {
+        let (from, to) = if open {
+            (closed, opened)
+        } else {
+            (opened, closed)
+        };
+        radians(from + (to - from) * t)
+    };
+    if count == 0 {
+        return el
+            .with_transformation(Transformation::rotate(angle(1.)))
+            .into_any_element();
+    }
+    animate(
+        el,
+        SharedString::from(format!("{key}-turn-{count}")),
+        190,
+        ui_ease(),
+        move |el, t| el.with_transformation(Transformation::rotate(angle(t))),
+    )
+}
+
+/// What a fold shows once open (`useFold`, `.cstep-in`): it fades in and rises 4px the moment
+/// it opens; shown at once when it was open from the start.
+pub fn reveal<E: IntoElement>(
+    key: impl Into<SharedString>,
+    open: bool,
+    child: impl FnOnce() -> E,
+) -> Option<AnyElement> {
+    let key = key.into();
+    let count = track(&key, open);
+    if !open {
+        return None;
+    }
+    if count == 0 {
+        return Some(child().into_any_element());
+    }
+    Some(rise(
+        div().child(child()),
+        SharedString::from(format!("{key}-reveal-{count}")),
+        190,
+        4.,
+        ui_ease(),
+    ))
+}
+
+thread_local! {
+    /// Per key: on or off, and since when (fills that fade between the two).
+    static FILLS: RefCell<HashMap<SharedString, (bool, std::time::Instant)>> =
+        RefCell::new(HashMap::new());
+}
+
+/// How far (0–1, eased) `key`'s fill is toward `on`, recording a change of `on` now.
+fn fill_progress(key: &SharedString, on: Option<bool>) -> (bool, f32) {
+    FILLS.with(|f| {
+        let mut f = f.borrow_mut();
+        let now = std::time::Instant::now();
+        let e = match on {
+            Some(on) => {
+                let e = f
+                    .entry(key.clone())
+                    .or_insert((on, now - Duration::from_secs(1)));
+                if e.0 != on {
+                    *e = (on, now);
+                }
+                *e
+            }
+            None => match f.get(key) {
+                Some(e) => *e,
+                None => return (false, 1.),
+            },
+        };
+        let t = match ms(120) {
+            Some(d) => (e.1.elapsed().as_secs_f32() / d.as_secs_f32()).min(1.),
+            None => 1.,
+        };
+        (e.0, ui_ease()(t))
+    })
+}
+
+/// Keeps frames coming while a fade runs (a frame may only be asked for while painting).
+fn ticking(on: bool) -> impl IntoElement {
+    canvas(
+        move |_, window, _| {
+            if on {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_0()
+}
+
+fn faded(el: Stateful<Div>, on: bool, t: f32, rest: Hsla, fill: Hsla) -> Stateful<Div> {
+    let (from, to) = if on { (rest, fill) } else { (fill, rest) };
+    el.bg(mix(from, to, t)).child(ticking(t < 1.))
+}
+
+/// A fill that fades in while `on` and out after (a selected row, a picked option; 120ms).
+pub fn fill_fade(
+    el: Stateful<Div>,
+    key: impl Into<SharedString>,
+    on: bool,
+    rest: Option<Hsla>,
+    fill: Hsla,
+) -> Stateful<Div> {
+    let (on, t) = fill_progress(&key.into(), Some(on));
+    faded(el, on, t, rest.unwrap_or(fill.opacity(0.)), fill)
+}
+
+/// A fill that fades in on hover and out after (`:where(.btn, .cm-it, …) { transition }`,
+/// 120ms). `rest` is the fill without the pointer (None: clear). Use instead of `.hover(bg)`.
+pub fn hover_fill(
+    el: Stateful<Div>,
+    key: impl Into<SharedString>,
+    rest: Option<Hsla>,
+    hover: Hsla,
+) -> Stateful<Div> {
+    let key = key.into();
+    let (on, t) = fill_progress(&key, None);
+    let k = key.clone();
+    faded(el, on, t, rest.unwrap_or(hover.opacity(0.)), hover).on_hover(
+        move |hovered, window, _| {
+            fill_progress(&k, Some(*hovered));
+            window.refresh();
+        },
+    )
+}
+
+/// `a` → `b` at `t`, in RGB (as CSS transitions blend colors).
+pub fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
+    let (a, b) = (a.to_rgb(), b.to_rgb());
+    let l = |x: f32, y: f32| x + (y - x) * t;
+    Rgba {
+        r: l(a.r, b.r),
+        g: l(a.g, b.g),
+        b: l(a.b, b.b),
+        a: l(a.a, b.a),
+    }
+    .into()
+}
 
 /// `cubic-bezier(x1, y1, x2, y2)` as an easing for `Animation::with_easing`.
 fn bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> impl Fn(f32) -> f32 + 'static {
@@ -71,34 +367,54 @@ pub fn rise<E: Styled + IntoElement + 'static>(
     ms: u64,
     dy: f32,
     ease: impl Fn(f32) -> f32 + 'static,
-) -> AnimationElement<E> {
-    el.with_animation(
-        id,
-        Animation::new(Duration::from_millis(ms)).with_easing(ease),
-        move |el, t| el.opacity(t).relative().top(px(dy * (1. - t))),
-    )
+) -> AnyElement {
+    animate(el, id, ms, ease, move |el, t| {
+        el.opacity(t).relative().top(px(dy * (1. - t)))
+    })
 }
 
 /// Wraps `child` so it rises in (pages, popovers, dialogs).
 pub fn rise_in(child: impl IntoElement, id: impl Into<ElementId>, ms: u64, dy: f32) -> AnyElement {
-    rise(div().child(child), id, ms, dy, ease_out()).into_any_element()
+    rise(div().child(child), id, ms, dy, ease_out())
 }
 
-/// Wraps `child` so it fades in over `ms` (menus).
+/// Wraps `child` so it fades in over `ms` (menus, the dialog scrim).
 pub fn fade_in(child: impl IntoElement, id: impl Into<ElementId>, ms: u64) -> AnyElement {
-    div()
-        .child(child)
-        .with_animation(
-            id,
-            Animation::new(Duration::from_millis(ms)).with_easing(ease_out()),
-            |el, t| el.opacity(t),
-        )
-        .into_any_element()
+    animate(div().child(child), id, ms, ease_out(), |el, t| {
+        el.opacity(t)
+    })
+}
+
+/// Pops in on the spring (`chat-pop-in` 0.25s, `chat-pop`): a fade and 3px of travel, as
+/// GPUI has no scale for elements.
+pub fn pop_in(child: impl IntoElement, id: impl Into<ElementId>, ms: u64) -> AnyElement {
+    rise(div().child(child), id, ms, 3., spring())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{ease_out, ui_ease};
+
+    #[test]
+    fn motion_follows_the_option_and_the_theme() {
+        use wraithgrid_themes::ThemeMotion as M;
+        assert_eq!(super::factor("theme", M::On), 1.);
+        assert_eq!(super::factor("theme", M::Reduced), 0.);
+        assert_eq!(super::factor("theme", M::Off), 0.);
+        assert_eq!(super::factor("faster", M::Off), 0.5);
+        assert_eq!(super::factor("on", M::Off), 1.);
+        assert_eq!(super::factor("off", M::On), 0.);
+    }
+
+    #[test]
+    fn a_change_is_counted_once() {
+        let k = gpui_kit::SharedString::from("t-key");
+        assert_eq!(super::track(&k, false), 0);
+        assert_eq!(super::track(&k, false), 0);
+        assert_eq!(super::track(&k, true), 1);
+        assert_eq!(super::track(&k, true), 1);
+        assert_eq!(super::track(&k, false), 2);
+    }
 
     #[test]
     fn eases_run_from_0_to_1_like_css() {

@@ -370,19 +370,17 @@ impl ChatView {
             return row;
         };
         let tint = cx.theme().ring;
-        div()
-            .rounded(px(10.))
-            .child(row)
-            .with_animation(
-                SharedString::from(format!("qhit-{ix}-{:?}", at)),
-                Animation::new(HIT),
-                move |d, t| {
-                    // Held for the first third, then gone.
-                    let k = if t < 0.35 { 1. } else { 1. - (t - 0.35) / 0.65 };
-                    d.bg(tint.opacity(0.16 * k))
-                },
-            )
-            .into_any_element()
+        crate::motion::animate(
+            div().rounded(px(10.)).child(row),
+            SharedString::from(format!("qhit-{ix}-{:?}", at)),
+            HIT.as_millis() as u64,
+            |t| t,
+            move |d, t| {
+                // Held for the first third, then gone.
+                let k = if t < 0.35 { 1. } else { 1. - (t - 0.35) / 0.65 };
+                d.bg(tint.opacity(0.16 * k))
+            },
+        )
     }
 }
 

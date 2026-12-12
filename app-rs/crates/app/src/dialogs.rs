@@ -247,20 +247,23 @@ fn button(
         .flex_shrink_0()
         .text_size(px(13.))
         .font_weight(FontWeight::MEDIUM)
-        .when(primary, |d| {
-            d.bg(theme.primary).text_color(theme.primary_foreground)
-        })
+        .when(primary, |d| d.text_color(theme.primary_foreground))
         .when(!primary, |d| d.text_color(theme.muted_foreground))
         .when(enabled, |d| {
-            d.cursor_pointer().hover(move |d| {
-                if primary {
-                    d.bg(theme.primary_hover)
-                } else {
-                    d.bg(quiet).text_color(fg)
-                }
-            })
+            let d = d
+                .cursor_pointer()
+                .when(!primary, |d| d.hover(move |d| d.text_color(fg)));
+            if primary {
+                crate::motion::hover_fill(d, id, Some(theme.primary), theme.primary_hover)
+            } else {
+                crate::motion::hover_fill(d, id, None, quiet)
+            }
         })
-        .when(!enabled, |d| d.opacity(0.45).cursor_default())
+        .when(!enabled, |d| {
+            d.when(primary, |d| d.bg(theme.primary))
+                .opacity(0.45)
+                .cursor_default()
+        })
         .child(label)
 }
 
@@ -1082,15 +1085,15 @@ impl Render for NewPaneDialog {
             });
         let (mu, fg) = (theme.muted_foreground, theme.foreground);
         // `np-more-i`: turned up while closed, as in the React dialog.
+        let more_open = self.more;
         let chevron = crate::icons::react("Chevron", px(14.), mu).map(|svg| {
-            if self.more {
-                svg.into_any_element()
-            } else {
-                svg.with_transformation(Transformation::rotate(radians(
-                    -std::f32::consts::FRAC_PI_2,
-                )))
-                .into_any_element()
-            }
+            crate::motion::turn(
+                "np-more-chev",
+                more_open,
+                svg,
+                -std::f32::consts::FRAC_PI_2,
+                0.,
+            )
         });
         let more = div()
             .id("more")
@@ -1133,14 +1136,18 @@ impl Render for NewPaneDialog {
             )
             .child(folder_field)
             .child(div().flex().child(more))
-            .when(self.more, |d| {
-                let opts = div()
-                    .id("np-more-bd")
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.))
-                    .mt(px(-6.));
-                d.child(self.more_options(opts, cx))
+            .children({
+                // `np-in` 0.14s: the options come in as they open.
+                let section = self.more.then(|| {
+                    let opts = div()
+                        .id("np-more-bd")
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.))
+                        .mt(px(-6.));
+                    self.more_options(opts, cx)
+                });
+                crate::motion::reveal("np-more", self.more, move || div().children(section))
             })
             .when_some(self.error.clone(), |d, e| {
                 d.child(error_line("np-error", e, cx))
@@ -2031,7 +2038,15 @@ impl Render for Palette {
                                 .items_center()
                                 .gap(px(12.))
                                 .cursor_pointer()
-                                .when(on, |d| d.bg(sel))
+                                .map(|d| {
+                                    crate::motion::fill_fade(
+                                        d,
+                                        format!("palette-fill-{i}"),
+                                        on,
+                                        None,
+                                        sel,
+                                    )
+                                })
                                 .child(
                                     div()
                                         .w(px(20.))

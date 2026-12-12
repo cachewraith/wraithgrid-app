@@ -25,7 +25,6 @@ pub(super) enum Glyph {
     Gauge,
     ChevronRight,
     ChevronDown,
-    ChevronUp,
     UserPlus,
     Users,
     Mods,
@@ -82,7 +81,6 @@ impl Glyph {
             }
             Glyph::ChevronRight => r#"<path d="M6 4l4 4-4 4"/>"#,
             Glyph::ChevronDown => r#"<g transform="rotate(90 8 8)"><path d="M6 4l4 4-4 4"/></g>"#,
-            Glyph::ChevronUp => r#"<g transform="rotate(-90 8 8)"><path d="M6 4l4 4-4 4"/></g>"#,
             Glyph::UserPlus => {
                 r#"<circle cx="7" cy="5.5" r="2.5"/><path d="M2.5 13c.6-2.4 2.3-3.5 4.5-3.5 1 0 1.9.2 2.6.7M12 9.5v4M10 11.5h4"/>"#
             }

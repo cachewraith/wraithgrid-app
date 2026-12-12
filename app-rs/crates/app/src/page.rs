@@ -442,19 +442,20 @@ pub fn account_avatar(cli: &str, name: &str, size: f32, cx: &App) -> Div {
 
 /// `.pn-spin`: a small ring turning, for a chat that works (`bg`: quieter, in the background).
 pub fn spinner(id: impl Into<ElementId>, size: f32, color: Hsla) -> AnyElement {
-    crate::icons::stroke(
-        r#"<path d="M8 2.5a5.5 5.5 0 1 0 5.5 5.5" />"#,
-        z(size),
-        color,
-    )
-    .with_animation(
+    crate::motion::looping(
+        crate::icons::stroke(
+            r#"<path d="M8 2.5a5.5 5.5 0 1 0 5.5 5.5" />"#,
+            z(size),
+            color,
+        ),
         id,
-        Animation::new(std::time::Duration::from_millis(900)).repeat(),
+        900,
+        0.,
+        |t| t,
         |svg, t| {
             svg.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))
         },
     )
-    .into_any_element()
 }
 
 #[cfg(test)]

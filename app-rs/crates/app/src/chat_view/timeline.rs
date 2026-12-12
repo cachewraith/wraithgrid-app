@@ -7,7 +7,6 @@ use super::ChatView;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::time::Duration;
 use wraithgrid_chat::present::{tool_state, ToolState};
 use wraithgrid_chat::ChatItem;
 
@@ -67,12 +66,14 @@ impl ChatView {
                 }
             });
         let dot = if blink {
-            dot.with_animation(
+            crate::motion::looping(
+                dot,
                 SharedString::from(format!("blink-{ix}")),
-                Animation::new(Duration::from_millis(1200)).repeat(),
+                1200,
+                0.,
+                |t| t,
                 |d, t| d.opacity(1. - 0.65 * (1. - (t * 2. - 1.).abs())),
             )
-            .into_any_element()
         } else {
             dot.into_any_element()
         };
@@ -129,7 +130,12 @@ impl ChatView {
                     .border_1()
                     .border_color(theme.input),
             )
-            .child(super::ic::chevron(h.open, 12., theme.muted_foreground))
+            .child(super::ic::chevron(
+                format!("{}-runchev-{ix}", self.pane_id),
+                h.open,
+                12.,
+                theme.muted_foreground,
+            ))
             .child(h.label.clone())
             .when(!h.failed.is_empty(), |d| {
                 d.child(div().text_color(theme.danger).child(h.failed.clone()))
