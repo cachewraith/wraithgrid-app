@@ -41,17 +41,6 @@ impl Cloud {
         self.session.lock().unwrap().is_some()
     }
 
-    /// The signed-in user's name, or their email.
-    pub fn user_name(&self) -> Option<String> {
-        let s = self.session.lock().unwrap();
-        let u = &s.as_ref()?.user;
-        u["name"]
-            .as_str()
-            .filter(|n| !n.trim().is_empty())
-            .or_else(|| u["email"].as_str())
-            .map(String::from)
-    }
-
     /// The signed-in user as the server sent it (`User`: name, email, image, plan…).
     pub fn user(&self) -> Option<serde_json::Value> {
         self.session

@@ -58,6 +58,8 @@ pub(super) enum Glyph {
     ArrowUp,
     Shield,
     Login,
+    User,
+    Feedback,
 }
 
 impl Glyph {
@@ -141,6 +143,8 @@ impl Glyph {
                 r#"<path d="M8 2.3l4.8 1.8v3.6c0 3-2 5-4.8 6-2.8-1-4.8-3-4.8-6V4.1z"/>"#
             }
             Glyph::Login => r#"<path d="M9 3h3.5v10H9M3 8h7M7.5 5.5L10 8l-2.5 2.5"/>"#,
+            Glyph::User => crate::icons_svg::react_icon("User").unwrap_or_default(),
+            Glyph::Feedback => crate::icons_svg::react_icon("Feedback").unwrap_or_default(),
         }
     }
 }

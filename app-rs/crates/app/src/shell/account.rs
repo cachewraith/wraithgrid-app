@@ -4,27 +4,23 @@
 
 use gpui_kit::*;
 
-use super::menu::MenuItem;
-use super::sidebar::{Act, Pal};
 use super::{Modal, Shell};
 use crate::profile::{
     photo, user_avatar, CloudUser, FeedbackDialog, FeedbackEvent, ProfileDialog, ProfileEvent,
 };
-use crate::settings::icons::{icon, PageIcon};
 use crate::settings::SettingsLink;
 
 /// What the account menu's own rows do.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum CloudAct {
     /// Settings → Profile.
-    ProfilePage,
     EditProfile,
     Feedback,
     SignOut,
 }
 
 impl Shell {
-    fn cloud_user(&self) -> Option<CloudUser> {
+    pub(super) fn cloud_user(&self) -> Option<CloudUser> {
         CloudUser::of(&self.cloud)
     }
 
@@ -40,52 +36,6 @@ impl Shell {
         Some(user_avatar(&u.name, image, size, cx))
     }
 
-    /// The menu's first rows: the account itself (name, email and plan), then Edit profile.
-    pub(super) fn cloud_menu_head(&self, p: &Pal, cx: &mut App) -> Vec<MenuItem<Act>> {
-        let Some(u) = self.cloud_user() else {
-            return vec![];
-        };
-        let avatar = self
-            .cloud_avatar(26., cx)
-            .unwrap_or_else(|| div().into_any_element());
-        let who = self.cloud.user_name().unwrap_or_else(|| u.name.clone());
-        vec![
-            MenuItem {
-                heading: Some("Wraithgrid account"),
-                ..MenuItem::new(who, Act::Cloud(CloudAct::ProfilePage))
-                    .sub(format!("{} · {}", u.email, u.plan_line()))
-                    .icon(avatar)
-            },
-            MenuItem::new("Edit profile", Act::Cloud(CloudAct::EditProfile)).icon(icon(
-                PageIcon::User,
-                14.,
-                p.mu,
-                p.panel,
-            )),
-        ]
-    }
-
-    /// The menu's last rows: Send feedback, then Sign out with the email beside it.
-    pub(super) fn cloud_menu_tail(&self, p: &Pal) -> Vec<MenuItem<Act>> {
-        let mut items = vec![
-            MenuItem::new("Send feedback", Act::Cloud(CloudAct::Feedback)).icon(icon(
-                PageIcon::Feedback,
-                14.,
-                p.mu,
-                p.panel,
-            )),
-        ];
-        if let Some(u) = self.cloud_user() {
-            items.push(MenuItem {
-                divider: true,
-                ..MenuItem::new("Sign out", Act::Cloud(CloudAct::SignOut))
-                    .sub(u.email)
-                    .icon(icon(PageIcon::Login, 14., p.mu, p.panel))
-            });
-        }
-        items
-    }
-
     pub(super) fn run_cloud_act(
         &mut self,
         act: CloudAct,
@@ -93,12 +43,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match act {
-            CloudAct::ProfilePage => {
-                self.open_settings(window, cx);
-                if let Some(view) = self.settings_view.clone() {
-                    view.update(cx, |v, cx| v.show_tab("profile", cx));
-                }
-            }
             CloudAct::EditProfile => self.open_profile(window, cx),
             CloudAct::Feedback => self.open_feedback(window, cx),
             CloudAct::SignOut => self.sign_out(cx),

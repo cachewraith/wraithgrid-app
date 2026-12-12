@@ -114,11 +114,9 @@ pub(super) enum Act {
     Icon(String),
     RunOn(String, Option<String>),
     Delete(String),
-    UseAccount(String),
     Accounts,
     Usage,
     Running,
-    Mods,
     Settings,
     /// The Wraithgrid account's rows (`account.rs`).
     Cloud(super::account::CloudAct),
@@ -2055,73 +2053,78 @@ impl Shell {
         items
     }
 
+    /// The account menu (`AccountSwitcher` in Sidebar.tsx, 2.16): Edit profile, the agent
+    /// accounts with their count (or "Login needed"), Usage, Running, Settings, Send
+    /// feedback, and Sign out with the email beside it. Choosing which account new chats
+    /// use is in the New chat dialog and on the Accounts page, not here.
     fn account_items(&self, p: &Pal, cx: &mut App) -> Vec<MenuItem<Act>> {
         let c = self.config();
-        let current = c
-            .settings
-            .default_account_id
-            .as_ref()
-            .and_then(|id| c.account(id))
-            .or(c.accounts.first())
-            .map(|a| a.id.clone());
-        let mut in_use: HashMap<&str, usize> = HashMap::new();
-        for pane in c.workspaces.iter().flat_map(|w| &w.panes) {
-            if let Some(a) = pane.account_id.as_deref().filter(|_| !pane.shell) {
-                *in_use.entry(a).or_default() += 1;
-            }
-        }
+        let me = self.cloud_user();
         let g = |g: Glyph| glyph(g, 14., p.mu, p.panel);
-        let mut items: Vec<MenuItem<Act>> = c
-            .accounts
-            .iter()
-            .enumerate()
-            .map(|(i, a)| {
-                let open = in_use.get(a.id.as_str()).copied().unwrap_or(0);
-                // Signed in, its plan when known (`accountInfo`), and its open panes (#49).
-                let state = if a.signed_in {
-                    self.plans
-                        .get(&a.id)
-                        .cloned()
-                        .unwrap_or_else(|| "Signed in".into())
+        let mut items: Vec<MenuItem<Act>> = vec![];
+        if me.is_some() {
+            items.push(
+                MenuItem::new(
+                    "Edit profile",
+                    Act::Cloud(super::account::CloudAct::EditProfile),
+                )
+                .icon(g(Glyph::User)),
+            );
+        }
+        if !c.accounts.is_empty() || !c.account_folders.is_empty() {
+            let login = c.accounts.iter().any(|a| !a.signed_in);
+            items.push(MenuItem {
+                kbd: Some(if login {
+                    "Login needed".to_string()
                 } else {
-                    "Login needed".into()
-                };
-                let sub = [
-                    Some(state),
-                    (open > 0).then(|| format!("{} open", plural(open, "pane", "panes"))),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · ");
-                MenuItem {
-                    sub_warn: !a.signed_in,
-                    checked: current.as_deref() == Some(a.id.as_str()),
-                    heading: (i == 0).then_some("New chats use"),
-                    ..MenuItem::new(a.name.clone(), Act::UseAccount(a.id.clone()))
-                        .sub(sub)
-                        .icon(avatar(a.cli.as_str(), &a.name, 26., p))
-                }
-            })
-            .collect();
-        items.push(MenuItem::new("New account", Act::Accounts).icon(g(Glyph::UserPlus)));
-        items.push(MenuItem {
-            divider: true,
-            ..MenuItem::new("Usage", Act::Usage).icon(g(Glyph::Gauge))
-        });
-        items.push(MenuItem::new("Manage accounts", Act::Accounts).icon(g(Glyph::Users)));
+                    c.accounts.len().to_string()
+                }),
+                ..MenuItem::new(
+                    if me.is_some() {
+                        "Agent accounts"
+                    } else {
+                        "Manage accounts"
+                    },
+                    Act::Accounts,
+                )
+                .icon(g(Glyph::Users))
+            });
+        } else {
+            items.push(
+                MenuItem::new(
+                    if me.is_some() {
+                        "Add an agent account"
+                    } else {
+                        "New account"
+                    },
+                    Act::Accounts,
+                )
+                .icon(g(Glyph::UserPlus)),
+            );
+        }
+        items.push(MenuItem::new("Usage", Act::Usage).icon(g(Glyph::Gauge)));
         let running = self.running_count(cx);
         items.push(MenuItem {
             kbd: (running > 0).then(|| running.to_string()),
             ..MenuItem::new("Running", Act::Running).icon(g(Glyph::Activity))
         });
-        items.push(MenuItem::new("Mods", Act::Mods).icon(g(Glyph::Mods)));
         items.push(MenuItem::new("Settings", Act::Settings).icon(g(Glyph::Settings)));
-        // Signed in: the account first, feedback and Sign out last (`account.rs`).
-        let mut all = self.cloud_menu_head(p, cx);
-        all.extend(items);
-        all.extend(self.cloud_menu_tail(p));
-        all
+        items.push(
+            MenuItem::new(
+                "Send feedback",
+                Act::Cloud(super::account::CloudAct::Feedback),
+            )
+            .icon(g(Glyph::Feedback)),
+        );
+        if let Some(u) = me {
+            items.push(MenuItem {
+                divider: true,
+                kbd: Some(u.email.clone()),
+                ..MenuItem::new("Sign out", Act::Cloud(super::account::CloudAct::SignOut))
+                    .icon(g(Glyph::Login))
+            });
+        }
+        items
     }
 
     /// A sidebar menu (`ContextMenu`), run by `run_side_menu`.
@@ -2283,11 +2286,9 @@ impl Shell {
                 }
                 self.delete_project(ws, cx);
             }
-            Act::UseAccount(id) => self.update(cx, |c| c.settings.default_account_id = Some(id)),
             Act::Accounts => self.open_accounts(window, cx),
             Act::Usage => self.open_usage(window, cx),
             Act::Running => self.open_running(window, cx),
-            Act::Mods => self.open_mods(window, cx),
             Act::Settings => self.open_settings(window, cx),
             Act::Cloud(act) => self.run_cloud_act(act, window, cx),
         }

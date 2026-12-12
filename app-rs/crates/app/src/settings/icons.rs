@@ -26,8 +26,6 @@ pub(crate) enum PageIcon {
     Data,
     Info,
     Search,
-    Feedback,
-    Login,
     Chevron,
     Check,
 }
@@ -78,10 +76,6 @@ impl PageIcon {
             }
             PageIcon::Info => r#"<circle cx="8" cy="8" r="5.5"/><path d="M8 7.2v3.6M8 5.2v.1"/>"#,
             PageIcon::Search => r#"<circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/>"#,
-            PageIcon::Feedback => {
-                r#"<path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7.5l-3 2.5V11A1.5 1.5 0 0 1 3 9.5z"/><path d="M8 5v2.5M8 9v.1"/>"#
-            }
-            PageIcon::Login => r#"<path d="M9 3h3.5v10H9M3 8h7M7.5 5.5L10 8l-2.5 2.5"/>"#,
             PageIcon::Chevron => r#"<path d="M4.5 6.5L8 10l3.5-3.5"/>"#,
             PageIcon::Check => r#"<path d="M3.5 8.5l3 3 6-7"/>"#,
         }
