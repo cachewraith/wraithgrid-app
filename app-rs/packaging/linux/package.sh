@@ -7,15 +7,27 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 out="$repo/app-rs/target/dist"
-version=$(grep -m1 '^version' "$repo/desktop-rs/Cargo.toml" | sed -E 's/.*"(.*)".*/\1/')
+# shellcheck source=../app.sh
+. "$here/../app.sh"
 arch=$(uname -m)
 mkdir -p "$out"
 
 # Run-time libraries of the binary (readelf -d … NEEDED), by each distro's package names.
 # The tray icon also uses libayatana-appindicator3 when present (loaded at run time).
-deb_deps=(libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0 libdbus-1-3 libasound2 xdg-utils)
-rpm_deps=(webkit2gtk4.1 gtk3 libsoup3 dbus-libs alsa-lib xdg-utils)
-pacman_deps=(webkit2gtk-4.1 gtk3 libsoup3 dbus xdg-utils)
+if [[ $WG_APP == gpui ]]; then
+  # The GPUI app: webkit2gtk for the preview (wry), xcb/xkbcommon for X11, and the Vulkan and
+  # Wayland client libraries it loads at run time (blade renderer, Wayland windows).
+  deb_deps=(libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0 libxcb1 libxkbcommon0 libxkbcommon-x11-0
+    libvulkan1 libwayland-client0 xdg-utils)
+  rpm_deps=(webkit2gtk4.1 gtk3 libsoup3 libxcb libxkbcommon libxkbcommon-x11 vulkan-loader
+    libwayland-client xdg-utils)
+  pacman_deps=(webkit2gtk-4.1 gtk3 libsoup3 libxcb libxkbcommon libxkbcommon-x11
+    vulkan-icd-loader wayland xdg-utils)
+else
+  deb_deps=(libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0 libdbus-1-3 libasound2 xdg-utils)
+  rpm_deps=(webkit2gtk4.1 gtk3 libsoup3 dbus-libs alsa-lib xdg-utils)
+  pacman_deps=(webkit2gtk-4.1 gtk3 libsoup3 dbus xdg-utils)
+fi
 
 fpm_build() {
   local type=$1 file=$2; shift 2

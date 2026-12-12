@@ -25,6 +25,7 @@ react-resizable-panels, @dnd-kit. Tests: Vitest (unit), Playwright (Electron e2e
 - `bun run dist:linux:portable` — Linux packages in Ubuntu 22.04 Docker; `bun run dist:win` on Windows; `bun run dist:mac` on a Mac (builds a universal Rust host first, `scripts/build-mac-host.sh`)
 - `cd app-rs && cargo test --workspace` — the crates desktop-rs is built on (config, chat, git, cloud…)
 - Desktop release (Tauri): bump `desktop-rs/Cargo.toml` + `Cargo.lock` + `tauri.conf.json`, a WHATS-NEW section (tables), `chore: release X` on main and push; create the draft `desktop-vX` in wraithgrid-app (`gh release create desktop-vX --draft --target main`), run `gh workflow run desktop.yml -f release_tag=desktop-vX -f update_feeds=true`; then publish `vX` on cachewraith/wraithgrid with those files, `SHA256SUMS.txt` and `bun scripts/release-notes.ts vX` as the body (drafts up to 2.5.3 are named `gpui-vX`)
+- GPUI app packages (#200): `WG_APP=gpui app-rs/packaging/{linux,windows,macos}/package.sh` after `cargo build --release --locked -p wraithgrid` in app-rs (same file names, paths, app id as the Tauri ones; `WG_APP` defaults to `tauri`); CI `.github/workflows/gpui.yml` (check on every OS on push; `gh workflow run gpui.yml -f release_tag=… -f update_feeds=…` to fill a draft release). A bridge release needs the GPUI version above the Tauri one (`app-rs/crates/app/Cargo.toml`)
 - Release: `bun pm version <patch|minor|major> -m "chore: release %s" && git push --follow-tags`
 
 ## Directory map

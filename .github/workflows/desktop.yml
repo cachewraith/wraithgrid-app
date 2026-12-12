@@ -3,7 +3,8 @@ name: desktop
 # The desktop app that ships: the Tauri app (desktop-rs) and the app-rs crates it is built on,
 # checked on every push to main; run by hand with `release_tag` to build the installers for a
 # release (the staging draft `desktop-vX.Y.Z` in this repo, then published to
-# cachewraith/wraithgrid). The GPUI rewrite and its spike were removed (ADR 0005).
+# cachewraith/wraithgrid). The GPUI app (app-rs/crates/app, ADR 0005 reopened) is built and
+# packaged by gpui.yml.
 on:
   push:
     branches: [main]
@@ -38,6 +39,13 @@ jobs:
         working-directory: app-rs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The workspace includes the GPUI app (crates/app): its Linux libraries.
+      - name: Linux libraries (GPUI)
+        if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y
+          libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libxkbcommon-dev libxkbcommon-x11-dev
+          libxcb1-dev libwayland-dev libvulkan-dev libfontconfig1-dev libssl-dev
       - name: cargo fmt, clippy, test
         run: |
           cargo fmt --all --check
