@@ -351,7 +351,7 @@ impl Shell {
     }
 
     /// The branch picker for a pane's folder: switch it, or open a branch in a new pane.
-    fn open_branches(
+    pub(super) fn open_branches(
         &mut self,
         pane_id: String,
         mode: PickerMode,

@@ -1,35 +1,44 @@
-//! The Changes panel (`DiffPanel.tsx`): the focused pane's repo, its branch and ahead/behind,
-//! the changed files with their diff, and Commit / Pull / Push (push, and a pull over
-//! uncommitted changes, after a confirm; the Git menu asks here too, #162). Git runs off the UI
-//! thread through the `wraithgrid-git` crate; the panel refreshes every 5 s while it is open.
+//! The Changes panel (`DiffPanel.tsx`, 2.16): the focused pane's repository in four tabs.
+//! Changes shows what changed since the last commit file by file (unified or split, with line
+//! numbers), each file can be left out of the commit or its changes thrown away (after a
+//! confirm); it can also show, read-only, the chat's last turn, the whole branch, or a commit
+//! picked in History. History draws the commit graph a page at a time and opens any commit's
+//! files. Pull request and Issues read GitHub through `gh` (`GitReview.tsx`). The footer
+//! commits, pulls, pushes and makes a pull request, each only on a click (push and a pull over
+//! uncommitted changes after a confirm; the Git menu asks here too, #162).
+//!
+//! Git runs off the UI thread through the `wraithgrid-git` crate (the Tauri backend's calls);
+//! the status and diff are polled every 5 s while the panel is open. Long diffs and histories
+//! are GPUI `list`s, so only the rows on screen are laid out.
 
+mod diff;
+mod footer;
+mod history;
+mod review;
+mod rows;
+mod ui;
+
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::a11y::A11y as _;
 use wraithgrid_git::{
-    commit_all, git_diff, git_log, git_show, git_status, layout_graph, parse_patch, pull_branch,
-    push_branch, ref_labels, DiffFile, DiffLineKind, DiffStatus, GitCli, GitCommit, GitStatus,
-    GraphCommit, GraphRow, RefKind,
+    branch_diff, git_diff, git_show, git_status, parse_patch, turn_diff, GitChange, GitCli,
+    GitDiff, GitStatus, Unavailable,
 };
 
-const POLL: Duration = Duration::from_secs(5);
+use crate::shell::Shell;
+use diff::{
+    file_card, file_views, push_card, totals, FileView, ListKind, Plain, Row, RowKind, Src,
+};
+use ui::{z, Pal};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    Changes,
-    History,
-}
-
-/// Lane colors of the commit graph, by the layout's color index.
-const LANES: [u32; 6] = [0x7c5cff, 0x2dd4bf, 0xf5a524, 0xf43f5e, 0x60a5fa, 0xa3e635];
-const LANE_W: f32 = 12.0;
-const ROW_H: f32 = 24.0;
+/// `DIFF_POLL_MS`: how often an open panel looks for new edits.
+const POLL_MS: u64 = 5000;
 
 /// What the Git menu asks the panel to do (#162): it never sends anything by itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,865 +48,1100 @@ pub enum GitAsk {
     Push,
 }
 
-pub struct ChangesPanel {
-    tab: Tab,
-    /// A pull or push waiting for its confirm.
-    asking: Option<GitAsk>,
-    commits: Vec<GitCommit>,
-    graph: Vec<GraphRow>,
-    more: bool,
-    shown_commit: Option<String>,
-    commit_files: Vec<DiffFile>,
-    history_error: Option<String>,
-    /// The first history page came back; a next page is loading; the shown commit's files
-    /// came back.
-    history_loaded: bool,
-    more_loading: bool,
-    commit_loaded: bool,
-    /// The first status and diff came back (until then "Loading…", not "not a repository").
-    loaded: bool,
+/// The pane the panel follows (the focused one), as the shell knows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaneInfo {
+    pub id: String,
+    pub title: String,
+    /// The folder as the pane has it (`~/proj`), shown under the tabs.
+    pub cwd: String,
+    /// The same folder, resolved.
+    pub dir: PathBuf,
+    /// On an ssh machine: no include boxes or discard (`NO_REMOTE_FILES`).
+    pub remote: bool,
+    /// `running`, `idle` …: a turn starting or ending moves Last turn.
+    pub status: String,
+}
+
+/// The panel's options from Settings (`usePref`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Prefs {
+    /// `diffLayout`: split (old left, new right) or unified.
+    pub split: bool,
+    /// `diffCollapsed`: files start closed.
+    pub collapsed: bool,
+    /// `diffIgnoreWhitespace`.
+    pub ignore_ws: bool,
+    /// `confirmPush`.
+    pub confirm_push: bool,
+    /// The poll, scaled by Settings → Background activity.
+    pub poll_ms: u64,
+}
+
+impl Prefs {
+    pub fn from(prefs: &serde_json::Map<String, serde_json::Value>) -> Prefs {
+        use wraithgrid_core::prefs::{activity_interval_ms, flag, text};
+        Prefs {
+            split: text(prefs, "diffLayout") == "split",
+            collapsed: flag(prefs, "diffCollapsed"),
+            ignore_ws: flag(prefs, "diffIgnoreWhitespace"),
+            confirm_push: prefs
+                .get("confirmPush")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true),
+            poll_ms: activity_interval_ms(prefs, POLL_MS).max(1000),
+        }
+    }
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs::from(&serde_json::Map::new())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tab {
+    Changes,
+    History,
+    Pr,
+    Issues,
+}
+
+const TABS: [(Tab, &str, &str); 4] = [
+    (Tab::Changes, "Changes", "Changes"),
+    (Tab::History, "History", "History"),
+    (Tab::Pr, "PR", "Pull request"),
+    (Tab::Issues, "Issues", "Issues"),
+];
+
+/// What the Changes tab shows: today's uncommitted files, or one of the read-only sources.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Source {
+    Uncommitted,
+    Turn,
+    Branch,
+    Commit,
+}
+
+const SOURCES: [(Source, &str, &str); 4] = [
+    (
+        Source::Uncommitted,
+        "Uncommitted",
+        "Changes since the last commit; choose files and commit them",
+    ),
+    (
+        Source::Turn,
+        "Last turn",
+        "What the chat\u{2019}s last turn changed (from its checkpoints)",
+    ),
+    (
+        Source::Branch,
+        "Branch",
+        "Everything on this branch since it left the remote\u{2019}s default branch",
+    ),
+    (
+        Source::Commit,
+        "Commit",
+        "A commit picked in History (View changes)",
+    ),
+];
+
+/// A commit History picked for the Changes tab.
+#[derive(Clone, Debug, PartialEq)]
+struct Picked {
+    sha: String,
+    subject: String,
+}
+
+/// An answer stamped with what it was asked for: another key means a newer one is loading.
+struct Load<T> {
+    key: String,
+    value: Option<T>,
+}
+
+/// A read-only source's patch, parsed.
+struct SourceData {
+    /// What it compares (`.dp-what`).
+    what: String,
+    files: Vec<FileView>,
+    truncated: bool,
+}
+
+/// The discard confirm under a file: its change, and a refusal to read.
+struct Discard {
+    change: GitChange,
+    busy: bool,
+    error: Option<String>,
+}
+
+/// The centred notes a row can show (`RowKind::Note`).
+const NOTE_TRUNCATED: u8 = 0;
+const NOTE_SRC_TRUNCATED: u8 = 1;
+const NOTE_NO_TURN: u8 = 2;
+const NOTE_NO_BRANCH: u8 = 3;
+const NOTE_NO_COMMIT: u8 = 4;
+
+/// The status and diff of a folder, read off the UI thread.
+struct Snap {
     cwd: PathBuf,
     status: GitStatus,
-    files: Vec<DiffFile>,
-    untracked: Vec<String>,
-    truncated: bool,
-    selected: usize,
-    message: Entity<InputState>,
-    busy: Option<&'static str>,
-    note: Option<(bool, String)>,
-    _poll: Task<()>,
-    _subscription: Subscription,
+    diff: Option<Result<GitDiff, String>>,
+    files: Vec<FileView>,
 }
 
-struct Snapshot {
-    status: GitStatus,
-    files: Vec<DiffFile>,
-    untracked: Vec<String>,
-    truncated: bool,
-}
-
-fn snapshot(cwd: &std::path::Path) -> Snapshot {
+fn snapshot(cwd: &Path, ignore_ws: bool, collapsed: bool) -> Snap {
     let git = GitCli::default();
     let status = git_status(&git, cwd);
-    let diff = if status.repo {
-        git_diff(&git, cwd, false).ok()
-    } else {
-        None
+    let diff = status.repo.then(|| git_diff(&git, cwd, ignore_ws));
+    let files = match &diff {
+        Some(Ok(d)) => file_views(parse_patch(&d.patch), ListKind::Uncommitted, collapsed),
+        _ => vec![],
     };
-    Snapshot {
+    Snap {
+        cwd: cwd.to_path_buf(),
         status,
-        files: diff
-            .as_ref()
-            .map(|d| parse_patch(&d.patch))
-            .unwrap_or_default(),
-        untracked: diff
-            .as_ref()
-            .map(|d| {
-                d.changes
-                    .iter()
-                    .filter(|c| c.status == "?")
-                    .map(|c| c.path.clone())
-                    .collect()
-            })
-            .unwrap_or_default(),
-        truncated: diff.is_some_and(|d| d.truncated),
+        diff,
+        files,
     }
+}
+
+/// A discard deletes the file when the last commit does not have it.
+fn is_new(c: &GitChange) -> bool {
+    c.status == "?" || c.status == "A"
+}
+
+/// Folders (a nested repository, a submodule) and conflicts are not one click's work.
+fn can_discard(c: &GitChange) -> bool {
+    c.stamp != "dir" && c.status != "U"
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+pub struct ChangesPanel {
+    cwd: PathBuf,
+    pane: Option<PaneInfo>,
+    /// The shell hands the focused pane over (`follow`); until then the panel is on `cwd`.
+    followed: bool,
+    shell: Option<WeakEntity<Shell>>,
+    /// The Close button's shortcut (`SHORTCUT_HINT.diff`).
+    close_hint: String,
+    prefs: Prefs,
+    tab: Tab,
+    /// Bumped by Refresh: every tab asks again.
+    nonce: u64,
+    /// A refresh of the working tree's diff is on its way.
+    refreshing: bool,
+
+    loaded: bool,
+    status: GitStatus,
+    diff: Option<Result<GitDiff, String>>,
+    work: Vec<FileView>,
+    not_shown: Vec<GitChange>,
+    untracked: Vec<GitChange>,
+    /// Files left out of the next commit.
+    left_out: HashSet<String>,
+    discard: Option<Discard>,
+
+    source: Source,
+    picked: Option<Picked>,
+    src: Option<Load<Result<SourceData, String>>>,
+
+    rows: Vec<Row>,
+    list: ListState,
+    /// `gen` moves with every change the rows draw from; `built` is the one they were built at.
+    gen: u64,
+    built: u64,
+
+    hist: history::History,
+    review: review::Review,
+    foot: footer::Footer,
+    markdown: HashMap<String, Entity<TextViewState>>,
+    _poll: Task<()>,
+    _subs: Vec<Subscription>,
 }
 
 impl ChangesPanel {
     pub fn new(cwd: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let message = cx.new(|cx| InputState::new(window, cx).placeholder("Commit message"));
-        let sub = cx.subscribe_in(&message, window, |this, _, e: &InputEvent, _, cx| {
-            if let InputEvent::PressEnter { .. } = e {
-                this.commit(cx);
-            }
-        });
-        let poll_cwd = cwd.clone();
+        let (foot, foot_subs) = footer::Footer::new(window, cx);
+        let (review, review_subs) = review::Review::new(window, cx);
         let poll = cx.spawn(async move |this, cx| loop {
-            let cwd = poll_cwd.clone();
-            let snap = cx.background_spawn(async move { snapshot(&cwd) }).await;
+            let Ok((cwd, prefs)) = this.update(cx, |this, _| (this.cwd.clone(), this.prefs)) else {
+                break;
+            };
+            let snap = cx
+                .background_spawn(async move { snapshot(&cwd, prefs.ignore_ws, prefs.collapsed) })
+                .await;
             if this.update(cx, |this, cx| this.apply(snap, cx)).is_err() {
                 break;
             }
-            cx.background_executor().timer(POLL).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(prefs.poll_ms))
+                .await;
         });
         ChangesPanel {
-            tab: Tab::Changes,
-            asking: None,
-            commits: vec![],
-            graph: vec![],
-            more: false,
-            shown_commit: None,
-            commit_files: vec![],
-            history_error: None,
-            history_loaded: false,
-            more_loading: false,
-            commit_loaded: false,
-            loaded: false,
             cwd,
+            pane: None,
+            followed: false,
+            shell: None,
+            close_hint: String::new(),
+            prefs: Prefs::default(),
+            tab: Tab::Changes,
+            nonce: 0,
+            refreshing: false,
+            loaded: false,
             status: GitStatus::default(),
-            files: vec![],
+            diff: None,
+            work: vec![],
+            not_shown: vec![],
             untracked: vec![],
-            truncated: false,
-            selected: 0,
-            message,
-            busy: None,
-            note: None,
+            left_out: HashSet::new(),
+            discard: None,
+            source: Source::Uncommitted,
+            picked: None,
+            src: None,
+            rows: vec![],
+            list: ListState::new(0, ListAlignment::Top, px(600.)),
+            gen: 1,
+            built: 0,
+            hist: history::History::new(),
+            review,
+            foot,
+            markdown: HashMap::new(),
             _poll: poll,
-            _subscription: sub,
+            _subs: foot_subs.into_iter().chain(review_subs).collect(),
         }
-    }
-
-    fn apply(&mut self, snap: Snapshot, cx: &mut Context<Self>) {
-        self.loaded = true;
-        self.status = snap.status;
-        self.files = snap.files;
-        self.untracked = snap.untracked;
-        self.truncated = snap.truncated;
-        self.selected = self.selected.min(self.files.len().saturating_sub(1));
-        cx.notify();
-    }
-
-    /// Runs a git write off the UI thread, then shows its outcome and refreshes.
-    fn run(
-        &mut self,
-        what: &'static str,
-        job: impl FnOnce(&GitCli, &PathBuf) -> Result<String, String> + Send + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy.is_some() {
-            return;
-        }
-        self.busy = Some(what);
-        self.note = None;
-        let cwd = self.cwd.clone();
-        cx.spawn(async move |this, cx| {
-            let (result, snap) = cx
-                .background_spawn(async move {
-                    let result = job(&GitCli::default(), &cwd);
-                    (result, snapshot(&cwd))
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = None;
-                this.note = Some(match result {
-                    Ok(out) => (
-                        true,
-                        if out.trim().is_empty() {
-                            format!("{what} done.")
-                        } else {
-                            out.trim().to_string()
-                        },
-                    ),
-                    Err(e) => (false, e),
-                });
-                this.apply(snap, cx);
-            });
-        })
-        .detach();
-        cx.notify();
     }
 
     pub fn cwd(&self) -> &Path {
         &self.cwd
     }
 
-    /// Commit focuses the message; pull and push wait for their confirm (`gitAsk`).
-    pub fn ask(&mut self, what: GitAsk, window: &mut Window, cx: &mut Context<Self>) {
-        self.tab = Tab::Changes;
-        match what {
-            GitAsk::Commit => window.focus(&self.message.focus_handle(cx), cx),
-            _ => self.asking = Some(what),
+    /// The shell's focused pane and the panel's options, every frame; only a change does work.
+    pub fn follow(
+        &mut self,
+        pane: Option<PaneInfo>,
+        prefs: Prefs,
+        shell: WeakEntity<Shell>,
+        close_hint: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.shell = Some(shell);
+        self.close_hint = close_hint;
+        let mut changed = false;
+        if prefs != self.prefs {
+            let refetch = prefs.ignore_ws != self.prefs.ignore_ws;
+            self.prefs = prefs;
+            if refetch {
+                self.refresh(cx);
+            }
+            changed = true;
         }
+        if !self.followed || pane != self.pane {
+            let moved = match (&self.pane, &pane) {
+                (Some(a), Some(b)) => a.id != b.id || a.dir != b.dir,
+                (None, Some(b)) => self.followed || b.dir != self.cwd,
+                (_, None) => self.followed && self.pane.is_some(),
+            };
+            self.followed = true;
+            if let Some(p) = &pane {
+                self.cwd = p.dir.clone();
+            }
+            if moved {
+                self.reset(cx);
+            }
+            self.pane = pane;
+            if moved {
+                self.refresh(cx);
+            } else {
+                self.ensure_loads(cx);
+            }
+            changed = true;
+        }
+        if changed {
+            self.touch();
+            cx.notify();
+        }
+    }
+
+    /// Another pane: nothing of the last one's stays (its files are committed by path, #140).
+    fn reset(&mut self, cx: &mut Context<Self>) {
+        self.loaded = false;
+        self.status = GitStatus::default();
+        self.diff = None;
+        self.work.clear();
+        self.not_shown.clear();
+        self.untracked.clear();
+        self.left_out.clear();
+        self.discard = None;
+        // The source is for one pane only (the first one keeps what it started with).
+        if self.pane.is_some() {
+            self.source = Source::Uncommitted;
+        }
+        self.picked = None;
+        self.src = None;
+        self.hist = history::History::new();
+        self.review.reset();
+        self.foot.reset(cx);
+    }
+
+    fn touch(&mut self) {
+        self.gen += 1;
+    }
+
+    fn repo(&self) -> bool {
+        self.loaded && self.status.repo
+    }
+
+    /// Reads the status and diff now (Refresh, another pane, a commit), not at the next poll.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.refreshing = true;
+        let (cwd, prefs) = (self.cwd.clone(), self.prefs);
+        cx.spawn(async move |this, cx| {
+            let snap = cx
+                .background_spawn(async move { snapshot(&cwd, prefs.ignore_ws, prefs.collapsed) })
+                .await;
+            let _ = this.update(cx, |this, cx| this.apply(snap, cx));
+        })
+        .detach();
+    }
+
+    fn apply(&mut self, snap: Snap, cx: &mut Context<Self>) {
+        if snap.cwd != self.cwd {
+            return;
+        }
+        let mut changed = !self.loaded || self.refreshing;
+        self.loaded = true;
+        self.refreshing = false;
+        if snap.status != self.status {
+            self.status = snap.status;
+            changed = true;
+        }
+        // More edits to a file already changed leave git's status as it was (#139): the diff
+        // replaces the shown one only if it differs, keeping which files are open.
+        if snap.diff != self.diff {
+            let open: HashMap<&str, bool> = self
+                .work
+                .iter()
+                .map(|f| (f.file.path.as_str(), f.open))
+                .collect();
+            let mut files = snap.files;
+            for f in &mut files {
+                if let Some(o) = open.get(f.file.path.as_str()) {
+                    f.open = *o;
+                }
+            }
+            drop(open);
+            self.work = files;
+            self.diff = snap.diff;
+            let changes = self.changes();
+            let shown: HashSet<&str> = self.work.iter().map(|f| f.file.path.as_str()).collect();
+            let not_shown = changes
+                .iter()
+                .filter(|c| c.status != "?" && !shown.contains(c.path.as_str()))
+                .cloned()
+                .collect();
+            let untracked = changes
+                .iter()
+                .filter(|c| c.status == "?")
+                .cloned()
+                .collect();
+            self.not_shown = not_shown;
+            self.untracked = untracked;
+            changed = true;
+        }
+        if changed {
+            self.ensure_loads(cx);
+            self.touch();
+            cx.notify();
+        }
+    }
+
+    /// The working tree's changed files (empty until read, or on an error).
+    fn changes(&self) -> &[GitChange] {
+        match &self.diff {
+            Some(Ok(d)) => &d.changes,
+            _ => &[],
+        }
+    }
+
+    fn change(&self, path: &str) -> Option<&GitChange> {
+        self.changes().iter().find(|c| c.path == path)
+    }
+
+    /// The files the next commit takes; None: everything. No list while something is left
+    /// out: nothing to commit, rather than everything.
+    fn commit_list(&self) -> Option<Vec<String>> {
+        let changes = self.changes();
+        let picked: Vec<String> = changes
+            .iter()
+            .filter(|c| !self.left_out.contains(&c.path))
+            .map(|c| c.path.clone())
+            .collect();
+        if self.left_out.is_empty() || (!changes.is_empty() && picked.len() == changes.len()) {
+            None
+        } else {
+            Some(picked)
+        }
+    }
+
+    /// Starts what the shown tab needs that isn't loaded or loading for the current stamp.
+    fn ensure_loads(&mut self, cx: &mut Context<Self>) {
+        if !self.repo() {
+            return;
+        }
+        match self.tab {
+            Tab::Changes => self.ensure_source(cx),
+            Tab::History => self.ensure_history(cx),
+            Tab::Pr | Tab::Issues => self.ensure_review(cx),
+        }
+    }
+
+    /// Last turn / Branch / a commit: asked again when the folder's changes or the chat's state
+    /// move (or on Refresh).
+    fn ensure_source(&mut self, cx: &mut Context<Self>) {
+        let s = &self.status;
+        let base = format!(
+            "{}:{}:{}:{:?}:{}",
+            self.cwd.display(),
+            self.nonce,
+            s.changed,
+            s.branch,
+            s.ahead
+        );
+        let (cwd, plain) = (self.cwd.clone(), self.prefs.ignore_ws);
+        let collapsed = self.prefs.collapsed;
+        let key;
+        let job: Box<dyn FnOnce() -> Result<SourceData, String> + Send> = match self.source {
+            Source::Uncommitted => return,
+            Source::Commit => {
+                let Some(p) = self.picked.clone() else {
+                    return;
+                };
+                key = format!("{base}:commit:{}", p.sha);
+                Box::new(move || {
+                    let s = git_show(&GitCli::default(), &cwd, &p.sha)?;
+                    let files = parse_patch(&s.patch);
+                    Ok(SourceData {
+                        what: format!("{} \u{b7} {}", p.sha.get(..7).unwrap_or(&p.sha), p.subject),
+                        files: file_views(files, ListKind::Source, collapsed),
+                        truncated: s.truncated,
+                    })
+                })
+            }
+            Source::Branch => {
+                key = format!("{base}:branch");
+                Box::new(move || {
+                    let d = branch_diff(&GitCli::default(), &cwd, plain)?;
+                    Ok(SourceData {
+                        what: format!("Since {}, committed and uncommitted", d.base),
+                        files: file_views(parse_patch(&d.patch), ListKind::Source, collapsed),
+                        truncated: d.truncated,
+                    })
+                })
+            }
+            Source::Turn => {
+                let (pane, state) = self
+                    .pane
+                    .as_ref()
+                    .map(|p| (p.id.clone(), p.status.clone()))
+                    .unwrap_or_default();
+                key = format!("{base}:turn:{pane}:{state}");
+                Box::new(move || {
+                    let d =
+                        turn_diff(&GitCli::default(), &cwd, &pane, plain).map_err(|e| match e {
+                            Unavailable::NotGit => {
+                                "This folder isn\u{2019}t a git repository.".to_string()
+                            }
+                            Unavailable::Missing => {
+                                "No turn of this chat has a checkpoint yet: send a message first."
+                                    .to_string()
+                            }
+                            Unavailable::Failed(e) => e,
+                        })?;
+                    let at =
+                        d.at.and_then(|s| {
+                            use chrono::TimeZone;
+                            chrono::Local.timestamp_opt(s, 0).single()
+                        })
+                        .map(|t| t.format("%H:%M:%S").to_string());
+                    Ok(SourceData {
+                        what: format!(
+                            "Turn of {}{}",
+                            at.unwrap_or_else(|| "this chat".into()),
+                            if d.live {
+                                " \u{b7} still running, against the files now"
+                            } else {
+                                ""
+                            }
+                        ),
+                        files: file_views(parse_patch(&d.patch), ListKind::Source, collapsed),
+                        truncated: d.truncated,
+                    })
+                })
+            }
+        };
+        if self.src.as_ref().is_some_and(|l| l.key == key) {
+            return;
+        }
+        self.src = Some(Load {
+            key: key.clone(),
+            value: None,
+        });
+        self.touch();
+        cx.spawn(async move |this, cx| {
+            let r = cx.background_spawn(async move { job() }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(l) = this.src.as_mut().filter(|l| l.key == key) {
+                    l.value = Some(r);
+                    this.touch();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        self.ensure_loads(cx);
+        self.touch();
         cx.notify();
     }
 
-    fn pull(&mut self, cx: &mut Context<Self>) {
-        if self.status.changed > 0 {
-            self.asking = Some(GitAsk::Pull);
-            return cx.notify();
-        }
-        self.run_asked(GitAsk::Pull, cx);
+    fn set_source(&mut self, source: Source, cx: &mut Context<Self>) {
+        self.source = source;
+        self.list.scroll_to(ListOffset::default());
+        self.ensure_loads(cx);
+        self.touch();
+        cx.notify();
     }
 
-    fn run_asked(&mut self, what: GitAsk, cx: &mut Context<Self>) {
-        self.asking = None;
-        match what {
-            GitAsk::Pull => self.run("Pull", |g, c| pull_branch(g, c), cx),
-            GitAsk::Push => self.run("Push", |g, c| push_branch(g, c), cx),
-            GitAsk::Commit => self.commit(cx),
-        }
+    /// History's View changes: the commit's diff in the Changes tab.
+    fn view_commit(&mut self, sha: String, subject: String, cx: &mut Context<Self>) {
+        self.picked = Some(Picked { sha, subject });
+        self.tab = Tab::Changes;
+        self.set_source(Source::Commit, cx);
+    }
+
+    /// Refresh: every tab asks again.
+    fn bump(&mut self, cx: &mut Context<Self>) {
+        self.nonce += 1;
+        self.refresh(cx);
+        self.touch();
+        cx.notify();
     }
 
     pub fn show_history(&mut self, cx: &mut Context<Self>) {
-        self.tab = Tab::History;
-        let cwd = self.cwd.clone();
-        cx.spawn(async move |this, cx| {
-            let log = cx
-                .background_spawn(async move { git_log(&GitCli::default(), &cwd, 0) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.history_loaded = true;
-                match log {
-                    Ok(log) => {
-                        this.graph = layout_graph(
-                            &log.commits
-                                .iter()
-                                .map(GraphCommit::from)
-                                .collect::<Vec<_>>(),
-                        );
-                        this.commits = log.commits;
-                        this.more = log.more;
-                        this.history_error = None;
-                    }
-                    Err(e) => this.history_error = Some(e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.set_tab(Tab::History, cx);
+    }
+
+    /// Commit focuses the message; pull and push wait for their confirm (`gitAsk`).
+    pub fn ask(&mut self, what: GitAsk, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_tab(Tab::Changes, cx);
+        self.foot.ask(what, window, cx);
         cx.notify();
     }
 
-    /// The next page of the history, after the commits shown (`loadMore`).
-    fn load_more(&mut self, cx: &mut Context<Self>) {
-        if self.more_loading {
+    fn set_layout(&mut self, split: bool, cx: &mut Context<Self>) {
+        if self.prefs.split == split {
             return;
         }
-        self.more_loading = true;
-        let (cwd, skip) = (self.cwd.clone(), self.commits.len());
-        cx.spawn(async move |this, cx| {
-            let log = cx
-                .background_spawn(async move { git_log(&GitCli::default(), &cwd, skip) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.more_loading = false;
-                match log {
-                    Ok(log) => {
-                        this.commits.extend(log.commits);
-                        this.graph = layout_graph(
-                            &this
-                                .commits
-                                .iter()
-                                .map(GraphCommit::from)
-                                .collect::<Vec<_>>(),
-                        );
-                        this.more = log.more;
-                    }
-                    Err(e) => this.history_error = Some(e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.prefs.split = split;
+        self.touch();
         cx.notify();
+        let value = if split { "split" } else { "unified" };
+        self.with_shell(cx, move |s, cx| {
+            s.set_changes_pref("diffLayout", value.into(), cx)
+        });
     }
 
-    fn show_commit(&mut self, sha: String, cx: &mut Context<Self>) {
-        self.shown_commit = Some(sha.clone());
-        self.commit_files.clear();
-        self.commit_loaded = false;
-        let cwd = self.cwd.clone();
-        cx.spawn(async move |this, cx| {
-            let shown = cx
-                .background_spawn(async move { git_show(&GitCli::default(), &cwd, &sha) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.commit_loaded = true;
-                match shown {
-                    Ok(s) => this.commit_files = parse_patch(&s.patch),
-                    Err(e) => this.history_error = Some(e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn commit(&mut self, cx: &mut Context<Self>) {
-        let message = self.message.read(cx).value().trim().to_string();
-        if message.is_empty() {
-            self.note = Some((false, "Write a commit message.".into()));
-            return cx.notify();
+    /// Runs `f` on the shell after this update (it owns the config, the branch picker …).
+    fn with_shell(
+        &self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Shell, &mut Context<Shell>) + 'static,
+    ) {
+        if let Some(shell) = self.shell.as_ref().and_then(WeakEntity::upgrade) {
+            cx.defer(move |cx| shell.update(cx, f));
         }
-        self.run("Commit", move |git, cwd| commit_all(git, cwd, &message), cx);
+    }
+
+    fn with_shell_window(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    ) {
+        if let Some(shell) = self.shell.as_ref().and_then(WeakEntity::upgrade) {
+            window.defer(cx, move |window, cx| {
+                shell.update(cx, |s, cx| f(s, window, cx))
+            });
+        }
+    }
+
+    fn toggle_file(&mut self, src: Src, i: usize, cx: &mut Context<Self>) {
+        let f = match src {
+            Src::Work => self.work.get_mut(i),
+            Src::Source => match self.src.as_mut().and_then(|l| l.value.as_mut()) {
+                Some(Ok(d)) => d.files.get_mut(i),
+                _ => None,
+            },
+            Src::Commit => self.hist.file_mut(i),
+        };
+        if let Some(f) = f {
+            f.open = !f.open;
+            self.touch();
+            cx.notify();
+        }
+    }
+
+    fn files_of(&self, src: Src) -> &[FileView] {
+        match src {
+            Src::Work => &self.work,
+            Src::Source => match self.src.as_ref().and_then(|l| l.value.as_ref()) {
+                Some(Ok(d)) => &d.files,
+                _ => &[],
+            },
+            Src::Commit => self.hist.files(),
+        }
+    }
+
+    fn include(&mut self, path: String, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.left_out.remove(&path);
+        } else {
+            self.left_out.insert(path);
+        }
+        cx.notify();
+    }
+
+    fn ask_discard(&mut self, path: &str, cx: &mut Context<Self>) {
+        if let Some(c) = self.change(path).cloned() {
+            self.discard = Some(Discard {
+                change: c,
+                busy: false,
+                error: None,
+            });
+            self.touch();
+            cx.notify();
+        }
+    }
+
+    fn close_discard(&mut self, cx: &mut Context<Self>) {
+        self.discard = None;
+        self.touch();
+        cx.notify();
+    }
+
+    fn run_discard(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = self.discard.as_mut().filter(|d| !d.busy) else {
+            return;
+        };
+        d.busy = true;
+        let (cwd, path, stamp) = (
+            self.cwd.clone(),
+            d.change.path.clone(),
+            d.change.stamp.clone(),
+        );
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_spawn(async move {
+                    wraithgrid_git::discard_file(&GitCli::default(), &cwd, &path, &stamp)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match r {
+                    Ok(_) => {
+                        this.discard = None;
+                        this.nonce += 1;
+                        this.refresh(cx);
+                    }
+                    Err(e) => {
+                        if let Some(d) = this.discard.as_mut() {
+                            d.busy = false;
+                            d.error = Some(e);
+                        }
+                    }
+                }
+                this.touch();
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The Changes tab's rows, from what it shows now.
+    fn build_rows(&self) -> Vec<Row> {
+        let split = self.prefs.split;
+        let mut rows = vec![Row::plain(RowKind::Pad(10))];
+        let asking = self.discard.as_ref().map(|d| d.change.path.as_str());
+        match self.source {
+            Source::Uncommitted => {
+                for (i, f) in self.work.iter().enumerate() {
+                    file_card(
+                        &mut rows,
+                        Src::Work,
+                        i,
+                        f,
+                        split,
+                        asking == Some(&f.file.path),
+                    );
+                }
+                for (kind, list) in [
+                    (Plain::NotShown, &self.not_shown),
+                    (Plain::Untracked, &self.untracked),
+                ] {
+                    if list.is_empty() {
+                        continue;
+                    }
+                    let mut card = vec![RowKind::PlainHead(kind)];
+                    for (i, c) in list.iter().enumerate() {
+                        card.push(RowKind::PlainItem(kind, i));
+                        if asking == Some(&c.path) {
+                            card.push(RowKind::PlainAsk(kind, i));
+                        }
+                    }
+                    card.push(RowKind::PlainEnd(kind));
+                    push_card(&mut rows, card);
+                }
+                if matches!(&self.diff, Some(Ok(d)) if d.truncated) {
+                    rows.push(Row::plain(RowKind::Note(NOTE_TRUNCATED)));
+                }
+            }
+            kind => {
+                let Some(Ok(d)) = self.src.as_ref().and_then(|l| l.value.as_ref()) else {
+                    return vec![];
+                };
+                rows.push(Row::plain(RowKind::What));
+                if d.files.is_empty() {
+                    rows.push(Row::plain(RowKind::Note(match kind {
+                        Source::Turn => NOTE_NO_TURN,
+                        Source::Branch => NOTE_NO_BRANCH,
+                        _ => NOTE_NO_COMMIT,
+                    })));
+                }
+                for (i, f) in d.files.iter().enumerate() {
+                    file_card(&mut rows, Src::Source, i, f, split, false);
+                }
+                if kind == Source::Branch && !d.files.is_empty() {
+                    rows.push(Row::plain(RowKind::FootNote));
+                }
+                if d.truncated {
+                    rows.push(Row::plain(RowKind::Note(NOTE_SRC_TRUNCATED)));
+                }
+            }
+        }
+        rows.push(Row::plain(RowKind::Pad(2)));
+        rows
+    }
+
+    fn rebuild(&mut self) {
+        if self.built == self.gen {
+            return;
+        }
+        self.built = self.gen;
+        let rows = self.build_rows();
+        if let Some((at, removed, added)) = diff::splice_of(&self.rows, &rows) {
+            self.list.splice(at..at + removed, added);
+        }
+        // Content changes under the same rows (a new patch) are measured again.
+        let n = rows.len();
+        self.rows = rows;
+        self.list.remeasure_items(0..n);
+        self.hist.rebuild(self.prefs.split);
+    }
+
+    fn note_text(&self, n: u8) -> &'static str {
+        match n {
+            NOTE_TRUNCATED | NOTE_SRC_TRUNCATED => {
+                "The diff is too large; only the first part is shown."
+            }
+            NOTE_NO_TURN => "This turn changed no files.",
+            NOTE_NO_BRANCH => "No changes on this branch.",
+            _ => "No file changes in this commit.",
+        }
     }
 }
 
 impl Render for ChangesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let s = &self.status;
-        if !self.loaded {
-            return div()
-                .size_full()
-                .p_4()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child("Loading…")
-                .into_any_element();
-        }
-        if !s.repo {
-            return div()
-                .size_full()
-                .p_4()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(format!("{} is not a git repository.", self.cwd.display()))
-                .into_any_element();
-        }
-        let button = |id: &'static str, label: String, cx: &mut Context<Self>| {
+        self.rebuild();
+        let p = ui::pal(cx);
+        let repo = self.pane.is_some() || !self.followed;
+        let header = self.header(&p, cx);
+        let sub = self.pane.as_ref().map(|pane| {
             div()
-                .id(id)
-                .a11y_button(label.clone())
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
-                .cursor_pointer()
-                .hover(|d| d.bg(cx.theme().secondary))
-                .child(label)
-        };
-        let tab = |id: &'static str, label: &'static str, on: bool| {
-            div()
-                .id(id)
-                .role(Role::Tab)
-                .aria_label(label)
-                .aria_selected(on)
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .text_sm()
-                .cursor_pointer()
-                .when(on, |d| d.bg(theme.secondary))
-                .child(label)
-        };
-        let tabs = div()
-            .flex()
-            .gap_1()
-            .px_2()
-            .pt_2()
-            .child(
-                tab("tab-changes", "Changes", self.tab == Tab::Changes).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.tab = Tab::Changes;
-                        cx.notify();
-                    },
-                )),
-            )
-            .child(
-                tab("tab-history", "History", self.tab == Tab::History)
-                    .on_click(cx.listener(|this, _, _, cx| this.show_history(cx))),
-            );
-        if self.tab == Tab::History {
-            return div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .bg(theme.background)
-                .child(tabs)
-                .child(self.history(cx))
-                .into_any_element();
-        }
-        let branch = s.branch.clone().unwrap_or_else(|| "detached HEAD".into());
-        let header = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .p_2()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Changes"))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(format!("⑂ {branch}")),
-            )
-            .child(div().flex_1())
-            .child(
-                button(
-                    "pull",
-                    if s.behind > 0 {
-                        format!("Pull ↓{}", s.behind)
-                    } else {
-                        "Pull".into()
-                    },
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.pull(cx))),
-            )
-            .child(
-                button(
-                    "push",
-                    if s.ahead > 0 {
-                        format!("Push ↑{}", s.ahead)
-                    } else {
-                        "Push".into()
-                    },
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.asking = Some(GitAsk::Push);
-                    cx.notify();
-                })),
-            );
-        let files = self.files.iter().enumerate().map(|(i, f)| {
-            let (letter, color) = match f.status {
-                DiffStatus::Added => ("A", theme.success),
-                DiffStatus::Deleted => ("D", theme.danger),
-                DiffStatus::Renamed => ("R", theme.info),
-                DiffStatus::Modified => ("M", theme.warning),
-            };
-            div()
-                .id(SharedString::from(format!("file-{i}")))
-                .role(Role::ListItem)
-                .aria_label(format!("{letter} {}", f.path))
-                .px_2()
-                .py(px(2.))
-                .flex()
-                .gap_2()
-                .text_xs()
-                .cursor_pointer()
-                .when(i == self.selected, |d| d.bg(theme.secondary))
-                .hover(|d| d.bg(theme.secondary))
-                .child(div().w(px(12.)).text_color(color).child(letter))
-                .child(div().flex_1().truncate().child(f.path.clone()))
-                .child(
-                    div()
-                        .text_color(theme.success)
-                        .child(format!("+{}", f.added)),
-                )
-                .child(
-                    div()
-                        .text_color(theme.danger)
-                        .child(format!("−{}", f.removed)),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selected = i;
-                    cx.notify();
-                }))
+                .flex_none()
+                .px(z(14.))
+                .pb(z(8.))
+                .font_family(crate::fonts::MONO)
+                .text_size(z(12.5))
+                .line_height(z(18.))
+                .text_color(p.fa)
+                .truncate()
+                .child(pane.cwd.clone())
         });
-        let untracked = self.untracked.iter().map(|p| {
-            div()
-                .px_2()
-                .py(px(2.))
-                .flex()
-                .gap_2()
-                .text_xs()
-                .child(
-                    div()
-                        .w(px(12.))
-                        .text_color(theme.muted_foreground)
-                        .child("?"),
-                )
-                .child(div().truncate().child(p.clone()))
-        });
-        let diff_lines: Vec<AnyElement> = self
-            .files
-            .get(self.selected)
-            .map(|f| {
-                if f.binary {
-                    return vec![div()
-                        .p_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("Binary file")
-                        .into_any_element()];
-                }
-                f.lines
-                    .iter()
-                    .take(2000)
-                    .map(|l| {
-                        let (bg, fg, sign) = match l.kind {
-                            DiffLineKind::Add => {
-                                (Some(theme.success.opacity(0.12)), theme.foreground, "+")
-                            }
-                            DiffLineKind::Del => {
-                                (Some(theme.danger.opacity(0.12)), theme.foreground, "-")
-                            }
-                            DiffLineKind::Hunk => {
-                                (Some(theme.secondary), theme.muted_foreground, "")
-                            }
-                            DiffLineKind::Meta => (None, theme.muted_foreground, ""),
-                            DiffLineKind::Ctx => (None, theme.foreground, " "),
-                        };
-                        div()
-                            .px_2()
-                            .text_xs()
-                            .font_family(crate::terminal::mono(cx))
-                            .whitespace_nowrap()
-                            .text_color(fg)
-                            .when_some(bg, |d, bg| d.bg(bg))
-                            .child(format!("{sign}{}", l.text))
-                            .into_any_element()
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let empty = self.files.is_empty() && self.untracked.is_empty();
-        let _ = window;
+        let shows_repo = repo && (!self.loaded || self.status.repo);
+        let src_bar = (self.tab == Tab::Changes && shows_repo).then(|| self.source_bar(&p, cx));
+        let body = if !shows_repo || self.tab == Tab::Changes {
+            self.changes_body(&p, cx)
+        } else {
+            match self.tab {
+                Tab::History => self.history_body(&p, window, cx),
+                Tab::Pr => self.pr_body(&p, window, cx),
+                _ => self.issues_body(&p, window, cx),
+            }
+        };
+        let footer = (self.pane.is_some() && self.repo()).then(|| self.footer(&p, window, cx));
         div()
+            .id("changes")
+            .role(Role::Complementary)
+            .aria_label("Changes")
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.background)
-            .child(tabs)
+            .text_color(p.tx)
+            .text_size(z(13.))
             .child(header)
-            .when(empty, |d| {
-                d.child(
-                    div()
-                        .p_4()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child("No changes."),
-                )
-            })
+            .children(sub)
+            .children(src_bar)
             .child(
                 div()
-                    .id("files")
-                    .max_h(px(220.))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .children(files)
-                    .children(untracked),
-            )
-            .when(self.truncated, |d| {
-                d.child(
-                    div()
-                        .px_2()
-                        .text_xs()
-                        .text_color(theme.warning)
-                        .child("The diff is too large to show in full."),
-                )
-            })
-            .child(
-                div()
-                    .id("diff")
+                    .id("changes-body")
+                    .role(Role::TabPanel)
                     .flex_1()
                     .min_h(px(0.))
-                    .overflow_scroll()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .children(diff_lines),
-            )
-            .child(
-                div()
-                    .p_2()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .when_some(self.asking.zip(s.branch.clone()), |d, (what, branch)| {
-                        d.child(self.confirm(what, &branch, cx))
-                    })
-                    .child(Input::new(&self.message))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_xs()
-                                    .truncate()
-                                    .when_some(self.note.clone(), |d, (ok, n)| {
-                                        d.text_color(if ok {
-                                            theme.muted_foreground
-                                        } else {
-                                            theme.danger
-                                        })
-                                        .child(n)
-                                    })
-                                    .when_some(self.busy, |d, b| {
-                                        d.text_color(theme.muted_foreground).child(format!("{b}…"))
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .id("commit")
-                                    .a11y_button("Commit all")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(theme.primary)
-                                    .text_color(theme.primary_foreground)
-                                    .text_sm()
-                                    .cursor_pointer()
-                                    .child("Commit all")
-                                    .on_click(cx.listener(|this, _, _, cx| this.commit(cx))),
-                            ),
-                    ),
+                    .child(body),
             )
-            .into_any_element()
+            .children(footer)
     }
 }
 
 impl ChangesPanel {
-    /// "Push main to its remote?" with Cancel and the action (`dp-ask`).
-    fn confirm(&self, what: GitAsk, branch: &str, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let n = self.status.changed;
-        let (text, label) = match what {
-            GitAsk::Push => (format!("Push {branch} to its remote?"), "Push"),
-            GitAsk::Pull if n > 0 => (
-                format!(
-                    "{n} uncommitted {} in this folder. Pull {branch} anyway? git stops if they are in the way.",
-                    if n == 1 { "change" } else { "changes" }
-                ),
-                "Pull",
-            ),
-            _ => (format!("Pull {branch} from its remote?"), "Pull"),
+    /// `.dp-hd`: the tabs, the branch, the counts, Refresh and Close.
+    fn header(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
+        let tabs = TABS.iter().fold(
+            ui::seg("dp-tabs", p).role(Role::TabList),
+            |seg, (tab, label, name)| {
+                let tab = *tab;
+                seg.child(
+                    ui::seg_btn(
+                        SharedString::from(format!("dp-tab-{label}")),
+                        *label,
+                        self.tab == tab,
+                        10.,
+                        12.5,
+                        p,
+                    )
+                    .aria_label(*name)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx))),
+                )
+            },
+        );
+        let branch = self
+            .status
+            .branch
+            .clone()
+            .filter(|_| self.repo() && self.pane.is_some())
+            .map(|b| {
+                let (raise, tx) = (p.raise, p.tx);
+                let pane = self.pane.as_ref().map(|p| p.id.clone()).unwrap_or_default();
+                div()
+                    .id("dp-branch")
+                    .role(Role::Button)
+                    .aria_label(format!("Branch {b}. Switch branch"))
+                    .flex()
+                    .items_center()
+                    .gap(z(5.))
+                    .min_w(px(0.))
+                    .flex_shrink(1.)
+                    .px(z(6.))
+                    .py(z(2.))
+                    .rounded(z(5.))
+                    .text_size(z(13.))
+                    .text_color(p.mu)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(raise).text_color(tx))
+                    .child(ui::icon("Branch", true, p.mu))
+                    .child(div().min_w(px(0.)).truncate().child(b))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let pane = pane.clone();
+                        this.with_shell_window(window, cx, move |s, window, cx| {
+                            s.changes_branches(pane, window, cx)
+                        });
+                    }))
+            });
+        let counts = (!self.work.is_empty()
+            && self.tab == Tab::Changes
+            && self.source == Source::Uncommitted)
+            .then(|| {
+                let (a, r) = totals(&self.work);
+                ui::counts(a, r, p)
+            });
+        let can_refresh = self.pane.is_some()
+            && !(self.refreshing && self.tab == Tab::Changes && self.source == Source::Uncommitted);
+        let close = if self.close_hint.is_empty() {
+            "Close".to_string()
+        } else {
+            format!("Close ({})", self.close_hint)
         };
         div()
+            .flex_none()
+            .h(z(44.))
+            .pl(z(10.))
+            .pr(z(8.))
             .flex()
             .items_center()
-            .gap_2()
-            .text_xs()
-            .child(div().flex_1().child(text))
+            .gap(z(10.))
+            .child(tabs)
+            .children(branch)
+            .children(counts)
+            .child(div().flex_1())
             .child(
-                div()
-                    .id("ask-cancel")
-                    .a11y_button("Cancel")
-                    .px_2()
-                    .py(px(2.))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.border)
-                    .cursor_pointer()
-                    .child("Cancel")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.asking = None;
-                        cx.notify();
-                    })),
+                ui::icon_btn("dp-refresh", "Restart", "Refresh", can_refresh, p)
+                    .when(can_refresh, |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| this.bump(cx)))
+                    }),
             )
             .child(
-                div()
-                    .id("ask-ok")
-                    .a11y_button(label)
-                    .px_2()
-                    .py(px(2.))
-                    .rounded_md()
-                    .bg(theme.primary)
-                    .text_color(theme.primary_foreground)
-                    .cursor_pointer()
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| this.run_asked(what, cx))),
+                ui::icon_btn("dp-close", "Close", close, true, p).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.with_shell(cx, |s, cx| s.close_changes(cx));
+                    },
+                )),
             )
-            .into_any_element()
     }
 
-    fn history(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        if let Some(e) = &self.history_error {
-            return div()
-                .p_4()
-                .text_sm()
-                .text_color(theme.danger)
-                .child(e.clone())
-                .into_any_element();
-        }
-        let empty = |text: &'static str| {
+    /// `.dp-src`: Uncommitted / Last turn / Branch / Commit, then Unified / Split.
+    fn source_bar(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
+        let sources = SOURCES.iter().fold(
+            ui::seg("dp-sources", p)
+                .role(Role::Group)
+                .aria_label("Diff source"),
+            |seg, (s, label, title)| {
+                let s = *s;
+                let tip = SharedString::from(*title);
+                seg.child(
+                    ui::seg_btn(
+                        SharedString::from(format!("dp-src-{label}")),
+                        *label,
+                        self.source == s,
+                        8.,
+                        12.,
+                        p,
+                    )
+                    .role(Role::Button)
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_source(s, cx))),
+                )
+            },
+        );
+        let layouts = [
+            (false, "Unified", "One column"),
+            (true, "Split", "Old on the left, new on the right"),
+        ]
+        .into_iter()
+        .fold(
+            ui::seg("dp-layouts", p)
+                .role(Role::Group)
+                .aria_label("Diff layout"),
+            |seg, (split, label, title)| {
+                seg.child(
+                    ui::seg_btn(
+                        SharedString::from(format!("dp-layout-{label}")),
+                        label,
+                        self.prefs.split == split,
+                        8.,
+                        12.,
+                        p,
+                    )
+                    .role(Role::Button)
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_layout(split, cx))),
+                )
+            },
+        );
+        div()
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(z(6.))
+            .px(z(10.))
+            .py(z(6.))
+            .border_b_1()
+            .border_color(p.hair)
+            .child(sources)
+            .child(div().flex_1())
+            .child(layouts)
+    }
+
+    /// The Changes tab (and the notes shown in every tab when there is no repository).
+    fn changes_body(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let note = |text: String| {
             div()
-                .p_4()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(text)
+                .flex_1()
+                .p(z(10.))
+                .child(ui::empty(text, p))
                 .into_any_element()
         };
-        if !self.history_loaded {
-            return empty("Loading…");
-        }
-        if self.commits.is_empty() {
-            return empty("No commits yet.");
-        }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as i64);
-        let rows = self.commits.iter().zip(&self.graph).map(|(c, g)| {
-            let sha = c.sha.clone();
-            let row = g.clone();
-            let graph_w = (row.width.max(1) as f32) * LANE_W + 4.0;
-            let labels = ref_labels(&c.refs).into_iter().map(|r| {
-                let color = match r.kind {
-                    RefKind::Head => theme.primary,
-                    RefKind::Branch => theme.success,
-                    RefKind::Remote => theme.info,
-                    RefKind::Tag => theme.warning,
-                };
-                div()
-                    .px_1()
-                    .rounded_sm()
-                    .text_xs()
-                    .border_1()
-                    .border_color(color)
-                    .text_color(color)
-                    .child(r.text)
-            });
-            div()
-                .id(SharedString::from(format!("commit-{}", c.sha)))
-                .role(Role::ListItem)
-                .aria_label(c.subject.clone())
-                .h(px(ROW_H))
-                .flex()
-                .items_center()
-                .gap_2()
-                .pr_2()
-                .text_xs()
-                .cursor_pointer()
-                .when(self.shown_commit.as_ref() == Some(&c.sha), |d| {
-                    d.bg(theme.secondary)
-                })
-                .hover(|d| d.bg(theme.secondary))
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |b, _, window, _| draw_graph_row(&row, b, window),
-                    )
-                    .w(px(graph_w))
-                    .h_full()
-                    .flex_shrink_0(),
-                )
-                .children(labels)
-                .child(div().flex_1().truncate().child(c.subject.clone()))
-                .child(
-                    div()
-                        .text_color(theme.muted_foreground)
-                        .child(c.author.clone()),
-                )
-                .child(
-                    div()
-                        .w(px(56.))
-                        .text_right()
-                        .text_color(theme.muted_foreground)
-                        .child(ago(c.time, now)),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.show_commit(sha.clone(), cx)))
-        });
-        let files = self.commit_files.iter().map(|f| {
-            div()
-                .px_2()
-                .flex()
-                .gap_2()
-                .text_xs()
-                .child(div().flex_1().truncate().child(f.path.clone()))
-                .child(
-                    div()
-                        .text_color(theme.success)
-                        .child(format!("+{}", f.added)),
-                )
-                .child(
-                    div()
-                        .text_color(theme.danger)
-                        .child(format!("−{}", f.removed)),
-                )
-        });
-        div()
-            .flex_1()
-            .min_h(px(0.))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .id("history")
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_y_scroll()
-                    .children(rows),
-            )
-            .when(self.more, |d| {
-                let loading = self.more_loading;
-                d.child(
-                    div().p_2().flex().child(
-                        div()
-                            .id("history-more")
-                            .a11y_button("Load more")
-                            .px_2()
-                            .py(px(2.))
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme.border)
-                            .text_xs()
-                            .when(loading, |d| d.opacity(0.5))
-                            .when(!loading, |d| {
-                                d.cursor_pointer()
-                                    .hover(|d| d.bg(theme.secondary))
-                                    .on_click(cx.listener(|this, _, _, cx| this.load_more(cx)))
-                            })
-                            .child(if loading { "Loading…" } else { "Load more" }),
-                    ),
-                )
+        let Some(pane) = self.pane.clone().or_else(|| {
+            (!self.followed).then(|| PaneInfo {
+                id: String::new(),
+                title: self
+                    .cwd
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                cwd: self.cwd.display().to_string(),
+                dir: self.cwd.clone(),
+                remote: false,
+                status: String::new(),
             })
-            .when(self.shown_commit.is_some(), |d| {
-                let body = if !self.commit_loaded {
-                    div()
-                        .px_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("Loading…")
-                } else if self.commit_files.is_empty() {
-                    div()
-                        .px_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("No file changes in this commit.")
-                } else {
-                    div().children(files)
-                };
-                d.child(
-                    div()
-                        .id("commit-files")
-                        .max_h(px(200.))
-                        .overflow_y_scroll()
-                        .border_t_1()
-                        .border_color(theme.border)
-                        .py_1()
-                        .child(body),
-                )
-            })
-            .into_any_element()
-    }
-}
-
-/// One row of the commit graph: the lines through its top and bottom halves, then the dot.
-fn draw_graph_row(row: &GraphRow, b: Bounds<Pixels>, window: &mut Window) {
-    let x = |col: usize| b.left() + px(LANE_W * col as f32 + LANE_W / 2.0 + 2.0);
-    let (top, mid, bottom) = (b.top(), b.top() + b.size.height / 2.0, b.bottom());
-    let lane = |i: usize| -> Hsla { rgb(LANES[i % LANES.len()]).into() };
-    for (edges, y0, y1) in [(&row.top, top, mid), (&row.bottom, mid, bottom)] {
-        for e in edges {
-            let mut p = PathBuilder::stroke(px(1.5));
-            p.move_to(point(x(e.from), y0));
-            p.line_to(point(x(e.to), y1));
-            if let Ok(path) = p.build() {
-                window.paint_path(path, lane(e.color));
+        }) else {
+            return note("Focus a pane to see its changes.".into());
+        };
+        if self.loaded && !self.status.repo {
+            return note(format!("{} is not in a git repository.", pane.title));
+        }
+        if self.source == Source::Uncommitted {
+            match &self.diff {
+                None => return note("Loading\u{2026}".into()),
+                Some(Err(e)) => return note(e.clone()),
+                Some(Ok(d)) if self.work.is_empty() && d.changes.is_empty() => {
+                    return note("No changes since the last commit.".into())
+                }
+                _ => {}
+            }
+        } else {
+            if self.source == Source::Commit && self.picked.is_none() {
+                return note("Open a commit in History and choose View changes.".into());
+            }
+            match self.src.as_ref().and_then(|l| l.value.as_ref()) {
+                None => return note("Loading\u{2026}".into()),
+                Some(Err(e)) => return note(e.clone()),
+                Some(Ok(_)) => {}
             }
         }
-    }
-    let r = px(3.5);
-    window.paint_quad(
-        fill(
-            Bounds::new(point(x(row.col) - r, mid - r), size(r * 2.0, r * 2.0)),
-            lane(row.color),
-        )
-        .corner_radii(r),
-    );
-}
-
-/// `5m`, `3h`, `2d`, `4w`: how long ago a commit was made.
-fn ago(ms: i64, now: i64) -> String {
-    let s = ((now - ms) / 1000).max(0);
-    match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", s / 60),
-        3600..=86_399 => format!("{}h", s / 3600),
-        86_400..=2_419_199 => format!("{}d", s / 86_400),
-        _ => format!("{}w", s / 604_800),
+        let view = cx.entity().downgrade();
+        list(self.list.clone(), move |ix, window, cx| {
+            view.update(cx, |this, cx| this.body_row(ix, window, cx))
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .flex_1()
+        .min_h(px(0.))
+        .into_any_element()
     }
 }

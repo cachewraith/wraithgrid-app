@@ -4833,11 +4833,104 @@ impl Render for DiffResize {
     }
 }
 
+/// What the Changes panel asks of the shell (changes/): the pane it follows, a Settings
+/// option, Close, the branch picker, and a new chat with an issue in its box.
+impl Shell {
+    /// The focused pane (else the project's first), as the Changes panel shows it.
+    fn changes_pane(&self) -> Option<crate::changes::PaneInfo> {
+        let ws = self.config().active();
+        let pane = self
+            .focused
+            .as_ref()
+            .and_then(|f| ws.panes.iter().find(|p| &p.id == f))
+            .or_else(|| ws.panes.first())?;
+        Some(crate::changes::PaneInfo {
+            id: pane.id.clone(),
+            title: pane.title.clone(),
+            cwd: pane.cwd.clone(),
+            dir: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home_dir()),
+            remote: ws.machine_id.is_some(),
+            status: self.pane_status(&pane.id).unwrap_or_default().to_string(),
+        })
+    }
+
+    pub(crate) fn set_changes_pref(
+        &mut self,
+        key: &'static str,
+        value: serde_json::Value,
+        cx: &mut Context<Self>,
+    ) {
+        self.update(cx, |c| {
+            c.settings.prefs.insert(key.to_string(), value);
+        });
+    }
+
+    pub(crate) fn close_changes(&mut self, cx: &mut Context<Self>) {
+        self.changes = None;
+        cx.notify();
+    }
+
+    pub(crate) fn changes_branches(
+        &mut self,
+        pane: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_branches(pane, crate::branch_picker::PickerMode::Switch, window, cx);
+    }
+
+    /// Start a chat (Issues): a new chat in the pane's project, the prompt in its box, not
+    /// sent. Some(why) when there is no account to chat with.
+    pub(crate) fn changes_start_chat(
+        &mut self,
+        pane_id: &str,
+        prompt: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let c = self.config();
+        let (ws, pane) = c
+            .workspaces
+            .iter()
+            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))?;
+        let account = pane
+            .account_id
+            .as_deref()
+            .or(ws.account_id.as_deref())
+            .or(c.settings.default_account_id.as_deref())
+            .and_then(|id| c.account(id))
+            .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))
+            .map(|a| a.id.clone());
+        let Some(account) = account else {
+            return Some("Add an account to chat with first.".into());
+        };
+        let (ws_id, cwd) = (ws.id.clone(), pane.cwd.clone());
+        let id = self.add_pane(Some(ws_id), Some(account), cwd, vec![], false, true, cx);
+        let pane = self
+            .config()
+            .workspaces
+            .iter()
+            .flat_map(|w| &w.panes)
+            .find(|p| p.id == id)
+            .cloned()?;
+        let chat = self.chat(&pane, window, cx);
+        chat.update(cx, |v, cx| v.add_to_draft(prompt, window, cx));
+        self.focused = Some(id);
+        cx.notify();
+        None
+    }
+}
+
 impl Shell {
     /// The Changes panel at its width, with an edge to drag (`EdgeResizer`): live while
     /// dragging, saved on release, double-click resets.
     fn changes_panel(&mut self, panel: Entity<ChangesPanel>, cx: &mut Context<Self>) -> AnyElement {
         use wraithgrid_core::types::{DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN};
+        // The panel follows the focused pane and the Settings it draws with (changes/).
+        let (pane, hint) = (self.changes_pane(), self.hint(ShortcutId::Diff));
+        let prefs = crate::changes::Prefs::from(&self.config().settings.prefs);
+        let shell = cx.entity().downgrade();
+        panel.update(cx, |p, cx| p.follow(pane, prefs, shell, hint, cx));
         let theme = cx.theme().clone();
         let width = self
             .diff_drag

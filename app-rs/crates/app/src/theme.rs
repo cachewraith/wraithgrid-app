@@ -70,6 +70,25 @@ pub struct ChatColors {
 
 impl Global for ChatColors {}
 
+/// `--addbg` / `--delbg`: the Changes panel's added and removed lines (the component theme has
+/// no slot for them).
+#[derive(Clone, Copy)]
+pub struct DiffColors {
+    pub add: Hsla,
+    pub del: Hsla,
+}
+
+impl Global for DiffColors {}
+
+pub fn diff_colors(cx: &App) -> DiffColors {
+    cx.try_global::<DiffColors>()
+        .copied()
+        .unwrap_or(DiffColors {
+            add: cx.theme().success.opacity(0.1),
+            del: cx.theme().danger.opacity(0.1),
+        })
+}
+
 /// `--accf`: switches that are on (`.sw.on`), and other marks of the accent.
 pub fn accent(cx: &App) -> Hsla {
     cx.try_global::<AccentColor>()
@@ -178,6 +197,10 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
     cx.set_global(ChatColors {
         user_bubble: hsla(c.user_bubble),
         code_block: hsla(c.code_block),
+    });
+    cx.set_global(DiffColors {
+        add: hsla(c.diff_add),
+        del: hsla(c.diff_del),
     });
     let term = &r.terminal;
     cx.set_global(TerminalColors {
