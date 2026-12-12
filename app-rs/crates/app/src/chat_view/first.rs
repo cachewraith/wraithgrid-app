@@ -13,12 +13,70 @@ use gpui_kit::*;
 use wraithgrid_git::{FolderFacts, GitCli};
 
 use super::working::{icon, Icon};
-use super::{ChatView, CHAT_COL};
+use super::{ChatView, ChatViewEvent, CHAT_COL};
 use crate::a11y::A11y as _;
 
-/// Repositories and files shown before Show all.
+/// Repositories, earlier/other chats and files shown before Show all.
 const SHOWN: usize = 4;
+const CHATS: usize = 3;
 const FILES: usize = 6;
+
+/// What the window knows that the first screen shows (`FirstRows`, `Says`): other chats at
+/// work in this folder, earlier chats here, where a moved chat came from, and a used-up limit.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FirstCtx {
+    pub ws_id: String,
+    /// The project runs on another machine: the chat cannot move or clone here.
+    pub remote: bool,
+    pub others: Vec<FirstChat>,
+    pub earlier: Vec<FirstChat>,
+    /// The folder the chat moved from (or the project's own above it): "Back to …".
+    pub back: Option<String>,
+    pub limit: Option<LimitSay>,
+}
+
+/// Another chat on the first screen: its account's CLI and name, and when it was last active
+/// (working) or closed (earlier), ms.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FirstChat {
+    pub id: String,
+    pub title: String,
+    pub cli: String,
+    pub name: String,
+    pub at: i64,
+}
+
+/// "<account> has used its 5-hour limit. Back at 18:00, in 2h. <other> has 60% left."
+#[derive(Clone, Debug, PartialEq)]
+pub struct LimitSay {
+    pub account: String,
+    pub word: &'static str,
+    pub day: String,
+    pub until: String,
+    /// The account to carry on as: id, name and percent left.
+    pub to: Option<(String, String, i64)>,
+}
+
+/// The worktree a first message gets its own chat in: `chat/<first words>`
+/// (`raceSlug`, with `chat` for nothing usable).
+pub fn chat_slug(text: &str) -> String {
+    let words = text
+        .split_whitespace()
+        .take(5)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let s: String = wraithgrid_core::paths::slugify(&words)
+        .replace('_', "-")
+        .chars()
+        .take(24)
+        .collect();
+    let s = s.trim_end_matches('-').to_string();
+    if s.is_empty() {
+        "chat".into()
+    } else {
+        s
+    }
+}
 
 pub struct Starter {
     pub label: &'static str,
@@ -156,12 +214,23 @@ pub(super) struct FirstState {
     all_repos: bool,
     /// The box is three lines tall on the first screen (`min-height: 74px`).
     tall: bool,
+    ctx: FirstCtx,
+    /// "Use a separate worktree": the first message makes one, then goes there.
+    worktree: bool,
+    making: bool,
+    wt_error: Option<String>,
 }
+
+type Act = std::rc::Rc<dyn Fn(&mut ChatView, &mut Window, &mut Context<ChatView>)>;
 
 /// What a row does, its words on hover.
 enum Go {
     Add(String),
-    None,
+    Do(Act),
+}
+
+fn emit(e: impl Fn() -> ChatViewEvent + 'static) -> Go {
+    Go::Do(std::rc::Rc::new(move |_, _, cx| cx.emit(e())))
 }
 
 impl ChatView {
@@ -208,6 +277,47 @@ impl ChatView {
             self.composer
                 .update(cx, |c, cx| c.set_auto_grow(min, 10, cx));
         }
+    }
+
+    /// The window's facts for the first screen, pushed while the chat has no messages.
+    pub fn set_first_ctx(&mut self, ctx: FirstCtx, cx: &mut Context<Self>) {
+        if self.first.ctx != ctx {
+            self.first.ctx = ctx;
+            cx.notify();
+        }
+    }
+
+    /// The first message's worktree could not be made: the message is back in the box.
+    pub fn worktree_failed(
+        &mut self,
+        text: &str,
+        error: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.first.making = false;
+        self.first.wt_error = Some(error);
+        self.set_box(text.to_string(), None, window, cx);
+        cx.notify();
+    }
+
+    /// Sending with "Use a separate worktree" on: the window makes it, moves the chat there and
+    /// sends the message in it. True when the message went that way.
+    pub(super) fn send_in_worktree(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.first.worktree || !self.thread.items.is_empty() || self.first.making {
+            return false;
+        }
+        self.first.making = true;
+        self.first.wt_error = None;
+        self.set_box(String::new(), None, window, cx);
+        cx.emit(ChatViewEvent::SendInWorktree(text.to_string()));
+        cx.notify();
+        true
     }
 
     fn add_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -266,8 +376,8 @@ impl ChatView {
     }
 
     /// Over the box: the folder (its parent dim, its name bright) and branch (`fs-where`).
-    fn first_where(&self, cx: &App) -> AnyElement {
-        let theme = cx.theme();
+    fn first_where(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
         let home = wraithgrid_core::paths::home_dir();
         let label = wraithgrid_core::paths::contract_home(
             &self.setup.cwd.to_string_lossy(),
@@ -275,6 +385,13 @@ impl ChatView {
         );
         let name = wraithgrid_core::paths::base_name(&label);
         let parent = label[..label.len() - name.len()].to_string();
+        // Moved here: its parent part goes back where the chat came from.
+        let back = self
+            .first
+            .ctx
+            .back
+            .clone()
+            .filter(|b| wraithgrid_core::paths::resolve_user_path(b, &home) != self.setup.cwd);
         let branch = self
             .first
             .facts
@@ -302,8 +419,28 @@ impl ChatView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .font_family(mono)
-                    .when(!parent.is_empty(), |d| {
-                        d.child(div().min_w_0().truncate().child(parent))
+                    .map(|d| match back {
+                        Some(b) => {
+                            let to = b.clone();
+                            let short = wraithgrid_core::paths::base_name(&b);
+                            d.child(
+                                div()
+                                    .id("fs-back")
+                                    .a11y_button(format!("Back to {short}"))
+                                    .min_w_0()
+                                    .truncate()
+                                    .cursor_pointer()
+                                    .hover(|d| d.text_color(theme.foreground).underline())
+                                    .child(format!("{short}/"))
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        cx.emit(ChatViewEvent::MoveTo(to.clone()))
+                                    })),
+                            )
+                        }
+                        None if !parent.is_empty() => {
+                            d.child(div().min_w_0().truncate().child(parent))
+                        }
+                        None => d,
                     })
                     .child(div().flex_none().text_color(theme.foreground).child(name)),
             )
@@ -385,7 +522,7 @@ impl ChatView {
         let group = SharedString::from(format!("fsr-{id}"));
         let (go_label, action) = go;
         let typing = !self.composer.read(cx).value().trim().is_empty();
-        let clickable = matches!(action, Go::Add(_));
+        let clickable = true;
         div()
             .id(SharedString::from(id))
             .group(group.clone())
@@ -483,18 +620,173 @@ impl ChatView {
                         )
                     }),
             )
-            .when_some(
-                match action {
-                    Go::Add(t) => Some(t),
-                    Go::None => None,
-                },
-                |d, text| {
-                    d.on_click(
-                        cx.listener(move |this, _, window, cx| this.add_text(&text, window, cx)),
-                    )
-                },
-            )
+            .map(|d| match action {
+                Go::Add(text) => d.on_click(
+                    cx.listener(move |this, _, window, cx| this.add_text(&text, window, cx)),
+                ),
+                Go::Do(f) => {
+                    d.on_click(cx.listener(move |this, _, window, cx| f(this, window, cx)))
+                }
+            })
             .into_any_element()
+    }
+
+    /// A sentence's button (`fs-tb`, `solid` for the way on).
+    #[allow(clippy::too_many_arguments)]
+    fn fs_tb(
+        &self,
+        id: String,
+        label: &str,
+        solid: bool,
+        enabled: bool,
+        cx: &mut Context<Self>,
+        on: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let label = label.to_string();
+        div()
+            .id(SharedString::from(id))
+            .a11y_button(label.clone())
+            .h(px(30.))
+            .px(px(11.))
+            .flex()
+            .items_center()
+            .rounded(px(8.))
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .map(|d| {
+                if solid {
+                    d.bg(theme.primary).text_color(theme.primary_foreground)
+                } else {
+                    d.text_color(theme.muted_foreground)
+                }
+            })
+            .when(!enabled, |d| d.opacity(0.45))
+            .when(enabled, |d| {
+                d.cursor_pointer()
+                    .hover(move |d| {
+                        if solid {
+                            d.bg(theme.primary_hover)
+                        } else {
+                            d.bg(theme.foreground.opacity(0.055))
+                                .text_color(theme.foreground)
+                        }
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| on(this, window, cx)))
+            })
+            .child(label)
+            .into_any_element()
+    }
+
+    /// A sentence over the rows when something needs saying first (`Says`): the worktree
+    /// being made, a used-up limit and the way on, or this chat's own worktree.
+    fn says(&self, facts: Option<&FolderFacts>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = cx.theme().clone();
+        let say = |em: Option<(String, Hsla)>, text: Option<String>, small: String| {
+            div()
+                .px(px(17.))
+                .pr(px(8.))
+                .py(px(7.))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(16.))
+                .gap_y(px(4.))
+                .text_size(px(13.5))
+                .text_color(theme.foreground)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(200.))
+                        .when_some(em, |d, (t, c)| d.child(div().text_color(c).child(t)))
+                        .when_some(text, |d, t| d.child(t))
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(theme.muted_foreground)
+                                .child(small),
+                        ),
+                )
+        };
+        if self.first.making {
+            return Some(
+                say(
+                    None,
+                    Some("Making the worktree…".into()),
+                    "Your message is sent as soon as its agent runs.".into(),
+                )
+                .into_any_element(),
+            );
+        }
+        if let Some(l) = self.first.ctx.limit.clone() {
+            let typing = !self.composer.read(cx).value().trim().is_empty();
+            let mut small = format!("Back at {}, in {}.", l.day, l.until);
+            if let Some((_, name, left)) = &l.to {
+                small.push_str(&format!(" {name} has {left}% left."));
+            }
+            let send = self.fs_tb(
+                "fs-send-at".into(),
+                &format!("Send at {}", l.day),
+                false,
+                typing,
+                cx,
+                |this, window, cx| this.queue(wraithgrid_schedule::SendLater::Reset, window, cx),
+            );
+            let mut acts = vec![send];
+            if let Some((id, name, _)) = l.to {
+                acts.push(self.fs_tb(
+                    "fs-use-other".into(),
+                    &format!("Use {name}"),
+                    true,
+                    true,
+                    cx,
+                    move |_, _, cx| cx.emit(ChatViewEvent::ContinueAs(id.clone())),
+                ));
+            }
+            return Some(
+                say(
+                    Some((
+                        format!("{} has used its {} limit", l.account, l.word),
+                        theme.warning,
+                    )),
+                    None,
+                    small,
+                )
+                .child(div().flex_none().flex().gap(px(4.)).children(acts))
+                .into_any_element(),
+            );
+        }
+        if self.first.worktree {
+            let branch = facts
+                .and_then(|f| f.branch.clone())
+                .unwrap_or_else(|| "this commit".into());
+            let mut small = format!("Made from {branch} when you send.");
+            if let Some(o) = self.first.ctx.others.first() {
+                small.push_str(&format!(" {} keeps working in the folder itself.", o.title));
+            }
+            if let Some(e) = &self.first.wt_error {
+                small.push_str(&format!(" {e}"));
+            }
+            let undo = self.fs_tb(
+                "fs-wt-undo".into(),
+                "Undo",
+                false,
+                true,
+                cx,
+                |this, _, cx| {
+                    this.first.worktree = false;
+                    this.first.wt_error = None;
+                    cx.notify();
+                },
+            );
+            return Some(
+                say(None, Some("This chat gets its own worktree".into()), small)
+                    .child(undo)
+                    .into_any_element(),
+            );
+        }
+        None
     }
 
     /// `+12 −4` in the diff colors.
@@ -524,6 +816,83 @@ impl ChatView {
         let starting = facts.is_none();
         let facts = facts.flatten();
         let mut groups: Vec<AnyElement> = Vec::new();
+        let ctx = self.first.ctx.clone();
+        let (worktree, making) = (self.first.worktree, self.first.making);
+        if let Some(say) = self.says(facts.as_ref(), cx) {
+            groups.push(say);
+        }
+        if !ctx.others.is_empty() && !worktree && !making {
+            let head = self.fs_head("Working in this folder now".into_any_element(), vec![], cx);
+            let rows: Vec<AnyElement> = ctx
+                .others
+                .iter()
+                .take(CHATS)
+                .map(|o| {
+                    let id = o.id.clone();
+                    let busy = div()
+                        .text_color(theme.foreground.opacity(0.75))
+                        .child("working")
+                        .into_any_element();
+                    self.fs_row(
+                        format!("fs-other-{}", o.id),
+                        crate::shell::provider_mark(&o.cli, &o.name, 15., cx),
+                        o.title.clone(),
+                        false,
+                        None,
+                        Some(busy),
+                        if o.at > 0 {
+                            ago(o.at, now)
+                        } else {
+                            String::new()
+                        },
+                        ("Open", emit(move || ChatViewEvent::Reveal(id.clone()))),
+                        cx,
+                    )
+                })
+                .collect();
+            let repo = facts
+                .as_ref()
+                .is_some_and(|f| f.kind == "repo" && !f.commits.is_empty());
+            let words = if ctx.others.len() > 1 {
+                "These chats would edit the same files."
+            } else {
+                "Both chats would edit the same files."
+            };
+            let line = div()
+                .px(px(17.))
+                .pr(px(8.))
+                .py(px(7.))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(16.))
+                .gap_y(px(4.))
+                .text_size(px(13.5))
+                .text_color(theme.muted_foreground)
+                .child(div().flex_1().min_w(px(200.)).child(words))
+                .when(repo, |d| {
+                    d.child(self.fs_tb(
+                        "fs-use-wt".into(),
+                        "Use a separate worktree",
+                        false,
+                        true,
+                        cx,
+                        |this, _, cx| {
+                            this.first.worktree = true;
+                            cx.notify();
+                        },
+                    ))
+                });
+            groups.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(head)
+                    .children(rows)
+                    .child(line)
+                    .into_any_element(),
+            );
+        }
         if starting {
             // Its place is kept while git is read.
             let bar = |w: Length| {
@@ -603,6 +972,7 @@ impl ChatView {
                     } else {
                         r.subject.clone()
                     };
+                    let to = self.setup.cwd.join(&r.name).to_string_lossy().into_owned();
                     self.fs_row(
                         format!("fs-repo-{}", r.name),
                         icon(Icon::Folder, 14., theme.muted_foreground).into_any_element(),
@@ -615,7 +985,7 @@ impl ChatView {
                         } else {
                             String::new()
                         },
-                        ("", Go::None),
+                        ("Work here", emit(move || ChatViewEvent::MoveTo(to.clone()))),
                         cx,
                     )
                 })
@@ -768,8 +1138,6 @@ impl ChatView {
                 ("Add to message", Go::Add(NEW_PROJECT.into())),
                 cx,
             );
-            // Cloning and moving the chat have no flow here yet: the rows are shown as in
-            // React, without an action.
             let clone = self.fs_row(
                 "fs-clone".into(),
                 icon(Icon::Branch, 14., theme.muted_foreground).into_any_element(),
@@ -778,7 +1146,7 @@ impl ChatView {
                 Some("As a project of its own".into()),
                 None,
                 String::new(),
-                ("Open", Go::None),
+                ("Open", emit(|| ChatViewEvent::CloneRepo)),
                 cx,
             );
             let other = self.fs_row(
@@ -789,7 +1157,7 @@ impl ChatView {
                 None,
                 None,
                 String::new(),
-                ("Open", Go::None),
+                ("Open", emit(|| ChatViewEvent::ChooseFolder)),
                 cx,
             );
             groups.push(
@@ -800,6 +1168,46 @@ impl ChatView {
                     .child(row)
                     .child(clone)
                     .child(other)
+                    .into_any_element(),
+            );
+        }
+        if !ctx.earlier.is_empty() {
+            let ws = ctx.ws_id.clone();
+            let side = vec![self.fs_button(
+                "fs-all-chats".into(),
+                "All chats".into(),
+                cx,
+                move |_, _, cx| cx.emit(ChatViewEvent::OpenProject(ws.clone())),
+            )];
+            let head = self.fs_head("Earlier chats here".into_any_element(), side, cx);
+            let rows: Vec<AnyElement> = ctx
+                .earlier
+                .iter()
+                .take(CHATS)
+                .map(|h| {
+                    let (ws, id) = (ctx.ws_id.clone(), h.id.clone());
+                    self.fs_row(
+                        format!("fs-earlier-{}", h.id),
+                        crate::shell::provider_mark(&h.cli, &h.name, 15., cx),
+                        h.title.clone(),
+                        false,
+                        None,
+                        None,
+                        ago(h.at, now),
+                        (
+                            "Reopen",
+                            emit(move || ChatViewEvent::Reopen(ws.clone(), id.clone())),
+                        ),
+                        cx,
+                    )
+                })
+                .collect();
+            groups.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(head)
+                    .children(rows)
                     .into_any_element(),
             );
         }
@@ -878,6 +1286,21 @@ mod tests {
     use super::*;
     // `gpui_kit::*` has a `test` of its own.
     use core::prelude::v1::test;
+
+    #[test]
+    fn worktree_branches_are_named_after_the_first_words() {
+        assert_eq!(
+            chat_slug("Fix the login page on Safari please"),
+            "fix-the-login-page-on"
+        );
+        assert_eq!(
+            chat_slug("internationalization localization x"),
+            "internationalization-loc"
+        );
+        assert_eq!(chat_slug("  "), "chat");
+        assert_eq!(chat_slug("???"), "chat");
+        assert_eq!(chat_slug("add_tests now"), "add-tests-now");
+    }
 
     #[test]
     fn rows_add_after_what_is_typed() {

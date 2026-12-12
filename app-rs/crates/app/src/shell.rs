@@ -55,6 +55,7 @@ mod account;
 mod auto_switch;
 mod bench;
 mod empty;
+mod first;
 mod git_button;
 mod handoff;
 mod icons;
@@ -133,6 +134,8 @@ pub struct Shell {
     switch_declined: HashMap<String, String>,
     told_none_left: HashSet<String>,
     switching: HashSet<String>,
+    /// `chatFrom`: where a new chat moved from (its first screen's "Back to …").
+    chat_from: HashMap<String, String>,
     /// The Changes panel's width while its edge is dragged.
     diff_drag: Option<f32>,
     /// The top row's ⋯ menu, open at a point.
@@ -256,6 +259,7 @@ impl Shell {
             switch_declined: HashMap::new(),
             told_none_left: HashSet::new(),
             switching: HashSet::new(),
+            chat_from: HashMap::new(),
             diff_drag: None,
             utility_menu: None,
             pending_slot: None,
@@ -568,8 +572,10 @@ impl Shell {
         let views_dir = wraithgrid_core::paths::current_user_data_dir().join("chats");
         let pane_id = pane.id.clone();
         let view = cx.new(|cx| ChatView::new(pane_id.clone(), setup, views_dir, window, cx));
-        self.subscribe_chat(&view, pane_id, window, cx);
+        self.subscribe_chat(&view, pane_id.clone(), window, cx);
         self.chats.insert(pane.id.clone(), view.clone());
+        let ctx = self.first_ctx(&pane_id, wraithgrid_usage::now_ms());
+        view.update(cx, |v, cx| v.set_first_ctx(ctx, cx));
         view
     }
 
@@ -618,6 +624,8 @@ impl Shell {
                 }
                 ChatViewEvent::Status(status) => {
                     this.chat_states.insert(pane_id.clone(), *status);
+                    // Other first screens say who is working in their folder.
+                    this.refresh_first_screens(cx);
                     this.refresh_project_view(cx);
                     cx.notify();
                 }
@@ -667,6 +675,13 @@ impl Shell {
                     this.continue_as(&pane_id, &to, None, window, cx)
                 }
                 ChatViewEvent::SignIn(id) => this.login(id.clone(), window, cx),
+                e @ (ChatViewEvent::MoveTo(_)
+                | ChatViewEvent::ChooseFolder
+                | ChatViewEvent::CloneRepo
+                | ChatViewEvent::Reopen(..)
+                | ChatViewEvent::OpenProject(_)
+                | ChatViewEvent::Reveal(_)
+                | ChatViewEvent::SendInWorktree(_)) => this.first_event(&pane_id, e, window, cx),
             },
         )
         .detach();
@@ -4593,6 +4608,7 @@ impl Render for Shell {
         let modal: Option<AnyElement> = self.modal.as_ref().map(|m| match m {
             Modal::NewPane(d) => d.clone().into_any_element(),
             Modal::Palette(p) => p.clone().into_any_element(),
+            Modal::Folder(p) => p.clone().into_any_element(),
             Modal::Quit(q) => q.clone().into_any_element(),
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
@@ -5103,6 +5119,8 @@ enum Modal {
     Switch(Entity<auto_switch::AutoSwitchDialog>),
     /// Edit profile, Send feedback (`account.rs`).
     Account(AnyView),
+    /// "Choose another folder…" on a new chat's first screen (`first.rs`).
+    Folder(Entity<crate::folder_picker::FolderPicker>),
 }
 
 /// Where the in-app update is (`update-install.ts` phases); About shows it.

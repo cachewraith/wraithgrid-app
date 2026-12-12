@@ -817,7 +817,7 @@ impl ChatView {
         Some(text)
     }
 
-    fn queue(&mut self, when: SendLater, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn queue(&mut self, when: SendLater, window: &mut Window, cx: &mut Context<Self>) {
         self.x.close_later();
         if let Some(text) = self.take_for_later(window, cx) {
             cx.emit(ChatViewEvent::Queue { text, when });

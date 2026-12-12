@@ -57,6 +57,7 @@ pub use accounts::AccountChoice;
 pub use drafts::delete_draft;
 
 pub use extras::Queued;
+pub use first::{chat_slug, FirstChat, FirstCtx, LimitSay};
 
 const SAVE_DELAY: Duration = Duration::from_millis(800);
 
@@ -108,6 +109,16 @@ pub enum ChatViewEvent {
     ContinueAs(String),
     /// The account chip picked an account that is not signed in.
     SignIn(String),
+    /// The first screen (`FirstScreen.tsx`): move this new chat to a folder (`chatMove`), pick
+    /// one, clone a repository as a new project, reopen an earlier chat (project, pane), show
+    /// a project's chats or another chat, or send the first message in a worktree of its own.
+    MoveTo(String),
+    ChooseFolder,
+    CloneRepo,
+    Reopen(String, String),
+    OpenProject(String),
+    Reveal(String),
+    SendInWorktree(String),
 }
 
 /// The `/`, `$` or `@` menu over the composer (`SlashMenu`): its items, the sigil that opened
@@ -1058,6 +1069,9 @@ impl ChatView {
         }
         // Reply quotes go first, as markdown blockquotes (#164); handed-in reports after.
         let text = self.x.take_message(&typed);
+        if self.send_in_worktree(&text, window, cx) {
+            return;
+        }
         if !self.ready() {
             if let Some(s) = self.session.take() {
                 s.stop();
