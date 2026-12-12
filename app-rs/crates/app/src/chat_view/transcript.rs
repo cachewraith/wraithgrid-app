@@ -290,9 +290,36 @@ impl ChatView {
                         )
                     })
             });
+        // "Rewind to here" beside the message, on hover (`ChatView.tsx` RewindButton).
+        let group = SharedString::from(format!("um-{id}"));
+        let (rw_id, rw_text) = (id.to_string(), text.to_string());
+        let rewind = div()
+            .id(SharedString::from(format!("rewind-{id}")))
+            .a11y_button("Rewind to here")
+            .flex_none()
+            .size(px(24.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_sm()
+            .cursor_pointer()
+            .opacity(0.)
+            .group_hover(group.clone(), |s| s.opacity(1.))
+            .hover(|d| d.bg(theme.secondary))
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Rewind to here").build(window, cx)
+            })
+            .child(super::ic::ic("Rewind", 13., theme.muted_foreground))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open_rewind(rw_id.clone(), rw_text.clone(), cx)
+            }));
         div()
+            .group(group)
             .flex()
             .justify_end()
+            .items_start()
+            .gap_1()
+            .child(rewind)
             .child(
                 div()
                     .max_w(relative(0.85))

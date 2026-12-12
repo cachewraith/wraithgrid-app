@@ -349,6 +349,21 @@ impl Shell {
         })
         .detach();
         self._git_task = Some(self.start_git_poll(cx));
+        // Rewind checkpoints older than Settings keeps them: shortly after start, then daily.
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(60))
+                .await;
+            loop {
+                if this.update(cx, |this, _| this.prune_checkpoints()).is_err() {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_secs(24 * 60 * 60))
+                    .await;
+            }
+        })
+        .detach();
         let host = self.host.clone();
         self._poll = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -699,6 +714,21 @@ impl Shell {
                 }
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
+                ChatViewEvent::Rewound => {
+                    // A new session from here: nothing to resume.
+                    let id = pane_id.clone();
+                    this.update(cx, |c| {
+                        for p in c
+                            .workspaces
+                            .iter_mut()
+                            .flat_map(|w| w.panes.iter_mut())
+                            .filter(|p| p.id == id)
+                        {
+                            p.chat_session_id = None;
+                            p.has_conversation = false;
+                        }
+                    });
+                }
             },
         )
         .detach();
@@ -1895,6 +1925,24 @@ impl Shell {
 
     /// `deleteChat`: an open chat is stopped and not archived; a History one is removed. Its
     /// saved view goes either way; the CLI's own session files stay.
+    /// `checkpointKeepDays` (0 keeps them): over every chat's folder here.
+    fn prune_checkpoints(&self) {
+        let c = self.config();
+        let days = wraithgrid_core::prefs::number(&c.settings.prefs, "checkpointKeepDays");
+        let home = home_dir();
+        let mut dirs: Vec<std::path::PathBuf> = c
+            .workspaces
+            .iter()
+            .filter(|w| w.machine_id.is_none())
+            .flat_map(|w| w.panes.iter().chain(w.history.iter().map(|h| &h.pane)))
+            .filter(|p| !p.shell)
+            .map(|p| wraithgrid_core::paths::resolve_user_path(&p.cwd, &home))
+            .collect();
+        dirs.sort();
+        dirs.dedup();
+        crate::chat_view::prune_checkpoints(dirs, days);
+    }
+
     fn delete_chat(&mut self, ws_id: &str, pane_id: &str, cx: &mut Context<Self>) {
         let open = self
             .config()
@@ -1905,6 +1953,19 @@ impl Shell {
             return self.drop_pane(pane_id, false, cx);
         }
         let (ws, id) = (ws_id.to_string(), pane_id.to_string());
+        // Its rewind checkpoints go with it.
+        if let Some(h) = self
+            .config()
+            .workspaces
+            .iter()
+            .flat_map(|w| &w.history)
+            .find(|h| h.pane.id == id)
+        {
+            crate::chat_view::forget_checkpoints(
+                wraithgrid_core::paths::resolve_user_path(&h.pane.cwd, &home_dir()),
+                id.clone(),
+            );
+        }
         self.update(cx, |c| {
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws) {
                 w.history.retain(|h| h.pane.id != id);
