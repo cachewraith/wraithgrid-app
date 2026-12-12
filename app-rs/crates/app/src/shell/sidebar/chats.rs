@@ -1055,6 +1055,20 @@ impl Shell {
             .child(div().flex().gap(px(1.)).children(buttons))
             .opacity(if menu_open { 1. } else { 0. })
             .group_hover(group.clone(), |s| s.opacity(1.));
+        // The highlight comes in over 120ms when a chat is picked (`.side-ind`, --side-t and
+        // --side-ease), instead of jumping; cards keep their own lift.
+        let row = if on && style != SidebarStyle::Cards {
+            let fill = p.tx;
+            row.with_animation(
+                SharedString::from(format!("sel-{id}")),
+                Animation::new(std::time::Duration::from_millis(120))
+                    .with_easing(crate::motion::ui_ease()),
+                move |d, t| d.bg(fill.opacity(0.09 * t)),
+            )
+            .into_any_element()
+        } else {
+            row.into_any_element()
+        };
         div()
             .group(group)
             .relative()

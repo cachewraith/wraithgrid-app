@@ -2091,10 +2091,13 @@ impl Shell {
                 Some((format!("Restart to update to v{}", release.version), true))
             }
             UpdateState::Installing(v) => Some((format!("Installing v{v}…"), false)),
-            UpdateState::Error(e) | UpdateState::Failed { error: e, .. } => {
-                Some((format!("Update failed: {e}"), false))
-            }
-            UpdateState::Idle | UpdateState::Checking | UpdateState::Current(_) => None,
+            // An update that was asked for and failed says so; a background check that
+            // could not reach GitHub stays quiet, as in the Tauri app (About shows it).
+            UpdateState::Failed { error: e, .. } => Some((format!("Update failed: {e}"), false)),
+            UpdateState::Error(_)
+            | UpdateState::Idle
+            | UpdateState::Checking
+            | UpdateState::Current(_) => None,
         }
     }
 
@@ -4710,7 +4713,7 @@ impl Render for Shell {
                         .inset_0()
                         .flex()
                         .justify_center()
-                        .pt(px(90.))
+                        .pt(px(64.))
                         .bg(hsla(0., 0., 0., 0.45))
                         .on_mouse_down(
                             MouseButton::Left,

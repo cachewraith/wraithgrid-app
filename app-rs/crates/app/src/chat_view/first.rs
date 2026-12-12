@@ -249,7 +249,9 @@ impl ChatView {
                     .id(SharedString::from(format!("fs-rows-{}", self.pane_id)))
                     .flex_1()
                     .min_h_0()
-                    .mt(px(22.))
+                    // 22px under the box (`.fs-rows`), of which the box's own 16px bottom
+                    // padding is already drawn.
+                    .mt(px(6.))
                     .overflow_y_scroll()
                     .child(
                         div()
@@ -389,7 +391,7 @@ impl ChatView {
             .group(group.clone())
             .when(clickable, |d| d.a11y_button(format!("{name}. {go_label}")))
             .w_full()
-            .h(px(34.))
+            .h(px(34. * crate::theme::density(cx)))
             .px(px(17.))
             .flex()
             .items_center()
@@ -766,12 +768,38 @@ impl ChatView {
                 ("Add to message", Go::Add(NEW_PROJECT.into())),
                 cx,
             );
+            // Cloning and moving the chat have no flow here yet: the rows are shown as in
+            // React, without an action.
+            let clone = self.fs_row(
+                "fs-clone".into(),
+                icon(Icon::Branch, 14., theme.muted_foreground).into_any_element(),
+                "Clone a repository…".into(),
+                false,
+                Some("As a project of its own".into()),
+                None,
+                String::new(),
+                ("Open", Go::None),
+                cx,
+            );
+            let other = self.fs_row(
+                "fs-other-folder".into(),
+                icon(Icon::Folder, 14., theme.muted_foreground).into_any_element(),
+                "Choose another folder…".into(),
+                false,
+                None,
+                None,
+                String::new(),
+                ("Open", Go::None),
+                cx,
+            );
             groups.push(
                 div()
                     .flex()
                     .flex_col()
                     .child(head)
                     .child(row)
+                    .child(clone)
+                    .child(other)
                     .into_any_element(),
             );
         }
@@ -820,7 +848,7 @@ impl ChatView {
         let n = groups.len();
         div()
             .w_full()
-            .max_w(px(CHAT_COL + 40.))
+            .max_w(px(CHAT_COL))
             .flex()
             .flex_col()
             .children(groups.into_iter().enumerate().map(|(i, g)| {

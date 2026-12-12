@@ -81,6 +81,17 @@ pub struct AccentColor(pub Hsla);
 
 impl Global for AccentColor {}
 
+/// The theme's spacing scale (`--dens`: 0.85 compact, 1 comfortable, 1.15 spacious).
+#[derive(Clone, Copy)]
+pub struct Density(pub f32);
+
+impl Global for Density {}
+
+/// `--dens`, for row heights and paddings written as `calc(Npx * var(--dens))`.
+pub fn density(cx: &App) -> f32 {
+    cx.try_global::<Density>().map_or(1., |d| d.0)
+}
+
 pub fn chat_colors(cx: &App) -> ChatColors {
     cx.try_global::<ChatColors>()
         .copied()
@@ -150,6 +161,9 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
         t.list_active = hsla(c.selection);
         t.scrollbar_thumb = hsla(c.line_strong);
         t.window_border = hsla(c.frame);
+        // `.sw`: the track a faint tint of the text, the knob white (on: the accent track).
+        t.switch = hsla(c.text).opacity(0.17);
+        t.switch_thumb = white();
         // Markdown tables read like the Tauri app's: no fills, hairlines between rows, a muted
         // header row.
         t.table = hsla(c.bg).opacity(0.);
@@ -160,6 +174,7 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
         t.table_row_border = hsla(c.line);
     });
     cx.set_global(AccentColor(hsla(c.accent_fill)));
+    cx.set_global(Density(r.style.density_scale));
     cx.set_global(ChatColors {
         user_bubble: hsla(c.user_bubble),
         code_block: hsla(c.code_block),

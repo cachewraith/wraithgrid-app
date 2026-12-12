@@ -570,6 +570,7 @@ impl SettingsView {
         .child(div().flex().flex_wrap().gap_2().children(cards))
         .child(
             Switch::new("theme-follow")
+                .color(crate::theme::accent(cx))
                 .checked(follow)
                 .label("Follow the OS light or dark setting")
                 .on_click(cx.listener(move |this, on: &bool, _, cx| {

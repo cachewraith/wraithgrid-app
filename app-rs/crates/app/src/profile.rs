@@ -1102,6 +1102,7 @@ impl Render for FeedbackDialog {
                     )
                     .child(
                         Switch::new("fb-system")
+                            .color(crate::theme::accent(cx))
                             .checked(self.system)
                             .on_click(cx.listener(|this, v: &bool, _, cx| {
                                 this.system = *v;

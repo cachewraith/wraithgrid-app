@@ -748,6 +748,7 @@ impl ModsView {
             )
             .child(
                 Switch::new(SharedString::from(format!("enabled-{k_toggle}")))
+                    .color(crate::theme::accent(cx))
                     .checked(row.info.enabled)
                     .accessibility_label(format!("{name} enabled"))
                     .on_click(cx.listener(move |this, _: &bool, _, cx| {

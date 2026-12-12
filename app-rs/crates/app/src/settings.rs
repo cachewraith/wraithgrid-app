@@ -722,24 +722,23 @@ impl SettingsView {
         let label = current
             .and_then(|i| options.get(i).cloned())
             .unwrap_or_default();
-        let (fill, fill2, fa, theme) = (fill(cx), fill2(cx), faint(cx), cx.theme().clone());
+        let (fill, fill2, theme) = (fill(cx), fill2(cx), cx.theme().clone());
         let button_id = id.clone();
         let button = div()
             .id(id.clone())
             .role(Role::ComboBox)
             .aria_label(aria)
             .aria_expanded(open)
-            .min_w(z(132.))
-            .max_w(z(240.))
-            .h(z(30.))
+            .w(z(220.))
+            .h(z(34.))
             .pl(z(10.))
-            .pr(z(8.))
+            .pr(z(10.))
             .flex()
             .items_center()
-            .gap(z(8.))
-            .rounded(z(6.))
+            .gap(z(12.))
+            .rounded(z(8.))
             .bg(if open { fill2 } else { fill })
-            .text_size(z(13.))
+            .text_size(z(13.5))
             .when(enabled, |d| {
                 d.cursor_pointer()
                     .hover(move |d| d.bg(fill2))
@@ -753,7 +752,12 @@ impl SettingsView {
                     }))
             })
             .child(div().flex_1().min_w(px(0.)).truncate().child(label))
-            .child(icon(PageIcon::Chevron, 12., fa, theme.background));
+            .child(icon(
+                PageIcon::Chevron,
+                12.,
+                theme.foreground,
+                theme.background,
+            ));
         let on_pick = Rc::new(on_pick);
         let menu = open.then(|| {
             let size = window.viewport_size();
@@ -788,7 +792,7 @@ impl SettingsView {
                 .id("pick-list")
                 .role(Role::ListBox)
                 .occlude()
-                .min_w(z(160.))
+                .min_w(z(220.))
                 .max_h(z(320.))
                 .overflow_y_scroll()
                 .p(z(4.))
@@ -857,6 +861,7 @@ impl SettingsView {
                     off,
                     false,
                     Switch::new(SharedString::from(format!("pref-{key}")))
+                        .color(crate::theme::accent(cx))
                         .checked(on)
                         .on_click(cx.listener(move |this, v: &bool, _, cx| {
                             this.set_pref(key, Value::Bool(*v), cx)
@@ -935,9 +940,9 @@ impl SettingsView {
         let query = self.query(cx);
         let sec_title = |t: &'static str| {
             div()
-                .text_size(z(13.))
+                .text_size(z(13.5))
                 .font_weight(FontWeight::SEMIBOLD)
-                .mb(z(2.))
+                .mb(z(6.))
                 .child(t)
         };
         if !query.is_empty() {
@@ -1000,7 +1005,7 @@ impl SettingsView {
         for s in page.sections {
             out.push(
                 div()
-                    .mt(z(24.))
+                    .mt(z(28.))
                     .flex()
                     .flex_col()
                     .when_some(s.title, |d, t| d.child(sec_title(t)))
@@ -1045,12 +1050,12 @@ impl SettingsView {
                     .role(Role::Tab)
                     .aria_label(p.label)
                     .aria_selected(on)
-                    .h(z(30.))
+                    .h(z(34.))
                     .px(z(10.))
                     .flex()
                     .items_center()
                     .gap(z(9.))
-                    .rounded(z(6.))
+                    .rounded(z(8.))
                     .cursor_pointer()
                     .text_size(z(13.))
                     .text_color(if on {
@@ -1334,6 +1339,7 @@ fn set_row(
     cx: &App,
 ) -> AnyElement {
     let title: SharedString = title.into();
+    let dens = crate::theme::density(cx);
     let text = div()
         .flex_1()
         .min_w(px(0.))
@@ -1363,8 +1369,8 @@ fn set_row(
         .role(Role::Group)
         .aria_label(title)
         .when_some(desc, |d, desc| d.aria_description(desc))
-        .min_h(z(48.))
-        .py(z(8.))
+        .min_h(z(53. * dens))
+        .py(z(8. * dens))
         .flex()
         .when(stack, |d| d.flex_col().gap(z(8.)))
         .when(!stack, |d| d.items_center().gap(z(20.)))

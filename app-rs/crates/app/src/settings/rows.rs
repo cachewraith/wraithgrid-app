@@ -117,6 +117,7 @@ impl SettingsView {
                 false,
                 false,
                 Switch::new("notify-panes")
+                    .color(crate::theme::accent(cx))
                     .checked(notify)
                     .on_click(cx.listener(|this, v: &bool, _, cx| {
                         let v = *v;
@@ -190,6 +191,7 @@ impl SettingsView {
                     })
                     .child(
                         Switch::new("quiet-hours")
+                            .color(crate::theme::accent(cx))
                             .checked(on)
                             .on_click(cx.listener(|this, v: &bool, _, cx| {
                                 let v = if *v { "on" } else { "off" };
@@ -368,6 +370,7 @@ impl SettingsView {
                 false,
                 false,
                 Switch::new("gpu-terminal")
+                    .color(crate::theme::accent(cx))
                     .checked(s.gpu_terminal)
                     .on_click(cx.listener(|this, v: &bool, _, cx| {
                         let v = *v;

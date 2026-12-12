@@ -20,6 +20,8 @@ use wraithgrid_core::args::{format_args, parse_args};
 use wraithgrid_core::config::Config;
 use wraithgrid_core::config::Pane;
 use wraithgrid_core::paths::{contract_home, home_dir, resolve_user_path, worktrees_root};
+use wraithgrid_core::shortcuts::binding_hint;
+use wraithgrid_core::types::ShortcutId;
 use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
 
 use crate::a11y::A11y as _;
@@ -115,7 +117,8 @@ fn header(
     on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Div {
-    let theme = cx.theme().clone();
+    let theme = cx.theme();
+    let (hov, mu) = (fill2(theme), theme.muted_foreground);
     div()
         .flex()
         .items_center()
@@ -123,7 +126,8 @@ fn header(
         .child(
             div()
                 .flex_1()
-                .text_base()
+                .text_size(px(17.))
+                .line_height(px(24.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title.into()),
         )
@@ -131,20 +135,62 @@ fn header(
             div()
                 .id("dialog-close")
                 .a11y_button("Close dialog (Esc)")
-                .size(px(24.))
+                .size(px(28.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_md()
+                .rounded(px(8.))
                 .cursor_pointer()
-                .text_color(theme.muted_foreground)
-                .hover(|d| d.bg(theme.secondary))
+                .hover(move |d| d.bg(hov))
                 .tooltip(|window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new("Close (Esc)").build(window, cx)
                 })
-                .child("✕")
+                .child(ic("Close", 16., mu))
                 .on_click(on_close),
         )
+}
+
+/// A React `Icon<name>` (`icons.tsx`) at `size` px in `color`.
+fn ic(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match crate::icons::react(name, px(size), color) {
+        Some(svg) => svg.into_any_element(),
+        None => div().size(px(size)).flex_none().into_any_element(),
+    }
+}
+
+/// `--fill`, `--fill2` (`--sel`) and `--hair`: the text colour, faintly.
+fn fill(theme: &gpui_kit::component::Theme) -> Hsla {
+    theme.foreground.opacity(0.055)
+}
+fn fill2(theme: &gpui_kit::component::Theme) -> Hsla {
+    theme.foreground.opacity(0.1)
+}
+fn hair(theme: &gpui_kit::component::Theme) -> Hsla {
+    theme.foreground.opacity(0.08)
+}
+
+/// A name's first letter in a quiet circle (`Initial`).
+fn initial_mark(name: &str, size: f32, cx: &App) -> Div {
+    let theme = cx.theme();
+    let letter = name
+        .trim()
+        .chars()
+        .next()
+        .map_or("?".to_string(), |c| c.to_uppercase().to_string());
+    div()
+        .size(px(size))
+        .flex_none()
+        .rounded_full()
+        .bg(theme.muted)
+        .border_1()
+        .border_color(theme.input)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px((size * 0.48).round()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.foreground)
+        .child(letter)
 }
 
 /// The frame every dialog is drawn in.
@@ -168,9 +214,9 @@ fn frame(
         .flex()
         .flex_col()
         .gap_3()
-        .rounded_lg()
+        .rounded(px(12.))
         .border_1()
-        .border_color(theme.border)
+        .border_color(theme.foreground.opacity(0.1))
         .bg(theme.popover)
         .shadow_lg()
 }
@@ -185,23 +231,29 @@ fn button(
 ) -> Stateful<Div> {
     let theme = cx.theme().clone();
     let label = label.into();
+    let (fg, quiet) = (theme.foreground, fill(&theme));
     div()
         .id(id)
         .a11y_button(label.clone())
-        .px_3()
-        .py_1()
-        .rounded_md()
+        .h(px(32.))
+        .px(px(14.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
         .flex_shrink_0()
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
         .when(primary, |d| {
             d.bg(theme.primary).text_color(theme.primary_foreground)
         })
-        .when(!primary, |d| d.border_1().border_color(theme.border))
+        .when(!primary, |d| d.text_color(theme.muted_foreground))
         .when(enabled, |d| {
             d.cursor_pointer().hover(move |d| {
                 if primary {
                     d.bg(theme.primary_hover)
                 } else {
-                    d.bg(theme.secondary)
+                    d.bg(quiet).text_color(fg)
                 }
             })
         })
@@ -231,8 +283,9 @@ fn error_line(id: &'static str, text: String, cx: &App) -> Stateful<Div> {
 /// A field's label (`.lbl`).
 fn label(text: &'static str, cx: &App) -> Div {
     div()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().foreground)
         .child(text)
 }
 
@@ -303,7 +356,131 @@ fn account_chip(a: &AccountChoice, on: bool, enabled: bool, cx: &App) -> Statefu
                     .child("not signed in"),
             )
         })
-        .when(on, |d| d.child(div().text_color(theme.ring).child("✓")))
+        .when(on, |d| d.child(ic("Check", 14., theme.foreground)))
+}
+
+/// An account in New chat's list (`np-acct`): its initial, name and CLI, a check when picked.
+fn account_row(a: &AccountChoice, on: bool, enabled: bool, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    let (hover, sel) = (fill(theme), fill2(theme));
+    div()
+        .id(SharedString::from(format!("acct-{}", a.id)))
+        .role(Role::RadioButton)
+        .aria_label(format!(
+            "{} {}{}",
+            a.name,
+            a.cli.spec().provider_label,
+            if a.signed_in { "" } else { ", not signed in" }
+        ))
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .h(px(36.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .min_w_0()
+        .rounded(px(7.))
+        .when(on, |d| d.bg(sel))
+        .when(enabled && !on, |d| d.hover(move |d| d.bg(hover)))
+        .when(enabled, |d| d.cursor_pointer())
+        .when(!enabled, |d| d.opacity(0.5))
+        .child(initial_mark(&a.name, 20., cx))
+        .child(
+            div()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(a.name.clone()),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(theme.muted_foreground)
+                .whitespace_nowrap()
+                .child(a.cli.as_str()),
+        )
+        .when(!a.signed_in, |d| {
+            d.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme.warning)
+                    .whitespace_nowrap()
+                    .child("not signed in"),
+            )
+        })
+        .child(div().flex_1())
+        .when(on, |d| d.child(ic("Check", 16., theme.foreground)))
+}
+
+/// New chat's folder (`np-folder`): a filled row with its icon, the folder's name and parent,
+/// its branch and "Change", which opens the folder picker.
+fn folder_button(
+    folder: &str,
+    branch: Option<String>,
+    bad: bool,
+    on_change: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let (bg, bg_hover) = (fill(theme), fill2(theme));
+    let shown = if folder.trim().is_empty() {
+        "~"
+    } else {
+        folder.trim()
+    };
+    let (name, parent) = wraithgrid_core::folders::split_folder(shown);
+    div()
+        .id("np-folder")
+        .a11y_button(format!("Folder {shown}. Change"))
+        .h(px(44.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .min_w_0()
+        .rounded(px(10.))
+        .bg(bg)
+        .when(bad, |d| {
+            d.border_1().border_color(theme.danger.opacity(0.55))
+        })
+        .cursor_pointer()
+        .hover(move |d| d.bg(bg_hover))
+        .child(ic("Folder", 16., theme.foreground))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_baseline()
+                .gap(px(8.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name),
+                )
+                .when(!parent.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(theme.muted_foreground)
+                            .child(wraithgrid_core::folders::middle_truncate(&parent, 48)),
+                    )
+                }),
+        )
+        .children(branch.map(|b| branch_badge(&b, cx)))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.))
+                .text_color(theme.muted_foreground)
+                .child("Change"),
+        )
+        .on_click(on_change)
 }
 
 /// The chosen folder, checked off the UI thread: it exists, and its git branch.
@@ -350,13 +527,16 @@ fn branch_badge(branch: &str, cx: &App) -> Div {
     let theme = cx.theme();
     div()
         .flex_shrink_0()
-        .px_2()
+        .max_w(px(160.))
+        .px(px(7.))
         .py(px(1.))
-        .rounded_md()
-        .bg(theme.secondary)
-        .text_xs()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(11.))
         .text_color(theme.muted_foreground)
-        .child(format!("⑂ {branch}"))
+        .child(ic("Branch", 12., theme.muted_foreground))
+        .child(div().min_w_0().truncate().child(branch.to_string()))
 }
 
 /// The folder field and its "Choose…" button (the in-app picker), with the folder's branch.
@@ -503,7 +683,6 @@ impl NewPaneDialog {
                 }
             },
         ));
-        window.focus(&folder_state.focus_handle(cx), cx);
         let shell_name = if s.shell_path.is_empty() {
             if cfg!(windows) {
                 "PowerShell".into()
@@ -518,7 +697,9 @@ impl NewPaneDialog {
                 .to_string()
         };
         let mut dialog = NewPaneDialog {
-            focus: ModalFocus::child_first(),
+            // The folder is a button that opens the picker (`np-folder`): the dialog itself
+            // takes the keys, so Enter starts and Esc cancels.
+            focus: ModalFocus::new(),
             accounts: account_choices(config),
             shell: config.accounts.is_empty(),
             account,
@@ -755,8 +936,8 @@ impl Render for NewPaneDialog {
         let accounts: AnyElement = if self.accounts.is_empty() {
             div()
                 .p_2()
-                .rounded_md()
-                .bg(theme.secondary)
+                .rounded(px(8.))
+                .bg(fill(&theme))
                 .flex()
                 .flex_wrap()
                 .items_center()
@@ -777,13 +958,18 @@ impl Render for NewPaneDialog {
         } else {
             let shell = self.shell;
             div()
+                .id("np-accts")
+                .role(Role::RadioGroup)
+                .aria_label("Account")
+                .max_h(px(168.))
+                .overflow_y_scroll()
                 .flex()
-                .flex_wrap()
-                .gap_2()
+                .flex_col()
+                .gap(px(2.))
                 .children(self.accounts.iter().map(|a| {
                     let id = a.id.clone();
                     let on = !shell && self.account.as_ref() == Some(&a.id);
-                    account_chip(a, on, !shell, cx).when(!shell, |d| {
+                    account_row(a, on, !shell, cx).when(!shell, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             this.account = Some(id.clone());
                             cx.notify();
@@ -793,6 +979,7 @@ impl Render for NewPaneDialog {
                 .into_any_element()
         };
         let current = self.folder_text(cx);
+        let hover = fill(&theme);
         let recent = self
             .recent
             .iter()
@@ -801,21 +988,28 @@ impl Render for NewPaneDialog {
             .enumerate()
             .map(|(i, f)| {
                 let folder = f.clone();
-                let name = wraithgrid_core::paths::base_name(f);
+                let (name, parent) = wraithgrid_core::folders::split_folder(f);
                 div()
                     .id(SharedString::from(format!("recent-{i}")))
                     .a11y_button(f.clone())
-                    .px_2()
-                    .py(px(2.))
-                    .rounded_md()
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded(px(7.))
                     .flex()
-                    .gap_1()
-                    .text_xs()
-                    .bg(theme.secondary)
+                    .items_baseline()
+                    .gap(px(8.))
+                    .min_w_0()
                     .cursor_pointer()
-                    .hover(|d| d.bg(theme.secondary_active))
-                    .child(div().font_weight(FontWeight::MEDIUM).child(name))
-                    .child(div().text_color(theme.muted_foreground).child(f.clone()))
+                    .hover(move |d| d.bg(hover))
+                    .child(div().flex_none().text_size(px(12.5)).child(name))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(theme.muted_foreground)
+                            .child(wraithgrid_core::folders::middle_truncate(&parent, 56)),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_folder(folder.clone(), window, cx);
                     }))
@@ -840,28 +1034,15 @@ impl Render for NewPaneDialog {
         .collect::<Vec<_>>()
         .join(" · ");
         let busy = self.busy;
-        let dialog = frame("new-pane-dialog", title, 560., window, cx)
-            .track_focus(&focus)
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                match e.keystroke.key.as_str() {
-                    "escape" => cx.emit(NewPaneEvent::Cancel),
-                    // Enter anywhere in it starts (a one-line field passes Enter on).
-                    "enter" => this.start(cx),
-                    _ => return,
-                }
-                cx.stop_propagation();
-            }))
-            .child(header(
-                title,
-                cx.listener(|_, _, _, cx| cx.emit(NewPaneEvent::Cancel)),
-                cx,
-            ))
-            .child(label("Account", cx))
-            .child(accounts)
+        let folder_field = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
             .child(label("Folder", cx))
-            .child(folder_row(
-                &self.folder,
+            .child(folder_button(
+                &current,
                 check.as_ref().and_then(|c| c.branch.clone()),
+                check.as_ref().is_some_and(|c| c.error.is_some()),
                 cx.listener(|this, _, window, cx| {
                     let folder = this.folder.clone();
                     Picking::open(
@@ -885,69 +1066,131 @@ impl Render for NewPaneDialog {
                 ))
             })
             .when(!recent.is_empty(), |d| {
-                d.child(div().flex().flex_wrap().gap_1().children(recent))
+                d.child(div().flex().flex_col().gap(px(1.)).children(recent))
+            });
+        let (mu, fg) = (theme.muted_foreground, theme.foreground);
+        // `np-more-i`: turned up while closed, as in the React dialog.
+        let chevron = crate::icons::react("Chevron", px(14.), mu).map(|svg| {
+            if self.more {
+                svg.into_any_element()
+            } else {
+                svg.with_transformation(Transformation::rotate(radians(
+                    -std::f32::consts::FRAC_PI_2,
+                )))
+                .into_any_element()
+            }
+        });
+        let more = div()
+            .id("more")
+            .role(Role::Button)
+            .aria_label("More options")
+            .aria_expanded(self.more)
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .pl(px(2.))
+            .pr(px(6.))
+            .py(px(4.))
+            .text_size(px(12.5))
+            .text_color(mu)
+            .cursor_pointer()
+            .hover(move |d| d.text_color(fg))
+            .children(chevron)
+            .child("More options")
+            .when(!self.more && !more_on.is_empty(), |d| {
+                d.child(div().text_color(fg).child(more_on))
             })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.more = !this.more;
+                cx.notify();
+            }));
+        let body = div()
+            .px(px(24.))
+            .pt(px(16.))
+            .pb(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(16.))
             .child(
                 div()
-                    .id("more")
-                    .role(Role::Button)
-                    .aria_label("More options")
-                    .aria_expanded(self.more)
                     .flex()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .cursor_pointer()
-                    .child(if self.more {
-                        "▾ More options"
-                    } else {
-                        "▸ More options"
-                    })
-                    .when(!self.more && !more_on.is_empty(), |d| {
-                        d.child(div().text_color(theme.foreground).child(more_on))
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.more = !this.more;
-                        cx.notify();
-                    })),
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(label("Account", cx))
+                    .child(accounts),
             )
-            .when(self.more, |d| self.more_options(d, cx))
+            .child(folder_field)
+            .child(div().flex().child(more))
+            .when(self.more, |d| {
+                let opts = div()
+                    .id("np-more-bd")
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .mt(px(-6.));
+                d.child(self.more_options(opts, cx))
+            })
             .when_some(self.error.clone(), |d, e| {
                 d.child(error_line("np-error", e, cx))
-            })
+            });
+        let footer = div()
+            .px(px(24.))
+            .pt(px(12.))
+            .pb(px(14.))
+            .border_t_1()
+            .border_color(hair(&theme))
+            .flex()
+            .items_center()
+            .gap_2()
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(hint("Enter to start · Esc to cancel", cx)),
-                    )
-                    .child(
-                        button("cancel", "Cancel", false, true, cx)
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(NewPaneEvent::Cancel))),
-                    )
-                    .child(
-                        button(
-                            "start",
-                            if self.busy {
-                                "Creating worktree…"
-                            } else if !self.shell {
-                                "Start chat"
-                            } else {
-                                "Create pane"
-                            },
-                            true,
-                            can_start,
-                            cx,
-                        )
-                        .when(can_start, |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| this.start(cx)))
-                        }),
-                    ),
+                    .flex_1()
+                    .text_size(px(12.5))
+                    .text_color(mu)
+                    .child("Enter to start · Esc to cancel"),
             )
+            .child(
+                button("cancel", "Cancel", false, true, cx)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(NewPaneEvent::Cancel))),
+            )
+            .child(
+                button(
+                    "start",
+                    if self.busy {
+                        "Creating worktree…"
+                    } else if !self.shell {
+                        "Start chat"
+                    } else {
+                        "Create pane"
+                    },
+                    true,
+                    can_start,
+                    cx,
+                )
+                .when(can_start, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.start(cx)))
+                }),
+            );
+        let dialog = frame("new-pane-dialog", title, 560., window, cx)
+            .p_0()
+            .gap_0()
+            .track_focus(&focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                match e.keystroke.key.as_str() {
+                    "escape" => cx.emit(NewPaneEvent::Cancel),
+                    // Enter anywhere in it starts (a one-line field passes Enter on).
+                    "enter" => this.start(cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(div().px(px(24.)).pt(px(24.)).pb(px(8.)).child(header(
+                title,
+                cx.listener(|_, _, _, cx| cx.emit(NewPaneEvent::Cancel)),
+                cx,
+            )))
+            .child(body)
+            .child(footer)
             .into_any_element();
         // A worktree being made must not be lost to a click beside the dialog.
         if busy {
@@ -1105,25 +1348,26 @@ fn toggle_row(
                         .child(explain),
                 ),
         )
-        .child(switch(on, &theme))
+        .child(switch(on, crate::theme::accent(cx), &theme))
 }
 
-/// An on/off switch drawn like the Electron app's `.sw`.
-fn switch(on: bool, theme: &gpui_kit::component::Theme) -> impl IntoElement {
+/// An on/off switch drawn like the React app's `.sw`: a faint track, the accent when on, a
+/// white knob.
+fn switch(on: bool, accent: Hsla, theme: &gpui_kit::component::Theme) -> impl IntoElement {
     div()
-        .w(px(30.))
-        .h(px(18.))
+        .w(px(38.))
+        .h(px(23.))
         .flex_shrink_0()
         .p(px(2.))
         .rounded_full()
         .flex()
         .when(on, |d| d.justify_end())
-        .bg(if on { theme.primary } else { theme.border })
-        .child(div().size(px(14.)).rounded_full().bg(if on {
-            theme.primary_foreground
+        .bg(if on {
+            accent
         } else {
-            theme.muted_foreground
-        }))
+            theme.foreground.opacity(0.17)
+        })
+        .child(div().size(px(19.)).rounded_full().bg(white()))
 }
 
 // ---- Command palette -----------------------------------------------------------------------
@@ -1210,11 +1454,78 @@ impl Group {
     }
 }
 
+/// What a palette row shows before its label (`cp-ic`).
+#[derive(Clone)]
+enum Mark {
+    /// A React `Icon<name>`.
+    Icon(&'static str),
+    /// A name's initial (`Initial`): an account, or `$` for a shell.
+    Initial(String),
+}
+
 struct Item {
     group: Group,
     label: String,
     detail: String,
     action: Does,
+    mark: Mark,
+    /// Its shortcut, as written (`kbd`).
+    hint: String,
+}
+
+/// The icon React's palette gives a row (`CommandPalette.tsx`).
+fn mark_for(action: &Does) -> Mark {
+    let name = match action {
+        Does::Run(a) => match a {
+            PaletteAction::FocusPane { .. } => "Chat",
+            PaletteAction::Project(_) => "Folder",
+            PaletteAction::Preview(_) => "Globe",
+            PaletteAction::NewPane => "Compose",
+            PaletteAction::NewTerminal => "Terminal",
+            PaletteAction::ToggleZoom => "Zoom",
+            PaletteAction::ClosePane => "Close",
+            PaletteAction::Settings => "Settings",
+            PaletteAction::Accounts => "UserPlus",
+            PaletteAction::Changes => "Diff",
+            PaletteAction::Usage => "Gauge",
+            PaletteAction::Mods => "Mods",
+            PaletteAction::Scheduled => "Clock",
+            PaletteAction::SwitchBranch | PaletteAction::BranchPane | PaletteAction::OpenBranch => {
+                "Branch"
+            }
+            PaletteAction::Shortcuts => "Keyboard",
+        },
+        Does::Command(c) => match c {
+            PaletteCommand::NewProject => "Folder",
+            PaletteCommand::Team { start: true, .. } => "Play",
+            PaletteCommand::Team { start: false, .. } => "Stop",
+            PaletteCommand::NewScheduledJob => "Clock",
+            PaletteCommand::ToggleSidebar => "Sidebar",
+            PaletteCommand::SetTheme { dark: true } => "Moon",
+            PaletteCommand::SetTheme { dark: false } => "Sun",
+            PaletteCommand::NewPaneAs { .. } => "Chat",
+        },
+        Does::SwitchProject => "Sidebar",
+    };
+    Mark::Icon(name)
+}
+
+/// The shortcut a row's command has in the keymap, as written ("Ctrl+Shift+N").
+fn hint_for(action: &Does, keys: &[(ShortcutId, String)]) -> String {
+    let id = match action {
+        Does::Run(PaletteAction::NewPane) => ShortcutId::NewPane,
+        Does::Run(PaletteAction::Changes) => ShortcutId::Diff,
+        Does::Run(PaletteAction::Shortcuts) => ShortcutId::Shortcuts,
+        Does::Run(PaletteAction::Settings) => ShortcutId::Settings,
+        Does::Run(PaletteAction::ToggleZoom) => ShortcutId::ToggleZoom,
+        Does::Run(PaletteAction::ClosePane) => ShortcutId::ClosePane,
+        Does::Command(PaletteCommand::ToggleSidebar) => ShortcutId::ToggleSidebar,
+        _ => return String::new(),
+    };
+    keys.iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, h)| h.clone())
+        .unwrap_or_default()
 }
 
 pub struct Palette {
@@ -1244,6 +1555,8 @@ impl Palette {
             group: Group::Commands,
             label: label.into(),
             detail: String::new(),
+            mark: mark_for(&action),
+            hint: String::new(),
             action,
         };
         for w in &config.workspaces {
@@ -1253,7 +1566,10 @@ impl Palette {
                     .as_deref()
                     .and_then(|id| config.account(id))
                     .map_or("shell".to_string(), |a| a.name.clone());
+                let mark = Mark::Initial(if p.shell { "$".into() } else { account.clone() });
                 items.push(Item {
+                    mark,
+                    hint: String::new(),
                     group: Group::Panes,
                     label: if p.title.is_empty() {
                         "pane".into()
@@ -1283,6 +1599,8 @@ impl Palette {
                     .any(|a| Some(&a.id) == p.team_agent_id.as_ref())
             });
             items.push(Item {
+                mark: Mark::Icon(if on { "Stop" } else { "Play" }),
+                hint: String::new(),
                 group: Group::Commands,
                 label: format!("{} team: {}", if on { "Stop" } else { "Start" }, w.name),
                 detail: w
@@ -1314,6 +1632,8 @@ impl Palette {
             Does::Command(PaletteCommand::NewProject),
         ));
         items.push(Item {
+            mark: Mark::Icon("Sidebar"),
+            hint: String::new(),
             group: Group::Commands,
             label: "Switch project…".into(),
             detail: String::new(),
@@ -1348,6 +1668,8 @@ impl Palette {
         }
         for w in &config.workspaces {
             items.push(Item {
+                mark: Mark::Icon("Folder"),
+                hint: String::new(),
                 group: Group::Projects,
                 label: w.name.clone(),
                 detail: format!(
@@ -1366,6 +1688,8 @@ impl Palette {
         let home = home_dir().to_string_lossy().into_owned();
         for a in &config.accounts {
             items.push(Item {
+                mark: Mark::Initial(a.name.clone()),
+                hint: String::new(),
                 group: Group::Accounts,
                 label: format!("New {} pane as {}", a.cli.as_str(), a.name),
                 detail: format!("in {}", contract_home(&cwd, &home)),
@@ -1374,6 +1698,13 @@ impl Palette {
                     cwd: cwd.clone(),
                 }),
             });
+        }
+        let keys: Vec<(ShortcutId, String)> = crate::keymap::bindings(&config.settings.shortcuts)
+            .into_iter()
+            .map(|(id, b)| (id, binding_hint(&b, crate::keymap::MAC)))
+            .collect();
+        for item in &mut items {
+            item.hint = hint_for(&item.action, &keys);
         }
         let query = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Search panes, projects, accounts and commands")
@@ -1424,6 +1755,8 @@ impl Palette {
             self.items.insert(
                 at + n,
                 Item {
+                    mark: Mark::Icon("Branch"),
+                    hint: String::new(),
                     group: Group::Commands,
                     label: label.into(),
                     detail,
@@ -1477,54 +1810,109 @@ impl Render for Palette {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focus = self.focus.keep(window, cx);
         let theme = cx.theme().clone();
+        let (mu, fg, sel) = (theme.muted_foreground, theme.foreground, fill2(&theme));
         let matches = self.matches(cx);
         let selected = self.selected.min(matches.len().saturating_sub(1));
-        let rows = matches.iter().enumerate().map(|(n, &i)| {
-            let item = &self.items[i];
-            let head = (n == 0 || self.items[matches[n - 1]].group != item.group)
-                .then(|| item.group.label());
-            // One child per item (header and row), so the scroll handle's index is the item's.
-            div()
-                .flex()
-                .flex_col()
-                .when_some(head, |d, h| {
-                    d.child(
-                        div()
-                            .px_3()
-                            .pt_2()
-                            .pb_1()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted_foreground)
-                            .child(h),
-                    )
-                })
-                .child(
-                    div()
-                        .id(SharedString::from(format!("palette-{i}")))
-                        .role(Role::ListBoxOption)
-                        .aria_label(format!("{} {}", item.label, item.detail))
-                        .aria_selected(n == selected)
-                        .when(n == selected, |d| d.aria_active_descendant())
-                        .px_3()
-                        .py_1()
-                        .rounded_md()
-                        .flex()
-                        .gap_2()
-                        .cursor_pointer()
-                        .when(n == selected, |d| d.bg(theme.secondary))
-                        .hover(|d| d.bg(theme.secondary))
-                        .child(div().flex_1().truncate().child(item.label.clone()))
-                        .child(
+        let rows = matches
+            .iter()
+            .enumerate()
+            .map(|(n, &i)| {
+                let item = &self.items[i];
+                let on = n == selected;
+                let head = (n == 0 || self.items[matches[n - 1]].group != item.group)
+                    .then(|| item.group.label());
+                let mark = match &item.mark {
+                    Mark::Icon(name) => ic(name, 16., if on { fg } else { mu }),
+                    Mark::Initial(name) => initial_mark(name, 18., cx).into_any_element(),
+                };
+                // One child per item (header and row), so the scroll handle's index is the item's.
+                div()
+                    .flex()
+                    .flex_col()
+                    .when_some(head, |d, h| {
+                        d.child(
                             div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .truncate()
-                                .child(item.detail.clone()),
+                                .px(px(10.))
+                                .pt(px(10.))
+                                .pb(px(4.))
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(mu)
+                                .child(h),
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| this.run_item(i, cx))),
-                )
-        });
+                    })
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("palette-{i}")))
+                            .role(Role::ListBoxOption)
+                            .aria_label(format!("{} {}", item.label, item.detail))
+                            .aria_selected(on)
+                            .when(on, |d| d.aria_active_descendant())
+                            .min_h(px(46.))
+                            .px(px(12.))
+                            .py(px(8.))
+                            .rounded(px(7.))
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .cursor_pointer()
+                            .when(on, |d| d.bg(sel))
+                            .child(
+                                div()
+                                    .w(px(20.))
+                                    .flex_none()
+                                    .flex()
+                                    .justify_center()
+                                    .child(mark),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .items_baseline()
+                                    .gap(px(10.))
+                                    .overflow_hidden()
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .max_w_full()
+                                            .truncate()
+                                            .text_size(px(14.))
+                                            .text_color(fg)
+                                            .child(item.label.clone()),
+                                    )
+                                    .when(!item.detail.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(px(12.))
+                                                .text_color(mu)
+                                                .child(item.detail.clone()),
+                                        )
+                                    }),
+                            )
+                            .when(!item.hint.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(12.))
+                                        .text_color(mu)
+                                        .child(item.hint.clone()),
+                                )
+                            })
+                            // The selection follows the pointer, as in the React list.
+                            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                                if this.selected != n {
+                                    this.selected = n;
+                                    cx.notify();
+                                }
+                            }))
+                            .on_click(cx.listener(move |this, _, _, cx| this.run_item(i, cx))),
+                    )
+            })
+            .collect::<Vec<_>>();
         let count = matches.len();
         let query = self.query.read(cx).value().to_string();
         div()
@@ -1532,16 +1920,15 @@ impl Render for Palette {
             .a11y_dialog("Search panes and commands")
             .track_focus(&focus)
             .w(px(600.))
-            .max_h(px(480.))
-            .p_2()
+            .max_h(px(520.))
             .flex()
             .flex_col()
-            .gap_1()
-            .rounded_lg()
+            .rounded(px(12.))
             .border_1()
-            .border_color(theme.border)
+            .border_color(fg.opacity(0.1))
             .bg(theme.popover)
             .shadow_lg()
+            .overflow_hidden()
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 match e.keystroke.key.as_str() {
                     "escape" if this.projects_only => {
@@ -1567,28 +1954,40 @@ impl Render for Palette {
                 }
                 cx.stop_propagation();
             }))
+            // `.srch`: a magnifier, the field on no box, Esc; a hairline under it.
             .child(
                 div()
+                    .flex_none()
+                    .min_h(px(56.))
+                    .px(px(16.))
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(10.))
+                    .border_b_1()
+                    .border_color(hair(&theme))
+                    .child(ic("Search", 16., mu))
                     .when(self.projects_only, |d| {
                         d.child(
                             div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
+                                .flex_none()
+                                .text_size(px(12.))
+                                .text_color(mu)
                                 .child("Projects"),
                         )
                     })
-                    .child(div().flex_1().child(Input::new(&self.query)))
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.query)
+                                .appearance(false)
+                                .px_0()
+                                .text_size(px(15.)),
+                        ),
+                    )
                     .child(
                         div()
-                            .px_1()
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(theme.border)
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
+                            .flex_none()
+                            .text_size(px(12.))
+                            .text_color(mu)
                             .child("Esc"),
                     ),
             )
@@ -1599,6 +1998,8 @@ impl Render for Palette {
                     .flex()
                     .flex_col()
                     .min_h(px(0.))
+                    .max_h(px(460.))
+                    .p(px(8.))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .when(count == 0, |d| {
@@ -1606,7 +2007,7 @@ impl Render for Palette {
                             div()
                                 .p_3()
                                 .text_sm()
-                                .text_color(theme.muted_foreground)
+                                .text_color(mu)
                                 .child(format!("Nothing matches “{query}”.")),
                         )
                     })
