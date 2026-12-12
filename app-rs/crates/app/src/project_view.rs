@@ -1,15 +1,18 @@
-//! A project's page (`ProjectView.tsx`), as Claude's Projects page shows one: its open chats,
-//! and the ones closed here (History), which reopen and carry on their conversation; a search
-//! over both, and deleting a chat after asking (`DeleteChatDialog.tsx`).
+//! A project's page (`ProjectView.tsx`), as Claude's Projects page shows one: its title with
+//! the project's icon, the New chat button; its team, actions, MCP servers and worktree setup
+//! (`project_sections.rs`); its open chats and the ones closed here (History), which reopen
+//! and carry on their conversation; a search over both, deleting a chat after asking
+//! (`DeleteChatDialog.tsx`), and the sessions its CLIs keep that are no chat here yet.
 
 use std::collections::HashMap;
 
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
+use crate::page::{self, btn, pal, z, Btn, PageWidth};
+use crate::project_sections::{ActionsSection, CliSessionsSection, McpSection, WorktreeSection};
 use wraithgrid_core::config::{Config, Pane};
 use wraithgrid_core::paths::{contract_home, expand_home, home_dir};
 
@@ -58,6 +61,19 @@ fn status_label(s: &str) -> &'static str {
     }
 }
 
+/// "~/proj · 1 open · 2 in history".
+fn summary(folder: Option<String>, open: usize, history: usize) -> String {
+    [
+        folder,
+        Some(format!("{open} open")),
+        (history > 0).then(|| format!("{history} in history")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
+
 /// Asked before a chat is deleted: (pane, title, open, busy).
 struct Confirm {
     pane: String,
@@ -76,8 +92,13 @@ pub struct ProjectView {
     confirm: Option<Confirm>,
     /// A chat row's right-click menu: the chat, whether it is open, where.
     menu: Option<(Pane, bool, Point<Pixels>)>,
-    /// The project's team (#79), between the header and the search.
+    /// The project's team (#79), under the header.
     team: Entity<TeamSection>,
+    actions: Entity<ActionsSection>,
+    mcp: Entity<McpSection>,
+    worktrees: Entity<WorktreeSection>,
+    cli: Entity<CliSessionsSection>,
+    width: PageWidth,
 }
 
 impl ProjectView {
@@ -100,6 +121,11 @@ impl ProjectView {
         })
         .detach();
         let team = cx.new(|_| TeamSection::new(config.clone(), ws_id.clone(), statuses.clone()));
+        let actions = cx.new(|_| ActionsSection::new(config.clone(), ws_id.clone()));
+        let mcp = cx.new(|cx| McpSection::new(config.clone(), ws_id.clone(), cx));
+        let worktrees =
+            cx.new(|cx| WorktreeSection::new(config.clone(), ws_id.clone(), window, cx));
+        let cli = cx.new(|cx| CliSessionsSection::new(config.clone(), ws_id.clone(), cx));
         ProjectView {
             focus: cx.focus_handle(),
             config,
@@ -109,11 +135,31 @@ impl ProjectView {
             confirm: None,
             menu: None,
             team,
+            actions,
+            mcp,
+            worktrees,
+            cli,
+            width: PageWidth::default(),
         }
     }
 
     pub fn team(&self) -> Entity<TeamSection> {
         self.team.clone()
+    }
+
+    /// The sections whose saving and running the window does (`shell/project_page.rs`).
+    pub fn sections(
+        &self,
+    ) -> (
+        Entity<ActionsSection>,
+        Entity<WorktreeSection>,
+        Entity<CliSessionsSection>,
+    ) {
+        (
+            self.actions.clone(),
+            self.worktrees.clone(),
+            self.cli.clone(),
+        )
     }
 
     pub fn set_data(
@@ -124,6 +170,12 @@ impl ProjectView {
     ) {
         self.team
             .update(cx, |t, cx| t.set_data(config.clone(), statuses.clone(), cx));
+        self.actions
+            .update(cx, |s, cx| s.set_data(config.clone(), cx));
+        self.mcp.update(cx, |s, cx| s.set_data(config.clone(), cx));
+        self.worktrees
+            .update(cx, |s, cx| s.set_data(config.clone(), cx));
+        self.cli.update(cx, |s, cx| s.set_data(config.clone(), cx));
         self.config = config;
         self.statuses = statuses;
         cx.notify();
@@ -146,19 +198,24 @@ impl ProjectView {
     /// Open (or Reopen) and Delete chat…, like the row's click and its trash button.
     fn row_menu(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (pane, open, at) = self.menu.clone()?;
-        let theme = cx.theme().clone();
+        let p = pal(cx);
         let size = window.viewport_size();
-        let item = |id: &'static str, label: &'static str, danger: bool| {
+        let item = |id: &'static str, label: &'static str, icon: Option<&str>, danger: bool| {
+            let color = if danger { p.err } else { p.tx };
             div()
                 .id(id)
                 .role(Role::MenuItem)
                 .aria_label(label)
-                .px_2()
-                .py_1()
-                .rounded_md()
+                .h(z(30.))
+                .px(z(8.))
+                .flex()
+                .items_center()
+                .gap(z(8.))
+                .rounded(z(6.))
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
-                .when(danger, |d| d.text_color(theme.danger))
+                .text_color(color)
+                .hover(move |d| d.bg(p.fill2))
+                .children(icon.and_then(|i| crate::icons::react(i, z(14.), color)))
                 .child(label)
         };
         let close = |this: &mut Self, cx: &mut Context<Self>| {
@@ -174,31 +231,35 @@ impl ProjectView {
             .left(at.x.min(size.width - px(210.)))
             .top(at.y.min(size.height - px(90.)))
             .w(px(200.))
-            .p_1()
+            .p(z(4.))
             .flex()
             .flex_col()
-            .rounded_lg()
+            .rounded(z(9.))
             .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
+            .border_color(p.line)
+            .bg(p.panel)
             .shadow_lg()
-            .text_sm()
+            .text_size(z(13.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                item("pj-menu-open", if open { "Open" } else { "Reopen" }, false).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        close(this, cx);
-                        cx.emit(if open {
-                            ProjectPageEvent::Reveal(first.clone())
-                        } else {
-                            ProjectPageEvent::Reopen(ws_id.clone(), first.clone())
-                        });
-                    }),
-                ),
+                item(
+                    "pj-menu-open",
+                    if open { "Open" } else { "Reopen" },
+                    None,
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    close(this, cx);
+                    cx.emit(if open {
+                        ProjectPageEvent::Reveal(first.clone())
+                    } else {
+                        ProjectPageEvent::Reopen(ws_id.clone(), first.clone())
+                    });
+                })),
             )
-            .child(div().h(px(1.)).my_1().bg(theme.border))
+            .child(div().h(px(1.)).my(z(4.)).bg(p.hair))
             .child(
-                item("pj-menu-del", "Delete chat…", true).on_click(cx.listener(
+                item("pj-menu-del", "Delete chat…", Some("Trash"), true).on_click(cx.listener(
                     move |this, _, _, cx| {
                         close(this, cx);
                         this.ask_delete(&del, open, cx);
@@ -222,12 +283,86 @@ impl ProjectView {
                             MouseButton::Right,
                             cx.listener(move |this, _, _, cx| close(this, cx)),
                         )
-                        .child(menu),
+                        .child(crate::motion::fade_in(menu, "pj-menu-in", 110)),
                 ),
             )
             .with_priority(1)
             .into_any_element(),
         )
+    }
+
+    /// `.pj-hrow`: a chat row (`.pj-row`: title, account, state) and its trash button.
+    fn chat_row(
+        &self,
+        id: String,
+        title: String,
+        account: String,
+        state: AnyElement,
+        trash_id: String,
+        cx: &App,
+    ) -> (Stateful<Div>, Stateful<Div>) {
+        let p = pal(cx);
+        let row = div()
+            .id(SharedString::from(id))
+            .a11y_button(format!("{title} ({account})"))
+            .flex_1()
+            .min_w(px(0.))
+            // `.pj-row`: 52px tall (`polish.css`), 8px in, room for the trash button.
+            .h(z(52.))
+            .pl(z(8.))
+            .pr(z(48.))
+            .flex()
+            .items_center()
+            .gap(z(16.))
+            .rounded(z(8.))
+            .cursor_pointer()
+            .hover(move |d| d.bg(p.fill))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_size(z(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.tx)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(z(12.5))
+                    .text_color(p.fa)
+                    .child(account),
+            )
+            .child(
+                div()
+                    .min_w(z(72.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(z(6.))
+                    .text_size(z(12.))
+                    .text_color(p.fa)
+                    .child(state),
+            );
+        let trash = div()
+            .id(SharedString::from(trash_id))
+            .a11y_button("Delete chat")
+            .absolute()
+            .right(z(10.))
+            .top(relative(0.5))
+            .mt(z(-14.))
+            .size(z(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(z(7.))
+            .cursor_pointer()
+            .text_color(p.fa)
+            .hover(move |d| d.bg(p.fill2).text_color(p.err))
+            .children(crate::icons::react("Trash", z(14.), p.fa));
+        (row, trash)
     }
 }
 
@@ -241,7 +376,7 @@ impl Focusable for ProjectView {
 
 impl Render for ProjectView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
+        let p = pal(cx);
         let now = wraithgrid_usage::now_ms();
         let row_menu = self.row_menu(window, cx);
         let Some(ws) = self
@@ -265,7 +400,6 @@ impl Render for ProjectView {
             .chain(ws.history.iter().map(|h| &h.pane))
             .map(|p| p.cwd.as_str())
             .collect();
-        folders.dedup();
         folders.sort();
         folders.dedup();
         let folder =
@@ -291,99 +425,91 @@ impl Render for ProjectView {
             })
             .collect();
         let total = ws.panes.len() + ws.history.len();
-        let muted = |t: String| div().text_xs().text_color(theme.muted_foreground).child(t);
-        let row = |id: String, title: String, account: String, state: AnyElement| {
-            div()
-                .id(SharedString::from(id))
-                .a11y_button(format!("{title} ({account})"))
-                .flex_1()
-                .min_w(px(0.))
+
+        let mut open_rows: Vec<AnyElement> = vec![];
+        for (i, pn) in open.iter().enumerate() {
+            let status = self.statuses.get(&pn.id).copied();
+            let busy = matches!(status, Some("running" | "starting" | "background"));
+            let loud = matches!(status, Some("approval" | "login" | "exited"));
+            let color = match status {
+                Some("approval" | "login") => p.warn,
+                Some("exited") => p.err,
+                _ => p.fa,
+            };
+            let state = div()
                 .flex()
                 .items_center()
-                .gap_3()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
-                .child(div().flex_1().min_w(px(0.)).truncate().child(title))
-                .child(muted(account))
-                .child(div().w(px(110.)).flex().justify_end().child(state))
-        };
-        let trash = |id: String| {
-            div()
-                .id(SharedString::from(id))
-                .a11y_button("Delete chat")
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer()
-                .text_color(theme.muted_foreground)
-                .hover(|d| d.text_color(theme.danger).bg(theme.secondary))
-                .child("🗑")
-        };
-        let open_rows =
-            open.iter().map(|p| {
-                let status = self.statuses.get(&p.id).copied();
-                let busy = matches!(status, Some("running" | "starting" | "background"));
-                let loud = matches!(status, Some("approval" | "login" | "exited"));
-                let text = match status {
-                    Some("background") => status_label("background").to_string(),
-                    Some(s) if loud => status_label(s).to_string(),
-                    Some(s) if busy => status_label(s).to_string(),
-                    _ => "open".to_string(),
-                };
-                let color = if loud {
-                    theme.warning
-                } else if busy {
-                    theme.success
-                } else {
-                    theme.muted_foreground
-                };
-                let (reveal, del) = (p.id.clone(), (*p).clone());
+                .gap(z(6.))
+                .text_color(color)
+                .when(busy, |d| {
+                    d.child(page::spinner(
+                        SharedString::from(format!("pj-spin-{}", pn.id)),
+                        11.,
+                        if status == Some("background") {
+                            p.fa
+                        } else {
+                            p.ok
+                        },
+                    ))
+                })
+                .when(status == Some("background"), |d| {
+                    d.child(status_label("background"))
+                })
+                .when_some(status.filter(|_| loud), |d, s| d.child(status_label(s)))
+                .when(!busy && !loud, |d| d.child("open"))
+                .into_any_element();
+            let (reveal, del) = (pn.id.clone(), (*pn).clone());
+            let (row, trash) = self.chat_row(
+                format!("pj-open-{}", pn.id),
+                pn.title.clone(),
+                name_of(pn.account_id.as_ref()),
+                state,
+                format!("pj-del-{}", pn.id),
+                cx,
+            );
+            let pane = (*pn).clone();
+            open_rows.push(
                 div()
+                    .relative()
                     .flex()
-                    .items_center()
+                    .when(i > 0, |d| d.border_t_1().border_color(p.hair))
                     .child(
-                        row(
-                            format!("pj-open-{}", p.id),
-                            p.title.clone(),
-                            name_of(p.account_id.as_ref()),
-                            div()
-                                .text_xs()
-                                .text_color(color)
-                                .child(text)
-                                .into_any_element(),
-                        )
-                        .on_click(cx.listener(move |_, _, _, cx| {
+                        row.on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(ProjectPageEvent::Reveal(reveal.clone()))
                         }))
-                        .on_mouse_down(MouseButton::Right, {
-                            let pane = (*p).clone();
+                        .on_mouse_down(
+                            MouseButton::Right,
                             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                                 this.menu = Some((pane.clone(), true, e.position));
                                 cx.notify();
-                            })
-                        }),
+                            }),
+                        ),
                     )
-                    .child(trash(format!("pj-del-{}", p.id)).on_click(
+                    .child(trash.on_click(
                         cx.listener(move |this, _, _, cx| this.ask_delete(&del, true, cx)),
                     ))
-            });
-        let history_rows =
-            history.iter().map(|h| {
-                let (ws_id, reopen, del) = (ws.id.clone(), h.pane.id.clone(), h.pane.clone());
+                    .into_any_element(),
+            );
+        }
+        let mut history_rows: Vec<AnyElement> = vec![];
+        for (i, h) in history.iter().enumerate() {
+            let (ws_id, reopen, del) = (ws.id.clone(), h.pane.id.clone(), h.pane.clone());
+            let (row, trash) = self.chat_row(
+                format!("pj-hist-{}", h.pane.id),
+                h.pane.title.clone(),
+                name_of(h.pane.account_id.as_ref()),
+                div().child(ago(h.closed_at, now)).into_any_element(),
+                format!("pj-hdel-{}", h.pane.id),
+                cx,
+            );
+            let pane = h.pane.clone();
+            history_rows.push(
                 div()
+                    .relative()
                     .flex()
-                    .items_center()
+                    .when(i > 0, |d| d.border_t_1().border_color(p.hair))
                     .child(
-                        row(
-                            format!("pj-hist-{}", h.pane.id),
-                            h.pane.title.clone(),
-                            name_of(h.pane.account_id.as_ref()),
-                            muted(ago(h.closed_at, now)).into_any_element(),
-                        )
-                        .tooltip(|window, cx| {
+                        row.tooltip(|window, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(
                                 "Reopen and carry on this conversation",
                             )
@@ -392,43 +518,105 @@ impl Render for ProjectView {
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(ProjectPageEvent::Reopen(ws_id.clone(), reopen.clone()))
                         }))
-                        .on_mouse_down(MouseButton::Right, {
-                            let pane = h.pane.clone();
+                        .on_mouse_down(
+                            MouseButton::Right,
                             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                                 this.menu = Some((pane.clone(), false, e.position));
                                 cx.notify();
-                            })
-                        }),
+                            }),
+                        ),
                     )
-                    .child(trash(format!("pj-hdel-{}", h.pane.id)).on_click(
+                    .child(trash.on_click(
                         cx.listener(move |this, _, _, cx| this.ask_delete(&del, false, cx)),
                     ))
-            });
-        let summary = [
-            folder,
-            Some(format!("{} open", ws.panes.len())),
-            (!ws.history.is_empty()).then(|| format!("{} in history", ws.history.len())),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
-        let section = |title: &'static str| {
+                    .into_any_element(),
+            );
+        }
+
+        let new_chat = btn(
+            "pj-new-chat",
+            "New chat",
+            Some("Compose"),
+            Btn::Primary,
+            false,
+            true,
+            cx,
+        )
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(ProjectPageEvent::NewChat)))
+        .into_any_element();
+        let icon = crate::shell::project_mark(&ws.icon, 22., p.mu);
+        let head = page::header(
+            ws.name.clone(),
+            Some(icon),
+            Some(summary(folder, ws.panes.len(), ws.history.len())),
+            vec![new_chat],
+            cx,
+        );
+        let search = div()
+            .h(z(34.))
+            .px(z(14.))
+            .flex()
+            .items_center()
+            .gap(z(10.))
+            .rounded(z(8.))
+            .bg(p.fill)
+            .text_color(p.fa)
+            .children(crate::icons::react("Search", z(14.), p.fa))
+            .child(
+                div().flex_1().min_w(px(0.)).child(
+                    Input::new(&self.query)
+                        .appearance(false)
+                        .px_0()
+                        .text_size(z(14.)),
+                ),
+            );
+        let list_section = |label: &'static str, rows: Vec<AnyElement>, cx: &App| {
             div()
-                .pt_2()
-                .pb_1()
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.muted_foreground)
-                .child(title)
+                .id(label)
+                .role(Role::Group)
+                .aria_label(label)
+                .flex()
+                .flex_col()
+                .child(page::heading(label, None, cx).mb(z(6.)))
+                .child(div().flex().flex_col().children(rows))
         };
+        let (outer, column) = page::page("project-scroll", &self.width, cx);
+        let column = column
+            .child(head)
+            .child(self.team.clone())
+            .child(self.actions.clone())
+            .child(self.mcp.clone())
+            .when(ws.machine_id.is_none(), |d| d.child(self.worktrees.clone()))
+            .when(total > 0, |d| d.child(search))
+            .when(total == 0, |d| {
+                d.child(page::empty(
+                    "No chats yet",
+                    "Start one in this project; it shows up here, and stays in History after you close it.",
+                    cx,
+                ))
+            })
+            .when(!open_rows.is_empty(), |d| {
+                d.child(list_section("Open", open_rows, cx))
+            })
+            .when(!history_rows.is_empty(), |d| {
+                d.child(list_section("History", history_rows, cx))
+            })
+            .when(total > 0 && open.is_empty() && history.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(z(13.))
+                        .text_color(p.fa)
+                        .child(format!("No chats match “{q}”.")),
+                )
+            })
+            .child(self.cli.clone());
 
         div()
             .id("project")
             .track_focus(&self.focus)
             .relative()
             .size_full()
-            .bg(theme.background)
+            .bg(p.bg)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     if this.menu.take().is_some() || this.confirm.take().is_some() {
@@ -438,100 +626,21 @@ impl Render for ProjectView {
                     }
                 }
             }))
-            .child(
-                div()
-                    .id("project-scroll")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .p_6()
-                    .child(
-                        div()
-                            .max_w(px(820.))
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_3()
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .child(
-                                                div()
-                                                    .text_xl()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child(ws.name.clone()),
-                                            )
-                                            .child(muted(summary)),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("pj-new-chat")
-                                            .a11y_button("New chat")
-                                            .px_3()
-                                            .py_1()
-                                            .rounded_md()
-                                            .bg(theme.primary)
-                                            .text_color(theme.primary_foreground)
-                                            .cursor_pointer()
-                                            .child("+ New chat")
-                                            .on_click(cx.listener(|_, _, _, cx| {
-                                                cx.emit(ProjectPageEvent::NewChat)
-                                            })),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("project-close")
-                                            .a11y_button("Back to panes")
-                                            .px_3()
-                                            .py_1()
-                                            .rounded_md()
-                                            .cursor_pointer()
-                                            .text_color(theme.muted_foreground)
-                                            .hover(|d| d.bg(theme.secondary))
-                                            .child("← Back to panes")
-                                            .on_click(cx.listener(|_, _, _, cx| {
-                                                cx.emit(ProjectPageEvent::Close)
-                                            })),
-                                    ),
-                            )
-                            .child(self.team.clone())
-                            .when(total > 0, |d| d.child(Input::new(&self.query)))
-                            .when(total == 0, |d| {
-                                d.child(
-                                    div()
-                                        .py_6()
-                                        .flex()
-                                        .flex_col()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .text_lg()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child("No chats yet"),
-                                        )
-                                        .child(muted(
-                                            "Start one in this project; it shows up here, and stays in History after you close it."
-                                                .into(),
-                                        )),
-                                )
-                            })
-                            .when(!open.is_empty(), |d| {
-                                d.child(section("Open")).children(open_rows)
-                            })
-                            .when(!history.is_empty(), |d| {
-                                d.child(section("History")).children(history_rows)
-                            })
-                            .when(total > 0 && open.is_empty() && history.is_empty(), |d| {
-                                d.child(muted(format!("No chats match “{q}”.")))
-                            }),
-                    ),
-            )
+            .child(outer.child(crate::motion::rise_in(column, "pj-rise", 190, 6.)))
             .when_some(self.confirm.as_ref(), |d, c| {
                 let (ws_id, pane) = (ws.id.clone(), c.pane.clone());
+                let body = if c.open {
+                    format!(
+                        "{}The chat closes and does not go to History.",
+                        if c.busy {
+                            "It is still working and will be stopped. "
+                        } else {
+                            ""
+                        }
+                    )
+                } else {
+                    "It is removed from History and can no longer be reopened here.".into()
+                };
                 d.child(
                     div()
                         .absolute()
@@ -542,78 +651,83 @@ impl Render for ProjectView {
                         .items_center()
                         .child(
                             div()
-                                .w(px(420.))
-                                .p_4()
+                                .w(z(420.))
+                                .p(z(18.))
                                 .flex()
                                 .flex_col()
-                                .gap_3()
-                                .rounded_lg()
+                                .gap(z(12.))
+                                .rounded(z(12.))
                                 .border_1()
-                                .border_color(theme.border)
-                                .bg(theme.popover)
+                                .border_color(p.line)
+                                .bg(p.panel)
                                 .shadow_lg()
                                 .child(
                                     div()
-                                        .text_base()
+                                        .text_size(z(15.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(format!("Delete “{}”?", c.title)),
                                 )
-                                .child(muted(if c.open {
-                                    format!(
-                                        "{}The chat closes and does not go to History.",
-                                        if c.busy {
-                                            "It is still working and will be stopped. "
-                                        } else {
-                                            ""
-                                        }
-                                    )
-                                } else {
-                                    "It is removed from History and can no longer be reopened here."
-                                        .into()
-                                }))
+                                .child(div().text_size(z(13.)).text_color(p.mu).child(body))
                                 .child(
                                     div()
                                         .flex()
                                         .justify_end()
-                                        .gap_2()
+                                        .gap(z(8.))
                                         .child(
-                                            div()
-                                                .id("pj-keep")
-                                                .a11y_button("Keep it")
-                                                .px_3()
-                                                .py_1()
-                                                .rounded_md()
-                                                .cursor_pointer()
-                                                .hover(|d| d.bg(theme.secondary))
-                                                .child("Keep it")
-                                                .on_click(cx.listener(|this, _, _, cx| {
+                                            btn(
+                                                "pj-keep",
+                                                "Keep it",
+                                                None,
+                                                Btn::Ghost,
+                                                false,
+                                                true,
+                                                cx,
+                                            )
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
                                                     this.confirm = None;
                                                     cx.notify();
-                                                })),
+                                                }),
+                                            ),
                                         )
                                         .child(
-                                            div()
-                                                .id("pj-delete")
-                                                .a11y_button("Delete chat")
-                                                .px_3()
-                                                .py_1()
-                                                .rounded_md()
-                                                .cursor_pointer()
-                                                .bg(theme.danger)
-                                                .text_color(gpui_kit::white())
-                                                .child("Delete chat")
-                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                            btn(
+                                                "pj-delete",
+                                                "Delete chat",
+                                                None,
+                                                Btn::Danger,
+                                                false,
+                                                true,
+                                                cx,
+                                            )
+                                            .on_click(
+                                                cx.listener(move |this, _, _, cx| {
                                                     this.confirm = None;
                                                     cx.emit(ProjectPageEvent::Delete(
                                                         ws_id.clone(),
                                                         pane.clone(),
                                                     ));
-                                                })),
+                                                }),
+                                            ),
                                         ),
                                 ),
                         ),
                 )
             })
             .children(row_menu)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ago, matches, summary};
+
+    #[test]
+    fn summary_and_search() {
+        assert_eq!(summary(Some("~/proj".into()), 1, 0), "~/proj · 1 open");
+        assert_eq!(summary(None, 0, 2), "0 open · 2 in history");
+        assert!(matches("chat lo", &["chat long", "work", "~/proj"]));
+        assert!(!matches("mid", &["chat long", "work", "~/proj"]));
+        assert_eq!(ago(0, 90_000), "1m");
     }
 }

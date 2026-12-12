@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
+use crate::page::{self, btn, icon_btn, pal, z, Btn, PageWidth};
 use wraithgrid_core::config::{
     is_chat_model, Config, ScheduleTarget, ScheduleWhen, ScheduledJob, Workspace,
 };
@@ -92,8 +93,9 @@ fn first_line(s: &str) -> String {
 pub struct ScheduledView {
     focus: FocusHandle,
     config: Config,
-    /// The job whose actions are open.
-    menu: Option<String>,
+    /// The job whose menu is open, and where.
+    menu: Option<(String, Point<Pixels>)>,
+    width: PageWidth,
     dialog: Option<Entity<JobDialog>>,
 }
 
@@ -114,6 +116,7 @@ impl ScheduledView {
             config,
             menu: None,
             dialog: None,
+            width: PageWidth::default(),
         }
     }
 
@@ -151,26 +154,125 @@ impl Focusable for ScheduledView {
     }
 }
 
+impl ScheduledView {
+    /// The job's menu (`ContextMenu`): Run now, Edit, Duplicate, Open last chat, Delete.
+    fn job_menu(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (id, at) = self.menu.clone()?;
+        let job = self.config.schedules.iter().find(|j| j.id == id)?.clone();
+        let p = pal(cx);
+        let size = window.viewport_size();
+        let item = |key: &'static str, label: &'static str, danger: bool| {
+            let color = if danger { p.err } else { p.tx };
+            div()
+                .id(key)
+                .role(Role::MenuItem)
+                .aria_label(label)
+                .h(z(30.))
+                .px(z(8.))
+                .flex()
+                .items_center()
+                .rounded(z(6.))
+                .cursor_pointer()
+                .text_color(color)
+                .hover(move |d| d.bg(p.fill2))
+                .child(label)
+        };
+        let close = |this: &mut Self, cx: &mut Context<Self>| {
+            this.menu = None;
+            cx.notify();
+        };
+        let last_chat = job
+            .runs
+            .iter()
+            .find_map(|r| r.pane_id.clone())
+            .map(|pane| (job.ws_id.clone(), pane));
+        let (run, edit, del) = (job.id.clone(), job.id.clone(), job.id.clone());
+        let dup = job.clone();
+        let menu = div()
+            .id("sch-menu")
+            .role(Role::Menu)
+            .aria_label("Job")
+            .absolute()
+            .left(at.x.min(size.width - px(210.)))
+            .top(at.y.min(size.height - px(170.)))
+            .w(px(200.))
+            .p(z(4.))
+            .flex()
+            .flex_col()
+            .rounded(z(9.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.panel)
+            .shadow_lg()
+            .text_size(z(13.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(item("sch-m-run", "Run now", false).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    close(this, cx);
+                    cx.emit(ScheduledEvent::RunNow(run.clone()));
+                },
+            )))
+            .child(item("sch-m-edit", "Edit", false).on_click(cx.listener(
+                move |this, _, window, cx| this.open_job(Some(edit.clone()), window, cx),
+            )))
+            .child(item("sch-m-dup", "Duplicate", false).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    close(this, cx);
+                    let mut copy = dup.clone();
+                    copy.id = new_id("j");
+                    copy.runs.clear();
+                    copy.next_at = None;
+                    cx.emit(ScheduledEvent::Save(Box::new(copy), None));
+                },
+            )))
+            .when_some(last_chat, |d, (ws, pane)| {
+                d.child(
+                    item("sch-m-last", "Open last chat", false).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            close(this, cx);
+                            cx.emit(ScheduledEvent::OpenChat(ws.clone(), pane.clone()));
+                        },
+                    )),
+                )
+            })
+            .child(div().h(px(1.)).my(z(4.)).bg(p.hair))
+            .child(item("sch-m-del", "Delete", true).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    close(this, cx);
+                    cx.emit(ScheduledEvent::Delete(del.clone()));
+                },
+            )));
+        Some(
+            deferred(
+                anchored().position(point(px(0.), px(0.))).child(
+                    div()
+                        .id("sch-scrim")
+                        .occlude()
+                        .w(size.width)
+                        .h(size.height)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| close(this, cx)),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, _, _, cx| close(this, cx)),
+                        )
+                        .child(crate::motion::fade_in(menu, "sch-menu-in", 110)),
+                ),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
+    }
+}
+
 impl Render for ScheduledView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
         let tz = chrono::Local;
         let now = wraithgrid_usage::now_ms();
-        let small = |id: String, label: &str| {
-            div()
-                .id(SharedString::from(id))
-                .a11y_button(label.to_string())
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
-                .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
-                .child(label.to_string())
-        };
-        let muted = |t: String| div().text_xs().text_color(theme.muted_foreground).child(t);
+        let menu = self.job_menu(window, cx);
         let next_text = |j: &ScheduledJob| match j.next_at {
             Some(n) => format!(
                 "{} · {}",
@@ -197,373 +299,390 @@ impl Render for ScheduledView {
             .iter()
             .filter(|j| j.one_shot)
             .collect();
-
-        let queued_cards = queued.iter().map(|j| {
-            let ws = ws_of(&j.ws_id);
-            let title = match &j.target {
-                ScheduleTarget::Chat { pane_id } => ws
-                    .and_then(|w| w.panes.iter().find(|p| &p.id == pane_id))
-                    .map(|p| p.title.clone()),
-                ScheduleTarget::New => None,
-            };
-            let (cancel, send) = (j.id.clone(), j.id.clone());
+        // `.sch-where`: the project's icon and name, then the account's mark and name.
+        let where_line = |ws: Option<&Workspace>, extra: Vec<AnyElement>, color: Hsla| {
             div()
-                .p_3()
-                .rounded_lg()
-                .border_1()
-                .border_color(theme.border)
                 .flex()
                 .items_center()
-                .gap_3()
-                .child("◷")
-                .child(
+                .gap(z(5.))
+                .min_w(px(0.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_size(z(12.))
+                .text_color(color)
+                .when_some(ws, |d, w| {
+                    d.child(crate::shell::project_mark(&w.icon, 14., p.mu))
+                })
+                .child(ws.map_or("project missing".to_string(), |w| w.name.clone()))
+                .children(extra)
+        };
+
+        let queued_cards: Vec<AnyElement> = queued
+            .iter()
+            .map(|j| {
+                let ws = ws_of(&j.ws_id);
+                let title = match &j.target {
+                    ScheduleTarget::Chat { pane_id } => ws
+                        .and_then(|w| w.panes.iter().find(|p| &p.id == pane_id))
+                        .map(|p| p.title.clone()),
+                    ScheduleTarget::New => None,
+                };
+                let (cancel, send) = (j.id.clone(), j.id.clone());
+                let when = match j.next_at {
+                    None => "after the reset".to_string(),
+                    Some(_) => next_text(j),
+                };
+                div()
+                    .min_w(px(0.))
+                    .pl(z(14.))
+                    .pr(z(10.))
+                    .py(z(10.))
+                    .flex()
+                    .items_center()
+                    .gap(z(12.))
+                    .rounded(z(10.))
+                    .bg(p.tx.opacity(0.04))
+                    .text_color(p.fa)
+                    .children(crate::icons::react("Clock", z(14.), p.fa))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(z(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(p.tx)
+                                    .child(first_line(&j.prompt)),
+                            )
+                            .child(
+                                where_line(
+                                    ws,
+                                    vec![
+                                        div().child("·").into_any_element(),
+                                        div()
+                                            .child(format!(
+                                                "“{}”",
+                                                title.as_deref().unwrap_or("a chat")
+                                            ))
+                                            .into_any_element(),
+                                        div().child("·").into_any_element(),
+                                        div().child(when).into_any_element(),
+                                    ],
+                                    p.mu,
+                                )
+                                .mt(z(2.)),
+                            ),
+                    )
+                    .child(
+                        btn(
+                            SharedString::from(format!("q-cancel-{}", j.id)),
+                            "Cancel",
+                            None,
+                            Btn::Ghost,
+                            true,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(ScheduledEvent::Delete(cancel.clone()))
+                        })),
+                    )
+                    .child(
+                        btn(
+                            SharedString::from(format!("q-send-{}", j.id)),
+                            "Send now",
+                            None,
+                            Btn::Plain,
+                            true,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(ScheduledEvent::RunNow(send.clone()))
+                        })),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+
+        let cards: Vec<AnyElement> = jobs
+            .iter()
+            .map(|j| {
+                let ws = ws_of(&j.ws_id);
+                let account = self.config.account(&j.account_id);
+                let last = j.runs.first();
+                let id = j.id.clone();
+                let enabled = j.enabled;
+                let quiet = if enabled { p.mu } else { p.fa };
+                let tone = |r: &str| match r {
+                    "done" => p.ok,
+                    "failed" | "missed" => p.err,
+                    "running" => p.ok,
+                    _ => p.warn,
+                };
+                // `.sw`: the accent when on, a knob that slides.
+                let switch = {
+                    let id = id.clone();
+                    let on_bg = crate::theme::accent(cx);
+                    div()
+                        .id(SharedString::from(format!("sw-{}", j.id)))
+                        .role(Role::Switch)
+                        .aria_label(if enabled { "Turn off" } else { "Turn on" })
+                        .aria_toggled(if enabled {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
+                        .ml_auto()
+                        .flex_none()
+                        .w(z(38.))
+                        .h(z(23.))
+                        .rounded(z(12.))
+                        .p(z(2.))
+                        .flex()
+                        .when(enabled, |d| d.justify_end())
+                        .bg(if enabled { on_bg } else { p.tx.opacity(0.17) })
+                        .cursor_pointer()
+                        .child(
+                            div()
+                                .size(z(19.))
+                                .rounded_full()
+                                .bg(gpui_kit::white())
+                                .shadow_sm(),
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(ScheduledEvent::Toggle(id.clone(), !enabled));
+                        }))
+                };
+                let mut who: Vec<AnyElement> = vec![div().child("·").into_any_element()];
+                if let Some(a) = account {
+                    who.push(crate::shell::provider_mark(
+                        a.cli.as_str(),
+                        &a.name,
+                        12.,
+                        cx,
+                    ));
+                }
+                who.push(
+                    div()
+                        .child(account.map_or("account missing".to_string(), |a| a.name.clone()))
+                        .into_any_element(),
+                );
+                let cell = |k: &'static str, v: AnyElement| {
                     div()
                         .flex_1()
                         .min_w(px(0.))
-                        .child(div().text_sm().truncate().child(first_line(&j.prompt)))
-                        .child(muted(format!(
-                            "{} · “{}” · {}",
-                            ws.map_or("project missing", |w| w.name.as_str()),
-                            title.as_deref().unwrap_or("a chat"),
-                            next_text(j)
-                        ))),
-                )
-                .child(small(format!("q-cancel-{}", j.id), "Cancel").on_click(
-                    cx.listener(move |_, _, _, cx| cx.emit(ScheduledEvent::Delete(cancel.clone()))),
-                ))
-                .child(small(format!("q-send-{}", j.id), "Send now").on_click(
-                    cx.listener(move |_, _, _, cx| cx.emit(ScheduledEvent::RunNow(send.clone()))),
-                ))
-        });
-
-        let cards = jobs.iter().map(|j| {
-            let ws = ws_of(&j.ws_id);
-            let account = self.config.account(&j.account_id);
-            let last = j.runs.first();
-            let id = j.id.clone();
-            let enabled = j.enabled;
-            let tone = |r: &str| match r {
-                "done" => theme.success,
-                "failed" | "missed" => theme.danger,
-                "running" => theme.primary,
-                _ => theme.warning,
-            };
-            let menu_open = self.menu.as_ref() == Some(&j.id);
-            let last_chat = j
-                .runs
-                .iter()
-                .find_map(|r| r.pane_id.clone())
-                .map(|p| (j.ws_id.clone(), p));
-            let switch = {
-                let id = id.clone();
-                div()
-                    .id(SharedString::from(format!("sw-{}", j.id)))
-                    .role(Role::Switch)
-                    .aria_label(format!("Run {}", first_line(&j.prompt)))
-                    .aria_toggled(if enabled {
-                        Toggled::True
-                    } else {
-                        Toggled::False
-                    })
-                    .w(px(30.))
-                    .h(px(16.))
-                    .rounded_full()
-                    .p(px(2.))
-                    .flex()
-                    .when(enabled, |d| d.justify_end())
-                    .bg(if enabled {
-                        theme.primary
-                    } else {
-                        theme.muted_foreground.opacity(0.35)
-                    })
-                    .cursor_pointer()
-                    .child(div().size(px(12.)).rounded_full().bg(theme.background))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.stop_propagation();
-                        cx.emit(ScheduledEvent::Toggle(id.clone(), !enabled));
-                    }))
-            };
-            let actions = {
-                let (run, edit, dup, del) = (id.clone(), id.clone(), (*j).clone(), id.clone());
-                div()
-                    .flex()
-                    .gap_2()
-                    .pt_1()
-                    .child(
-                        small(format!("run-{}", j.id), "Run now").on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.menu = None;
-                                cx.emit(ScheduledEvent::RunNow(run.clone()));
+                        .flex()
+                        .flex_col()
+                        .gap(z(2.))
+                        .child(div().text_size(z(11.)).text_color(p.fa).child(k))
+                        .child(v)
+                };
+                let next = div()
+                    .truncate()
+                    .text_size(z(11.))
+                    .text_color(quiet)
+                    .child(if enabled { next_text(j) } else { "off".into() })
+                    .into_any_element();
+                let last_el = match last {
+                    Some(r) => div()
+                        .flex()
+                        .min_w(px(0.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_size(z(11.))
+                        .text_color(quiet)
+                        .child(div().text_color(tone(&r.result)).child(r.result.clone()))
+                        .child(" · ")
+                        .child(div().truncate().child(
+                            if !r.note.is_empty() && r.result != "done" {
+                                r.note.clone()
+                            } else {
+                                ago(r.at, now)
                             },
-                        )),
-                    )
-                    .child(
-                        small(format!("edit-{}", j.id), "Edit").on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.open_job(Some(edit.clone()), window, cx)
-                            },
-                        )),
-                    )
-                    .child(
-                        small(format!("dup-{}", j.id), "Duplicate").on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.menu = None;
-                                let mut copy = dup.clone();
-                                copy.id = new_id("j");
-                                copy.runs.clear();
-                                copy.next_at = None;
-                                cx.emit(ScheduledEvent::Save(Box::new(copy), None));
-                            },
-                        )),
-                    )
-                    .when_some(last_chat, |d, (ws, pane)| {
-                        d.child(small(format!("last-{}", j.id), "Open last chat").on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.menu = None;
-                                cx.emit(ScheduledEvent::OpenChat(ws.clone(), pane.clone()));
-                            }),
                         ))
-                    })
-                    .child(
-                        small(format!("del-{}", j.id), "Delete")
-                            .text_color(theme.danger)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.menu = None;
-                                cx.emit(ScheduledEvent::Delete(del.clone()));
-                            })),
+                        .into_any_element(),
+                    None => div()
+                        .text_size(z(11.))
+                        .text_color(quiet)
+                        .child("–")
+                        .into_any_element(),
+                };
+                let (open, more, right) = (id.clone(), id.clone(), id.clone());
+                div()
+                    .id(SharedString::from(format!("job-{}", j.id)))
+                    .role(Role::ListItem)
+                    .aria_label(first_line(&j.prompt))
+                    .min_w(px(0.))
+                    .pt(z(12.))
+                    .pr(z(12.))
+                    .pb(z(10.))
+                    .pl(z(16.))
+                    .flex()
+                    .flex_col()
+                    .rounded(z(12.))
+                    .bg(p.fill)
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(p.tx.opacity(0.07)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_job(Some(open.clone()), window, cx)
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            this.menu = Some((right.clone(), e.position));
+                            cx.notify();
+                        }),
                     )
-            };
-            let open = id.clone();
-            let toggle_menu = id.clone();
-            div()
-                .id(SharedString::from(format!("job-{}", j.id)))
-                .role(Role::Group)
-                .aria_label(first_line(&j.prompt))
-                .p_3()
-                .rounded_lg()
-                .border_1()
-                .border_color(theme.border)
-                .cursor_pointer()
-                .hover(|d| d.border_color(theme.ring))
-                .when(!enabled, |d| d.opacity(0.6))
-                .flex()
-                .flex_col()
-                .gap_1()
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_job(Some(open.clone()), window, cx)
-                }))
-                .on_mouse_down(MouseButton::Right, {
-                    let id = id.clone();
-                    cx.listener(move |this, _, _, cx| {
-                        this.menu = Some(id.clone());
-                        cx.notify();
+                    .child(
+                        div()
+                            .mb(z(8.))
+                            .flex()
+                            .items_center()
+                            .gap(z(10.))
+                            .child(where_line(ws, who, quiet).flex_1())
+                            .child(switch),
+                    )
+                    .child(
+                        div()
+                            .text_size(z(14.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .line_height(relative(1.4))
+                            .text_color(if enabled { p.tx } else { p.fa })
+                            .line_clamp(2)
+                            .child(first_line(&j.prompt)),
+                    )
+                    .child(
+                        div()
+                            .mt(z(4.))
+                            .truncate()
+                            .text_size(z(12.))
+                            .text_color(p.fa)
+                            .child(format!(
+                                "{}{} · {}",
+                                target_text(j, ws),
+                                j.chat_mode.map_or(String::new(), |m| format!(
+                                    " · {}",
+                                    mode_label(m).to_lowercase()
+                                )),
+                                describe_when(&tz, &j.when, account.map(|a| a.name.as_str()))
+                            )),
+                    )
+                    .child(
+                        div()
+                            .mt(z(12.))
+                            .pt(z(10.))
+                            .border_t_1()
+                            .border_color(p.hair)
+                            .flex()
+                            .items_end()
+                            .gap(z(12.))
+                            .child(cell("Next", next))
+                            .child(cell("Last", last_el))
+                            .child(
+                                icon_btn(
+                                    SharedString::from(format!("more-{}", j.id)),
+                                    format!("Job actions: {}", first_line(&j.prompt)),
+                                    "More",
+                                    cx,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, e: &ClickEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        this.menu = Some((more.clone(), e.position()));
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        // `.sch-list`: two columns.
+        let mut grid_rows: Vec<AnyElement> = vec![];
+        let mut cards = cards.into_iter();
+        while let Some(a) = cards.next() {
+            let b = cards.next();
+            grid_rows.push(
+                div()
+                    .flex()
+                    .gap(z(12.))
+                    .child(div().flex_1().min_w(px(0.)).flex().flex_col().child(a))
+                    .child(div().flex_1().min_w(px(0.)).flex().flex_col().children(b))
+                    .into_any_element(),
+            );
+        }
+
+        let new_job = btn(
+            "job-new",
+            "New job",
+            Some("Plus"),
+            Btn::Primary,
+            false,
+            true,
+            cx,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.open_job(None, window, cx)))
+        .into_any_element();
+        let (outer, column) = page::page("scheduled-scroll", &self.width, cx);
+        let column = column
+            .child(page::header(
+                "Scheduled",
+                None,
+                Some(format!(
+                    "Runs while Wraithgrid or its tray icon is open · times in {}",
+                    zone_name()
+                )),
+                vec![new_job],
+                cx,
+            ))
+            .when(!queued.is_empty(), |d| {
+                d.child(
+                    div()
+                        .id("sch-q")
+                        .role(Role::Group)
+                        .aria_label("Queued messages")
+                        .flex()
+                        .flex_col()
+                        .child(page::heading("Queued messages", Some(queued.len()), cx).mb(z(6.)))
+                        .child(div().flex().flex_col().gap(z(8.)).children(queued_cards)),
+                )
+            })
+            .child(if jobs.is_empty() {
+                page::empty(
+                    "No scheduled chats",
+                    "Start chats on a schedule, or when a limit resets.",
+                    cx,
+                )
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .when(!queued.is_empty(), |d| {
+                        d.child(page::heading("Jobs", Some(jobs.len()), cx).mb(z(6.)))
                     })
-                })
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(muted(format!(
-                            "{} · {}",
-                            ws.map_or("project missing", |w| w.name.as_str()),
-                            account.map_or("account missing", |a| a.name.as_str())
-                        )))
-                        .child(div().flex_1())
-                        .child(switch),
-                )
-                .child(div().text_sm().truncate().child(first_line(&j.prompt)))
-                .child(muted(format!(
-                    "{}{} · {}",
-                    target_text(j, ws),
-                    j.chat_mode.map_or(String::new(), |m| format!(
-                        " · {}",
-                        mode_label(m).to_lowercase()
-                    )),
-                    describe_when(&tz, &j.when, account.map(|a| a.name.as_str()))
-                )))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_4()
-                        .pt_1()
-                        .child(
-                            div()
-                                .flex()
-                                .gap_1()
-                                .text_xs()
-                                .child(div().text_color(theme.muted_foreground).child("Next"))
-                                .child(if enabled { next_text(j) } else { "off".into() }),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .flex()
-                                .gap_1()
-                                .text_xs()
-                                .child(div().text_color(theme.muted_foreground).child("Last"))
-                                .child(match last {
-                                    Some(r) => div()
-                                        .flex()
-                                        .gap_1()
-                                        .min_w(px(0.))
-                                        .child(
-                                            div()
-                                                .text_color(tone(&r.result))
-                                                .child(r.result.clone()),
-                                        )
-                                        .child("·")
-                                        .child(div().truncate().child(
-                                            if !r.note.is_empty() && r.result != "done" {
-                                                r.note.clone()
-                                            } else {
-                                                ago(r.at, now)
-                                            },
-                                        )),
-                                    None => div().child("–"),
-                                }),
-                        )
-                        .child(
-                            small(format!("more-{}", j.id), "⋯")
-                                .aria_label("Job actions")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.menu = if this.menu.as_ref() == Some(&toggle_menu) {
-                                        None
-                                    } else {
-                                        Some(toggle_menu.clone())
-                                    };
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .when(menu_open, |d| d.child(actions))
-        });
+                    .child(div().flex().flex_col().gap(z(12.)).children(grid_rows))
+            });
 
         div()
             .id("scheduled")
             .track_focus(&self.focus)
             .relative()
             .size_full()
-            .bg(theme.background)
+            .bg(p.bg)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" && this.dialog.is_none() {
-                    cx.emit(ScheduledEvent::Close);
+                    if this.menu.take().is_some() {
+                        cx.notify();
+                    } else {
+                        cx.emit(ScheduledEvent::Close);
+                    }
                 }
             }))
-            .child(
-                div()
-                    .id("scheduled-scroll")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .p_6()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(
-                        div()
-                            .max_w(px(820.))
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .child(
-                                        div()
-                                            .text_xl()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child("Scheduled"),
-                                    )
-                                    .child(muted(format!(
-                                        "Runs while Wraithgrid or its tray icon is open · times in {}",
-                                        zone_name()
-                                    ))),
-                            )
-                            .child(
-                                div()
-                                    .id("job-new")
-                                    .a11y_button("New job")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(theme.primary)
-                                    .text_color(theme.primary_foreground)
-                                    .cursor_pointer()
-                                    .child("+ New job")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_job(None, window, cx)
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id("scheduled-close")
-                                    .a11y_button("Back to panes")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .text_color(theme.muted_foreground)
-                                    .hover(|d| d.bg(theme.secondary))
-                                    .child("← Back to panes")
-                                    .on_click(
-                                        cx.listener(|_, _, _, cx| cx.emit(ScheduledEvent::Close)),
-                                    ),
-                            ),
-                    )
-                    .when(!queued.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .max_w(px(820.))
-                                .flex()
-                                .flex_col()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(format!("Queued messages  {}", queued.len())),
-                                )
-                                .children(queued_cards),
-                        )
-                    })
-                    .child(if jobs.is_empty() {
-                        div()
-                            .max_w(px(820.))
-                            .py_6()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child("No scheduled chats"),
-                            )
-                            .child(muted("Start chats on a schedule, or when a limit resets.".into()))
-                    } else {
-                        div()
-                            .max_w(px(820.))
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .when(!queued.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(format!("Jobs  {}", jobs.len())),
-                                )
-                            })
-                            .children(cards)
-                    }),
-            )
+            .child(outer.child(crate::motion::rise_in(column, "sch-rise", 190, 6.)))
             .when_some(self.dialog.clone(), |d, dialog| {
                 d.child(
                     div()
@@ -576,6 +695,7 @@ impl Render for ScheduledView {
                         .child(dialog),
                 )
             })
+            .children(menu)
     }
 }
 

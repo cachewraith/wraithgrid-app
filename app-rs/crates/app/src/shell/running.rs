@@ -9,6 +9,7 @@ use std::time::Duration;
 use gpui_kit::*;
 use wraithgrid_chat::ChatItem;
 use wraithgrid_core::config::Pane;
+use wraithgrid_core::layout::{pane_ids, shown_layout};
 use wraithgrid_core::types::PaneView;
 
 use super::Shell;
@@ -84,6 +85,72 @@ impl Shell {
             status_of: &status_of,
             since_of: &since_of,
         })
+    }
+
+    /// Under a page the grid stays mounted in React (hidden, `PaneGrid`), so the active
+    /// project's chats start and keep running there: Running lists them (idle, with Stop) and
+    /// the sidebar counts them. Their views are made here while a page shows instead.
+    pub(super) fn start_hidden_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let page = self.settings_view.is_some()
+            || self.accounts_view.is_some()
+            || self.usage_view.is_some()
+            || self.mods_view.is_some()
+            || self.scheduled_view.is_some()
+            || self.project_view.is_some()
+            || self.running.view.is_some();
+        if !page || self.blocked.is_some() {
+            return;
+        }
+        let ws = self.config().active();
+        let ids: Vec<String> = ws.panes.iter().map(|p| p.id.clone()).collect();
+        let shown = pane_ids(shown_layout(ws.layout.as_ref(), &ids).as_ref());
+        let hidden: Vec<Pane> = ws
+            .panes
+            .iter()
+            .filter(|p| {
+                shown.contains(&p.id)
+                    && p.view == PaneView::Chat
+                    && !self.as_terminal.contains(&p.id)
+                    && !self.chats.contains_key(&p.id)
+            })
+            .cloned()
+            .collect();
+        for p in hidden {
+            self.chat(&p, window, cx);
+        }
+        self.feed_usage_plans(cx);
+    }
+
+    /// The Usage page's plan beside each account: what that account's running chats report
+    /// (`accountInfo`'s plan, e.g. "Claude Max").
+    fn feed_usage_plans(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.usage_view.clone() else {
+            return;
+        };
+        let config = self.config();
+        let mut plans: HashMap<String, String> = HashMap::new();
+        for (id, chat) in &self.chats {
+            let Some(account) = config
+                .workspaces
+                .iter()
+                .flat_map(|w| &w.panes)
+                .find(|p| &p.id == id)
+                .and_then(|p| p.account_id.clone())
+            else {
+                continue;
+            };
+            let plan = chat
+                .read(cx)
+                .thread()
+                .account
+                .as_ref()
+                .and_then(|i| i.plan.clone())
+                .filter(|p| p != "Signed in");
+            if let Some(plan) = plan {
+                plans.entry(account).or_insert(plan);
+            }
+        }
+        view.update(cx, |v, cx| v.set_plans(plans, cx));
     }
 
     /// The sidebar's number beside Running.

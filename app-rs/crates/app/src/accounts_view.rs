@@ -606,19 +606,6 @@ impl Render for AccountsView {
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.open_import(window, cx)),
                             ),
-                    )
-                    .child(
-                        div()
-                            .id("accounts-close")
-                            .a11y_button("Back to panes")
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .text_color(theme.muted_foreground)
-                            .hover(|d| d.bg(theme.secondary))
-                            .child("← Back to panes")
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(AccountsEvent::Close))),
                     ),
             )
             .children(import)

@@ -668,13 +668,13 @@ struct Pal {
     fa: Hsla,
     line: Hsla,
     line2: Hsla,
-    raise: Hsla,
-    hover: Hsla,
     ok: Hsla,
     warn: Hsla,
     err: Hsla,
     bg: Hsla,
     panel: Hsla,
+    /// `--dens`: a button is `calc(32px * var(--dens))` tall at least.
+    dens: f32,
 }
 
 fn pal(cx: &App) -> Pal {
@@ -685,13 +685,12 @@ fn pal(cx: &App) -> Pal {
         fa: t.muted_foreground.opacity(0.72),
         line: t.border,
         line2: t.input,
-        raise: t.muted,
-        hover: t.secondary,
         ok: t.success,
         warn: t.warning,
         err: t.danger,
         bg: t.background,
         panel: t.popover,
+        dens: crate::theme::density(cx),
     }
 }
 
@@ -725,7 +724,8 @@ fn btn(
 ) -> Stateful<Div> {
     let label = label.into();
     let (bg, fg, line) = match kind {
-        Btn::Plain => (p.raise, p.tx, p.line2),
+        // `.btn` (parts.css): the quiet fill, no border.
+        Btn::Plain => (p.tx.opacity(0.06), p.tx, transparent_black()),
         Btn::Ghost => (transparent_black(), p.mu, transparent_black()),
         // `.btn.dng` (parts.css): a tint of the error color, its text a little deeper.
         Btn::Danger => (p.err.opacity(0.14), danger_text(p), transparent_black()),
@@ -734,8 +734,8 @@ fn btn(
         .id(id)
         .a11y_button(label.clone())
         .flex_none()
-        .h(z(if small { 26. } else { 32. }))
-        .px(z(if small { 10. } else { 12. }))
+        .min_h(z(32. * p.dens))
+        .px(z(if small { 9. } else { 13. }))
         .flex()
         .items_center()
         .justify_center()
@@ -749,10 +749,11 @@ fn btn(
         .when(enabled, |d| {
             d.cursor_pointer().hover(move |s| match kind {
                 Btn::Danger => s.bg(p.err.opacity(0.22)),
-                _ => s.bg(p.hover).text_color(p.tx),
+                Btn::Plain => s.bg(p.tx.opacity(0.105)),
+                Btn::Ghost => s.bg(p.tx.opacity(0.06)).text_color(p.tx),
             })
         })
-        .when(!enabled, |d| d.opacity(0.45))
+        .when(!enabled, |d| d.opacity(0.5))
         .child(label)
 }
 
@@ -1511,8 +1512,13 @@ impl Render for RunningView {
             self.viewer(false, now, p, cx)
         };
         let ask = self.ask_layer(window, p, cx);
+        let pad = if side_peek.is_some() {
+            (self.width.get() * 0.03).clamp(18., 36.)
+        } else {
+            crate::page::side_pad(self.width.get())
+        };
         let mut sections: Vec<AnyElement> = vec![];
-        for (i, (key, title)) in SECTIONS.iter().enumerate() {
+        for (key, title) in SECTIONS.iter() {
             let list = match *key {
                 "chats" => self.groups.chats.clone(),
                 "side" => self.groups.side.clone(),
@@ -1536,24 +1542,8 @@ impl Render for RunningView {
                     .id(SharedString::from(format!("run-sec-{key}")))
                     .role(Role::Group)
                     .aria_label(*title)
-                    .when(!sections.is_empty() || i > 0, |d| d.mt(z(22.)))
-                    .child(
-                        div()
-                            .mb(z(6.))
-                            .flex()
-                            .items_baseline()
-                            .text_size(z(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.fa)
-                            .child(*title)
-                            .child(
-                                div()
-                                    .ml(z(4.))
-                                    .font_family(crate::terminal::mono(cx))
-                                    .text_size(z(11.))
-                                    .child(list.len().to_string()),
-                            ),
-                    )
+                    .when(!sections.is_empty(), |d| d.mt(z(52.)))
+                    .child(crate::page::heading(*title, Some(list.len()), cx).mb(z(6.)))
                     .child(
                         div()
                             .flex()
@@ -1574,12 +1564,13 @@ impl Render for RunningView {
             .h_full()
             .overflow_y_scroll()
             .child(
+                // `.page` / `.pj` (left-aligned, 760px); peeking, the list takes its own
+                // column (`.run-page.peeking > .pj`).
                 div()
                     .w_full()
-                    .max_w(if side_peek.is_some() { z(4000.) } else { z(720.) })
-                    .mx_auto()
-                    .px(z(if side_peek.is_some() { 30. } else { 40. }))
-                    .pt(z(if side_peek.is_some() { 30. } else { 48. }))
+                    .when(side_peek.is_none(), |d| d.max_w(z(crate::page::PAGE_WIDTH + 2. * pad)))
+                    .px(z(pad))
+                    .pt(z(30.))
                     .pb(z(64.))
                     .flex()
                     .flex_col()
@@ -1588,7 +1579,7 @@ impl Render for RunningView {
                             .flex()
                             .items_start()
                             .gap(z(24.))
-                            .mb(z(32.))
+                            .mb(z(30.))
                             .child(
                                 div()
                                     .flex_1()
@@ -1597,7 +1588,7 @@ impl Render for RunningView {
                                         div()
                                             .id("run-h1")
                                             .role(Role::Heading)
-                                            .text_size(z(20.))
+                                            .text_size(z(22.))
                                             .line_height(relative(1.25))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.tx)
@@ -1605,10 +1596,10 @@ impl Render for RunningView {
                                     )
                                     .child(
                                         div()
-                                            .mt(z(8.))
-                                            .text_size(z(14.))
-                                            .line_height(relative(1.6))
-                                            .text_color(p.mu)
+                                            .mt(z(4.))
+                                            .text_size(z(13.5))
+                                            .line_height(relative(1.5))
+                                            .text_color(p.fa)
                                             .child(
                                                 "Chats, terminals and dev servers Wraithgrid keeps running in the background.",
                                             ),
@@ -1680,6 +1671,7 @@ impl Render for RunningView {
             .size_full()
             .flex()
             .bg(p.bg)
+            .line_height(relative(1.5))
             .child(
                 canvas(
                     move |b, window, _| {

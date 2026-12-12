@@ -64,6 +64,7 @@ mod menu;
 mod pane_bars;
 mod pane_menu;
 mod preview;
+mod project_page;
 mod running;
 mod sidebar;
 mod status_bar;
@@ -1817,6 +1818,7 @@ impl Shell {
         )
         .detach();
         self.wire_team(&view, window, cx);
+        self.wire_project_page(&view, window, cx);
         window.focus(&view.focus_handle(cx), cx);
         self.project_view = Some(view);
         cx.notify();
@@ -3397,6 +3399,8 @@ impl Shell {
     }
 
     fn grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        // React keeps the grid mounted under a page: its chats start (and run) behind it.
+        self.start_hidden_chats(window, cx);
         if let Some(view) = &self.settings_view {
             return view.clone().into_any_element();
         }
@@ -4906,6 +4910,11 @@ impl Shell {
 /// A CLI's mark (`ProviderLogo`), else the name's letter; for views outside the shell.
 pub(crate) fn provider_mark(cli: &str, name: &str, size: f32, cx: &App) -> AnyElement {
     sidebar::provider_logo(cli, name, size, &sidebar::pal(cx))
+}
+
+/// A project's icon in its own colours (`ProjectIcon`), the folder when it has none.
+pub(crate) fn project_mark(icon: &str, size: f32, color: Hsla) -> AnyElement {
+    sidebar::project_icon(icon, size, color)
 }
 
 fn empty_state(message: String, cx: &mut Context<Shell>) -> impl IntoElement {

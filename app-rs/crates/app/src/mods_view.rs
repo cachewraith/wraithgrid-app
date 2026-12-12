@@ -1267,19 +1267,6 @@ impl Render for ModsView {
                                     this.load_catalog(cx);
                                 }))
                             }),
-                    )
-                    .child(
-                        div()
-                            .id("mods-close")
-                            .a11y_button("Back to panes")
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .text_color(theme.muted_foreground)
-                            .hover(|d| d.bg(theme.secondary))
-                            .child("← Back to panes")
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(ModsViewEvent::Close))),
                     ),
             )
             .when(self.changed, |d| {

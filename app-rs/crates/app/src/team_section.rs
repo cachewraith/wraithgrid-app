@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -388,19 +388,28 @@ impl TeamSection {
     fn form_view(&self, f: &AgentForm, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let a = &f.agent;
-        let label = |t: &'static str| div().text_xs().text_color(theme.muted_foreground).child(t);
+        let p = crate::page::pal(cx);
+        let label = |t: &'static str| {
+            div()
+                .text_size(crate::page::z(11.5))
+                .text_color(p.fa)
+                .child(t)
+        };
+        // A choice: the quiet fill, stronger when picked (`.rchip`).
         let chip = |id: String, text: String, on: bool| {
             div()
                 .id(SharedString::from(id))
                 .a11y_toggle(text.clone(), on)
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .text_sm()
+                .h(crate::page::z(28.))
+                .px(crate::page::z(10.))
+                .flex()
+                .items_center()
+                .rounded(crate::page::z(8.))
+                .text_size(crate::page::z(12.5))
                 .cursor_pointer()
-                .border_color(if on { theme.ring } else { theme.border })
-                .when(on, |d| d.bg(theme.background))
+                .bg(if on { p.fill2 } else { p.fill })
+                .text_color(if on { p.tx } else { p.mu })
+                .hover(move |d| d.bg(p.fill2))
                 .child(text)
         };
         let row = || div().flex().flex_wrap().gap_2();
@@ -502,30 +511,19 @@ impl TeamSection {
         };
         let ready = self.ready(cx).is_some();
         let button = |id: &'static str, text: &'static str| {
-            div()
-                .id(id)
-                .a11y_button(text)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
-                .child(text)
+            crate::page::btn(id, text, None, crate::page::Btn::Ghost, false, true, cx)
         };
         let remove = (!f.new).then(|| f.agent.id.clone());
         div()
             .id("team-edit")
-            .px_3()
-            .pt_4()
-            .pb_4()
+            .px(crate::page::z(10.))
+            .pt(crate::page::z(16.))
+            .pb(crate::page::z(18.))
             .flex()
             .flex_col()
-            .gap_3()
-            .bg(theme.secondary)
+            .gap(crate::page::z(14.))
             .border_b_1()
-            .border_color(theme.border)
+            .border_color(p.hair)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     cx.stop_propagation();
@@ -543,7 +541,7 @@ impl TeamSection {
                             .flex_col()
                             .gap_1()
                             .child(label("Role"))
-                            .child(Input::new(&f.role)),
+                            .child(crate::page::field(&f.role, false, false, cx)),
                     )
                     .child(
                         div()
@@ -567,12 +565,7 @@ impl TeamSection {
                             .flex_col()
                             .gap_1()
                             .child(label("Model"))
-                            .child(
-                                div()
-                                    .rounded_md()
-                                    .when(!model_ok, |d| d.border_1().border_color(theme.danger))
-                                    .child(Input::new(&f.model)),
-                            ),
+                            .child(crate::page::field(&f.model, false, !model_ok, cx)),
                     )
                     .child(
                         div()
@@ -604,7 +597,6 @@ impl TeamSection {
                             .child(
                                 div()
                                     .text_xs()
-                                    .font_family(crate::terminal::mono(cx))
                                     .text_color(theme.muted_foreground)
                                     .child("optional, sent when it starts"),
                             ),
@@ -658,18 +650,8 @@ impl TeamSection {
                             .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                     )
                     .child(
-                        div()
-                            .id("team-save")
-                            .a11y_button("Save")
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(theme.primary)
-                            .text_color(theme.primary_foreground)
-                            .when(!ready, |d| d.opacity(0.5))
-                            .when(ready, |d| d.cursor_pointer())
-                            .child("Save")
-                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                        crate::page::btn("team-save", "Save", None, crate::page::Btn::Plain, false, ready, cx)
+                            .when(ready, |d| d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))),
                     ),
             )
             .into_any_element()
@@ -711,8 +693,7 @@ fn account_use(
         div()
             .id(SharedString::from(format!("team-use-{id}")))
             .flex_none()
-            .text_xs()
-            .font_family(crate::terminal::mono(cx))
+            .text_size(crate::page::z(11.))
             .text_color(if peak.pct >= warn_at {
                 theme.warning
             } else {
@@ -747,7 +728,7 @@ impl Render for TeamSection {
         };
         let running = team.iter().filter(|a| pane_of(a).is_some()).count();
         let editing = self.form.as_ref().map(|f| f.agent.id.clone());
-        let mono = crate::terminal::mono(cx);
+        let p = crate::page::pal(cx);
         let warn_at = self.config.settings.auto_switch_at;
         // (text, color); no status yet: its chat view was never made, so not running.
         let state_of = |a: &TeamAgent| -> (&'static str, Hsla) {
@@ -769,13 +750,24 @@ impl Render for TeamSection {
                 _ => ("idle", theme.muted_foreground),
             }
         };
+        // `.team-m`: the UI font at 11px, quiet (`refresh.css` took them off mono).
         let meta = |t: String| {
             div()
-                .text_xs()
-                .font_family(mono.clone())
-                .text_color(theme.muted_foreground)
+                .text_size(crate::page::z(11.))
+                .text_color(p.fa)
                 .truncate()
                 .child(t)
+        };
+        let meta_icon = |icon: &str, t: String| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .min_w(px(0.))
+                .text_size(crate::page::z(11.))
+                .text_color(p.fa)
+                .children(crate::icons::react(icon, crate::page::z(12.), p.fa))
+                .child(div().min_w(px(0.)).truncate().child(t))
         };
 
         let mut rows: Vec<AnyElement> = vec![];
@@ -785,28 +777,30 @@ impl Render for TeamSection {
             let sel = editing.as_ref() == Some(&a.id);
             let (menu_at, menu_btn) = (a.id.clone(), a.id.clone());
             let acct = match account {
-                Some(x) => {
-                    let color = crate::shell::parse_hex(&x.color).unwrap_or(theme.primary);
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(7.))
-                        .min_w(px(0.))
-                        .child(div().size(px(8.)).flex_none().rounded_full().bg(color))
-                        .child(
-                            div()
-                                .truncate()
-                                .text_color(theme.muted_foreground)
-                                .child(x.name.clone()),
-                        )
-                        .children(account_use(
-                            self.limits.get(&x.id),
-                            now,
-                            warn_at,
-                            a.id.clone(),
-                            cx,
-                        ))
-                }
+                Some(x) => div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .min_w(px(0.))
+                    .child(crate::shell::provider_mark(
+                        x.cli.as_str(),
+                        &x.name,
+                        13.,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_color(theme.muted_foreground)
+                            .child(x.name.clone()),
+                    )
+                    .children(account_use(
+                        self.limits.get(&x.id),
+                        now,
+                        warn_at,
+                        a.id.clone(),
+                        cx,
+                    )),
                 None => div().text_color(theme.warning).child("Account missing"),
             };
             rows.push(
@@ -820,9 +814,9 @@ impl Render for TeamSection {
                     .items_center()
                     .gap_3()
                     .border_b_1()
-                    .border_color(theme.border)
-                    .hover(|d| d.bg(theme.secondary))
-                    .when(sel, |d| d.bg(theme.secondary))
+                    .border_color(p.hair)
+                    .hover(move |d| d.bg(p.fill))
+                    .when(sel, |d| d.bg(p.fill))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -844,11 +838,11 @@ impl Render for TeamSection {
                         div()
                             .flex_1()
                             .min_w(px(0.))
-                            .child(meta(if a.folder == "worktree" {
-                                format!("⑂ {}", team_branch(&a.role))
+                            .child(if a.folder == "worktree" {
+                                meta_icon("Branch", team_branch(&a.role))
                             } else {
-                                "▭ project folder".into()
-                            })),
+                                meta_icon("Folder", "project folder".into())
+                            }),
                     )
                     .child(
                         div()
@@ -856,25 +850,19 @@ impl Render for TeamSection {
                             .flex_none()
                             .flex()
                             .justify_end()
-                            .text_xs()
-                            .font_family(mono.clone())
+                            .text_size(crate::page::z(11.))
                             .text_color(tone)
                             .child(state),
                     )
                     .child(
-                        div()
-                            .id(SharedString::from(format!("team-more-{}", a.id)))
-                            .a11y_button(format!("Actions: {}", a.role))
-                            .w(px(24.))
-                            .flex_none()
-                            .flex()
-                            .justify_center()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .text_color(theme.muted_foreground)
-                            .hover(|d| d.bg(theme.background))
-                            .child("⋯")
-                            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                        crate::page::icon_btn(
+                            SharedString::from(format!("team-more-{}", a.id)),
+                            format!("Agent {}", a.role),
+                            "More",
+                            cx,
+                        )
+                        .on_click(cx.listener(
+                            move |this, e: &ClickEvent, window, cx| {
                                 let at = point(
                                     (e.position().x - px(MENU_W))
                                         .min(window.viewport_size().width - px(MENU_W + 8.))
@@ -883,7 +871,8 @@ impl Render for TeamSection {
                                 );
                                 this.menu = Some((menu_btn.clone(), at));
                                 cx.notify();
-                            })),
+                            },
+                        )),
                     )
                     .into_any_element(),
             );
@@ -900,9 +889,9 @@ impl Render for TeamSection {
                 .px(px(10.))
                 .py_2()
                 .border_b_1()
-                .border_color(theme.border)
-                .text_xs()
-                .text_color(theme.muted_foreground)
+                .border_color(p.hair)
+                .text_size(crate::page::z(12.))
+                .text_color(p.fa)
                 .child(format!("{} share {name}: one limit", list_roles(&roles)))
         });
         let new_form = self
@@ -918,16 +907,17 @@ impl Render for TeamSection {
         let add = (new_form.is_none() && team.len() < TEAM_MAX).then(|| {
             div()
                 .id("team-add")
-                .a11y_button("Add an agent")
-                .h(px(40.))
-                .px(px(10.))
+                .a11y_button("Add agent")
+                .h(crate::page::z(40.))
+                .px(crate::page::z(10.))
                 .flex()
                 .items_center()
-                .gap_2()
+                .gap(crate::page::z(8.))
                 .cursor_pointer()
-                .text_color(theme.muted_foreground)
-                .hover(|d| d.text_color(theme.foreground))
-                .child("+")
+                .text_size(crate::page::z(13.5))
+                .text_color(p.fa)
+                .hover(move |d| d.text_color(p.tx))
+                .children(crate::icons::react("Plus", crate::page::z(14.), p.fa))
                 .child("Add agent")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.edit(blank(default_account.clone()), true, window, cx)
@@ -946,33 +936,33 @@ impl Render for TeamSection {
         };
         let ws_id = ws.id.clone();
         let action = (!team.is_empty()).then(|| {
-            let base = div()
-                .id("team-start")
-                .a11y_button(if running > 0 {
-                    "Stop team"
-                } else {
-                    "Start team"
-                })
-                .ml_auto()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer();
+            use crate::page::{btn, Btn};
             if running > 0 {
-                base.border_1()
-                    .border_color(theme.border)
-                    .hover(|d| d.bg(theme.secondary))
-                    .child("■ Stop team")
-                    .on_click(
-                        cx.listener(move |_, _, _, cx| cx.emit(TeamEvent::Stop(ws_id.clone()))),
-                    )
+                btn(
+                    "team-start",
+                    "Stop team",
+                    Some("Stop"),
+                    Btn::Ghost,
+                    false,
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(TeamEvent::Stop(ws_id.clone()))))
+                .into_any_element()
             } else {
-                base.bg(theme.primary)
-                    .text_color(theme.primary_foreground)
-                    .child("▶ Start team")
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(TeamEvent::Start(ws_id.clone(), None))
-                    }))
+                btn(
+                    "team-start",
+                    "Start team",
+                    Some("Play"),
+                    Btn::Primary,
+                    false,
+                    true,
+                    cx,
+                )
+                .on_click(
+                    cx.listener(move |_, _, _, cx| cx.emit(TeamEvent::Start(ws_id.clone(), None))),
+                )
+                .into_any_element()
             }
         });
         let viewport = window.viewport_size();
@@ -984,27 +974,17 @@ impl Render for TeamSection {
 
         div()
             .id("team")
-            .mt_1()
-            .mb(px(22.))
+            .mt(crate::page::z(4.))
+            .mb(crate::page::z(22.))
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .min_h(px(32.))
-                    .mb(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Team"))
-                    .child(meta(summary))
-                    .children(action),
-            )
+            .child(crate::page::section_head("Team", Some(summary), action, cx))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .border_t_1()
-                    .border_color(theme.border)
+                    .border_color(p.hair)
                     .children(rows)
                     .children(shares)
                     .children(new_form)

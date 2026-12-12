@@ -272,7 +272,7 @@ fn svg_sized(icon: &SvgIcon, color: Hsla, size: f32) -> String {
 
 /// A project's icon in its own colours (`ProjectIcon`); the outlined folder (`.pj-icon.plain`)
 /// when it has none or an unknown one.
-fn project_icon(id: &str, size: f32, color: Hsla) -> AnyElement {
+pub(super) fn project_icon(id: &str, size: f32, color: Hsla) -> AnyElement {
     let chosen = (id != DEFAULT_ICON && valid_icon_id(id))
         .then(|| project_icons().get(id))
         .flatten();

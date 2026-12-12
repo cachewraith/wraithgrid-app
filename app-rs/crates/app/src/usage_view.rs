@@ -62,6 +62,9 @@ pub struct UsageView {
     scroll: ScrollHandle,
     /// Debug builds: `WRAITHGRID_USAGE_SCROLL=<px>` scrolls down once laid out (screenshots).
     start_scroll: Option<f32>,
+    /// Each account's plan as its running CLI reports it ("Claude Max"; `accountInfo`).
+    plans: HashMap<String, String>,
+    width: crate::page::PageWidth,
 }
 
 /// CSS px that follow the app zoom.
@@ -147,6 +150,16 @@ impl UsageView {
             range: UsageRange::Days7,
             scroll: ScrollHandle::new(),
             start_scroll,
+            plans: HashMap::new(),
+            width: crate::page::PageWidth::default(),
+        }
+    }
+
+    /// The plans the window's chats report, by account.
+    pub fn set_plans(&mut self, plans: HashMap<String, String>, cx: &mut Context<Self>) {
+        if self.plans != plans {
+            self.plans = plans;
+            cx.notify();
         }
     }
 
@@ -249,21 +262,15 @@ impl UsageView {
             .id(id)
             .role(Role::Group)
             .aria_label(title.clone())
-            .mt(z(20.))
-            .pt(z(22.))
+            .mt(z(24.))
+            .pt(z(32.))
             .pb(z(6.))
             .border_t_1()
-            .border_color(theme.border)
+            .border_color(theme.foreground.opacity(0.08))
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .mb(z(16.))
-                    .text_size(z(11.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.muted_foreground.opacity(0.8))
-                    .child(title.to_uppercase()),
-            )
+            // `.u-sec h2` (parts.css): sentence case, the text colour, semibold.
+            .child(crate::page::heading(title, None, cx).mb(z(6.)))
     }
 
     /// One table row: the first cell takes the room, the others are right-aligned numbers.
@@ -370,6 +377,7 @@ impl Render for UsageView {
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
         let now = wraithgrid_usage::now_ms();
+        let pad = crate::page::side_pad(self.width.get());
         let sum = summarize_usage(&self.data, self.range, now);
         let bd = usage_breakdown(&self.data, self.range, now);
         let tot = bd.total.clone();
@@ -391,15 +399,20 @@ impl Render for UsageView {
                 .role(Role::RadioButton)
                 .aria_label(*name)
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .h(z(26.))
-                .px(z(10.))
+                .min_h(z(28.))
+                .min_w(z(32.))
+                .px(z(8.))
                 .flex()
                 .items_center()
-                .rounded(z(5.))
-                .text_size(z(12.5))
+                .justify_center()
+                .rounded(z(6.5))
+                .text_size(z(13.))
                 .cursor_pointer()
-                .when(on, |d| d.bg(fill2).font_weight(FontWeight::MEDIUM))
-                .when(!on, |d| d.text_color(theme.muted_foreground))
+                .when(on, |d| d.bg(fill2).text_color(theme.foreground))
+                .when(!on, |d| {
+                    d.text_color(theme.muted_foreground)
+                        .hover(|s| s.text_color(theme.foreground))
+                })
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx)
                 })
@@ -456,13 +469,21 @@ impl Render for UsageView {
                             .flex()
                             .items_center()
                             .gap(z(8.))
-                            .text_size(z(13.5))
+                            .text_size(z(14.))
+                            .child(crate::page::account_avatar(
+                                a.cli.as_str(),
+                                &a.name,
+                                18.,
+                                cx,
+                            ))
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(a.name.clone()),
                             )
-                            .child(div().text_size(z(12.)).text_color(faint).child(spec.label))
+                            .when_some(self.plans.get(&a.id).cloned(), |d, plan| {
+                                d.child(div().text_size(z(12.)).text_color(faint).child(plan))
+                            })
                             .child(div().flex_1())
                             .child(
                                 div()
@@ -481,9 +502,9 @@ impl Render for UsageView {
                     .when(five.is_some() || week.is_some(), |d| {
                         d.child(
                             div()
-                                .mt(z(4.))
+                                .mt(z(16.))
                                 .flex()
-                                .gap(z(32.))
+                                .gap(z(16.))
                                 .when_some(five, |d, w| {
                                     d.child(self.limit_row("Current session", w, now, cx))
                                 })
@@ -823,31 +844,37 @@ impl Render for UsageView {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .relative()
             .bg(theme.background)
+            .line_height(relative(1.5))
+            .child(self.width.measure())
             .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     cx.emit(UsageViewEvent::Close);
                 }
             }))
             .child(
+                // `.page.u-page` / `.page-in`: left-aligned, 760px.
                 div()
                     .w_full()
-                    .max_w(z(760. + 88.))
-                    .pt(z(26.))
-                    .px(z(44.))
-                    .pb(z(60.))
+                    .max_w(z(crate::page::PAGE_WIDTH + 2. * pad))
+                    .pt(z(30.))
+                    .px(z(pad))
+                    .pb(z(64.))
                     .flex()
                     .flex_col()
+                    .gap(z(30.))
                     .child(
                         div()
                             .mb(z(8.))
                             .flex()
-                            .items_center()
+                            .items_start()
                             .justify_between()
                             .gap(z(16.))
                             .child(
                                 div()
-                                    .text_size(z(20.))
+                                    .text_size(z(22.))
+                                    .line_height(relative(1.25))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child("Usage"),
                             )
@@ -856,10 +883,10 @@ impl Render for UsageView {
                                     .id("u-range")
                                     .role(Role::RadioGroup)
                                     .aria_label("Range")
-                                    .p(z(2.))
+                                    .p(z(3.))
                                     .flex()
                                     .gap(z(2.))
-                                    .rounded(z(7.))
+                                    .rounded(z(9.))
                                     .bg(fill)
                                     .children(ranges),
                             ),
