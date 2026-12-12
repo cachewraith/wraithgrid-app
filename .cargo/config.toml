@@ -6,11 +6,14 @@
 # model. Found from any cargo run under this repo (root with --manifest-path, or desktop-rs).
 [env]
 GGML_NATIVE = "OFF"
-# whisper-rs-sys builds whisper.cpp as RelWithDebInfo in debug builds, whose MSVC flags use the
-# DLL C runtime (/MD) while this repo links the static one (crt-static below): `cargo test` on
-# Windows then failed to link (__imp_fread, __imp_getenv…). It forwards CMAKE_* variables, so
-# every build compiles whisper.cpp as Release, the configuration release packages already link.
-CMAKE_BUILD_TYPE = "Release"
+# MSVC: whisper.cpp must use the static C runtime like the rest of the app (crt-static below).
+# In debug builds whisper-rs-sys asks for RelWithDebInfo, so the cmake crate puts /MT into the
+# RelWithDebInfo flags but still builds `--config Release`, whose CMake default is /MD: Windows
+# `cargo test` failed to link (__imp_fread, __imp_getenv…). whisper-rs-sys forwards CMAKE_*
+# variables; CMP0091 makes CMake take the runtime from CMAKE_MSVC_RUNTIME_LIBRARY in every
+# config (whisper.cpp's cmake_minimum_required is older than the policy). No effect elsewhere.
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
+CMAKE_POLICY_DEFAULT_CMP0091 = "NEW"
 
 # Windows: the Visual C++ runtime is built into the app and the host. Without this they need
 # MSVCP140.dll / VCRUNTIME140.dll, which a clean Windows doesn't have and the installer doesn't
