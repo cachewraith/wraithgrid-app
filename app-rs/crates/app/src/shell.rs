@@ -240,6 +240,10 @@ pub struct Shell {
     drawer_jobs: HashMap<String, i32>,
     /// When Stop (Ctrl+C) was sent to a pty, for Force stop after a while (`drawer.rs`).
     stop_sent: HashMap<String, std::time::Instant>,
+    /// A chat drawer's height while its grip is dragged: the chat and the height (#228).
+    drawer_drag: Option<(String, f32)>,
+    /// Each chat drawer's grip, focusable for ArrowUp / ArrowDown (#228).
+    drawer_grips: HashMap<String, FocusHandle>,
 }
 
 impl Shell {
@@ -351,6 +355,8 @@ impl Shell {
             web: Default::default(),
             drawer_jobs: HashMap::new(),
             stop_sent: HashMap::new(),
+            drawer_drag: None,
+            drawer_grips: HashMap::new(),
         }
     }
 
@@ -3739,7 +3745,9 @@ impl Shell {
             let still = self.drag.is_some();
             self.grid_motion.frame(&ws.id, key, target, size, still)
         });
-        crate::terminal::hold_resizes(self.drag.is_some() || motion.is_some());
+        crate::terminal::hold_resizes(
+            self.drag.is_some() || motion.is_some() || self.drawer_drag.is_some(),
+        );
         let grid = match (motion, &zoomed, layout) {
             (Some(frame), _, _) => self.moving_grid(frame, &ws.panes, window, cx),
             (None, Some(p), _) => div()
