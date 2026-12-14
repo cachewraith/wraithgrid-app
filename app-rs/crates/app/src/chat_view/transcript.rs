@@ -394,7 +394,8 @@ impl ChatView {
                                 })),
                         )
                         .child(self.read_aloud_button(id, text, cx))
-                        .child(self.fork_button(id, cx)),
+                        .child(self.fork_button(id, cx))
+                        .child(self.export_button(id, text, cx)),
                 )
                 .children(
                     crate::reader::Reader::note_for(cx, &format!("{}:{id}", self.pane_id)).map(

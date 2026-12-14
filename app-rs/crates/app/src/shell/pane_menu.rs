@@ -23,6 +23,8 @@ enum Act {
     Restart,
     Close,
     Util(UtilAct),
+    /// The whole chat as a document (#204).
+    Export(crate::chat_view::ExportKind),
 }
 
 impl Shell {
@@ -69,6 +71,14 @@ impl Shell {
         let mut items = vec![];
         if chat {
             items.push(item("New conversation", Act::NewConversation).icon(icon(Glyph::Compose)));
+            use crate::chat_view::ExportKind as K;
+            for (label, k) in [
+                ("Save chat as PDF\u{2026}", K::Pdf),
+                ("Save chat as Word\u{2026}", K::Docx),
+                ("Save chat as Markdown\u{2026}", K::Markdown),
+            ] {
+                items.push(item(label, Act::Export(k)));
+            }
         }
         if resumable && !chat {
             let label = format!(
@@ -148,6 +158,11 @@ impl Shell {
             Act::Restart => self.restart_pane(pane_id, cx),
             Act::Close => self.request_close_pane(pane_id, cx),
             Act::Util(u) => self.run_util(u, window, cx),
+            Act::Export(k) => {
+                if let Some(chat) = self.chats.get(&pane_id).cloned() {
+                    chat.update(cx, |c, cx| c.export_chat(k, cx));
+                }
+            }
         }
         cx.notify();
     }

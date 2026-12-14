@@ -24,6 +24,7 @@ serde.workspace = true
 serde_json.workspace = true
 wraithgrid-cloud = { path = "../cloud" }
 wraithgrid-core = { path = "../core" }
+wraithgrid-docs = { path = "../docs" }
 wraithgrid-chat = { path = "../chat" }
 wraithgrid-git = { path = "../git" }
 wraithgrid-mods = { path = "../mods" }

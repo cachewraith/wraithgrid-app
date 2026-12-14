@@ -48,6 +48,7 @@ fn image_type(f: ImageFormat) -> Option<ChatImageType> {
 mod accounts;
 mod attachments;
 mod drafts;
+mod export;
 mod extras;
 mod files;
 mod find;
@@ -70,6 +71,7 @@ mod web;
 mod working;
 pub use accounts::AccountChoice;
 pub use drafts::delete_draft;
+pub use export::Kind as ExportKind;
 
 pub use extras::Queued;
 pub use first::{chat_slug, FirstChat, FirstCtx, LimitSay};
@@ -257,6 +259,8 @@ pub struct ChatView {
     images: Vec<(ChatImage, Arc<Image>)>,
     /// The attachment limit's note, images still being made to fit, the send chain (#206).
     att: attachments::AttachState,
+    /// Saving as PDF / Word: the menu open, the "Saved" note, the agent's documents (#204).
+    exp: export::ExportState,
     /// Quotes, history, questions, image viewer and send-later state (`extras`).
     x: extras::Extras,
     /// Voice typing in the box (`voice.rs`).
@@ -346,6 +350,7 @@ impl ChatView {
             current_account: None,
             images: Vec::new(),
             att: Default::default(),
+            exp: Default::default(),
             x: extras::Extras::default(),
             voice: Default::default(),
             find: find::FindBox::default(),
@@ -1060,6 +1065,7 @@ impl ChatView {
                 self.x.thumbs.clear();
                 self.x.opened.clear();
                 self.turn_files.clear();
+                self.exp = Default::default();
                 self.find = find::FindBox::default();
                 self.exit = None;
                 self.error = None;
@@ -1670,6 +1676,7 @@ impl Render for ChatView {
                             .child(self.glide_layer(cx)),
                     )
                     .children(jump)
+                    .children(self.saved_note(cx))
                     .children(find),
             )
             .child(footer)
