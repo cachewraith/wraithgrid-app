@@ -17,6 +17,8 @@ pub(super) struct ChatPrefs {
     pub show_times: bool,
     /// `clock`: `locale`, `12h` or `24h`.
     pub clock: String,
+    /// `codeTextSize` in px; 0 follows the theme (12.5px in code blocks).
+    pub code_size: f32,
 }
 
 static PREFS: RwLock<ChatPrefs> = RwLock::new(ChatPrefs {
@@ -26,6 +28,7 @@ static PREFS: RwLock<ChatPrefs> = RwLock::new(ChatPrefs {
     text_size: 0.,
     show_times: false,
     clock: String::new(),
+    code_size: 0.,
 });
 
 /// Takes the chat options from the config's prefs.
@@ -40,6 +43,7 @@ pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
         text_size: number(prefs, "chatTextSize") as f32,
         show_times: flag(prefs, "showTimes"),
         clock: text(prefs, "clock").to_string(),
+        code_size: number(prefs, "codeTextSize") as f32,
     };
     if let Ok(mut p) = PREFS.write() {
         *p = next;
@@ -54,6 +58,7 @@ pub(super) fn get() -> ChatPrefs {
         text_size: 0.,
         show_times: false,
         clock: String::new(),
+        code_size: 0.,
     })
 }
 

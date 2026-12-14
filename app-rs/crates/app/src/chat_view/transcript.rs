@@ -40,47 +40,123 @@ fn decode_thumb(url: &str) -> Option<Arc<Image>> {
     Some(Arc::new(Image::from_bytes(format, bytes)))
 }
 
-/// A code block's head (`.md-code-h`): the language (11.5px `--fa`, "text" when it has none)
-/// and Copy as an icon button (`.md-copy`, "Copy code"), in the block's top corner over its
-/// own fill.
-pub(super) fn code_copy(code: SharedString, lang: Option<SharedString>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+/// The code block copied last and when: its Copy shows a tick for a moment (`.md-copy.done`).
+static CODE_COPIED: std::sync::Mutex<Option<(u64, std::time::Instant)>> =
+    std::sync::Mutex::new(None);
+const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1200);
+
+/// A code block's head (`.md-code-h`, #242): a 30px strip with the language at its left
+/// (12px in, 11.5px `--fa`, "text" when it has none) and Copy at its right (`.md-copy`, 6px
+/// in, "Copy code"): shown while `hover` (the answer, the step's details) or the head is
+/// pointed at, with a tick once copied.
+///
+/// gpui-base draws this in its actions slot, placed 8px in from the block's top-right corner,
+/// sized to its content and on a fill of its own; it can't learn the block's width. So the
+/// slot is left empty (no fill shows) and the head hangs from it, `width` wide: the text
+/// view's width as last laid out (`measure_width`), which a code block spans.
+pub(super) fn code_copy(
+    code: SharedString,
+    lang: Option<SharedString>,
+    hover: Option<SharedString>,
+    width: f32,
+    cx: &App,
+) -> AnyElement {
+    use std::hash::{Hash as _, Hasher as _};
+    let theme = cx.theme().clone();
     let fa = crate::theme::faint(cx);
-    let bg = crate::theme::chat_colors(cx).code_block;
-    div()
+    let key = {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (code.as_ref(), lang.as_deref()).hash(&mut h);
+        h.finish()
+    };
+    let copied = CODE_COPIED
+        .lock()
+        .ok()
+        .and_then(|c| *c)
+        .is_some_and(|(k, at)| k == key && at.elapsed() < COPIED_FOR);
+    let own = SharedString::from(format!("code-{key:x}"));
+    let group = hover.unwrap_or_else(|| own.clone());
+    let copy = div()
+        .id("copy")
+        .a11y_button("Copy code")
+        .flex_none()
+        .size(px(24.))
         .flex()
         .items_center()
-        .gap(px(6.))
-        .pl(px(8.))
+        .justify_center()
         .rounded(px(6.))
-        .bg(bg)
-        .child(
-            div()
-                .font_family(crate::fonts::UI)
-                .text_size(px(11.5))
-                .text_color(fa)
-                .child(lang.filter(|l| !l.is_empty()).unwrap_or("text".into())),
-        )
-        .child(
-            div()
-                .id("copy")
-                .a11y_button("Copy code")
-                .size(px(24.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
-                .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new("Copy code").build(window, cx)
-                })
-                .child(super::ic::ic("Copy", 14., fa))
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()))
-                }),
-        )
-        .into_any_element()
+        .cursor_pointer()
+        .hover(|d| d.bg(theme.secondary))
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Copy code").build(window, cx)
+        })
+        .map(|d| {
+            if copied {
+                d.child(crate::motion::pop_in(
+                    super::ic::ic("Check", 14., theme.success),
+                    SharedString::from(format!("code-copied-{key:x}")),
+                    300,
+                ))
+            } else {
+                d.opacity(0.)
+                    .group_hover(group.clone(), |d| d.opacity(1.))
+                    .child(super::ic::ic("Copy", 14., fa))
+            }
+        })
+        .on_click(move |_, window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
+            if let Ok(mut c) = CODE_COPIED.lock() {
+                *c = Some((key, std::time::Instant::now()));
+            }
+            window.refresh();
+            let handle = window.window_handle();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(COPIED_FOR).await;
+                let _ = handle.update(cx, |_, window, _| window.refresh());
+            })
+            .detach();
+        });
+    // Until the text view's width is known (its first frame), Copy alone.
+    let head = div()
+        .group(own)
+        .absolute()
+        .right(px(-8.))
+        .top(px(-8.))
+        .when(width > 0., |d| d.w(px(width)))
+        .h(px(30.))
+        .pl(px(12.))
+        .pr(px(6.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .when(width > 0., |d| {
+            d.child(
+                div()
+                    .font_family(crate::fonts::UI)
+                    .text_size(px(11.5))
+                    .text_color(fa)
+                    .child(lang.filter(|l| !l.is_empty()).unwrap_or("text".into())),
+            )
+        })
+        .child(copy);
+    div().relative().child(head).into_any_element()
+}
+
+/// Keeps `cell` at the width its parent was laid out at (the text view a code block head
+/// spans, `code_copy`); a change draws the window again.
+pub(super) fn measure_width(cell: std::rc::Rc<std::cell::Cell<f32>>) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| {
+            let w = f32::from(bounds.size.width);
+            if (cell.get() - w).abs() > 0.5 {
+                cell.set(w);
+                window.refresh();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// When a message was sent or an answer began (`messageTime`): "14:32" (Settings → Clock),
@@ -468,6 +544,7 @@ impl ChatView {
         let copied = self.x.copied.as_deref() == Some(id);
         let (key, whole) = (id.to_string(), text.to_string());
         let group = SharedString::from(format!("ans-{id}"));
+        let width = self.md_width(id);
         div()
             .group(group.clone())
             .flex()
@@ -477,9 +554,25 @@ impl ChatView {
             .text_size(px(size))
             .line_height(relative(1.65))
             .child(
-                super::ic::md(TextView::new(&state), cx)
-                    .selectable(true)
-                    .code_block_actions(|block, _, cx| code_copy(block.code(), block.lang(), cx)),
+                div()
+                    .relative()
+                    .child(
+                        super::ic::md(TextView::new(&state), text, cx)
+                            .selectable(true)
+                            .code_block_actions({
+                                let (hover, w) = (group.clone(), width.get());
+                                move |block, _, cx| {
+                                    code_copy(
+                                        block.code(),
+                                        block.lang(),
+                                        Some(hover.clone()),
+                                        w,
+                                        cx,
+                                    )
+                                }
+                            }),
+                    )
+                    .child(measure_width(width)),
             )
             .when(!streaming && !text.trim().is_empty(), |d| {
                 // `.cmsg-tools`: 2px apart, 22px high, 2px under the answer; shown on hover,
@@ -629,6 +722,11 @@ impl ChatView {
         .detach();
     }
 
+    /// The cell a text view's width is kept in for its code blocks' heads (`code_copy`).
+    pub(super) fn md_width(&mut self, key: &str) -> std::rc::Rc<std::cell::Cell<f32>> {
+        self.x.md_widths.entry(key.to_string()).or_default().clone()
+    }
+
     /// A running step's clock was drawn: redraw once a second while one is (#236). The tick
     /// stops by itself once no running step was drawn since the last one (off screen, done).
     fn keep_step_clock(&mut self, cx: &mut Context<Self>) {
@@ -725,7 +823,7 @@ impl ChatView {
                 .overflow_y_scroll()
                 .rounded_md()
                 .font_family(mono.clone())
-                .text_xs()
+                .text_size(px(super::ic::code_size(12.)))
         };
         match p {
             ToolPreview::Code { text } => boxed(format!("code-{key}"))
@@ -1216,22 +1314,35 @@ impl ChatView {
                         .rounded_md()
                         .bg(theme.secondary)
                         .font_family(crate::terminal::mono(cx))
-                        .text_xs()
+                        .text_size(px(super::ic::code_size(12.)))
                         .when(t.is_error, |d| d.text_color(theme.danger))
                         .child(self.marked(ix, TOOL_OUTPUT, o.clone(), cx))
                 });
             let result = t.result.as_ref().map(|r| {
                 let state = self.markdown(&format!("res:{}", t.id), &r.text, cx);
+                let width = self.md_width(&format!("res:{}", t.id));
                 div()
+                    .relative()
                     .text_sm()
                     .when(!r.ok, |d| d.text_color(theme.danger))
                     .child(
-                        super::ic::md(TextView::new(&state), cx)
+                        super::ic::md(TextView::new(&state), &r.text, cx)
                             .selectable(true)
-                            .code_block_actions(|block, _, cx| {
-                                code_copy(block.code(), block.lang(), cx)
+                            .code_block_actions({
+                                let hover = SharedString::from(format!("toold-{}", t.id));
+                                let w = width.get();
+                                move |block, _, cx| {
+                                    code_copy(
+                                        block.code(),
+                                        block.lang(),
+                                        Some(hover.clone()),
+                                        w,
+                                        cx,
+                                    )
+                                }
                             }),
                     )
+                    .child(measure_width(width))
             });
             // `.ct-det > .md-copy`: "Copy step" in the details' top corner (5px, 6px) on
             // their fill, shown while they are pointed at; a tick once copied.
