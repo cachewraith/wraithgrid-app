@@ -2,7 +2,7 @@
 //! `PreviewAnnotate.tsx`): click elements of the preview's page to pin notes to them, then send
 //! the notes, the page's problems and (on Linux) a screenshot with numbered markers to the chat.
 //!
-//! The page runs React's picker (`assets/annotate-picker.js`, generated from annotate-page.ts)
+//! The page runs the picker (`assets/annotate-picker.js`, plain JS kept as the source since #211)
 //! with a small overlay of our own: a native webview covers anything GPUI draws over it, so
 //! the hover box and the numbered pins are drawn in the page (and so they are in the
 //! screenshot); the notes' comments are typed in a bar under the page.

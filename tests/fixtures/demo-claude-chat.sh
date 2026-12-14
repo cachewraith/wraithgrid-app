@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stand-in for headless claude (stream-json) in the README screenshots (readme-shots.spec.ts):
-# scripted turns in the shapes of tests/fixtures/claude-chat.ndjson, so a chat pane shows
+# scripted turns in the shapes of app-rs/crates/chat/tests/fixtures/claude-chat.ndjson, so a chat pane shows
 # real-looking work: tool cards, a diff, a task list, an answer, and an approval waiting.
 # A prompt with "orders" gets the fix turn, "ship" the release turn, anything else a short reply.
 sid=demo-session

@@ -17,33 +17,37 @@ Pull out these facts and list any that are missing:
 - Exact steps, what was expected vs. what happened, and whether it is always or sometimes
 
 Check `CHANGELOG.md` and the "Known gotchas" in `docs/CONTEXT.md` first. Many reports are already known
-(AppImage + AppArmor, launcher PATH, macOS Gatekeeper, agy shared keyring, Shift+Enter, GPU context cap).
+(AppImage FUSE 2, launcher PATH, macOS Gatekeeper, agy shared keyring, Shift+Enter, VC++ runtime on Windows).
 If it's a known gotcha, say so and stop.
 
 ## 2. Map the symptom to a module
 
 Use the directory map in `docs/CONTEXT.md`:
 
-- Blank/garbled pane or wrong keys → `Terminal.tsx`, `pane-env.ts` (`TERMINAL_VARS`), `term-osc.ts`
-- CLI not found / won't start → `claude-detect.ts`, `platform.ts` (PATH probe, shell), `pty-manager.ts`
-- Wrong status or notifications → `lib/status.ts`, the store's status transitions
-- Lost settings/layout → `config-store.ts` (quarantine `config.bad-*.json`), `shared/schema.ts`
-- Git/diff/worktree → `git.ts`, `DiffPanel.tsx`, `lib/diff.ts`
-- Mods → `mods.ts`, `mod-community.ts`, `lib/mod-catalog.ts`
-- Updates → `update-*.ts`, release `latest*.yml`
-- Image paste → `clipboard-image.ts`
+- Blank/garbled pane or wrong keys → `app/src/terminal.rs`, `app/src/keys.rs`,
+  `core/src/pane_env.rs` (`TERMINAL_VARS`), host `host-rs/src/{pty,screen}.rs`
+- CLI not found / won't start → `core/src/{platform,spawn,agent_cli}.rs` (PATH probe, shell),
+  `core/src/host/{start,client}.rs`
+- Chat misbehaves → `chat/src/{claude,codex,agy,session}.rs`, `app/src/chat_view.rs`
+- Lost settings/layout → `core/src/{store,config}.rs` (quarantine `config.bad-*.json`)
+- Git/diff/worktree → `git/src/*`, `app/src/changes/`
+- Mods/MCP → `mods/src/*`, `app/src/{mods_view,mcp_view}.rs`
+- Updates → `core/src/{update,update_mac}.rs`, `app/src/about_view.rs`, release `latest*.yml`
+- Install/packaging → `app-rs/packaging/*`
 
-Read the code path end to end (renderer → preload → ipc → main module) before you form a theory.
+(All under `app-rs/crates/` unless noted.) Read the code path end to end before you form a theory.
 
 ## 3. Reproduce
 
 Prefer the cheapest reproduction that proves the cause:
 
-1. A failing **unit test** in `tests/unit/` with injected platform/env/runner. Most main logic is pure on purpose.
+1. A failing **unit test** next to the code (`#[cfg(test)]`) with injected platform/env/runner. Most
+   logic in the library crates is pure on purpose. Host bugs: a case in `host-rs/tests/protocol.rs`.
 2. A **fake CLI** in `tests/fixtures/` (`fake-claude.sh`, `raw-keys.sh` prints input bytes as hex,
-   `fake-shell.sh` prints args and leaked env) driven by an e2e spec.
-3. A manual run (`bun run dev`) with `WRAITHGRID_USER_DATA_DIR=<scratch dir>` so the user's real config is
-   untouched. Never touch real account dirs.
+   `fake-shell.sh` prints args and leaked env).
+3. A manual run (`cargo run -p wraithgrid` in `app-rs`, headless with
+   `env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a`) with `WRAITHGRID_USER_DATA_DIR=<scratch dir>`
+   so the user's real config and host are untouched. Never touch real account dirs.
 
 If you can't reproduce it on this machine (e.g. a Mac-only or Windows-only bug), reason from the code,
 state exactly which branch is taken on that platform, and list what the reporter should try.
@@ -52,8 +56,9 @@ state exactly which branch is taken on that platform, and list what the reporter
 
 - State the root cause in one or two sentences, citing `file:line`.
 - Make the smallest fix that turns the failing test green, following the rules in `CLAUDE.md` and
-  the `wraithgrid-engineer` conventions (IPC boundary, cross-platform, no semicolons).
-- Run `bun run typecheck && bun run lint && bun run test` and report the real results.
+  the `wraithgrid-engineer` conventions (trust boundaries, cross-platform, the 2.16 look).
+- Run `cargo test`, `cargo +1.100.0 clippy --all-targets -- -D warnings` and `cargo +1.100.0 fmt --check`
+  in the workspace you changed and report the real results.
 - Add a CHANGELOG line. Add a CONTEXT gotcha if the bug came from a non-obvious environment quirk.
 - If the fix is risky or changes behaviour users rely on, stop after the diagnosis and the failing test,
   and present the options instead.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stand-in for agy in E2E tests: `agy models`, and `agy --print= --input-format stream-json
-# --output-format stream-json …` with the shapes of tests/fixtures/agy-chat.ndjson (agy 1.4.4).
+# --output-format stream-json …` with the shapes of app-rs/crates/chat/tests/fixtures/agy-chat.ndjson (agy 1.4.4).
 # "read it" runs a read_file tool, "run it" is refused like a command needing approval,
 # "slow" streams until stopped; anything else is echoed back with the flags it got.
 if [ "$1" = models ]; then

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Builds the Tauri app's (desktop-rs) Windows installer with electron-builder's NSIS asset name
+# Builds the GPUI app's Windows installer with electron-builder's NSIS asset name
 # (Wraithgrid-Setup-<version>-x64.exe), so the in-app updater finds it
 # (wraithgrid_core::update::asset_name) and an Electron install upgrades in place
 # (wraithgrid.nsi), plus latest.yml for electron-updater (the bridge) and SHA256SUMS.txt.
 # Layout as Electron's: Wraithgrid.exe, resources\wraithgrid-host.exe.
-# Needs the release builds of the app and the host, and NSIS 3 (makensis). Runs in Git Bash on
-# Windows; makensis on Linux/macOS also works, given the Windows binaries.
+# Needs the release builds of the app and the host, cargo (for the pe-imports check) and NSIS 3
+# (makensis). Runs in Git Bash on Windows; makensis on Linux/macOS also works, given the Windows
+# binaries.
 # Usage: package.sh
 # TODO(signing): sign Wraithgrid.exe, resources\wraithgrid-host.exe and the installer
 # (signtool / Azure Trusted Signing) once there is a certificate, e.g. from
@@ -23,13 +24,14 @@ host="$repo/host-rs/target/release/wraithgrid-host.exe"
 [[ -f $app ]] || { echo "build the app first: $app_hint" >&2; exit 1; }
 [[ -f $host ]] || { echo "build the host first: cargo build --release in host-rs" >&2; exit 1; }
 
-# Paths for Windows programs (node, makensis): Windows form under Git Bash.
+# Paths for Windows programs (cargo, makensis): Windows form under Git Bash.
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 
 # Neither may need the Visual C++ Redistributable: a clean Windows doesn't have it
-# (.cargo/config.toml builds it in).
+# (.cargo/config.toml builds it in). pe-imports (app-rs/crates/pe-imports) lists their DLLs.
 for exe in "$app" "$host"; do
-  imports=$(node "$(native "$here/pe-imports.mjs")" "$(native "$exe")")
+  imports=$(cargo run -q --release --locked --manifest-path "$(native "$repo/app-rs/Cargo.toml")" \
+    -p wraithgrid-pe-imports -- "$(native "$exe")")
   if grep -iE '^(msvcp|vcruntime|concrt|vcomp)[0-9]' <<<"$imports"; then
     echo "$exe needs the Visual C++ runtime (above)" >&2
     exit 1

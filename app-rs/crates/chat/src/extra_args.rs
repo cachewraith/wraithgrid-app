@@ -1,5 +1,5 @@
 //! Extra arguments for chat CLIs (Settings → Agent CLIs, prefs `cliArgsClaude` …): the same
-//! rules as src/shared/cli-args.ts (both run tests/fixtures/cli-args-cases.json). The line is
+//! rules as the React app's src/shared/cli-args.ts had (testdata/cli-args-cases.json). The line is
 //! split like a shell would (spaces; '…' literal; "…" with \" and \; a backslash outside
 //! quotes keeps the next character) but never run through one; flags Wraithgrid sets itself are
 //! dropped, so a chat keeps working. The items go after Wraithgrid's own arguments.
@@ -204,10 +204,8 @@ mod tests {
 
     #[test]
     fn the_shared_cases_split_and_drop_the_same_as_the_ts_side() {
-        let cases: Vec<Value> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/cli-args-cases.json"
-        ))
-        .unwrap();
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../testdata/cli-args-cases.json")).unwrap();
         assert!(cases.len() > 5);
         for c in cases {
             let r = extra_args(

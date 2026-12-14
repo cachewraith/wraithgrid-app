@@ -1,7 +1,7 @@
 //! The built host end to end, on every platform CI runs (ADR 0004 phase 3b): started as the GUI
 //! starts it, reached over its socket (a named pipe on Windows), a pane that prints, one that
 //! is typed into, then a shutdown. On Windows this is what proves the ConPTY spawn, the raw
-//! `cmd.exe` command line and the pipe; the parity suite (tests/host) covers the rest on Unix.
+//! `cmd.exe` command line and the pipe; tests/protocol.rs covers the rest on Unix.
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};

@@ -1,12 +1,20 @@
-# Dependencies
-node_modules/
-
 # Build output
-out/
-dist/
+app-rs/target/
 host-rs/target/
 squashfs-root/
+
+# Left in old checkouts by the Electron and Tauri apps (removed in #211)
+node_modules/
+out/
+dist/
+desktop-rs/
+test-results/
+playwright-report/
+blob-report/
+coverage/
 *.tsbuildinfo
+.eslintcache
+.vite/
 
 # Release artifacts, wherever they end up
 *.AppImage
@@ -18,17 +26,8 @@ squashfs-root/
 *.msi
 *.blockmap
 
-# Tests
-test-results/
-playwright-report/
-blob-report/
-coverage/
-
-# Logs and caches
+# Logs
 *.log
-npm-debug.log*
-.eslintcache
-.vite/
 
 # Local environment and secrets
 .env
@@ -50,4 +49,3 @@ desktop.ini
 
 # Crash dumps from local test runs
 core.[0-9]*
-app-rs/target/

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Rust host for the macOS app (ADR 0004 phase 3): one universal binary (Apple Silicon and
-# Intel) at host-rs/target/release/wraithgrid-host, where electron-builder takes it from for
-# both the arm64 and the x64 app. Run on a Mac.
+# Intel) at host-rs/target/release/wraithgrid-host, where app-rs/packaging/macos/package.sh takes
+# it from for both the arm64 and the x64 app. Run on a Mac.
 set -euo pipefail
 cd "$(dirname "$0")/../host-rs"
 targets=(aarch64-apple-darwin x86_64-apple-darwin)

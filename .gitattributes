@@ -1,5 +1,5 @@
-# Keep LF everywhere, including Windows checkouts: prettier --check and the shell
-# scripts both expect it.
+# Keep LF everywhere, including Windows checkouts: the shell scripts expect it (Git Bash on
+# Windows runs app-rs/packaging/windows/package.sh).
 * text=auto eol=lf
 *.png binary
 *.ico binary

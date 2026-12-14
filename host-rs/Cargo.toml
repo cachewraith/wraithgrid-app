@@ -2,7 +2,7 @@
 name = "wraithgrid-host"
 version = "0.1.0"
 edition = "2021"
-description = "Wraithgrid's background pty host (ADR 0004): same socket and frames as src/host"
+description = "Wraithgrid's background pty host (ADR 0004)"
 license = "MIT"
 publish = false
 
@@ -18,6 +18,11 @@ serde_json = "1"
 sha2 = "0.11.1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal", "io-std"] }
 vt100 = "0.18.1"
+
+# tests/protocol.rs draws screens with the app's terminal (app-rs/crates/app uses the same
+# version) to check that a screen restored on attach looks as it did live.
+[target.'cfg(unix)'.dev-dependencies]
+alacritty_terminal = "=0.26.0"
 
 # Windows (ADR 0004 phase 3b): our own ConPTY spawn, the lock's liveness check and the token.
 [target.'cfg(windows)'.dependencies]

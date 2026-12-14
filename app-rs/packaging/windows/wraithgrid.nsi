@@ -1,4 +1,4 @@
-; The Tauri app's (desktop-rs) Windows installer (#166 phase 6), laid out as electron-builder's assisted NSIS
+; The GPUI app's Windows installer (#166 phase 6, #200), laid out as electron-builder's assisted NSIS
 ; installer (electron-builder.yml `nsis:`), so installing it over the Electron app replaces it
 ; in place and electron-updater (latest.yml) can update into it:
 ;   - same product name, install folder (%LOCALAPPDATA%\Programs\Wraithgrid per user), exe
@@ -12,7 +12,7 @@
 ; the running pty host and its agents.
 ; Built by package.sh: makensis -DVERSION=… -DVERSION_WIN=… -DSTAGE=… -DICON=… -DOUTFILE=…
 ; Stock NSIS 3 only (no electron-builder plugins). The shortcuts carry the AppUserModelID
-; the app gives its process (desktop-rs/src/sys/notify.rs APP_ID): Windows shows a toast with
+; the 2.16 Tauri app gave its process (its notify.rs APP_ID): Windows shows a toast with
 ; the name and icon of the Start menu shortcut that has its sender's ID (#173). Shortcuts kept
 ; on an update (ours, Electron's with dev.cachewraith.wraithgrid, a taskbar pin) get it too.
 
@@ -34,7 +34,7 @@ RequestExecutionLevel user
 
 !define PRODUCT_NAME "Wraithgrid"
 !define APP_ID "dev.cachewraith.wraithgrid"
-; The Tauri app's AppUserModelID (tauri.conf.json identifier), not electron-builder's APP_ID.
+; The 2.16 Tauri app's AppUserModelID (its tauri.conf.json identifier), not electron-builder's APP_ID.
 !define AUMID "com.cachewraith.wraithgrid"
 ; UUID.v5("dev.cachewraith.wraithgrid", 50e065bc-3134-11e6-9bab-38c9862bdaf3), as NsisTarget.
 !define APP_GUID "4900cb6d-cc10-590d-bb2c-81ea5489b43f"

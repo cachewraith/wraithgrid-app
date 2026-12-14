@@ -14,21 +14,15 @@ mkdir -p "$out"
 
 # Run-time libraries of the binary (readelf -d … NEEDED), by each distro's package names.
 # The tray icon also uses libayatana-appindicator3 when present (loaded at run time).
-if [[ $WG_APP == gpui ]]; then
-  # The GPUI app: webkit2gtk for the preview (wry), xcb/xkbcommon for X11, the Vulkan and
-  # Wayland client libraries it loads at run time (blade renderer, Wayland windows), and ALSA
-  # for voice typing's microphone (cpal).
-  deb_deps=(libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0 libxcb1 libxkbcommon0 libxkbcommon-x11-0
-    libvulkan1 libwayland-client0 libasound2 xdg-utils)
-  rpm_deps=(webkit2gtk4.1 gtk3 libsoup3 libxcb libxkbcommon libxkbcommon-x11 vulkan-loader
-    libwayland-client alsa-lib xdg-utils)
-  pacman_deps=(webkit2gtk-4.1 gtk3 libsoup3 libxcb libxkbcommon libxkbcommon-x11
-    vulkan-icd-loader wayland alsa-lib xdg-utils)
-else
-  deb_deps=(libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0 libdbus-1-3 libasound2 xdg-utils)
-  rpm_deps=(webkit2gtk4.1 gtk3 libsoup3 dbus-libs alsa-lib xdg-utils)
-  pacman_deps=(webkit2gtk-4.1 gtk3 libsoup3 dbus xdg-utils)
-fi
+# webkit2gtk for the preview (wry), xcb/xkbcommon for X11, the Vulkan and Wayland client
+# libraries it loads at run time (blade renderer, Wayland windows), and ALSA for voice typing's
+# microphone (cpal).
+deb_deps=(libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0 libxcb1 libxkbcommon0 libxkbcommon-x11-0
+  libvulkan1 libwayland-client0 libasound2 xdg-utils)
+rpm_deps=(webkit2gtk4.1 gtk3 libsoup3 libxcb libxkbcommon libxkbcommon-x11 vulkan-loader
+  libwayland-client alsa-lib xdg-utils)
+pacman_deps=(webkit2gtk-4.1 gtk3 libsoup3 libxcb libxkbcommon libxkbcommon-x11
+  vulkan-icd-loader wayland alsa-lib xdg-utils)
 
 fpm_build() {
   local type=$1 file=$2; shift 2

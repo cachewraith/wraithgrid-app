@@ -70,7 +70,7 @@ the official CLI does the work, with the same account, folder, CLAUDE.md, skills
 | **Survives restarts**           | Workspaces, layouts, accounts and folders come back on the next launch.                                                                                                                                                                                                                                                                                                                          |
 | **Themes**                      | Five built-in themes that differ in type, shape and depth, an in-app editor with live preview and contrast checks, community themes from GitHub ([gallery list](https://github.com/cachewraith/wraithgrid-themes), [template](https://github.com/cachewraith/wraithgrid-theme-template)), your own theme files ([format](docs/THEMES.md)), follow the OS light/dark, accents, terminal palettes. |
 | **Native everywhere**           | macOS 12+ (Apple Silicon and Intel), Windows 10/11 and Linux (Ubuntu, Debian, Kali, Fedora, Arch) on X11 or Wayland, including Hyprland and sway.                                                                                                                                                                                                                                                |
-| **Private by design**           | Usage statistics only (hours open, feature counts; never prompts, code, paths or output), and you can turn them off. The renderer is sandboxed and reaches the system only through a validated IPC surface.                                                                                                                                                                                      |
+| **Private by design**           | Usage statistics only (hours open, feature counts; never prompts, code, paths or output), and you can turn them off. A native Rust app: no web page runs the UI.                                                                                                                                                                                      |
 
 ## Screenshots
 
@@ -166,12 +166,8 @@ curl -fsSL https://raw.githubusercontent.com/cachewraith/wraithgrid/main/scripts
   without your shell's `PATH`. Wraithgrid then asks your login shell for it once at startup
   (like VS Code does), so `claude`, `node` and the tools `claude` runs are found. Your shell rc
   can check `WRAITHGRID_RESOLVING_ENVIRONMENT=1` to skip slow setup during that call.
-- **AppImage on Ubuntu 24.04+ and Kali.** AppArmor blocks the Chromium sandbox of unpackaged
-  apps, so prefer the `.deb`, which installs an AppArmor profile. The AppImage also needs
-  FUSE 2 (`libfuse2t64` on Ubuntu 24.04, `libfuse2` on Debian/Kali, `fuse-libs` on Fedora,
-  `fuse2` on Arch).
-- **Don't run it as root** (for example an old Kali root session). Chromium refuses to start as
-  root without `--no-sandbox`, and turning the sandbox off is not recommended.
+- **AppImage.** It needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04, `libfuse2` on Debian/Kali,
+  `fuse-libs` on Fedora, `fuse2` on Arch); the `.deb`, `.rpm` and pacman packages don't.
 - **Windows.** Plain shell panes use PowerShell 7 (`pwsh`), then Windows PowerShell, then
   `cmd`. The native caption buttons (with snap layouts) sit on the title bar. An npm-installed
   `claude` (`claude.cmd`) runs through `cmd.exe`, so launch args containing `& | < > ^ % "` are
@@ -427,8 +423,8 @@ bar, or the command palette) covers the rest:
   claudemod.com mod list, read from that site and from GitHub only when you pick it under
   **Mods → Browse**. Git pushes, mod downloads (`git clone` from GitHub) and mod installs run
   only when you click them.
-- **Sandboxed renderer.** The UI runs sandboxed with context isolation. It reaches the system
-  only through a fixed, validated IPC surface.
+- **A native app.** The window is drawn natively in Rust (GPUI); no web page runs the app. Only
+  the preview pane shows a web page, and only from this computer (see below).
 - **Background agents stay local.** The window talks to the background process over a Unix
   socket in a folder only you can open (`$XDG_RUNTIME_DIR`, or your temp folder on macOS), or
   a named pipe on Windows, and every connection must present a random token kept in a file
@@ -457,62 +453,42 @@ bar, or the command palette) covers the rest:
 
 **Requirements**
 
-- Node.js 22.12 or newer, and Bun 1.4 or newer (<https://bun.sh>); Bun installs and runs the
-  scripts, the tools themselves still run on Node
-- Rust (stable, <https://rustup.rs>) for the background host in `host-rs/`, with the C
-  linker it uses:
-  - Arch: `sudo pacman -S --needed gcc`
-  - Ubuntu, Debian, Kali: `sudo apt install gcc`
-  - Fedora: `sudo dnf install gcc`
+- Rust (stable, <https://rustup.rs>), a C/C++ compiler, CMake and clang (whisper.cpp, for voice
+  typing, is built from source):
+  - Linux: the GTK, WebKitGTK, xkbcommon, Wayland, Vulkan, fontconfig and ALSA development
+    packages. On Ubuntu, Debian and Kali, as CI installs them: `sudo apt install libgtk-3-dev
+    libwebkit2gtk-4.1-dev libsoup-3.0-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev
+    libwayland-dev libvulkan-dev libfontconfig1-dev libssl-dev libasound2-dev`
   - Windows: Visual Studio Build Tools with "Desktop development with C++"
   - macOS: Xcode Command Line Tools (`xcode-select --install`)
-- To build a Fedora `.rpm` on another distro: `rpmbuild` (`rpm-tools` on Arch, `rpm` on
-  Ubuntu). The pacman package needs `bsdtar` (`libarchive-tools` on Ubuntu).
+- To package: `fpm` and `appimagetool` (Linux), NSIS 3 (Windows); see `.github/workflows/gpui.yml`.
 
 ```sh
-bun install                    # installs deps (no native Node modules to build)
-bun run dev                    # builds the Rust host, then runs with hot reload
-bun run dist:linux:portable    # all Linux packages, built in Docker on Ubuntu 22.04
-bun run dist:win               # Windows installer (run on Windows)
-bun run dist:mac               # macOS .dmg and .zip, Apple Silicon and Intel (run on a Mac)
+cargo build --release --manifest-path host-rs/Cargo.toml   # the background host
+cd app-rs && cargo run -p wraithgrid                         # the app (debug build)
+cargo test --workspace                                       # app-rs tests (host-rs: cargo test there)
 ```
 
-Bun runs install scripts only for the packages in `trustedDependencies` in `package.json`
-(`electron`, `esbuild`); `bunfig.toml` keeps a flat `node_modules` for electron-builder.
+Run cargo inside the repo: `.cargo/config.toml` builds whisper.cpp for a fixed x86-64 baseline
+and the Windows C runtime in.
 
 <details>
-<summary><b>Why the portable build?</b></summary>
+<summary><b>Packages</b></summary>
 
 <br />
 
-The Rust host links against the build machine's glibc. A package built on a rolling distro
-(Arch, current Fedora) only runs on distros at least as new. `dist:linux:portable` builds on
-Ubuntu 22.04 (glibc 2.35) inside Docker, so one set of packages runs on Ubuntu 22.04+,
-Debian 12+, Kali, Fedora and Arch. `scripts/test-linux-packages.sh` then installs each package
-in clean containers of those distros and checks it starts. The GitHub Actions workflow in
-`.github/workflows/build.yml` does the same builds, plus the Windows installer on a Windows
-runner.
+Build the release binaries first (`cargo build --release --locked` in `host-rs/`, and
+`cargo build --release --locked -p wraithgrid` in `app-rs/`), then:
 
-</details>
+| Script                                          | What it does                                                  |
+| ----------------------------------------------- | ------------------------------------------------------------- |
+| `app-rs/packaging/linux/package.sh all`         | AppImage, .deb, .rpm and pacman package                       |
+| `app-rs/packaging/windows/package.sh`           | NSIS installer (Git Bash on Windows)                          |
+| `app-rs/packaging/macos/package.sh x64 arm64`   | .dmg and .zip per CPU (on a Mac, after `scripts/build-mac-host.sh`) |
+| `scripts/build-remote-hosts.sh`                 | static Linux hosts copied to ssh machines                     |
 
-<details>
-<summary><b>All scripts</b></summary>
-
-<br />
-
-| Script                        | What it does                                                |
-| ----------------------------- | ----------------------------------------------------------- |
-| `bun run dev`                 | electron-vite dev server with the app                       |
-| `bun run build`               | production build into `out/`                                |
-| `bun run typecheck`           | `tsc` over the main/preload and renderer projects           |
-| `bun run lint`                | ESLint and a Prettier check                                 |
-| `bun run test`                | Vitest unit tests                                           |
-| `bun run test:e2e`            | builds, then runs the Playwright Electron smoke test        |
-| `bun run dist`                | packages for the current OS                                 |
-| `bun run dist:linux`          | AppImage, .deb, .rpm and pacman package, on this machine    |
-| `bun run dist:linux:portable` | the same, built in an Ubuntu 22.04 container (needs Docker) |
-| `bun run dist:win`            | NSIS installer for Windows                                  |
-| `bun run dist:mac`            | .dmg and .zip for macOS, arm64 and x64 (run on a Mac)       |
+The host links against the build machine's glibc, so release packages are built on Ubuntu
+22.04 (glibc 2.35) in CI and run on Ubuntu 22.04+, Debian 12+, Kali, Fedora and Arch.
 
 </details>
 
@@ -521,17 +497,17 @@ runner.
 
 <br />
 
-Pushing a version tag publishes a GitHub release (`.github/workflows/release.yml`). The
-workflow checks that the tag matches `package.json`, runs the tests, builds the Linux packages
-(on Ubuntu 22.04), the Windows installer and the macOS apps (arm64 and x64), then attaches all of them and a
-`SHA256SUMS.txt` to the release.
+`.github/workflows/gpui.yml` builds the Linux packages (on Ubuntu 22.04), the Windows installer
+and the macOS apps (arm64 and x64) into a draft release when run with `release_tag`:
 
 ```sh
-bun pm version patch -m "chore: release %s"   # or minor / major; bumps package.json, commits, tags v1.0.1
-git push --follow-tags
+gh release create desktop-v1.2.3 --draft --target main
+gh workflow run gpui.yml -f release_tag=desktop-v1.2.3 -f update_feeds=true
+cargo run -q --manifest-path app-rs/Cargo.toml -p wraithgrid-core --bin release-notes -- v1.2.3 > notes.md
 ```
 
-A tag with a suffix, such as `v1.1.0-beta.1`, is published as a pre-release.
+The release body is that version's section of `docs/WHATS-NEW.md` (`release-notes` prints it);
+**Settings → About** shows its tables as cards.
 
 </details>
 
