@@ -1,5 +1,8 @@
 # ADR 0004: A Rust pty host
 
+> Since #211 the TypeScript/Electron/Tauri files this names (`src/...`, `tests/...`, `desktop-rs/...`) are at tag
+> [`react-reference-2.16`](https://github.com/cachewraith/wraithgrid-app/tree/react-reference-2.16).
+
 - Status: **Accepted** (2026-10-27), issue #76. All phases done: the Rust host is the only
   pty host on Linux, macOS and Windows; the Node host and `node-pty` are gone (phase 4b).
 

@@ -1,6 +1,6 @@
-# The crates the shipped Tauri app (desktop-rs) is built on: config, chat, git, cloud… The GPUI
-# app that started them (crates/app, ADR 0005) was removed on 2026-11-27. host-rs/ stays outside:
-# its build scripts and packaging point at host-rs/target.
+# The desktop app: the GPUI window (crates/app, bin `wraithgrid`, ADR 0005) and the crates it is
+# built on (core, chat, git, cloud…), plus small tools (release-notes in core, pe-imports).
+# host-rs/ stays outside: its build scripts and packaging point at host-rs/target.
 [workspace]
 resolver = "2"
 members = ["crates/*"]

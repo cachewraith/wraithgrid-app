@@ -1,5 +1,8 @@
 # ADR 0002: Chat panes over the CLI's headless mode
 
+> Since #211 the TypeScript/Electron/Tauri files this names (`src/...`, `tests/...`, `desktop-rs/...`) are at tag
+> [`react-reference-2.16`](https://github.com/cachewraith/wraithgrid-app/tree/react-reference-2.16).
+
 - Status: **Accepted** (2026-10-21). Supersedes the 2026-10-05 decision "keep the claude TUI
   in panes, no chat renderer".
 

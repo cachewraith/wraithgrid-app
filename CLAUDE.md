@@ -7,6 +7,8 @@
 3. Read `docs/TODO.md` only if the task is about planning or next steps.
 4. Read other files ONLY when the task needs them. Open by path from the file map; do not glob/grep the whole repo unless the map has no answer.
 
+The repo is Rust only (GPUI app in `app-rs`, pty host in `host-rs`; #211). References to the React/Electron/Tauri app (`*.tsx`, `*.css`, `src/...`, `desktop-rs/...`) mean tag `react-reference-2.16`: `git show react-reference-2.16:<path>`, or `https://github.com/cachewraith/wraithgrid-app/blob/react-reference-2.16/<path>`.
+
 ## Do not re-read
 
 - Skip any file listed under "Stable / don't reopen" in `docs/CONTEXT.md` unless the task touches it.
@@ -18,7 +20,7 @@
 - `docs/ARCHITECTURE.md`: modules, data flow, external services, env vars (names only, no secrets).
 - `docs/DECISIONS.md`: append-only ADR log. Format: `YYYY-MM-DD | Decision | Why | Alternatives rejected`.
 - `docs/TODO.md`: Now / Next / Later / Blocked.
-- `CHANGELOG.md`: newest first. Format: `## YYYY-MM-DD` then bullets `- [area] what changed (files: a.ts, b.ts)`. Keep entries to 1 line each.
+- `CHANGELOG.md`: newest first. Format: `## YYYY-MM-DD` then bullets `- [area] what changed (files: a.rs, b.rs)`. Keep entries to 1 line each.
 
 ## After every task (mandatory)
 
