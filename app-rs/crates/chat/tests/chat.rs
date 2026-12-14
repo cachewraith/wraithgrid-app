@@ -488,6 +488,10 @@ fn a_turn_end_reports_usage_and_limits() {
     assert_eq!(
         out.events,
         vec![
+            ChatEvent::Context {
+                tokens: 9012,
+                window: None
+            },
             ChatEvent::TurnEnd {
                 cost_usd: Some(0.0042),
                 duration_ms: Some(1200.0),

@@ -665,6 +665,7 @@ impl Shell {
                 .find(|w| w.panes.iter().any(|p| p.id == pane.id))
                 .map(|w| w.id.clone())
                 .unwrap_or_default(),
+            memory_folder: memory_folder_of(&config, pane),
         };
         if let Some(account) = account {
             crate::mods_glue::sync_before_start(&config, &account.id);
@@ -5417,6 +5418,21 @@ fn pane_label(config: &Config, pane: &Pane) -> String {
 
 /// A chat's name from its first message, like a chat app's history: one line, ~6 words
 /// (`titleFromMessage`).
+/// The folder whose project memory a chat uses: its project's when it runs in it or in one of
+/// its worktrees, else its own.
+pub(crate) fn memory_folder_of(config: &Config, pane: &Pane) -> String {
+    let home = home_dir().to_string_lossy().into_owned();
+    let Some(ws) = config
+        .workspaces
+        .iter()
+        .find(|w| w.panes.iter().any(|p| p.id == pane.id))
+    else {
+        return pane.cwd.clone();
+    };
+    let worktrees: Vec<&str> = ws.worktree_ports.iter().map(|w| w.dir.as_str()).collect();
+    wraithgrid_core::memory::memory_folder_for(&pane.cwd, &ws.folder, &worktrees, &home)
+}
+
 fn title_from_message(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= 48 {

@@ -29,6 +29,20 @@ pub struct ArgsOptions {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Option<ChatMode>,
+    /// The project's memory (`wraithgrid_core::memory`), as the block a chat starts with. How
+    /// it gets to the CLI is the adapter's: claude in its system prompt (`memory_file`),
+    /// codex as the new thread's developer instructions, agy ahead of the first message of a
+    /// new conversation. None: no memory, or Settings → Chat turned it off.
+    pub memory: Option<String>,
+    /// `memory` written to a file, for claude's `--append-system-prompt-file`.
+    pub memory_file: Option<String>,
+}
+
+impl ArgsOptions {
+    /// A new conversation, not a resumed one.
+    pub fn is_new(&self) -> bool {
+        self.session_id.is_none() && !self.continue_last
+    }
 }
 
 /// A CLI that doesn't say its models over the pipe: the command (run with the same binary,

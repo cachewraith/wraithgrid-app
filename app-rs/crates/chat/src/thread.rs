@@ -528,7 +528,7 @@ impl ChatThread {
                     error: error.clone(),
                 });
             }
-            ChatEvent::Limits { .. } => {}
+            ChatEvent::Limits { .. } | ChatEvent::Context { .. } => {}
             ChatEvent::Controls { controls } => self.controls = Some(controls.clone()),
             ChatEvent::Background { tasks } => self.background = tasks.clone(),
             ChatEvent::Mode { mode } => self.mode = Some(*mode),

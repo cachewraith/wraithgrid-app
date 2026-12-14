@@ -99,6 +99,9 @@ pub struct ChatSetup {
     pub mode: Option<wraithgrid_chat::ChatMode>,
     /// The pane's workspace id: the attach chooser opens where it last did in it (#206).
     pub workspace: String,
+    /// The folder whose project memory the chat starts with (the project's when the chat runs
+    /// in it or one of its worktrees, `memory::memory_folder_for`).
+    pub memory_folder: String,
 }
 
 pub enum ChatViewEvent {
@@ -529,7 +532,15 @@ impl ChatView {
             model: s.model.clone(),
             effort: s.effort.clone(),
             mode: s.mode,
+            memory: None,
+            memory_file: None,
         };
+        // Project memory (Settings → Chat): claude takes it on every start (its system prompt
+        // is the process's), codex and agy only for a new conversation (the adapters decide).
+        let (memory, memory_file) =
+            crate::project_memory::for_start(&s.memory_folder, prefs::get().project_memory);
+        launch.options.memory = memory;
+        launch.options.memory_file = memory_file;
         let (session, rx) = ChatSession::start(launch, adapter).map_err(|e| e.to_string())?;
         // The receiver is blocking: a thread hands events to the UI.
         let (tx, mut events) = futures::channel::mpsc::unbounded::<ChatEvent>();

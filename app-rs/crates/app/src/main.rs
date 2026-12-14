@@ -31,6 +31,7 @@ mod motion;
 mod page;
 mod preview_view;
 mod profile;
+mod project_memory;
 mod project_sections;
 mod project_view;
 mod race;

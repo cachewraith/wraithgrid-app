@@ -370,6 +370,9 @@ struct Start {
     model: Option<String>,
     effort: Option<String>,
     mode: ChatMode,
+    /// Project memory, sent as a new thread's `developerInstructions` (a resumed thread
+    /// already has its own in its history).
+    memory: Option<String>,
 }
 
 /// An approval codex waits on: its request id and method.
@@ -424,6 +427,7 @@ impl CodexAdapter {
                 model: None,
                 effort: None,
                 mode: ChatMode::Default,
+                memory: None,
             },
             thread: None,
             turn: None,
@@ -471,6 +475,9 @@ impl CodexAdapter {
         params.insert("model".into(), json!(self.start.model));
         params.insert("approvalPolicy".into(), p.approval_policy.into());
         params.insert("sandbox".into(), p.sandbox.into());
+        if let (None, Some(memory)) = (thread_id, &self.start.memory) {
+            params.insert("developerInstructions".into(), memory.clone().into());
+        }
         Value::Object(params)
     }
 
@@ -801,6 +808,17 @@ impl CodexAdapter {
                     self.turn_base = Some(minus(total, tokens_of(get(u, "last")).unwrap_or(total)));
                 }
                 self.latest = Some(total);
+                // The last call's input (cached part included) is the context now.
+                if let Some(last) = tokens_of(get(u, "last")).filter(|l| l.input > 0) {
+                    let window = get(u, "modelContextWindow")
+                        .as_f64()
+                        .filter(|w| *w > 0.0)
+                        .map(|w| w as u64);
+                    push.push(ChatEvent::Context {
+                        tokens: last.input,
+                        window,
+                    });
+                }
             }
             "account/rateLimits/updated" => {
                 if let Some(l) = limits_of(get(p, "rateLimits")) {
@@ -879,6 +897,7 @@ impl ChatAdapter for CodexAdapter {
             model: model_choice(o.model.as_deref()),
             effort: o.effort.clone(),
             mode: codex_mode(o.mode),
+            memory: o.memory.clone(),
         };
         vec!["app-server".into()]
     }

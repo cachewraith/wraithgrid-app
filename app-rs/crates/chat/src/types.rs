@@ -386,6 +386,14 @@ pub enum ChatEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<TurnUsage>,
     },
+    /// How big the conversation's context is after the last model call (input, cache read and
+    /// cache write tokens) and the model's window when the CLI says it. claude: from each
+    /// call's usage; codex: `thread/tokenUsage/updated`'s `last`. agy reports none.
+    Context {
+        tokens: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<u64>,
+    },
     /// The account's plan limits as the CLI reports them (claude: `rate_limit_event`).
     Limits {
         limits: AccountLimits,

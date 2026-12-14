@@ -371,6 +371,7 @@ pub(crate) const PAGES: &[Page] = &[
                 hand("Model", Hand::Model, ""),
                 hand("Effort", Hand::Effort, "thinking"),
                 hand("Mode", Hand::Mode, "permission approval plan"),
+                sw("projectMemory", "Use project memory in new chats", Some("Chats start with the notes saved for their folder on the project page. Kept on this computer; sent only to the chat's own CLI.")),
             ]),
             sec(Some("Message box"), &[
                 pick("sendWith", "Send with", SEND_WITH, Some("The other one starts a new line.")),

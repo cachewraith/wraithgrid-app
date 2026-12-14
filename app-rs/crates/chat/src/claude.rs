@@ -238,7 +238,20 @@ pub struct ClaudeAdapter {
     /// tasks make claude start a turn of its own when they end.
     own_tools: HashSet<String>,
     own_order: VecDeque<String>,
+    /// The context of this turn's last model call (input + cache read + cache write), from
+    /// the main chat's messages (a subagent's have their own context).
+    context: Option<u64>,
     now: Box<dyn Fn() -> i64 + Send>,
+}
+
+/// A model call's context: its input, cache read and cache write tokens.
+fn context_of(u: &Value) -> Option<u64> {
+    if !u.is_object() {
+        return None;
+    }
+    let n = |key: &str| get(u, key).as_f64().filter(|v| *v > 0.0).unwrap_or(0.0) as u64;
+    let total = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens");
+    (total > 0).then_some(total)
 }
 
 impl Default for ClaudeAdapter {
@@ -263,6 +276,7 @@ impl ClaudeAdapter {
             message_id: String::new(),
             hello_id: String::new(),
             interrupted: false,
+            context: None,
             mode: None,
             mode_reqs: HashSet::new(),
             task_since: HashMap::new(),
@@ -372,6 +386,11 @@ impl ClaudeAdapter {
         let ty = s(ev, "type");
         if ty == "message_start" && get(ev, "message").is_object() {
             self.message_id = s(get(ev, "message"), "id").to_string();
+            if get(msg, "parent_tool_use_id").is_null() {
+                if let Some(c) = context_of(get(get(ev, "message"), "usage")) {
+                    self.context = Some(c);
+                }
+            }
         }
         let delta = get(ev, "delta");
         if ty != "content_block_delta" || !delta.is_object() {
@@ -418,6 +437,11 @@ impl ClaudeAdapter {
     fn assistant(&mut self, msg: &Value, push: &mut Vec<ChatEvent>) {
         let m = get(msg, "message");
         let mid = s(m, "id");
+        if get(msg, "parent_tool_use_id").is_null() {
+            if let Some(c) = context_of(get(m, "usage")) {
+                self.context = Some(c);
+            }
+        }
         for (n, b) in objects(m, "content").into_iter().enumerate() {
             match s(b, "type") {
                 "tool_use" => {
@@ -515,6 +539,15 @@ impl ClaudeAdapter {
             cache_read: n("cache_read_input_tokens"),
             cache_write: n("cache_creation_input_tokens"),
         });
+        // The last call's context; else the turn's sum (the same for a one-call turn).
+        if let Some(tokens) = self.context.take().or_else(|| context_of(u)) {
+            let window = obj(get(msg, "modelUsage"))
+                .and_then(|m| m.values().next())
+                .and_then(|m| get(m, "contextWindow").as_f64())
+                .filter(|w| *w > 0.0)
+                .map(|w| w as u64);
+            push.push(ChatEvent::Context { tokens, window });
+        }
         push.push(ChatEvent::TurnEnd {
             cost_usd: cost,
             duration_ms: get(msg, "duration_ms").as_f64(),
@@ -676,6 +709,16 @@ impl ChatAdapter for ClaudeAdapter {
         }
         if let Some(mode) = o.mode.filter(|m| *m != ChatMode::Default) {
             args.extend(["--permission-mode".into(), mode.as_str().into()]);
+        }
+        // Project memory goes in the system prompt, on every start: the system prompt is the
+        // process's (a resumed conversation reuses its recorded one, claude 2.1's
+        // `--system-prompt-snapshot`, and renders it again after a compaction), and as part
+        // of the cached prefix it costs a cache read per turn, not full input. The file form
+        // keeps the text off the command line (Windows' claude.cmd refuses some characters).
+        if let Some(file) = &o.memory_file {
+            args.extend(["--append-system-prompt-file".into(), file.clone()]);
+        } else if let Some(text) = &o.memory {
+            args.extend(["--append-system-prompt".into(), text.clone()]);
         }
         args
     }
