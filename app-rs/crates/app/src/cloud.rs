@@ -63,6 +63,15 @@ impl Cloud {
             .map(|s| s.token.clone())
     }
 
+    /// This computer's device on the server (Signed-in devices marks it "This computer").
+    pub fn device_id(&self) -> Option<String> {
+        self.session
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|s| s.device_id.clone())
+    }
+
     fn store(&self, s: Option<SavedSession>) {
         match &s {
             Some(s) => {
