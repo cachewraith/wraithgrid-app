@@ -393,11 +393,11 @@ impl Render for LoginDialog {
                         button("login-open", "Open sign-in page", Btn::Plain)
                             .on_click(move |_, _, cx| cx.open_url(&open)),
                     )
-                    .child(
-                        button("login-copy", "Copy link", Btn::Plain).on_click(move |_, _, cx| {
+                    .child(button("login-copy", "Copy link", Btn::Plain).on_click(
+                        move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
-                        }),
-                    );
+                        },
+                    ));
                 if let Some(code) = device_code {
                     let copy_code = code.clone();
                     body.push(

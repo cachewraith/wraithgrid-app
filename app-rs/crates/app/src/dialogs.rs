@@ -683,8 +683,7 @@ impl NewPaneDialog {
         };
         let (branch_prefix, worktree_folder) = (pref("branchPrefix"), pref("worktreeFolder"));
         // Settings → New chats work on a new branch: on unless the project says otherwise.
-        let worktree =
-            (project.worktree_panes || pref("newChatWhere") == "worktree") && !remote;
+        let worktree = (project.worktree_panes || pref("newChatWhere") == "worktree") && !remote;
         let branch_state = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("feat/rate-limit")
@@ -784,7 +783,11 @@ impl NewPaneDialog {
         let folder = contract_home(&pane.cwd, &home);
         self.folder
             .update(cx, |s, cx| s.set_value(folder, window, cx));
-        let branch = format!("{}{}", self.branch_prefix, suggest_branch(chrono::Local::now()));
+        let branch = format!(
+            "{}{}",
+            self.branch_prefix,
+            suggest_branch(chrono::Local::now())
+        );
         self.branch
             .update(cx, |s, cx| s.set_value(branch, window, cx));
         self.worktree = true;
@@ -1337,8 +1340,11 @@ impl NewPaneDialog {
         )
         .on_click(cx.listener(|this, _, window, cx| {
             if !this.worktree && this.branch.read(cx).value().trim().is_empty() {
-                let branch =
-                    format!("{}{}", this.branch_prefix, suggest_branch(chrono::Local::now()));
+                let branch = format!(
+                    "{}{}",
+                    this.branch_prefix,
+                    suggest_branch(chrono::Local::now())
+                );
                 this.branch
                     .update(cx, |s, cx| s.set_value(branch, window, cx));
             }

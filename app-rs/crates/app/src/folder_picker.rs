@@ -6,8 +6,8 @@
 use crate::a11y::A11y as _;
 use crate::page::{z, Btn};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -543,12 +543,12 @@ impl Render for FolderPicker {
                     .flex()
                     .items_center()
                     .gap(z(8.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(crate::page::field(&self.query, false, false, cx)),
-                    )
+                    .child(div().flex_1().min_w(px(0.)).child(crate::page::field(
+                        &self.query,
+                        false,
+                        false,
+                        cx,
+                    )))
                     .child({
                         let tip = if is_pinned {
                             "Unpin this folder"
@@ -644,8 +644,16 @@ impl Render for FolderPicker {
                     })
                     .child(div().flex_1())
                     .child(
-                        crate::page::btn("fp-files", "Open in Files", None, Btn::Ghost, true, true, cx)
-                            .on_click(move |_, _, cx| cx.open_with_system(&reveal)),
+                        crate::page::btn(
+                            "fp-files",
+                            "Open in Files",
+                            None,
+                            Btn::Ghost,
+                            true,
+                            true,
+                            cx,
+                        )
+                        .on_click(move |_, _, cx| cx.open_with_system(&reveal)),
                     )
                     .child(
                         crate::page::btn(
@@ -657,16 +665,26 @@ impl Render for FolderPicker {
                             true,
                             cx,
                         )
-                        .on_click(cx.listener(|this, _, window, cx| this.system_dialog(window, cx))),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.system_dialog(window, cx)),
+                        ),
                     )
                     .child(
-                        crate::page::btn("fp-use", "Use this folder", None, Btn::Primary, true, ok, cx)
-                            .when(ok, |d| {
-                                d.on_click(cx.listener(|this, _, window, cx| {
-                                    let here = this.here();
-                                    this.pick(here, window, cx)
-                                }))
-                            }),
+                        crate::page::btn(
+                            "fp-use",
+                            "Use this folder",
+                            None,
+                            Btn::Primary,
+                            true,
+                            ok,
+                            cx,
+                        )
+                        .when(ok, |d| {
+                            d.on_click(cx.listener(|this, _, window, cx| {
+                                let here = this.here();
+                                this.pick(here, window, cx)
+                            }))
+                        }),
                     ),
             )
     }

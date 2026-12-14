@@ -182,7 +182,10 @@ impl ProjectView {
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
         if !ask {
-            cx.emit(ProjectPageEvent::Delete(self.ws_id.clone(), pane.id.clone()));
+            cx.emit(ProjectPageEvent::Delete(
+                self.ws_id.clone(),
+                pane.id.clone(),
+            ));
             return;
         }
         let busy = matches!(
@@ -664,43 +667,33 @@ impl Render for ProjectView {
                             )
                             .into_any_element(),
                         crate::settings::screen::dialog_foot()
-                                        .child(
-                                            btn(
-                                                "pj-keep",
-                                                "Keep it",
-                                                None,
-                                                Btn::Ghost,
-                                                false,
-                                                true,
-                                                cx,
-                                            )
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| {
-                                                    this.confirm = None;
-                                                    cx.notify();
-                                                }),
-                                            ),
-                                        )
-                                        .child(
-                                            btn(
-                                                "pj-delete",
-                                                "Delete chat",
-                                                None,
-                                                Btn::Danger,
-                                                false,
-                                                true,
-                                                cx,
-                                            )
-                                            .on_click(
-                                                cx.listener(move |this, _, _, cx| {
-                                                    this.confirm = None;
-                                                    cx.emit(ProjectPageEvent::Delete(
-                                                        ws_id.clone(),
-                                                        pane.clone(),
-                                                    ));
-                                                }),
-                                            ),
-                                        )
+                            .child(
+                                btn("pj-keep", "Keep it", None, Btn::Ghost, false, true, cx)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                btn(
+                                    "pj-delete",
+                                    "Delete chat",
+                                    None,
+                                    Btn::Danger,
+                                    false,
+                                    true,
+                                    cx,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.confirm = None;
+                                        cx.emit(ProjectPageEvent::Delete(
+                                            ws_id.clone(),
+                                            pane.clone(),
+                                        ));
+                                    },
+                                )),
+                            )
                             .into_any_element(),
                     ],
                     cx.listener(|this, _, _, cx| {

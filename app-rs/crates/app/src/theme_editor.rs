@@ -13,17 +13,16 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
+use crate::page::Btn;
 use serde_json::Value;
 use wraithgrid_core::config::Settings;
-use crate::page::Btn;
 use wraithgrid_core::paths::{home_dir, themes_root};
 use wraithgrid_core::types::{Accent, ThemePreference};
 use wraithgrid_themes::{
     all_themes, contrast_issues, drawn_theme, resolve_active_theme, resolve_draft, save_theme,
     theme_file_text, theme_slug, AppTheme, MonoFont, TerminalPalette, ThemeBorder, ThemeColor,
     ThemeDensity, ThemeDepth, ThemeFile, ThemeLayout, ThemeMotion, ThemeName, ThemeRadius,
-    ThemeStyle, UiFont,
-    CHAT_TEXT_MAX, CHAT_TEXT_MIN, THEMES_FILE_MAX,
+    ThemeStyle, UiFont, CHAT_TEXT_MAX, CHAT_TEXT_MIN, THEMES_FILE_MAX,
 };
 
 use ThemeColor as C;
@@ -965,7 +964,15 @@ impl Render for ThemeEditor {
                     .on_click(cx.listener(|this, _, _, cx| this.export(cx))),
             )
             .child(
-                button("ted-save", "Save as new theme", Btn::Primary, false, can_save, cx).when(can_save, |d| {
+                button(
+                    "ted-save",
+                    "Save as new theme",
+                    Btn::Primary,
+                    false,
+                    can_save,
+                    cx,
+                )
+                .when(can_save, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
                 }),
             );

@@ -293,11 +293,17 @@ impl AboutView {
                     );
                 }
                 buttons.push(
-                    btn("upd-restart", "Restart now", Some("Restart"), Btn::Primary, cx)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.with_shell(cx, |s, cx| s.run_update(cx))
-                        }))
-                        .into_any_element(),
+                    btn(
+                        "upd-restart",
+                        "Restart now",
+                        Some("Restart"),
+                        Btn::Primary,
+                        cx,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.with_shell(cx, |s, cx| s.run_update(cx))),
+                    )
+                    .into_any_element(),
                 );
                 steps = Some(steps_row(2, true, 100, checked, cx));
                 ok(if self.later {
@@ -333,9 +339,15 @@ impl AboutView {
                 }
                 let v = release.version.clone();
                 buttons.push(
-                    btn("upd-page", "Open release page", Some("Import"), Btn::Primary, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| this.open_page(&v, cx)))
-                        .into_any_element(),
+                    btn(
+                        "upd-page",
+                        "Open release page",
+                        Some("Import"),
+                        Btn::Primary,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_page(&v, cx)))
+                    .into_any_element(),
                 );
                 warn(error.clone())
             }
@@ -367,9 +379,15 @@ impl AboutView {
                 target = Some(r.version.clone());
                 let v = r.version.clone();
                 buttons.push(if manual {
-                    btn("upd-page", "Open release page", Some("Import"), Btn::Primary, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| this.open_page(&v, cx)))
-                        .into_any_element()
+                    btn(
+                        "upd-page",
+                        "Open release page",
+                        Some("Import"),
+                        Btn::Primary,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_page(&v, cx)))
+                    .into_any_element()
                 } else {
                     btn(
                         "upd-download",
@@ -378,10 +396,10 @@ impl AboutView {
                         Btn::Primary,
                         cx,
                     )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.with_shell(cx, |s, cx| s.run_update(cx))
-                        }))
-                        .into_any_element()
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.with_shell(cx, |s, cx| s.run_update(cx))),
+                    )
+                    .into_any_element()
                 });
                 // Run from the dmg or Downloads: move it to Applications first (#218).
                 note = in_place_note(self.in_place);
@@ -615,7 +633,10 @@ impl AboutView {
         let entries = self.entries();
         let acct = crate::theme::accent(cx);
         let fa = theme.muted_foreground.opacity(0.72);
-        let (fill, fill2) = (theme.foreground.opacity(0.06), theme.foreground.opacity(0.105));
+        let (fill, fill2) = (
+            theme.foreground.opacity(0.06),
+            theme.foreground.opacity(0.105),
+        );
         let sel = entries
             .iter()
             .position(|e| Some(&e.version) == self.picked.as_ref())
@@ -1089,7 +1110,11 @@ fn steps_row(
                                 .h_full()
                                 .rounded(z(2.))
                                 .w(relative(width))
-                                .bg(if done { theme.success } else { theme.foreground }),
+                                .bg(if done {
+                                    theme.success
+                                } else {
+                                    theme.foreground
+                                }),
                         ),
                 )
                 .child(

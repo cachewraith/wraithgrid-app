@@ -671,8 +671,16 @@ impl ModsView {
             })
             .child(
                 // `.btn.gh.sm`.
-                ui::button(format!("update-{key}"), "Update", None, Btn::Ghost, true, idle, cx)
-                    .when(idle, |d| {
+                ui::button(
+                    format!("update-{key}"),
+                    "Update",
+                    None,
+                    Btn::Ghost,
+                    true,
+                    idle,
+                    cx,
+                )
+                .when(idle, |d| {
                     d.tooltip(|window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new("Update to the newest version")
                             .build(window, cx)
@@ -807,12 +815,20 @@ impl ModsView {
                     }
                     if more {
                         body.push(
-                            ui::button("catalog-more", "Show more", None, Btn::Ghost, false, true, cx)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.limit += CATALOG_PAGE;
-                                    cx.notify();
-                                }))
-                                .into_any_element(),
+                            ui::button(
+                                "catalog-more",
+                                "Show more",
+                                None,
+                                Btn::Ghost,
+                                false,
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.limit += CATALOG_PAGE;
+                                cx.notify();
+                            }))
+                            .into_any_element(),
                         );
                     }
                 }

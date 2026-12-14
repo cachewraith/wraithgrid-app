@@ -843,25 +843,24 @@ impl AccountsView {
         let seg = (providers.len() > 1).then(|| {
             let mut choices: Vec<Option<AgentCli>> = vec![None];
             choices.extend(providers.iter().map(|p| Some(*p)));
-            ui::seg_track(cx)
-                .children(choices.into_iter().map(|c| {
-                    let n = match c {
-                        Some(c) => accounts.iter().filter(|a| a.cli == c).count(),
-                        None => accounts.len(),
-                    };
-                    let label = c.map_or("All", |c| c.spec().label);
-                    ui::seg_item(
-                        SharedString::from(format!("acc-prov-{}", c.map_or("all", |c| c.as_str()))),
-                        label,
-                        active == c,
-                        cx,
-                    )
-                    .child(div().text_color(fa(cx)).child(n.to_string()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.provider = c;
-                        cx.notify();
-                    }))
+            ui::seg_track(cx).children(choices.into_iter().map(|c| {
+                let n = match c {
+                    Some(c) => accounts.iter().filter(|a| a.cli == c).count(),
+                    None => accounts.len(),
+                };
+                let label = c.map_or("All", |c| c.spec().label);
+                ui::seg_item(
+                    SharedString::from(format!("acc-prov-{}", c.map_or("all", |c| c.as_str()))),
+                    label,
+                    active == c,
+                    cx,
+                )
+                .child(div().text_color(fa(cx)).child(n.to_string()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.provider = c;
+                    cx.notify();
                 }))
+            }))
         });
         let n = self.config.account_folders.len();
         let can = n < wraithgrid_core::accounts::FOLDERS_MAX;
