@@ -457,6 +457,7 @@ impl Shell {
             rows.push(
                 div()
                     .id(SharedString::from(format!("side-new-{}", w.id)))
+                    .tab_ring(p.acct)
                     .a11y_button(format!("New chat in {}", w.name))
                     .h(z(if style == SidebarStyle::Compact {
                         26.
@@ -498,6 +499,7 @@ impl Shell {
             rows.push(
                 div()
                     .id(SharedString::from(format!("side-grp-{key}")))
+                    .tab_ring(p.acct)
                     .a11y_toggle(format!("{label} ({})", list.len()), open)
                     .h(z(if style == SidebarStyle::Compact {
                         26.
@@ -601,6 +603,18 @@ impl Shell {
         let p = pal(cx);
         let now = wraithgrid_usage::now_ms();
         let style = self.sidebar_style();
+        // From the keyboard (#231): the row and its buttons are Tab stops; focus anywhere in
+        // the row shows the buttons, Shift+F10 or the Menu key opens its menu under it.
+        let (wrap_focus, row_focus) = self
+            .sidebar
+            .chat_focus
+            .entry(pane.id.clone())
+            .or_insert_with(|| (cx.focus_handle(), cx.focus_handle().tab_stop(true)))
+            .clone();
+        self.sidebar.chats_drawn.push(pane.id.clone());
+        let focus_in = self.sidebar.focus_row.as_deref() == Some(pane.id.as_str());
+        let row_bounds = self.sidebar.row_bounds.clone();
+        let bounds_key = format!("chat:{}", pane.id);
         let c = self.config();
         let dark = cx.theme().mode.is_dark();
         let account = pane.account_id.as_deref().and_then(|a| c.account(a));
@@ -710,6 +724,39 @@ impl Shell {
                         this.open_chat_menu(id.clone(), e.position, false, place, cx)
                     }
                 }),
+            )
+            .track_focus(&row_focus)
+            .focus_visible(move |s| s.shadow(crate::a11y::ring_shadow(p.acct)))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_key_down(cx.listener({
+                let (id, rows, key) = (pane.id.clone(), row_bounds.clone(), bounds_key.clone());
+                move |this, e: &KeyDownEvent, _, cx| {
+                    let k = &e.keystroke;
+                    let menu_key = (k.key == "f10" && k.modifiers.shift)
+                        || k.key == "menu"
+                        || k.key == "contextmenu";
+                    if !menu_key {
+                        return;
+                    }
+                    let at = rows
+                        .borrow()
+                        .get(&key)
+                        .map_or(point(px(40.), px(120.)), |b| {
+                            b.bottom_left() + point(px(12.), px(0.))
+                        });
+                    this.open_chat_menu(id.clone(), at, false, place, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(
+                canvas(
+                    move |b, _, _| {
+                        row_bounds.borrow_mut().insert(bounds_key, b);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
             );
         let row = match style {
             SidebarStyle::List => {
@@ -743,6 +790,7 @@ impl Shell {
                     when.clone().map(|t| {
                         small_text(t)
                             .group_hover(group.clone(), |s| s.hidden())
+                            .when(focus_in, |d| d.hidden())
                             .into_any_element()
                     })
                 };
@@ -773,6 +821,7 @@ impl Shell {
                         }
                     })
                     .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 25. + 8.)))
+                    .when(focus_in, |d| d.pr(z(shown as f32 * 25. + 8.)))
                     .child(mark)
                     .child(div().flex_1().min_w(px(0.)).truncate().child(title.clone()))
                     .when_some(project, |d, pj| {
@@ -781,7 +830,8 @@ impl Shell {
                                 .flex_shrink(1.)
                                 .max_w(relative(0.4))
                                 .truncate()
-                                .group_hover(group.clone(), |s| s.hidden()),
+                                .group_hover(group.clone(), |s| s.hidden())
+                                .when(focus_in, |d| d.hidden()),
                         )
                     })
                     .children(right)
@@ -824,6 +874,7 @@ impl Shell {
                         }
                     })
                     .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 23. + 9.)))
+                    .when(focus_in, |d| d.pr(z(shown as f32 * 23. + 9.)))
                     .child(
                         div()
                             .flex_none()
@@ -839,7 +890,8 @@ impl Shell {
                                 .flex_shrink(1.)
                                 .max_w(relative(0.4))
                                 .truncate()
-                                .group_hover(group.clone(), |s| s.hidden()),
+                                .group_hover(group.clone(), |s| s.hidden())
+                                .when(focus_in, |d| d.hidden()),
                         )
                     })
                     .when_some(right, |d, r| {
@@ -847,6 +899,7 @@ impl Shell {
                             div()
                                 .flex_none()
                                 .group_hover(group.clone(), |s| s.hidden())
+                                .when(focus_in, |d| d.hidden())
                                 .child(r),
                         )
                     })
@@ -907,6 +960,7 @@ impl Shell {
                     .text_size(z(12.))
                     .text_color(p.fa)
                     .group_hover(group.clone(), move |s| s.pr(z(hover_pad)))
+                    .when(focus_in, |d| d.pr(z(hover_pad)))
                     .when(detail.is_none(), |d| {
                         d.children(account.map(|a| {
                             div()
@@ -948,6 +1002,7 @@ impl Shell {
                             .flex_none()
                             .text_size(z(12.))
                             .group_hover(group.clone(), |s| s.hidden())
+                            .when(focus_in, |d| d.hidden())
                             .child(t)
                     }));
                 row.py(z(8.))
@@ -1031,6 +1086,7 @@ impl Shell {
             div()
                 .id(SharedString::from(format!("sch-{key}-{}", pane.id)))
                 .a11y_button(tip)
+                .tab_ring(p.acct)
                 .size(z(act_size))
                 .flex_none()
                 .flex()
@@ -1114,7 +1170,7 @@ impl Shell {
                 d.top_0().bottom_0().flex().items_center()
             })
             .child(div().flex().gap(px(1.)).children(buttons))
-            .opacity(if menu_open { 1. } else { 0. })
+            .opacity(if menu_open || focus_in { 1. } else { 0. })
             .group_hover(group.clone(), |s| s.opacity(1.));
         // The highlight comes in over 120ms when a chat is picked (`.side-ind`, --side-t and
         // --side-ease), instead of jumping; cards keep their own lift.
@@ -1146,6 +1202,8 @@ impl Shell {
             row
         };
         let el = div()
+            .id(SharedString::from(format!("sch-wrap-{}", pane.id)))
+            .track_focus(&wrap_focus)
             .group(group)
             .relative()
             .flex_none()

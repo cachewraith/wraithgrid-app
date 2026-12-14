@@ -21,6 +21,28 @@ pub trait A11y: StatefulInteractiveElement + Sized {
     fn a11y_dialog(self, title: impl Into<SharedString>) -> Self {
         self.role(Role::Dialog).aria_label(title)
     }
+
+    /// A Tab stop (#231): Tab and Shift+Tab reach it, Enter and Space click it, and the
+    /// keyboard alone shows the 2px `--acct` ring (`:focus-visible`). A click leaves the
+    /// keyboard where it was, so a terminal keeps its keys.
+    fn tab_ring(self, ring: Hsla) -> Self {
+        self.tab_index(0)
+            .focus_visible(move |s| s.shadow(ring_shadow(ring)))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+    }
+}
+
+/// The focus ring, inside the element's own shape (`box-shadow: inset 0 0 0 2px var(--acct)`,
+/// sidebar.css). Also for bar buttons, whose 2.16 ring is an outline outside: GPUI paints an
+/// outer shadow under the whole element, which fills a transparent button instead.
+pub fn ring_shadow(ring: Hsla) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: ring,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(2.),
+        inset: true,
+    }]
 }
 
 impl<T: StatefulInteractiveElement> A11y for T {}

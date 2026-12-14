@@ -116,6 +116,7 @@ impl Shell {
                                     &p,
                                 )
                                 .a11y_button("Run /login")
+                                .tab_ring(p.acct)
                                 .child("Run /login")
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.host_for(&run).write(&run, "/login\r");
@@ -133,6 +134,7 @@ impl Shell {
                                 &p,
                             )
                             .a11y_button("Mark as signed in")
+                            .tab_ring(p.acct)
                             .child("Mark as signed in")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = mark.clone();
@@ -147,6 +149,7 @@ impl Shell {
                             div()
                                 .id(SharedString::from(format!("hide-login-{}", pane.id)))
                                 .a11y_button("Hide banner")
+                                .tab_ring(p.acct)
                                 .size(z(30.))
                                 .flex()
                                 .items_center()
@@ -237,6 +240,7 @@ impl Shell {
                         &p,
                     )
                     .a11y_button("Restart")
+                    .tab_ring(p.acct)
                     .flex_none()
                     .child(glyph(Glyph::Restart, 16., cx_fg(cx), p.acc))
                     .child("Restart")

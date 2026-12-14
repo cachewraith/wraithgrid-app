@@ -100,7 +100,7 @@ fn force_stop_group(pgid: i32) {
 
 impl Shell {
     /// The focused pane, when it is a chat (the drawer's owner).
-    fn focused_chat(&self) -> Option<Pane> {
+    pub(super) fn focused_chat(&self) -> Option<Pane> {
         let id = self.focused.as_ref()?;
         self.config()
             .workspaces

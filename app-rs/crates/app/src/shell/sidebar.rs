@@ -91,6 +91,13 @@ pub(super) struct SidebarState {
     reorder: reorder::Reorder,
     /// Each project row's keyboard focus (Alt+↑/↓ move the focused one).
     row_focus: HashMap<String, FocusHandle>,
+    /// Each chat row's keyboard focus: the row, and the row with its buttons (#231).
+    chat_focus: HashMap<String, (FocusHandle, FocusHandle)>,
+    /// The chat rows drawn last frame, and the one holding the keyboard (its buttons show).
+    chats_drawn: Vec<String>,
+    focus_row: Option<String>,
+    /// The whole sidebar (`aside.side`), for F6.
+    area: Option<FocusHandle>,
 }
 
 struct Menu {
@@ -170,6 +177,8 @@ pub(super) struct Pal {
     pub warn: Hsla,
     pub err: Hsla,
     pub acc: Hsla,
+    /// `--acct`: the accent as text, readable on the frame (focus rings).
+    pub acct: Hsla,
     pub panel: Hsla,
     pub side: Hsla,
     pub bg: Hsla,
@@ -194,6 +203,7 @@ pub(super) fn pal(cx: &App) -> Pal {
         warn: t.warning,
         err: t.danger,
         acc: t.ring,
+        acct: t.link,
         panel: t.popover,
         side: t.sidebar,
         bg: t.background,
@@ -828,6 +838,39 @@ impl Shell {
         }
     }
 
+    /// The whole sidebar's focus (F6 asks whether the keyboard is in it).
+    pub(super) fn sidebar_area(&self) -> Option<FocusHandle> {
+        self.sidebar.area.clone()
+    }
+
+    /// F6 into the sidebar: the focused chat's row (`aria-current`), else the open project's
+    /// row, else the sidebar's first Tab stop.
+    pub(super) fn focus_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let zoom = self.config().settings.ui_zoom as f32;
+        let narrow = f32::from(window.viewport_size().width) / zoom < NARROW_PX;
+        let full = !narrow && !self.config().settings.sidebar_collapsed;
+        let chat = self
+            .focused
+            .as_ref()
+            .filter(|id| self.sidebar.chats_drawn.contains(id))
+            .and_then(|id| self.sidebar.chat_focus.get(id))
+            .map(|(_, row)| row.clone());
+        let active = self.config().active_workspace.clone();
+        let project = full
+            .then(|| self.sidebar.row_focus.get(&active).cloned())
+            .flatten();
+        if let Some(h) = chat.or(project) {
+            return window.focus(&h, cx);
+        }
+        if let Some(area) = self.sidebar.area.clone() {
+            window.focus(&area, cx);
+            window.focus_next(cx);
+            if !area.contains_focused(window, cx) {
+                window.focus(&area, cx);
+            }
+        }
+    }
+
     pub(super) fn toggle_sidebar(&mut self, narrow: bool, cx: &mut Context<Self>) {
         if narrow {
             self.sidebar.drawer = !self.sidebar.drawer;
@@ -873,6 +916,19 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.side_sync(cx);
+        // Focus anywhere in a chat row (the row or one of its buttons) shows its buttons.
+        self.sidebar.focus_row = self
+            .sidebar
+            .chat_focus
+            .iter()
+            .find(|(_, (wrap, _))| wrap.contains_focused(window, cx))
+            .map(|(id, _)| id.clone());
+        self.sidebar.chats_drawn.clear();
+        let area = self
+            .sidebar
+            .area
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
         let p = pal(cx);
         let zoom = self.config().settings.ui_zoom as f32;
         let viewport = window.viewport_size();
@@ -946,6 +1002,7 @@ impl Shell {
         let top = self.frame_top(window);
         div()
             .id("sidebar")
+            .track_focus(&area)
             .relative()
             .h_full()
             .flex_shrink_0()
@@ -1184,6 +1241,7 @@ impl Shell {
             let color = if on || first { p.tx } else { p.mu };
             div()
                 .id(id)
+                .tab_ring(p.acct)
                 .a11y_toggle(label, on)
                 .group(group.clone())
                 .h(z(30.))
@@ -1409,6 +1467,7 @@ impl Shell {
         // `.side-use` (refresh.css): a soft rounded block above the account footer, no rule.
         div()
             .id("side-usage")
+            .tab_ring(p.acct)
             .group("side-usage")
             .a11y_button("Usage")
             .flex_none()
@@ -1512,6 +1571,7 @@ impl Shell {
                     .child(
                         div()
                             .id("side-new-project")
+                            .tab_ring(p.acct)
                             .a11y_button("New project")
                             .size(z(24.))
                             .flex()
@@ -1577,7 +1637,7 @@ impl Shell {
             .sidebar
             .row_focus
             .entry(w.id.clone())
-            .or_insert_with(|| cx.focus_handle())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
             .clone();
         let c = self.config();
         // Ctrl+Shift+1…9 go by the arranged order, also while sorted otherwise.
@@ -1674,6 +1734,7 @@ impl Shell {
                     .child(
                         div()
                             .id(SharedString::from(format!("ws-tg-{}", w.id)))
+                            .tab_ring(p.acct)
                             .a11y_button(tg_tip.clone())
                             .w(z(16.))
                             .h_full()
@@ -1798,7 +1859,7 @@ impl Shell {
                             .track_focus(&row_focus)
                             .tab_index(0)
                             .when(manual, |d| d.aria_keyshortcuts("Alt+ArrowUp Alt+ArrowDown"))
-                            .focus_visible(|s| s.border_1().border_color(p.acc))
+                            .focus_visible(|s| s.shadow(crate::a11y::ring_shadow(p.acct)))
                             .on_key_down(cx.listener({
                                 let (id, rows) = (id.clone(), self.sidebar.row_bounds.clone());
                                 move |this, e: &KeyDownEvent, _, cx| {
@@ -1851,6 +1912,11 @@ impl Shell {
                             .opacity(0.)
                             .group_hover(group.clone(), |s| s.opacity(1.))
                             .hover(|s| s.bg(p.tx.opacity(0.09)))
+                            // `.ws-add:focus-visible`: shown, with the ring.
+                            .tab_ring(p.acct)
+                            .focus_visible(move |s| {
+                                s.opacity(1.).shadow(crate::a11y::ring_shadow(p.acct))
+                            })
                             .tooltip(move |window, cx| {
                                 Tooltip::new(add_tip.clone()).build(window, cx)
                             })
@@ -1916,6 +1982,7 @@ impl Shell {
                 let id = w.id.clone();
                 let row = div()
                     .id(SharedString::from(format!("rail-ws-{}", w.id)))
+                    .tab_ring(p.acct)
                     .a11y_button(w.name.clone())
                     .relative()
                     .top(px(dy))
@@ -2081,6 +2148,7 @@ impl Shell {
         let (label, sub) = me.unwrap_or((label, sub));
         div()
             .id(if compact { "acct-sw-rail" } else { "acct-sw" })
+            .tab_ring(p.acct)
             .a11y_button(tip.clone())
             .relative()
             .flex()
@@ -2194,6 +2262,7 @@ impl Shell {
                 .child(
                     div()
                         .id("side-upd")
+                        .tab_ring(p.acct)
                         .a11y_button(label.clone())
                         .flex_1()
                         .min_w(px(0.))
@@ -2215,6 +2284,7 @@ impl Shell {
                     d.child(
                         div()
                             .id("side-upd-x")
+                            .tab_ring(p.acct)
                             .a11y_button("Dismiss")
                             .px(z(4.))
                             .text_color(p.fa)
@@ -3071,6 +3141,7 @@ fn icon_btn(id: &'static str, g: Glyph, tip: String, on: bool, p: &Pal) -> State
     let p = *p;
     div()
         .id(id)
+        .tab_ring(p.acct)
         .a11y_button(tip.clone())
         .size(z(30.))
         .flex_none()

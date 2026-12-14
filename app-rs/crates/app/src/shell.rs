@@ -53,6 +53,7 @@ use icons::{glyph, small, z, Glyph};
 
 mod account;
 mod alerts;
+mod areas;
 mod auto_switch;
 mod bench;
 mod drawer;
@@ -198,6 +199,8 @@ pub struct Shell {
     /// The top bar's Git menu, while open (#162).
     git_menu: Option<git_button::GitMenu>,
     sidebar: sidebar::SidebarState,
+    /// F6's areas without a view of their own (#231).
+    areas: areas::Areas,
     /// usage.json, shared with the poll; and the latest limits per account.
     usage: Arc<std::sync::Mutex<wraithgrid_usage::store::UsageStore>>,
     limits: std::collections::BTreeMap<String, wraithgrid_usage::model::AccountLimits>,
@@ -322,6 +325,7 @@ impl Shell {
             git_heads: HashMap::new(),
             git_menu: None,
             sidebar: Default::default(),
+            areas: Default::default(),
             usage: Arc::new(std::sync::Mutex::new(
                 wraithgrid_usage::store::UsageStore::new(
                     wraithgrid_usage::store::UsageStoreDeps::new(
@@ -4367,8 +4371,9 @@ impl Shell {
             }
             Action::Shortcut(ShortcutId::NewChat) => self.new_chat_like_focused(window, cx),
             Action::Shortcut(ShortcutId::NextApproval) => self.reveal_next_approval(window, cx),
-            // Commands from the Tauri app's keymap that this app doesn't run yet (F6 / Shift+F6:
-            // focus the next / previous area).
+            Action::Shortcut(ShortcutId::FocusNext) => self.cycle_focus(true, window, cx),
+            Action::Shortcut(ShortcutId::FocusPrev) => self.cycle_focus(false, window, cx),
+            // Commands from the Tauri app's keymap that this app doesn't run yet.
             Action::Shortcut(_) => {}
         }
     }
@@ -5648,8 +5653,10 @@ impl Shell {
         };
         // Inside the sheet, after a hairline inset from its ends (`.work > .dp::before`).
         let hair = theme.foreground.opacity(0.08);
+        let area = self.changes_focus(cx);
         div()
             .id("changes-panel")
+            .track_focus(&area)
             .relative()
             .w(px(width))
             .h_full()
