@@ -12,7 +12,9 @@ use gpui_kit::*;
 
 use crate::a11y::A11y as _;
 use crate::page::{self, btn, pal, z, Btn, PageWidth};
-use crate::project_sections::{ActionsSection, CliSessionsSection, McpSection, WorktreeSection};
+use crate::project_sections::{
+    ActionsSection, CliSessionsSection, McpSection, MemorySection, WorktreeSection,
+};
 use wraithgrid_core::config::{Config, Pane};
 use wraithgrid_core::paths::{contract_home, expand_home, home_dir};
 
@@ -87,6 +89,8 @@ pub struct ProjectView {
     team: Entity<TeamSection>,
     actions: Entity<ActionsSection>,
     mcp: Entity<McpSection>,
+    /// The folder's project memory.
+    memory: Entity<MemorySection>,
     worktrees: Entity<WorktreeSection>,
     cli: Entity<CliSessionsSection>,
     width: PageWidth,
@@ -114,6 +118,7 @@ impl ProjectView {
         let team = cx.new(|_| TeamSection::new(config.clone(), ws_id.clone(), statuses.clone()));
         let actions = cx.new(|_| ActionsSection::new(config.clone(), ws_id.clone()));
         let mcp = cx.new(|cx| McpSection::new(config.clone(), ws_id.clone(), cx));
+        let memory = cx.new(|_| MemorySection::new(config.clone(), ws_id.clone()));
         let worktrees =
             cx.new(|cx| WorktreeSection::new(config.clone(), ws_id.clone(), window, cx));
         let cli = cx.new(|cx| CliSessionsSection::new(config.clone(), ws_id.clone(), cx));
@@ -128,6 +133,7 @@ impl ProjectView {
             team,
             actions,
             mcp,
+            memory,
             worktrees,
             cli,
             width: PageWidth::default(),
@@ -164,6 +170,9 @@ impl ProjectView {
         self.actions
             .update(cx, |s, cx| s.set_data(config.clone(), cx));
         self.mcp.update(cx, |s, cx| s.set_data(config.clone(), cx));
+        let ws_id = self.ws_id.clone();
+        self.memory
+            .update(cx, |s, cx| s.set_data(config.clone(), &ws_id, cx));
         self.worktrees
             .update(cx, |s, cx| s.set_data(config.clone(), cx));
         self.cli.update(cx, |s, cx| s.set_data(config.clone(), cx));
@@ -592,6 +601,7 @@ impl Render for ProjectView {
             .child(head)
             .child(self.team.clone())
             .child(self.actions.clone())
+            .child(self.memory.clone())
             .child(self.mcp.clone())
             .when(ws.machine_id.is_none(), |d| d.child(self.worktrees.clone()))
             .when(total > 0, |d| d.child(search))

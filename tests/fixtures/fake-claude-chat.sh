@@ -5,7 +5,9 @@
 # (AskUserQuestion) and says what was picked; "in background" starts a Bash
 # job that outlives the turn and reports back 2s later (claude-background.ndjson's shapes);
 # "edit files" changes the folder like an agent's turn (#170: a.txt edited, b.txt deleted,
-# new.bin written, notes.txt edited); anything else is echoed back.
+# new.bin written, notes.txt edited); "long chat" reports a context near the window, and
+# "Save what this chat learned" (its `wraithgrid-memory` block) answers with three bullets;
+# anything else is echoed back.
 sid=fake-new
 model=default
 effort=auto
@@ -33,7 +35,7 @@ result() {
   local now; now=$(date +%s)
   local five="${1:-0.42}"
   say "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"unifiedWindows\":{\"five_hour\":{\"utilization\":$five,\"resetsAt\":$((now + 7800))},\"seven_day\":{\"utilization\":0.75,\"resetsAt\":$((now + 259200))}}},\"session_id\":\"$sid\"}"
-  say "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":1200,\"total_cost_usd\":0.0042,\"usage\":{\"input_tokens\":12,\"output_tokens\":340,\"cache_read_input_tokens\":9000,\"cache_creation_input_tokens\":1200},\"modelUsage\":{\"claude-opus-5-5\":{\"costUSD\":0.0042}},\"result\":\"\",\"session_id\":\"$sid\"}"
+  say "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":1200,\"total_cost_usd\":0.0042,\"usage\":{\"input_tokens\":12,\"output_tokens\":340,\"cache_read_input_tokens\":${2:-9000},\"cache_creation_input_tokens\":1200},\"modelUsage\":{\"claude-opus-5-5\":{\"costUSD\":0.0042}},\"result\":\"\",\"session_id\":\"$sid\"}"
 }
 text() {
   n=$((n + 1))
@@ -169,6 +171,14 @@ while IFS= read -r line; do
     *'"type":"user"'*'slow'*)
       text "Working" "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." "." ;;
     # #183: a reply of its own, so the chat it starts gets its own name from it.
+    # Project memory: "Save what this chat learned" gets a marked block of bullets.
+    *'"type":"user"'*'wraithgrid-memory'*)
+      keep
+      text 'Durable facts for this folder:\n\n```wraithgrid-memory\n- Tests run with `bun test`; the API suite needs `PORT=4000`.\n- HTTP handlers live in src/api, one file per route.\n- Never edit generated files under src/gen.\n```' && result ;;
+    # A long chat: the last call's context near the 200k window (the meter, Start fresh).
+    *'"type":"user"'*'long chat'*)
+      keep
+      text "This chat has grown long." && result 0.42 155000 ;;
     *'"type":"user"'*'"content":"fresh"'*)
       keep
       text "Starting fresh in session ${sid}." && result ;;

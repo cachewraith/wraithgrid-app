@@ -14,6 +14,9 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+mod memory;
+pub use memory::MemorySection;
+
 use crate::a11y::A11y as _;
 use crate::page::{btn, field, icon_btn, labeled, pal, section_head, z, Btn};
 use wraithgrid_chat::cli_sessions::{

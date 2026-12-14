@@ -289,9 +289,9 @@ pub fn learn_prompt() -> String {
     format!(
         "Wraithgrid asks: list at most {LEARN_MAX} durable facts about this project that a new chat \
 in this folder should know (conventions, commands, architecture, gotchas). Not task progress, \
-not what we just did, nothing secret. One `- ` bullet each, 20 words at most, inside one fenced \
-block that starts with ```{LEARN_MARKER} . If there is nothing durable, leave the block empty. \
-Do not use any tools for this."
+not what we just did, nothing secret. One fact per line starting with \"- \", 20 words at most, \
+all inside one fenced code block with the language tag {LEARN_MARKER}. If nothing is durable, \
+leave the block empty. Do not use any tools for this."
     )
 }
 
