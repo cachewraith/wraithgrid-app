@@ -13,6 +13,7 @@ pub mod ids;
 pub mod layout;
 pub mod live;
 pub mod login;
+pub mod memory;
 pub mod pane_env;
 pub mod paths;
 pub mod platform;
