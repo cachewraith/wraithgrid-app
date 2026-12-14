@@ -65,6 +65,7 @@ mod grid_motion;
 mod handoff;
 mod icons;
 mod later;
+mod live_bars;
 mod machines;
 mod menu;
 mod pane_bars;
@@ -373,8 +374,12 @@ impl Shell {
         if self.blocked.is_some() {
             return;
         }
-        cx.observe_window_activation(window, |this, window, _| {
-            this.window_active = window.is_window_active()
+        cx.observe_window_activation(window, |this, window, cx| {
+            let was = std::mem::replace(&mut this.window_active, window.is_window_active());
+            // Back to the front: the live checks, if the last ones are old enough (#224).
+            if this.window_active && !was {
+                this.live_round(wraithgrid_core::live::Trigger::Focus, cx);
+            }
         })
         .detach();
         cx.observe_window_appearance(window, |this, window, cx| {
@@ -5237,7 +5242,7 @@ impl Render for Shell {
         self.sync_preview_visibility(&on_screen, cx);
         let strip = self.frame_strip(window, cx);
         let top_row = self.top_row(window, cx);
-        let update_bar = self.update_bar(cx);
+        let update_bar = self.live_bars(window, cx);
         let grid = self.grid(window, cx);
         // A page (Settings, Usage, Running…) rises in as it opens (`refresh-rise`, 180ms
         // ui-ease, 4px); the panes don't move.
@@ -5258,7 +5263,7 @@ impl Render for Shell {
         let utility_menu = self.utility_menu_layer(window, cx);
         // Off unless Settings turns it on (`statusBar`, off by default as in the Tauri app).
         let status_bar = wraithgrid_core::prefs::flag(&self.config().settings.prefs, "statusBar")
-            .then(|| self.status_bar(cx).into_any_element());
+            .then(|| self.status_bar(window, cx).into_any_element());
         let sidebar = self.sidebar(window, cx).into_any_element();
         let changes = self
             .changes
