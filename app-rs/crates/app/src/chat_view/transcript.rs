@@ -262,16 +262,12 @@ impl ChatView {
         // bubble's row push their content to the right), so wrapped text is measured at the
         // width it's drawn at and never runs past its card or bubble (#205).
         let cards = (!quotes.is_empty()).then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(3.))
-                .children(
-                    quotes
-                        .into_iter()
-                        .enumerate()
-                        .map(|(k, quote)| self.sent_quote(ix, id, k, quote, cx)),
-                )
+            div().flex().flex_col().gap(px(3.)).children(
+                quotes
+                    .into_iter()
+                    .enumerate()
+                    .map(|(k, quote)| self.sent_quote(ix, id, k, quote, cx)),
+            )
         });
         let bubble = (!parts.is_empty() || tiles.is_some() || count.is_some() || cards.is_none())
             .then(|| {
