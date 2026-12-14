@@ -158,4 +158,4 @@ static C runtime).
   `react-reference-2.16` = the last commit with the React app (push it with the branch).
 - GPUI issues #203–#219, #221 on feat/issues-203-218-20261214 (not yet on main); #220 parity pass
   done for small/medium gaps, larger ones are #222–#259 (20 done on main 2026-12-14; see TODO).
-- v2.17.0 (2026-12-14): the GPUI app ships (bridge release from Tauri 2.16 / Electron, #200).
+- v2.18.0 (2026-12-14): project memory, project actions, #222–#259 parity batches. v2.17.0: the GPUI app ships (bridge release from Tauri 2.16 / Electron, #200).
