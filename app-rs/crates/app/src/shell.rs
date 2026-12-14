@@ -733,6 +733,14 @@ impl Shell {
                     this.continue_as(&pane_id, &to, None, window, cx)
                 }
                 ChatViewEvent::SignIn(id) => this.login(id.clone(), window, cx),
+                ChatViewEvent::Report { title, log } => this.open_feedback_with(
+                    Some(crate::profile::FeedbackReport {
+                        title: title.clone(),
+                        log: log.clone(),
+                    }),
+                    window,
+                    cx,
+                ),
                 e @ (ChatViewEvent::MoveTo(_)
                 | ChatViewEvent::ChooseFolder
                 | ChatViewEvent::CloneRepo

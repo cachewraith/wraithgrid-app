@@ -120,6 +120,11 @@ pub enum ChatViewEvent {
     ContinueAs(String),
     /// The account chip picked an account that is not signed in.
     SignIn(String),
+    /// "Report this" on "The agent stopped.": Send feedback as a Bug, with the exit message.
+    Report {
+        title: String,
+        log: String,
+    },
     /// The first screen (`FirstScreen.tsx`): move this new chat to a folder (`chatMove`), pick
     /// one, clone a repository as a new project, reopen an earlier chat (project, pane), show
     /// a project's chats or another chat, or send the first message in a worktree of its own.
@@ -1758,6 +1763,22 @@ impl ChatView {
                                 )
                             }),
                     )
+                    .when(!stop.spawn_error, |d| {
+                        let cli = self.cli_label();
+                        let title = format!("{cli} stopped");
+                        let log = format!(
+                            "{title}\n{}",
+                            stop.message.as_deref().unwrap_or("No message.")
+                        );
+                        d.child(button("report", "Report this").on_click(cx.listener(
+                            move |_, _, _, cx| {
+                                cx.emit(ChatViewEvent::Report {
+                                    title: title.clone(),
+                                    log: log.clone(),
+                                })
+                            },
+                        )))
+                    })
                     .when(ported, |d| {
                         d.child(
                             button("restart", "↻ Restart")

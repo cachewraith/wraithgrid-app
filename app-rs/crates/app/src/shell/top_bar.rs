@@ -34,6 +34,7 @@ fn preset_glyph(p: Preset) -> Glyph {
 /// What the ⋯ menu does (`utilityItems`); also the lone pane's ⋯ (#89).
 #[derive(Clone, Copy)]
 pub(super) enum UtilAct {
+    Feedback,
     Shortcuts,
     Mods,
     Settings,
@@ -527,7 +528,7 @@ impl Shell {
             .into_any_element()
     }
 
-    /// Shortcuts, Mods and Settings (`utilityItems`).
+    /// Send feedback, Shortcuts, Mods and Settings (`utilityItems`).
     pub(super) fn utility_items<A>(
         &self,
         wrap: impl Fn(UtilAct) -> A,
@@ -535,6 +536,11 @@ impl Shell {
     ) -> Vec<MenuItem<A>> {
         let p = pal(cx);
         vec![
+            MenuItem::new("Send feedback", wrap(UtilAct::Feedback)).icon(small(
+                Glyph::Feedback,
+                p.mu,
+                p.panel,
+            )),
             MenuItem::new("Keyboard shortcuts", wrap(UtilAct::Shortcuts))
                 .icon(small(Glyph::Keyboard, p.mu, p.panel))
                 .kbd(self.hint(ShortcutId::Shortcuts)),
@@ -550,6 +556,7 @@ impl Shell {
     pub(super) fn run_util(&mut self, act: UtilAct, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(cx);
         match act {
+            UtilAct::Feedback => self.open_feedback(window, cx),
             UtilAct::Shortcuts => self.toggle_shortcuts(window, cx),
             UtilAct::Mods => self.open_mods(window, cx),
             UtilAct::Settings => self.open_settings(window, cx),
