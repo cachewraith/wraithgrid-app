@@ -168,6 +168,9 @@ pub enum ChatViewEvent {
     /// "Start fresh with memory": a new chat in this chat's folder and account (after what
     /// this one learned was saved).
     StartFresh,
+    /// A finished turn's "View diff" or one of its files (`TurnFiles`): the Changes panel on
+    /// this chat's Last turn (`openDiffSource(paneId, 'turn')`).
+    ShowTurnChanges,
 }
 
 /// The `/`, `$` or `@` menu over the composer (`SlashMenu`): its items, the sigil that opened

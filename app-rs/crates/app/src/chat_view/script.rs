@@ -3,7 +3,7 @@
 //! named by `WRAITHGRID_CHAT_SCRIPT_PANE` (every chat when unset). Commands: `find=<text>`,
 //! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
 //! saved as a document, `docx`/`md` too), `quote=<text>`, `files` (the last
-//! turn's files and their diffs open), `approve`, `deny`, `focus` (the box), `learn` ("Save what
+//! turn's files open), `viewdiff` (its View diff), `approve`, `deny`, `focus` (the box), `learn` ("Save what
 //! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer),
 //! `thread` (the transcript takes the keys), `side=<text>` (the side chat asks it),
 //! `side-approve` (Allow in the side chat), and `key=<keystroke>` (`ctrl-f`, `enter`,
@@ -103,12 +103,11 @@ impl ChatView {
                 if let Some(ix) = last {
                     let id = self.thread.items[ix].id().to_string();
                     self.x.cards.opened.insert(format!("files:{id}"));
-                    for f in self.debug_turn_paths(ix) {
-                        self.x.cards.opened.insert(format!("file:{id}:{f}"));
-                    }
                     self.list.remeasure_items(ix..ix + 1);
                 }
             }
+            // The last turn's View diff: the Changes panel on Last turn.
+            "viewdiff" => cx.emit(super::ChatViewEvent::ShowTurnChanges),
             "learn" => self.save_learned(false, window, cx),
             "fresh" => self.save_learned(true, window, cx),
             "remember" => {

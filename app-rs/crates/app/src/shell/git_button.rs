@@ -374,6 +374,20 @@ impl Shell {
         Some(panel)
     }
 
+    /// A chat's View diff (`openDiffSource(paneId, 'turn')`): the pane focused, the Changes
+    /// panel open on its Last turn.
+    pub(super) fn show_turn_changes(
+        &mut self,
+        pane_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(panel) = self.show_changes(pane_id, window, cx) {
+            panel.update(cx, |p, cx| p.show_turn(pane_id, cx));
+        }
+        cx.notify();
+    }
+
     /// The branch picker for a pane's folder: switch it, or open a branch in a new pane.
     pub(super) fn open_branches(
         &mut self,

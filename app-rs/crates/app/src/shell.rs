@@ -855,6 +855,7 @@ impl Shell {
                 ChatViewEvent::StartFresh => {
                     this.start_fresh(&pane_id, cx);
                 }
+                ChatViewEvent::ShowTurnChanges => this.show_turn_changes(&pane_id, window, cx),
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
@@ -1238,6 +1239,19 @@ impl Shell {
                 .detach();
             }
             Ok("account-menu") => self.open_account_menu(cx),
+            // `switch[:resend|:none]`: the auto-switch question with demo limits (debug).
+            Ok(what) if what.starts_with("switch") => {
+                let what = what.to_string();
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(1500))
+                        .await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.open_switch_from_env(&what, window, cx)
+                    });
+                })
+                .detach();
+            }
             Ok(tab @ ("about" | "keyboard")) => {
                 self.open_settings(window, cx);
                 let label = if tab == "about" { "About" } else { "Keyboard" };

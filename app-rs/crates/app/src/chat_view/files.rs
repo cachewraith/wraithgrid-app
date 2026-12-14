@@ -1,6 +1,7 @@
 //! A finished turn's files changed (`TurnFiles.tsx`, `lib/turn-edits.ts`, `editCounts` of
 //! `lib/chat-steps.ts`): "3 files changed +40 −12" under a turn that edited files, the files on
-//! a click, and a file's diff under it on another, from the turn's own edit steps.
+//! a click. "View diff" and each file open the Changes panel on Last turn for this chat, as 2.16
+//! does (the panel has no per-file selection to open at).
 
 use std::rc::Rc;
 
@@ -10,7 +11,7 @@ use gpui_kit::*;
 use wraithgrid_chat::{ApprovalDecision, ChatItem, ToolItem, ToolKind, ToolPreview};
 
 use super::cards::CardHost as _;
-use super::ChatView;
+use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
 
 /// What a clipped preview ends with: its counts can't be trusted.
@@ -100,19 +101,6 @@ pub fn diff_lines<'a>(before: &'a str, after: &'a str) -> Vec<(Line, &'a str)> {
     }
     out.extend(a[a.len() - tail..].iter().map(|l| (Line::Same, *l)));
     out
-}
-
-/// A unified diff's lines (codex's patches) by their first character.
-fn patch_lines(text: &str) -> Vec<(Line, &str)> {
-    unclip(text)
-        .split('\n')
-        .filter(|l| !l.starts_with("+++") && !l.starts_with("---"))
-        .map(|l| match l.as_bytes().first() {
-            Some(b'+') => (Line::Add, &l[1..]),
-            Some(b'-') => (Line::Del, &l[1..]),
-            _ => (Line::Same, l.strip_prefix(' ').unwrap_or(l)),
-        })
-        .collect()
 }
 
 /// Lines added and removed by one edit step, from its preview; None when it can't say.
@@ -219,8 +207,6 @@ pub struct TurnFile {
     pub del: usize,
     /// The counts cover every edit to it (false: a step's preview couldn't say).
     pub counted: bool,
-    /// The edit steps that changed it, by item index.
-    pub steps: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -269,7 +255,6 @@ pub fn summarize_turn_edits(
                         add: 0,
                         del: 0,
                         counted: true,
-                        steps: Vec::new(),
                     });
                     out.files.len() - 1
                 }
@@ -278,7 +263,6 @@ pub fn summarize_turn_edits(
             f.add += each.map_or(0, |c| c.0);
             f.del += each.map_or(0, |c| c.1);
             f.counted &= each.is_some();
-            f.steps.push(i);
         }
     }
     (!out.files.is_empty()).then_some(out)
@@ -314,13 +298,6 @@ impl ChatView {
         edits
     }
 
-    /// The files of the turn whose footer is item `ix` (the debug script opens them).
-    pub(super) fn debug_turn_paths(&mut self, ix: usize) -> Vec<String> {
-        self.turn_edits(ix)
-            .map(|e| e.files.iter().map(|f| f.path.clone()).collect())
-            .unwrap_or_default()
-    }
-
     /// Under a finished turn: the documents it wrote (#204), then its files changed.
     pub(super) fn turn_files(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let docs = self.turn_docs(ix, cx);
@@ -338,7 +315,8 @@ impl ChatView {
         }
     }
 
-    /// "3 files changed +40 −12" with View diff; open, the files, each opening its diff.
+    /// "3 files changed +40 −12" with View diff; open, the files. View diff and a file open the
+    /// Changes panel on this chat's Last turn (`openDiffSource(paneId, 'turn')`).
     fn turn_edits_card(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let edits = self.turn_edits(ix)?;
         let theme = cx.theme().clone();
@@ -392,15 +370,6 @@ impl ChatView {
                 this.toggle_opened(&toggle, cx);
                 this.list.remeasure_items(ix..ix + 1);
             }));
-        let all: Vec<String> = edits
-            .files
-            .iter()
-            .map(|f| format!("file:{id}:{}", f.path))
-            .collect();
-        let (all_key, all_open) = (
-            key.clone(),
-            all.iter().all(|k| self.x.cards.opened.contains(k)),
-        );
         let go = div()
             .id(SharedString::from(format!("cfiles-go-{id}")))
             .a11y_button("View diff")
@@ -410,24 +379,8 @@ impl ChatView {
             .cursor_pointer()
             .underline()
             .hover(|d| d.text_color(theme.foreground))
-            .child(if open && all_open {
-                "Hide diff"
-            } else {
-                "View diff"
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let show = !(this.x.cards.opened.contains(&all_key)
-                    && all.iter().all(|k| this.x.cards.opened.contains(k)));
-                for k in all.iter().chain(std::iter::once(&all_key)) {
-                    if show {
-                        this.x.cards.opened.insert(k.clone());
-                    } else {
-                        this.x.cards.opened.remove(k);
-                    }
-                }
-                this.list.remeasure_items(ix..ix + 1);
-                cx.notify();
-            }));
+            .child("View diff")
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatViewEvent::ShowTurnChanges)));
         let fold = format!("{}-files-{id}", self.pane_id);
         let list = crate::motion::folding(fold.clone(), open).then(|| {
             div()
@@ -439,14 +392,10 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .children(edits.files.iter().map(|f| {
-                    let fkey = format!("file:{id}:{}", f.path);
-                    let fopen = self.x.cards.opened.contains(&fkey);
-                    let fold = format!("{}-{fkey}", self.pane_id);
-                    let row = div()
+                    let tip: SharedString = format!("{}: show in Changes", f.path).into();
+                    div()
                         .id(SharedString::from(format!("cfile-{id}-{}", f.path)))
-                        .role(Role::Button)
-                        .aria_label(format!("{}: show its diff", f.path))
-                        .aria_expanded(fopen)
+                        .a11y_button(tip.clone())
                         .min_h(px(24.))
                         .flex()
                         .items_center()
@@ -454,12 +403,9 @@ impl ChatView {
                         .cursor_pointer()
                         .hover(|d| d.text_color(theme.foreground))
                         // The whole path as its title (a long one is cut short in the row).
-                        .tooltip({
-                            let tip: SharedString = format!("{}: show its diff", f.path).into();
-                            move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                    .build(window, cx)
-                            }
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
                         })
                         .child(
                             div()
@@ -471,15 +417,9 @@ impl ChatView {
                         .when(f.counted && f.add + f.del > 0, |d| {
                             d.child(counts(f.add, f.del))
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_opened(&fkey, cx);
-                            this.list.remeasure_items(ix..ix + 1);
-                        }));
-                    div().flex().flex_col().child(row).children({
-                        let diff = crate::motion::folding(fold.clone(), fopen)
-                            .then(|| self.file_diff(&f.steps, cx));
-                        crate::motion::reveal(fold, fopen, move || div().children(diff))
-                    })
+                        .on_click(
+                            cx.listener(|_, _, _, cx| cx.emit(ChatViewEvent::ShowTurnChanges)),
+                        )
                 }))
         });
         Some(
@@ -495,65 +435,6 @@ impl ChatView {
                 }))
                 .into_any_element(),
         )
-    }
-
-    /// A file's changes in this turn: each of its edit steps' lines, removed red, added green.
-    fn file_diff(&self, steps: &[usize], cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for (k, &i) in steps.iter().enumerate() {
-            let Some(ChatItem::Tool(t)) = self.thread.items.get(i) else {
-                continue;
-            };
-            let lines = match &t.preview {
-                Some(ToolPreview::Diff { before, after, .. }) => {
-                    diff_lines(unclip(before), unclip(after))
-                }
-                Some(ToolPreview::Code { text }) => patch_lines(text),
-                _ => Vec::new(),
-            };
-            if k > 0 {
-                rows.push(div().h(px(1.)).my_1().bg(theme.border).into_any_element());
-            }
-            rows.extend(lines.into_iter().map(|(kind, l)| {
-                let (mark, bg, fg) = match kind {
-                    Line::Add => ("+", theme.success.opacity(0.12), theme.foreground),
-                    Line::Del => ("−", theme.danger.opacity(0.12), theme.foreground),
-                    Line::Same => (" ", theme.transparent, theme.muted_foreground),
-                };
-                div()
-                    .px_2()
-                    .flex()
-                    .gap_2()
-                    .bg(bg)
-                    .text_color(fg)
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(8.))
-                            .text_color(theme.muted_foreground)
-                            .child(mark),
-                    )
-                    .child(div().flex_1().min_w_0().child(l.to_string()))
-                    .into_any_element()
-            }));
-        }
-        div()
-            .id(SharedString::from(format!(
-                "fdiff-{}",
-                steps.first().copied().unwrap_or(0)
-            )))
-            .my_1()
-            .py_1()
-            .max_h(px(360.))
-            .overflow_y_scroll()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.border)
-            .font_family(crate::terminal::mono(cx))
-            .text_size(px(12.))
-            .children(rows)
-            .into_any_element()
     }
 }
 
@@ -650,7 +531,6 @@ mod tests {
         assert_eq!(e.files.len(), 2);
         assert_eq!(e.files[0].path, "src/x.ts");
         assert_eq!((e.files[0].add, e.files[0].del), (3, 1));
-        assert_eq!(e.files[0].steps, [1, 2]);
         assert_eq!(e.files[1].path, "/elsewhere/y.ts");
         assert_eq!((e.add, e.del), (3, 2));
         assert!(summarize_turn_edits(&items, 0..0, "/p", "").is_none());

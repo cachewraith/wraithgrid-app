@@ -248,6 +248,8 @@ pub struct ChangesPanel {
     discard: Option<Discard>,
 
     source: Source,
+    /// A chat's View diff asked for its Last turn (pane id): taken once the panel follows it.
+    turn_ask: Option<String>,
     picked: Option<Picked>,
     src: Option<Load<Result<SourceData, String>>>,
 
@@ -302,6 +304,7 @@ impl ChangesPanel {
             left_out: HashSet::new(),
             discard: None,
             source: Source::Uncommitted,
+            turn_ask: None,
             picked: None,
             src: None,
             rows: vec![],
@@ -362,6 +365,9 @@ impl ChangesPanel {
             }
             changed = true;
         }
+        // A View diff ask is for the pane followed now; a later pane drops it.
+        changed |= self.take_turn_ask(cx);
+        self.turn_ask = None;
         if changed {
             self.touch();
             cx.notify();
@@ -619,6 +625,29 @@ impl ChangesPanel {
         self.ensure_loads(cx);
         self.touch();
         cx.notify();
+    }
+
+    /// A chat's View diff (`diffSourceAsk`): the Changes tab on that chat's Last turn, now if
+    /// the panel follows it, else at the next `follow` (the shell has just focused the pane;
+    /// following another pane resets the source).
+    pub fn show_turn(&mut self, pane_id: &str, cx: &mut Context<Self>) {
+        self.turn_ask = Some(pane_id.to_string());
+        self.take_turn_ask(cx);
+    }
+
+    fn take_turn_ask(&mut self, cx: &mut Context<Self>) -> bool {
+        let ours = self.followed
+            && self
+                .pane
+                .as_ref()
+                .is_some_and(|p| self.turn_ask.as_deref() == Some(p.id.as_str()));
+        if !ours {
+            return false;
+        }
+        self.turn_ask = None;
+        self.tab = Tab::Changes;
+        self.set_source(Source::Turn, cx);
+        true
     }
 
     /// History's View changes: the commit's diff in the Changes tab.

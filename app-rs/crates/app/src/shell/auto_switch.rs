@@ -5,6 +5,8 @@
 //! meanwhile drops its question. Answered Stay, it isn't asked again on that account until the
 //! limit refuses a message.
 
+use std::time::Duration;
+
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,9 +15,14 @@ use wraithgrid_core::types::AutoSwitchMode;
 use wraithgrid_usage::auto_switch::{decide_switch, next_account, peak_use, SwitchDecision};
 use wraithgrid_usage::format::reset_label;
 
-use super::sidebar::{pal, provider_logo};
 use super::{Modal, Shell};
 use crate::a11y::A11y as _;
+use crate::settings::screen::{
+    button, dialog_body, dialog_foot, dialog_head, fa, fill, mu, provider_logo, z, Btn,
+};
+
+/// `useTicker(30_000)`: the reset time is worked out again this often while the dialog is up.
+const TICK: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 pub(super) struct SwitchAsk {
@@ -36,8 +43,19 @@ struct Side {
     pct: Option<i64>,
     window: &'static str,
     label: &'static str,
-    /// The reset (from) or what is left (to).
-    foot: String,
+    /// When its fuller window resets (the account it leaves; the label follows the clock).
+    resets_at: Option<i64>,
+}
+
+impl Side {
+    /// `.as-meta`'s right: the reset (from), else what is left (to).
+    fn foot(&self, now: i64) -> String {
+        match (self.label, self.resets_at, self.pct) {
+            ("now", Some(at), _) => reset_label(at, now),
+            ("now", None, _) | (_, _, None) => String::new(),
+            (_, _, Some(p)) => format!("{}% left", 100 - p),
+        }
+    }
 }
 
 pub(super) enum SwitchAnswer {
@@ -50,11 +68,13 @@ pub(super) struct AutoSwitchDialog {
     title: String,
     reason: String,
     where_: String,
-    sides: Option<(Side, Side)>,
-    /// When no account has room: the line saying so.
-    none_left: String,
+    from: Option<Side>,
+    to: Option<Side>,
+    /// The CLI's name, for "No other Claude account has room."
+    cli_label: String,
     resend: bool,
     dont_ask: bool,
+    _tick: Task<()>,
 }
 
 impl EventEmitter<SwitchAnswer> for AutoSwitchDialog {}
@@ -144,6 +164,64 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Debug builds: `WRAITHGRID_OPEN=switch[:resend|:none]` asks about the project's first
+    /// pane with demo limits (its account at 97%, another account of the CLI at 22%), for
+    /// headless screenshots.
+    pub(super) fn open_switch_from_env(
+        &mut self,
+        what: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let c = self.config();
+        let Some((pane_id, from_id)) = c
+            .active()
+            .panes
+            .iter()
+            .find_map(|p| Some((p.id.clone(), p.account_id.clone()?)))
+        else {
+            return;
+        };
+        let cli = c.account(&from_id).map(|a| a.cli);
+        let to_id = c
+            .accounts
+            .iter()
+            .find(|a| a.id != from_id && Some(a.cli) == cli)
+            .map(|a| a.id.clone());
+        let now = wraithgrid_usage::now_ms();
+        let window_of = |pct: f64, resets_in: i64| wraithgrid_usage::model::AccountLimits {
+            five_hour: Some(wraithgrid_usage::model::UsageWindow {
+                utilization: pct,
+                resets_at: now + resets_in,
+            }),
+            seven_day: None,
+            at: now,
+        };
+        self.limits.insert(
+            from_id.clone(),
+            window_of(0.97, 2 * 3_600_000 + 13 * 60_000),
+        );
+        if let Some(to) = &to_id {
+            self.limits
+                .insert(to.clone(), window_of(0.22, 4 * 3_600_000));
+        }
+        let none = what.ends_with(":none");
+        self.ask_switch(
+            SwitchAsk {
+                pane_id,
+                from_id,
+                to_id: to_id.filter(|_| !none),
+                reason: "At 97% of the 5-hour limit".into(),
+                resend: what.ends_with(":resend"),
+            },
+            window,
+            cx,
+        );
     }
 
     fn pane_account(&self, pane_id: &str) -> Option<String> {
@@ -282,18 +360,11 @@ impl Shell {
             let limits = self.limits.get(id);
             let peak = peak_use(limits, now);
             let pct = peak.map(|p| p.pct);
-            let foot = if label == "now" {
-                let win = match peak.map(|p| p.window) {
-                    Some(wraithgrid_usage::auto_switch::LimitWindow::Weekly) => {
-                        limits.and_then(|l| l.seven_day)
-                    }
-                    _ => limits.and_then(|l| l.five_hour),
-                };
-                win.map(|w| reset_label(w.resets_at, now))
-                    .unwrap_or_default()
-            } else {
-                pct.map(|p| format!("{}% left", 100 - p))
-                    .unwrap_or_default()
+            let win = match peak.map(|p| p.window) {
+                Some(wraithgrid_usage::auto_switch::LimitWindow::Weekly) => {
+                    limits.and_then(|l| l.seven_day)
+                }
+                _ => limits.and_then(|l| l.five_hour),
             };
             Some(Side {
                 cli: a.cli.as_str().to_string(),
@@ -301,7 +372,7 @@ impl Shell {
                 pct,
                 window: peak.map_or("", |p| p.window.label()),
                 label,
-                foot,
+                resets_at: win.map(|w| w.resets_at),
             })
         };
         let from = side(&ask.from_id, "now");
@@ -313,15 +384,9 @@ impl Shell {
             .find(|p| p.id == ask.pane_id)
             .map(|p| p.title.clone())
             .unwrap_or_default();
-        let none_left = from.as_ref().map_or_else(String::new, |f| {
-            let label = wraithgrid_core::agent_cli::AgentCli::parse(&f.cli)
-                .map_or(f.cli.as_str(), |c| c.spec().label);
-            let resets = if f.foot.is_empty() {
-                String::new()
-            } else {
-                format!(" {} {}.", f.name, f.foot)
-            };
-            format!("No other {label} account has room.{resets}")
+        let cli_label = from.as_ref().map_or_else(String::new, |f| {
+            wraithgrid_core::agent_cli::AgentCli::parse(&f.cli)
+                .map_or(f.cli.clone(), |c| c.spec().label.to_string())
         });
         let title = match &to {
             Some(t) => format!("Switch to {}?", t.name),
@@ -334,10 +399,17 @@ impl Shell {
             title,
             reason,
             where_,
-            sides: from.zip(to),
-            none_left,
+            from,
+            to,
+            cli_label,
             resend,
             dont_ask: false,
+            _tick: cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(TICK).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }),
         })
     }
 }
@@ -345,127 +417,225 @@ impl Shell {
 impl Render for AutoSwitchDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let p = pal(cx);
+        let now = wraithgrid_usage::now_ms();
+        let (mu, fa, fill) = (mu(cx), fa(cx), fill(cx));
+        let mono = crate::terminal::mono(cx);
+        // `.as-side`: the account, its use, a 5px bar (`.account-bar.as-bar`), now/next and
+        // the reset or what is left (`.as-use`, `.as-meta`: 11px mono in `--fa`).
         let side = |s: &Side| {
             let pct = s.pct.unwrap_or(0).clamp(0, 100) as f32;
-            let fill = match s.pct {
+            let bar = match s.pct {
                 Some(n) if n >= 95 => theme.danger,
                 Some(n) if n >= 80 => theme.warning,
-                _ => theme.primary,
+                _ => theme.ring,
+            };
+            let meta = || {
+                div()
+                    .text_size(z(11.))
+                    .text_color(fa)
+                    .font_family(mono.clone())
             };
             div()
-                .flex_1()
-                .p_3()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
+                .min_w_0()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(z(6.))
                 .child(
                     div()
+                        .min_w_0()
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .child(provider_logo(&s.cli, &s.name, 16., &p))
-                        .child(div().font_weight(FontWeight::MEDIUM).child(s.name.clone())),
+                        .gap(z(8.))
+                        .child(provider_logo(&s.cli, &s.name, 16., cx))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(s.name.clone()),
+                        ),
                 )
+                .child(meta().child(match s.pct {
+                    None => "usage not known yet".to_string(),
+                    Some(n) => format!("{n}% \u{b7} {}", s.window),
+                }))
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(match s.pct {
-                            None => "usage not known yet".to_string(),
-                            Some(n) => format!("{n}% · {}", s.window),
-                        }),
-                )
-                .child(
-                    div()
-                        .h(px(4.))
+                        .h(z(5.))
                         .w_full()
-                        .rounded_full()
-                        .bg(theme.secondary)
+                        .rounded(z(2.))
+                        .bg(theme.border)
+                        .overflow_hidden()
                         .child(
                             div()
                                 .h_full()
-                                .rounded_full()
-                                .bg(fill)
+                                .rounded(z(2.))
+                                .bg(bar)
                                 .w(relative(pct / 100.)),
                         ),
                 )
                 .child(
-                    div()
+                    meta()
                         .flex()
                         .justify_between()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .gap(z(8.))
                         .child(s.label)
-                        .child(s.foot.clone()),
+                        .child(s.foot(now)),
                 )
         };
-        let has_to = self.sides.is_some();
-        let body = match &self.sides {
-            Some((from, to)) => div()
+        // `.sw-notes`: a real list, each bullet hanging in the 18px indent.
+        let note = |text: &'static str| {
+            div()
                 .flex()
-                .flex_col()
-                .gap_3()
+                .child(div().flex_none().w(z(18.)).pl(z(4.)).child("\u{2022}"))
+                .child(div().flex_1().min_w_0().child(text))
+        };
+        let sides = self.from.as_ref().zip(self.to.as_ref());
+        let has_to = sides.is_some();
+        let body = match sides {
+            Some((from, to)) => dialog_body()
                 .child(
+                    // `.as-flow`: one box on `--fill`, the two accounts either side of the arrow.
                     div()
+                        .mb(z(14.))
+                        .p(z(12.))
+                        .rounded(z(10.))
+                        .bg(fill)
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .child(side(from))
-                        .child(div().text_color(theme.muted_foreground).child("→"))
-                        .child(side(to)),
+                        .gap(z(6.))
+                        .child(div().flex_1().min_w_0().child(side(from)))
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(z(24.))
+                                .flex()
+                                .justify_center()
+                                .text_color(fa)
+                                .child("\u{2192}"),
+                        )
+                        .child(div().flex_1().min_w_0().child(side(to))),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap_0p5()
-                        .text_sm()
-                        .child("• The whole conversation is copied over.")
-                        .child(if self.resend {
-                            "• Your last message is sent again."
+                        .gap(z(6.))
+                        .text_size(z(13.))
+                        .line_height(relative(1.45))
+                        .text_color(mu)
+                        .child(note("The whole conversation is copied over."))
+                        .child(note(if self.resend {
+                            "Your last message is sent again."
                         } else {
-                            "• Nothing is sent again: the last answer finished."
-                        })
-                        .child("• Same model and settings."),
+                            "Nothing is sent again: the last answer finished."
+                        }))
+                        .child(note("Same model and settings.")),
                 ),
-            None => div().text_sm().child(self.none_left.clone()),
+            None => {
+                let resets = self
+                    .from
+                    .as_ref()
+                    .map(|f| (f.name.clone(), f.foot(now)))
+                    .filter(|(_, r)| !r.is_empty())
+                    .map_or_else(String::new, |(name, r)| format!(" {name} {r}."));
+                dialog_body().child(div().line_height(relative(1.6)).child(format!(
+                    "No other {} account has room.{resets}",
+                    self.cli_label
+                )))
+            }
         };
-        let button = |id: &'static str, text: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .a11y_button(text)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .text_sm()
-                .cursor_pointer()
-                .border_color(if primary { theme.primary } else { theme.border })
-                .when(primary, |d| {
-                    d.bg(theme.primary).text_color(theme.primary_foreground)
-                })
-                .when(!primary, |d| d.hover(|d| d.bg(theme.secondary)))
-                .child(text)
+        let foot = if has_to {
+            dialog_foot()
+                .child(
+                    // `.as-dont`: pushed left, 12.5px in `--mu`; the words tick it too.
+                    div()
+                        .mr_auto()
+                        .flex()
+                        .items_center()
+                        .gap(z(7.))
+                        .child(
+                            Checkbox::new("as-dont")
+                                .checked(self.dont_ask)
+                                .accessibility_label("Don\u{2019}t ask again")
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    this.dont_ask = *on;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("as-dont-label")
+                                .text_size(z(12.5))
+                                .text_color(mu)
+                                .cursor_pointer()
+                                .child("Don\u{2019}t ask again")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.dont_ask = !this.dont_ask;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    button("as-stay", "Stay", None, Btn::Ghost, false, true, cx)
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SwitchAnswer::Stay))),
+                )
+                .child(
+                    button(
+                        "as-switch",
+                        if self.resend {
+                            "Switch & resend"
+                        } else {
+                            "Switch"
+                        },
+                        None,
+                        Btn::Solid,
+                        false,
+                        true,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.emit(SwitchAnswer::Switch {
+                            dont_ask: this.dont_ask,
+                        })
+                    })),
+                )
+        } else {
+            dialog_foot().child(
+                button("as-ok", "OK", None, Btn::Solid, false, true, cx)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SwitchAnswer::Stay))),
+            )
         };
-        let dont_ask = self.dont_ask;
+        // `.as-dlg .dlg-hd`: the title, the reason under it (`.as-lead`: 13px `--mu`), where
+        // it happened in `--fa`.
+        let lead = div()
+            .mt(z(4.))
+            .flex()
+            .flex_wrap()
+            .text_size(z(13.))
+            .text_color(mu)
+            .child(self.reason.clone())
+            .when(!self.where_.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_color(fa)
+                        .child(format!("\u{a0}\u{b7} in \u{201c}{}\u{201d}", self.where_)),
+                )
+            });
         div()
             .id("auto-switch")
             .a11y_dialog(self.title.clone())
             .track_focus(&self.focus)
-            .w(px(520.))
-            .p_4()
+            // `.dlg.w4`: 440 wide, radius 12, the 10% edge.
+            .w(z(440.))
             .flex()
             .flex_col()
-            .gap_3()
-            .rounded_lg()
+            .rounded(z(12.))
             .border_1()
-            .border_color(theme.border)
+            .border_color(theme.foreground.opacity(0.1))
             .bg(theme.popover)
             .shadow_lg()
+            .text_size(z(14.))
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 match e.keystroke.key.as_str() {
                     "escape" => cx.emit(SwitchAnswer::Stay),
@@ -476,71 +646,38 @@ impl Render for AutoSwitchDialog {
                     _ => {}
                 }
             }))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.title.clone()),
-                    )
-                    .child(div().text_sm().text_color(theme.muted_foreground).child(
-                        if self.where_.is_empty() {
-                            self.reason.clone()
-                        } else {
-                            format!("{} · in “{}”", self.reason, self.where_)
-                        },
-                    )),
-            )
+            .child(dialog_head(None, self.title.clone()).child(lead))
             .child(body)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap_2()
-                    .when(has_to, |d| {
-                        d.child(
-                            div().flex_1().child(
-                                Checkbox::new("as-dont")
-                                    .checked(dont_ask)
-                                    .label("Don’t ask again")
-                                    .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                        this.dont_ask = *on;
-                                        cx.notify();
-                                    })),
-                            ),
-                        )
-                        .child(
-                            button("as-stay", "Stay", false)
-                                .on_click(cx.listener(|_, _, _, cx| cx.emit(SwitchAnswer::Stay))),
-                        )
-                        .child(
-                            button(
-                                "as-switch",
-                                if self.resend {
-                                    "Switch & resend"
-                                } else {
-                                    "Switch"
-                                },
-                                true,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.emit(SwitchAnswer::Switch {
-                                    dont_ask: this.dont_ask,
-                                })
-                            })),
-                        )
-                    })
-                    .when(!has_to, |d| {
-                        d.child(
-                            button("as-ok", "OK", true)
-                                .on_click(cx.listener(|_, _, _, cx| cx.emit(SwitchAnswer::Stay))),
-                        )
-                    }),
-            )
+            .child(foot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // `gpui_kit::*` has a `test` of its own.
+    use core::prelude::v1::test;
+
+    fn side(label: &'static str, pct: Option<i64>, resets_at: Option<i64>) -> Side {
+        Side {
+            cli: "claude".into(),
+            name: "work".into(),
+            pct,
+            window: "5h",
+            label,
+            resets_at,
+        }
+    }
+
+    #[test]
+    fn the_foot_follows_the_clock_on_the_account_it_leaves() {
+        let now = 1_000_000_000;
+        let from = side("now", Some(97), Some(now + 2 * 3_600_000 + 13 * 60_000));
+        assert_eq!(from.foot(now), "resets in 2h 13m");
+        // Worked out again as time passes (the dialog redraws every 30 s).
+        assert_eq!(from.foot(now + 90 * 60_000), "resets in 43m");
+        assert_eq!(side("now", Some(97), None).foot(now), "");
+        assert_eq!(side("next", Some(22), None).foot(now), "78% left");
+        assert_eq!(side("next", None, None).foot(now), "");
     }
 }
