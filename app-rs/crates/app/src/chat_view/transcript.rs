@@ -39,23 +39,45 @@ fn decode_thumb(url: &str) -> Option<Arc<Image>> {
     Some(Arc::new(Image::from_bytes(format, bytes)))
 }
 
-/// A small "Copy" in a code block's corner.
-pub(super) fn code_copy(code: SharedString, cx: &App) -> AnyElement {
+/// A code block's head (`.md-code-h`): the language (11.5px `--fa`, "text" when it has none)
+/// and Copy as an icon button (`.md-copy`, "Copy code"), in the block's top corner over its
+/// own fill.
+pub(super) fn code_copy(code: SharedString, lang: Option<SharedString>, cx: &App) -> AnyElement {
     let theme = cx.theme();
+    let fa = crate::theme::faint(cx);
+    let bg = crate::theme::chat_colors(cx).code_block;
     div()
-        .id("copy")
-        .a11y_button("Copy code")
-        .px_2()
-        .py(px(1.))
-        .rounded_md()
-        .text_xs()
-        .cursor_pointer()
-        .text_color(theme.muted_foreground)
-        .hover(|d| d.bg(theme.secondary))
-        .child("Copy")
-        .on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()))
-        })
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .pl(px(8.))
+        .rounded(px(6.))
+        .bg(bg)
+        .child(
+            div()
+                .text_size(px(11.5))
+                .text_color(fa)
+                .child(lang.filter(|l| !l.is_empty()).unwrap_or("text".into())),
+        )
+        .child(
+            div()
+                .id("copy")
+                .a11y_button("Copy code")
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(|d| d.bg(theme.secondary))
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new("Copy code").build(window, cx)
+                })
+                .child(super::ic::ic("Copy", 14., fa))
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()))
+                }),
+        )
         .into_any_element()
 }
 
@@ -107,8 +129,9 @@ impl ChatView {
                 ChatItem::Assistant { id, text } => {
                     Some(self.answer_row(ix, id, text, streaming.as_ref() == Some(id), cx))
                 }
+                // Settings → Thinking: Hidden draws no row.
                 ChatItem::Thinking { id, text } => {
-                    (!text.trim().is_empty()).then(|| self.thinking(ix, id, text, cx))
+                    (!text.trim().is_empty() && super::prefs::get().thinking_view != "hidden").then(|| self.thinking(ix, id, text, cx))
                 }
                 ChatItem::Tool(t) => Some(match super::plan::plan_of(t) {
                     Some(plan) => {
@@ -364,6 +387,7 @@ impl ChatView {
     ) -> AnyElement {
         let state = self.markdown(id, text, cx);
         self.mark_markdown(ix, 0, id, &state, cx);
+        let size = super::prefs::chat_size(cx);
         let theme = cx.theme().clone();
         let copied = self.x.copied.as_deref() == Some(id);
         let (key, whole) = (id.to_string(), text.to_string());
@@ -373,13 +397,13 @@ impl ChatView {
             .flex()
             .flex_col()
             .gap_1()
-            .text_size(px(14.))
+            // `.cmsg.agent`: `--chat-size`.
+            .text_size(px(size))
             .line_height(relative(1.65))
             .child(
-                TextView::new(&state)
-                    .style(super::ic::md_style(theme.muted_foreground))
+                super::ic::md(TextView::new(&state), cx)
                     .selectable(true)
-                    .code_block_actions(|block, _, cx| code_copy(block.code(), cx)),
+                    .code_block_actions(|block, _, cx| code_copy(block.code(), block.lang(), cx)),
             )
             .when(!streaming && !text.trim().is_empty(), |d| {
                 // `.cmsg-tools`: 2px apart, 22px high, 2px under the answer; shown on hover,
@@ -909,10 +933,9 @@ impl ChatView {
                     .text_sm()
                     .when(!r.ok, |d| d.text_color(theme.danger))
                     .child(
-                        TextView::new(&state)
-                            .style(super::ic::md_style(theme.muted_foreground))
+                        super::ic::md(TextView::new(&state), cx)
                             .selectable(true)
-                            .code_block_actions(|block, _, cx| code_copy(block.code(), cx)),
+                            .code_block_actions(|block, _, cx| code_copy(block.code(), block.lang(), cx)),
                     )
             });
             div()

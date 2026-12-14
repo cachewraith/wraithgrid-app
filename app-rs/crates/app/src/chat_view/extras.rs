@@ -1566,8 +1566,10 @@ impl ChatView {
         if text.trim().is_empty() {
             return div().into_any_element();
         }
+        let fa = crate::theme::faint(cx);
         let theme = cx.theme();
-        let open = self.x.opened.contains(id);
+        // Settings → Thinking: Open shows it open (a click folds it), else it starts folded.
+        let open = self.x.opened.contains(id) != (super::prefs::get().thinking_view == "open");
         let key = id.to_string();
         div()
             .flex()
@@ -1579,8 +1581,9 @@ impl ChatView {
                     .role(Role::Button)
                     .aria_label("Thought process")
                     .aria_expanded(open)
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
+                    // `.cthink`: 12.5px `--fa`.
+                    .text_size(px(12.5))
+                    .text_color(fa)
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -1589,24 +1592,28 @@ impl ChatView {
                         format!("{}-thinkchev-{id}", self.pane_id),
                         open,
                         12.,
-                        theme.muted_foreground,
+                        fa,
                     ))
                     .child("Thought process")
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx))),
             )
             .children({
-                let (border, mu) = (theme.border, theme.muted_foreground);
+                let border = theme.border;
                 let fold = format!("{}-think-{id}", self.pane_id);
                 let body = crate::motion::folding(fold.clone(), open)
                     .then(|| self.marked(ix, 0, text.to_string(), cx));
                 crate::motion::reveal(fold, open, || {
+                    // `.cthink-body`: 6px 0 4px 4px out, 12px in, a 2px `--line` bar, 1.55.
                     div()
-                        .pl_3()
+                        .mt(px(2.))
+                        .mb(px(4.))
+                        .ml(px(4.))
+                        .pl(px(12.))
                         .border_l_2()
                         .border_color(border)
-                        .text_sm()
-                        .italic()
-                        .text_color(mu)
+                        .text_size(px(12.5))
+                        .line_height(relative(1.55))
+                        .text_color(fa)
                         .children(body)
                 })
             })

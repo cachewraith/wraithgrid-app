@@ -253,6 +253,7 @@ impl Shell {
         let owners: Arc<std::sync::Mutex<HashMap<String, wraithgrid_usage::store::PaneOwner>>> =
             Arc::new(std::sync::Mutex::new(pane_owners(store.get())));
         crate::motion::sync(&store.get().settings.prefs);
+        crate::chat_view::prefs::sync(&store.get().settings.prefs);
         Shell {
             cloud: crate::cloud::Cloud::load(),
             gate: None,
@@ -569,6 +570,7 @@ impl Shell {
         self.refresh_chat_later(cx);
         self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
+        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
         cx.notify();
         if self.store.is_dirty() {
             self.save_task = Some(cx.spawn(async move |this, cx| {

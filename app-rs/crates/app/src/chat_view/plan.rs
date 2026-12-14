@@ -239,16 +239,15 @@ impl ChatView {
             .px(px(14.))
             .pb(px(4.))
             .child(
-                TextView::new(&state)
-                    .style(super::ic::md_style(cx.theme().muted_foreground))
+                super::ic::md(TextView::new(&state), cx)
                     .selectable(true)
                     .code_block_actions(|block, _, cx| {
-                        super::transcript::code_copy(block.code(), cx)
+                        super::transcript::code_copy(block.code(), block.lang(), cx)
                     }),
             )
             .when(long && !open, |d| {
                 // About its first PLAN_LINES lines; the cut fades out rather than showing half.
-                d.max_h(px(PLAN_LINES as f32 * 14.5 * 1.6))
+                d.max_h(px(PLAN_LINES as f32 * super::prefs::chat_size(cx) * 1.6))
                     .overflow_hidden()
                     .child(
                         div()
@@ -274,7 +273,7 @@ impl ChatView {
             .border_1()
             .border_color(theme.border)
             .overflow_hidden()
-            .text_size(px(14.5))
+            .text_size(px(super::prefs::chat_size(cx)))
             .line_height(relative(1.65))
             .flex()
             .flex_col()

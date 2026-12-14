@@ -350,7 +350,7 @@ impl Render for SideChat {
                             .gap_1()
                             .text_size(px(13.5))
                             .line_height(relative(1.6))
-                            .child(TextView::new(&state).style(super::ic::md_style(mu)).selectable(true))
+                            .child(super::ic::md(TextView::new(&state), cx).selectable(true))
                             .when_some(whole.filter(|_| !live), |d, whole| {
                                 let copy = whole.clone();
                                 d.child(

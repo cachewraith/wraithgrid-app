@@ -59,6 +59,7 @@ mod ic;
 mod jump;
 mod pickers;
 mod plan;
+pub mod prefs;
 mod quotes;
 mod rewind;
 mod script;
@@ -386,18 +387,31 @@ impl ChatView {
             composer,
             window,
             |this, _, e: &InputEvent, window, cx| match e {
-                InputEvent::PressEnter { shift: false, .. } => {
+                InputEvent::PressEnter { shift, secondary } => {
+                    let (shift, ctrl) = (*shift, *secondary);
                     // Enter while listening writes it down; it doesn't send.
                     if this.voice.busy() {
-                        if matches!(this.voice.state, voice::VoiceState::Recording(_)) {
+                        if !shift && matches!(this.voice.state, voice::VoiceState::Recording(_)) {
                             this.voice_finish(window, cx);
                         }
+                    } else if shift && !ctrl {
+                        // Shift+Enter: the box has put a new line in.
                     } else if this.drafts.stash.is_some() {
                         this.stash_nav("enter", window, cx);
                     } else if this.menu.as_ref().is_some_and(|m| !m.items.is_empty()) {
                         this.accept_menu(window, cx);
                     } else {
-                        this.send(window, cx);
+                        // Settings → Send with (`enterSends`); an Enter that doesn't send
+                        // starts a new line.
+                        let text = this.composer.read(cx).value().to_string();
+                        let mode = prefs::get().send_with;
+                        if prefs::enter_sends(&mode, shift, ctrl, &text) {
+                            this.send(window, cx);
+                        } else if !shift {
+                            this.composer
+                                .update(cx, |c, cx| c.insert("\n", window, cx));
+                            this.draft_changed(cx);
+                        }
                     }
                 }
                 InputEvent::Change => {
@@ -692,6 +706,10 @@ impl ChatView {
             },
         );
         let mentions: Vec<SlashItem> = all.iter().filter(|c| c.sigil == '$').cloned().collect();
+        // Settings → Skills in the / menu (`slashMenuItems`); `$` still lists them.
+        if !prefs::get().slash_skills {
+            all.retain(|c| c.group != SlashGroup::Skill);
+        }
         let next = if let Some(q) = slash_query(&text, caret) {
             // Shown even when nothing matches: "No command matches".
             Some(('/', q.to_string(), 0, rank_slash(&all, q, SLASH_LIMIT)))
@@ -761,7 +779,8 @@ impl ChatView {
             return;
         };
         let (text, caret) = self.box_state(cx);
-        if item.group == SlashGroup::App {
+        // Only a command that takes nothing runs at once; `/side <question>` goes in the box.
+        if item.group == SlashGroup::App && item.argument_hint.is_empty() {
             self.set_box(String::new(), None, window, cx);
             self.app_command(&item.name, window, cx);
             return;

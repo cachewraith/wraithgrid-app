@@ -67,6 +67,8 @@ pub struct ChatColors {
     pub user_bubble: Hsla,
     pub code_block: Hsla,
     pub faint: Hsla,
+    /// `--chat-size`: the theme's answer text size (14.5px unless the theme sets one).
+    pub text_size: f32,
 }
 
 impl Global for ChatColors {}
@@ -124,6 +126,7 @@ pub fn chat_colors(cx: &App) -> ChatColors {
             user_bubble: cx.theme().muted,
             code_block: cx.theme().secondary,
             faint: cx.theme().muted_foreground.opacity(0.72),
+            text_size: 14.5,
         })
 }
 
@@ -206,6 +209,7 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
         user_bubble: hsla(c.user_bubble),
         code_block: hsla(c.code_block),
         faint: hsla(c.faint),
+        text_size: r.style.chat_text_size,
     });
     cx.set_global(DiffColors {
         add: hsla(c.diff_add),
