@@ -355,6 +355,11 @@ pub fn ease_out() -> impl Fn(f32) -> f32 + 'static {
     bezier(0.2, 0.8, 0.2, 1.)
 }
 
+/// CSS `ease-out`: cubic-bezier(0, 0, 0.58, 1) (`side-fade`).
+pub fn css_ease_out() -> impl Fn(f32) -> f32 + 'static {
+    bezier(0., 0., 0.58, 1.)
+}
+
 /// `--ui-ease`: cubic-bezier(0.2, 0, 0, 1).
 pub fn ui_ease() -> impl Fn(f32) -> f32 + 'static {
     bezier(0.2, 0., 0., 1.)
