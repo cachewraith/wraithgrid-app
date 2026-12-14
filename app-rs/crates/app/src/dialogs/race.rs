@@ -229,7 +229,7 @@ impl Render for RaceDialog {
             .collect();
         let can_add = n < crate::race::RUNNERS_MAX && !self.accounts.is_empty();
         let busy = self.busy;
-        frame("race-dialog", "Race this prompt", 560., window, cx)
+        frame("race-dialog", "Race this prompt", 680., window, cx)
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" && !this.busy {

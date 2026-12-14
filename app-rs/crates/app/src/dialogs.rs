@@ -220,11 +220,10 @@ fn frame(
         .flex()
         .flex_col()
         .gap_3()
+        // `.dlg` (parts.css): no border, the edge ring and soft shadows.
         .rounded(px(12.))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
         .bg(theme.popover)
-        .shadow_lg()
+        .shadow(crate::page::pop_shadow(cx))
 }
 
 /// A footer button. A disabled one is dimmed and takes no clicks.
