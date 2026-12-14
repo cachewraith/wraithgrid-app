@@ -506,11 +506,11 @@ impl ChatView {
                     .id(SharedString::from(format!("export-{id}")))
                     .a11y_button("Save answer as a document")
                     .aria_expanded(open)
-                    .size(px(22.))
+                    .size(px(24.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .rounded(px(6.))
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.secondary))
                     .when(open, |d| d.bg(theme.secondary))
@@ -518,7 +518,7 @@ impl ChatView {
                         gpui_kit::component::tooltip::Tooltip::new("Save as PDF, Word or Markdown")
                             .build(window, cx)
                     })
-                    .child(super::ic::ic("Export", 13., theme.muted_foreground))
+                    .child(super::ic::ic("Export", 14., crate::theme::faint(cx)))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_export(&k, cx))),
             )
             .when(open, |d| {

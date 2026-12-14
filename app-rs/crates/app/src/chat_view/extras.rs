@@ -156,6 +156,61 @@ struct Questions {
 pub(super) const NARROW_CARD_BOX: f32 = 480.;
 
 /// `hh:mm` of a time, local.
+/// `.cc-file` (parts.css wins): no border, radius 8, `--fill`, 3px 4px 3px 8px, gap 5, 12px
+/// `--mu`, at most 240px (the name ellipsized), an 11px icon, the full text as its tooltip and
+/// an 18px round × (`--fa`; hover `--raise` with `--tx`). It pops in (`chat-pop-in`).
+fn attach_chip(
+    key: String,
+    icon: &'static str,
+    label: SharedString,
+    tip: SharedString,
+    remove: Stateful<Div>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let p = crate::page::pal(cx);
+    let fa = crate::theme::faint(cx);
+    let raise = theme.muted;
+    let chip = div()
+        .id(SharedString::from(format!("chip-{key}")))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .max_w(px(240.))
+        .pl(px(8.))
+        .pr(px(4.))
+        .py(px(3.))
+        .rounded(px(8.))
+        .bg(p.fill)
+        .text_size(px(12.))
+        .text_color(p.mu)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .child(super::ic::ic(icon, 11., p.mu))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(label),
+        )
+        .child(
+            remove
+                .flex_none()
+                .size(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover(move |d| d.bg(raise))
+                .child(super::ic::ic("Close", 11., fa)),
+        );
+    crate::motion::pop_in(chip, SharedString::from(format!("chip-in-{key}")), 250)
+}
+
 fn hm(ms: i64) -> String {
     let d = wraithgrid_schedule::local_of(&chrono::Local, ms);
     format!(
@@ -386,37 +441,24 @@ impl ChatView {
         if self.x.notes.is_empty() {
             return None;
         }
-        let theme = cx.theme().clone();
-        let chips = self.x.notes.iter().enumerate().map(|(i, (label, _))| {
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
-                .child(div().text_color(theme.muted_foreground).child("◎"))
-                .child(label.clone())
-                .child(
-                    div()
-                        .id(SharedString::from(format!("unnote-{i}")))
-                        .a11y_button(format!("Remove {label}"))
-                        .px_1()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .text_color(theme.muted_foreground)
-                        .hover(|d| d.bg(theme.secondary))
-                        .child("×")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if i < this.x.notes.len() {
-                                this.x.notes.remove(i);
-                            }
-                            cx.notify();
-                        })),
-                )
+        let chips = self.x.notes.iter().enumerate().map(|(i, (label, text))| {
+            let remove = div()
+                .id(SharedString::from(format!("unnote-{i}")))
+                .a11y_button(format!("Remove {label}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if i < this.x.notes.len() {
+                        this.x.notes.remove(i);
+                    }
+                    cx.notify();
+                }));
+            attach_chip(
+                format!("note-{i}-{label}"),
+                "Globe",
+                label.clone().into(),
+                text.clone().into(),
+                remove,
+                cx,
+            )
         });
         Some(
             div()
@@ -1474,38 +1516,25 @@ impl ChatView {
         if self.x.files.is_empty() {
             return None;
         }
-        let theme = cx.theme().clone();
         let chips = self.x.files.iter().enumerate().map(|(i, f)| {
             let name = wraithgrid_core::paths::base_name(f);
             let path = f.clone();
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
-                .child(div().text_color(theme.muted_foreground).child("▤"))
-                .child(name.clone())
-                .child(
-                    div()
-                        .id(SharedString::from(format!("unfile-{i}")))
-                        .a11y_button(format!("Remove {name}"))
-                        .px_1()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .text_color(theme.muted_foreground)
-                        .hover(|d| d.bg(theme.secondary))
-                        .child("×")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.x.files.retain(|x| *x != path);
-                            this.att.left_out = 0;
-                            cx.notify();
-                        })),
-                )
+            let remove = div()
+                .id(SharedString::from(format!("unfile-{i}")))
+                .a11y_button(format!("Remove {name}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.x.files.retain(|x| *x != path);
+                    this.att.left_out = 0;
+                    cx.notify();
+                }));
+            attach_chip(
+                format!("file-{f}"),
+                "File",
+                name.to_string().into(),
+                f.clone().into(),
+                remove,
+                cx,
+            )
         });
         Some(
             div()
@@ -1514,7 +1543,8 @@ impl ChatView {
                 .aria_label("Attached files")
                 .flex()
                 .flex_wrap()
-                .gap_1()
+                // `.cc-files`: 6px apart.
+                .gap(px(6.))
                 // Twenty chips wrap, then scroll: the box stays on screen (#206).
                 .max_h(px(64.))
                 .overflow_y_scroll()

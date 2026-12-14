@@ -1588,12 +1588,14 @@ impl ChatView {
                     .child(row),
             );
         match rising {
+            // `.chat-it.enter` as refresh.css has it: refresh-rise, 4px over `--ui-time`
+            // (190ms) on `--ui-ease` (0.22, 1, 0.36, 1).
             Some((id, _)) => crate::motion::rise(
                 entry,
                 SharedString::from(format!("rise-{id}")),
-                220,
-                6.,
-                crate::motion::ease_out(),
+                190,
+                4.,
+                crate::motion::glide_ease(),
             )
             .into_any_element(),
             None => entry.into_any_element(),
@@ -1725,27 +1727,32 @@ impl ChatView {
                 .aria_label(e.clone())
                 .mx_2()
                 .mt_2()
-                .px_3()
-                .py_1()
+                // As `.cnote.error`: radius 10, a 35% red edge on 8%, 8px 12px.
+                .pl(px(12.))
+                .pr(px(6.))
+                .py(px(4.))
                 .flex()
                 .items_center()
                 .gap_2()
-                .rounded_md()
+                .rounded(px(10.))
                 .border_1()
-                .border_color(theme.danger.opacity(0.5))
+                .border_color(theme.danger.opacity(0.35))
                 .bg(theme.danger.opacity(0.08))
-                .text_sm()
+                .text_size(px(12.5))
                 .text_color(theme.danger)
                 .child(div().flex_1().min_w_0().child(e))
                 .child(
                     div()
                         .id(SharedString::from(format!("error-x-{}", self.pane_id)))
                         .a11y_button("Dismiss")
-                        .px_1()
-                        .rounded_sm()
+                        .size(px(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.))
                         .cursor_pointer()
                         .hover(|d| d.bg(theme.secondary))
-                        .child("×")
+                        .child(ic::ic("Close", 12., theme.danger))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.error = None;
                             cx.notify();
@@ -1759,45 +1766,57 @@ impl ChatView {
     /// (`chat-bar`).
     fn stopped_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
-        let bar = |id: &str, err: bool| {
+        let pal = crate::page::pal(cx);
+        let dens = crate::theme::density(cx);
+        // `.chat-bar` (refresh.css wins): no border, a 1px `--edge` ring, radius 12 (`--sheet-r`),
+        // `--panel`, 8px 10px 8px 12px, 12.5px `--mu`, gap 8; it rises in. `.err` looks the
+        // same (refresh.css sets both).
+        let bar = |id: &str, _err: bool| {
             div()
                 .id(SharedString::from(format!("{id}-{}", self.pane_id)))
                 .role(Role::Status)
                 .mx_2()
                 .mt_2()
-                .px_3()
-                .py_2()
+                .pl(px(12.))
+                .pr(px(10.))
+                .py(px(8.))
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .gap_2()
-                .rounded_md()
+                .gap(px(8.))
+                .rounded(px(12.))
                 .border_1()
-                .border_color(if err {
-                    theme.danger.opacity(0.5)
-                } else {
-                    theme.border
-                })
-                .bg(if err {
-                    theme.danger.opacity(0.08)
-                } else {
-                    theme.secondary
-                })
-                .text_sm()
+                .border_color(theme.foreground.opacity(0.1))
+                .bg(theme.popover)
+                .text_size(px(12.5))
+                .text_color(theme.muted_foreground)
         };
-        let button = |id: &str, label: &'static str| {
+        // `.btn` (parts.css): 32px × `--dens`, 0 13px, radius 8, `--fill` (hover `--fill2`),
+        // 13px weight 500; `.btn.gh`: no fill, `--mu`, hover `--fill` with `--tx`.
+        let button = |id: &str, label: &'static str, ghost: bool| {
             div()
                 .id(SharedString::from(format!("{id}-{}", self.pane_id)))
                 .a11y_button(label)
                 .flex_none()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.background)
+                .h(px(32. * dens))
+                .px(px(13.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(8.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
-                .child(label)
+                .map(|d| {
+                    if ghost {
+                        d.text_color(pal.mu)
+                            .hover(move |d| d.bg(pal.fill).text_color(pal.tx))
+                    } else {
+                        d.text_color(pal.tx)
+                            .bg(pal.fill)
+                            .hover(move |d| d.bg(pal.fill2))
+                    }
+                })
         };
         if let Some(stop) = &self.exit {
             let ported = chat_adapter_for(&self.setup.cli).is_some();
@@ -1814,7 +1833,7 @@ impl ChatView {
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(180.))
                             .flex()
                             .flex_wrap()
                             .gap_1()
@@ -1823,8 +1842,6 @@ impl ChatView {
                                 d.child(
                                     div()
                                         .font_family(crate::terminal::mono(cx))
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
                                         .child(m),
                                 )
                             }),
@@ -1836,7 +1853,7 @@ impl ChatView {
                             "{title}\n{}",
                             stop.message.as_deref().unwrap_or("No message.")
                         );
-                        d.child(button("report", "Report this").on_click(cx.listener(
+                        d.child(button("report", "Report this", true).child("Report this").on_click(cx.listener(
                             move |_, _, _, cx| {
                                 cx.emit(ChatViewEvent::Report {
                                     title: title.clone(),
@@ -1847,7 +1864,9 @@ impl ChatView {
                     })
                     .when(ported, |d| {
                         d.child(
-                            button("restart", "↻ Restart")
+                            button("restart", "Restart", false)
+                                .child(ic::ic("Restart", 14., theme.foreground))
+                                .child("Restart")
                                 .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
                         )
                     })
@@ -1862,7 +1881,8 @@ impl ChatView {
                     account.name
                 )))
                 .child(
-                    button("signin-btn", "Sign in").on_click(cx.listener(move |_, _, _, cx| {
+                    button("signin-btn", "Sign in", false)
+                        .child("Sign in").on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(ChatViewEvent::SignIn(account.id.clone()))
                     })),
                 )
@@ -2215,11 +2235,11 @@ impl ChatView {
                 .id(SharedString::from(format!("thumb-{i}")))
                 .a11y_button(format!("Preview image {} of {}", i + 1, self.images.len()))
                 .relative()
+                // `.cc-img` (parts.css): 56px, no border, radius 8 on `--fill`.
                 .size(px(56.))
-                .rounded_md()
+                .rounded(px(8.))
                 .overflow_hidden()
-                .border_1()
-                .border_color(theme.border)
+                .bg(theme.foreground.opacity(0.06))
                 .cursor_pointer()
                 // A click previews it (#163); × only removes.
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -2230,15 +2250,19 @@ impl ChatView {
                 .child(
                     div()
                         .id(SharedString::from(format!("unattach-{i}")))
-                        .a11y_button(format!("Remove image {}", i + 1))
+                        .a11y_button("Remove image")
+                        // `.cc-img-x`: an 18px circle 3px in, black at 65%, a white 10px ×.
                         .absolute()
-                        .top_0()
-                        .right_0()
-                        .px_1()
-                        .bg(theme.background.opacity(0.8))
-                        .text_xs()
+                        .top(px(3.))
+                        .right(px(3.))
+                        .size(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(black().opacity(0.65))
                         .cursor_pointer()
-                        .child("×")
+                        .child(ic::ic("Close", 10., white()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             if i < this.images.len() {
