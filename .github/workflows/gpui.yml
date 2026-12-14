@@ -1,16 +1,18 @@
 name: gpui
 
-# The GPUI app (app-rs/crates/app, ADR 0005, #200): checked on every OS on each push, and run by
-# hand with `release_tag` to build its installers. They carry the Tauri app's names, paths and
-# app id (app-rs/packaging, WG_APP=gpui), so installing one upgrades a Tauri or Electron install
-# in place; with `update_feeds` the latest*.yml feeds point installed copies at it (the bridge
-# release). desktop.yml keeps building the Tauri app until this one replaces it.
+# The desktop app (app-rs, the GPUI app, ADR 0005, #200) and its pty host (host-rs): checked on
+# every OS on each push, and run by hand with `release_tag` to build the installers. They carry
+# the Electron and Tauri apps' names, paths and app id (app-rs/packaging), so installing one
+# upgrades an Electron or Tauri install in place; with `update_feeds` the latest*.yml feeds
+# point installed copies at it (the bridge release). Rust only: no Node or Bun (#211).
 on:
   push:
     branches: [main]
-    paths: ['app-rs/**', '.cargo/**', 'host-rs/**', '.github/workflows/gpui.yml']
+    paths:
+      ['app-rs/**', '.cargo/**', 'host-rs/**', 'docs/WHATS-NEW.md', 'scripts/**', '.github/workflows/gpui.yml']
   pull_request:
-    paths: ['app-rs/**', '.cargo/**', 'host-rs/**', '.github/workflows/gpui.yml']
+    paths:
+      ['app-rs/**', '.cargo/**', 'host-rs/**', 'docs/WHATS-NEW.md', 'scripts/**', '.github/workflows/gpui.yml']
   workflow_dispatch:
     inputs:
       release_tag:
@@ -25,11 +27,9 @@ on:
 permissions:
   contents: read
 
-env:
-  WG_APP: gpui
-
 jobs:
-  # fmt, clippy (warnings are errors) and tests of the app, on every OS it ships for.
+  # fmt, clippy (warnings are errors) and tests of every app-rs crate and of the host, on every
+  # OS they ship for; on Linux also the static hosts copied to remote machines (ADR 0004 phase 5).
   check:
     name: check (${{ matrix.os }})
     strategy:
@@ -51,9 +51,24 @@ jobs:
       - name: cargo fmt, clippy, test
         shell: bash
         run: |
-          cargo fmt -p wraithgrid --check
-          cargo clippy -p wraithgrid --all-targets --locked -- -D warnings
-          cargo test -p wraithgrid --locked
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+      # On Windows the smoke test runs the built host over its named pipe with ConPTY panes.
+      - name: Host (host-rs) fmt, clippy, test
+        shell: bash
+        working-directory: host-rs
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - name: Remote hosts (static x64 and arm64)
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: .
+        run: |
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          bash scripts/build-remote-hosts.sh
 
   linux-packages:
     runs-on: ubuntu-22.04
@@ -133,9 +148,6 @@ jobs:
           if ! command -v makensis >/dev/null && [[ ! -f "/c/Program Files (x86)/NSIS/makensis.exe" ]]; then
             choco install nsis -y --no-progress
           fi
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24
       - name: Build the host and the app
         run: |
           cargo build --release --locked --manifest-path host-rs/Cargo.toml
@@ -163,7 +175,7 @@ jobs:
           path: app-rs/target/dist/*
           retention-days: 14
 
-  # Apple Silicon and Intel, built on one arm64 runner; ad-hoc signed like the Tauri builds
+  # Apple Silicon and Intel, built on one arm64 runner; ad-hoc signed like the Electron and Tauri builds
   # (signing/notarizing env names are in package.sh).
   macos-packages:
     runs-on: macos-latest
