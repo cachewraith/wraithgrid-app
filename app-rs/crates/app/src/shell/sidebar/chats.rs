@@ -374,9 +374,10 @@ impl Shell {
             .items_center()
             .pl(z(8.))
             .pr(z(4.))
-            .text_size(z(12.5))
+            // `.sec-hd`: 12px, 500, faint.
+            .text_size(z(12.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(p.mu)
+            .text_color(p.fa)
             .child(label)
     }
 
