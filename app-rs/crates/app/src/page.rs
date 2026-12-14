@@ -89,11 +89,7 @@ pub fn pop_shadow(cx: &App) -> Vec<BoxShadow> {
         inset: false,
     };
     if dark {
-        vec![
-            edge,
-            shadow(0.16, 4., 12., 0.),
-            shadow(0.5, 24., 60., -14.),
-        ]
+        vec![edge, shadow(0.16, 4., 12., 0.), shadow(0.5, 24., 60., -14.)]
     } else {
         vec![
             edge,

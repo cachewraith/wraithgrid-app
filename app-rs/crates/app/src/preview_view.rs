@@ -550,21 +550,70 @@ impl Drop for PreviewView {
     }
 }
 
+/// `.btn.gh`: the preview's quiet buttons.
 fn button(id: impl Into<SharedString>, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
-    let theme = cx.theme();
-    let label = label.into();
+    crate::page::btn(
+        ElementId::Name(id.into()),
+        label,
+        None,
+        crate::page::Btn::Ghost,
+        false,
+        true,
+        cx,
+    )
+}
+
+/// The folder as the pane stores it: the home folder as `~`.
+fn cwd_label(cwd: &std::path::Path) -> String {
+    let home = wraithgrid_core::paths::home_dir();
+    match cwd.strip_prefix(&home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => cwd.display().to_string(),
+    }
+}
+
+/// A tooltip with `text`.
+fn tip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+}
+
+/// `.icon-btn.sm` in the toolbar: a 24px square with its icon; the label is its tooltip and
+/// name.
+fn tool_btn(
+    id: &'static str,
+    label: &'static str,
+    icon: Svg,
+    enabled: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let p = crate::page::pal(cx);
     div()
-        .id(ElementId::Name(id.into()))
-        .a11y_button(label.clone())
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .border_color(theme.border)
-        .text_sm()
-        .cursor_pointer()
-        .hover(|d| d.bg(theme.secondary))
-        .child(label)
+        .id(id)
+        .a11y_button(label)
+        .flex_none()
+        .size(px(24.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .tooltip(tip(label))
+        .when(enabled, |d| {
+            d.cursor_pointer().hover(move |s| s.bg(p.fill2))
+        })
+        .when(!enabled, |d| d.opacity(0.4))
+        .child(icon)
+}
+
+/// `IconBack`, mirrored for Forward (`.pv-fwd svg { transform: scaleX(-1) }`).
+fn back_icon(forward: bool, color: Hsla) -> Svg {
+    let body = crate::icons_svg::react_icon("Back").unwrap_or_default();
+    let body = if forward {
+        format!(r#"<g transform="matrix(-1 0 0 1 16 0)">{body}</g>"#)
+    } else {
+        body.to_string()
+    };
+    crate::icons::stroke(&body, px(14.), color)
 }
 
 impl Render for PreviewView {
@@ -585,43 +634,78 @@ impl Render for PreviewView {
             let url = self.form_url.read(cx).value().trim().to_string();
             let url_ok = url.is_empty() || is_local_url(&url);
             let can = !command.is_empty() && url_ok;
+            // `.pv-start`: the form centred, 420px wide, 12px between its parts.
+            let fa = theme.muted_foreground.opacity(0.72);
+            let label = |words: &'static str, note: Option<String>| {
+                div()
+                    .flex()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.muted_foreground)
+                    .child(words)
+                    .when_some(note, |d, n| {
+                        d.child(div().font_family(mono.clone()).text_color(fa).child(n))
+                    })
+            };
             return div()
                 .id("pv-start")
                 .track_focus(&self.focus)
                 .size_full()
-                .p_6()
+                .p(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
                 .bg(theme.background)
                 .child(
                     div()
-                        .max_w(px(520.))
+                        .w(px(420.))
+                        .max_w_full()
                         .flex()
                         .flex_col()
-                        .gap_2()
+                        .gap(px(12.))
                         .child(
                             div()
-                                .text_base()
+                                .text_size(px(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(format!("Run {}'s dev server", self.project)),
                         )
-                        .child(muted(format!(
-                            "Runs in {}; stops when this pane closes.",
-                            self.cwd.display()
-                        )))
-                        .child(muted(format!(
-                            "Command{}",
-                            self.source
-                                .as_ref()
-                                .map_or(String::new(), |s| format!(" · from {s}"))
-                        )))
-                        .child(Input::new(&self.form_command))
-                        .child(muted(
-                            "Address · read from the server's output when empty".into(),
-                        ))
-                        .child(Input::new(&self.form_url))
+                        .child(
+                            div()
+                                .mt(px(-6.))
+                                .flex()
+                                .flex_wrap()
+                                .text_size(px(12.))
+                                .text_color(fa)
+                                .child("Runs in\u{a0}")
+                                .child(div().font_family(mono.clone()).child(cwd_label(&self.cwd)))
+                                .child("; stops when this pane closes."),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.))
+                                .child(label(
+                                    "Command",
+                                    self.source.as_ref().map(|s| format!("\u{a0}· from {s}")),
+                                ))
+                                .child(crate::page::field(&self.form_command, true, false, cx)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.))
+                                .child(label(
+                                    "Address",
+                                    Some("\u{a0}· read from the server's output when empty".into()),
+                                ))
+                                .child(crate::page::field(&self.form_url, true, !url_ok, cx)),
+                        )
                         .when(!url_ok, |d| {
                             d.child(
                                 div()
-                                    .text_xs()
+                                    .text_size(px(12.))
                                     .text_color(theme.warning)
                                     .child("Only an address on this computer (localhost)."),
                             )
@@ -629,15 +713,22 @@ impl Render for PreviewView {
                         .child(
                             div()
                                 .flex()
-                                .gap_2()
+                                .gap(px(8.))
                                 .child(
-                                    button("pv-go", "Start", cx)
-                                        .when(!can, |d| d.opacity(0.5).cursor_default())
-                                        .when(can, |d| {
-                                            d.on_click(
-                                                cx.listener(|this, _, _, cx| this.submit_form(cx)),
-                                            )
-                                        }),
+                                    crate::page::btn(
+                                        "pv-go",
+                                        "Start",
+                                        None,
+                                        crate::page::Btn::Primary,
+                                        false,
+                                        can,
+                                        cx,
+                                    )
+                                    .when(can, |d| {
+                                        d.on_click(
+                                            cx.listener(|this, _, _, cx| this.submit_form(cx)),
+                                        )
+                                    }),
                                 )
                                 .child(button("pv-cancel", "Cancel", cx).on_click(cx.listener(
                                     |this, _, _, cx| {
@@ -657,17 +748,26 @@ impl Render for PreviewView {
         self.ensure_webview(window, cx);
         let stopped = matches!(self.state, State::Stopped { .. });
         let problems = self.errors.len() + self.failed.len();
+        // `.pv-log`: 140px under the page, or the rest of the pane while it waits for an
+        // address.
+        let log_fills = self.url.is_none();
         let log = div()
             .id("pv-log")
             .role(Role::Log)
             .aria_label("Server log")
-            .max_h(px(220.))
+            .when(log_fills, |d| d.flex_1().min_h(px(0.)))
+            .when(!log_fills, |d| d.flex_none().h(px(140.)))
             .overflow_y_scroll()
             .track_scroll(&self.log_scroll)
-            .p_2()
-            .bg(theme.secondary)
-            .font_family(mono)
-            .text_xs()
+            .px(px(12.))
+            .py(px(8.))
+            .border_t_1()
+            .border_color(theme.border)
+            .bg(theme.muted)
+            .font_family(mono.clone())
+            .text_size(px(11.))
+            .line_height(px(17.6))
+            .text_color(theme.muted_foreground)
             .child(if self.log.is_empty() {
                 "No output yet.".to_string()
             } else {
@@ -686,17 +786,30 @@ impl Render for PreviewView {
                     _ => None,
                 },
                 |d, (code, error)| {
+                    // `.pv-bar` (a status): the words, the exit code, then the buttons.
                     d.child(
                         div()
-                            .px_2()
-                            .py_1()
+                            .id("pv-stopped").role(Role::Status)
+                            .flex_none()
+                            .pl(px(14.))
+                            .pr(px(8.))
+                            .py(px(6.))
                             .flex()
                             .items_center()
-                            .gap_2()
-                            .text_sm()
-                            .bg(theme.secondary)
+                            .gap(px(8.))
+                            .text_size(px(12.))
+                            .border_b_1()
+                            .border_color(theme.foreground.opacity(0.08))
                             .child(error.unwrap_or_else(|| "The dev server stopped.".into()))
-                            .when_some(code, |d, c| d.child(muted(format!("exit {c}"))))
+                            .when_some(code, |d, c| {
+                                d.child(
+                                    div()
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.))
+                                        .text_color(theme.danger)
+                                        .child(format!("exit {c}")),
+                                )
+                            })
                             .child(div().flex_1())
                             .child(button("pv-edit", "Edit command", cx).on_click(cx.listener(
                                 |this, _, _, cx| {
@@ -715,9 +828,18 @@ impl Render for PreviewView {
                                     cx.notify();
                                 })),
                             )
-                            .child(button("pv-restart", "↻ Restart", cx).aria_label("Restart").on_click(cx.listener(
-                                |this, _, _, cx| this.start(cx),
-                            ))),
+                            .child(
+                                crate::page::btn(
+                                    "pv-restart",
+                                    "Restart",
+                                    Some("Restart"),
+                                    crate::page::Btn::Plain,
+                                    false,
+                                    true,
+                                    cx,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
+                            ),
                     )
                 },
             )
@@ -727,19 +849,20 @@ impl Render for PreviewView {
                 let reload = self.webview.clone();
                 let at = self.at.clone();
                 let (can_back, can_fwd) = (self.can_go(-1), self.can_go(1));
+                // `.pv-tb`: 36px; icon buttons, the address, then Annotate, Log, Attach.
+                let p = crate::page::pal(cx);
                 d.child(
                     div()
-                        .px_2()
-                        .py_1()
+                        .flex_none()
+                        .h(px(36.))
+                        .px(px(6.))
                         .flex()
                         .items_center()
-                        .gap_1()
+                        .gap(px(2.))
                         .border_b_1()
-                        .border_color(theme.border)
+                        .border_color(p.hair)
                         .child(
-                            button("pv-back", "←", cx)
-                                .aria_label("Back")
-                                .when(!can_back, |d| d.opacity(0.4).cursor_default())
+                            tool_btn("pv-back", "Back", back_icon(false, p.mu), can_back, cx)
                                 .when(can_back, |d| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(w) = &back {
@@ -752,9 +875,7 @@ impl Render for PreviewView {
                                 }),
                         )
                         .child(
-                            button("pv-fwd", "→", cx)
-                                .aria_label("Forward")
-                                .when(!can_fwd, |d| d.opacity(0.4).cursor_default())
+                            tool_btn("pv-fwd", "Forward", back_icon(true, p.mu), can_fwd, cx)
                                 .when(can_fwd, |d| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(w) = &fwd {
@@ -766,57 +887,128 @@ impl Render for PreviewView {
                                     }))
                                 }),
                         )
-                        .child(button("pv-reload", "↻", cx).aria_label("Reload").on_click(cx.listener(
-                            move |_, _, _, cx| {
+                        .child(
+                            tool_btn(
+                                "pv-reload",
+                                "Reload",
+                                crate::icons::react("Restart", px(14.), p.mu).unwrap_or_else(svg),
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(move |_, _, _, cx| {
                                 if let Some(w) = &reload {
                                     let _ = w.read(cx).raw().reload();
                                 }
-                            },
-                        )))
-                        .child(div().flex_1().child(Input::new(&self.address)))
-                        .child(
-                            button("pv-open", "↗", cx)
-                                .tooltip(|window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new("Open in browser")
-                                        .build(window, cx)
-                                })
-                                .on_click(move |_, _, cx| cx.open_url(&at)),
+                            })),
                         )
-                        .child(button("pv-log-tb", "Log", cx).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.show_log = !this.show_log;
-                                cx.notify();
-                            },
-                        )))
-                        .child(self.annotate_button(cx))
+                        // `.pv-url`: 24px on the raised fill, no border, mono 11.5px.
                         .child(
-                            button(
-                                "pv-attach",
-                                if problems > 0 {
-                                    format!("📎 Attach to chat · {problems}")
-                                } else {
-                                    "📎 Attach to chat".into()
-                                },
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .h(px(24.))
+                                .mx(px(6.))
+                                .px(px(8.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.))
+                                .bg(theme.muted)
+                                .font_family(mono.clone())
+                                .text_size(px(11.5))
+                                .text_color(p.mu)
+                                .child(
+                                    Input::new(&self.address)
+                                        .appearance(false)
+                                        .px_0()
+                                        .text_size(px(11.5)),
+                                ),
+                        )
+                        .child(
+                            tool_btn(
+                                "pv-open",
+                                "Open in browser",
+                                crate::icons::react("Export", px(14.), p.mu).unwrap_or_else(svg),
+                                true,
                                 cx,
                             )
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(
-                                    "Console errors and failed requests into the chat",
-                                )
-                                .build(window, cx)
+                            .on_click(move |_, _, cx| cx.open_url(&at)),
+                        )
+                        .child(self.annotate_button(cx))
+                        .child(
+                            crate::page::btn(
+                                "pv-log-tb",
+                                "Log",
+                                Some("List"),
+                                crate::page::Btn::Ghost,
+                                false,
+                                true,
+                                cx,
+                            )
+                            .aria_toggled(if self.show_log {
+                                Toggled::True
+                            } else {
+                                Toggled::False
                             })
-                            .on_click(cx.listener(|this, _, _, cx| this.attach(cx))),
-                        ),
+                            .when(self.show_log, |d| d.bg(theme.list_active).text_color(p.tx))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_log = !this.show_log;
+                                cx.notify();
+                            })),
+                        )
+                        .child({
+                            let tip_text: SharedString = self.attach_error.clone().map_or(
+                                "Screenshot, console errors and failed requests into the chat"
+                                    .into(),
+                                SharedString::from,
+                            );
+                            crate::page::btn(
+                                "pv-attach",
+                                "Attach to chat",
+                                Some("Paperclip"),
+                                crate::page::Btn::Ghost,
+                                false,
+                                true,
+                                cx,
+                            )
+                            .when(problems > 0, |d| {
+                                d.child(
+                                    div()
+                                        .id("pv-count").aria_label(format!("{problems} problems"))
+                                        .font_family(mono.clone())
+                                        .text_size(px(11.))
+                                        .text_color(p.err)
+                                        .child(problems.to_string()),
+                                )
+                            })
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tip_text.clone())
+                                    .build(window, cx)
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.attach(cx)))
+                        }),
                 )
             })
             .when_some(self.attach_error.clone(), |d, e| {
-                d.child(div().px_2().text_sm().text_color(theme.danger).child(e))
+                d.child(
+                    div()
+                        .id("pv-attach-error").role(Role::Alert)
+                        .flex_none()
+                        .pl(px(14.))
+                        .pr(px(8.))
+                        .py(px(6.))
+                        .text_size(px(12.))
+                        .border_b_1()
+                        .border_color(theme.foreground.opacity(0.08))
+                        .child(e),
+                )
             })
+            // Under the toolbar, above the page (`AnnotateBar`).
+            .children(self.annotate_bar(cx))
             .child(
                 div()
                     .flex_1()
                     .min_h(px(0.))
-                    .when(stopped, |d| d.opacity(0.5))
+                    .when(stopped, |d| d.opacity(0.35))
                     .child(match (&self.url, &self.webview, &self.webview_error) {
                         (Some(_), Some(w), _) => div().size_full().child(w.clone()),
                         (Some(url), None, Some(_)) => {
@@ -839,15 +1031,34 @@ impl Render for PreviewView {
                                     ),
                                 )
                         }
-                        _ => div().size_full().p_6().when(!stopped, |d| {
-                            d.child(muted(format!(
-                                "Starting {}… the page opens at the first local address it prints.",
-                                self.command
-                            )))
-                        }),
+                        // `.pv-wait`: centred, 12px in the faint colour, the command in mono.
+                        _ => div()
+                            .size_full()
+                            .px(px(20.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(12.))
+                            .text_color(theme.muted_foreground.opacity(0.72))
+                            .when(!stopped, |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .justify_center()
+                                        .child("Starting\u{a0}")
+                                        .child(
+                                            div()
+                                                .font_family(mono.clone())
+                                                .child(self.command.clone()),
+                                        )
+                                        .child(
+                                            "… the page opens at the first local address it prints.",
+                                        ),
+                                )
+                            }),
                     }),
             )
-            .children(self.annotate_bar(cx))
             .when(
                 self.show_log || (self.url.is_none() && !self.log.is_empty()),
                 |d| d.child(log),
