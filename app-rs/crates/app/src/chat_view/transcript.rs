@@ -191,7 +191,7 @@ impl ChatView {
                 .flex_wrap()
                 .gap_1()
                 .children(list.iter().enumerate().map(|(i, image)| {
-                    let all = list.clone();
+                    let (all, mid) = (list.clone(), id.to_string());
                     div()
                         .id(SharedString::from(format!("sent-{id}-{i}")))
                         .a11y_button(format!("Open image {} of {n}", i + 1))
@@ -203,7 +203,7 @@ impl ChatView {
                         .cursor_pointer()
                         .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_viewer(all.clone(), i, window, cx)
+                            this.open_sent_viewer(&mid, all.clone(), i, window, cx)
                         }))
                 }))
         });

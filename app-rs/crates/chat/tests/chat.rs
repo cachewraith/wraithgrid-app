@@ -435,6 +435,7 @@ fn sends_pasted_images_as_base64_blocks_before_the_text() {
     let img = ChatImage {
         media_type: ChatImageType::Png,
         data: "AAAA".into(),
+        path: None,
     };
     assert_eq!(
         ClaudeAdapter::new().user("look", &[img]),
@@ -1170,24 +1171,164 @@ fn reads_picked_images_as_images_and_other_files_as_paths() {
         std::fs::write(&f, [0x89, 0x50, 0x4e, 0x47, n]).unwrap();
         f
     };
-    let imgs: Vec<_> = (0..=CHAT_IMAGES_MAX as u8).map(png).collect();
+    let imgs: Vec<_> = (0..5u8).map(png).collect();
     let txt = dir.path().join("notes.ts");
     std::fs::write(&txt, "x").unwrap();
     let mut picked = imgs.clone();
     picked.push(txt.clone());
     let r = attach::read_picked(&picked);
-    assert_eq!(r.images.len(), CHAT_IMAGES_MAX);
+    assert_eq!(r.images.len(), 5);
     assert_eq!(
         r.images[0],
         ChatImage {
             media_type: ChatImageType::Png,
-            data: base64::engine::general_purpose::STANDARD.encode([0x89, 0x50, 0x4e, 0x47, 0])
+            data: base64::engine::general_purpose::STANDARD.encode([0x89, 0x50, 0x4e, 0x47, 0]),
+            path: None,
         }
     );
     let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
-    assert_eq!(r.files, vec![path(imgs.last().unwrap()), path(&txt)]);
-    let many = attach::read_picked(&vec![txt.clone(); CHAT_FILES_MAX + 5]);
-    assert_eq!(many.files.len(), CHAT_FILES_MAX);
+    assert_eq!(r.files, vec![path(&txt)]);
+    assert_eq!(r.left_out, 0);
+    // Twenty images and files together; the rest are counted, not dropped quietly (#206).
+    let many = attach::read_picked(&vec![txt.clone(); CHAT_ATTACH_MAX + 5]);
+    assert_eq!(many.files.len(), CHAT_ATTACH_MAX);
+    assert_eq!(many.left_out, 5);
+    let mut mixed: Vec<_> = (0..15u8).map(png).collect();
+    mixed.extend(std::iter::repeat_n(txt.clone(), 8));
+    let r = attach::read_picked_into(&mixed, CHAT_ATTACH_MAX);
+    assert_eq!((r.images.len(), r.files.len(), r.left_out), (15, 5, 3));
+    let r = attach::read_picked_into(&mixed, 2);
+    assert_eq!((r.images.len(), r.files.len(), r.left_out), (2, 0, 21));
+}
+
+/// A photo-like image: noise, so it doesn't compress away.
+fn noisy_jpeg(w: u32, h: u32, quality: u8) -> Vec<u8> {
+    let mut seed = 0x2545_f491_u32;
+    let img = image::RgbImage::from_fn(w, h, |x, y| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let n = (seed & 0x3f) as u8;
+        image::Rgb([
+            (x % 256) as u8 ^ n,
+            (y % 256) as u8 ^ n,
+            ((x + y) % 256) as u8,
+        ])
+    });
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgb8(img)
+        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut out, quality,
+        ))
+        .unwrap();
+    out
+}
+
+#[test]
+fn large_images_are_scaled_down_so_twenty_fit_a_request() {
+    use base64::Engine;
+    // A 4000×3000 photo of several MB: scaled to 1568 px and re-encoded under the cap.
+    let big = noisy_jpeg(4000, 3000, 95);
+    assert!(big.len() > attach::SEND_IMAGE_MAX);
+    let fit = attach::fit_image(big.clone(), ChatImageType::Jpeg).unwrap();
+    assert_eq!(fit.media_type, ChatImageType::Jpeg);
+    assert!(fit.data.len() <= attach::SEND_IMAGE_MAX);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&fit.data)
+        .unwrap();
+    let img = image::load_from_memory(&bytes).unwrap();
+    assert_eq!((img.width(), img.height()), (1568, 1176));
+    // Twenty of them stay under Claude's 32 MB request.
+    assert!(fit.data.len() * 20 < 32 * 1024 * 1024);
+    // Small but past 2000 px a side (Claude's cap for many images): scaled too.
+    let wide = image::RgbaImage::from_pixel(3000, 200, image::Rgba([10, 20, 30, 128]));
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(wide)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let fit = attach::fit_image(png.into_inner(), ChatImageType::Png).unwrap();
+    // Transparency kept as PNG while it fits.
+    assert_eq!(fit.media_type, ChatImageType::Png);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&fit.data)
+        .unwrap();
+    assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 1568);
+    // A small one goes as it came.
+    let small = noisy_jpeg(300, 200, 80);
+    let fit = attach::fit_image(small.clone(), ChatImageType::Jpeg).unwrap();
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(&fit.data)
+            .unwrap(),
+        small
+    );
+    // Too big and not an image: nothing (it goes on as a path).
+    assert!(attach::fit_image(vec![7; 2_000_000], ChatImageType::Png).is_none());
+}
+
+#[test]
+fn sent_images_are_saved_once_per_chat_and_go_with_it() {
+    use base64::Engine;
+    let chats = tempfile::tempdir().unwrap();
+    let dir = views::attachments_dir(chats.path(), "p1").unwrap();
+    assert_eq!(views::attachments_dir(chats.path(), "../x"), None);
+    let img = |b: &[u8]| ChatImage {
+        media_type: ChatImageType::Png,
+        data: base64::engine::general_purpose::STANDARD.encode(b),
+        path: None,
+    };
+    let mut images = vec![img(b"one"), img(b"two"), img(b"one")];
+    attach::store_images(&dir, &mut images);
+    let paths: Vec<String> = images.iter().map(|i| i.path.clone().unwrap()).collect();
+    // The same image is the same file.
+    assert_eq!(paths[0], paths[2]);
+    assert_ne!(paths[0], paths[1]);
+    assert_eq!(std::fs::read(&paths[1]).unwrap(), b"two");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    let mut again = vec![img(b"two")];
+    attach::store_images(&dir, &mut again);
+    assert_eq!(again[0].path.as_deref(), Some(paths[1].as_str()));
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    // CLIs that read files get the saved ones, not temp copies.
+    let files = attach::image_files(&images, 42);
+    assert_eq!(
+        files,
+        paths
+            .iter()
+            .map(std::path::PathBuf::from)
+            .collect::<Vec<_>>()
+    );
+    // The view keeps the paths with the message.
+    let mut t = ChatThread::new();
+    let id = t.add_user_message("look", 3, 1);
+    assert!(t.set_image_paths(&id, paths.clone()));
+    assert!(!t.set_image_paths("u-99", paths.clone()));
+    let back = ChatThread::parse(Some(&t.serialize()));
+    assert_eq!(back.image_paths.get(&id), Some(&paths));
+    // Many messages of 20 thumbnails: the oldest ones' thumbnails go so the view still saves.
+    let thumb = format!("data:image/jpeg;base64,{}", "A".repeat(39_996));
+    let mut many = ChatThread::new();
+    for i in 0..8 {
+        let id = many.add_user_message(&format!("m{i}"), 20, 1);
+        many.set_user_thumbs(&id, vec![thumb.clone(); 20]);
+    }
+    let saved = many.serialize();
+    assert!(saved.len() <= CHAT_SAVE_MAX);
+    let back = ChatThread::parse(Some(&saved));
+    let kept = |i: usize| {
+        matches!(
+            &back.items[i],
+            ChatItem::User {
+                thumbs: Some(_),
+                ..
+            }
+        )
+    };
+    assert!(!kept(0) && kept(7));
+    // Deleting the chat deletes them.
+    views::save_view(chats.path(), "p1", "{}").unwrap();
+    views::delete_view(chats.path(), "p1").unwrap();
+    assert!(!dir.exists());
 }
 
 #[test]
@@ -1196,6 +1337,7 @@ fn saves_pasted_images_for_clis_that_read_files() {
     let img = ChatImage {
         media_type: ChatImageType::Jpeg,
         data: "AAEC".into(),
+        path: None,
     };
     let files = attach::save_chat_images(&[img], dir.path(), 42).unwrap();
     assert_eq!(files.len(), 1);

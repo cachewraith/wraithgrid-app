@@ -22,6 +22,12 @@ pub fn view_file(dir: &Path, pane_id: &str) -> Option<PathBuf> {
     valid_pane_id(pane_id).then(|| dir.join(format!("{pane_id}.json")))
 }
 
+/// The folder a pane's sent images are saved in (#206), or None for an id that is not a plain
+/// token. It goes with the view ([`delete_view`]).
+pub fn attachments_dir(dir: &Path, pane_id: &str) -> Option<PathBuf> {
+    valid_pane_id(pane_id).then(|| dir.join("attachments").join(pane_id))
+}
+
 /// The saved view, or None when there is none (or it can't be read).
 pub fn load_view(dir: &Path, pane_id: &str) -> Option<String> {
     fs::read_to_string(view_file(dir, pane_id)?).ok()
@@ -49,11 +55,18 @@ pub fn save_view(dir: &Path, pane_id: &str, data: &str) -> io::Result<()> {
     })
 }
 
-/// Deletes the saved view (a closed pane that is not kept); a missing file is fine.
+/// Deletes the saved view (a closed pane that is not kept) and its saved images; a missing
+/// file is fine.
 pub fn delete_view(dir: &Path, pane_id: &str) -> io::Result<()> {
     let Some(file) = view_file(dir, pane_id) else {
         return Ok(());
     };
+    if let Some(files) = attachments_dir(dir, pane_id) {
+        match fs::remove_dir_all(files) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
     match fs::remove_file(file) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),

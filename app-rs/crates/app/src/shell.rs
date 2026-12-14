@@ -619,6 +619,12 @@ impl Shell {
             mode: pane
                 .chat_mode
                 .and_then(|m| serde_json::from_value(serde_json::Value::from(m.as_str())).ok()),
+            workspace: config
+                .workspaces
+                .iter()
+                .find(|w| w.panes.iter().any(|p| p.id == pane.id))
+                .map(|w| w.id.clone())
+                .unwrap_or_default(),
         };
         if let Some(account) = account {
             crate::mods_glue::sync_before_start(&config, &account.id);
