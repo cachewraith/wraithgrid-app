@@ -13,7 +13,7 @@ use gpui_kit::*;
 use crate::a11y::A11y as _;
 use wraithgrid_core::config::{is_chat_model, Account, Config, Pane, TeamAgent};
 use wraithgrid_core::ids::new_id;
-use wraithgrid_core::paths::slugify;
+use wraithgrid_core::paths::{slugify, worktree_root_label};
 use wraithgrid_core::types::{ChatEffort, ChatMode, TEAM_MAX};
 use wraithgrid_usage::auto_switch::peak_use;
 use wraithgrid_usage::format::fmt_until;
@@ -25,6 +25,16 @@ const MENU_W: f32 = 190.0;
 pub fn team_branch(role: &str) -> String {
     let slug = slugify(role);
     format!("team/{}", if slug.is_empty() { "agent" } else { &slug })
+}
+
+/// A started agent's state word (`stateOf`): a pane with no status yet is still starting, so it
+/// counts as working.
+fn state_word(status: Option<&str>) -> &'static str {
+    match status.unwrap_or("starting") {
+        "approval" => "needs you",
+        "running" | "starting" | "background" => "working",
+        _ => "idle",
+    }
 }
 
 /// What Start team does with one agent.
@@ -470,7 +480,7 @@ impl TeamSection {
         let role_now = f.role.read(cx).value().to_string();
         let model_now = f.model.read(cx).value().trim().to_string();
         let model_ok = model_now.is_empty() || is_chat_model(&model_now);
-        let radio = |value: &'static str, title: AnyElement, note: &'static str| {
+        let radio = |value: &'static str, title: AnyElement, note: SharedString| {
             let on = a.folder == value;
             div()
                 .id(SharedString::from(format!("team-folder-{value}")))
@@ -623,12 +633,20 @@ impl TeamSection {
                                     .child(team_branch(&role_now)),
                             )
                             .into_any_element(),
-                        "A git worktree under ~/.wraithgrid/worktrees, so agents can't overwrite each other. Not a git repo: the project folder, with a notice.",
+                        format!(
+                            "A git worktree under {}, so agents can't overwrite each other. Not a git repo: the project folder, with a notice.",
+                            worktree_root_label(wraithgrid_core::prefs::text(
+                                &self.config.settings.prefs,
+                                "worktreeFolder"
+                            ))
+                        )
+                        .into(),
                     ))
                     .child(radio(
                         "shared",
                         div().child("The project folder").into_any_element(),
-                        "Shared with the other agents: they can overwrite each other's edits.",
+                        "Shared with the other agents: they can overwrite each other's edits."
+                            .into(),
                     )),
             )
             .child(
@@ -730,7 +748,7 @@ impl Render for TeamSection {
         let editing = self.form.as_ref().map(|f| f.agent.id.clone());
         let p = crate::page::pal(cx);
         let warn_at = self.config.settings.auto_switch_at;
-        // (text, color); no status yet: its chat view was never made, so not running.
+        // (text, color).
         let state_of = |a: &TeamAgent| -> (&'static str, Hsla) {
             if editing.as_ref() == Some(&a.id) {
                 return ("editing", theme.muted_foreground);
@@ -744,10 +762,10 @@ impl Render for TeamSection {
             let Some(pane) = pane_of(a) else {
                 return ("not started", theme.muted_foreground);
             };
-            match self.statuses.get(&pane.id).copied().unwrap_or("idle") {
-                "approval" => ("needs you", theme.warning),
-                "running" | "starting" | "background" => ("working", theme.success),
-                _ => ("idle", theme.muted_foreground),
+            match state_word(self.statuses.get(&pane.id).copied()) {
+                "needs you" => ("needs you", theme.warning),
+                "working" => ("working", theme.success),
+                word => (word, theme.muted_foreground),
             }
         };
         // `.team-m`: the UI font at 11px, quiet (`refresh.css` took them off mono).
@@ -1164,5 +1182,16 @@ mod tests {
         a.effort = Some(ChatEffort::High);
         a.chat_mode = Some(ChatMode::Plan);
         assert_eq!(settings_line(&a), "opus · high · plan");
+    }
+
+    #[test]
+    fn a_pane_with_no_status_yet_is_starting() {
+        use super::state_word;
+        assert_eq!(state_word(None), "working");
+        assert_eq!(state_word(Some("starting")), "working");
+        assert_eq!(state_word(Some("background")), "working");
+        assert_eq!(state_word(Some("approval")), "needs you");
+        assert_eq!(state_word(Some("idle")), "idle");
+        assert_eq!(state_word(Some("exited")), "idle");
     }
 }

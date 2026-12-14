@@ -5,7 +5,7 @@
 
 use gpui_kit::*;
 use wraithgrid_core::config::WorktreePort;
-use wraithgrid_core::paths::{contract_home, home_dir, resolve_user_path, worktrees_root};
+use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
 use wraithgrid_core::types::PaneView;
 use wraithgrid_git::{
     add_worktree_from, discard_runner, head_commit, keep_runner, GitCli, KeepHow, WorktreeFrom,
@@ -97,12 +97,13 @@ impl Shell {
         let dir = resolve_user_path(&cwd, &home);
         let slug = race_slug(&prompt);
         let n = targets.len();
+        let chosen = self.worktree_folder();
         cx.spawn_in(window, async move |this, cx| {
             let made = cx
                 .background_spawn(async move {
                     let git = GitCli::default();
                     let (branch, sha) = head_commit(&git, &dir)?;
-                    let root = worktrees_root(&home);
+                    let root = new_worktrees_root(&home, &chosen)?;
                     let mut made: Vec<(String, std::path::PathBuf)> = vec![];
                     let mut next = 1;
                     for _ in 0..n {

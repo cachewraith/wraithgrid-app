@@ -13,10 +13,13 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::config::{Pane, Workspace};
-use wraithgrid_core::paths::{home_dir, is_strictly_inside, resolve_user_path, worktrees_root};
+use wraithgrid_core::paths::{
+    contract_home, home_dir, is_strictly_inside, resolve_user_path, worktree_root_label,
+    worktrees_root,
+};
 use wraithgrid_core::types::{PaneView, ShortcutId};
 use wraithgrid_git::{
-    check_worktree, git_status, remove_worktree, GitCli, GitStatus, WorktreeCheck,
+    check_worktree, git_status, is_own_worktree, remove_worktree, GitCli, GitStatus, WorktreeCheck,
 };
 
 use super::icons::{small, z, Glyph};
@@ -51,6 +54,21 @@ fn is_worktree_cwd(cwd: &str) -> bool {
         .starts_with("~/.wraithgrid/worktrees/")
 }
 
+/// `maybeWorktreeCwd`: a folder that may be a worktree in the folder chosen in Settings,
+/// `<chosen>/<repo>/<branch>`; the dialog then asks git whether Wraithgrid made it.
+fn maybe_worktree_cwd(cwd: &str, chosen: &str, home: &str) -> bool {
+    if chosen.trim().is_empty() {
+        return false;
+    }
+    let root = format!(
+        "{}/",
+        contract_home(&worktree_root_label(chosen), home).replace('\\', "/")
+    );
+    cwd.replace('\\', "/")
+        .strip_prefix(&root)
+        .is_some_and(|rest| rest.split('/').filter(|s| !s.is_empty()).count() == 2)
+}
+
 /// Each folder's branch and changed count, one git call per folder.
 fn git_heads(folders: Vec<String>) -> HashMap<String, GitStatus> {
     let git = GitCli::default();
@@ -65,6 +83,11 @@ fn git_heads(folders: Vec<String>) -> HashMap<String, GitStatus> {
 }
 
 impl Shell {
+    /// Where new worktrees go (`worktreeFolder`; empty for ~/.wraithgrid/worktrees).
+    pub(super) fn worktree_folder(&self) -> String {
+        wraithgrid_core::prefs::text(&self.config().settings.prefs, "worktreeFolder").to_string()
+    }
+
     fn pane_by_id(&self, id: &str) -> Option<(&Workspace, &Pane)> {
         self.config()
             .workspaces
@@ -377,7 +400,9 @@ impl Shell {
                 Some(wraithgrid_chat::ChatStatus::Running)
             );
         let dir = resolve_user_path(&cwd, &home_dir());
-        let picker = cx.new(|cx| BranchPicker::new(dir, mode, sharing, running, window, cx));
+        let chosen = self.worktree_folder();
+        let picker =
+            cx.new(|cx| BranchPicker::new(dir, mode, sharing, running, chosen, window, cx));
         cx.subscribe_in(
             &picker,
             window,
@@ -603,9 +628,34 @@ impl Shell {
             .workspaces
             .iter()
             .any(|w| w.panes.iter().any(|p| p.cwd == cwd));
-        if !is_worktree_cwd(&cwd) || used || self.modal.is_some() {
+        if used || self.modal.is_some() {
             return;
         }
+        if is_worktree_cwd(&cwd) {
+            return self.ask_remove_worktree(cwd, title, cx);
+        }
+        // One in the folder chosen in Settings may be the user's own: only ours is offered.
+        let home = home_dir().to_string_lossy().into_owned();
+        if !maybe_worktree_cwd(&cwd, &self.worktree_folder(), &home) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let folder = cwd.clone();
+            let ours = cx
+                .background_spawn(async move { own_worktree(&folder).is_some() })
+                .await;
+            if ours {
+                let _ = this.update(cx, |this, cx| {
+                    if this.modal.is_none() {
+                        this.ask_remove_worktree(cwd, title, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn ask_remove_worktree(&mut self, cwd: String, title: String, cx: &mut Context<Self>) {
         let dialog = cx.new(|cx| RemoveWorktreeDialog::new(cwd, title, cx));
         cx.subscribe(&dialog, |this, _, _: &RemoveWorktreeEvent, cx| {
             this.modal = None;
@@ -671,13 +721,15 @@ pub(super) struct RemoveWorktreeDialog {
     busy: bool,
 }
 
-/// A Wraithgrid worktree folder: its real path under ~/.wraithgrid/worktrees, else None. The
-/// path goes to git, so dunce keeps it plain on Windows (git cannot use std's \\?\C:\ form).
+/// A Wraithgrid worktree folder: its real path under ~/.wraithgrid/worktrees, or one made in the
+/// folder chosen in Settings (its git dir says Wraithgrid made it), else None. The path goes to
+/// git, so dunce keeps it plain on Windows (git cannot use std's \\?\C:\ form).
 fn own_worktree(cwd: &str) -> Option<PathBuf> {
     let home = home_dir();
     let dir = dunce::canonicalize(resolve_user_path(cwd, &home)).ok()?;
-    let root = dunce::canonicalize(worktrees_root(&home)).ok()?;
-    is_strictly_inside(&dir, &root).then_some(dir)
+    let under_root = dunce::canonicalize(worktrees_root(&home))
+        .is_ok_and(|root| is_strictly_inside(&dir, &root));
+    (under_root || is_own_worktree(&dir)).then_some(dir)
 }
 
 impl RemoveWorktreeDialog {
@@ -865,5 +917,17 @@ mod tests {
         assert!(!super::is_worktree_cwd(
             "/home/a/.wraithgrid/worktrees/api/x"
         ));
+    }
+
+    #[test]
+    fn a_folder_in_the_chosen_worktree_folder_may_be_ours() {
+        use super::maybe_worktree_cwd as maybe;
+        assert!(maybe("~/wt/api/feat-x", "/home/a/wt/", "/home/a"));
+        assert!(maybe("~/wt/api/feat-x", "~/wt", "/home/a"));
+        assert!(maybe(r"D:\wt\api\x", r"D:\wt", r"C:\Users\a"));
+        assert!(!maybe("~/wt/api", "~/wt", "/home/a"));
+        assert!(!maybe("~/wt/api/x/y", "~/wt", "/home/a"));
+        assert!(!maybe("~/wtx/api/x", "~/wt", "/home/a"));
+        assert!(!maybe("~/wt/api/x", " ", "/home/a"));
     }
 }

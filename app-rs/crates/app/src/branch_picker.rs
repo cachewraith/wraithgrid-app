@@ -11,7 +11,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use wraithgrid_core::paths::{contract_home, home_dir, worktrees_root};
+use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root};
 use wraithgrid_git::{
     add_worktree, list_branches, switch_branch, valid_branch_name, GitBranches, GitCli,
     SwitchTarget, WorktreeFrom,
@@ -60,6 +60,8 @@ pub struct BranchPicker {
     selected: usize,
     /// Picked while other panes share the folder: switch them all, or a new pane instead.
     confirm: Option<Choice>,
+    /// Where new worktrees go (`worktreeFolder`, empty for the usual root).
+    worktree_folder: String,
     busy: bool,
     error: Option<String>,
     _subscription: Subscription,
@@ -117,6 +119,7 @@ impl BranchPicker {
         mode: PickerMode,
         sharing: usize,
         running: bool,
+        worktree_folder: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -170,6 +173,7 @@ impl BranchPicker {
             branches: None,
             selected: 0,
             confirm: None,
+            worktree_folder,
             busy: false,
             error: None,
             _subscription: sub,
@@ -207,6 +211,7 @@ impl BranchPicker {
         self.error = None;
         cx.notify();
         let cwd = self.cwd.clone();
+        let chosen = self.worktree_folder.clone();
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_spawn(async move {
@@ -219,13 +224,13 @@ impl BranchPicker {
                                 Kind::Remote => WorktreeFrom::Remote,
                                 Kind::Create => WorktreeFrom::New,
                             };
-                            add_worktree(&git, &cwd, &c.name, &worktrees_root(&home), false, from)
-                                .map(|dir| {
-                                    Some(contract_home(
-                                        &dir.to_string_lossy(),
-                                        &home.to_string_lossy(),
-                                    ))
-                                })
+                            let root = new_worktrees_root(&home, &chosen)?;
+                            add_worktree(&git, &cwd, &c.name, &root, false, from).map(|dir| {
+                                Some(contract_home(
+                                    &dir.to_string_lossy(),
+                                    &home.to_string_lossy(),
+                                ))
+                            })
                         }
                         PickerMode::Switch => {
                             let to = match c.kind {

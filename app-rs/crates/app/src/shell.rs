@@ -897,6 +897,14 @@ impl Shell {
                     if let Some(on) = worktree_panes {
                         this.remember_worktree_panes(*on, cx);
                     }
+                    // The next chat without a project account starts with this one (#174).
+                    if let Some(id) = account.as_ref().filter(|id| {
+                        this.config().settings.default_account_id.as_ref() != Some(*id)
+                    }) {
+                        this.update(cx, |c| {
+                            wraithgrid_core::accounts::remember_last_account(c, id);
+                        });
+                    }
                     let shell = account.is_none();
                     let id = this.add_pane(
                         None,

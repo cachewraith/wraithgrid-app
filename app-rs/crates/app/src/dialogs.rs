@@ -919,12 +919,7 @@ impl NewPaneDialog {
 
     /// `worktreeRootLabel`: the chosen worktree folder without a trailing slash, or the usual.
     fn worktree_root_label(&self) -> String {
-        let root = self.worktree_folder.trim().trim_end_matches(['/', '\\']);
-        if root.is_empty() {
-            "~/.wraithgrid/worktrees".into()
-        } else {
-            root.into()
-        }
+        wraithgrid_core::paths::worktree_root_label(&self.worktree_folder)
     }
 
     /// What Start will run, as the Electron dialog shows it.
