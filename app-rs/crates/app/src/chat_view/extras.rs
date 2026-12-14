@@ -517,8 +517,9 @@ impl ChatView {
         };
         let n = images.len().max(1);
         match e.keystroke.key.as_str() {
-            "left" => *at = (*at + n - 1) % n,
-            "right" => *at = (*at + 1) % n,
+            // The ends stop (no wrap), as in 2.16.
+            "left" => *at = at.saturating_sub(1),
+            "right" => *at = (*at + 1).min(n - 1),
             "escape" => {
                 self.x.viewer = None;
                 self.composer.update(cx, |c, cx| c.focus(window, cx));
@@ -529,7 +530,10 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The full-window viewer over pasted or sent images (`ImageViewer`).
+    /// The full-window viewer over pasted or sent images (`ImageViewer`, `.chat-viewer`):
+    /// black at 78% with 48px around the image (radius 6, a deep shadow), a 32px round Close
+    /// at the top right, "Image N of M" at the foot only when there are several; it fades in
+    /// (`chat-fade` 0.16s).
     pub(super) fn image_viewer(
         &self,
         window: &Window,
@@ -539,40 +543,89 @@ impl ChatView {
         let (at, n) = (*at, images.len());
         let image = images[at].clone();
         let size = window.viewport_size();
-        let theme = cx.theme().clone();
+        let label = if n > 1 {
+            format!("Image {} of {n}", at + 1)
+        } else {
+            "Image".to_string()
+        };
+        let close = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.x.viewer = None;
+            this.composer.update(cx, |c, cx| c.focus(window, cx));
+            cx.notify();
+        };
+        let viewer = div()
+            .id(SharedString::from(format!("viewer-{}", self.pane_id)))
+            .a11y_dialog(label.clone())
+            .occlude()
+            .relative()
+            .w(size.width)
+            .h(size.height)
+            .p(px(48.))
+            .bg(hsla(0., 0., 0., 0.78))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_click(cx.listener(move |this, _, window, cx| close(this, window, cx)))
+            .child(
+                div()
+                    .rounded(px(6.))
+                    .overflow_hidden()
+                    .shadow(vec![BoxShadow {
+                        color: hsla(0., 0., 0., 0.5),
+                        offset: point(px(0.), px(12.)),
+                        blur_radius: px(48.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .child(
+                        img(image)
+                            .max_w(size.width - px(96.))
+                            .max_h(size.height - px(96.))
+                            .object_fit(ObjectFit::Contain),
+                    ),
+            )
+            .child(
+                div()
+                    .id("viewer-close")
+                    .a11y_button("Close image")
+                    .absolute()
+                    .top(px(14.))
+                    .right(px(14.))
+                    .size(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(hsla(0., 0., 1., 0.12))
+                    .hover(|d| d.bg(hsla(0., 0., 1., 0.22)))
+                    .cursor_pointer()
+                    .child(super::ic::ic("Close", 16., white()))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        close(this, window, cx)
+                    })),
+            )
+            .when(n > 1, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom(px(16.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .text_size(px(12.))
+                        .text_color(hsla(0., 0., 1., 0.75))
+                        .child(label),
+                )
+            });
         Some(
             deferred(
-                anchored().position(point(px(0.), px(0.))).child(
-                    div()
-                        .id(SharedString::from(format!("viewer-{}", self.pane_id)))
-                        .a11y_dialog("Image viewer")
-                        .occlude()
-                        .w(size.width)
-                        .h(size.height)
-                        .bg(hsla(0., 0., 0., 0.85))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .gap_2()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.x.viewer = None;
-                            this.composer.update(cx, |c, cx| c.focus(window, cx));
-                            cx.notify();
-                        }))
-                        .child(
-                            img(image)
-                                .max_w(size.width * 0.9)
-                                .max_h(size.height * 0.85)
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(format!("Image {} of {n} · ← → · Esc closes", at + 1)),
-                        ),
-                ),
+                anchored().position(point(px(0.), px(0.))).child(crate::motion::fade_in(
+                    viewer,
+                    SharedString::from(format!("viewer-in-{}", self.pane_id)),
+                    160,
+                )),
             )
             .with_priority(3)
             .into_any_element(),
