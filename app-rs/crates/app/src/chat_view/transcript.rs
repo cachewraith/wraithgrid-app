@@ -11,7 +11,8 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::present::{
-    plain_first_line, relative_to, tool_state, tool_verb, turn_footer, ToolState,
+    failure, format_duration, plain_first_line, split_cd, step_ms, step_text, tool_state,
+    tool_verb, turn_footer, ToolState, SHOW_TIME_MS,
 };
 use wraithgrid_chat::{ApprovalDecision, ChatItem, ItemLevel, ToolItem, ToolKind, ToolPreview};
 
@@ -628,6 +629,34 @@ impl ChatView {
         .detach();
     }
 
+    /// A running step's clock was drawn: redraw once a second while one is (#236). The tick
+    /// stops by itself once no running step was drawn since the last one (off screen, done).
+    fn keep_step_clock(&mut self, cx: &mut Context<Self>) {
+        self.x.step_clock = true;
+        if self.x.step_ticking {
+            return;
+        }
+        self.x.step_ticking = true;
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(1))
+                .await;
+            let go = this.update(cx, |this, cx| {
+                let seen = std::mem::take(&mut this.x.step_clock);
+                if seen {
+                    cx.notify();
+                } else {
+                    this.x.step_ticking = false;
+                }
+                seen
+            });
+            if !go.unwrap_or(false) {
+                break;
+            }
+        })
+        .detach();
+    }
+
     /// A notice: a line across the chat, or a boxed note (`cnote`).
     fn notice(
         &self,
@@ -887,24 +916,66 @@ impl ChatView {
         // A task list starts open; "opened" then means closed.
         let open = has_body && (self.x.opened.contains(&key) != (t.tool_kind == ToolKind::Todo));
         let cwd = self.setup.cwd.to_string_lossy().into_owned();
-        let subtitle = relative_to(&t.subtitle, &cwd).to_string();
+        let home = wraithgrid_core::paths::home_dir();
+        // `stepText`: a shell step's own description, else its command without a leading
+        // `cd` (the folder goes to "in <dir>"); all of it as the title.
+        let words = step_text(t, &cwd, &home.to_string_lossy());
+        let subtitle = words.text.clone();
         let verb = Self::step_verb(t.tool_kind, state);
         let name = verb.to_string();
         let _ = tool_verb;
         let fa = crate::theme::faint(cx);
         let dens = crate::theme::density(cx);
         let fill = theme.foreground.opacity(0.06);
-        let full: SharedString = t.subtitle.clone().into();
+        let full: SharedString = words.full.clone().into();
+        let running = state == ToolState::Running;
+        // Step details (#236): where it ran, what an edit changed, why it failed, the
+        // command while it runs, and how long it took (from 2s).
+        let dir = self
+            .plan
+            .rows
+            .get(ix)
+            .map(|r| r.dir.clone())
+            .unwrap_or_default();
+        let counts = super::files::edit_counts(t).filter(|(a, d)| *a > 0 || *d > 0);
+        let failed = (state == ToolState::Error).then(|| failure(t));
+        let tail = if running && t.tool_kind == ToolKind::Shell {
+            let cmd = split_cd(&words.full).map_or(words.full.as_str(), |c| c.1);
+            let line = cmd.trim_start().lines().next().unwrap_or("").to_string();
+            (!line.is_empty() && line != words.text).then_some(line)
+        } else {
+            None
+        };
+        let took = match state {
+            ToolState::Done | ToolState::Error => step_ms(t),
+            ToolState::Running => t.at.map_or(0, |at| {
+                // The clock ticks once a second while it is drawn (`keep_step_clock`).
+                self.keep_step_clock(cx);
+                (wraithgrid_chat::now_ms() - at).max(0)
+            }),
+            _ => 0,
+        };
+        let time = (took >= SHOW_TIME_MS).then(|| {
+            // `.ct-time`: 12px `--fa`, tabular figures, 12px from what comes before.
+            div()
+                .flex_none()
+                .ml(px(12.))
+                .text_size(px(12.))
+                .text_color(fa)
+                .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                .child(format_duration(took as f64))
+        });
         let state_el = {
             // `ToolCard.tsx`: only what needs a look says something; done says nothing.
             // `.ct-state`: 12px, 12px from the text, `--fa`; red when it failed or was denied,
-            // amber while it waits.
+            // amber while it waits; a failed step says its exit code ("exit 1").
+            let failed_label = failed.as_ref().map(|f| f.0.clone()).unwrap_or_default();
             let (text, color) = match state {
                 ToolState::Running => ("", fa),
                 ToolState::Waiting => ("Needs approval", theme.warning),
                 ToolState::Stopped => ("stopped", fa),
                 ToolState::Denied => ("denied", theme.danger),
-                ToolState::Error => ("failed", theme.danger),
+                ToolState::Error => (failed_label.as_str(), theme.danger),
                 ToolState::Done => ("", fa),
             };
             // A mark is an icon (`IconCheck` / `IconClose`), a state is a word.
@@ -916,12 +987,7 @@ impl ChatView {
                 .when(!text.is_empty(), |d| d.ml(px(12.)))
                 .text_size(px(12.))
                 .text_color(color)
-                .map(|d| match text {
-                    "✓" => d.child(super::ic::ic("Check", 14., color)),
-                    "✕" => d.child(super::ic::ic("Close", 13., color)),
-                    "✕ denied" => d.child(super::ic::ic("Close", 13., color)).child("denied"),
-                    t => d.child(t),
-                })
+                .child(text.to_string())
         };
         let decided = match t.approval.as_ref().and_then(|a| a.decided) {
             Some(ApprovalDecision::Allow) => Some("allowed"),
@@ -978,21 +1044,62 @@ impl ChatView {
                         }
                     }),
             )
+            // `.ct-what`: the text, "in <dir>" and `+N −M`, 10px apart.
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    // `.ct-sub`: 12px mono in `--mu`; `--tx` while it runs or is open.
-                    .when(t.tool_kind != ToolKind::Todo, |d| {
-                        d.font_family(crate::fonts::MONO).text_size(px(12.))
+                    .flex()
+                    .items_baseline()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            // `.ct-sub`: 12px mono in `--mu`; `--tx` while it runs or is open.
+                            .when(t.tool_kind != ToolKind::Todo, |d| {
+                                d.font_family(crate::fonts::MONO).text_size(px(12.))
+                            })
+                            .text_color(if open || running {
+                                theme.foreground
+                            } else {
+                                theme.muted_foreground
+                            })
+                            .child(self.marked(ix, TOOL_SUBTITLE, subtitle, cx)),
+                    )
+                    // `.ct-dir`: 12px `--fa`, at most 45% of the row.
+                    .when(!dir.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex_shrink(1.)
+                                .min_w_0()
+                                .max_w(relative(0.45))
+                                .truncate()
+                                .text_size(px(12.))
+                                .text_color(fa)
+                                .child(format!("in {dir}")),
+                        )
                     })
-                    .text_color(if open || state == ToolState::Running {
-                        theme.foreground
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .child(self.marked(ix, TOOL_SUBTITLE, subtitle, cx)),
+                    // `.ct-dif`: 12px/20px mono, 6px apart; added `--dadd`, removed `--ddel`.
+                    .when_some(counts, |d, (add, del)| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .gap(px(6.))
+                                .font_family(crate::fonts::MONO)
+                                .text_size(px(12.))
+                                .line_height(px(20.))
+                                .when(add > 0, |d| {
+                                    d.child(
+                                        div().text_color(theme.success).child(format!("+{add}")),
+                                    )
+                                })
+                                .when(del > 0, |d| {
+                                    d.child(div().text_color(theme.danger).child(format!("−{del}")))
+                                }),
+                        )
+                    }),
             )
             .when_some(decided, |d, s| {
                 d.child(
@@ -1004,6 +1111,7 @@ impl ChatView {
                 )
             })
             .child(state_el)
+            .children(time)
             // Something to open: the chevron (`IconChevron`), turned while open.
             // `.ct-chev`: shown while the row is pointed at or open.
             .when(has_body, |d| {
@@ -1023,6 +1131,35 @@ impl ChatView {
             })
             // `.ct-nochev`: rows with nothing to open keep the chevron's 18px.
             .when(!has_body, |d| d.child(div().flex_none().w(px(18.))));
+        // `.ct-live` / `.ct-why`: under the verb column (8px + 68px), one line, while closed:
+        // the running command (11.5px/18px mono `--fa`, fading in) and why a step failed
+        // (12px/18px mono `--err`).
+        let under = |id: String, text: String, size: f32, color: Hsla| {
+            div()
+                .id(SharedString::from(id))
+                .pl(px(8. + 68.))
+                .pr(px(8.))
+                .pb(px(4. * dens))
+                .mt(px(-2.))
+                .truncate()
+                .font_family(crate::fonts::MONO)
+                .text_size(px(size))
+                .line_height(px(18.))
+                .text_color(color)
+                .child(text)
+        };
+        let live_line = tail.filter(|_| !open).map(|line| {
+            crate::motion::fade_in(
+                under(format!("toollive-{}", t.id), format!("$ {line}"), 11.5, fa),
+                SharedString::from(format!("toollive-in-{}", t.id)),
+                300,
+            )
+        });
+        let why = failed
+            .as_ref()
+            .map(|f| f.1.clone())
+            .filter(|w| !w.is_empty() && !open)
+            .map(|w| under(format!("toolwhy-{}", t.id), w, 12., theme.danger));
         // A task's result, closed: its first line, which opens the card.
         let peek = t.result.as_ref().filter(|_| !open).map(|r| {
             let open_key = key.clone();
@@ -1047,6 +1184,21 @@ impl ChatView {
         });
         // Kept while the body folds shut (`motion::reveal`).
         let fold = format!("{}-tool-{}", self.pane_id, t.id);
+        // What "Copy step" copies: the command, then what it printed.
+        let copy_text = [
+            match (&t.preview, t.tool_kind) {
+                (Some(ToolPreview::Code { text }), ToolKind::Shell) => text.clone(),
+                _ => String::new(),
+            },
+            t.output
+                .clone()
+                .filter(|_| t.tool_kind != ToolKind::Todo || t.is_error)
+                .unwrap_or_default(),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
         let body = crate::motion::folding(fold.clone(), open).then(|| {
             let preview = t.preview.as_ref().map(|p| self.preview(&t.id, p, cx));
             // A task list's own answer says nothing the list doesn't.
@@ -1081,7 +1233,36 @@ impl ChatView {
                             }),
                     )
             });
+            // `.ct-det > .md-copy`: "Copy step" in the details' top corner (5px, 6px) on
+            // their fill, shown while they are pointed at; a tick once copied.
+            let group = SharedString::from(format!("toold-{}", t.id));
+            let copy_key = format!("step:{}", t.id);
+            let copied = self.x.copied.as_deref() == Some(copy_key.as_str());
+            let copy = (!copy_text.is_empty()).then(|| {
+                self.answer_tool(format!("copystep-{}", t.id), "Copy step", "", false, cx)
+                    .absolute()
+                    .top(px(5.))
+                    .right(px(6.))
+                    .bg(crate::theme::chat_colors(cx).code_block)
+                    .when(!copied, |d| {
+                        d.opacity(0.).group_hover(group.clone(), |d| d.opacity(1.))
+                    })
+                    .when(copied, |d| {
+                        d.child(crate::motion::pop_in(
+                            super::ic::ic("Check", 14., theme.success),
+                            SharedString::from(format!("copiedstep-{}", t.id)),
+                            300,
+                        ))
+                    })
+                    .when(!copied, |d| d.child(super::ic::ic("Copy", 14., fa)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                        this.flash_copied(copy_key.clone(), cx);
+                    }))
+            });
             div()
+                .group(group.clone())
+                .relative()
                 .px_2()
                 .pb_2()
                 .flex()
@@ -1090,11 +1271,14 @@ impl ChatView {
                 .children(preview)
                 .children(output)
                 .children(result)
+                .children(copy)
         });
         div()
             .flex()
             .flex_col()
             .child(header)
+            .children(live_line)
+            .children(why)
             .children(peek)
             .children(crate::motion::reveal(fold, open, move || {
                 div().children(body.map(|b| b.pl(px(30.))))

@@ -134,6 +134,11 @@ fn is_windows_path(p: &str) -> bool {
 pub fn split_cd(command: &str) -> Option<(String, &str)> {
     static ESCAPED: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?s)\\(.)").expect("valid regex"));
+    // Most commands don't start with one: no regex for them (rows are planned every frame).
+    let head = command.trim_start().as_bytes();
+    if head.len() < 2 || !head[..2].eq_ignore_ascii_case(b"cd") {
+        return None;
+    }
     let m = LEADING_CD.captures(command)?;
     let rest = &command[m.get(0)?.end()..];
     let word = m.get(1)?.as_str();
