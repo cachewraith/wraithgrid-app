@@ -1,8 +1,8 @@
-//! The message box's extras (`Composer.tsx`, `ReplyButton.tsx`, `QuestionCard.tsx`,
-//! `ImageViewer.tsx`): Reply quotes from a selection in the chat (#164), earlier prompts on
-//! ↑/↓ (#132), Claude's questions one at a time (#127), the pasted-image viewer (#163) and
-//! "Send later" with this chat's queued messages (#77). The pure parts are the chat crate's
-//! `compose` module.
+//! The message box's extras (`Composer.tsx`, `ReplyButton.tsx`, `ImageViewer.tsx`): Reply
+//! quotes from a selection in the chat (#164), earlier prompts on ↑/↓ (#132), the
+//! pasted-image viewer (#163) and "Send later" with this chat's queued messages (#77).
+//! Claude's questions are the shared cards' (`cards.rs`). The pure parts are the chat
+//! crate's `compose` module.
 
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -10,16 +10,15 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::compose::{
-    answer_of, at_edge, history_step, next_question, prompt_history, quote_of, split_recommended,
-    HistoryNav, QuestionPick, Quote, QUOTES_MAX,
+    at_edge, history_step, prompt_history, quote_of, HistoryNav, Quote, QUOTES_MAX,
 };
 use wraithgrid_chat::present::format_duration;
-use wraithgrid_chat::{ApprovalDecision, ChatAnswers, ChatItem, ChatQuestion};
+use wraithgrid_chat::ChatItem;
 use wraithgrid_schedule::SendLater;
 
+use super::cards::CardHost as _;
 use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
-use crate::page::Btn;
 
 /// The frame the Reply bar is centered in: wider than the bar (~300px with Remember).
 const REPLY_FRAME_W: f32 = 360.;
@@ -74,11 +73,8 @@ pub(super) struct Extras {
     pub queued: Vec<Queued>,
     /// ("When home's limit resets", "in 2h"), when the account's reset is known.
     reset: Option<(String, String)>,
-    question: Option<Questions>,
     /// Attached files (paperclip or drop) other than images: sent as paths after the message.
     pub files: Vec<String>,
-    /// Thinking blocks, handoff texts and tool cards opened, by item id.
-    pub opened: std::collections::HashSet<String>,
     /// Reports handed in (a preview's, #74): label and text, sent after the message.
     pub notes: Vec<(String, String)>,
     /// The text the `/` menu was closed on with Esc (or a recalled prompt): no menu until
@@ -97,13 +93,9 @@ pub(super) struct Extras {
     /// Images sent from this view, full size, by message id; and saved thumbnails, decoded.
     pub sent: std::collections::HashMap<String, Vec<std::sync::Arc<Image>>>,
     pub thumbs: std::collections::HashMap<String, Vec<std::sync::Arc<Image>>>,
-    /// The answer whose Copy shows a tick.
-    pub copied: Option<String>,
-    /// A running step's clock was drawn since the last tick; the 1s tick runs (#236).
-    pub step_clock: bool,
-    pub step_ticking: bool,
-    /// Text views' widths as last laid out, by item, for code block heads (#242).
-    pub md_widths: std::collections::HashMap<String, std::rc::Rc<std::cell::Cell<f32>>>,
+    /// What the shared cards keep (`cards.rs`): opened rows, Copy ticks, step clocks, Claude's
+    /// questions, text view widths.
+    pub cards: super::cards::CardState,
 }
 
 impl Extras {
@@ -141,19 +133,6 @@ impl Extras {
         self.history = Default::default();
         text
     }
-}
-
-/// Claude's questions being answered (`QuestionCard`): which one, and what was picked.
-struct Questions {
-    req_id: String,
-    questions: Vec<ChatQuestion>,
-    at: usize,
-    picks: Vec<QuestionPick>,
-    other: Vec<Entity<InputState>>,
-    /// Each question's option rows, focusable as `.cq-opt` buttons (↑↓, Space, the ring).
-    rows: Vec<Vec<FocusHandle>>,
-    /// The question whose row was last given the focus.
-    shown_at: Option<usize>,
 }
 
 /// The message box this narrow or less: the pane is ≤520px (`@container pane`, the
@@ -672,610 +651,6 @@ impl ChatView {
         )
     }
 
-    /// The pending question set, when Claude asked one (an approval with questions); only
-    /// while its turn runs, as nothing can answer it after.
-    fn asked(&self) -> Option<(String, Vec<ChatQuestion>)> {
-        if !self.thread.busy {
-            return None;
-        }
-        self.thread.items.iter().rev().find_map(|i| match i {
-            ChatItem::Tool(t) => t.approval.as_ref().and_then(|a| {
-                (a.decided.is_none())
-                    .then(|| a.questions.clone().map(|q| (a.req_id.clone(), q)))
-                    .flatten()
-            }),
-            _ => None,
-        })
-    }
-
-    fn answered(q: &Questions, cx: &App) -> Vec<bool> {
-        q.questions
-            .iter()
-            .zip(&q.picks)
-            .zip(&q.other)
-            .map(|((x, p), o)| {
-                let p = QuestionPick {
-                    other: o.read(cx).value().to_string(),
-                    ..p.clone()
-                };
-                !answer_of(x, &p).is_empty()
-            })
-            .collect()
-    }
-
-    fn answer_questions(&mut self, cx: &mut Context<Self>) {
-        let Some(q) = self.x.question.take() else {
-            return;
-        };
-        let answers: ChatAnswers = q
-            .questions
-            .iter()
-            .zip(&q.picks)
-            .zip(&q.other)
-            .map(|((x, p), o)| {
-                let p = QuestionPick {
-                    other: o.read(cx).value().to_string(),
-                    ..p.clone()
-                };
-                (x.question.clone(), answer_of(x, &p))
-            })
-            .collect();
-        if let Some(session) = &self.session {
-            session.approve(&q.req_id, ApprovalDecision::Allow, Some(answers));
-        }
-        cx.notify();
-    }
-
-    fn skip_questions(&mut self, cx: &mut Context<Self>) {
-        if let Some(q) = self.x.question.take() {
-            if let Some(session) = &self.session {
-                session.approve(&q.req_id, ApprovalDecision::Deny, None);
-            }
-        }
-        cx.notify();
-    }
-
-    fn pick(&mut self, label: String, cx: &mut Context<Self>) {
-        let Some(q) = &mut self.x.question else {
-            return;
-        };
-        let at = q.at;
-        let multi = q.questions[at].multi_select;
-        q.picks[at].toggle(&label, multi);
-        let last = at + 1 == q.questions.len();
-        if !multi && !last {
-            let mut answered = Self::answered(q, cx);
-            answered[at] = true;
-            // A one-choice pick moves on after a moment, so the tick is seen first.
-            cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(350))
-                    .await;
-                let _ = this.update(cx, |this, cx| {
-                    if let Some(q) = &mut this.x.question {
-                        if q.at == at {
-                            q.at = next_question(at, &answered);
-                        }
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
-        cx.notify();
-    }
-
-    /// Claude's questions, one at a time (`QuestionCard`): numbered options (keys 1…n), an
-    /// answer of your own, Back / Next, then Answer (all at once) or Skip.
-    pub(super) fn question_card(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let Some((req_id, questions)) = self.asked() else {
-            self.x.question = None;
-            return None;
-        };
-        if self.x.question.as_ref().is_none_or(|q| q.req_id != req_id) {
-            let other = questions
-                .iter()
-                .map(|_| {
-                    let input = cx.new(|cx| {
-                        InputState::new(window, cx).placeholder("Other: type your own answer")
-                    });
-                    cx.subscribe(&input, |this, input, e: &InputEvent, cx| {
-                        let Some(q) = &mut this.x.question else {
-                            return;
-                        };
-                        let Some(i) = q.other.iter().position(|o| *o == input) else {
-                            return;
-                        };
-                        match e {
-                            InputEvent::Focus => {
-                                q.picks[i].other_on = true;
-                                if !q.questions[i].multi_select {
-                                    q.picks[i].labels.clear();
-                                }
-                            }
-                            InputEvent::Change => q.picks[i].other_on = true,
-                            _ => {}
-                        }
-                        cx.notify();
-                    })
-                    .detach();
-                    input
-                })
-                .collect();
-            self.x.question = Some(Questions {
-                req_id,
-                picks: vec![QuestionPick::default(); questions.len()],
-                rows: questions
-                    .iter()
-                    .map(|x| x.options.iter().map(|_| cx.focus_handle()).collect())
-                    .collect(),
-                questions,
-                at: 0,
-                other,
-                shown_at: None,
-            });
-        }
-        // `.cq` (ui.css, parts.css): a soft raised sheet. On it `--fa` is `--fa-up` (40% faint,
-        // 60% muted), `--line` the hairline, `--line2` the text at 13%.
-        let p = crate::page::pal(cx);
-        let fa = p.mu.opacity(0.888);
-        let (line, line2) = (p.hair, p.tx.opacity(0.13));
-        let (hover, sel) = (p.fill, p.fill2);
-        let acct = cx.theme().link;
-        let mono = crate::fonts::MONO;
-        // `@container pane (max-width: 520px)`: the pane less the footer's 20px sides.
-        let narrow = {
-            let w = self.box_w.get();
-            w > 0. && w <= NARROW_CARD_BOX
-        };
-        let name = self
-            .current_choice()
-            .map_or_else(|| self.setup.cli.clone(), |a| a.name.clone());
-        let logo = crate::shell::provider_mark(&self.setup.cli, &name, 14., cx);
-        let pane_focused = self.focus.contains_focused(window, cx);
-        // Each question starts with its picked row (or the first) focused, so keys work at once;
-        // a new card only takes the focus from its own pane.
-        if let Some(q) = self.x.question.as_mut() {
-            if q.shown_at != Some(q.at) {
-                let first = q.shown_at.is_none();
-                q.shown_at = Some(q.at);
-                let at = q.at;
-                let picked = q.questions[at]
-                    .options
-                    .iter()
-                    .position(|o| q.picks[at].labels.contains(&o.label))
-                    .unwrap_or(0);
-                let target = q.rows[at]
-                    .get(picked)
-                    .cloned()
-                    .unwrap_or_else(|| q.other[at].focus_handle(cx));
-                if !first || pane_focused {
-                    window.defer(cx, move |window, cx| window.focus(&target, cx));
-                }
-            }
-        }
-        let q = self.x.question.as_ref()?;
-        let answered = Self::answered(q, cx);
-        let ready = answered.iter().all(|a| *a);
-        let at = q.at;
-        let cur = &q.questions[at];
-        let pick = &q.picks[at];
-        let last = at + 1 == q.questions.len();
-        let n = q.questions.len();
-        // `.cq-k`: the number key; in the 22px grid column it fills the column's width.
-        let key = move |k: usize, on: bool| {
-            div()
-                .flex_none()
-                .w(px(22.))
-                .h(px(18.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .border_1()
-                .border_color(if on { line2 } else { line })
-                .rounded(px(4.))
-                .font_family(mono)
-                .text_size(px(10.5))
-                .text_color(if on { p.tx } else { fa })
-                .child(k.to_string())
-        };
-        // `.cq-keys kbd`.
-        let kbd = move || {
-            div()
-                .flex_none()
-                .px(px(4.))
-                .border_1()
-                .border_color(line)
-                .rounded(px(4.))
-                .font_family(mono)
-                .text_size(px(10.5))
-        };
-        let tabs = q.questions.iter().enumerate().map(|(i, x)| {
-            let label = if x.header.is_empty() {
-                format!("Question {}", i + 1)
-            } else {
-                x.header.clone()
-            };
-            let on = i == at;
-            let did = answered[i] && !on;
-            div()
-                .id(SharedString::from(format!("cq-tab-{i}")))
-                .role(Role::Tab)
-                .aria_label(label.clone())
-                .aria_selected(on)
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(5.))
-                .min_h(px(24.))
-                .px(px(8.))
-                .py(px(3.))
-                .rounded(px(6.))
-                .font_family(mono)
-                .text_size(px(11.))
-                .text_color(if on { p.tx } else { fa })
-                .cursor_pointer()
-                .when(on, |d| d.bg(sel))
-                .when(!on && !did, |d| d.hover(move |s| s.text_color(p.tx)))
-                .when(did, |d| d.child(super::ic::ic("Check", 14., p.ok)))
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(q) = &mut this.x.question {
-                        q.at = i;
-                    }
-                    cx.notify();
-                }))
-        });
-        let rows = q.rows[at].clone();
-        let options = cur.options.iter().enumerate().map(|(k, o)| {
-            let on = pick.labels.contains(&o.label);
-            let (text, recommended) = split_recommended(&o.label);
-            let label = o.label.clone();
-            div()
-                .id(SharedString::from(format!("cq-opt-{at}-{k}")))
-                .a11y_toggle(label.clone(), on)
-                .when_some(rows.get(k), |d, h| d.track_focus(h))
-                .flex()
-                .items_start()
-                .gap(px(10.))
-                // `padding: 10px 12px`, 2px of it the focus ring's (`outline-offset: -2px`).
-                .px(px(10.))
-                .py(px(8.))
-                .border_2()
-                .border_color(transparent_black())
-                .focus_visible(move |s| s.border_color(acct))
-                .rounded(px(9.))
-                .text_color(p.tx)
-                .cursor_pointer()
-                .when(on, |d| d.bg(sel))
-                .when(!on, |d| d.hover(move |s| s.bg(hover)))
-                .child(key(k + 1, on).mt(px(1.)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_baseline()
-                                .text_size(px(14.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(text.to_string())
-                                .when(recommended, |d| {
-                                    d.child(
-                                        div()
-                                            .ml(px(8.))
-                                            .font_family(mono)
-                                            .text_size(px(11.))
-                                            .font_weight(FontWeight::NORMAL)
-                                            .text_color(p.ok)
-                                            .child("recommended"),
-                                    )
-                                }),
-                        )
-                        .when(!o.description.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(13.))
-                                    .line_height(relative(1.55))
-                                    .text_color(fa)
-                                    .child(o.description.clone()),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .mt(px(3.))
-                        .when(on, |d| d.child(super::ic::ic("Check", 14., p.tx))),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.pick(label.clone(), cx)))
-        });
-        let other = q.other[at].clone();
-        let group = |keys: Vec<AnyElement>, word: &'static str| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .children(keys)
-                .child(div().ml(px(3.5)).child(word))
-        };
-        let hints = div()
-            .flex_1()
-            .min_w(px(0.))
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .text_size(px(11.5))
-            .text_color(fa)
-            // Hidden, not gone: the buttons keep their place.
-            .when(narrow, |d| d.invisible())
-            .child(group(
-                vec![
-                    kbd().child("1").into_any_element(),
-                    div().child("–").into_any_element(),
-                    kbd()
-                        .child((cur.options.len() + 1).to_string())
-                        .into_any_element(),
-                ],
-                "pick",
-            ))
-            .child(group(
-                vec![kbd().child("Enter").into_any_element()],
-                if last { "answer" } else { "next" },
-            ))
-            .when(at > 0, |d| {
-                d.child(group(
-                    vec![kbd()
-                        .px(px(2.))
-                        .py(px(1.))
-                        .flex()
-                        .items_center()
-                        .child(super::ic::ic("Back", 10., fa))
-                        .into_any_element()],
-                    "back",
-                ))
-            });
-        let card = div()
-            .id(SharedString::from(format!("cq-{}", self.pane_id)))
-            .a11y_dialog("Claude asks")
-            .w_full()
-            .mb(px(8.))
-            .pt(px(14.))
-            .px(px(16.))
-            .pb(px(12.))
-            .rounded(px(14.))
-            .bg(crate::motion::mix(p.bg, p.tx, 0.05))
-            .flex()
-            .flex_col()
-            .text_size(px(13.5))
-            .line_height(relative(1.5))
-            .text_color(p.tx)
-            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
-                let Some(q) = &this.x.question else { return };
-                let key = e.keystroke.key.as_str();
-                let n_opts = q.questions[q.at].options.len();
-                let typing = q.other[q.at].focus_handle(cx).is_focused(window);
-                match key {
-                    "escape" => this.skip_questions(cx),
-                    "enter" => {
-                        let answered = Self::answered(q, cx);
-                        if q.at + 1 == q.questions.len() {
-                            if answered.iter().all(|a| *a) {
-                                this.answer_questions(cx);
-                            }
-                        } else if answered[q.at] {
-                            if let Some(q) = &mut this.x.question {
-                                q.at += 1;
-                            }
-                        }
-                    }
-                    _ if typing => return,
-                    "left" => {
-                        if let Some(q) = &mut this.x.question {
-                            q.at = q.at.saturating_sub(1);
-                        }
-                    }
-                    "right" => {
-                        let can = Self::answered(q, cx)[q.at];
-                        if let Some(q) = &mut this.x.question {
-                            if can && q.at + 1 < q.questions.len() {
-                                q.at += 1;
-                            }
-                        }
-                    }
-                    // ↑↓ move between the options and the Other field.
-                    "up" | "down" => {
-                        let mut all = q.rows[q.at].clone();
-                        all.push(q.other[q.at].focus_handle(cx));
-                        let i = all.iter().position(|h| h.is_focused(window));
-                        let to = match (i, key) {
-                            (None, _) => 0,
-                            (Some(i), "up") => i.saturating_sub(1),
-                            (Some(i), _) => (i + 1).min(all.len() - 1),
-                        };
-                        window.focus(&all[to], cx);
-                    }
-                    // Space presses the focused option, as on a button.
-                    "space" => {
-                        let at = q.at;
-                        let Some(k) = q.rows[at].iter().position(|h| h.is_focused(window)) else {
-                            return;
-                        };
-                        let label = q.questions[at].options[k].label.clone();
-                        this.pick(label, cx);
-                    }
-                    k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => {
-                        let d = (k.as_bytes()[0] - b'0') as usize;
-                        if (1..=n_opts).contains(&d) {
-                            let label = q.questions[q.at].options[d - 1].label.clone();
-                            this.pick(label, cx);
-                        } else if d == n_opts + 1 {
-                            let input = q.other[q.at].clone();
-                            input.update(cx, |i, cx| i.focus(window, cx));
-                        } else {
-                            return;
-                        }
-                    }
-                    _ => return,
-                }
-                cx.stop_propagation();
-                cx.notify();
-            }))
-            .child(
-                // `.cq-top`: who asks, and the questions as tabs at the right (under it when
-                // the pane is narrow).
-                div()
-                    .mb(px(10.))
-                    .min_w(px(0.))
-                    .flex()
-                    .map(|d| {
-                        if narrow {
-                            d.flex_col().items_start().gap(px(6.))
-                        } else {
-                            d.items_center().gap(px(14.))
-                        }
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .gap(px(7.))
-                            .text_size(px(12.5))
-                            .text_color(p.mu)
-                            .child(logo)
-                            .child("Claude asks"),
-                    )
-                    .when(n > 1, |d| {
-                        d.child(
-                            div()
-                                .id("cq-tabs")
-                                .role(Role::TabList)
-                                .aria_label("Questions")
-                                .when(!narrow, |d| d.ml_auto())
-                                .when(narrow, |d| d.max_w_full())
-                                .min_w(px(0.))
-                                .overflow_x_scroll()
-                                .flex()
-                                .gap(px(2.))
-                                .children(tabs),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .font_family(mono)
-                    .text_size(px(11.))
-                    .text_color(fa)
-                    .child(format!(
-                        "{}{}",
-                        if n > 1 {
-                            format!("{} of {n}", at + 1)
-                        } else {
-                            cur.header.clone()
-                        },
-                        if cur.multi_select { " · pick any" } else { "" }
-                    )),
-            )
-            .child(
-                div()
-                    .mt(px(4.))
-                    .mb(px(12.))
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .line_height(relative(1.45))
-                    .child(cur.question.clone()),
-            )
-            .child(
-                div().flex().flex_col().gap(px(2.)).children(options).child(
-                    // `.cq-other`: the next number, and an answer of your own.
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .px(px(12.))
-                        .py(px(6.))
-                        .child(key(cur.options.len() + 1, false))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .child(crate::page::field(&other, false, false, cx)),
-                        ),
-                ),
-            )
-            .child(
-                div()
-                    .mt(px(12.))
-                    .pt(px(12.))
-                    .border_t_1()
-                    .border_color(line)
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        crate::page::btn("cq-skip", "Skip", None, Btn::Ghost, false, true, cx)
-                            .on_click(cx.listener(|this, _, _, cx| this.skip_questions(cx))),
-                    )
-                    .child(hints)
-                    .when(at > 0, |d| {
-                        d.child(
-                            crate::page::btn("cq-back", "Back", None, Btn::Plain, false, true, cx)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(q) = &mut this.x.question {
-                                        q.at = q.at.saturating_sub(1);
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .child(if last {
-                        crate::page::btn(
-                            "cq-answer",
-                            "Answer",
-                            None,
-                            Btn::Primary,
-                            false,
-                            ready,
-                            cx,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if ready {
-                                this.answer_questions(cx)
-                            }
-                        }))
-                    } else {
-                        let can = answered[at];
-                        crate::page::btn("cq-next", "Next", None, Btn::Primary, false, can, cx)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let (true, Some(q)) = (can, &mut this.x.question) {
-                                    q.at += 1;
-                                }
-                                cx.notify();
-                            }))
-                    }),
-            );
-        // `chat-rise` 0.3s on the spring, once per question set.
-        Some(crate::motion::rise(
-            card,
-            SharedString::from(format!("cq-rise-{}", q.req_id)),
-            300,
-            6.,
-            crate::motion::spring(),
-        ))
-    }
-
     /// The text to queue: the box, with its quotes first; the box and quotes clear.
     fn take_for_later(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
         let typed = self.composer.read(cx).value().trim().to_string();
@@ -1682,7 +1057,8 @@ impl ChatView {
         let fa = crate::theme::faint(cx);
         let theme = cx.theme();
         // Settings → Thinking: Open shows it open (a click folds it), else it starts folded.
-        let open = self.x.opened.contains(id) != (super::prefs::get().thinking_view == "open");
+        let open =
+            self.x.cards.opened.contains(id) != (super::prefs::get().thinking_view == "open");
         let key = id.to_string();
         div()
             .flex()
@@ -1735,13 +1111,6 @@ impl ChatView {
 }
 
 impl ChatView {
-    pub(super) fn toggle_opened(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.x.opened.remove(id) {
-            self.x.opened.insert(id.to_string());
-        }
-        cx.notify();
-    }
-
     /// A handoff from another CLI (#78): the divider, then "Handoff from X · N messages" that
     /// opens on what was carried over.
     #[allow(clippy::too_many_arguments)]
@@ -1756,7 +1125,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let open = self.x.opened.contains(id);
+        let open = self.x.cards.opened.contains(id);
         let from = wraithgrid_core::agent_cli::AgentCli::parse(from_cli)
             .map_or(from_cli, |c| c.spec().provider_label);
         let key = id.to_string();

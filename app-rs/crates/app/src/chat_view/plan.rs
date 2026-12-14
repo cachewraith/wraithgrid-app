@@ -9,6 +9,7 @@ use gpui_kit::*;
 use wraithgrid_chat::present::{tool_state, ToolState};
 use wraithgrid_chat::{ToolItem, ToolPreview};
 
+use super::cards::CardHost as _;
 use super::ChatView;
 use crate::a11y::A11y as _;
 
@@ -171,8 +172,8 @@ impl ChatView {
         let said = plan_said(st);
         let long = plan_is_long(plan);
         let key = format!("planopen:{}", t.id);
-        let open = self.x.opened.contains(&key);
-        let copied = self.x.copied.as_deref() == Some(id.as_str());
+        let open = self.x.cards.opened.contains(&key);
+        let copied = self.x.cards.copied.as_deref() == Some(id.as_str());
         let (copy_text, save_text, copy_key) = (plan.to_string(), plan.to_string(), id.clone());
         let fa = crate::theme::faint(cx);
         // `.md-copy`: a 24px icon button, radius 6, `--fa`; hover `--hover`.

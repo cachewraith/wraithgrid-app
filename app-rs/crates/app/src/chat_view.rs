@@ -47,6 +47,7 @@ fn image_type(f: ImageFormat) -> Option<ChatImageType> {
 
 mod accounts;
 mod attachments;
+mod cards;
 mod drafts;
 mod export;
 mod extras;
@@ -1131,7 +1132,7 @@ impl ChatView {
                 // Ids start over with the new thread: nothing kept by id may carry over.
                 self.x.sent.clear();
                 self.x.thumbs.clear();
-                self.x.opened.clear();
+                self.x.cards.opened.clear();
                 self.turn_files.clear();
                 self.exp = Default::default();
                 self.find = find::FindBox::default();
@@ -1541,6 +1542,7 @@ impl ChatView {
     fn sync_plan(&mut self) {
         let open: std::collections::HashSet<String> = self
             .x
+            .cards
             .opened
             .iter()
             .filter_map(|k| k.strip_prefix("run:").map(String::from))
@@ -1710,7 +1712,7 @@ impl Render for ChatView {
         self.sync_find(cx);
         self.sync_first_box(cx);
         self.sync_memory();
-        let question = self.question_card(window, cx);
+        let question = cards::question_card(self, window, cx);
         let viewer = self.image_viewer(window, cx);
         let empty = self.thread.items.is_empty();
         let view = cx.entity();
@@ -1743,7 +1745,7 @@ impl Render for ChatView {
                         )
                     })
                     .children(question)
-                    .children(self.approval_bar(cx))
+                    .children(cards::approval_bar(self, cx))
                     .children(self.stopped_bar(cx))
                     .children(self.memory_line(cx))
                     .child(self.composer_box(window, cx)),

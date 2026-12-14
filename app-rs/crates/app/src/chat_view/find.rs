@@ -411,7 +411,7 @@ impl ChatView {
                 _ => {}
             }
         }
-        let mut opened: Vec<&String> = self.x.opened.iter().collect();
+        let mut opened: Vec<&String> = self.x.cards.opened.iter().collect();
         opened.sort();
         opened.hash(&mut h);
         super::prefs::tools_open().hash(&mut h);
@@ -511,7 +511,7 @@ impl ChatView {
                 }
             }
         } else if stale {
-            let open = self.x.opened.clone();
+            let open = self.x.cards.opened.clone();
             let plan = &self.plan.rows;
             let hits = search_fields(
                 (0..self.thread.items.len()).map(|ix| {

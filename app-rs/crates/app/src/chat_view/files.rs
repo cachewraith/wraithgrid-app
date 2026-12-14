@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::{ApprovalDecision, ChatItem, ToolItem, ToolKind, ToolPreview};
 
+use super::cards::CardHost as _;
 use super::ChatView;
 use crate::a11y::A11y as _;
 
@@ -344,7 +345,7 @@ impl ChatView {
         let mono = crate::terminal::mono(cx);
         let id = self.thread.items[ix].id().to_string();
         let key = format!("files:{id}");
-        let open = self.x.opened.contains(&key);
+        let open = self.x.cards.opened.contains(&key);
         let n = edits.files.len();
         let counts = |add: usize, del: usize| {
             div()
@@ -396,7 +397,10 @@ impl ChatView {
             .iter()
             .map(|f| format!("file:{id}:{}", f.path))
             .collect();
-        let (all_key, all_open) = (key.clone(), all.iter().all(|k| self.x.opened.contains(k)));
+        let (all_key, all_open) = (
+            key.clone(),
+            all.iter().all(|k| self.x.cards.opened.contains(k)),
+        );
         let go = div()
             .id(SharedString::from(format!("cfiles-go-{id}")))
             .a11y_button("View diff")
@@ -412,13 +416,13 @@ impl ChatView {
                 "View diff"
             })
             .on_click(cx.listener(move |this, _, _, cx| {
-                let show = !(this.x.opened.contains(&all_key)
-                    && all.iter().all(|k| this.x.opened.contains(k)));
+                let show = !(this.x.cards.opened.contains(&all_key)
+                    && all.iter().all(|k| this.x.cards.opened.contains(k)));
                 for k in all.iter().chain(std::iter::once(&all_key)) {
                     if show {
-                        this.x.opened.insert(k.clone());
+                        this.x.cards.opened.insert(k.clone());
                     } else {
-                        this.x.opened.remove(k);
+                        this.x.cards.opened.remove(k);
                     }
                 }
                 this.list.remeasure_items(ix..ix + 1);
@@ -436,7 +440,7 @@ impl ChatView {
                 .flex_col()
                 .children(edits.files.iter().map(|f| {
                     let fkey = format!("file:{id}:{}", f.path);
-                    let fopen = self.x.opened.contains(&fkey);
+                    let fopen = self.x.cards.opened.contains(&fkey);
                     let fold = format!("{}-{fkey}", self.pane_id);
                     let row = div()
                         .id(SharedString::from(format!("cfile-{id}-{}", f.path)))

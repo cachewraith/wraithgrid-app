@@ -43,7 +43,7 @@ pub fn gpui_format(t: ChatImageType) -> ImageFormat {
 }
 
 /// The image as the box shows it.
-fn shown(img: &ChatImage) -> Option<Arc<Image>> {
+pub(super) fn shown(img: &ChatImage) -> Option<Arc<Image>> {
     use base64::Engine as _;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(&img.data)
