@@ -92,6 +92,30 @@ impl ChatView {
         let theme = cx.theme().clone();
         let id = self.thread.items[ix].id().to_string();
         let key = format!("run:{id}");
+        let fa = crate::theme::faint(cx);
+        let (fill, tx) = (theme.foreground.opacity(0.06), theme.foreground);
+        // `.ct-sum`: "label, <em>N failed</em>" on one ellipsized line, the whole of it as the
+        // title; `--tx` while hovered or open.
+        let tip: SharedString = if h.failed.is_empty() {
+            h.label.clone().into()
+        } else {
+            format!("{}, {}", h.label, h.failed).into()
+        };
+        let sum = {
+            let text = tip.clone();
+            let red = (h.label.len() + 2..text.len(), HighlightStyle {
+                color: Some(theme.danger),
+                ..Default::default()
+            });
+            div()
+                .min_w_0()
+                .truncate()
+                .child(if h.failed.is_empty() {
+                    StyledText::new(text)
+                } else {
+                    StyledText::new(text).with_highlights(vec![red])
+                })
+        };
         div()
             .id(SharedString::from(format!("runl-{id}")))
             .role(Role::Button)
@@ -104,11 +128,19 @@ impl ChatView {
             .flex()
             .items_center()
             .gap_2()
-            .rounded_md()
+            // `.ct-run`: radius 7, 13px `--mu`; hover `--fill` with `--tx`.
+            .rounded(px(7.))
             .text_size(px(13.))
-            .text_color(theme.muted_foreground)
+            .text_color(if h.open {
+                theme.foreground
+            } else {
+                theme.muted_foreground
+            })
             .cursor_pointer()
-            .hover(|d| d.text_color(theme.foreground))
+            .hover(move |d| d.bg(fill).text_color(tx))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+            })
             .when(h.down, |d| {
                 d.child(
                     div()
@@ -134,12 +166,9 @@ impl ChatView {
                 format!("{}-runchev-{ix}", self.pane_id),
                 h.open,
                 12.,
-                theme.muted_foreground,
+                fa,
             ))
-            .child(h.label.clone())
-            .when(!h.failed.is_empty(), |d| {
-                d.child(div().text_color(theme.danger).child(h.failed.clone()))
-            })
+            .child(sum)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx)))
             .into_any_element()
     }
