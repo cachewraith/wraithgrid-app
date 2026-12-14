@@ -131,6 +131,20 @@ impl EventListener for Listener {
 static TIMING: LazyLock<bool> =
     LazyLock::new(|| std::env::var("WRAITHGRID_TERM_TIMING").is_ok_and(|v| v == "1"));
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
+/// The pane grid is moving (a divider drag, a split / close / zoom tween, #209).
+static HOLD: AtomicBool = AtomicBool::new(false);
+/// Pty resizes sent, for `shell/bench.rs`.
+static RESIZES: AtomicU64 = AtomicU64::new(0);
+
+pub fn resizes_sent() -> u64 {
+    RESIZES.load(Ordering::Relaxed)
+}
+
+/// While the grid moves, terminals keep drawing at their grid size (clipped or padded) and
+/// resize the grid and the pty once, on the first frame after it stops.
+pub fn hold_resizes(on: bool) {
+    HOLD.store(on, Ordering::Relaxed);
+}
 
 /// `WRAITHGRID_TERM_TIMING=1` is on.
 pub fn timing() -> bool {
@@ -541,13 +555,21 @@ impl TerminalView {
 
         let cols = (((bounds.size.width - px(PADDING * 2.)) / cell_width).floor() as usize).max(2);
         let rows = ((bounds.size.height / line_height).floor() as usize).max(2);
-        if (cols, rows) != self.size {
+        // A moving grid resizes nothing (a reflow of the whole scrollback and a pty resize per
+        // frame); a pane that never started waits to start at its final size.
+        if (cols, rows) != self.size && !HOLD.load(Ordering::Relaxed) {
             self.size = (cols, rows);
             self.core.term.lock().resize(GridSize { cols, rows });
+            if *TIMING {
+                eprintln!("term-resize: {cols}x{rows} t={:.1}", stamp());
+            }
             match self.starter.take() {
                 // The first size known: start the pane, or reattach to it, at this size.
                 Some(start) => start(cols as u16, rows as u16, cx),
-                None => (self.resizer)(cols as u16, rows as u16),
+                None => {
+                    RESIZES.fetch_add(1, Ordering::Relaxed);
+                    (self.resizer)(cols as u16, rows as u16)
+                }
             }
         }
 
@@ -715,7 +737,9 @@ impl TerminalView {
         // Cursor, and the IME's uncommitted text over it.
         let cursor_row = cursor.point.line.0 + display_offset as i32;
         self.cursor_bounds = None;
-        if (0..rows as i32).contains(&cursor_row) && mode.contains(TermMode::SHOW_CURSOR) {
+        if (0..term.screen_lines() as i32).contains(&cursor_row)
+            && mode.contains(TermMode::SHOW_CURSOR)
+        {
             let origin = cell_origin(cursor_row as usize, cursor.point.column.0);
             let cell_bounds = Bounds::new(origin, size(cell_width, line_height));
             self.cursor_bounds = Some(cell_bounds);

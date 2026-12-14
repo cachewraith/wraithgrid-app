@@ -60,6 +60,7 @@ mod empty;
 mod first;
 mod fork;
 mod git_button;
+mod grid_motion;
 mod handoff;
 mod icons;
 mod later;
@@ -165,6 +166,8 @@ pub struct Shell {
     split_bounds: Rc<RefCell<HashMap<Vec<usize>, Bounds<Pixels>>>>,
     pane_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     drag: Option<DividerDrag>,
+    /// Split, close and zoom animate (#209, `grid_motion.rs`).
+    grid_motion: grid_motion::GridMotion,
     /// Each pane's state in the host (running, idle, blocked, exited), polled.
     states: HashMap<String, String>,
     /// When each pane started its current run, for "done" notifications.
@@ -290,6 +293,7 @@ impl Shell {
             split_bounds: Rc::default(),
             pane_bounds: Rc::default(),
             drag: None,
+            grid_motion: Default::default(),
             states: HashMap::new(),
             running_since: HashMap::new(),
             chat_since: HashMap::new(),
@@ -3652,27 +3656,50 @@ impl Shell {
         }
         let ws = self.config().active().clone();
         let ids: Vec<String> = ws.panes.iter().map(|p| p.id.clone()).collect();
-        if let Some(p) = self
-            .zoomed
-            .as_ref()
-            .and_then(|z| ws.panes.iter().find(|p| &p.id == z))
-        {
-            return div()
-                .size_full()
-                .p(z(6.))
-                .child(self.pane(&p.clone(), window, cx))
-                .into_any_element();
-        }
         // While a divider is dragged, its sizes live here and are saved on release.
         let layout = self
             .drag
             .as_ref()
             .and_then(|d| d.current.clone())
             .or_else(|| shown_layout(ws.layout.as_ref(), &ids));
-        let grid = match layout {
-            None => self.empty_project(cx),
-            Some(layout) => self.node(&layout, &ws.panes, vec![], window, cx),
+        let zoomed = self
+            .zoomed
+            .as_ref()
+            .and_then(|z| ws.panes.iter().find(|p| &p.id == z))
+            .cloned();
+        // A layout or zoom change tweens the panes' boxes (#209); terminals keep their grid
+        // size while the grid moves and resize once when it stops.
+        let pad = z(6.).to_pixels(window.rem_size());
+        let size = self.grid_motion.bounds.get().map(|b| b.size);
+        let motion = size.and_then(|size| {
+            let zoom = zoomed.as_ref().map(|p| p.id.as_str());
+            let target = grid_motion::GridMotion::target(layout.as_ref(), zoom, size, pad);
+            let key = format!("{layout:?}|{zoom:?}");
+            let still = self.drag.is_some();
+            self.grid_motion.frame(&ws.id, key, target, size, still)
+        });
+        crate::terminal::hold_resizes(self.drag.is_some() || motion.is_some());
+        let grid = match (motion, &zoomed, layout) {
+            (Some(frame), _, _) => self.moving_grid(frame, &ws.panes, window, cx),
+            (None, Some(p), _) => div()
+                .size_full()
+                .p(z(6.))
+                .child(self.pane(p, window, cx))
+                .into_any_element(),
+            (None, None, None) => self.empty_project(cx),
+            (None, None, Some(layout)) => self.node(&layout, &ws.panes, vec![], window, cx),
         };
+        let bounds = self.grid_motion.bounds.clone();
+        let grid = div()
+            .size_full()
+            .relative()
+            .child(
+                canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
+            .child(grid)
+            .into_any_element();
         // A race still to decide in this project: its bar over the grid (`RaceBar`).
         match self.race_bar(&ws.id, cx) {
             Some(bar) => div()
@@ -3684,6 +3711,51 @@ impl Shell {
                 .into_any_element(),
             None => grid,
         }
+    }
+
+    /// One frame of a grid tween: every pane at its box and opacity, the closed ones fading
+    /// on the sheet's colour, the growing one on top (`grid_motion.rs`).
+    fn moving_grid(
+        &mut self,
+        frame: grid_motion::Frame,
+        panes: &[Pane],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = sidebar::pal(cx);
+        let place = |b: Bounds<Pixels>, o: f32| {
+            div()
+                .absolute()
+                .left(b.origin.x)
+                .top(b.origin.y)
+                .w(b.size.width)
+                .h(b.size.height)
+                .overflow_hidden()
+                .opacity(o)
+        };
+        let mut root = div().size_full().relative();
+        for (b, o) in frame.ghosts {
+            root = root.child(place(b, o).bg(p.bg));
+        }
+        for (id, b, o) in frame.panes {
+            if o <= 0.01 {
+                continue;
+            }
+            let el = match id.strip_prefix("slot:") {
+                Some(slot) => {
+                    let node = LayoutNode::Empty {
+                        slot_id: slot.to_string(),
+                    };
+                    self.node(&node, panes, vec![], window, cx)
+                }
+                None => match panes.iter().find(|p| p.id == id) {
+                    Some(pane) => self.pane(&pane.clone(), window, cx),
+                    None => continue,
+                },
+            };
+            root = root.child(place(b, o).child(el));
+        }
+        root.child(crate::motion::keep_ticking()).into_any_element()
     }
 
     fn node(
@@ -4241,6 +4313,17 @@ impl Shell {
         let mut ended_text: Option<String> = None;
         // The terminal's own title (what the CLI set), for the state word's tooltip.
         let mut detail: Option<String> = None;
+        // While the grid moves, a pane whose box stays put is drawn from last frame; only the
+        // ones that change size lay out again (#209).
+        let moving = self.drag.is_some() || self.grid_motion.moving();
+        let body_of = |view: AnyView| -> AnyElement {
+            if moving {
+                view.cached(StyleRefinement::default().size_full())
+                    .into_any_element()
+            } else {
+                view.into_any_element()
+            }
+        };
         let body: AnyElement = if preview {
             let view = self.preview(pane, window, cx);
             div().size_full().child(view).into_any_element()
@@ -4262,10 +4345,13 @@ impl Shell {
                     .size_full()
                     .flex()
                     .flex_col()
-                    .child(div().flex_1().min_h(px(0.)).child(view))
+                    .child(div().flex_1().min_h(px(0.)).child(body_of(view.into())))
                     .child(drawer)
                     .into_any_element(),
-                None => div().size_full().child(view).into_any_element(),
+                None => div()
+                    .size_full()
+                    .child(body_of(view.into()))
+                    .into_any_element(),
             }
         } else {
             let view = self.terminal(pane, cx);
@@ -4278,7 +4364,10 @@ impl Shell {
                 self.ended_at.remove(&pane.id);
             }
             ended_text = ended;
-            div().size_full().child(view).into_any_element()
+            div()
+                .size_full()
+                .child(body_of(view.into()))
+                .into_any_element()
         };
         let exited = ended_text.is_some();
         let confirm = self.close_confirm(&pane.id, &command, &pane.cwd, window, cx);
@@ -4748,6 +4837,7 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        bench::frame_begin();
         bench::maybe_start(window, cx);
         self.ensure_focus();
         if let Some(gate) = self.auth_gate(window, cx) {
@@ -5041,6 +5131,7 @@ impl Render for Shell {
                 ))
             })
             .children(self.web_request_dialog(cx))
+            .children(bench::frame_probe())
             .into_any_element()
     }
 }
