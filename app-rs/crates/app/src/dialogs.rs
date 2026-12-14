@@ -1730,7 +1730,7 @@ impl Palette {
         }
         let dark = crate::theme::resolve(config, crate::theme::system_dark(window)).mode
             == wraithgrid_themes::ThemeName::Dark;
-        items.push(cmd("New chat…", Does::Run(PaletteAction::NewPane)));
+        items.push(cmd("New pane…", Does::Run(PaletteAction::NewPane)));
         items.push(cmd("New terminal", Does::Run(PaletteAction::NewTerminal)));
         items.push(cmd(
             "Show / hide the git diff",
@@ -1940,7 +1940,22 @@ impl Palette {
         }
     }
 
-    pub fn add_races(&mut self, raceable: bool, races: Vec<(String, usize)>) {
+    /// The diff command says what it will do (`Hide changes` / `Show changes (git diff)`).
+    pub fn set_diff_open(&mut self, open: bool) {
+        if let Some(it) = self
+            .items
+            .iter_mut()
+            .find(|i| i.action == Does::Run(PaletteAction::Changes))
+        {
+            it.label = if open {
+                "Hide changes".into()
+            } else {
+                "Show changes (git diff)".into()
+            };
+        }
+    }
+
+    pub fn add_races(&mut self, raceable: bool, races: Vec<(String, usize, String)>) {
         let at = self
             .items
             .iter()
@@ -1963,12 +1978,12 @@ impl Palette {
                 action,
             });
         }
-        for (id, n) in races {
+        for (id, n, prompt) in races {
             let action = Does::Command(PaletteCommand::OpenRace(id));
             add.push(Item {
                 group: Group::Commands,
                 label: format!("Race: compare {n} runners"),
-                detail: String::new(),
+                detail: prompt,
                 mark: mark_for(&action),
                 hint: String::new(),
                 action,
@@ -2207,30 +2222,12 @@ impl Render for Palette {
             .flex()
             .flex_col()
             .rounded(px(12.))
-            .border_1()
-            .border_color(fg.opacity(0.1))
             .bg(theme.popover)
-            .shadow_lg()
+            .shadow(crate::page::pop_shadow(cx))
             .overflow_hidden()
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 match e.keystroke.key.as_str() {
-                    "escape" if this.projects_only => {
-                        this.projects_only = false;
-                        this.select(0, cx);
-                    }
-                    // Back from the snooze presets to everything.
-                    "escape" if this.snoozing => {
-                        this.snoozing = false;
-                        this.query.update(cx, |q, cx| {
-                            q.set_value("", window, cx);
-                            q.set_placeholder(
-                                "Search panes, projects, accounts and commands",
-                                window,
-                                cx,
-                            );
-                        });
-                        this.select(0, cx);
-                    }
+                    // Esc closes the palette, from a sub-list too (`Dialog`).
                     "escape" => cx.emit(PaletteEvent::Cancel),
                     "enter" => this.run(window, cx),
                     _ => return,
@@ -2299,11 +2296,13 @@ impl Render for Palette {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .when(count == 0, |d| {
+                        // `.wsl-empty`: 16px, 13px in the faint colour, centred.
                         d.child(
                             div()
-                                .p_3()
-                                .text_sm()
-                                .text_color(mu)
+                                .p(px(16.))
+                                .text_size(px(13.))
+                                .text_center()
+                                .text_color(theme.muted_foreground.opacity(0.89))
                                 .child(format!("Nothing matches “{query}”.")),
                         )
                     })

@@ -908,6 +908,7 @@ impl Shell {
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.config().clone();
         let palette = cx.new(|cx| Palette::new(&config, window, cx));
+        let diff_open = self.changes.is_some();
         let statuses = self.pane_statuses();
         let chat = self.palette_chat();
         let races = self.palette_races();
@@ -926,6 +927,7 @@ impl Shell {
                 .and_then(|p| self.git_heads.get(&p.cwd))
                 .is_some_and(|g| g.repo);
         palette.update(cx, |p, _| {
+            p.set_diff_open(diff_open);
             p.add_statuses(&statuses);
             if let Some(chat) = chat {
                 p.add_chat_commands(chat);
