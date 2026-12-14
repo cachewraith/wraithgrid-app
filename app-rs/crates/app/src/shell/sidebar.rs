@@ -30,6 +30,7 @@ use crate::a11y::A11y as _;
 use crate::team_section::team_pane_ids;
 
 mod chats;
+mod reorder;
 
 /// Below this window width (CSS px, so zoom counts) the sidebar folds to its rail.
 const NARROW_PX: f32 = 900.0;
@@ -38,10 +39,20 @@ const DEFAULT_ICON: &str = "ms:folder";
 /// Enough icons to browse; typing finds the rest.
 const PICKER_MAX: usize = 140;
 
+/// `--side-t`: the fold's width and its content's fade (sidebar.css).
+const SIDE_T: u64 = 120;
+
+/// How far a fold has gone (0..1, linear); 1 at once with motion off or reduced.
+fn slide_x(at: std::time::Instant) -> f32 {
+    match crate::motion::ms(SIDE_T) {
+        Some(d) => (at.elapsed().as_secs_f32() / d.as_secs_f32()).min(1.),
+        None => 1.,
+    }
+}
+
 /// How far a fold has gone (0..1), eased like the CSS (`--side-ease`).
 fn slide_t(at: std::time::Instant) -> f32 {
-    const SIDE_T: f32 = 120.;
-    let x = (at.elapsed().as_secs_f32() * 1000. / SIDE_T).min(1.);
+    let x = slide_x(at);
     if x >= 1. {
         1.
     } else {
@@ -74,6 +85,10 @@ pub(super) struct SidebarState {
     row_bounds: std::rc::Rc<std::cell::RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// Pinned, settled and snoozed chats: the chat menu, open groups and Undo (`chats.rs`).
     places: chats::Places,
+    /// Projects arranged by hand (`reorder.rs`).
+    reorder: reorder::Reorder,
+    /// Each project row's keyboard focus (Alt+↑/↓ move the focused one).
+    row_focus: HashMap<String, FocusHandle>,
 }
 
 struct Menu {
@@ -113,6 +128,8 @@ pub(super) enum Act {
     Rename(String),
     Icon(String),
     RunOn(String, Option<String>),
+    /// Move to this place (Move to top / up / down).
+    Move(String, usize),
     Delete(String),
     Accounts,
     Usage,
@@ -246,13 +263,11 @@ fn valid_icon_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// The icon to draw for a saved id: unknown or empty ones are the folder.
-fn icon_or_folder(id: &str) -> Option<&'static SvgIcon> {
-    let icons = project_icons();
-    valid_icon_id(id)
-        .then(|| icons.get(id))
+/// The bundled icon of a saved id; None (the outlined folder) for none or an unknown one.
+fn chosen_icon(id: &str) -> Option<&'static SvgIcon> {
+    (id != DEFAULT_ICON && valid_icon_id(id))
+        .then(|| project_icons().get(id))
         .flatten()
-        .or_else(|| icons.get(DEFAULT_ICON))
 }
 
 fn svg_of(icon: &SvgIcon, color: Hsla) -> String {
@@ -273,10 +288,7 @@ fn svg_sized(icon: &SvgIcon, color: Hsla, size: f32) -> String {
 /// A project's icon in its own colours (`ProjectIcon`); the outlined folder (`.pj-icon.plain`)
 /// when it has none or an unknown one.
 pub(super) fn project_icon(id: &str, size: f32, color: Hsla) -> AnyElement {
-    let chosen = (id != DEFAULT_ICON && valid_icon_id(id))
-        .then(|| project_icons().get(id))
-        .flatten();
-    match chosen {
+    match chosen_icon(id) {
         Some(icon) => img(svg_image(svg_sized(icon, color, size)))
             .size(z(size))
             .flex_none()
@@ -322,6 +334,138 @@ pub(super) fn provider_logo(cli: &str, name: &str, size: f32, p: &Pal) -> AnyEle
             .into_any_element(),
         None => initial(name, size, p).into_any_element(),
     }
+}
+
+// ---- Working icons ----------------------------------------------------------------------
+
+/// The frame of `ui-icon-pop` (1600ms, `chat_view/working.rs`) showing now. Every working
+/// icon in the sidebar reads this one clock, so they turn together and no row keeps a timer
+/// of its own. None with motion off or reduced.
+fn pop_now() -> Option<(usize, std::time::Duration)> {
+    use crate::chat_view::working::FRAMES;
+    static EPOCH: OnceLock<std::time::Instant> = OnceLock::new();
+    let period = crate::motion::ms(1600)?.as_secs_f64();
+    let step = period / FRAMES as f64;
+    let at = EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64();
+    let frame = ((at % period) / step) as usize;
+    let wait = step - at % step;
+    Some((
+        frame.min(FRAMES - 1),
+        std::time::Duration::from_secs_f64(wait.max(0.001)),
+    ))
+}
+
+type PopImages =
+    std::cell::RefCell<HashMap<(usize, String, u32, usize), Option<std::sync::Arc<RenderImage>>>>;
+
+thread_local! {
+    /// A redraw for the next frame is on its way.
+    static POP_TICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Each icon's frames, drawn once and at once (an `Image` loads in the background and
+    /// would blink empty the first time round): (icon, colour, size, frame).
+    static POP_IMAGES: PopImages = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Asks for the window to redraw at the next frame of the pop, only while the icon it sits
+/// on is on screen (a closed list, a scrolled-away row or another page draw nothing). One
+/// redraw serves every icon; a window already animating draws them on its own frames.
+fn pop_tick(wait: std::time::Duration) -> impl IntoElement {
+    canvas(
+        move |bounds, window, cx| {
+            if !window.content_mask().bounds.intersects(&bounds) || POP_TICK.get() {
+                return;
+            }
+            POP_TICK.set(true);
+            let handle = window.window_handle();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(wait).await;
+                POP_TICK.set(false);
+                let _ = handle.update(cx, |_, window, _| window.refresh());
+            })
+            .detach();
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
+/// A working icon (`.side-chat.busy .provider-logo`, `.proj.working .pj-icon`,
+/// `.rail-ws.working .pj-icon`, ui.css): its parts pop and turn about its centre. `icon`
+/// None is the outlined folder. Still with motion off or reduced.
+fn turning(
+    icon: Option<&'static SvgIcon>,
+    size: f32,
+    declared: f32,
+    color: Hsla,
+    cx: &App,
+) -> Option<AnyElement> {
+    let (frame, wait) = pop_now()?;
+    let el = div().relative().flex_none().size(z(size));
+    let el = match icon {
+        Some(icon) => {
+            let (c, _) = hex(color);
+            let key = (
+                icon as *const SvgIcon as usize,
+                c.clone(),
+                declared.to_bits(),
+                frame,
+            );
+            let image = POP_IMAGES.with(|m| {
+                m.borrow_mut()
+                    .entry(key)
+                    .or_insert_with(|| {
+                        let body = icon.body.replace("currentColor", &c);
+                        let svg = crate::chat_view::working::pop_svg(
+                            &body,
+                            icon.width,
+                            icon.height,
+                            frame,
+                            declared * 1.5,
+                        );
+                        Image::from_bytes(ImageFormat::Svg, svg.into_bytes())
+                            .to_image_data(cx.svg_renderer())
+                            .ok()
+                    })
+                    .clone()
+            })?;
+            el.child(
+                img(image)
+                    .absolute()
+                    .left(z(-size / 4.))
+                    .top(z(-size / 4.))
+                    .size(z(size * 1.5)),
+            )
+        }
+        None => {
+            let (scale, turn) = crate::chat_view::working::pop_at(
+                frame as f32 / crate::chat_view::working::FRAMES as f32,
+            );
+            el.child(
+                glyph(Glyph::Folder, size, color, color).with_transformation(
+                    Transformation::scale(gpui_kit::size(scale, scale))
+                        .with_rotation(radians(turn.to_radians())),
+                ),
+            )
+        }
+    };
+    Some(el.child(pop_tick(wait)).into_any_element())
+}
+
+/// `provider_logo` turning while its chat works.
+fn turning_logo(cli: &str, name: &str, size: f32, p: &Pal, cx: &App) -> AnyElement {
+    provider_logos()
+        .get(cli)
+        .and_then(|logo| turning(Some(logo), size, 32., p.tx, cx))
+        .unwrap_or_else(|| provider_logo(cli, name, size, p))
+}
+
+/// `project_icon` turning while its project works.
+fn turning_project_icon(id: &str, size: f32, color: Hsla, cx: &App) -> AnyElement {
+    turning(chosen_icon(id), size, size, color, cx).unwrap_or_else(|| project_icon(id, size, color))
 }
 
 /// The letter with the CLI's mark on its corner (`AccountAvatar`).
@@ -722,15 +866,17 @@ impl Shell {
             .sidebar
             .drag_width
             .unwrap_or(self.config().settings.sidebar_width as f32);
-        // Folding slides the edge; the content keeps its full width meanwhile, so it is
-        // revealed or clipped instead of reflowing (`.side.moving`).
+        // Folding slides the edge (`.side.moving`): closing shows the rail at once in the
+        // shrinking width; opening shows the full sidebar at its full width, revealed by the
+        // growing edge instead of reflowing. Either way the new content fades in
+        // (`side-fade`), the header aside. With motion off or reduced it is instant.
         let target = if collapsed { RAIL_W } else { width };
         let toggled = self
             .sidebar
             .was_collapsed
             .is_some_and(|was| was != collapsed);
         self.sidebar.was_collapsed = Some(collapsed);
-        if toggled && !narrow {
+        if toggled && !narrow && crate::motion::ms(SIDE_T).is_some() {
             let from = match self.sidebar.slide {
                 Some((at, a, b)) => a + (b - a) * slide_t(at),
                 None => {
@@ -745,31 +891,38 @@ impl Shell {
         }
         let sliding = self.sidebar.slide.and_then(|(at, a, b)| {
             let t = slide_t(at);
-            (t < 1.).then_some(a + (b - a) * t)
+            (t < 1.).then(|| {
+                (
+                    a + (b - a) * t,
+                    (crate::motion::css_ease_out())(slide_x(at)),
+                )
+            })
         });
         if sliding.is_none() {
             self.sidebar.slide = None;
         }
         let panel = match sliding {
-            Some(w) => {
+            Some((w, fade)) => {
                 window.request_animation_frame();
                 div()
                     .h_full()
                     .w(z(w))
                     .overflow_hidden()
-                    .child(self.side_panel(false, width, narrow, window, cx))
+                    .child(self.side_panel(collapsed, width, narrow, fade, window, cx))
                     .into_any_element()
             }
             None => self
-                .side_panel(collapsed, width, narrow, window, cx)
+                .side_panel(collapsed, width, narrow, 1., window, cx)
                 .into_any_element(),
         };
         let drawer = (narrow && self.sidebar.drawer)
-            .then(|| self.side_panel(false, width, narrow, window, cx));
+            .then(|| self.side_panel(false, width, narrow, 1., window, cx));
         let menu = self.side_menu_layer(viewport, window, cx);
         let chat_menu = self.chat_menu_layer(viewport, window, cx);
         let undo = self.undo_layer(viewport, cx);
         let picker = self.icon_picker_layer(viewport, cx);
+        let reorder = self.reorder_frame(window, cx);
+        let holding = self.sidebar.reorder.dragging();
         let dragging = self.sidebar.drag_width.is_some();
         let top = self.frame_top(window);
         div()
@@ -882,15 +1035,19 @@ impl Shell {
             .children(chat_menu)
             .children(undo)
             .children(picker)
+            .children(reorder)
+            .when(holding, |d| d.cursor(CursorStyle::ClosedHand))
             .into_any_element()
     }
 
-    /// The sidebar itself: full, or the icon rail.
+    /// The sidebar itself: full, or the icon rail. `fade`: everything under the header at
+    /// this opacity (`side-fade` while it folds).
     fn side_panel(
         &mut self,
         collapsed: bool,
         width: f32,
         narrow: bool,
+        fade: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -942,12 +1099,13 @@ impl Shell {
             .text_size(z(13.))
             .child(header);
         if collapsed {
-            return base.child(self.side_rail(cx)).child(
+            return base.child(self.side_rail(cx).opacity(fade)).child(
                 div()
                     .flex_none()
                     .flex()
                     .justify_center()
                     .py(z(10.))
+                    .opacity(fade)
                     .child(self.account_switcher(true, width, window, cx)),
             );
         }
@@ -960,9 +1118,9 @@ impl Shell {
         // Nav, then the projects (the part that scrolls), then at the bottom the usage block
         // and the account footer (`.side-ft`); updates show there as quiet text unless the
         // status bar is on.
-        base.child(self.side_nav(cx))
-            .child(self.side_projects(cx))
-            .when(usage_card, |d| d.child(self.side_usage(cx)))
+        base.child(self.side_nav(cx).opacity(fade))
+            .child(self.side_projects(cx).opacity(fade))
+            .when(usage_card, |d| d.child(self.side_usage(cx).opacity(fade)))
             .child(
                 div()
                     .flex_none()
@@ -970,6 +1128,7 @@ impl Shell {
                     .flex_col()
                     .gap(z(6.))
                     .p(z(8.))
+                    .opacity(fade)
                     .when(!status_bar, |d| d.children(self.side_update(cx)))
                     .child(self.account_switcher(false, width, window, cx))
                     .when(status_bar, |d| d.child(self.side_meta(cx))),
@@ -1298,7 +1457,7 @@ impl Shell {
     /// The Projects list: the only part that scrolls (#67).
     fn side_projects(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = pal(cx);
-        let workspaces = self.config().workspaces.clone();
+        let workspaces = self.ordered_projects();
         let rows: Vec<AnyElement> = workspaces
             .iter()
             .enumerate()
@@ -1310,6 +1469,7 @@ impl Shell {
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()
+            .track_scroll(&self.sidebar.reorder.list_scroll)
             .px(z(8.))
             .py(z(10.))
             .flex()
@@ -1350,6 +1510,15 @@ impl Shell {
                     ),
             )
             .children(rows)
+            .child(
+                div()
+                    .id("side-said")
+                    .role(Role::Status)
+                    .aria_label(self.sidebar.reorder.said.clone())
+                    .absolute()
+                    .size(px(0.))
+                    .overflow_hidden(),
+            )
     }
 
     /// One project (`WorkspaceRow`): chevron, icon, name, machine, count or state; click opens
@@ -1374,8 +1543,19 @@ impl Shell {
             "in background"
         };
         let count = chat_count(w);
-        let hint = if i < 9 {
-            format!(" ({})", chord(&["mod", "shift", &(i + 1).to_string()]))
+        let (dy, held) = self.sidebar.reorder.offset(false, &w.id);
+        let manual = self.manual_order();
+        let row_focus = self
+            .sidebar
+            .row_focus
+            .entry(w.id.clone())
+            .or_insert_with(|| cx.focus_handle())
+            .clone();
+        let c = self.config();
+        // Ctrl+Shift+1…9 go by the arranged order, also while sorted otherwise.
+        let n = c.workspaces.iter().position(|x| x.id == w.id).unwrap_or(i);
+        let hint = if n < 9 {
+            format!(" ({})", chord(&["mod", "shift", &(n + 1).to_string()]))
         } else {
             String::new()
         };
@@ -1498,7 +1678,13 @@ impl Shell {
                             .text_size(z(13.5))
                             .cursor_pointer()
                             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                            .child(project_icon(&w.icon, 16., p.mu))
+                            // A closed working project's icon turns (`.proj.working`); open,
+                            // its chats' logos do.
+                            .child(if !open && (running || background) {
+                                turning_project_icon(&w.icon, 16., p.mu, cx)
+                            } else {
+                                project_icon(&w.icon, 16., p.mu)
+                            })
                             .child(
                                 div()
                                     .flex_1()
@@ -1534,15 +1720,40 @@ impl Shell {
                                     .group_hover(group.clone(), |s| s.opacity(0.));
                                 // A closed project says it's working; approvals show on the chat (#75).
                                 if !open && (running || background) {
-                                    d.child(working_word(tag, format!("ws-working-{}", w.id), p.ok))
+                                    d.child(working_word(
+                                        tag.child("working"),
+                                        format!("ws-working-{}", w.id),
+                                        p.ok,
+                                    ))
                                 } else if !empty {
                                     d.child(tag.text_color(p.fa).child(w.panes.len().to_string()))
                                 } else {
                                     d
                                 }
                             })
+                            .when(manual, |d| d.cursor(CursorStyle::OpenHand))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener({
+                                    let (id, rows) = (id.clone(), self.sidebar.row_bounds.clone());
+                                    move |this, e: &MouseDownEvent, window, cx| {
+                                        // The + at the row's end keeps its own press.
+                                        let add = z(30.).to_pixels(window.rem_size());
+                                        let on_add = rows
+                                            .borrow()
+                                            .get(&id)
+                                            .is_some_and(|b| e.position.x > b.right() - add);
+                                        if !on_add {
+                                            this.reorder_press(&id, false, e.position);
+                                            cx.notify();
+                                        }
+                                    }
+                                }),
+                            )
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_project_page(row_id.clone(), window, cx)
+                                if !this.sidebar.reorder.eat_click() {
+                                    this.open_project_page(row_id.clone(), window, cx)
+                                }
                             }))
                             .on_mouse_down(
                                 MouseButton::Right,
@@ -1555,8 +1766,9 @@ impl Shell {
                             )
                             // From the keyboard: ←/→ fold the chat list, Shift+F10 or the
                             // Menu key opens the row's menu under it.
-                            .focusable()
+                            .track_focus(&row_focus)
                             .tab_index(0)
+                            .when(manual, |d| d.aria_keyshortcuts("Alt+ArrowUp Alt+ArrowDown"))
                             .focus_visible(|s| s.border_1().border_color(p.acc))
                             .on_key_down(cx.listener({
                                 let (id, rows) = (id.clone(), self.sidebar.row_bounds.clone());
@@ -1621,10 +1833,15 @@ impl Shell {
                     .into_any_element()
             }
         };
-        div()
+        // Held (#179): its chats fold away and it rides above the others, raised.
+        let open = open && !held;
+        let block = div()
+            .relative()
+            .top(px(dy))
             .flex()
             .flex_col()
             .when(i > 0, |d| d.mt(px(1.)))
+            .when(held, |d| lifted(d, &p))
             .child(head)
             .children({
                 // `sch-in`: the project's chats come in as it opens.
@@ -1633,7 +1850,12 @@ impl Shell {
                     div().children(list)
                 })
             })
-            .into_any_element()
+            .child(self.sidebar.reorder.measure(false, &w.id, dy));
+        if held {
+            deferred(block).with_priority(1).into_any_element()
+        } else {
+            block.into_any_element()
+        }
     }
 
     /// The collapsed sidebar: New chat, Search, Usage, then each project's icon (`RailProject`).
@@ -1644,10 +1866,12 @@ impl Shell {
         let running = self.running_count(cx);
         let running_on = self.side_view() == "running";
         let c = self.config().clone();
-        let projects: Vec<AnyElement> = c
-            .workspaces
+        let manual = self.manual_order();
+        let projects: Vec<AnyElement> = self
+            .ordered_projects()
             .iter()
             .map(|w| {
+                let (dy, held) = self.sidebar.reorder.offset(true, &w.id);
                 let working = w.panes.iter().any(|x| {
                     matches!(
                         self.pane_status(&x.id),
@@ -1661,10 +1885,11 @@ impl Shell {
                     w.name.clone()
                 };
                 let id = w.id.clone();
-                div()
+                let row = div()
                     .id(SharedString::from(format!("rail-ws-{}", w.id)))
                     .a11y_button(w.name.clone())
                     .relative()
+                    .top(px(dy))
                     .size(z(34.))
                     .flex_none()
                     .flex()
@@ -1672,9 +1897,11 @@ impl Shell {
                     .justify_center()
                     .rounded(z(9.))
                     .cursor_pointer()
+                    .when(manual, |d| d.cursor(CursorStyle::OpenHand))
                     .when(on, |d| d.bg(p.tx.opacity(0.09)))
+                    .when(held, |d| lifted(d, &p))
                     .map(|d| {
-                        if on {
+                        if on || held {
                             d
                         } else {
                             crate::motion::hover_fill(
@@ -1686,28 +1913,33 @@ impl Shell {
                         }
                     })
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    // Working, the icon pops (#121) rather than carrying a dot.
-                    .child(match icon_or_folder(&w.icon).filter(|_| working) {
-                        Some(icon) => div()
-                            .size(z(24.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(crate::motion::looping(
-                                img(svg_image(svg_of(icon, p.mu))).flex_none(),
-                                SharedString::from(format!("rail-pop-{}", w.id)),
-                                1600,
-                                0.,
-                                bounce(ease_in_out),
-                                |i, t| i.size(z(20. + 4. * t)),
-                            ))
-                            .into_any_element(),
-                        None => project_icon(&w.icon, 20., p.mu),
+                    // Working, the icon pops and turns (#121) rather than carrying a dot.
+                    .child(if working {
+                        turning_project_icon(&w.icon, 20., p.mu, cx)
+                    } else {
+                        project_icon(&w.icon, 20., p.mu)
                     })
+                    .child(self.sidebar.reorder.measure(true, &w.id, dy))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener({
+                            let id = id.clone();
+                            move |this, e: &MouseDownEvent, _, cx| {
+                                this.reorder_press(&id, true, e.position);
+                                cx.notify();
+                            }
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_project_page(id.clone(), window, cx)
-                    }))
-                    .into_any_element()
+                        if !this.sidebar.reorder.eat_click() {
+                            this.open_project_page(id.clone(), window, cx)
+                        }
+                    }));
+                if held {
+                    deferred(row).with_priority(1).into_any_element()
+                } else {
+                    row.into_any_element()
+                }
             })
             .collect();
         div()
@@ -1715,6 +1947,7 @@ impl Shell {
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()
+            .track_scroll(&self.sidebar.reorder.rail_scroll)
             .flex()
             .flex_col()
             .items_center()
@@ -2032,6 +2265,39 @@ impl Shell {
             MenuItem::new("Change icon", Act::Icon(ws.into()))
                 .icon(project_icon(&w.icon, 14., p.mu)),
         );
+        // Arranged by hand (#179): only with Project order on Manual.
+        if self.manual_order() {
+            let at = c.workspaces.iter().position(|x| x.id == ws).unwrap_or(0);
+            let last = c.workspaces.len() - 1;
+            let keys = bindings(&c.settings.shortcuts);
+            let hint = |id: ShortcutId| {
+                keys.iter()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, b)| wraithgrid_core::shortcuts::binding_hint(b, crate::keymap::MAC))
+                    .unwrap_or_default()
+            };
+            let down = crate::icons::react("ArrowDown", z(14.), p.mu);
+            items.push(MenuItem {
+                divider: true,
+                disabled: at == 0,
+                ..MenuItem::new("Move to top", Act::Move(ws.into(), 0)).icon(g(Glyph::ArrowUp))
+            });
+            items.push(MenuItem {
+                disabled: at == 0,
+                ..MenuItem::new("Move up", Act::Move(ws.into(), at.saturating_sub(1)))
+                    .icon(g(Glyph::ArrowUp))
+                    .kbd(hint(ShortcutId::MoveProjectUp))
+            });
+            let mut item = MenuItem {
+                disabled: at == last,
+                ..MenuItem::new("Move down", Act::Move(ws.into(), at + 1))
+                    .kbd(hint(ShortcutId::MoveProjectDown))
+            };
+            if let Some(down) = down {
+                item = item.icon(down);
+            }
+            items.push(item);
+        }
         // Where the panes run can change only while there are none.
         if !c.machines.is_empty() {
             let targets = std::iter::once((None, "this computer".to_string()))
@@ -2271,7 +2537,8 @@ impl Shell {
     /// Closes an open sidebar menu, the icon picker or the narrow window's drawer; true when
     /// one was open.
     pub(super) fn close_side_popups(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.close_menus(cx)
+        let open = self.reorder_cancel(cx)
+            | self.close_menus(cx)
             | self.sidebar.picker.take().is_some()
             | std::mem::take(&mut self.sidebar.drawer);
         if open {
@@ -2305,6 +2572,7 @@ impl Shell {
                     w.machine_id = machine;
                 }
             }),
+            Act::Move(ws, to) => self.move_project(&ws, to, cx),
             Act::Delete(ws) => {
                 if self.project_view.is_some() && self.config().active_workspace == ws {
                     self.project_view = None;
@@ -2611,6 +2879,21 @@ impl Shell {
     }
 }
 
+/// A project row in the hand (`[data-drag]::after`): raised on the panel colour.
+fn lifted<E: Styled>(d: E, p: &Pal) -> E {
+    d.rounded(z(8.))
+        .bg(p.panel)
+        .border_1()
+        .border_color(p.line2)
+        .shadow(vec![BoxShadow::new(
+            px(0.),
+            px(20.),
+            hsla(0., 0., 0., 0.45),
+        )
+        .blur_radius(px(46.))
+        .spread_radius(px(-18.))])
+}
+
 /// A Working / Background word: it breathes (#75) rather than carrying a dot.
 fn working_word(el: Div, id: String, color: Hsla) -> AnyElement {
     crate::motion::looping(
@@ -2696,10 +2979,8 @@ mod tests {
         assert!(!valid_icon_id("mit:React"));
         assert!(!valid_icon_id("x:react"));
         // Unknown ids draw the folder; every suggested id exists.
-        assert!(std::ptr::eq(
-            icon_or_folder("mit:nope").unwrap(),
-            icon_or_folder(DEFAULT_ICON).unwrap()
-        ));
+        assert!(chosen_icon("mit:nope").is_none() && chosen_icon(DEFAULT_ICON).is_none());
+        assert!(chosen_icon("mit:react").is_some());
         for id in [
             "dev:nextjs",
             "mit:nuxt",

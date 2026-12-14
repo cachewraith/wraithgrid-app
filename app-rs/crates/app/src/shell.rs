@@ -1316,6 +1316,13 @@ impl Shell {
             name,
             folder: folder.clone(),
             account_id: account.clone(),
+            // Settings → Project order → Created (#212).
+            extra: [(
+                "createdAt".to_string(),
+                serde_json::json!(wraithgrid_usage::now_ms()),
+            )]
+            .into_iter()
+            .collect(),
             ..wraithgrid_core::config::default_workspace()
         };
         let id = ws.id.clone();
@@ -4054,6 +4061,20 @@ impl Shell {
             )
         );
         if self.modal.is_some() && !toggles {
+            return;
+        }
+        // Alt+↑ / Alt+↓ move the focused project row; elsewhere the key goes on (#212).
+        if let Action::Shortcut(id @ (ShortcutId::MoveProjectUp | ShortcutId::MoveProjectDown)) =
+            action
+        {
+            let by = if id == ShortcutId::MoveProjectUp {
+                -1
+            } else {
+                1
+            };
+            if self.move_focused_project(by, window, cx) {
+                cx.stop_propagation();
+            }
             return;
         }
         cx.stop_propagation();

@@ -95,7 +95,7 @@ fn provider_logos() -> &'static HashMap<String, (String, f64, f64)> {
 }
 
 /// Frames of one turn of the pop.
-const FRAMES: usize = 40;
+pub(crate) const FRAMES: usize = 40;
 const POP: Duration = Duration::from_millis(1600);
 
 /// `ui-icon-pop` at `t` (0..1): scale and turn (degrees). Up to 1.2 and 45° at 40%, back to
@@ -115,15 +115,14 @@ pub fn pop_at(t: f32) -> (f32, f32) {
     }
 }
 
-/// The logo at one frame of its pop: its parts turn inside a box a half larger, so the
-/// corners never clip; the row keeps its 15px place.
-fn logo_frame(cli: &str, color: Hsla, frame: usize) -> Option<Arc<Image>> {
-    let (body, w, h) = provider_logos().get(cli)?;
+/// An SVG `body` (a `w`×`h` view box) at one frame of its pop, declared `size` px wide: its
+/// parts turn about the centre inside a box a half larger, so the corners never clip. Also
+/// the sidebar's working icons (`shell/sidebar.rs`).
+pub(crate) fn pop_svg(body: &str, w: f64, h: f64, frame: usize, size: f32) -> String {
     let (scale, turn) = pop_at(frame as f32 / FRAMES as f32);
-    let (c, _) = hex(color);
     let (pw, ph) = (w * 0.25, h * 0.25);
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="96" height="96" viewBox="{} {} {} {}"><g transform="translate({} {}) rotate({turn:.2}) scale({scale:.3}) translate({} {})">{}</g></svg>"#,
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{size:.0}" height="{size:.0}" viewBox="{} {} {} {}"><g transform="translate({} {}) rotate({turn:.2}) scale({scale:.3}) translate({} {})">{}</g></svg>"#,
         -pw,
         -ph,
         w * 1.5,
@@ -132,9 +131,16 @@ fn logo_frame(cli: &str, color: Hsla, frame: usize) -> Option<Arc<Image>> {
         h / 2.,
         -w / 2.,
         -h / 2.,
-        body.replace("currentColor", &c)
-    );
-    Some(svg_image(svg))
+        body
+    )
+}
+
+/// The logo at one frame of its pop; the row keeps its 15px place.
+fn logo_frame(cli: &str, color: Hsla, frame: usize) -> Option<Arc<Image>> {
+    let (body, w, h) = provider_logos().get(cli)?;
+    let (c, _) = hex(color);
+    let body = body.replace("currentColor", &c);
+    Some(svg_image(pop_svg(&body, *w, *h, frame, 96.)))
 }
 
 /// The working logo, popping and turning; a CLI without a mark: its initial, still.

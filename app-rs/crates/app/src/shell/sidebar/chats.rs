@@ -643,17 +643,15 @@ impl Shell {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
+        // Working or in the background, the logo pops and turns (`.side-chat.busy`).
+        let mark_size = if style == SidebarStyle::Cards {
+            14.
+        } else {
+            13.
+        };
         let mark = match account {
-            Some(a) => provider_logo(
-                a.cli.as_str(),
-                &a.name,
-                if style == SidebarStyle::Cards {
-                    14.
-                } else {
-                    13.
-                },
-                &p,
-            ),
+            Some(a) if busy => turning_logo(a.cli.as_str(), &a.name, mark_size, &p, cx),
+            Some(a) => provider_logo(a.cli.as_str(), &a.name, mark_size, &p),
             None => glyph(Glyph::Monitor, 14., p.mu, p.side).into_any_element(),
         };
         let group = SharedString::from(format!("sch-g-{}", pane.id));
