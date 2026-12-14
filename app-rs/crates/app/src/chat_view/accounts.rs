@@ -1,7 +1,11 @@
-//! The account chip under the chat (`AccountPicker` in ModelPicker.tsx, #160): "Continue as"
-//! another account. Providers on a rail at the left, the chosen one's accounts on the right
-//! (current first) with their 5-hour use; typing searches every provider, grouped. ↑↓ move,
-//! Enter chooses, Tab / Shift+Tab change provider, Esc closes.
+//! The account chip under the chat (`AccountPicker` in ModelPicker.tsx, #160, redesigned in
+//! #215): "Continue as" another account. A quiet search row; providers on a rail at the left
+//! (logo, name, count), the chosen one's accounts on the right (current first) with their
+//! 5-hour use; typing searches every provider, grouped. ↑↓ move the filled row, Enter chooses,
+//! Tab / Shift+Tab change provider, Esc closes (or cancels the confirm first). A switch asks in
+//! the footer, not in a second dialog.
+
+use std::sync::Arc;
 
 use gpui_kit::component::input::{self, Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -20,8 +24,10 @@ pub struct AccountChoice {
     pub name: String,
     /// Five-hour limit used, in %, when the provider has reported one.
     pub session_pct: Option<i64>,
+    /// When that window resets, as a clock time ("3:20 PM"), when known.
+    pub session_resets: Option<String>,
     pub signed_in: bool,
-    /// The plan a status check reported ("Pro", "Max"), if any.
+    /// The plan a status check reported ("pro", "Claude Max"), if any.
     pub plan: Option<String>,
 }
 
@@ -42,25 +48,102 @@ fn provider(cli: &str) -> &'static str {
     AgentCli::parse(cli).map_or("", |c| c.spec().provider_label)
 }
 
-/// What switching to an account of `cli` does, from a chat of `from`.
-fn switch_hint(cli: &str, from: &str, short: bool) -> &'static str {
+/// What switching to an account of `cli` does, from a chat of `from` (the list heading).
+fn switch_hint(cli: &str, from: &str) -> &'static str {
     if cli == from {
-        if short {
-            "same chat"
-        } else {
-            "continue · same chat"
-        }
+        "Continues this chat"
     } else if AgentCli::parse(cli).is_some_and(|c| c.spec().chat) {
-        if short {
-            "new chat"
-        } else {
-            "new chat · handoff"
-        }
-    } else if short {
-        "terminal"
+        "Starts a new chat with a handoff"
     } else {
-        "terminal · no handoff"
+        "Opens in a terminal, without a handoff"
     }
+}
+
+/// A plan as one word in title case, without the provider's name: "Claude Max" → "Max",
+/// "pro" → "Pro". What is not a known plan ("ChatGPT", "API key", "Signed in") is None.
+pub(crate) fn plan_label(raw: &str) -> Option<&'static str> {
+    let lower = raw.trim().to_lowercase();
+    let word = lower
+        .split(|c: char| c.is_whitespace() || c == '_' || c == '-')
+        .filter(|w| !w.is_empty())
+        .find(|w| !matches!(*w, "claude" | "chatgpt" | "codex" | "openai" | "plan"))?;
+    Some(match word {
+        "free" => "Free",
+        "pro" => "Pro",
+        "plus" => "Plus",
+        "max" => "Max",
+        "ultra" => "Ultra",
+        "team" => "Team",
+        "business" => "Business",
+        "enterprise" => "Enterprise",
+        "edu" => "Edu",
+        _ => return None,
+    })
+}
+
+/// A reset time as the Clock setting has it: "15:20" for `24h`, else "3:20 PM".
+pub fn clock_text<Tz: chrono::TimeZone>(tz: &Tz, ms: i64, h24: bool) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    tz.timestamp_millis_opt(ms)
+        .single()
+        .map_or_else(String::new, |t| {
+            t.format(if h24 { "%H:%M" } else { "%-I:%M %p" })
+                .to_string()
+        })
+}
+
+/// What the usage cell says, and how a screen reader reads it.
+#[derive(Clone, Debug, PartialEq)]
+enum Use {
+    SignIn,
+    Unknown,
+    Limit(Option<String>),
+    Pct(i64),
+}
+
+impl Use {
+    fn of(a: &AccountChoice) -> Use {
+        match (a.signed_in, a.session_pct) {
+            (false, _) => Use::SignIn,
+            (true, None) => Use::Unknown,
+            (true, Some(p)) if p >= 100 => Use::Limit(a.session_resets.clone()),
+            (true, Some(p)) => Use::Pct(p.max(0)),
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Use::SignIn => "Sign in".into(),
+            Use::Unknown => "Not checked yet".into(),
+            Use::Limit(Some(at)) => format!("Limit · resets {at}"),
+            Use::Limit(None) => "Limit reached".into(),
+            Use::Pct(p) => format!("{p}%"),
+        }
+    }
+
+    fn spoken(&self) -> String {
+        match self {
+            Use::SignIn => "Not signed in, choose to sign in".into(),
+            Use::Unknown => "Not checked yet".into(),
+            Use::Limit(Some(at)) => format!("Limit reached, resets {at}"),
+            Use::Limit(None) => "Limit reached".into(),
+            Use::Pct(p) => format!("{p} percent of 5-hour limit used"),
+        }
+    }
+}
+
+fn matches(a: &AccountChoice, q: &str) -> bool {
+    let plan = a.plan.as_deref().and_then(plan_label).unwrap_or("");
+    format!("{} {plan} {}", a.name, provider(&a.cli))
+        .to_lowercase()
+        .contains(q)
+}
+
+/// Numbers that line up (`font-variant-numeric: tabular-nums`).
+fn tabular() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
 impl ChatView {
@@ -71,6 +154,9 @@ impl ChatView {
         choices: Vec<AccountChoice>,
         cx: &mut Context<Self>,
     ) {
+        if self.accounts_pinned {
+            return;
+        }
         if self.current_account != current || self.account_choices != choices {
             self.current_account = current;
             self.account_choices = choices;
@@ -97,6 +183,7 @@ impl ChatView {
             if let InputEvent::Change = e {
                 if let Some(p) = &mut this.account_picker {
                     p.active = 0;
+                    p.confirm = None;
                 }
                 cx.notify();
             }
@@ -118,7 +205,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The providers shown (current first in ORDER), and the accounts listed now.
+    /// The providers shown (in ORDER), and the accounts listed now, grouped by provider.
     fn account_view(&self, cx: &App) -> (Vec<String>, Vec<AccountChoice>, String) {
         let Some(cur) = self.current_choice() else {
             return (vec![], vec![], String::new());
@@ -139,18 +226,13 @@ impl ChatView {
             .filter(|cli| **cli == cur.cli || !of(cli).is_empty())
             .map(|s| s.to_string())
             .collect();
-        let matches = |a: &AccountChoice| {
-            format!("{} {}", a.name, provider(&a.cli))
-                .to_lowercase()
-                .contains(&q)
-        };
         let shown: Vec<AccountChoice> = if q.is_empty() {
             let mut v = of(&p.tab);
             v.sort_by_key(|a| a.id != cur.id);
             v
         } else {
             tabs.iter()
-                .flat_map(|t| of(t).into_iter().filter(matches))
+                .flat_map(|t| of(t).into_iter().filter(|a| matches(a, &q)))
                 .collect()
         };
         (tabs, shown, q)
@@ -169,7 +251,7 @@ impl ChatView {
             self.close_account_picker(window, cx);
             return cx.emit(ChatViewEvent::SignIn(a.id.clone()));
         }
-        // Carrying the chat on as another account asks first.
+        // Carrying the chat on as another account asks first, in the footer.
         if let Some(p) = &mut self.account_picker {
             p.confirm = Some(a.clone());
         }
@@ -226,8 +308,59 @@ impl ChatView {
             let len = tabs.len() as isize;
             p.tab = tabs[((at + step + len) % len) as usize].clone();
             p.active = 0;
+            p.confirm = None;
         }
         cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// Debug builds only (`WRAITHGRID_OPEN=account-picker:<state>`): the mockup's accounts and
+    /// one of its states (default, codex, search, limit, switch), for screenshots.
+    pub fn demo_account_picker(
+        &mut self,
+        state: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let a = |id: &str, cli: &str, name: &str, plan: &str, pct: Option<i64>, ok: bool| {
+            AccountChoice {
+                id: id.into(),
+                cli: cli.into(),
+                name: name.into(),
+                session_pct: pct,
+                session_resets: Some("3:20 PM".into()),
+                signed_in: ok,
+                plan: (!plan.is_empty()).then(|| plan.into()),
+            }
+        };
+        let cap = if state == "limit" { 100 } else { 34 };
+        self.account_choices = vec![
+            a("c1", "claude", "org-info", "Claude Max", Some(cap), true),
+            a("c2", "claude", "somonorhong", "", None, true),
+            a("c3", "claude", "org-cambodia", "pro", Some(86), true),
+            a("x1", "codex", "org-info", "plus", Some(12), true),
+            a("x2", "codex", "team-shared", "team", None, false),
+        ];
+        self.current_account = Some("c1".into());
+        self.accounts_pinned = true;
+        self.account_picker = None;
+        self.toggle_account_picker(window, cx);
+        let codex = self.account_choices[3].clone();
+        if let Some(p) = &mut self.account_picker {
+            match state {
+                "codex" => p.tab = "codex".into(),
+                "limit" => p.active = 1,
+                "switch" => {
+                    p.tab = "codex".into();
+                    p.confirm = Some(codex);
+                }
+                "search" => p.query.update(cx, |q, cx| q.set_value("org", window, cx)),
+                _ => {}
+            }
+        }
         cx.notify();
     }
 
@@ -270,97 +403,126 @@ impl ChatView {
         let p = self.account_picker.as_ref()?;
         let cur = self.current_choice()?.clone();
         let (tabs, shown, q) = self.account_view(cx);
+        let pal = crate::page::pal(cx);
         let theme = cx.theme().clone();
+        let (sel, hover, hair) = (pal.fill2, pal.fill, pal.hair);
+        let bar = theme.muted_foreground.opacity(0.8);
         let busy = self.thread.busy;
         // The plan, as the running CLI reports it for its own account.
-        let plan = self
-            .thread
-            .account
-            .as_ref()
-            .and_then(|i| i.plan.clone())
-            .filter(|p| p != "Signed in");
+        let plan = self.thread.account.as_ref().and_then(|i| i.plan.clone());
         let row = |i: usize, a: &AccountChoice, cx: &mut Context<Self>| {
             let on = a.id == cur.id;
             let active = i == p.active;
             let pick = a.clone();
             let disabled = busy && !on;
-            div()
+            let plan = plan
+                .as_deref()
+                .filter(|_| on)
+                .and_then(plan_label)
+                .or_else(|| a.plan.as_deref().and_then(plan_label));
+            let usage = Use::of(a);
+            let label = [Some(a.name.as_str()), plan, Some(&usage.spoken())]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let cell = match &usage {
+                Use::SignIn => div()
+                    .text_size(px(12.))
+                    .text_color(pal.tx)
+                    .underline()
+                    .text_decoration_color(theme.border)
+                    .child(usage.text())
+                    .into_any_element(),
+                Use::Unknown => div()
+                    .text_size(px(11.5))
+                    .text_color(pal.fa)
+                    .child(usage.text())
+                    .into_any_element(),
+                Use::Limit(_) => div()
+                    .text_size(px(11.5))
+                    .text_color(pal.err)
+                    .child(usage.text())
+                    .into_any_element(),
+                Use::Pct(pct) => {
+                    let hi = *pct >= 80;
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(11.5))
+                        .font_features(tabular())
+                        .child(
+                            div()
+                                .w(px(30.))
+                                .flex()
+                                .justify_end()
+                                .text_color(if hi { pal.warn } else { pal.mu })
+                                .child(usage.text()),
+                        )
+                        .child(
+                            div()
+                                .w(px(44.))
+                                .h(px(3.))
+                                .rounded(px(2.))
+                                .bg(pal.tx.opacity(0.12))
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .rounded(px(2.))
+                                        .bg(if hi { pal.warn } else { bar })
+                                        .w(relative((*pct).min(100) as f32 / 100.)),
+                                ),
+                        )
+                        .into_any_element()
+                }
+            };
+            let el = div()
                 .id(SharedString::from(format!("acct-opt-{}", a.id)))
-                .role(Role::ListItem)
-                .aria_label(a.name.clone())
+                .role(Role::ListBoxOption)
+                .aria_label(label)
                 .aria_selected(on)
                 .when(active, |d| d.aria_active_descendant())
-                .h(px(30.))
-                .px_2()
+                .h(px(34.))
+                .flex_none()
+                .px(px(8.))
                 .flex()
                 .items_center()
-                .gap_2()
-                .rounded_md()
-                .text_sm()
-                .when(active, |d| d.bg(theme.list_active))
+                .gap(px(9.))
+                .rounded(px(6.))
+                .text_size(px(13.))
                 .when(disabled, |d| d.opacity(0.5))
-                .when(!disabled, |d| d.cursor_pointer())
+                .when(!disabled, |d| d.cursor_pointer());
+            crate::motion::fill_fade(el, format!("acct-fill-{}", a.id), active, None, sel)
                 .child(crate::shell::provider_mark(&a.cli, &a.name, 14., cx))
                 .child(
                     div()
-                        .flex_1()
                         .min_w_0()
-                        .flex()
-                        .gap_2()
-                        .items_baseline()
-                        .child(div().truncate().child(a.name.clone()))
-                        .when_some(
-                            if !a.signed_in {
-                                Some("Not signed in".to_string())
-                            } else if on {
-                                plan.clone().or_else(|| a.plan.clone())
-                            } else {
-                                a.plan.clone()
-                            },
-                            |d, sub| {
-                                d.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .truncate()
-                                        .child(sub),
-                                )
-                            },
-                        ),
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .when(!a.signed_in, |d| d.text_color(pal.mu))
+                        .child(a.name.clone()),
                 )
-                .child(match (a.signed_in, a.session_pct) {
-                    (false, _) => div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("Sign in")
-                        .into_any_element(),
-                    (true, None) => div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("—")
-                        .into_any_element(),
-                    (true, Some(pct)) => div()
-                        .flex_none()
-                        .w(px(48.))
-                        .h(px(4.))
-                        .rounded_full()
-                        .bg(theme.border)
-                        .child(
-                            div()
-                                .h_full()
-                                .rounded_full()
-                                .bg(if pct >= 80 {
-                                    theme.warning
-                                } else {
-                                    theme.primary
-                                })
-                                .w(relative(pct.clamp(0, 100) as f32 / 100.)),
-                        )
-                        .into_any_element(),
+                .when_some(plan, |d, plan| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .text_size(px(12.))
+                            .text_color(pal.fa)
+                            .child(plan),
+                    )
                 })
-                .child(div().w(px(12.)).when(on, |d| {
-                    d.child(super::ic::ic("Check", 12., theme.foreground))
-                }))
+                .child(div().flex_1())
+                .child(div().flex_none().child(cell))
+                .child(
+                    div()
+                        .w(px(14.))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .when(on, |d| d.child(super::ic::ic("Check", 12., pal.tx))),
+                )
                 .on_mouse_move(cx.listener(move |this, _, _, cx| {
                     if let Some(p) = &mut this.account_picker {
                         if p.active != i {
@@ -374,48 +536,71 @@ impl ChatView {
                 )
                 .into_any_element()
         };
-        let mut list: Vec<AnyElement> = vec![];
-        if q.is_empty() {
-            for (i, a) in shown.iter().enumerate() {
-                list.push(row(i, a, cx));
-            }
-        } else {
-            let mut i = 0;
-            for t in &tabs {
-                let group: Vec<_> = shown.iter().filter(|a| &a.cli == t).collect();
-                if group.is_empty() {
-                    continue;
-                }
-                list.push(
+        // "Claude · Continues this chat", and over the first group the column's name.
+        let heading = |t: &str, first: bool| {
+            div()
+                .flex_none()
+                .flex()
+                .items_baseline()
+                .gap(px(6.))
+                .px(px(8.))
+                .pt(px(4.))
+                .pb(px(6.))
+                .text_size(px(11.5))
+                .text_color(pal.fa)
+                .child(
                     div()
-                        .px_2()
-                        .pt_1()
-                        .flex()
-                        .gap_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(if t == "codex" {
-                            "ChatGPT · Codex"
-                        } else {
-                            provider(t)
-                        })
-                        .child(switch_hint(t, &cur.cli, false))
-                        .into_any_element(),
-                );
-                for a in group {
-                    list.push(row(i, a, cx));
-                    i += 1;
-                }
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal.mu)
+                        .child(provider(t)),
+                )
+                .child(format!("· {}", switch_hint(t, &cur.cli)))
+                .when(first, |d| {
+                    d.child(div().flex_1())
+                        .child(div().flex_none().pr(px(22.)).child("5-hour use"))
+                })
+                .into_any_element()
+        };
+        let mut list: Vec<AnyElement> = vec![];
+        let mut i = 0;
+        let groups: Vec<String> = if q.is_empty() {
+            vec![p.tab.clone()]
+        } else {
+            tabs.clone()
+        };
+        for t in &groups {
+            let group: Vec<_> = shown.iter().filter(|a| &a.cli == t).collect();
+            if group.is_empty() {
+                continue;
+            }
+            list.push(heading(t, i == 0));
+            for a in group {
+                list.push(row(i, a, cx));
+                i += 1;
             }
         }
         if shown.is_empty() {
             list.push(
                 div()
-                    .px_2()
-                    .py_1()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child("No accounts found.")
+                    .px(px(8.))
+                    .py(px(22.))
+                    .text_color(pal.fa)
+                    .child(if q.is_empty() {
+                        "No accounts here yet.".to_string()
+                    } else {
+                        format!("No accounts match “{}”.", p.query.read(cx).value().trim())
+                    })
+                    .into_any_element(),
+            );
+        }
+        if busy {
+            list.push(
+                div()
+                    .px(px(8.))
+                    .pt(px(6.))
+                    .text_size(px(11.5))
+                    .text_color(pal.fa)
+                    .child("Wait for the answer to finish, or stop it first.")
                     .into_any_element(),
             );
         }
@@ -424,90 +609,255 @@ impl ChatView {
                 .id("acct-rail")
                 .role(Role::TabList)
                 .aria_label("Providers")
-                .w(px(112.))
+                .w(px(132.))
                 .flex_none()
                 .flex()
                 .flex_col()
-                .gap_0p5()
-                .pr_1()
+                .gap(px(1.))
+                .p(px(6.))
                 .border_r_1()
-                .border_color(theme.border)
+                .border_color(hair)
                 .children(tabs.iter().map(|t| {
-                    let n = self
-                        .account_choices
-                        .iter()
-                        .filter(|a| &a.cli == t)
-                        .filter(|a| {
-                            q.is_empty()
-                                || format!("{} {}", a.name, provider(&a.cli))
-                                    .to_lowercase()
-                                    .contains(&q)
-                        })
-                        .count();
+                    let n = self.account_choices.iter().filter(|a| &a.cli == t).count();
                     let on = q.is_empty() && *t == p.tab;
                     let tab = t.clone();
-                    div()
+                    let el = div()
                         .id(SharedString::from(format!("acct-tab-{t}")))
                         .role(Role::Tab)
-                        .aria_label(provider(t))
+                        .aria_label(format!("{}, {n} accounts", provider(t)))
                         .aria_selected(on)
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
+                        .h(px(30.))
+                        .flex_none()
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .rounded(px(6.))
                         .cursor_pointer()
-                        .when(on, |d| d.bg(theme.secondary))
-                        .when(!q.is_empty() && n == 0, |d| d.opacity(0.5))
-                        .hover(|d| d.bg(theme.secondary))
+                        .text_size(px(13.))
+                        .text_color(if on { pal.tx } else { pal.mu });
+                    let el = if on {
+                        el.bg(sel)
+                    } else {
+                        crate::motion::hover_fill(el, format!("acct-tab-hover-{t}"), None, hover)
+                    };
+                    el.child(crate::shell::provider_mark(t, t, 14., cx))
+                        .child(div().flex_1().min_w_0().truncate().child(provider(t)))
                         .child(
                             div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .text_sm()
-                                .child(crate::shell::provider_mark(t, t, 12., cx))
-                                .child(div().flex_1().truncate().child(provider(t)))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(n.to_string()),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(switch_hint(t, &cur.cli, true)),
+                                .flex_none()
+                                .text_size(px(11.5))
+                                .text_color(pal.fa)
+                                .font_features(tabular())
+                                .child(n.to_string()),
                         )
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if let Some(p) = &mut this.account_picker {
                                 p.tab = tab.clone();
                                 p.active = 0;
+                                p.confirm = None;
                                 p.query.update(cx, |q, cx| q.set_value("", window, cx));
                             }
                             cx.notify();
                         }))
                 }))
         });
-        let width = if tabs.len() > 1 { 460. } else { 360. };
+        let typed = !q.is_empty();
+        let search = div()
+            .h(px(38.))
+            .flex_none()
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(hair)
+            .child(super::ic::ic("Search", 14., pal.fa))
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&p.query)
+                        .appearance(false)
+                        .px_0()
+                        .text_size(px(13.))
+                        .aria_label("Search accounts"),
+                ),
+            )
+            .when(typed, |d| {
+                d.child(
+                    div()
+                        .id("acct-clear")
+                        .a11y_button("Clear the search")
+                        .flex_none()
+                        .text_size(px(11.5))
+                        .text_color(pal.fa)
+                        .cursor_pointer()
+                        .hover(|d| d.text_color(pal.tx))
+                        .child("Clear")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(p) = &mut this.account_picker {
+                                p.query.update(cx, |q, cx| {
+                                    q.set_value("", window, cx);
+                                    q.focus(window, cx);
+                                });
+                            }
+                            cx.notify();
+                        })),
+                )
+            });
+        let kbd = |key: &'static str, what: &'static str| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .px(px(4.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(theme.border)
+                        .font_family(crate::fonts::MONO)
+                        .text_size(px(10.5))
+                        .text_color(pal.mu)
+                        .child(key),
+                )
+                .child(what)
+        };
+        let foot = match p.confirm.clone() {
+            Some(a) => {
+                // "Start a new **Codex** chat as **org-info**? The conversation is handed off."
+                let strong = HighlightStyle {
+                    color: Some(pal.tx),
+                    font_weight: Some(FontWeight::MEDIUM),
+                    ..Default::default()
+                };
+                let (text, bold): (String, Vec<(std::ops::Range<usize>, HighlightStyle)>) =
+                    if a.cli == cur.cli {
+                        let head = "Continue this chat as ";
+                        (
+                            format!("{head}{}?", a.name),
+                            vec![(head.len()..head.len() + a.name.len(), strong)],
+                        )
+                    } else {
+                        let chat = AgentCli::parse(&a.cli).is_some_and(|c| c.spec().chat);
+                        let (head, mid, tail) = if chat {
+                            (
+                                "Start a new ",
+                                " chat as ",
+                                "? The conversation is handed off.",
+                            )
+                        } else {
+                            (
+                                "Open ",
+                                " in a terminal as ",
+                                "? The conversation is not handed off.",
+                            )
+                        };
+                        let name = provider(&a.cli);
+                        let at = head.len() + name.len() + mid.len();
+                        (
+                            format!("{head}{name}{mid}{}{tail}", a.name),
+                            vec![
+                                (head.len()..head.len() + name.len(), strong),
+                                (at..at + a.name.len(), strong),
+                            ],
+                        )
+                    };
+                let btn = |id: &'static str, label: &'static str| {
+                    div()
+                        .id(id)
+                        .a11y_button(label)
+                        .flex_none()
+                        .h(px(26.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(6.))
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .cursor_pointer()
+                        .child(label)
+                };
+                div()
+                    .id("acct-confirm")
+                    .role(Role::AlertDialog)
+                    .aria_label(text.clone())
+                    .flex_none()
+                    .px(px(12.))
+                    .py(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .border_t_1()
+                    .border_color(hair)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.5))
+                            .text_color(pal.mu)
+                            .child(StyledText::new(text).with_highlights(bold)),
+                    )
+                    .child(
+                        crate::motion::hover_fill(
+                            btn("acct-confirm-no", "Cancel"),
+                            "acct-no",
+                            None,
+                            hover,
+                        )
+                        .text_color(pal.mu)
+                        .hover(|d| d.text_color(pal.tx))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(p) = &mut this.account_picker {
+                                p.confirm = None;
+                            }
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        btn("acct-confirm-yes", "Continue")
+                            .bg(pal.solid)
+                            .text_color(pal.on_solid)
+                            .hover(|d| d.bg(pal.solid_hover))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.confirm_account(window, cx)),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            None => div()
+                .h(px(32.))
+                .flex_none()
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .border_t_1()
+                .border_color(hair)
+                .text_size(px(11.5))
+                .text_color(pal.fa)
+                .child(kbd("↑↓", "move"))
+                .child(kbd("↵", "choose"))
+                .when(tabs.len() > 1, |d| d.child(kbd("Tab", "provider")))
+                .child(kbd("Esc", "close"))
+                .into_any_element(),
+        };
+        let width = if tabs.len() > 1 { 468. } else { 360. };
         Some(
             div()
                 .id("acct-picker")
                 .role(Role::Dialog)
                 .aria_label("Continue as")
                 .occlude()
-                // As wide as the provider rail needs.
                 .w(px(width))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .shadow_lg()
-                .p_1()
-                .rounded_lg()
+                .rounded(px(10.))
+                .overflow_hidden()
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.popover)
                 .flex()
                 .flex_col()
-                .gap_1()
                 .capture_key_down(cx.listener(Self::account_key))
                 .capture_action(
                     cx.listener(|this, _: &input::IndentInline, _, cx| this.account_tab(1, cx)),
@@ -515,105 +865,28 @@ impl ChatView {
                 .capture_action(
                     cx.listener(|this, _: &input::OutdentInline, _, cx| this.account_tab(-1, cx)),
                 )
-                .child(Input::new(&p.query))
-                .when_some(p.confirm.clone(), |d, a| {
-                    d.child(
-                        div()
-                            .id("acct-confirm")
-                            .role(Role::AlertDialog)
-                            .aria_label(format!("Continue as {}?", a.name))
-                            .m_1()
-                            .p_2()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme.ring)
-                            .child(format!("Continue this chat as {}?", a.name))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(switch_hint(&a.cli, &cur.cli, false)),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_end()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .id("acct-confirm-no")
-                                            .a11y_button("Cancel")
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_md()
-                                            .cursor_pointer()
-                                            .hover(|d| d.bg(theme.secondary))
-                                            .child("Cancel")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                if let Some(p) = &mut this.account_picker {
-                                                    p.confirm = None;
-                                                }
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("acct-confirm-yes")
-                                            .a11y_button("Continue")
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_md()
-                                            .bg(theme.primary)
-                                            .text_color(theme.primary_foreground)
-                                            .cursor_pointer()
-                                            .child("Continue")
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.confirm_account(window, cx)
-                                            })),
-                                    ),
-                            ),
-                    )
-                })
-                .when(busy, |d| {
-                    d.child(
-                        div()
-                            .px_2()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("Wait for the answer to finish, or stop it first."),
-                    )
-                })
-                .child(
-                    div().flex().gap_1().max_h(px(300.)).children(rail).child(
-                        div()
-                            .id("acct-list")
-                            .role(Role::List)
-                            .aria_label("Accounts")
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .overflow_y_scroll()
-                            .children(list),
-                    ),
-                )
+                .child(search)
                 .child(
                     div()
-                        .px_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(format!(
-                            "↑↓ move · ↵ choose{} · esc close",
-                            if tabs.len() > 1 {
-                                " · tab provider"
-                            } else {
-                                ""
-                            }
-                        )),
+                        .flex()
+                        .min_h(px(184.))
+                        .max_h(px(300.))
+                        .children(rail)
+                        .child(
+                            div()
+                                .id("acct-list")
+                                .role(Role::ListBox)
+                                .aria_label("Accounts")
+                                .flex_1()
+                                .min_w_0()
+                                .p(px(6.))
+                                .flex()
+                                .flex_col()
+                                .overflow_y_scroll()
+                                .children(list),
+                        ),
                 )
+                .child(foot)
                 .into_any_element(),
         )
     }
@@ -626,8 +899,83 @@ mod tests {
 
     #[test]
     fn says_what_a_switch_does() {
-        assert_eq!(switch_hint("claude", "claude", true), "same chat");
-        assert_eq!(switch_hint("codex", "claude", false), "new chat · handoff");
-        assert_eq!(switch_hint("cursor", "claude", true), "terminal");
+        assert_eq!(switch_hint("claude", "claude"), "Continues this chat");
+        assert_eq!(
+            switch_hint("codex", "claude"),
+            "Starts a new chat with a handoff"
+        );
+        assert_eq!(
+            switch_hint("cursor", "claude"),
+            "Opens in a terminal, without a handoff"
+        );
+    }
+
+    #[test]
+    fn writes_plans_one_way() {
+        assert_eq!(plan_label("Claude Max"), Some("Max"));
+        assert_eq!(plan_label("Claude Ultra"), Some("Ultra"));
+        assert_eq!(plan_label("pro"), Some("Pro"));
+        assert_eq!(plan_label("max_20x"), Some("Max"));
+        assert_eq!(plan_label("ChatGPT Plus"), Some("Plus"));
+        assert_eq!(plan_label(" team "), Some("Team"));
+        assert_eq!(plan_label("ChatGPT"), None);
+        assert_eq!(plan_label("API key"), None);
+        assert_eq!(plan_label("Signed in"), None);
+        assert_eq!(plan_label(""), None);
+    }
+
+    #[test]
+    fn the_usage_cell_says_what_it_is() {
+        let a = |pct: Option<i64>, ok: bool| AccountChoice {
+            id: "a".into(),
+            cli: "claude".into(),
+            name: "work".into(),
+            session_pct: pct,
+            session_resets: Some("3:20 PM".into()),
+            signed_in: ok,
+            plan: None,
+        };
+        assert_eq!(Use::of(&a(Some(34), true)).text(), "34%");
+        assert_eq!(
+            Use::of(&a(Some(34), true)).spoken(),
+            "34 percent of 5-hour limit used"
+        );
+        assert_eq!(Use::of(&a(None, true)).text(), "Not checked yet");
+        assert_eq!(
+            Use::of(&a(Some(100), true)).text(),
+            "Limit · resets 3:20 PM"
+        );
+        assert_eq!(
+            Use::of(&a(Some(100), true)).spoken(),
+            "Limit reached, resets 3:20 PM"
+        );
+        assert_eq!(Use::of(&a(Some(100), false)), Use::SignIn);
+        assert_eq!(Use::of(&a(None, false)).text(), "Sign in");
+    }
+
+    #[test]
+    fn search_reads_name_plan_and_provider() {
+        let a = AccountChoice {
+            id: "a".into(),
+            cli: "codex".into(),
+            name: "org-info".into(),
+            session_pct: None,
+            session_resets: None,
+            signed_in: true,
+            plan: Some("plus".into()),
+        };
+        assert!(matches(&a, "org"));
+        assert!(matches(&a, "plus"));
+        assert!(matches(&a, "codex"));
+        assert!(!matches(&a, "claude"));
+    }
+
+    #[test]
+    fn reset_times_follow_the_clock_setting() {
+        let utc = chrono::Utc;
+        // 2027-01-15 15:20 UTC.
+        let ms = 1_800_026_400_000;
+        assert_eq!(clock_text(&utc, ms, false), "3:20 PM");
+        assert_eq!(clock_text(&utc, ms, true), "15:20");
     }
 }

@@ -58,7 +58,7 @@ mod transcript;
 mod voice;
 mod web;
 mod working;
-pub use accounts::AccountChoice;
+pub use accounts::{clock_text, AccountChoice};
 pub use drafts::delete_draft;
 
 pub use extras::Queued;
@@ -241,6 +241,9 @@ pub struct ChatView {
     account_picker: Option<accounts::AccountPicker>,
     account_choices: Vec<AccountChoice>,
     current_account: Option<String>,
+    /// Debug builds: the picker shows demo accounts (`demo_account_picker`); the window's
+    /// refreshes leave them be.
+    accounts_pinned: bool,
     /// Pasted images waiting to be sent, and their thumbnails.
     images: Vec<(ChatImage, Arc<Image>)>,
     /// Quotes, history, questions, image viewer and send-later state (`extras`).
@@ -330,6 +333,7 @@ impl ChatView {
             account_picker: None,
             account_choices: Vec::new(),
             current_account: None,
+            accounts_pinned: false,
             images: Vec::new(),
             x: extras::Extras::default(),
             voice: Default::default(),
