@@ -406,6 +406,69 @@ pub fn pop_in(child: impl IntoElement, id: impl Into<ElementId>, ms: u64) -> Any
     rise(div().child(child), id, ms, 3., spring())
 }
 
+// ---- The state word's light (`.sch-st.working`, `sch-sweep`) -------------------------------
+
+/// How lit a point `p` (0 left … 1 right of the word) is at `t` (0..1) of `sch-sweep`: the
+/// text's gradient is 2.5 words wide (`background-size: 250%`), its bright band 35%–65% of
+/// that, and it moves from `background-position: 100%` to `-150%`, repeating; so the band's
+/// centre runs from −0.25 to 3.5 words, with a copy 2.5 words behind it.
+pub fn sweep_at(p: f32, t: f32) -> f32 {
+    let center = -0.25 + 3.75 * t;
+    [center - 2.5, center, center + 2.5]
+        .iter()
+        .map(|c| (1. - (p - c).abs() / 0.375).max(0.))
+        .fold(0., f32::max)
+}
+
+/// "Working" / "Background" with a light sweeping across it (`.sch-st.working`: the word in
+/// `color-mix(--ok 60%, --fa)`, a band of `color-mix(--ok 35%, #fff)`, 1.8s linear, forever):
+/// sidebar rows, a folded project and the pane header. With motion off a still word in `--mu`
+/// (`.sweep` in refresh.css).
+pub fn sweep<E>(
+    el: E,
+    id: impl Into<ElementId>,
+    word: impl Into<SharedString>,
+    ok: Hsla,
+    fa: Hsla,
+    mu: Hsla,
+) -> AnyElement
+where
+    E: ParentElement + Styled + IntoElement + 'static,
+{
+    let word: SharedString = word.into();
+    if ms(1800).is_none() {
+        return el.text_color(mu).child(word).into_any_element();
+    }
+    let base = mix(fa, ok, 0.6);
+    let lit = mix(white(), ok, 0.35);
+    looping(
+        el.text_color(base),
+        id,
+        1800,
+        0.,
+        |t| t,
+        move |el, t| {
+            let n = word.chars().count().max(1);
+            let mut at = 0;
+            let runs = word
+                .chars()
+                .enumerate()
+                .map(|(i, c)| {
+                    let r = at..at + c.len_utf8();
+                    at = r.end;
+                    let k = sweep_at((i as f32 + 0.5) / n as f32, t);
+                    let style = HighlightStyle {
+                        color: Some(mix(base, lit, k)),
+                        ..Default::default()
+                    };
+                    (r, style)
+                })
+                .collect::<Vec<_>>();
+            el.child(StyledText::new(word.clone()).with_highlights(runs))
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ease_out, ui_ease};
@@ -419,6 +482,23 @@ mod tests {
         assert_eq!(super::factor("faster", M::Off), 0.5);
         assert_eq!(super::factor("on", M::Off), 1.);
         assert_eq!(super::factor("off", M::On), 0.);
+    }
+
+    #[test]
+    fn the_sweep_crosses_the_word_then_rests() {
+        use super::sweep_at;
+        // A fifth of the way in, the band's centre is mid-word.
+        assert!((sweep_at(0.5, 0.2) - 1.).abs() < 1e-4);
+        assert!(sweep_at(0.0, 0.2) < 0.1 && sweep_at(1.0, 0.2) < 0.1);
+        // Half way, both copies of the band are off the word.
+        for i in 0..=10 {
+            assert_eq!(sweep_at(i as f32 / 10., 0.5), 0.);
+        }
+        // Never brighter than the band.
+        for i in 0..=100 {
+            let k = sweep_at(0.3, i as f32 / 100.);
+            assert!((0. ..=1.).contains(&k));
+        }
     }
 
     #[test]

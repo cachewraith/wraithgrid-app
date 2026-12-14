@@ -433,15 +433,12 @@ impl Render for ProjectView {
                 .gap(z(6.))
                 .text_color(color)
                 .when(busy, |d| {
-                    d.child(page::spinner(
-                        SharedString::from(format!("pj-spin-{}", pn.id)),
-                        11.,
-                        if status == Some("background") {
-                            p.fa
-                        } else {
-                            p.ok
-                        },
-                    ))
+                    let id = SharedString::from(format!("pj-spin-{}", pn.id));
+                    d.child(if status == Some("background") {
+                        page::spinner_bg(id, 11., p.ok)
+                    } else {
+                        page::spinner(id, 11., p.ok)
+                    })
                 })
                 .when(status == Some("background"), |d| {
                     d.child(status_label("background"))
