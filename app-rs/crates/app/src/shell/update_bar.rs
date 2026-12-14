@@ -98,6 +98,8 @@ impl Shell {
     }
 
     /// `WRAITHGRID_FAKE_UPDATE=<version>` (debug builds): a newer release is known, for a look.
+    /// `WRAITHGRID_FAKE_UPDATE_STATE=checking|downloading|verifying|installing` holds the
+    /// updater there instead (About's sweep and "X MB / Y MB"), without any download.
     pub(super) fn fake_update(&mut self) {
         if !cfg!(debug_assertions) {
             return;
@@ -105,16 +107,33 @@ impl Shell {
         let Ok(version) = std::env::var("WRAITHGRID_FAKE_UPDATE") else {
             return;
         };
+        let forced = std::env::var("WRAITHGRID_FAKE_UPDATE_STATE").ok();
+        if forced.is_some() && !matches!(self.update, UpdateState::Idle) {
+            return;
+        }
         if bar_version(&self.update).is_none() {
             let tag = format!("v{version}");
-            self.update = UpdateState::Available(update::ReleaseInfo {
-                url: update::release_page_url(&tag),
-                version,
-                tag,
-                notes: "## A faster grid\n\nPanes open sooner.".into(),
-                published_at: None,
-                assets: vec![],
-            });
+            let downloading = |percent: u8| UpdateState::Downloading {
+                version: version.clone(),
+                percent,
+                done: 41_900_000 * percent as u64 / 100,
+                total: Some(41_900_000),
+                cancel: Default::default(),
+            };
+            self.update = match forced.as_deref() {
+                Some("checking") => UpdateState::Checking,
+                Some("downloading") => downloading(42),
+                Some("verifying") => downloading(100),
+                Some("installing") => UpdateState::Installing(version),
+                _ => UpdateState::Available(update::ReleaseInfo {
+                    url: update::release_page_url(&tag),
+                    version,
+                    tag,
+                    notes: "## A faster grid\n\nPanes open sooner.".into(),
+                    published_at: None,
+                    assets: vec![],
+                }),
+            };
         }
     }
 

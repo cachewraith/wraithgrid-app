@@ -2400,9 +2400,11 @@ impl Shell {
                 self.update = UpdateState::Downloading {
                     version: release.version.clone(),
                     percent: 0,
+                    done: 0,
+                    total: None,
                     cancel: cancel.clone(),
                 };
-                let (tx, mut rx) = futures::channel::mpsc::unbounded::<u8>();
+                let (tx, mut rx) = futures::channel::mpsc::unbounded::<update::DownloadProgress>();
                 let dir = std::env::temp_dir().join("wraithgrid-update");
                 let job = cx.background_spawn({
                     let release = release.clone();
@@ -2424,8 +2426,14 @@ impl Shell {
                     let progress = async {
                         while let Some(p) = rx.next().await {
                             let _ = this.update(cx, |this, cx| {
-                                if let UpdateState::Downloading { percent, .. } = &mut this.update {
-                                    *percent = p;
+                                if let UpdateState::Downloading {
+                                    percent,
+                                    done,
+                                    total,
+                                    ..
+                                } = &mut this.update
+                                {
+                                    (*percent, *done, *total) = (p.percent, p.done, p.total);
                                     cx.notify();
                                 }
                             });
@@ -5918,6 +5926,9 @@ pub(crate) enum UpdateState {
     Downloading {
         version: String,
         percent: u8,
+        /// Bytes so far and the file's size when known ("18 MB / 42 MB" in About).
+        done: u64,
+        total: Option<u64>,
         cancel: Arc<std::sync::atomic::AtomicBool>,
     },
     Ready {

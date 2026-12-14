@@ -45,6 +45,7 @@ mod shell;
 mod shortcuts_sheet;
 mod sounds;
 mod speech;
+mod sticky;
 mod switch;
 mod team_section;
 mod terminal;
