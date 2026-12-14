@@ -1911,7 +1911,10 @@ impl ChatView {
                             move |bounds, _, window, _| {
                                 let now = f32::from(bounds.size.width);
                                 let was = w.replace(now);
-                                if (was <= 640.) != (now <= 640.) {
+                                let narrow = extras::NARROW_CARD_BOX;
+                                if (was <= 640.) != (now <= 640.)
+                                    || (was <= narrow) != (now <= narrow)
+                                {
                                     window.refresh();
                                 }
                             },
