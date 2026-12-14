@@ -670,7 +670,9 @@ impl ModsView {
                 )
             })
             .child(
-                button(format!("update-{key}"), "Update", idle, cx).when(idle, |d| {
+                // `.btn.gh.sm`.
+                ui::button(format!("update-{key}"), "Update", None, Btn::Ghost, true, idle, cx)
+                    .when(idle, |d| {
                     d.tooltip(|window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new("Update to the newest version")
                             .build(window, cx)
@@ -686,7 +688,8 @@ impl ModsView {
                 }),
             )
             .child(
-                button(
+                // `.btn.sm.gh`, `.btn.sm.dng` while it asks.
+                ui::button(
                     format!("uninstall-{key}"),
                     if confirming {
                         if accounts_with > 1 {
@@ -697,12 +700,12 @@ impl ModsView {
                     } else {
                         "Uninstall".to_string()
                     },
+                    None,
+                    if confirming { Btn::Danger } else { Btn::Ghost },
+                    true,
                     idle,
                     cx,
                 )
-                .when(confirming, |d| {
-                    d.text_color(theme.danger).border_color(theme.danger)
-                })
                 .when(idle, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
                         if this.confirm_uninstall.as_deref() != Some(k_remove.as_str()) {
@@ -804,7 +807,7 @@ impl ModsView {
                     }
                     if more {
                         body.push(
-                            button("catalog-more", "Show more", true, cx)
+                            ui::button("catalog-more", "Show more", None, Btn::Ghost, false, true, cx)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.limit += CATALOG_PAGE;
                                     cx.notify();
@@ -1247,21 +1250,22 @@ impl Render for ModsView {
                     div()
                         .id("mods-changed")
                         .role(Role::Status)
+                        // `.note`: plain 12.5px `--mu`, no box; its 26px ghost button at the
+                        // right.
                         .mt(z(12.))
-                        .py(z(8.))
-                        .px(z(12.))
-                        .rounded(z(8.))
-                        .bg(ui::fill(cx))
                         .flex()
-                        .items_center()
-                        .gap(z(8.))
-                        .text_size(z(13.))
+                        .items_start()
+                        .gap(z(10.))
+                        .text_size(z(12.5))
+                        .line_height(relative(1.5))
+                        .text_color(ui::mu(cx))
                         .child(div().flex_1().child(format!(
                             "Running claude panes load mods when they start.{}",
                             self.restarted.map_or(String::new(), |n| format!(" Restarted {n}."))
                         )))
                         .child(
                             ui::button("mods-restart", "Restart claude panes", None, Btn::Ghost, true, true, cx)
+                                .ml_auto()
                                 .on_click(cx.listener(|_, _, _, cx| {
                                     cx.emit(ModsRequest::RestartClaudePanes)
                                 })),
