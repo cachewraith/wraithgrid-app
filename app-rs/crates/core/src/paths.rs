@@ -74,6 +74,17 @@ pub fn new_worktrees_root(home: &Path, chosen: &str) -> Result<PathBuf, String> 
     Ok(resolve_user_path(chosen, home))
 }
 
+/// `worktreeRootLabel`: where a new worktree goes, as shown (the chosen folder without a trailing
+/// slash, else the usual root).
+pub fn worktree_root_label(chosen: &str) -> String {
+    let root = chosen.trim().trim_end_matches(['/', '\\']);
+    if root.is_empty() {
+        "~/.wraithgrid/worktrees".into()
+    } else {
+        root.into()
+    }
+}
+
 /// Theme files people make or import: ~/.wraithgrid/themes/<id>.json
 pub fn themes_root(home: &Path) -> PathBuf {
     home.join(".wraithgrid").join("themes")
@@ -216,6 +227,13 @@ mod tests {
         );
         assert!(new_worktrees_root(home, "trees").is_err());
         assert!(new_worktrees_root(home, "../trees").is_err());
+    }
+
+    #[test]
+    fn worktree_root_as_shown() {
+        assert_eq!(worktree_root_label(" "), "~/.wraithgrid/worktrees");
+        assert_eq!(worktree_root_label("~/wt/"), "~/wt");
+        assert_eq!(worktree_root_label(r"D:\wt\\"), r"D:\wt");
     }
 
     #[test]

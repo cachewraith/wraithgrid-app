@@ -21,8 +21,8 @@ use wraithgrid_relay::wire::{self, Sent, Thread, WebApprovals};
 
 use super::Shell;
 use crate::web_access::{
-    backoff, connect, relay_background, relay_items, relay_slash, Saved, SavedPairing, Socket,
-    SocketEvent, WebAction, WebPaired, WebStatus,
+    backoff, connect, relay_background, relay_items, relay_slash, web_approve_check, Saved,
+    SavedPairing, Socket, SocketEvent, WebAction, WebPaired, WebStatus,
 };
 
 /// How often open chats are looked at for changes, and the state re-sent when it changed.
@@ -81,6 +81,8 @@ pub(crate) struct Web {
     /// The pairing link waiting: its id, url, and until when (ms).
     link: Option<(String, String, Option<i64>)>,
     claimed: Option<String>,
+    /// Pair was pressed and the server hasn't answered yet.
+    pairing: bool,
     request: Option<WebRequest>,
     state_at: Option<Instant>,
     save_at: Option<Instant>,
@@ -152,8 +154,10 @@ impl Shell {
         let status = WebStatus {
             signed_in: self.cloud.signed_in(),
             enabled: w.saved.enabled,
+            approvals: w.saved.approvals(),
             connected: w.socket.is_some() && !w.connecting,
             error: w.error.clone(),
+            pairing: w.pairing,
             link: w.link.as_ref().map(|(_, url, until)| (url.clone(), *until)),
             claimed: w.claimed.clone(),
             paired: w
@@ -576,6 +580,12 @@ impl Shell {
                     self.web_drop_socket();
                 }
             }
+            // Browsers learn it with the next state and each open chat's items (`setApprovals`).
+            WebAction::Approvals(a) => {
+                self.web.saved.set_approvals(a);
+                self.web.saved.save();
+                self.web.state_at = None;
+            }
             WebAction::Answer(allow) => self.web_answer_request(allow, cx),
         }
         self.web_status(cx);
@@ -583,6 +593,11 @@ impl Shell {
 
     /// `pair()`: a pending pairing on the server, a key pair, and the link to open in a browser.
     fn web_pair(&mut self, cx: &mut Context<Self>) {
+        if self.web.pairing {
+            return;
+        }
+        self.web.pairing = true;
+        self.web.error = None;
         let cloud = self.cloud.clone();
         cx.spawn(async move |this, cx| {
             let made = cx
@@ -595,6 +610,7 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                this.web.pairing = false;
                 match made {
                     Err(e) => this.web.error = Some(e),
                     Ok((r, server)) => {
@@ -900,14 +916,70 @@ impl Shell {
                 }
             }
             ToDesktop::ChatApprove(m) => {
-                self.ack(
-                    pairing,
-                    m.req,
-                    Some("Approvals from the web are off on this computer.".into()),
-                    None,
-                );
+                let result = self.web_approve(&m, window, cx);
+                self.ack(pairing, m.req, result.err(), None);
             }
         }
+    }
+
+    /// `approve()`: a paired browser's answer to a tool approval, only when this computer lets
+    /// the web answer that kind of tool (`web_approve_check`), as this window's Allow / Always
+    /// allow / Deny.
+    fn web_approve(
+        &mut self,
+        m: &messages::ChatApprove,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let approvals = self.web.saved.approvals();
+        if approvals == WebApprovals::Off {
+            return Err("Tool approvals from the web are off on this computer.".into());
+        }
+        let chat = self
+            .web_chat_view(&m.pane_id, window, cx)
+            .ok_or_else(|| "That chat is gone.".to_string())?;
+        let v = chat.read(cx);
+        let items = relay_items(v.items());
+        let busy = v.thread().busy;
+        web_approve_check(
+            &items,
+            busy,
+            &m.approval,
+            m.at,
+            m.decision,
+            approvals,
+            messages::now_ms(),
+        )?;
+        let decision = match m.decision {
+            messages::ApprovalDecision::Allow => wraithgrid_chat::ApprovalDecision::Allow,
+            messages::ApprovalDecision::Always => wraithgrid_chat::ApprovalDecision::Always,
+            messages::ApprovalDecision::Deny => wraithgrid_chat::ApprovalDecision::Deny,
+        };
+        chat.update(cx, |c, cx| c.web_approve(&m.approval, decision, cx))
+            .then_some(())
+            .ok_or_else(|| "That request was answered already.".to_string())
+    }
+
+    /// Debug builds: `WRAITHGRID_OPEN=web|web-pair` opens Settings → Web access; `web-pair`
+    /// with a made-up pairing link (never sent anywhere) in its dialog, for screenshots.
+    pub(super) fn open_web_from_env(
+        &mut self,
+        pair: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_settings(window, cx);
+        let Some(view) = self.settings_view.clone() else {
+            return;
+        };
+        view.update(cx, |v, cx| v.show_tab("web", cx));
+        if pair {
+            let until = messages::now_ms() + 10 * 60 * 1000;
+            let url = format!("{}/pair#demo-link-for-screenshots", app_url());
+            self.web.link = Some(("demo".into(), url, Some(until)));
+            view.update(cx, |v, _| v.show_web_pairing());
+        }
+        self.web_status(cx);
     }
 
     /// The chat view of a pane (made if it isn't drawn yet), None when it isn't a local chat.
@@ -1057,7 +1129,7 @@ impl Shell {
             &thread,
             Some(settings.clone()),
             messages::now_ms(),
-            WebApprovals::Off,
+            self.web.saved.approvals(),
         );
         let mut open = OpenChat {
             last_busy: Some(busy),
@@ -1089,6 +1161,7 @@ impl Shell {
             let settings = v.web_settings();
             let busy = v.thread().busy;
             let commands = wire::wire_commands(&relay_slash(v.thread()));
+            let approvals = self.web.saved.approvals();
             let Some(open) = self.web.open.get_mut(&(pairing.clone(), pane.clone())) else {
                 continue;
             };
@@ -1098,13 +1171,8 @@ impl Shell {
                 slash: &[],
                 background: &background,
             };
-            let mut frames = wire::updates(
-                &pane,
-                &thread,
-                &mut open.sent,
-                open.last_busy,
-                WebApprovals::Off,
-            );
+            let mut frames =
+                wire::updates(&pane, &thread, &mut open.sent, open.last_busy, approvals);
             open.last_busy = Some(busy);
             let s = serde_json::to_string(&settings).unwrap_or_default();
             let b = wire::background_key(&background);
@@ -1186,7 +1254,7 @@ impl Shell {
                     .map(|p| p.device_name.clone())
             })
             .unwrap_or_else(|| "Wraithgrid".into());
-        let state = wire::state(&device, projects, WebApprovals::Off);
+        let state = wire::state(&device, projects, self.web.saved.approvals());
         let json = serde_json::to_string(&state).unwrap_or_default();
         let synced: Vec<String> = self.web.synced.iter().cloned().collect();
         for p in synced {
@@ -1271,7 +1339,11 @@ impl Shell {
                     .child(r.code.clone()),
             )
             .child(div().text_xs().text_color(theme.muted_foreground).child(
-                "Tool approvals stay on this computer. You can remove it later in Settings → Web access.",
+                if self.web.saved.approvals() == WebApprovals::Off {
+                    "Tool approvals stay on this computer. You can remove it later in Settings → Web access."
+                } else {
+                    "Tool approvals from the web are on: it could answer them too. You can remove it later in Settings → Web access."
+                },
             ))
             .child(
                 div()

@@ -606,7 +606,7 @@ impl SettingsView {
                 cx,
             ))
             .into_any_element(),
-            Hand::Web => self.web_row(cx),
+            Hand::Web => self.web_row(window, cx),
             Hand::Machines => row(
                 "Machines",
                 "Run a workspace's panes on another computer over ssh: right-click the workspace, then Run on. Its agents keep running there when you disconnect or quit. The other computer needs Wraithgrid installed (wraithgrid on PATH) and ssh with a key or agent.",

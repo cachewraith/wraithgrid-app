@@ -86,6 +86,16 @@ pub fn add_account(
     Ok(id)
 }
 
+/// A chat was started with this account: the next one without a project account starts with it
+/// too (#174). An unknown id changes nothing; true when the setting changed.
+pub fn remember_last_account(config: &mut Config, id: &str) -> bool {
+    if config.account(id).is_none() || config.settings.default_account_id.as_deref() == Some(id) {
+        return false;
+    }
+    config.settings.default_account_id = Some(id.to_string());
+    true
+}
+
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -407,5 +417,20 @@ mod tests {
         assert_eq!(deletable_config_dir(&c, "~/gone", &h), Ok(None));
         let _ = std::fs::remove_dir_all(&h);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn a_started_chat_remembers_its_account() {
+        let h = home("last");
+        let mut c = default_config();
+        let a = add_account(&mut c, "A", "#7c5cff", AgentCli::Claude, &h).unwrap();
+        let b = add_account(&mut c, "B", "#2dd4bf", AgentCli::Codex, &h).unwrap();
+        assert_eq!(c.settings.default_account_id.as_deref(), Some(a.as_str()));
+        assert!(remember_last_account(&mut c, &b));
+        assert_eq!(c.settings.default_account_id.as_deref(), Some(b.as_str()));
+        assert!(!remember_last_account(&mut c, &b));
+        assert!(!remember_last_account(&mut c, "gone"));
+        assert_eq!(c.settings.default_account_id.as_deref(), Some(b.as_str()));
+        let _ = std::fs::remove_dir_all(&h);
     }
 }

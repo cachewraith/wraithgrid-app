@@ -1,72 +1,182 @@
-//! Settings → Web access (#194, `RelayAccessRow.tsx`): the on switch, the paired browsers with
-//! Remove (a second click: their keys go on the server too), and Pair a browser, whose one-time
-//! link shows here until a browser claims it or it runs out. The host is `shell/web.rs`.
+//! Settings → Web access (#194, #245, `RelayAccessRow.tsx`): the on switch, tool approvals from
+//! paired browsers (off by default: a switch with its warning, then which tools), the paired
+//! browsers as cards with Remove (a second click: their keys go on the server too), and Pair a
+//! browser, whose one-time link shows in a dialog until a browser claims it or it runs out.
+//! Hidden while signed out. The host is `shell/web.rs`.
 
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_relay::wire::WebApprovals;
 
-use super::{error_text, faint, ghost_button, hair, hint_owned, row, small_button, z};
+use super::screen::{dialog_foot, dialog_layer, seg_item, seg_track};
+use super::{error_text, hint_owned, row, z};
 use super::{SettingsEvent, SettingsView};
+use crate::page::{btn, icon_btn, pal, Btn};
 use crate::switch::Switch;
 use crate::web_access::{WebAction, WebStatus};
+
+/// The tools a paired browser may approve, as the scope's choices say them.
+const SCOPES: [(WebApprovals, &str); 2] = [
+    (WebApprovals::All, "Every tool"),
+    (WebApprovals::Files, "Only file reads and edits"),
+];
+
+/// The row's explanation; its last words say where tool approvals are answered.
+fn explain(a: WebApprovals) -> &'static str {
+    if a == WebApprovals::Off {
+        "Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes messages on but can't read them. Tool approvals stay on this computer."
+    } else {
+        "Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes messages on but can't read them. Paired browsers can answer tool approvals too."
+    }
+}
+
+/// The pairing link's time left as `m:ss`.
+fn left_text(ms: i64) -> String {
+    let secs = ms.max(0) / 1000;
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
 
 impl SettingsView {
     fn web(&mut self, a: WebAction, cx: &mut Context<Self>) {
         cx.emit(SettingsEvent::Web(a));
     }
 
-    pub(super) fn web_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// Debug builds (`WRAITHGRID_OPEN=web-pair`): the pairing dialog, as after Pair.
+    pub fn show_web_pairing(&mut self) {
+        self.web_pairing = true;
+    }
+
+    /// The pairing dialog closed: its link is cancelled (`cancelPair`).
+    pub(super) fn web_close_pairing(&mut self, cx: &mut Context<Self>) {
+        self.web_pairing = false;
+        self.web_copied = false;
+        self.web(WebAction::CancelLink, cx);
+    }
+
+    pub(super) fn web_row(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let s = cx.try_global::<WebStatus>().cloned().unwrap_or_default();
-        let base = row(
-            "Web access",
-            "Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes messages on but can't read them. Tool approvals stay on this computer.",
-            cx,
-        );
         if !s.signed_in {
-            return base
-                .child(hint_owned(
-                    "Sign in to Wraithgrid to use web access.".into(),
-                    cx,
-                ))
-                .into_any_element();
+            self.web_pairing = false;
+            return div().into_any_element();
         }
+        // Pair asked and the server said no: no dialog, the error shows under the button.
+        if self.web_pairing && !s.pairing && s.link.is_none() && s.claimed.is_none() {
+            self.web_pairing = false;
+        }
+        let p = pal(cx);
         let accent = crate::theme::accent(cx);
         let on = s.enabled;
+        let base = row("Web access", explain(s.approvals), cx);
         let enable = Switch::new("web-on")
             .color(accent)
             .checked(on)
             .label("Allow paired browsers")
             .on_click(cx.listener(|this, v: &bool, _, cx| this.web(WebAction::Enable(*v), cx)));
 
-        let hair = hair(cx);
-        let ok = cx.theme().success;
-        let faint = faint(cx);
+        // `.relay-approve`: the opt-in, what it means, then which tools.
+        let approve_on = s.approvals != WebApprovals::Off;
+        let approvals = div()
+            .id("web-approve")
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(z(8.))
+            .pt(z(10.))
+            .border_t_1()
+            .border_color(p.hair)
+            .child(
+                Switch::new("web-approve-on")
+                    .color(accent)
+                    .checked(approve_on)
+                    .label("Allow tool approvals from the web")
+                    .on_click(cx.listener(|this, v: &bool, _, cx| {
+                        let a = if *v {
+                            WebApprovals::All
+                        } else {
+                            WebApprovals::Off
+                        };
+                        this.web(WebAction::Approvals(a), cx)
+                    })),
+            )
+            .child(
+                // `.relay-warn` (`.on`: a warning box).
+                div()
+                    .id("web-approve-warn")
+                    .max_w(z(420.))
+                    .text_size(z(12.5))
+                    .line_height(relative(1.45))
+                    .text_color(if approve_on { p.tx } else { p.mu })
+                    .when(approve_on, |d| {
+                        d.py(z(8.))
+                            .px(z(10.))
+                            .rounded(z(8.))
+                            .border_1()
+                            .border_color(p.warn.opacity(0.45))
+                            .bg(p.warn.opacity(0.09))
+                    })
+                    .child(
+                        "Allow in a paired browser runs that command or edit on this computer, as if you pressed it here. Turn this on only if you trust every browser paired below. Full access and Auto can still be switched on only here.",
+                    ),
+            )
+            .when(approve_on, |d| {
+                d.child(
+                    seg_track(cx)
+                        .id("web-approve-scope")
+                        .role(Role::RadioGroup)
+                        .aria_label("Tools the web may approve")
+                        .children(SCOPES.iter().map(|&(a, label)| {
+                            seg_item(
+                                SharedString::from(format!("web-scope-{label}")),
+                                label,
+                                s.approvals == a,
+                                cx,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.web(WebAction::Approvals(a), cx)
+                            }))
+                        })),
+                )
+            })
+            .when(s.approvals == WebApprovals::Files, |d| {
+                d.child(hint_owned(
+                    "Commands, web fetches and agents still ask here.".into(),
+                    cx,
+                ))
+            });
+
+        // `.relay-list li`: each paired browser on a bordered card.
         let paired: Vec<AnyElement> = s
             .paired
             .iter()
-            .map(|p| {
-                let live = p.online && s.connected;
-                let asking = self.web_confirm.as_deref() == Some(p.id.as_str());
-                let id = p.id.clone();
-                let state = if !p.confirmed {
+            .map(|b| {
+                let live = b.online && s.connected;
+                let asking = self.web_confirm.as_deref() == Some(b.id.as_str());
+                let id = b.id.clone();
+                let state = if !b.confirmed {
                     "Confirming…"
                 } else if live {
                     "Online"
                 } else {
                     "Offline"
                 };
-                let remove = if asking {
-                    small_button(
-                        SharedString::from(format!("web-rm-{id}")),
-                        "Click to remove",
-                        true,
-                        cx,
-                    )
-                    .text_color(cx.theme().danger)
-                } else {
-                    ghost_button(SharedString::from(format!("web-rm-{id}")), "Remove", cx)
-                }
+                // Its keys are revoked on the server too: a second click, no Undo. A click
+                // anywhere else takes the first one back.
+                let remove = btn(
+                    SharedString::from(format!("web-rm-{id}")),
+                    if asking { "Click to remove" } else { "Remove" },
+                    None,
+                    if asking { Btn::Danger } else { Btn::Ghost },
+                    false,
+                    true,
+                    cx,
+                )
+                .when(asking, |d| {
+                    d.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.web_confirm = None;
+                        cx.notify();
+                    }))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this.web_confirm.as_deref() == Some(id.as_str()) {
                         this.web_confirm = None;
@@ -77,72 +187,181 @@ impl SettingsView {
                     }
                 }));
                 div()
+                    .id(SharedString::from(format!("web-paired-{}", b.id)))
+                    .role(Role::ListItem)
+                    .w_full()
                     .flex()
                     .items_center()
                     .gap(z(10.))
                     .py(z(6.))
-                    .border_t_1()
-                    .border_color(hair)
-                    .child(div().size(z(7.)).rounded_full().flex_none().bg(if live {
-                        ok
+                    .px(z(10.))
+                    .rounded(z(8.))
+                    .border_1()
+                    .border_color(p.line)
+                    .child(div().size(z(8.)).rounded_full().flex_none().bg(if live {
+                        p.ok
                     } else {
-                        faint.opacity(0.5)
+                        p.fa
                     }))
-                    .child(div().text_size(z(13.)).child(p.name.clone()))
-                    .child(div().flex_1().text_xs().text_color(faint).child(state))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_size(z(13.))
+                            .child(b.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(z(13.))
+                            .text_color(p.fa)
+                            .child(state),
+                    )
                     .child(remove)
                     .into_any_element()
             })
             .collect();
 
-        let link = s.link.clone().map(|(url, until)| {
-            let left = until.map(|t| t - wraithgrid_relay::messages::now_ms());
-            if left.is_some_and(|l| l <= 0) {
-                return div()
-                    .flex()
-                    .items_center()
-                    .gap(z(8.))
-                    .child(hint_owned(
-                        "This code has expired. Pair again for a new one.".into(),
-                        cx,
-                    ))
-                    .child(ghost_button("web-link-close", "Close", cx).on_click(
-                        cx.listener(|this, _, _, cx| this.web(WebAction::CancelLink, cx)),
-                    ))
-                    .into_any_element();
-            }
-            let open_url = url.clone();
-            let copy_url = url.clone();
-            let countdown = left.map_or_else(String::new, |l| {
-                let secs = l / 1000;
-                format!(" for {}:{:02}", secs / 60, secs % 60)
-            });
+        let busy = s.pairing;
+        let can_pair = on && !busy;
+        let pair = btn(
+            "web-pair",
+            if busy {
+                "Getting a code…"
+            } else {
+                "Pair a browser"
+            },
+            None,
+            Btn::Plain,
+            false,
+            can_pair,
+            cx,
+        )
+        .when(can_pair, |b| {
+            b.on_click(cx.listener(|this, _, _, cx| {
+                this.web_copied = false;
+                this.web_pairing = true;
+                this.web(WebAction::Pair, cx)
+            }))
+        });
+        let dialog = (self.web_pairing && !busy)
+            .then(|| self.web_pair_dialog(&s, window, cx))
+            .flatten();
+
+        base.child(
+            // `.ctl.relay`: one column, 10 between its parts.
             div()
-                .id("web-link")
-                .role(Role::Group)
-                .aria_label("Pairing link")
                 .flex()
                 .flex_col()
-                .gap(z(8.))
-                .p(z(12.))
-                .rounded(z(8.))
-                .border_1()
-                .border_color(hair)
-                .child(div().text_size(z(13.)).child(
-                    "Open this link in the browser where you're signed in to the same Wraithgrid account, then press Pair there.",
-                ))
+                .items_start()
+                .gap(z(10.))
+                .child(enable)
+                .when(on, |d| d.child(approvals))
+                .when(!paired.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .id("web-paired")
+                            .role(Role::List)
+                            .aria_label("Paired browsers")
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .gap(z(6.))
+                            .children(paired),
+                    )
+                })
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
+                        .items_center()
+                        .gap(z(10.))
+                        .child(pair)
+                        .when(on && !s.connected && !s.paired.is_empty(), |d| {
+                            d.child(hint_owned("Connecting to the relay…".into(), cx))
+                        }),
+                )
+                .when_some(s.error.clone(), |d, e| d.child(error_text(e, cx))),
+        )
+        .children(dialog)
+        .into_any_element()
+    }
+
+    /// `PairDialog`: the one-time link (open it, or copy it from its read-only field) and its
+    /// countdown; once a browser claims it, who; or that it ran out.
+    fn web_pair_dialog(
+        &mut self,
+        s: &WebStatus,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let p = pal(cx);
+        let claimed = s.claimed.clone().filter(|_| s.link.is_none());
+        let link = s.link.clone().and_then(|(url, until)| {
+            let left = until.map(|t| t - wraithgrid_relay::messages::now_ms());
+            (left.is_none_or(|l| l > 0)).then_some((url, left))
+        });
+        if claimed.is_none() && link.is_none() && s.link.is_none() {
+            return None;
+        }
+        let text = |t: String| div().text_size(z(13.)).line_height(relative(1.5)).child(t);
+        let mut body = div()
+            .id("pair-body")
+            .pt(z(16.))
+            .px(z(24.))
+            .pb(z(24.))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(z(12.));
+        if let Some(name) = &claimed {
+            let confirming = s.paired.iter().any(|b| &b.name == name && !b.confirmed);
+            body = body.child(text(if confirming {
+                format!("Paired with {name}… confirming. It can chat with this computer's projects now.")
+            } else {
+                format!("Paired with {name}. It can chat with this computer's projects now.")
+            }));
+        } else if let Some((url, left)) = link {
+            let (open_url, copy_url) = (url.clone(), url.clone());
+            let countdown = left.map_or_else(String::new, |l| format!(", for {}", left_text(l)));
+            body = body
+                .child(div().text_size(z(13.)).text_color(p.mu).child(
+                    "Open this link in the browser where you're signed in to the same Wraithgrid account, then press Pair there.",
+                ))
+                .child(
+                    btn("pair-open", "Open in browser", Some("Globe"), Btn::Primary, false, true, cx)
+                        .on_click(move |_, _, cx| cx.open_url(&open_url)),
+                )
+                .child(
+                    // `.pair-link`: the link in a read-only field, and Copy link.
+                    div()
+                        .w_full()
+                        .flex()
                         .gap(z(8.))
-                        .child(small_button("web-open", "Open in browser", true, cx).on_click(
-                            move |_, _, cx| cx.open_url(&open_url),
-                        ))
                         .child(
-                            small_button(
-                                "web-copy",
+                            div()
+                                .id("pair-link")
+                                .role(Role::TextInput)
+                                .aria_label("Pairing link")
+                                .flex_1()
+                                .min_w(px(0.))
+                                .h(z(32.))
+                                .px(z(10.))
+                                .flex()
+                                .items_center()
+                                .rounded(z(8.))
+                                .bg(p.fill)
+                                .text_size(z(13.))
+                                .text_color(p.mu)
+                                .child(div().min_w(px(0.)).truncate().child(url)),
+                        )
+                        .child(
+                            btn(
+                                "pair-copy",
                                 if self.web_copied { "Copied" } else { "Copy link" },
+                                Some("Copy"),
+                                Btn::Plain,
+                                false,
                                 true,
                                 cx,
                             )
@@ -151,74 +370,88 @@ impl SettingsView {
                                 this.web_copied = true;
                                 cx.notify();
                             })),
-                        )
-                        .child(ghost_button("web-cancel", "Cancel", cx).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.web_copied = false;
-                                this.web(WebAction::CancelLink, cx)
-                            },
-                        ))),
+                        ),
                 )
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(faint)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(url),
-                )
-                .child(hint_owned(
-                    format!(
-                        "Waiting for the browser… the code works once{countdown}. Anyone with it could pair while signed in to your account: don't share it."
-                    ),
-                    cx,
-                ))
-                .into_any_element()
-        });
-
-        let pairing_busy = s.link.is_some();
-        base.child(enable)
-            .when(!paired.is_empty(), |d| {
-                d.child(
-                    div()
-                        .id("web-paired")
-                        .role(Role::List)
-                        .aria_label("Paired browsers")
-                        .flex()
-                        .flex_col()
-                        .children(paired),
-                )
-            })
-            .when_some(s.claimed.clone(), |d, name| {
-                let confirming = s.paired.iter().any(|p| p.name == name && !p.confirmed);
-                d.child(div().text_size(z(13.)).child(if confirming {
-                    format!("Paired with {name}… confirming.")
-                } else {
-                    format!("Paired with {name}. It can chat with this computer's projects now.")
-                }))
-            })
-            .when_some(link, |d, l| d.child(l))
+                        .id("pair-wait")
+                        .role(Role::Status)
+                        .text_size(z(12.5))
+                        .line_height(relative(1.5))
+                        .text_color(p.fa)
+                        .child(format!(
+                            "Waiting for the browser… the code works once{countdown}. Anyone with it could pair while signed in to your account: don't share it."
+                        )),
+                );
+        } else {
+            body = body.child(text(
+                "This code has expired. Close and pair again for a new one.".into(),
+            ));
+        }
+        let head = div()
+            .pt(z(24.))
+            .pb(z(8.))
+            .px(z(24.))
+            .flex()
+            .items_center()
+            .gap(z(8.))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(z(10.))
-                    .when(!pairing_busy, |d| {
-                        d.child(
-                            small_button("web-pair", "Pair a browser", on, cx).when(on, |b| {
-                                b.on_click(cx.listener(|this, _, _, cx| {
-                                    this.web_copied = false;
-                                    this.web(WebAction::Pair, cx)
-                                }))
-                            }),
-                        )
-                    })
-                    .when(on && !s.connected && !s.paired.is_empty(), |d| {
-                        d.child(hint_owned("Connecting to the relay…".into(), cx))
-                    }),
+                    .flex_1()
+                    .text_size(z(17.))
+                    .line_height(relative(1.4))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Pair a browser"),
             )
-            .when_some(s.error.clone(), |d, e| d.child(error_text(e, cx)))
-            .into_any_element()
+            .child(
+                icon_btn("pair-x", "Close", "Close", cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.web_close_pairing(cx))),
+            );
+        let foot = dialog_foot().child(
+            btn(
+                "pair-done",
+                if claimed.is_some() { "Done" } else { "Close" },
+                None,
+                Btn::Primary,
+                false,
+                true,
+                cx,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.web_close_pairing(cx))),
+        );
+        Some(dialog_layer(
+            "pair-dlg",
+            "Pair a browser",
+            440.,
+            vec![
+                head.into_any_element(),
+                body.into_any_element(),
+                foot.into_any_element(),
+            ],
+            cx.listener(|this, _, _, cx| this.web_close_pairing(cx)),
+            window,
+            cx,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{explain, left_text};
+    use wraithgrid_relay::wire::WebApprovals;
+
+    #[test]
+    fn the_row_says_where_approvals_are_answered() {
+        assert!(explain(WebApprovals::Off).ends_with("Tool approvals stay on this computer."));
+        assert!(explain(WebApprovals::Files)
+            .ends_with("Paired browsers can answer tool approvals too."));
+        assert!(explain(WebApprovals::All).ends_with("answer tool approvals too."));
+    }
+
+    #[test]
+    fn the_link_counts_down_in_minutes_and_seconds() {
+        assert_eq!(left_text(600_000), "10:00");
+        assert_eq!(left_text(61_500), "1:01");
+        assert_eq!(left_text(-5), "0:00");
     }
 }

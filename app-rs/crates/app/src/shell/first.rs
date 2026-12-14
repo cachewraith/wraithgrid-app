@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use gpui_kit::*;
-use wraithgrid_core::paths::{contract_home, home_dir, resolve_user_path, worktrees_root};
+use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
 use wraithgrid_core::types::PaneView;
 use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
 use wraithgrid_usage::format::{fmt_until, local_hhmm};
@@ -225,11 +225,12 @@ impl Shell {
         let dir = resolve_user_path(&cwd, &home);
         let slug = crate::chat_view::chat_slug(&text);
         let id = pane_id.to_string();
+        let chosen = self.worktree_folder();
         cx.spawn_in(window, async move |this, cx| {
             let made = cx
                 .background_executor()
                 .spawn(async move {
-                    let (git, root) = (GitCli::default(), worktrees_root(&home));
+                    let (git, root) = (GitCli::default(), new_worktrees_root(&home, &chosen)?);
                     let mut last = Err("Could not create the worktree.".to_string());
                     for n in 1..=20 {
                         let branch = if n == 1 {

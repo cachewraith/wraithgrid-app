@@ -129,6 +129,8 @@ struct Picker {
 pub(super) enum Act {
     NewChat(String),
     Preview(String),
+    /// Run a project action (project, action) in a new terminal (#226).
+    RunAction(String, String),
     StartTeam(String),
     StopTeam(String),
     Rename(String),
@@ -2292,7 +2294,19 @@ impl Shell {
                     .icon(crate::icons::react("Globe", z(14.), p.mu).unwrap_or_else(svg)),
             );
         }
-        items.push(MenuItem::new("Rename", Act::Rename(ws.into())).icon(g(Glyph::Rename)));
+        // Project actions: each opens a terminal in the project's folder that runs it (#226).
+        for (i, a) in w.actions.iter().enumerate() {
+            items.push(MenuItem {
+                heading: (i == 0).then_some("Actions"),
+                divider: i == 0,
+                ..MenuItem::new(a.name.clone(), Act::RunAction(ws.into(), a.id.clone()))
+                    .icon(g(Glyph::Terminal))
+            });
+        }
+        items.push(MenuItem {
+            divider: !w.actions.is_empty(),
+            ..MenuItem::new("Rename", Act::Rename(ws.into())).icon(g(Glyph::Rename))
+        });
         items.push(
             MenuItem::new("Change icon", Act::Icon(ws.into()))
                 .icon(project_icon(&w.icon, 14., p.mu)),
@@ -2592,6 +2606,7 @@ impl Shell {
         match act {
             Act::NewChat(ws) => self.side_new_chat(ws, window, cx),
             Act::Preview(ws) => self.open_preview(&ws, window, cx),
+            Act::RunAction(ws, id) => self.run_project_action(&ws, &id, window, cx),
             Act::StartTeam(ws) => self.start_team(ws, None, false, window, cx),
             Act::StopTeam(ws) => self.stop_team(ws, false, window, cx),
             Act::Rename(ws) => self.start_rename(ws, window, cx),

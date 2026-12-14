@@ -52,6 +52,7 @@ use crate::usage_view::{UsageView, UsageViewEvent};
 use icons::{glyph, small, z, Glyph};
 
 mod account;
+mod actions_button;
 mod alerts;
 mod auto_switch;
 mod bench;
@@ -197,6 +198,8 @@ pub struct Shell {
     git_heads: HashMap<String, wraithgrid_git::GitStatus>,
     /// The top bar's Git menu, while open (#162).
     git_menu: Option<git_button::GitMenu>,
+    /// The Actions button's menu, while open (#226).
+    actions_menu: actions_button::ActionsMenu,
     sidebar: sidebar::SidebarState,
     /// usage.json, shared with the poll; and the latest limits per account.
     usage: Arc<std::sync::Mutex<wraithgrid_usage::store::UsageStore>>,
@@ -321,6 +324,7 @@ impl Shell {
             changes: None,
             git_heads: HashMap::new(),
             git_menu: None,
+            actions_menu: Default::default(),
             sidebar: Default::default(),
             usage: Arc::new(std::sync::Mutex::new(
                 wraithgrid_usage::store::UsageStore::new(
@@ -897,6 +901,14 @@ impl Shell {
                     if let Some(on) = worktree_panes {
                         this.remember_worktree_panes(*on, cx);
                     }
+                    // The next chat without a project account starts with this one (#174).
+                    if let Some(id) = account.as_ref().filter(|id| {
+                        this.config().settings.default_account_id.as_ref() != Some(*id)
+                    }) {
+                        this.update(cx, |c| {
+                            wraithgrid_core::accounts::remember_last_account(c, id);
+                        });
+                    }
                     let shell = account.is_none();
                     let id = this.add_pane(
                         None,
@@ -1060,6 +1072,9 @@ impl Shell {
                     }
                     PaletteCommand::Layout(p) => this.apply_preset(p, cx),
                     PaletteCommand::SwitchProject => return this.open_switcher(window, cx),
+                    PaletteCommand::RunAction { workspace, action } => {
+                        this.run_project_action(&workspace, &action, window, cx)
+                    }
                 }
                 this.close_modal(window, cx);
             },
@@ -1147,6 +1162,10 @@ impl Shell {
                 self.open_project_page(ws, window, cx)
             }
             Ok("shortcuts") => self.toggle_shortcuts(window, cx),
+            Ok("actions-menu") => self.open_actions_from_env(window, cx),
+            Ok(what @ ("web" | "web-pair")) => {
+                self.open_web_from_env(what == "web-pair", window, cx)
+            }
             Ok("profile") => self.open_profile(window, cx),
             Ok("feedback") => self.open_feedback(window, cx),
             // `account-picker:<default|codex|search|limit|switch>`: the first chat's account
@@ -4846,6 +4865,7 @@ impl Shell {
         let after: Vec<AnyElement> = if solo {
             let mut v: Vec<AnyElement> = self.hidden_chip(hidden, cx).into_iter().collect();
             v.extend(self.git_button(window, cx));
+            v.extend(self.actions_button(true, window, cx));
             v
         } else if !chat {
             self.branch_chip(pane, compact, cx).into_iter().collect()

@@ -9,7 +9,7 @@ use gpui_kit::*;
 use wraithgrid_chat::ItemLevel;
 use wraithgrid_core::config::{Pane, TeamAgent};
 use wraithgrid_core::layout::auto_grid;
-use wraithgrid_core::paths::{contract_home, home_dir, resolve_user_path, worktrees_root};
+use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
 use wraithgrid_core::types::{PaneView, TEAM_MAX};
 use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
 
@@ -197,11 +197,13 @@ impl Shell {
             .iter()
             .map(|a| (a.folder == "worktree", team_branch(&a.role)))
             .collect();
+        let chosen = self.worktree_folder();
         cx.spawn_in(window, async move |this, cx| {
             let cwds = cx
                 .background_spawn(async move {
                     let home = home_dir();
-                    let (git, root) = (GitCli::default(), worktrees_root(&home));
+                    let git = GitCli::default();
+                    let root = new_worktrees_root(&home, &chosen);
                     let dir = resolve_user_path(&base, &home);
                     folders
                         .into_iter()
@@ -209,8 +211,10 @@ impl Shell {
                             if !worktree {
                                 return (base.clone(), None);
                             }
-                            match add_worktree(&git, &dir, &branch, &root, true, WorktreeFrom::New)
-                            {
+                            let made = root.clone().and_then(|root| {
+                                add_worktree(&git, &dir, &branch, &root, true, WorktreeFrom::New)
+                            });
+                            match made {
                                 Ok(d) => (
                                     contract_home(
                                         &d.to_string_lossy(),
