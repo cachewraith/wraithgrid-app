@@ -38,6 +38,8 @@ const RAIL_W: f32 = 52.0;
 const DEFAULT_ICON: &str = "ms:folder";
 /// Enough icons to browse; typing finds the rest.
 const PICKER_MAX: usize = 140;
+/// The icon picker's grid columns (`.pip-grid`).
+const PICKER_COLS: usize = 7;
 
 /// `--side-t`: the fold's width and its content's fade (sidebar.css).
 const SIDE_T: u64 = 120;
@@ -115,6 +117,10 @@ struct Picker {
     general: bool,
     query: Entity<InputState>,
     suggested: Vec<String>,
+    /// The grid, for the arrow keys; `cursor` is the cell they are on (suggested, then shown).
+    grid: FocusHandle,
+    cursor: usize,
+    scroll: ScrollHandle,
     _sub: Subscription,
 }
 
@@ -695,6 +701,19 @@ fn read_markers(dir: &Path) -> HashMap<&'static str, String> {
         .collect()
 }
 
+/// Where an arrow key moves the picker's cursor over `len` cells (`ProjectIconPicker`'s
+/// `move`): one cell left/right, a row of 7 up/down, kept inside the list.
+fn picker_step(cursor: usize, len: usize, key: &str) -> Option<usize> {
+    let step: isize = match key {
+        "right" => 1,
+        "left" => -1,
+        "down" => PICKER_COLS as isize,
+        "up" => -(PICKER_COLS as isize),
+        _ => return None,
+    };
+    (len > 0).then(|| (cursor as isize + step).clamp(0, len as isize - 1) as usize)
+}
+
 /// The picker's icons for a tab, filtered (`iconNames`, sorted by name).
 fn picker_icons(general: bool, query: &str) -> Vec<String> {
     let q = query
@@ -920,7 +939,7 @@ impl Shell {
         let menu = self.side_menu_layer(viewport, window, cx);
         let chat_menu = self.chat_menu_layer(viewport, window, cx);
         let undo = self.undo_layer(viewport, cx);
-        let picker = self.icon_picker_layer(viewport, cx);
+        let picker = self.icon_picker_layer(viewport, window, cx);
         let reorder = self.reorder_frame(window, cx);
         let holding = self.sidebar.reorder.dragging();
         let dragging = self.sidebar.drag_width.is_some();
@@ -2658,8 +2677,11 @@ impl Shell {
             (None, dir) => suggest_icons(&read_markers(&resolve_user_path(dir, &home_dir()))),
         };
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search icons"));
-        let sub = cx.subscribe_in(&query, window, |_, _, e: &InputEvent, _, cx| {
+        let sub = cx.subscribe_in(&query, window, |this, _, e: &InputEvent, _, cx| {
             if matches!(e, InputEvent::Change) {
+                if let Some(pk) = this.sidebar.picker.as_mut() {
+                    pk.cursor = 0;
+                }
                 cx.notify();
             }
         });
@@ -2669,6 +2691,9 @@ impl Shell {
             general: false,
             query,
             suggested,
+            grid: cx.focus_handle(),
+            cursor: 0,
+            scroll: ScrollHandle::new(),
             _sub: sub,
         });
         cx.notify();
@@ -2685,13 +2710,79 @@ impl Shell {
         cx.notify();
     }
 
+    /// The picker's cells in grid order: the suggested ones (no query), then the tab's.
+    fn picker_cells(&self, cx: &App) -> (Vec<String>, Vec<String>) {
+        let Some(pk) = self.sidebar.picker.as_ref() else {
+            return (vec![], vec![]);
+        };
+        let query = pk.query.read(cx).value().to_string();
+        let suggested = if query.trim().is_empty() {
+            pk.suggested.clone()
+        } else {
+            vec![]
+        };
+        (suggested, picker_icons(pk.general, &query))
+    }
+
+    /// Keys in the picker (`ProjectIconPicker`): ArrowDown from the search goes to the grid,
+    /// arrows move through it 7 to a row, Enter (or Space) picks.
+    fn picker_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let (suggested, shown) = self.picker_cells(cx);
+        let Some(pk) = self.sidebar.picker.as_mut() else {
+            return;
+        };
+        let key = e.keystroke.key.as_str();
+        let len = suggested.len() + shown.len();
+        if !pk.grid.is_focused(window) {
+            if key == "down" && pk.query.focus_handle(cx).is_focused(window) && len > 0 {
+                pk.cursor = 0;
+                pk.scroll.scroll_to_item(0);
+                window.focus(&pk.grid, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }
+            return;
+        }
+        let at = pk.cursor.min(len.saturating_sub(1));
+        if matches!(key, "enter" | "space") {
+            if let Some(id) = suggested.into_iter().chain(shown).nth(at) {
+                self.pick_icon(id, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        let Some(next) = picker_step(at, len, key) else {
+            return;
+        };
+        pk.cursor = next;
+        // The body's children: the suggested heading and rows, then the tab's heading and rows.
+        let ns = suggested.len();
+        let row = if next == 0 {
+            0
+        } else if next < ns {
+            1 + next / PICKER_COLS
+        } else {
+            let base = if ns > 0 {
+                2 + ns.div_ceil(PICKER_COLS)
+            } else {
+                1
+            };
+            base + (next - ns) / PICKER_COLS
+        };
+        pk.scroll.scroll_to_item(row);
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     /// Change a project's icon (`ProjectIconPicker`): search, Tech / General, icons suggested
-    /// from the folder, Remove icon.
+    /// from the folder, Remove icon. Arrows move through the grid, Enter picks, Esc closes.
     fn icon_picker_layer(
         &mut self,
         viewport: Size<Pixels>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let (suggested, shown) = self.picker_cells(cx);
         let picker = self.sidebar.picker.as_ref()?;
         let w = self
             .config()
@@ -2700,47 +2791,77 @@ impl Shell {
             .find(|w| w.id == picker.ws)?
             .clone();
         let p = pal(cx);
+        // On a dialog `--hover`, `--sel` and `--line` are the text colour's fills (parts.css).
+        let (hover, sel, line) = (p.tx.opacity(0.06), p.tx.opacity(0.105), p.tx.opacity(0.08));
         let query = picker.query.read(cx).value().to_string();
         let general = picker.general;
-        let shown = picker_icons(general, &query);
-        let suggested = if query.trim().is_empty() {
-            picker.suggested.clone()
-        } else {
-            vec![]
-        };
         let input = picker.query.clone();
-        let cell = |id: String, cx: &mut Context<Self>| {
+        let (grid_focus, scroll) = (picker.grid.clone(), picker.scroll.clone());
+        let len = suggested.len() + shown.len();
+        // The cell the arrows are on: filled like a hovered one while the grid has focus.
+        let at = grid_focus
+            .is_focused(window)
+            .then(|| picker.cursor.min(len.saturating_sub(1)));
+        let ns = suggested.len();
+        let cell = |ix: usize, id: String, cx: &mut Context<Self>| {
             let on = w.icon == id;
             let (tip, pick) = (icon_label(&id), id.clone());
             div()
                 .id(SharedString::from(format!("pip-{id}")))
                 .a11y_toggle(tip.clone(), on)
-                .size(z(40.))
+                .flex_1()
+                .min_w(px(0.))
+                .h(z(40.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(z(8.))
                 .cursor_pointer()
-                .when(on, |d| d.bg(p.sel))
-                .hover(|s| s.bg(p.raise))
+                .when(on, |d| d.bg(sel))
+                .when(at == Some(ix) && !on, |d| d.bg(hover))
+                .hover(|s| s.bg(hover))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .child(project_icon(&id, 20., p.mu))
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_icon(pick.clone(), cx)))
+                .into_any_element()
         };
-        let grid = |ids: Vec<String>, cx: &mut Context<Self>| {
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(z(2.))
-                .children(ids.into_iter().map(|id| cell(id, cx)).collect::<Vec<_>>())
+        // `.pip-grid`: 7 equal columns 2px apart; each row is one child of the body, so the
+        // arrows can scroll it into view.
+        let rows = |first: usize, ids: Vec<String>, cx: &mut Context<Self>| {
+            let mut out = vec![];
+            for (r, chunk) in ids.chunks(PICKER_COLS).enumerate() {
+                let start = first + r * PICKER_COLS;
+                let mut cells: Vec<AnyElement> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(i, id)| cell(start + i, id.clone(), cx))
+                    .collect();
+                cells.extend(
+                    (chunk.len()..PICKER_COLS)
+                        .map(|_| div().flex_1().min_w(px(0.)).into_any_element()),
+                );
+                out.push(
+                    div()
+                        .flex()
+                        .gap(z(2.))
+                        .px(z(10.))
+                        .pb(z(2.))
+                        .children(cells)
+                        .into_any_element(),
+                );
+            }
+            out
         };
+        // `.pip-sec`.
         let section = |t: &'static str| {
             div()
-                .pt(z(8.))
+                .pt(z(10.))
                 .pb(z(4.))
+                .px(z(14.))
                 .text_size(z(11.5))
                 .text_color(p.fa)
                 .child(t)
+                .into_any_element()
         };
         let tab = |id: &'static str, label: &'static str, on: bool, cx: &mut Context<Self>| {
             div()
@@ -2752,13 +2873,14 @@ impl Shell {
                 .py(z(4.))
                 .rounded(z(6.))
                 .cursor_pointer()
-                .text_color(if on { p.tx } else { p.mu })
-                .when(on, |d| d.bg(p.sel))
-                .hover(|s| s.bg(p.raise))
+                .text_size(z(12.5))
+                .text_color(if on { p.tx } else { p.fa })
+                .when(on, |d| d.bg(sel))
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(pk) = this.sidebar.picker.as_mut() {
                         pk.general = id == "pip-general";
+                        pk.cursor = 0;
                     }
                     cx.notify();
                 }))
@@ -2770,12 +2892,13 @@ impl Shell {
             icon_label(&w.icon)
         };
         let has_icon = !w.icon.is_empty();
-        let suggested_el = (!suggested.is_empty()).then(|| {
-            div()
-                .child(section("Suggested from the folder"))
-                .child(grid(suggested, cx))
-        });
-        let shown_el = grid(shown, cx);
+        let mut body: Vec<AnyElement> = vec![];
+        if !suggested.is_empty() {
+            body.push(section("Suggested from the folder"));
+            body.extend(rows(0, suggested, cx));
+        }
+        body.push(section(if general { "General" } else { "Tech" }));
+        body.extend(rows(ns, shown, cx));
         let tech_tab = tab("pip-tech", "Tech", !general, cx);
         let general_tab = tab("pip-general", "General", general, cx);
         Some(
@@ -2799,20 +2922,22 @@ impl Shell {
                             }),
                         )
                         .child(
+                            // `.dlg.pip`: min(380px, 100vw - 32px), no padding.
                             div()
                                 .id("pip")
-                                .w(z(372.))
+                                .a11y_dialog(format!("Icon for {}", w.name))
+                                .w(z(380.))
+                                .max_w(viewport.width - px(32.))
                                 .max_h(viewport.height - px(140.))
                                 .flex()
                                 .flex_col()
                                 .rounded(z(12.))
-                                .border_1()
-                                .border_color(p.line)
                                 .bg(p.panel)
-                                .shadow_lg()
+                                .shadow(crate::page::pop_shadow(cx))
                                 .text_size(z(13.))
                                 .text_color(p.tx)
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .capture_key_down(cx.listener(Self::picker_key))
                                 .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                                     if e.keystroke.key == "escape" {
                                         this.sidebar.picker = None;
@@ -2821,68 +2946,95 @@ impl Shell {
                                     }
                                 }))
                                 .child(
+                                    // `.pip-search`: 42px, a hairline under it.
                                     div()
-                                        .p(z(12.))
-                                        .pb(z(6.))
+                                        .flex_none()
+                                        .h(z(42.))
+                                        .px(z(14.))
                                         .flex()
                                         .items_center()
                                         .gap(z(8.))
-                                        .child(glyph(Glyph::Search, 14., p.mu, p.panel))
-                                        .child(div().flex_1().child(Input::new(&input).small())),
+                                        .border_b_1()
+                                        .border_color(line)
+                                        .child(glyph(Glyph::Search, 14., p.fa, p.panel))
+                                        .child(div().flex_1().min_w(px(0.)).child(
+                                            Input::new(&input).appearance(false).px_0().small(),
+                                        )),
                                 )
                                 .child(
                                     div()
-                                        .px(z(12.))
+                                        .flex_none()
+                                        .pt(z(8.))
+                                        .px(z(10.))
                                         .flex()
-                                        .gap(z(4.))
+                                        .gap(z(2.))
                                         .child(tech_tab)
                                         .child(general_tab),
                                 )
                                 .child(
+                                    // `.pip-body`: up to 330px, then it scrolls.
                                     div()
                                         .id("pip-body")
+                                        .track_focus(&grid_focus)
+                                        .track_scroll(&scroll)
                                         .min_h(px(0.))
+                                        .max_h(z(330.))
                                         .overflow_y_scroll()
-                                        .px(z(12.))
-                                        .pb(z(8.))
-                                        .children(suggested_el)
-                                        .child(section(if general { "General" } else { "Tech" }))
-                                        .child(shown_el)
+                                        .children(body)
                                         .when(none, |d| {
-                                            d.child(div().py(z(12.)).text_color(p.fa).child(
-                                                format!("No icon matches “{}”.", query.trim()),
-                                            ))
+                                            d.child(
+                                                div()
+                                                    .mx(z(14.))
+                                                    .my(z(8.))
+                                                    .text_size(z(12.5))
+                                                    .text_color(p.fa)
+                                                    .child(format!(
+                                                        "No icon matches “{}”.",
+                                                        query.trim()
+                                                    )),
+                                            )
                                         }),
                                 )
                                 .child(
+                                    // `.pip-ft`: a quiet Remove icon, the current icon's name.
                                     div()
+                                        .flex_none()
+                                        .mt(z(10.))
                                         .flex()
                                         .items_center()
-                                        .justify_between()
-                                        .px(z(12.))
+                                        .gap(z(10.))
+                                        .px(z(14.))
                                         .py(z(10.))
                                         .border_t_1()
-                                        .border_color(p.line)
+                                        .border_color(line)
                                         .child(
                                             div()
                                                 .id("pip-remove")
                                                 .a11y_button("Remove icon")
-                                                .px(z(10.))
-                                                .py(z(4.))
-                                                .rounded(z(6.))
-                                                .border_1()
-                                                .border_color(p.line)
-                                                .when(!has_icon, |d| d.opacity(0.45))
+                                                .h(z(30.))
+                                                .px(z(13.))
+                                                .flex()
+                                                .items_center()
+                                                .rounded(z(8.))
+                                                .text_color(p.mu)
+                                                .when(!has_icon, |d| d.opacity(0.5))
                                                 .when(has_icon, |d| {
                                                     d.cursor_pointer()
-                                                        .hover(|s| s.bg(p.raise))
+                                                        .hover(|s| s.bg(hover).text_color(p.tx))
                                                         .on_click(cx.listener(|this, _, _, cx| {
                                                             this.pick_icon(String::new(), cx)
                                                         }))
                                                 })
                                                 .child("Remove icon"),
                                         )
-                                        .child(div().text_color(p.fa).child(current)),
+                                        .child(
+                                            div()
+                                                .ml_auto()
+                                                .font_family(crate::fonts::MONO)
+                                                .text_size(z(11.))
+                                                .text_color(p.fa)
+                                                .child(current),
+                                        ),
                                 ),
                         ),
                 ),
@@ -3020,6 +3172,18 @@ mod tests {
             .iter()
             .all(|i| !i.starts_with("mit:folder-")));
         assert_eq!(icon_label("mit:react-ts"), "react ts");
+    }
+
+    #[test]
+    fn picker_arrows_walk_a_seven_column_grid() {
+        assert_eq!(picker_step(0, 20, "right"), Some(1));
+        assert_eq!(picker_step(0, 20, "left"), Some(0));
+        assert_eq!(picker_step(3, 20, "down"), Some(10));
+        assert_eq!(picker_step(10, 20, "up"), Some(3));
+        assert_eq!(picker_step(3, 20, "up"), Some(0));
+        assert_eq!(picker_step(16, 20, "down"), Some(19));
+        assert_eq!(picker_step(0, 0, "down"), None);
+        assert_eq!(picker_step(0, 20, "enter"), None);
     }
 
     #[test]
