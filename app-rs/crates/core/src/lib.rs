@@ -17,6 +17,7 @@ pub mod login;
 pub mod memory;
 pub mod pane_env;
 pub mod paths;
+pub mod photo;
 pub mod platform;
 pub mod prefs;
 pub mod preview;

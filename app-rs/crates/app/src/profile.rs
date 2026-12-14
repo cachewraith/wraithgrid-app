@@ -2,11 +2,12 @@
 //! `FeedbackDialog.tsx`, `UserAvatar.tsx`): who is signed in, Edit profile (name and photo),
 //! the password, and Send feedback. Every server call runs on a background thread.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{self, Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -15,6 +16,7 @@ use serde_json::{json, Value};
 use crate::a11y::A11y as _;
 use crate::cloud::Cloud;
 use crate::dialogs::ModalFocus;
+use wraithgrid_core::photo::{self as crop, Crop, Picture};
 
 pub const MIN_PASSWORD: usize = 12;
 pub const MAX_PASSWORD: usize = 128;
@@ -200,10 +202,12 @@ pub fn photo(url: Option<&str>, cx: &mut App) -> Option<Arc<Image>> {
 pub fn user_avatar(name: &str, image: Option<Arc<Image>>, size: f32, cx: &App) -> AnyElement {
     let size = rems(size / 16.0);
     match image {
+        // `.user-photo`: `object-fit: cover`, so a non-square picture fills the circle.
         Some(i) => img(i)
             .size(size)
             .flex_none()
             .rounded_full()
+            .object_fit(ObjectFit::Cover)
             .into_any_element(),
         None => {
             let letter = name
@@ -505,6 +509,52 @@ enum NewPhoto {
     },
 }
 
+/// A drag in the crop frame (`setPointerCapture`): its moves reach the frame wherever the
+/// pointer goes.
+#[derive(Clone)]
+struct PhotoPan;
+
+impl Render for PhotoPan {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// The crop step (`Position` in ProfileDialog.tsx): a picked picture placed in the round frame
+/// by dragging, the arrow keys, the wheel and the Zoom slider.
+struct Position {
+    picture: Arc<Picture>,
+    /// The working copy as an image the window can draw.
+    preview: Arc<Image>,
+    crop: Crop,
+    zoom: Entity<SliderState>,
+    frame: FocusHandle,
+    focused: bool,
+    /// Where the pointer was at the drag's last move.
+    last: Option<Point<Pixels>>,
+    /// The JPEG is being made.
+    using: bool,
+    _zoom: Subscription,
+}
+
+/// A picked or dropped file as a picture to place, and its working copy as a JPEG to draw;
+/// else what the dialog says (`take` in ProfileDialog.tsx).
+fn read_photo(path: &Path) -> Result<(Picture, Vec<u8>), String> {
+    let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if size > PHOTO_FILE_MAX {
+        return Err(photo_problem(Some("image/png"), size).unwrap_or_default());
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("Could not read it: {e}"))?;
+    if let Some(p) = photo_problem(wraithgrid_cloud::image_kind(&bytes), bytes.len() as u64) {
+        return Err(p);
+    }
+    let picture = Picture::decode(&bytes)?;
+    let preview = picture
+        .preview_jpeg()
+        .map_err(|_| crop::UNREADABLE.to_string())?;
+    Ok((picture, preview))
+}
+
 /// Edit profile (`ProfileDialog`): the name and picture; the password for email accounts.
 pub struct ProfileDialog {
     cloud: Arc<Cloud>,
@@ -519,6 +569,8 @@ pub struct ProfileDialog {
     error_photo: Option<String>,
     error_save: Option<String>,
     busy: bool,
+    /// The crop step, drawn in the form's place while a picture is placed.
+    position: Option<Position>,
     focus: ModalFocus,
     _subs: Vec<Subscription>,
 }
@@ -559,6 +611,7 @@ impl ProfileDialog {
             error_photo: None,
             error_save: None,
             busy: false,
+            position: None,
             focus: ModalFocus::new(),
             _subs: subs,
         }
@@ -586,31 +639,25 @@ impl ProfileDialog {
             let Some(path): Option<PathBuf> = paths.into_iter().next() else {
                 return;
             };
-            let read = cx
-                .background_spawn(async move {
-                    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                    if size > PHOTO_FILE_MAX {
-                        return Err(photo_problem(Some("image/png"), size).unwrap_or_default());
-                    }
-                    let bytes =
-                        std::fs::read(&path).map_err(|e| format!("Could not read it: {e}"))?;
-                    let kind = wraithgrid_cloud::image_kind(&bytes);
-                    match photo_problem(kind, bytes.len() as u64) {
-                        Some(p) => Err(p),
-                        None => Ok((kind.unwrap_or("image/png"), bytes)),
-                    }
-                })
-                .await;
+            let _ = this.update(cx, |this, cx| this.take_photo(path, cx));
+        })
+        .detach();
+    }
+
+    /// A picked or dropped file: checked and decoded off the window's thread, then the crop
+    /// step, or the reason it can't be a picture.
+    pub fn take_photo(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let read = cx.background_spawn(async move { read_photo(&path) });
+        cx.spawn(async move |this, cx| {
+            let read = read.await;
             let _ = this.update(cx, |this, cx| {
                 match read {
-                    Ok((kind, bytes)) => {
+                    Ok((picture, preview)) => {
                         this.error_photo = None;
-                        let image = Arc::new(Image::from_bytes(image_format(kind), bytes.clone()));
-                        this.photo = NewPhoto::Set {
-                            kind,
-                            bytes: Arc::new(bytes),
-                            image,
-                        };
+                        this.position = Some(this.new_position(picture, preview, cx));
                     }
                     Err(e) => this.error_photo = Some(e),
                 }
@@ -618,6 +665,99 @@ impl ProfileDialog {
             });
         })
         .detach();
+    }
+
+    /// Debug builds (`WRAITHGRID_PROFILE_PHOTO`): as if the server took pictures, then `path`
+    /// as a drop gives it, for screenshots without the server or a file dialog.
+    pub fn take_photo_for_test(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if cfg!(debug_assertions) {
+            self.uploads = true;
+            self.take_photo(path, cx);
+        }
+    }
+
+    fn new_position(
+        &mut self,
+        picture: Picture,
+        preview: Vec<u8>,
+        cx: &mut Context<Self>,
+    ) -> Position {
+        let zoom = cx.new(|_| {
+            SliderState::new()
+                .min(1.)
+                .max(crop::ZOOM_MAX)
+                .step(0.01)
+                .default_value(1.)
+        });
+        let sub = cx.subscribe(&zoom, |this, _, e: &SliderEvent, cx| {
+            if let (SliderEvent::Change(v), Some(p)) = (e, this.position.as_mut()) {
+                p.crop = p
+                    .crop
+                    .zoomed(v.start(), p.picture.width(), p.picture.height());
+                cx.notify();
+            }
+        });
+        Position {
+            picture: Arc::new(picture),
+            preview: Arc::new(Image::from_bytes(ImageFormat::Jpeg, preview)),
+            crop: Crop::default(),
+            zoom,
+            frame: cx.focus_handle().tab_stop(true),
+            focused: false,
+            last: None,
+            using: false,
+            _zoom: sub,
+        }
+    }
+
+    /// The crop moved by the keys, a drag or the wheel; the slider follows the zoom.
+    fn set_crop(
+        &mut self,
+        f: impl FnOnce(Crop, u32, u32) -> Crop,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(p) = self.position.as_mut() else {
+            return;
+        };
+        let next = f(p.crop, p.picture.width(), p.picture.height());
+        if next.zoom != p.crop.zoom {
+            p.zoom
+                .update(cx, |s, cx| s.set_value(next.zoom, window, cx));
+        }
+        p.crop = next;
+        cx.notify();
+    }
+
+    /// Use photo: the frame's square as a 256 × 256 JPEG, made off the window's thread.
+    fn use_position(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.position.as_mut().filter(|p| !p.using) else {
+            return;
+        };
+        p.using = true;
+        let (picture, c) = (p.picture.clone(), p.crop);
+        let jpeg = cx.background_spawn(async move { picture.crop_jpeg(c) });
+        cx.spawn(async move |this, cx| {
+            let jpeg = jpeg.await;
+            let _ = this.update(cx, |this, cx| {
+                this.position = None;
+                match jpeg {
+                    Ok(bytes) => {
+                        this.error_photo = None;
+                        let image = Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes.clone()));
+                        this.photo = NewPhoto::Set {
+                            kind: "image/jpeg",
+                            bytes: Arc::new(bytes),
+                            image,
+                        };
+                    }
+                    Err(_) => this.error_photo = Some(crop::UNREADABLE.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -683,6 +823,9 @@ impl ProfileDialog {
 impl Render for ProfileDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focus = self.focus.keep(window, cx);
+        if self.position.is_some() {
+            return self.render_position(focus, window, cx);
+        }
         let theme = cx.theme().clone();
         let current = photo(self.user.image.as_deref(), cx);
         let (shown, has) = match &self.photo {
@@ -710,11 +853,36 @@ impl Render for ProfileDialog {
                 cx,
             ))
             .when(uploads || has, |d| {
+                // `.prof-photo`: an image dropped on the row is taken as a picked one; while one
+                // is dragged over it, a 1.5px `--fa` ring inside (`.prof-photo.drag`).
+                let ring = crate::theme::faint(cx);
                 d.child(
                     div()
+                        .id("photo-row")
                         .flex()
                         .items_center()
                         .gap(z(16.))
+                        .m(z(-6.))
+                        .p(z(6.))
+                        .rounded(z(9.))
+                        .when(uploads && !busy, |d| {
+                            d.drag_over::<ExternalPaths>(move |s, _, _, _| {
+                                s.shadow(vec![BoxShadow {
+                                    color: ring,
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(0.),
+                                    spread_radius: px(1.5),
+                                    inset: true,
+                                }])
+                            })
+                            .on_drop(cx.listener(
+                                |this, paths: &ExternalPaths, _, cx| {
+                                    if let Some(path) = paths.paths().first() {
+                                        this.take_photo(path.clone(), cx);
+                                    }
+                                },
+                            ))
+                        })
                         .child(user_avatar(&typed, shown, 76., cx))
                         .child(
                             div()
@@ -768,7 +936,10 @@ impl Render for ProfileDialog {
                                         div()
                                             .text_size(z(12.))
                                             .text_color(theme.muted_foreground)
-                                            .child("PNG, JPEG or WebP, up to 5 MB."),
+                                            .child(
+                                                "Or drop an image here. PNG, JPEG or WebP, up \
+                                                 to 5 MB.",
+                                            ),
                                     )
                                 }),
                         ),
@@ -871,6 +1042,183 @@ impl Render for ProfileDialog {
                         .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                     ),
             )
+            .into_any_element()
+    }
+}
+
+impl ProfileDialog {
+    /// "Position photo" (`.prof-crop`): the picture in a 240px frame (radius `--sheet-r`) under
+    /// a round window (`.prof-frame::after`: 55% black outside, a 1.5px white ring), the Zoom
+    /// slider, then Back and Use photo. Esc goes Back, Enter uses the photo.
+    fn render_position(
+        &mut self,
+        focus: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        /// The dark band past the circle: wide enough to reach the frame's corners.
+        const SHADE: f32 = 60.;
+        /// The band that rounds the frame's corners off in the dialog's colour.
+        const CORNER: f32 = 20.;
+        let theme = cx.theme().clone();
+        let Some(p) = self.position.as_mut() else {
+            return div().into_any_element();
+        };
+        if !p.focused {
+            p.focused = true;
+            window.focus(&p.frame, cx);
+        }
+        let at = crop::placement(p.crop, p.picture.width(), p.picture.height(), crop::FRAME);
+        let (preview, zoom, using) = (p.preview.clone(), p.zoom.clone(), p.using);
+        // Window px per CSS px (the app's sizes are rems of 16 CSS px).
+        let css = f32::from(window.rem_size()) / 16.;
+        let picture = div()
+            .id("photo-frame")
+            .role(Role::Image)
+            .aria_label("Photo position. Drag, or use the arrow keys.")
+            .track_focus(&p.frame)
+            .relative()
+            .flex_none()
+            .size(z(crop::FRAME))
+            .overflow_hidden()
+            .cursor(CursorStyle::OpenHand)
+            .active(|s| s.cursor(CursorStyle::ClosedHand))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    if let Some(p) = this.position.as_mut() {
+                        p.last = Some(e.position);
+                        window.focus(&p.frame, cx);
+                    }
+                }),
+            )
+            .on_drag(PhotoPan, |pan, _, _, cx| cx.new(|_| pan.clone()))
+            .on_drag_move(
+                cx.listener(move |this, e: &DragMoveEvent<PhotoPan>, window, cx| {
+                    let at = e.event.position;
+                    let Some(last) = this.position.as_mut().and_then(|p| p.last.replace(at)) else {
+                        return;
+                    };
+                    let per = css * crop::FRAME;
+                    let (dx, dy) = (
+                        f32::from(at.x - last.x) / per,
+                        f32::from(at.y - last.y) / per,
+                    );
+                    this.set_crop(|c, w, h| c.moved(dx, dy, w, h), window, cx);
+                }),
+            )
+            .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
+                let dy = f32::from(e.delta.pixel_delta(px(crop::WHEEL_LINE * css)).y) / css;
+                this.set_crop(|c, w, h| c.wheeled(dy, w, h), window, cx);
+                cx.stop_propagation();
+            }))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                let key = e.keystroke.key.clone();
+                if Crop::default().nudged(&key, 1, 1).is_none() {
+                    return;
+                }
+                this.set_crop(|c, w, h| c.nudged(&key, w, h).unwrap_or(c), window, cx);
+                cx.stop_propagation();
+            }))
+            .child(
+                img(preview)
+                    .absolute()
+                    .left(z(at.left))
+                    .top(z(at.top))
+                    .w(z(at.width))
+                    .h(z(at.height))
+                    .object_fit(ObjectFit::Fill),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(z(-SHADE))
+                    .top(z(-SHADE))
+                    .size(z(crop::FRAME + 2. * SHADE))
+                    .rounded_full()
+                    .border(z(SHADE))
+                    .border_color(black().opacity(0.55)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_full()
+                    .border(z(1.5))
+                    .border_color(white().opacity(0.85)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(z(-CORNER))
+                    .top(z(-CORNER))
+                    .size(z(crop::FRAME + 2. * CORNER))
+                    .rounded(z(9. + CORNER))
+                    .border(z(CORNER))
+                    .border_color(theme.popover),
+            );
+        frame("profile-dialog", "Position photo", 440., window, cx)
+            .track_focus(&focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                match e.keystroke.key.as_str() {
+                    "escape" => this.position = None,
+                    "enter" => this.use_position(cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .h(z(26.))
+                    .flex()
+                    .items_center()
+                    .text_size(z(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Position photo"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(z(18.))
+                    .child(picture)
+                    .child(
+                        div()
+                            .w(z(crop::FRAME))
+                            .flex()
+                            .items_center()
+                            .gap(z(12.))
+                            .text_color(theme.muted_foreground)
+                            .child("Zoom")
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .child(Slider::new(&zoom).accessibility_label("Zoom")),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(z(8.))
+                    .child(
+                        btn("photo-back", "Back", Btn::Ghost, !using, cx).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.position = None;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        btn("photo-use", "Use photo", Btn::Primary, !using, cx)
+                            .on_click(cx.listener(|this, _, _, cx| this.use_position(cx))),
+                    ),
+            )
+            .into_any_element()
     }
 }
 
@@ -1825,6 +2173,33 @@ mod tests {
             Some("That image is 6.0 MB. Choose one up to 5 MB.")
         );
         assert_eq!(photo_problem(Some("image/webp"), 1000), None);
+    }
+
+    #[test]
+    fn a_picked_file_becomes_a_picture_or_says_why_not() {
+        let dir = std::env::temp_dir().join(format!("wg-photo-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+        let notes = file("notes.png", b"hello");
+        assert_eq!(
+            read_photo(&notes).err().as_deref(),
+            Some("That file is not a PNG, JPEG or WebP image.")
+        );
+        let broken = file("broken.png", b"\x89PNG\r\n\x1a\nnot really a png");
+        assert_eq!(read_photo(&broken).err().as_deref(), Some(crop::UNREADABLE));
+        assert!(read_photo(&dir.join("missing.png")).is_err());
+        // The app's own icon (512 × 512 PNG): a picture, and a 256 × 256 JPEG once placed.
+        let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../build/icon.png");
+        let (picture, preview) = read_photo(&icon).unwrap();
+        assert_eq!((picture.width(), picture.height()), (512, 512));
+        assert_eq!(wraithgrid_cloud::image_kind(&preview), Some("image/jpeg"));
+        let jpeg = picture.crop_jpeg(Crop::default()).unwrap();
+        assert_eq!(wraithgrid_cloud::image_kind(&jpeg), Some("image/jpeg"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
