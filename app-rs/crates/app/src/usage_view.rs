@@ -181,7 +181,8 @@ impl UsageView {
         let pct = (w.utilization * 100.0).round() as i64;
         let sev = severity(w.utilization);
         let color = match sev {
-            Severity::Ok => theme.foreground.opacity(0.55),
+            // `.sev-ok { --sev: var(--mu) }`.
+            Severity::Ok => theme.muted_foreground,
             Severity::Warn => theme.warning,
             Severity::Err => theme.danger,
         };
@@ -212,8 +213,9 @@ impl UsageView {
                     .flex()
                     .items_baseline()
                     .child(
+                        // `.ul-pct`: 22px (`refresh.css` over `ui.css`'s 32), weight 400.
                         div()
-                            .text_size(z(32.))
+                            .text_size(z(22.))
                             .line_height(relative(1.))
                             .text_color(num)
                             .child(pct.to_string()),
@@ -231,16 +233,17 @@ impl UsageView {
                     ),
             )
             .child(
+                // `.ul-bar`: 4px, radius 2 (`parts.css`).
                 div()
-                    .h(px(3.))
-                    .rounded_full()
+                    .h(z(4.))
+                    .rounded(z(2.))
                     .bg(theme.border)
                     .overflow_hidden()
                     // `u-grow`: the bar grows to its share.
                     .child({
                         let share = (w.utilization as f32).clamp(0.0, 1.0);
                         crate::motion::animate(
-                            div().h_full().rounded_full().bg(color),
+                            div().h_full().rounded(z(2.)).bg(color),
                             SharedString::from(format!("ubar-{label}")),
                             250,
                             crate::motion::ui_ease(),
@@ -284,7 +287,8 @@ impl UsageView {
         div()
             .flex()
             .items_center()
-            .py(z(if head { 6. } else { 8. }))
+            // `.u-tbl td, .u-tbl th`: 12px above and below.
+            .py(z(12.))
             .border_b_1()
             .border_color(theme.border)
             .text_size(z(if head { 12. } else { 13. }))
@@ -508,7 +512,8 @@ impl Render for UsageView {
                             div()
                                 .mt(z(16.))
                                 .flex()
-                                .gap(z(16.))
+                                // `.u-lims`: 32 between the limits.
+                                .gap(z(32.))
                                 .when_some(five, |d, w| {
                                     d.child(self.limit_row("Current session", w, now, cx))
                                 })

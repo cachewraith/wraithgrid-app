@@ -987,7 +987,7 @@ impl AuthGate {
                         .px(px(6.))
                         .py(px(4.))
                         .rounded(px(6.))
-                        .text_size(px(13.))
+                        .text_size(px(12.5))
                         .text_color(theme.muted_foreground)
                         .cursor_pointer()
                         .hover(|d| d.text_color(theme.foreground).bg(theme.secondary))

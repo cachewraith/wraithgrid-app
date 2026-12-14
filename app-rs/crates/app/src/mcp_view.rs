@@ -584,20 +584,23 @@ impl Focusable for McpView {
     }
 }
 
-/// A small tag after a server's name (`.cli-tag`).
+/// A small tag after a server's name (`.cli-tag`: 11px `--fa`, the UI font, no chip).
 fn tag(text: String, cx: &App) -> Div {
     div()
-        .px(z(5.))
-        .rounded(z(4.))
-        .bg(ui::fill(cx))
-        .font_family(crate::terminal::mono(cx))
+        .flex_none()
         .text_size(z(11.))
-        .text_color(mu(cx))
+        .text_color(fa(cx))
         .child(text)
 }
 
 impl McpView {
-    fn server_row(&self, row: &McpRow, accounts: &[Account], cx: &mut Context<Self>) -> AnyElement {
+    fn server_row(
+        &self,
+        row: &McpRow,
+        first: bool,
+        accounts: &[Account],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme().clone();
         let s = &row.server;
         let key = row.key.clone();
@@ -621,7 +624,8 @@ impl McpView {
             .collect();
         let all_on = row.on.iter().all(|(_, o)| o.enabled != Some(false));
         let tone = |t: Tone| match t {
-            Tone::Plain => mu(cx),
+            // `.mcp-st`: `--fa` unless it has a tone.
+            Tone::Plain => fa(cx),
             Tone::Ok => theme.success,
             Tone::Warn => theme.warning,
             Tone::Err => theme.danger,
@@ -641,21 +645,20 @@ impl McpView {
             );
             let ck2 = ck.clone();
             Some(
+                // `.mcp-acct`: plain words on the line, no chip.
                 div()
                     .flex()
                     .items_center()
-                    .gap(z(6.))
-                    .h(z(26.))
-                    .pl(z(8.))
-                    .pr(z(if many && o.removable { 2. } else { 8. }))
-                    .rounded(z(6.))
-                    .bg(ui::fill(cx))
+                    .gap(z(4.))
+                    .min_h(z(24.))
                     .text_size(z(12.))
                     .child(provider_logo(a.cli.as_str(), &a.name, 12., cx))
                     .child(a.name.clone())
                     .child(
                         div()
                             .id(SharedString::from(format!("mcp-st-{ck}")))
+                            .ml(z(2.))
+                            .text_size(z(11.))
                             .text_color(tone(t))
                             .child(text)
                             .when_some(o.detail.clone(), |d, detail| {
@@ -734,12 +737,13 @@ impl McpView {
             .id(SharedString::from(format!("mcp-row-{}", s.name)))
             .role(Role::ListItem)
             .aria_label(s.name.clone())
-            .py(z(12.))
+            // `.mod-row`: 9px, a hairline between rows (none above the first).
+            .py(z(9.))
+            .when(first, |d| d.pt_0())
             .flex()
             .items_start()
             .gap(z(12.))
-            .border_t_1()
-            .border_color(hair(cx))
+            .when(!first, |d| d.border_t_1().border_color(hair(cx)))
             .child(
                 div()
                     .flex_1()
@@ -754,8 +758,8 @@ impl McpView {
                             .gap(z(6.))
                             .child(
                                 div()
-                                    .text_size(z(13.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(z(13.))
+                                    .font_weight(FontWeight::MEDIUM)
                                     .child(s.name.clone()),
                             )
                             .child(tag(s.transport.clone(), cx))
@@ -914,7 +918,7 @@ impl McpView {
         let theme = cx.theme().clone();
         let accounts = self.accounts();
         let transport = f.transport;
-        let seg = div().flex().gap(z(4.)).children(
+        let seg = ui::seg_track(cx).children(
             [
                 (Transport::Stdio, "Command (stdio)"),
                 (Transport::Http, "HTTP"),
@@ -922,7 +926,7 @@ impl McpView {
             ]
             .into_iter()
             .map(|(t, label)| {
-                ui::seg_button(
+                ui::seg_item(
                     SharedString::from(format!("mcp-tr-{}", t.as_str())),
                     label,
                     t == transport,
@@ -1266,7 +1270,10 @@ impl Render for McpView {
                 } else {
                     let list: Vec<AnyElement> = rows
                         .iter()
-                        .map(|row| self.server_row(row, &self.config.accounts.clone(), cx))
+                        .enumerate()
+                        .map(|(i, row)| {
+                            self.server_row(row, i == 0, &self.config.accounts.clone(), cx)
+                        })
                         .collect();
                     servers.child(
                         div()

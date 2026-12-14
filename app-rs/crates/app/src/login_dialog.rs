@@ -17,6 +17,7 @@ use gpui_kit::*;
 
 use crate::a11y::A11y as _;
 use crate::dialogs::{hold_backdrop, ModalFocus};
+use crate::page::{z, Btn};
 use wraithgrid_core::login::{last_line, login_url, AuthStatus, LoginFlow};
 
 const OUTPUT_MAX: usize = 64_000;
@@ -321,23 +322,46 @@ impl Render for LoginDialog {
             window.focus(&self.code.focus_handle(cx), cx);
         }
         let theme = cx.theme().clone();
-        let hint = |t: String| div().text_sm().text_color(theme.muted_foreground).child(t);
-        let button = |id: &'static str, label: &'static str, primary: bool| {
+        let p = crate::page::pal(cx);
+        let dens = crate::theme::density(cx);
+        // `.hint`: 13px, 1.6, `--fa`.
+        let hint = move |t: String| {
+            div()
+                .text_size(z(13.))
+                .line_height(relative(1.6))
+                .text_color(p.fa)
+                .child(t)
+        };
+        // `.btn` / `.btn.pri` / `.btn.gh` (`page::btn`).
+        let button = move |id: &'static str, label: &'static str, kind: Btn| {
+            let (bg, fg, hover) = match kind {
+                Btn::Primary => (p.solid, p.on_solid, p.solid_hover),
+                Btn::Ghost => (transparent_black(), p.mu, p.fill),
+                _ => (p.fill, p.tx, p.fill2),
+            };
             div()
                 .id(id)
                 .a11y_button(label)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .text_sm()
+                .flex_none()
+                .min_h(z(32. * dens))
+                .px(z(13.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(z(8.))
+                .bg(bg)
+                .text_size(z(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(fg)
+                .whitespace_nowrap()
                 .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(theme.primary).text_color(theme.primary_foreground)
-                })
-                .when(!primary, |d| {
-                    d.border_1()
-                        .border_color(theme.border)
-                        .hover(|d| d.bg(theme.secondary))
+                .hover(move |d| {
+                    let d = d.bg(hover);
+                    if kind == Btn::Ghost {
+                        d.text_color(p.tx)
+                    } else {
+                        d
+                    }
                 })
                 .child(label)
         };
@@ -351,7 +375,7 @@ impl Render for LoginDialog {
             Step::Starting => {
                 body.push(hint("Starting the sign-in…".into()).into_any_element());
                 actions.push(
-                    button("login-cancel", "Cancel", false)
+                    button("login-cancel", "Cancel", Btn::Ghost)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::Close)))
                         .into_any_element(),
                 );
@@ -366,14 +390,14 @@ impl Render for LoginDialog {
                     .flex()
                     .gap_2()
                     .child(
-                        button("login-open", "Open sign-in page", true)
+                        button("login-open", "Open sign-in page", Btn::Plain)
                             .on_click(move |_, _, cx| cx.open_url(&open)),
                     )
-                    .child(
-                        button("login-copy", "Copy link", false).on_click(move |_, _, cx| {
+                    .child(button("login-copy", "Copy link", Btn::Plain).on_click(
+                        move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
-                        }),
-                    );
+                        },
+                    ));
                 if let Some(code) = device_code {
                     let copy_code = code.clone();
                     body.push(
@@ -381,21 +405,24 @@ impl Render for LoginDialog {
                             .into_any_element(),
                     );
                     body.push(
+                        // `.login-device`: the code large in a bordered box, 10 from its button.
                         div()
                             .flex()
                             .items_center()
-                            .gap_2()
+                            .gap(z(10.))
                             .child(
                                 div()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(theme.secondary)
+                                    .px(z(12.))
+                                    .py(z(8.))
+                                    .rounded(z(8.))
+                                    .border_1()
+                                    .border_color(theme.foreground.opacity(0.13))
+                                    .bg(theme.popover)
                                     .font_family(crate::terminal::mono(cx))
-                                    .text_lg()
+                                    .text_size(z(20.))
                                     .child(code.clone()),
                             )
-                            .child(button("login-copy-code", "Copy code", false).on_click(
+                            .child(button("login-copy-code", "Copy code", Btn::Plain).on_click(
                                 move |_, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                         copy_code.clone(),
@@ -406,7 +433,7 @@ impl Render for LoginDialog {
                     );
                     body.push(link.into_any_element());
                     body.push(
-                        hint("This closes by itself once you finish in the browser.".into())
+                        hint("This moves on by itself once you finish in the browser.".into())
                             .into_any_element(),
                     );
                 } else {
@@ -427,14 +454,14 @@ impl Render for LoginDialog {
                     }
                 }
                 actions.push(
-                    button("login-cancel", "Cancel", false)
+                    button("login-cancel", "Cancel", Btn::Ghost)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::Close)))
                         .into_any_element(),
                 );
                 if device_code.is_none() {
                     let can = !*sent && !self.code.read(cx).value().trim().is_empty();
                     actions.push(
-                        button("login-continue", "Continue", true)
+                        button("login-continue", "Continue", Btn::Primary)
                             .when(!can, |d| d.opacity(0.5).cursor_default())
                             .when(can, |d| {
                                 d.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
@@ -458,7 +485,7 @@ impl Render for LoginDialog {
                 .join(" · ");
                 body.push(hint(format!("{who}.")).into_any_element());
                 actions.push(
-                    button("login-done", "Done", true)
+                    button("login-done", "Done", Btn::Primary)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::Close)))
                         .into_any_element(),
                 );
@@ -472,12 +499,12 @@ impl Render for LoginDialog {
                         .into_any_element(),
                 );
                 actions.push(
-                    button("login-terminal", "Use a terminal instead", false)
+                    button("login-terminal", "Use a terminal instead", Btn::Ghost)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::UseTerminal)))
                         .into_any_element(),
                 );
                 actions.push(
-                    button("login-retry", "Try again", true)
+                    button("login-retry", "Try again", Btn::Primary)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.code.update(cx, |i, cx| i.set_value("", window, cx));
                             this.start(cx);
@@ -490,42 +517,24 @@ impl Render for LoginDialog {
             .id("login-dialog")
             .a11y_dialog(title.clone())
             .track_focus(&focus)
-            .w(px(440.))
-            .p_4()
+            // `.dlg.w4`: 440 wide, radius 12, the 10% edge.
+            .w(z(440.))
             .flex()
             .flex_col()
-            .gap_3()
-            .rounded_lg()
+            .rounded(z(12.))
             .border_1()
-            .border_color(theme.border)
+            .border_color(theme.foreground.opacity(0.1))
             .bg(theme.popover)
             .shadow_lg()
+            .text_size(z(14.))
             .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     cx.emit(LoginEvent::Close);
                 }
             }))
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
-            .children(body)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("Esc to cancel"),
-                    )
-                    .children(actions),
-            )
+            .child(crate::settings::screen::dialog_head(None, title))
+            .child(crate::settings::screen::dialog_body().children(body))
+            .child(crate::settings::screen::dialog_foot().children(actions))
             .into_any_element();
         // Signing in must not be lost to a stray click beside the dialog.
         hold_backdrop(dialog, window)

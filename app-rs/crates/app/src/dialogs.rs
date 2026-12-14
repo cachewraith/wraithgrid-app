@@ -19,7 +19,7 @@ use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::args::{format_args, parse_args};
 use wraithgrid_core::config::Config;
 use wraithgrid_core::config::Pane;
-use wraithgrid_core::paths::{contract_home, home_dir, resolve_user_path, worktrees_root};
+use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
 use wraithgrid_core::shortcuts::binding_hint;
 use wraithgrid_core::types::ShortcutId;
 use wraithgrid_git::{
@@ -611,6 +611,10 @@ pub struct NewPaneDialog {
     branch: Entity<InputState>,
     /// Opened from the Git menu for a pane (`branchFrom`): not remembered for the project.
     branch_from: bool,
+    /// Settings → Git: what a suggested branch starts with (`branchPrefix`) and where new
+    /// worktrees go (`worktreeFolder`, empty for `~/.wraithgrid/worktrees`).
+    branch_prefix: String,
+    worktree_folder: String,
     /// The project runs on another machine: its folder is there, so nothing is checked here
     /// and no worktree is made.
     remote: bool,
@@ -669,12 +673,21 @@ impl NewPaneDialog {
         });
         let args_state = cx.new(|cx| InputState::new(window, cx).placeholder("--resume"));
         let remote = project.machine_id.is_some();
-        let worktree = project.worktree_panes && !remote;
+        let pref = |k: &str| {
+            s.prefs
+                .get(k)
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let (branch_prefix, worktree_folder) = (pref("branchPrefix"), pref("worktreeFolder"));
+        // Settings → New chats work on a new branch: on unless the project says otherwise.
+        let worktree = (project.worktree_panes || pref("newChatWhere") == "worktree") && !remote;
         let branch_state = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("feat/rate-limit")
                 .default_value(if worktree {
-                    suggest_branch(chrono::Local::now())
+                    format!("{branch_prefix}{}", suggest_branch(chrono::Local::now()))
                 } else {
                     String::new()
                 })
@@ -733,6 +746,8 @@ impl NewPaneDialog {
             worktree,
             branch: branch_state,
             branch_from: false,
+            branch_prefix,
+            worktree_folder,
             remote,
             busy: false,
             check: None,
@@ -767,9 +782,13 @@ impl NewPaneDialog {
         let folder = contract_home(&pane.cwd, &home);
         self.folder
             .update(cx, |s, cx| s.set_value(folder, window, cx));
-        self.branch.update(cx, |s, cx| {
-            s.set_value(suggest_branch(chrono::Local::now()), window, cx)
-        });
+        let branch = format!(
+            "{}{}",
+            self.branch_prefix,
+            suggest_branch(chrono::Local::now())
+        );
+        self.branch
+            .update(cx, |s, cx| s.set_value(branch, window, cx));
         self.worktree = true;
         self.branch_from = true;
         self.more = true;
@@ -841,6 +860,7 @@ impl NewPaneDialog {
             .then(|| self.branch.read(cx).value().trim().to_string());
         self.busy = branch.is_some();
         self.error = None;
+        let chosen_root = self.worktree_folder.clone();
         cx.notify();
         // Off the UI thread: the folder is checked again, then the worktree made, if asked.
         cx.spawn(async move |this, cx| {
@@ -856,11 +876,12 @@ impl NewPaneDialog {
                     let Some(branch) = branch else {
                         return Ok(folder);
                     };
+                    let root = new_worktrees_root(&home, &chosen_root)?;
                     add_worktree(
                         &GitCli::default(),
                         &dir,
                         &branch,
-                        &worktrees_root(&home),
+                        &root,
                         false,
                         WorktreeFrom::New,
                     )
@@ -894,6 +915,16 @@ impl NewPaneDialog {
         self.recheck(cx);
     }
 
+    /// `worktreeRootLabel`: the chosen worktree folder without a trailing slash, or the usual.
+    fn worktree_root_label(&self) -> String {
+        let root = self.worktree_folder.trim().trim_end_matches(['/', '\\']);
+        if root.is_empty() {
+            "~/.wraithgrid/worktrees".into()
+        } else {
+            root.into()
+        }
+    }
+
     /// What Start will run, as the Electron dialog shows it.
     fn will_run(&self, cx: &App) -> String {
         let folder = self.folder.read(cx).value().to_string();
@@ -904,7 +935,7 @@ impl NewPaneDialog {
         };
         let branch = self.branch.read(cx).value().trim().to_string();
         let run_in = if self.worktree && !branch.is_empty() {
-            format!("~/.wraithgrid/worktrees/…/{branch}")
+            format!("{}/…/{branch}", self.worktree_root_label())
         } else {
             folder.clone()
         };
@@ -1308,9 +1339,13 @@ impl NewPaneDialog {
         )
         .on_click(cx.listener(|this, _, window, cx| {
             if !this.worktree && this.branch.read(cx).value().trim().is_empty() {
-                this.branch.update(cx, |s, cx| {
-                    s.set_value(suggest_branch(chrono::Local::now()), window, cx)
-                });
+                let branch = format!(
+                    "{}{}",
+                    this.branch_prefix,
+                    suggest_branch(chrono::Local::now())
+                );
+                this.branch
+                    .update(cx, |s, cx| s.set_value(branch, window, cx));
             }
             this.worktree = !this.worktree;
             this.error = None;
@@ -1325,7 +1360,8 @@ impl NewPaneDialog {
                 .child(Input::new(&self.branch))
                 .child(hint(
                     format!(
-                        "Branches off the folder's current commit, in ~/.wraithgrid/worktrees.{}",
+                        "Branches off the folder's current commit, in {}.{}",
+                        self.worktree_root_label(),
                         if self.branch_from {
                             ""
                         } else {

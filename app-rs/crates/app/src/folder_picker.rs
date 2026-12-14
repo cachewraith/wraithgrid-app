@@ -4,8 +4,10 @@
 //! first: ↑/↓, Enter opens, Backspace goes up, Ctrl+Enter picks, Esc goes back.
 
 use crate::a11y::A11y as _;
+use crate::page::{z, Btn};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -221,8 +223,10 @@ impl FolderPicker {
 impl EventEmitter<FolderPickerEvent> for FolderPicker {}
 
 impl Render for FolderPicker {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let pal = crate::page::pal(cx);
+        let p = pal;
         let here = self.here();
         let typed = self.typed(cx);
         let jump = looks_like_path(&typed);
@@ -234,7 +238,16 @@ impl Render for FolderPicker {
 
         let all = crumbs(&here);
         let n = all.len();
-        let mut crumb_row = div().flex().flex_wrap().items_center().gap_0p5().text_sm();
+        // `.fp-crumbs`: 2 20 10, 12.5px; `--mu` crumbs, the last one 600 in `--tx`.
+        let mut crumb_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(z(2.))
+            .pt(z(2.))
+            .px(z(20.))
+            .pb(z(10.))
+            .text_size(z(12.5));
         for (i, (label, path)) in all.into_iter().enumerate() {
             let last = i + 1 == n;
             let path_is_root = path == "/";
@@ -242,12 +255,13 @@ impl Render for FolderPicker {
                 div()
                     .id(SharedString::from(format!("fp-crumb-{i}")))
                     .a11y_button(path.clone())
-                    .px_1()
-                    .rounded_sm()
+                    .px(z(5.))
+                    .py(z(2.))
+                    .rounded(z(5.))
                     .cursor_pointer()
-                    .hover(|d| d.bg(theme.secondary))
+                    .hover(move |d| d.bg(p.fill).text_color(p.tx))
                     .when(last, |d| d.font_weight(FontWeight::SEMIBOLD))
-                    .when(!last, |d| d.text_color(theme.muted_foreground))
+                    .when(!last, |d| d.text_color(p.mu))
                     .child(label)
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.go(path.clone(), window, cx)),
@@ -255,19 +269,23 @@ impl Render for FolderPicker {
             );
             // `/` is its own separator.
             if !last && (i > 0 || !path_is_root) {
-                crumb_row = crumb_row.child(div().text_color(theme.muted_foreground).child("/"));
+                crumb_row = crumb_row.child(div().text_color(p.fa).child("/"));
             }
         }
         if let Some(branch) = listed.and_then(|l| l.branch.clone()) {
+            // `.fp-branch`: the branch icon and its name, no chip.
+            let tip = SharedString::from(format!("git branch {branch}"));
             crumb_row = crumb_row.child(
                 div()
-                    .ml_2()
-                    .px_1p5()
-                    .rounded_sm()
-                    .text_xs()
-                    .bg(theme.secondary)
-                    .text_color(theme.muted_foreground)
-                    .child(format!("⎇ {branch}")),
+                    .id("fp-branch")
+                    .ml(z(6.))
+                    .flex()
+                    .items_center()
+                    .gap(z(4.))
+                    .text_color(p.mu)
+                    .children(crate::icons::react("Branch", z(14.), p.mu))
+                    .child(branch)
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
             );
         }
 
@@ -299,45 +317,43 @@ impl Render for FolderPicker {
             div()
                 .id(SharedString::from(format!("fp-q-{i}")))
                 .a11y_button(format!("{kind}: {p}"))
-                .px_2()
-                .py_0p5()
-                .rounded_md()
+                // `.fp-q`: 54px kind, the name, its parent; 5 8, `--hover` under the pointer.
+                .px(z(8.))
+                .py(z(5.))
+                .rounded(z(7.))
                 .flex()
-                .gap_2()
-                .items_center()
-                .text_sm()
+                .gap(z(8.))
+                .items_baseline()
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
+                .hover(move |d| d.bg(pal.fill))
                 .child(
                     div()
-                        .w(px(48.))
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .w(z(54.))
+                        .flex_none()
+                        .text_size(z(11.))
+                        .text_color(pal.fa)
                         .child(kind),
                 )
-                .child(div().child(name))
+                .child(div().flex_none().text_size(z(12.5)).child(name))
                 .child(
                     div()
                         .flex_1()
                         .truncate()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .text_size(z(11.5))
+                        .text_color(pal.fa)
                         .child(parent),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| this.go(p.clone(), window, cx)))
         });
         let quick: Vec<_> = quick.collect();
 
+        // `.fp-note`: 16 8, 12.5px `--fa`; errors in `--err`.
         let note = |text: String, err: bool| {
             div()
-                .px_2()
-                .py_1()
-                .text_sm()
-                .text_color(if err {
-                    theme.danger
-                } else {
-                    theme.muted_foreground
-                })
+                .px(z(8.))
+                .py(z(16.))
+                .text_size(z(12.5))
+                .text_color(if err { theme.danger } else { pal.fa })
                 .child(text)
         };
         let error = self
@@ -386,27 +402,37 @@ impl Render for FolderPicker {
                     })
                     .aria_selected(i == at)
                     .when(i == at, |d| d.aria_active_descendant())
-                    .px_2()
-                    .py_0p5()
-                    .rounded_md()
+                    // `.fp-it`: 32px, 0 8, radius 7, the folder icon in `--fa`; `--sel`
+                    // when active; a hidden one's name in `--mu`.
+                    .h(z(32.))
+                    .flex_none()
+                    .px(z(8.))
+                    .rounded(z(7.))
                     .flex()
-                    .gap_2()
+                    .gap(z(8.))
                     .items_center()
-                    .text_sm()
+                    .text_size(z(13.))
                     .cursor_pointer()
-                    .when(i == at, |d| d.bg(theme.list_active))
-                    .when(e.hidden, |d| d.text_color(theme.muted_foreground))
-                    .child(div().text_color(theme.muted_foreground).child("▸"))
-                    .child(div().flex_1().truncate().child(e.name.clone()))
+                    .when(i == at, |d| d.bg(pal.fill2))
+                    .children(crate::icons::react("Folder", z(14.), pal.fa))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .when(e.hidden, |d| d.text_color(pal.mu))
+                            .child(e.name.clone()),
+                    )
                     .when(e.git, |d| {
                         d.child(
                             div()
-                                .px_1()
-                                .rounded_sm()
-                                .text_xs()
+                                .flex_none()
+                                .px(z(6.))
+                                .rounded(z(5.))
+                                .text_size(z(10.5))
                                 .border_1()
-                                .border_color(theme.border)
-                                .text_color(theme.muted_foreground)
+                                .border_color(theme.foreground.opacity(0.13))
+                                .text_color(pal.mu)
                                 .child("git"),
                         )
                     })
@@ -426,6 +452,7 @@ impl Render for FolderPicker {
                 .flex_col()
                 .flex_1()
                 .min_h_0()
+                .py(z(6.))
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
                 .children(rows)
@@ -433,29 +460,61 @@ impl Render for FolderPicker {
         };
 
         let reveal = resolve_user_path(&here, &home_dir());
+        let line = theme.foreground.opacity(0.08);
+        let mod_enter = format!("{MOD_KEY}+Enter");
+        // `.fp-keys`: the keys in small mono, the words in `--fa`; hidden under 620px.
+        let keys = [
+            ("↑↓", "move"),
+            ("Enter", "open"),
+            ("⌫", "up"),
+            (mod_enter.as_str(), "pick"),
+            ("Esc", "back"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (k, w))| {
+            div()
+                .flex()
+                .items_baseline()
+                .gap(z(4.))
+                .when(i > 0, |d| d.ml(z(6.)))
+                .child(
+                    div()
+                        .font_family(crate::fonts::MONO)
+                        .text_size(z(10.5))
+                        .child(SharedString::from(k.to_string())),
+                )
+                .child(w)
+        });
+        let wide = window.viewport_size().width > px(620.);
+        // The dialog it stands in for (`.dlg.pinned.np` with `.fp`): 560 wide, the
+        // header, the crumbs and filter, the list under a rule, the footer under a rule.
+        let tall = (window.viewport_size().height - px(140.)).min(px(520.)) + px(56.);
         div()
             .id("folder-picker")
             .a11y_dialog("Choose a folder")
-            .w(px(560.))
-            .h(px(480.))
-            .p_4()
+            .w(z(560.))
+            .h(tall)
             .flex()
             .flex_col()
-            .gap_2()
-            .rounded_lg()
+            .rounded(z(12.))
             .border_1()
-            .border_color(theme.border)
+            .border_color(theme.foreground.opacity(0.1))
             .bg(theme.popover)
             .shadow_lg()
+            .text_size(z(14.))
             .capture_key_down(cx.listener(Self::on_key))
             .child(
                 div()
+                    .pt(z(24.))
+                    .px(z(24.))
+                    .pb(z(8.))
                     .flex()
                     .items_center()
                     .child(
                         div()
                             .flex_1()
-                            .text_base()
+                            .text_size(z(17.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Choose a folder"),
                     )
@@ -463,116 +522,172 @@ impl Render for FolderPicker {
                         div()
                             .id("fp-back")
                             .a11y_button("Back")
-                            .px_1()
-                            .rounded_sm()
+                            .size(z(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(z(8.))
                             .cursor_pointer()
-                            .text_color(theme.muted_foreground)
-                            .hover(|d| d.bg(theme.secondary))
-                            .child("✕")
+                            .hover(move |d| d.bg(pal.fill2))
+                            .children(crate::icons::react("Close", z(16.), pal.mu))
+                            .tooltip(|window, cx| Tooltip::new("Back (Esc)").build(window, cx))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(FolderPickerEvent::Close))),
                     ),
             )
             .child(crumb_row)
             .child(
+                // `.fp-bar`: 0 20 10.
                 div()
+                    .px(z(20.))
+                    .pb(z(10.))
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.query)))
-                    .child(
-                        button(
+                    .gap(z(8.))
+                    .child(div().flex_1().min_w(px(0.)).child(crate::page::field(
+                        &self.query,
+                        false,
+                        false,
+                        cx,
+                    )))
+                    .child({
+                        let tip = if is_pinned {
+                            "Unpin this folder"
+                        } else {
+                            "Pin this folder to the top"
+                        };
+                        crate::page::btn(
                             "fp-pin",
                             if is_pinned { "Pinned" } else { "Pin" },
-                            is_pinned,
+                            None,
+                            if is_pinned { Btn::Primary } else { Btn::Plain },
+                            true,
+                            true,
                             cx,
                         )
+                        .aria_toggled(if is_pinned {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
+                        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.emit(FolderPickerEvent::TogglePin(this.here()))
-                        })),
-                    )
+                        }))
+                    })
                     .child(
-                        Checkbox::new("fp-hidden")
-                            .checked(self.hidden)
-                            .label("Hidden")
-                            .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                this.hidden = *on;
-                                cx.notify();
-                            })),
+                        div().text_size(z(12.)).text_color(pal.mu).child(
+                            Checkbox::new("fp-hidden")
+                                .checked(self.hidden)
+                                .label("Hidden")
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    this.hidden = *on;
+                                    cx.notify();
+                                })),
+                        ),
                     ),
             )
-            .when(!quick.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .pb_1()
-                        .border_b_1()
-                        .border_color(theme.border)
-                        .children(quick),
-                )
-            })
-            .child(div().flex_1().min_h_0().flex().flex_col().child(body).when(
-                listed.is_some_and(|l| l.truncated),
-                |d| {
-                    d.child(note(
-                        "Only the first folders are listed; filter to find others.".into(),
-                        false,
-                    ))
-                },
-            ))
             .child(
+                // `.fp-body`: under a rule, 0 14 8.
                 div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(format!(
-                        "↑↓ move · Enter open · ⌫ up · {MOD_KEY}+Enter pick · Esc back"
+                    .flex_1()
+                    .min_h_0()
+                    .px(z(14.))
+                    .pb(z(8.))
+                    .border_t_1()
+                    .border_color(line)
+                    .flex()
+                    .flex_col()
+                    .when(!quick.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(1.))
+                                .py(z(8.))
+                                .border_b_1()
+                                .border_color(line)
+                                .children(quick),
+                        )
+                    })
+                    .child(div().flex_1().min_h_0().flex().flex_col().child(body).when(
+                        listed.is_some_and(|l| l.truncated),
+                        |d| {
+                            d.child(note(
+                                "Only the first folders are listed; filter to find others.".into(),
+                                false,
+                            ))
+                        },
                     )),
             )
             .child(
+                // `.fp-ft`: under a rule, 10 14 12 20; the keys, then small buttons.
                 div()
+                    .pt(z(10.))
+                    .pr(z(14.))
+                    .pb(z(12.))
+                    .pl(z(20.))
+                    .border_t_1()
+                    .border_color(line)
                     .flex()
+                    .flex_wrap()
                     .items_center()
-                    .justify_end()
-                    .gap_2()
+                    .gap(z(6.))
+                    .when(wide, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_baseline()
+                                .text_size(z(11.5))
+                                .text_color(pal.fa)
+                                .children(keys),
+                        )
+                    })
+                    .child(div().flex_1())
                     .child(
-                        button("fp-files", "Open in Files", false, cx)
-                            .on_click(move |_, _, cx| cx.open_with_system(&reveal)),
+                        crate::page::btn(
+                            "fp-files",
+                            "Open in Files",
+                            None,
+                            Btn::Ghost,
+                            true,
+                            true,
+                            cx,
+                        )
+                        .on_click(move |_, _, cx| cx.open_with_system(&reveal)),
                     )
-                    .child(button("fp-system", "System dialog…", false, cx).on_click(
-                        cx.listener(|this, _, window, cx| this.system_dialog(window, cx)),
-                    ))
                     .child(
-                        button("fp-use", "Use this folder", true, cx)
-                            .when(!ok, |d| d.opacity(0.5))
-                            .when(ok, |d| {
-                                d.on_click(cx.listener(|this, _, window, cx| {
-                                    let here = this.here();
-                                    this.pick(here, window, cx)
-                                }))
-                            }),
+                        crate::page::btn(
+                            "fp-system",
+                            "System dialog…",
+                            None,
+                            Btn::Ghost,
+                            true,
+                            true,
+                            cx,
+                        )
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.system_dialog(window, cx)),
+                        ),
+                    )
+                    .child(
+                        crate::page::btn(
+                            "fp-use",
+                            "Use this folder",
+                            None,
+                            Btn::Primary,
+                            true,
+                            ok,
+                            cx,
+                        )
+                        .when(ok, |d| {
+                            d.on_click(cx.listener(|this, _, window, cx| {
+                                let here = this.here();
+                                this.pick(here, window, cx)
+                            }))
+                        }),
                     ),
             )
     }
-}
-
-/// A small bordered button; `primary` fills it with the accent.
-fn button(id: &'static str, text: &'static str, primary: bool, cx: &App) -> Stateful<Div> {
-    let theme = cx.theme();
-    div()
-        .id(id)
-        .a11y_button(text)
-        .px_2()
-        .py_0p5()
-        .rounded_md()
-        .border_1()
-        .text_sm()
-        .cursor_pointer()
-        .border_color(if primary { theme.primary } else { theme.border })
-        .when(primary, |d| {
-            d.bg(theme.primary).text_color(theme.primary_foreground)
-        })
-        .when(!primary, |d| d.hover(|d| d.bg(theme.secondary)))
-        .child(text)
 }
 
 /// A dialog's folder field with "Choose…": while `picker` is set the dialog shows it instead
