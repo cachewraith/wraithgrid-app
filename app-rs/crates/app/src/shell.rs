@@ -75,6 +75,7 @@ mod running;
 mod sidebar;
 mod status_bar;
 mod team;
+mod toasts;
 mod top_bar;
 mod tray;
 mod update_bar;
@@ -244,6 +245,8 @@ pub struct Shell {
     drawer_drag: Option<(String, f32)>,
     /// Each chat drawer's grip, focusable for ArrowUp / ArrowDown (#228).
     drawer_grips: HashMap<String, FocusHandle>,
+    /// In-app notes in the window's corner (#222, `toasts.rs`).
+    toasts: toasts::Toasts,
 }
 
 impl Shell {
@@ -357,6 +360,7 @@ impl Shell {
             stop_sent: HashMap::new(),
             drawer_drag: None,
             drawer_grips: HashMap::new(),
+            toasts: Default::default(),
         }
     }
 
@@ -4524,8 +4528,13 @@ impl Shell {
             div().size_full().child(view).into_any_element()
         } else if chat {
             let view = self.chat(pane, window, cx);
-            self.chat_states
-                .insert(pane.id.clone(), view.read(cx).status());
+            // A change the view doesn't announce (a message sent starts a run) is seen here:
+            // the run's clock starts, so its end can say "done" (#222).
+            let status = view.read(cx).status();
+            let from = self.chat_states.insert(pane.id.clone(), status);
+            if from.is_some_and(|f| f != status) {
+                self.chat_status_alert(&pane.id, from, status, cx);
+            }
             if view.focus_handle(cx).contains_focused(window, cx)
                 || view
                     .read(cx)
@@ -5226,6 +5235,7 @@ impl Render for Shell {
             )
             .with_priority(5)
         });
+        let toasts = self.toasts_layer(window, cx);
         let badge = self.zoom_badge.map(|z| {
             let size = window.viewport_size();
             deferred(
@@ -5361,6 +5371,7 @@ impl Render for Shell {
             .children(utility_menu)
             .children(drag_ghost)
             .children(badge)
+            .children(toasts)
             .when_some(modal, |d, modal| {
                 d.child(crate::motion::animate(
                     div()
