@@ -2135,14 +2135,15 @@ impl Shell {
         cx.notify();
     }
 
-    /// The title bar's update button: download and verify, then restart into it. Builds that
-    /// can't update themselves (macOS, from source) open the release page instead.
+    /// The title bar's update button: download and verify, then restart into it. Copies that
+    /// can't update themselves (from source; macOS run from the dmg or Downloads) open the
+    /// release page instead (`about_view::in_place`).
     pub(crate) fn run_update(&mut self, cx: &mut Context<Self>) {
-        let exe = std::env::current_exe().unwrap_or_default();
-        let kind = update::package_kind(&exe, |k| std::env::var(k).ok());
+        let in_place = crate::about_view::in_place();
+        let kind = in_place.unwrap_or(update::PackageKind::Manual);
         match std::mem::replace(&mut self.update, UpdateState::Idle) {
             UpdateState::Available(release) | UpdateState::Failed { release, .. }
-                if kind == update::PackageKind::Manual =>
+                if in_place.is_err() =>
             {
                 cx.open_url(&release.url);
                 self.update = UpdateState::Available(release);
@@ -2209,6 +2210,16 @@ impl Shell {
                 self._update_task = Some(cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_spawn(async move {
+                            // macOS (#218): the zip's app replaces this bundle and opens once
+                            // this process has quit; agents stay in the host.
+                            if kind == update::PackageKind::Mac {
+                                let (sh, args) = crate::about_view::install_mac(&file)?;
+                                host.detach();
+                                if let Err(e) = std::process::Command::new(sh).args(args).spawn() {
+                                    eprintln!("[wraithgrid] update: relaunch: {e}");
+                                }
+                                return Ok(());
+                            }
                             let appimage =
                                 std::env::var("APPIMAGE").ok().map(std::path::PathBuf::from);
                             let installed = match (kind, &appimage) {
