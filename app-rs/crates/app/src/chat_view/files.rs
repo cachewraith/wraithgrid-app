@@ -449,6 +449,14 @@ impl ChatView {
                         .gap_2()
                         .cursor_pointer()
                         .hover(|d| d.text_color(theme.foreground))
+                        // The whole path as its title (a long one is cut short in the row).
+                        .tooltip({
+                            let tip: SharedString = format!("{}: show its diff", f.path).into();
+                            move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                    .build(window, cx)
+                            }
+                        })
                         .child(
                             div()
                                 .min_w_0()
