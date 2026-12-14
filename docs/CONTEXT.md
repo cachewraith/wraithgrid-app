@@ -3,7 +3,7 @@
 ## Purpose
 Desktop app that runs many official agent CLI sessions side by side, one per pane,
 each with its own account and project folder: `claude`, `gemini`, `agy`, `codex`, `opencode`,
-`cursor-agent`, `copilot` (config-dir variables and sign-in isolation in `src/shared/agent-clis.ts`). Windows, Linux and macOS. v2.16.0.
+`cursor-agent`, `copilot` (config-dir variables and sign-in isolation in `src/shared/agent-clis.ts`). Windows, Linux and macOS. v2.17.0 (the GPUI app, `app-rs/crates/app`; the Tauri app stays at 2.16.0).
 Since v2.2.0 the shipped app is **Tauri** (`desktop-rs/`): the React UI of `src/renderer` over `src/tauri/bridge.ts` + Rust IPC on the app-rs crates. The Electron main (`src/main`, `src/preload`) stays in the tree; parts below still describe it.
 
 ## Stack
@@ -25,7 +25,7 @@ react-resizable-panels, @dnd-kit. Tests: Vitest (unit), Playwright (Electron e2e
 - `bun run dist:linux:portable` — Linux packages in Ubuntu 22.04 Docker; `bun run dist:win` on Windows; `bun run dist:mac` on a Mac (builds a universal Rust host first, `scripts/build-mac-host.sh`)
 - `cd app-rs && cargo test --workspace` — the crates desktop-rs is built on (config, chat, git, cloud…)
 - Desktop release (Tauri): bump `desktop-rs/Cargo.toml` + `Cargo.lock` + `tauri.conf.json`, a WHATS-NEW section (tables), `chore: release X` on main and push; create the draft `desktop-vX` in wraithgrid-app (`gh release create desktop-vX --draft --target main`), run `gh workflow run desktop.yml -f release_tag=desktop-vX -f update_feeds=true`; then publish `vX` on cachewraith/wraithgrid with those files, `SHA256SUMS.txt` and `bun scripts/release-notes.ts vX` as the body (drafts up to 2.5.3 are named `gpui-vX`)
-- GPUI app packages (#200): `WG_APP=gpui app-rs/packaging/{linux,windows,macos}/package.sh` after `cargo build --release --locked -p wraithgrid` in app-rs (same file names, paths, app id as the Tauri ones; `WG_APP` defaults to `tauri`); CI `.github/workflows/gpui.yml` (check on every OS on push; `gh workflow run gpui.yml -f release_tag=… -f update_feeds=…` to fill a draft release). A bridge release needs the GPUI version above the Tauri one (`app-rs/crates/app/Cargo.toml`)
+- GPUI app packages (#200): `WG_APP=gpui app-rs/packaging/{linux,windows,macos}/package.sh` after `cargo build --release --locked -p wraithgrid` in app-rs (same file names, paths, app id as the Tauri ones; `WG_APP` defaults to `tauri`); CI `.github/workflows/gpui.yml` (check on every OS on push; `gh workflow run gpui.yml -f release_tag=… -f update_feeds=…` to fill a draft release). Desktop releases from 2.17.0 are the GPUI app: bump `app-rs/crates/app/Cargo.toml` + `app-rs/Cargo.lock`, a WHATS-NEW section, then the Tauri flow above with `gpui.yml` in place of `desktop.yml`
 - Release: `bun pm version <patch|minor|major> -m "chore: release %s" && git push --follow-tags`
 
 ## Directory map
