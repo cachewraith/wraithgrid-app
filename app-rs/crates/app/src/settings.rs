@@ -1065,7 +1065,8 @@ impl SettingsView {
                         .id(SharedString::from(format!("hits-{}", id.as_str())))
                         .role(Role::Group)
                         .aria_label(page.label)
-                        .mt(z(24.))
+                        // `.set-sec`: 28 down.
+                        .mt(z(28.))
                         .flex()
                         .flex_col()
                         .child(
@@ -1096,8 +1097,10 @@ impl SettingsView {
             return ("Search".into(), out);
         }
         let page = pages::page(self.page);
+        // `.set-lead`: 4 under the title, 13.5px `--fa`, 1.5.
         let mut out = vec![div()
-            .mt(z(2.))
+            .mt(z(4.))
+            .line_height(relative(1.5))
             .text_size(z(13.5))
             .text_color(faint(cx))
             .child(page.desc)
@@ -1144,27 +1147,30 @@ impl SettingsView {
                 theme.foreground.opacity(0.055),
                 theme.foreground.opacity(0.09),
             );
+            let (dens, tx) = (crate::theme::density(cx), theme.foreground);
             list.push(
                 div()
                     .id(SharedString::from(format!("settings-tab-{}", id.as_str())))
                     .role(Role::Tab)
                     .aria_label(p.label)
                     .aria_selected(on)
-                    .h(z(34.))
+                    // `.set-tab`: 30px × density, radius 6 (`refresh.css`), `--mu` words
+                    // that turn `--tx` under the pointer, 500 when chosen (`polish.css`).
+                    .h(z(30. * dens))
                     .px(z(10.))
                     .flex()
                     .items_center()
                     .gap(z(9.))
-                    .rounded(z(8.))
+                    .rounded(z(6.))
                     .cursor_pointer()
                     .text_size(z(13.))
                     .text_color(if on {
                         theme.foreground
                     } else {
-                        theme.foreground.opacity(0.86)
+                        theme.muted_foreground
                     })
-                    .when(on, |d| d.bg(sel))
-                    .hover(move |d| d.bg(if on { sel } else { hover }))
+                    .when(on, |d| d.bg(sel).font_weight(FontWeight::MEDIUM))
+                    .hover(move |d| d.bg(if on { sel } else { hover }).text_color(tx))
                     .child(icon(
                         p.icon,
                         14.,
@@ -1435,8 +1441,9 @@ impl Render for SettingsView {
                                 .flex()
                                 .flex_col()
                                 .child(
+                                    // `.set-title`: 22px, 600.
                                     div()
-                                        .text_size(z(20.))
+                                        .text_size(z(22.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(title),
                                 )
@@ -1529,17 +1536,16 @@ fn row(title: &'static str, explain: &'static str, cx: &App) -> Stateful<Div> {
         )
 }
 
+/// `.hint`: 13px, 1.6, `--fa` (`ui.css` 309).
 fn hint(text: &'static str, cx: &App) -> Div {
-    div()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
+    hint_owned(text.into(), cx)
 }
 
 fn hint_owned(text: String, cx: &App) -> Div {
     div()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
+        .text_size(z(13.))
+        .line_height(relative(1.6))
+        .text_color(faint(cx))
         .child(text)
 }
 
@@ -1593,7 +1599,7 @@ fn small_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(z(6.))
+        .rounded(z(8.))
         .bg(fill)
         .text_size(z(13.))
         .flex_shrink_0()
@@ -1613,7 +1619,7 @@ fn ghost_button(id: impl Into<SharedString>, label: &'static str, cx: &App) -> S
         .px(z(13.))
         .flex()
         .items_center()
-        .rounded(z(6.))
+        .rounded(z(8.))
         .text_size(z(13.))
         .text_color(theme.muted_foreground)
         .cursor_pointer()
@@ -1666,7 +1672,7 @@ fn stepper_el(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(z(6.))
+            .rounded(z(8.))
             .when(off, |d| d.opacity(0.35))
             .when(!off, |el| {
                 el.cursor_pointer()
@@ -1682,7 +1688,7 @@ fn stepper_el(
         .h(z(30.))
         .flex()
         .items_center()
-        .rounded(z(6.))
+        .rounded(z(8.))
         .bg(fill(cx))
         .text_size(z(13.))
         .child(side(-1, "−", min, cx))
