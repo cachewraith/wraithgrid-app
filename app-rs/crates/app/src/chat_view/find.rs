@@ -783,11 +783,17 @@ impl ChatView {
                         "ArrowUp",
                         total > 0,
                     )
-                        .on_click(cx.listener(|this, _, _, cx| this.find_step(false, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.find_step(false, cx))),
                 )
                 .child(
-                    button("find-next", "Next match", "Next (Enter)", "ArrowDown", total > 0)
-                        .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
+                    button(
+                        "find-next",
+                        "Next match",
+                        "Next (Enter)",
+                        "ArrowDown",
+                        total > 0,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
                 )
                 .child(
                     button("find-close", "Close find", "Close (Esc)", "Close", true)

@@ -130,9 +130,9 @@ impl ChatView {
                     Some(self.answer_row(ix, id, text, streaming.as_ref() == Some(id), cx))
                 }
                 // Settings → Thinking: Hidden draws no row.
-                ChatItem::Thinking { id, text } => {
-                    (!text.trim().is_empty() && super::prefs::get().thinking_view != "hidden").then(|| self.thinking(ix, id, text, cx))
-                }
+                ChatItem::Thinking { id, text } => (!text.trim().is_empty()
+                    && super::prefs::get().thinking_view != "hidden")
+                    .then(|| self.thinking(ix, id, text, cx)),
                 ChatItem::Tool(t) => Some(match super::plan::plan_of(t) {
                     Some(plan) => {
                         let live = self.plan.rows.get(ix).is_some_and(|r| r.current);
@@ -286,16 +286,12 @@ impl ChatView {
         // bubble's row push their content to the right), so wrapped text is measured at the
         // width it's drawn at and never runs past its card or bubble (#205).
         let cards = (!quotes.is_empty()).then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(3.))
-                .children(
-                    quotes
-                        .into_iter()
-                        .enumerate()
-                        .map(|(k, quote)| self.sent_quote(ix, id, k, quote, cx)),
-                )
+            div().flex().flex_col().gap(px(3.)).children(
+                quotes
+                    .into_iter()
+                    .enumerate()
+                    .map(|(k, quote)| self.sent_quote(ix, id, k, quote, cx)),
+            )
         });
         let bubble = (!parts.is_empty() || tiles.is_some() || count.is_some() || cards.is_none())
             .then(|| {
@@ -498,7 +494,9 @@ impl ChatView {
                 };
                 gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
             })
-            .when(!icon.is_empty(), |d| d.child(super::ic::ic(icon, 14., color)))
+            .when(!icon.is_empty(), |d| {
+                d.child(super::ic::ic(icon, 14., color))
+            })
     }
 
     /// Read aloud, Stop while it reads (`ReadAloudButton`).
@@ -998,7 +996,9 @@ impl ChatView {
                     .child(
                         super::ic::md(TextView::new(&state), cx)
                             .selectable(true)
-                            .code_block_actions(|block, _, cx| code_copy(block.code(), block.lang(), cx)),
+                            .code_block_actions(|block, _, cx| {
+                                code_copy(block.code(), block.lang(), cx)
+                            }),
                     )
             });
             div()

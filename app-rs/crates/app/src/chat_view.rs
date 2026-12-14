@@ -408,8 +408,7 @@ impl ChatView {
                         if prefs::enter_sends(&mode, shift, ctrl, &text) {
                             this.send(window, cx);
                         } else if !shift {
-                            this.composer
-                                .update(cx, |c, cx| c.insert("\n", window, cx));
+                            this.composer.update(cx, |c, cx| c.insert("\n", window, cx));
                             this.draft_changed(cx);
                         }
                     }
@@ -1858,11 +1857,7 @@ impl ChatView {
                             .gap_1()
                             .child(text)
                             .when_some(detail, |d, m| {
-                                d.child(
-                                    div()
-                                        .font_family(crate::terminal::mono(cx))
-                                        .child(m),
-                                )
+                                d.child(div().font_family(crate::terminal::mono(cx)).child(m))
                             }),
                     )
                     .when(!stop.spawn_error, |d| {
@@ -1872,14 +1867,16 @@ impl ChatView {
                             "{title}\n{}",
                             stop.message.as_deref().unwrap_or("No message.")
                         );
-                        d.child(button("report", "Report this", true).child("Report this").on_click(cx.listener(
-                            move |_, _, _, cx| {
-                                cx.emit(ChatViewEvent::Report {
-                                    title: title.clone(),
-                                    log: log.clone(),
-                                })
-                            },
-                        )))
+                        d.child(
+                            button("report", "Report this", true)
+                                .child("Report this")
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(ChatViewEvent::Report {
+                                        title: title.clone(),
+                                        log: log.clone(),
+                                    })
+                                })),
+                        )
                     })
                     .when(ported, |d| {
                         d.child(
@@ -1901,9 +1898,10 @@ impl ChatView {
                 )))
                 .child(
                     button("signin-btn", "Sign in", false)
-                        .child("Sign in").on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(ChatViewEvent::SignIn(account.id.clone()))
-                    })),
+                        .child("Sign in")
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(ChatViewEvent::SignIn(account.id.clone()))
+                        })),
                 )
                 .into_any_element(),
         )
@@ -2099,7 +2097,10 @@ impl ChatView {
                                                 .build(window, cx)
                                         })
                                         .child(
-                                            div().size(px(10.)).rounded(px(2.)).bg(theme.foreground),
+                                            div()
+                                                .size(px(10.))
+                                                .rounded(px(2.))
+                                                .bg(theme.foreground),
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
                                 )

@@ -82,9 +82,24 @@ mod tests {
         assert!(enter_sends("enter", false, true, "a"));
         assert!(!enter_sends("ctrl-enter", false, false, "a"));
         assert!(enter_sends("ctrl-enter", false, true, "a"));
-        assert!(enter_sends("ctrl-enter-multiline", false, false, "one line"));
-        assert!(!enter_sends("ctrl-enter-multiline", false, false, "two\nlines"));
-        assert!(enter_sends("ctrl-enter-multiline", false, true, "two\nlines"));
+        assert!(enter_sends(
+            "ctrl-enter-multiline",
+            false,
+            false,
+            "one line"
+        ));
+        assert!(!enter_sends(
+            "ctrl-enter-multiline",
+            false,
+            false,
+            "two\nlines"
+        ));
+        assert!(enter_sends(
+            "ctrl-enter-multiline",
+            false,
+            true,
+            "two\nlines"
+        ));
     }
 
     #[test]

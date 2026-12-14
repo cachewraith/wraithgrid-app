@@ -214,7 +214,12 @@ fn attach_chip(
 /// A quiet button on the box's row (`.cc-btn.attach/.later/.race/.mic`, parts.css wins): 30px,
 /// radius 8 (`--ctl-r`), no border or fill, the icon in `--fa`; hover `--fill2`; disabled at
 /// 0.35.
-pub(super) fn box_btn(id: SharedString, label: &'static str, enabled: bool, cx: &App) -> Stateful<Div> {
+pub(super) fn box_btn(
+    id: SharedString,
+    label: &'static str,
+    enabled: bool,
+    cx: &App,
+) -> Stateful<Div> {
     let fill2 = crate::page::pal(cx).fill2;
     div()
         .id(id)
@@ -621,11 +626,13 @@ impl ChatView {
             });
         Some(
             deferred(
-                anchored().position(point(px(0.), px(0.))).child(crate::motion::fade_in(
-                    viewer,
-                    SharedString::from(format!("viewer-in-{}", self.pane_id)),
-                    160,
-                )),
+                anchored()
+                    .position(point(px(0.), px(0.)))
+                    .child(crate::motion::fade_in(
+                        viewer,
+                        SharedString::from(format!("viewer-in-{}", self.pane_id)),
+                        160,
+                    )),
             )
             .with_priority(3)
             .into_any_element(),
@@ -1305,21 +1312,25 @@ impl ChatView {
         .relative()
         .aria_expanded(on)
         .when(on, |d| d.bg(theme.selection))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Send later").build(window, cx)
-            })
-            .child(super::ic::ic("Clock", 14., if on { theme.foreground } else { fa }))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !enabled {
-                    return;
-                }
-                let was = this.x.later_open();
-                this.close_popovers(cx);
-                this.x.later_menu = !was;
-                cx.notify();
-            }))
-            .children(list.map(|l| super::pickers::above(l, true)))
-            .into_any_element()
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Send later").build(window, cx)
+        })
+        .child(super::ic::ic(
+            "Clock",
+            14.,
+            if on { theme.foreground } else { fa },
+        ))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !enabled {
+                return;
+            }
+            let was = this.x.later_open();
+            this.close_popovers(cx);
+            this.x.later_menu = !was;
+            cx.notify();
+        }))
+        .children(list.map(|l| super::pickers::above(l, true)))
+        .into_any_element()
     }
 
     /// Queues the box for the time in the "At a time…" field, or says why it can't.
@@ -1572,12 +1583,12 @@ impl ChatView {
             cx,
         )
         .child(super::ic::ic("Paperclip", 14., crate::theme::faint(cx)))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Attach files (or drop them here)")
-                    .build(window, cx)
-            })
-            .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
-            .into_any_element()
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Attach files (or drop them here)")
+                .build(window, cx)
+        })
+        .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
+        .into_any_element()
     }
 
     /// The attached files as chips, each with ×.

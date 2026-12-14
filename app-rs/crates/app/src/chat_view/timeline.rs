@@ -103,18 +103,18 @@ impl ChatView {
         };
         let sum = {
             let text = tip.clone();
-            let red = (h.label.len() + 2..text.len(), HighlightStyle {
-                color: Some(theme.danger),
-                ..Default::default()
-            });
-            div()
-                .min_w_0()
-                .truncate()
-                .child(if h.failed.is_empty() {
-                    StyledText::new(text)
-                } else {
-                    StyledText::new(text).with_highlights(vec![red])
-                })
+            let red = (
+                h.label.len() + 2..text.len(),
+                HighlightStyle {
+                    color: Some(theme.danger),
+                    ..Default::default()
+                },
+            );
+            div().min_w_0().truncate().child(if h.failed.is_empty() {
+                StyledText::new(text)
+            } else {
+                StyledText::new(text).with_highlights(vec![red])
+            })
         };
         div()
             .id(SharedString::from(format!("runl-{id}")))

@@ -139,9 +139,12 @@ fn option(
                     d.child(div().text_size(px(11.5)).text_color(fa).child(hint))
                 }),
         )
-        .child(div().flex_none().w(px(14.)).when(on, |d| {
-            d.child(super::ic::ic("Check", 14., theme.link))
-        }))
+        .child(
+            div()
+                .flex_none()
+                .w(px(14.))
+                .when(on, |d| d.child(super::ic::ic("Check", 14., theme.link))),
+        )
 }
 
 /// The quiet line under a list.
