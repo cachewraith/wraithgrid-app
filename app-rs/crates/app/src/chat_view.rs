@@ -1677,7 +1677,7 @@ impl Render for ChatView {
                     .children(question)
                     .children(self.approval_bar(cx))
                     .children(self.stopped_bar(cx))
-                    .child(self.composer_box(cx)),
+                    .child(self.composer_box(window, cx)),
             );
         let find = self.find_bar(window, cx);
         let root = div()
@@ -1911,8 +1911,27 @@ impl ChatView {
 
     /// The box (`cc`): the `/` menu over it; quotes, reports, files and images; the text;
     /// then the chips, attach, send later, stop and send.
-    fn composer_box(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn composer_box(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        // `.cc-box` (parts.css over refresh.css): no border, radius 16 on `--panel`; a hairline
+        // ring of `--edge` (0.5px dark, 1px light) and a soft drop shadow; focused, the ring is
+        // `--ring` (the text at 50%).
+        let focused = self.composer.read(cx).focus_handle(cx).is_focused(window);
+        let dark = theme.is_dark();
+        let edge = theme.foreground.opacity(0.1);
+        let ring = if focused {
+            theme.foreground.opacity(0.5)
+        } else if dark {
+            theme.foreground.opacity(0.05)
+        } else {
+            edge
+        };
+        let drop = if dark {
+            (hsla(0., 0., 0., 0.35), -16.)
+        } else {
+            (hsla(0., 0., 0., 0.18), -18.)
+        };
+        let (fa, pal) = (crate::theme::faint(cx), crate::page::pal(cx));
         let busy = self.thread.busy;
         let can_send = self.can_send(cx);
         let menu = self.menu_list(cx).or_else(|| {
@@ -1945,7 +1964,16 @@ impl ChatView {
                     .gap_1()
                     .rounded(px(16.))
                     .border_1()
-                    .border_color(theme.border)
+                    .border_color(ring)
+                    .when(!(focused && !dark), |d| {
+                        d.shadow(vec![BoxShadow {
+                            color: drop.0,
+                            offset: point(px(0.), px(8.)),
+                            blur_radius: px(24.),
+                            spread_radius: px(drop.1),
+                            inset: false,
+                        }])
+                    })
                     .bg(theme.popover)
                     // Its width for the narrow chips (`@container ccrow`), read after layout.
                     .relative()
@@ -2019,6 +2047,8 @@ impl ChatView {
                                 }
                             }))
                             .relative()
+                            // `.cc textarea`: `--chat-size`.
+                            .text_size(px(prefs::chat_size(cx)))
                             .child(Textarea::new(&self.composer).appearance(false))
                             .children(self.voice_recorder(cx)),
                     )
@@ -2029,63 +2059,76 @@ impl ChatView {
                             .gap_1()
                             .child(self.choices_row(cx))
                             .child(div().flex_1())
+                            // `.cc-folder`: 12.5px `--fa`, the whole path as its tooltip.
                             .children(folder.map(|f| {
+                                let tip: SharedString = f.clone().into();
                                 div()
+                                    .id(SharedString::from(format!("folder-{}", self.pane_id)))
                                     .flex_shrink(1.)
                                     .min_w_0()
                                     .truncate()
-                                    .px_1()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
+                                    .pl_1()
+                                    .pr_2()
+                                    .text_size(px(12.5))
+                                    .text_color(fa)
+                                    .tooltip(move |window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                            .build(window, cx)
+                                    })
                                     .child(f)
                             }))
+                            // 2.16's order: attach, stop, later, race, mic, send.
                             .child(self.attach_button(cx))
                             .when(busy, |d| {
-                                d.child(crate::motion::pop_in(
+                                // `.cc-btn.stop`: 30px round on `--fill2` in `--tx`; no pop.
+                                d.child(
                                     div()
                                         .id(SharedString::from(format!("stop-{}", self.pane_id)))
                                         .a11y_button("Stop (Esc)")
                                         .flex_none()
-                                        .size(px(28.))
+                                        .size(px(30.))
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .rounded_full()
-                                        .bg(theme.foreground)
+                                        .bg(pal.fill2)
                                         .cursor_pointer()
-                                        .hover(|d| d.opacity(0.85))
+                                        .hover(|d| d.bg(theme.selection))
                                         .tooltip(|window, cx| {
                                             gpui_kit::component::tooltip::Tooltip::new("Stop (Esc)")
                                                 .build(window, cx)
                                         })
                                         .child(
-                                            div().size(px(9.)).rounded(px(2.)).bg(theme.background),
+                                            div().size(px(10.)).rounded(px(2.)).bg(theme.foreground),
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
-                                    // `chat-pop-in` 0.25s: Stop pops in as the turn starts.
-                                    SharedString::from(format!("stop-in-{}", self.pane_id)),
-                                    250,
-                                ))
+                                )
                             })
-                            .children(self.race_button(cx))
                             .child(self.later_button(cx))
+                            .children(self.race_button(cx))
                             .child(self.mic_button(cx))
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).
-                                let label = if busy { "Queue" } else { "Send" };
+                                // `.cc-btn.send`: 30px round, `--solid` with `--on-solid`
+                                // (hover `--solid-h`); disabled `--tx` at 10% with a `--fa` arrow.
+                                let (bg, fg) = if can_send {
+                                    (pal.solid, pal.on_solid)
+                                } else {
+                                    (theme.foreground.opacity(0.1), fa)
+                                };
                                 div()
                                     .id(SharedString::from(format!("send-{}", self.pane_id)))
-                                    .a11y_button(label)
+                                    .a11y_button("Send (Enter)")
                                     .flex_none()
-                                    .size(px(28.))
+                                    .size(px(30.))
                                     .rounded_full()
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .bg(theme.foreground)
-                                    .text_color(theme.background)
-                                    .when(can_send, |d| d.cursor_pointer())
-                                    .when(!can_send, |d| d.opacity(0.5))
+                                    .bg(bg)
+                                    .when(can_send, |d| {
+                                        d.cursor_pointer().hover(move |d| d.bg(pal.solid_hover))
+                                    })
                                     .tooltip(move |window, cx| {
                                         gpui_kit::component::tooltip::Tooltip::new(if busy {
                                             "Queue message (Enter)"
@@ -2094,7 +2137,7 @@ impl ChatView {
                                         })
                                         .build(window, cx)
                                     })
-                                    .child(ic::ic("ArrowUp", 15., theme.background))
+                                    .child(ic::ic("ArrowUp", 14., fg))
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.send(window, cx)),
                                     )

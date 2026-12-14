@@ -211,6 +211,24 @@ fn attach_chip(
     crate::motion::pop_in(chip, SharedString::from(format!("chip-in-{key}")), 250)
 }
 
+/// A quiet button on the box's row (`.cc-btn.attach/.later/.race/.mic`, parts.css wins): 30px,
+/// radius 8 (`--ctl-r`), no border or fill, the icon in `--fa`; hover `--fill2`; disabled at
+/// 0.35.
+pub(super) fn box_btn(id: SharedString, label: &'static str, enabled: bool, cx: &App) -> Stateful<Div> {
+    let fill2 = crate::page::pal(cx).fill2;
+    div()
+        .id(id)
+        .a11y_button(label)
+        .flex_none()
+        .size(px(30.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .when(enabled, |d| d.cursor_pointer().hover(move |d| d.bg(fill2)))
+        .when(!enabled, |d| d.opacity(0.35))
+}
+
 fn hm(ms: i64) -> String {
     let d = wraithgrid_schedule::local_of(&chrono::Local, ms);
     format!(
@@ -1190,27 +1208,28 @@ impl ChatView {
     /// "Race this prompt" (`Composer.tsx`): only in a git folder (its branch is known).
     pub(super) fn race_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.meta.get(1)?;
-        let theme = cx.theme().clone();
+        let enabled = !self.composer.read(cx).value().trim().is_empty();
+        let fa = crate::theme::faint(cx);
         Some(
-            div()
-                .id(SharedString::from(format!("race-{}", self.pane_id)))
-                .a11y_button("Race this prompt")
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
+            // Nothing to race while the box is empty.
+            box_btn(
+                SharedString::from(format!("race-{}", self.pane_id)),
+                "Race this prompt…",
+                enabled,
+                cx,
+            )
                 .tooltip(|window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(
                         "Race this prompt: send it to several agents, each on its own branch, and keep the best",
                     )
                     .build(window, cx)
                 })
-                .child(super::ic::ic("Race", 15., theme.muted_foreground))
-                .on_click(cx.listener(|this, _, _, cx| {
+                .child(super::ic::ic("Race", 14., fa))
+                .on_click(cx.listener(move |this, _, _, cx| {
                     let text = this.composer.read(cx).value().trim().to_string();
+                    if !enabled || text.is_empty() {
+                        return;
+                    }
                     cx.emit(ChatViewEvent::Race(text));
                 }))
                 .into_any_element(),
@@ -1222,25 +1241,21 @@ impl ChatView {
         let on = self.x.later_open();
         let enabled = on || !self.composer.read(cx).value().trim().is_empty();
         let list = self.later_panel(cx);
-        div()
-            .id(SharedString::from(format!("later-{}", self.pane_id)))
-            .relative()
-            .a11y_button("Send later")
-            .aria_expanded(on)
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.border)
-            .when(on, |d| d.bg(theme.secondary))
-            .when(enabled, |d| {
-                d.cursor_pointer().hover(|d| d.bg(theme.secondary))
-            })
-            .when(!enabled, |d| d.opacity(0.5))
+        let fa = crate::theme::faint(cx);
+        // `.cc-btn.later.on`: `--sel` while its list is open.
+        box_btn(
+            SharedString::from(format!("later-{}", self.pane_id)),
+            "Send later",
+            enabled,
+            cx,
+        )
+        .relative()
+        .aria_expanded(on)
+        .when(on, |d| d.bg(theme.selection))
             .tooltip(|window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new("Send later").build(window, cx)
             })
-            .child(super::ic::ic("Clock", 15., theme.muted_foreground))
+            .child(super::ic::ic("Clock", 14., if on { theme.foreground } else { fa }))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !enabled {
                     return;
@@ -1377,6 +1392,14 @@ impl ChatView {
                     d.child(row("later-reset", label, hint).on_click(
                         cx.listener(|this, _, window, cx| this.queue(SendLater::Reset, window, cx)),
                     ))
+                    // `.cm-sep`: a `--hair` line, 5px 4px, under the reset row.
+                    .child(
+                        div()
+                            .h(px(1.))
+                            .mx(px(4.))
+                            .my(px(5.))
+                            .bg(crate::page::pal(cx).hair),
+                    )
                 })
                 .child(
                     row("later-hour", "In 1 hour".into(), hm(now + 3_600_000)).on_click(
@@ -1489,20 +1512,13 @@ impl ChatView {
 
 impl ChatView {
     pub(super) fn attach_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        div()
-            .id(SharedString::from(format!("attach-{}", self.pane_id)))
-            .a11y_button("Attach files")
-            .flex_none()
-            .size(px(28.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .text_color(theme.muted_foreground)
-            .cursor_pointer()
-            .hover(|d| d.bg(theme.secondary))
-            .child(super::ic::ic("Paperclip", 15., theme.muted_foreground))
+        box_btn(
+            SharedString::from(format!("attach-{}", self.pane_id)),
+            "Attach files",
+            true,
+            cx,
+        )
+        .child(super::ic::ic("Paperclip", 14., crate::theme::faint(cx)))
             .tooltip(|window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new("Attach files (or drop them here)")
                     .build(window, cx)
