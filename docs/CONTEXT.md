@@ -56,19 +56,19 @@ static C runtime).
   `terminal.rs` (alacritty grid + own element; host output parsed on the reader thread),
   `runtime.rs` (PATH, host connection, pane router), `settings/`, `accounts_view/`, `changes/`,
   `dialogs/`, `chat_view/cards.rs` (tool/approval/question cards shared with the side chat), `terminal/` (osc, links, mouse), `shell/{live_bars,areas,actions_button}.rs`, `preview_view/` (wry webview, `annotate.rs` + `assets/annotate-picker.js`),
-  `about_view.rs` (release notes, updates), `cloud.rs` + `auth_gate.rs` (account, sign-in gate),
+  `about_view.rs` (release notes, updates; `sticky.rs` = GPUI stand-in for `position: sticky`), `cloud.rs` + `auth_gate.rs` (account, sign-in gate),
   `project_memory.rs` + `chat_view/memory.rs` + `project_sections/memory.rs` (project memory),
   `web_access.rs` (relay), `page.rs`/`theme.rs`/`motion.rs`/`icons.rs` (look), `assets/` (fonts,
   icon JSON, picker JS)
 - `app-rs/crates/core`: config + store (`config.json`, atomic writes), paths, platform, pane env,
   spawn, host client (`host/`), layout tree, shortcuts, prefs, preview, login, folders, updater
-  (`update.rs`, `update_mac.rs`), release notes (+ bin `release-notes`), live alerts, procfs, project memory
+  (`update.rs`, `update_mac.rs`), profile photo crop/encode (`photo.rs`), release notes (+ bin `release-notes`), live alerts, procfs, project memory
   (`memory.rs`: store, `/remember` and learned-bullets parsers)
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
   app-server, agy), sessions, thread reducer, slash/@ menus, attachments, transcripts, CLI sessions,
   extra args, context meter maths (`context.rs`); `tests/fixtures/*.ndjson` = real CLI output; `testdata/cli-args-cases.json`
 - `app-rs/crates/{git,themes,usage,mods,schedule,remote,cloud,relay,voice,docs}`: git (status,
-  diff, worktrees, checkpoints, PRs/issues via gh), themes, usage + limits, mods/shared config,
+  diff, worktrees, checkpoints, PRs/issues via gh), themes, usage + limits (+ `sort.rs` table sorting), mods/shared config,
   scheduled chats, ssh machines, Wraithgrid account, web-access relay (`src/testdata/ts-*.json` pin
   wraithgrid-web's wire format), voice typing (whisper.cpp), PDF/DOCX export
 - `app-rs/crates/pe-imports`: DLL import lister for the Windows package check. `app-rs/packaging/`: Linux (deb/rpm/pacman/AppImage), Windows (NSIS `wraithgrid.nsi`,
@@ -157,5 +157,5 @@ static C runtime).
 - #211 done on chore/remove-ts-electron-tauri-20261214 (2026-12-14): repo is Rust only; tag
   `react-reference-2.16` = the last commit with the React app (push it with the branch).
 - GPUI issues #203–#219, #221 on feat/issues-203-218-20261214 (not yet on main); #220 parity pass
-  done for small/medium gaps, larger ones are #222–#259 (20 done on main 2026-12-14; see TODO).
+  done for small/medium gaps, larger ones are #222–#259 (25 done on main 2026-12-14; see TODO).
 - v2.18.0 (2026-12-14): project memory, project actions, #222–#259 parity batches. v2.17.0: the GPUI app ships (bridge release from Tauri 2.16 / Electron, #200).
