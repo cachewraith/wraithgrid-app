@@ -125,6 +125,8 @@ str_enum!(
         ForkChat = "forkChat",
         SideChat = "sideChat",
         ReadAloud = "readAloud",
+        MoveProjectUp = "moveProjectUp",
+        MoveProjectDown = "moveProjectDown",
     }
 );
 

@@ -360,6 +360,11 @@ pub fn css_ease_out() -> impl Fn(f32) -> f32 + 'static {
     bezier(0., 0., 0.58, 1.)
 }
 
+/// cubic-bezier(0.22, 1, 0.36, 1): rows gliding to a new place (`useReorder`).
+pub fn glide_ease() -> impl Fn(f32) -> f32 + 'static {
+    bezier(0.22, 1., 0.36, 1.)
+}
+
 /// `--ui-ease`: cubic-bezier(0.2, 0, 0, 1).
 pub fn ui_ease() -> impl Fn(f32) -> f32 + 'static {
     bezier(0.2, 0., 0., 1.)
