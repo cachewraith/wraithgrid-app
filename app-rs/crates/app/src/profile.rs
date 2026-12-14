@@ -288,9 +288,8 @@ fn header(
                 .justify_center()
                 .rounded(z(6.))
                 .cursor_pointer()
-                .text_color(theme.muted_foreground)
                 .hover(|d| d.bg(theme.foreground.opacity(0.06)))
-                .child("✕")
+                .children(crate::icons::react("Close", z(16.), theme.muted_foreground))
                 .on_click(on_close),
         )
 }

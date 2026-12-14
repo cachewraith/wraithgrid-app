@@ -745,7 +745,7 @@ impl Render for TeamSection {
                 return ("not started", theme.muted_foreground);
             };
             match self.statuses.get(&pane.id).copied().unwrap_or("idle") {
-                "approval" => ("approve", theme.warning),
+                "approval" => ("needs you", theme.warning),
                 "running" | "starting" | "background" => ("working", theme.success),
                 _ => ("idle", theme.muted_foreground),
             }
