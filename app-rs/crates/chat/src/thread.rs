@@ -181,6 +181,9 @@ pub struct ChatThread {
     pub background: Vec<ChatBackgroundTask>,
     /// What the CLI can't do live (agy, #41); None = everything live, like claude.
     pub controls: Option<ChatControls>,
+    /// Where each sent message's images are saved (#206), by the message's id: they open
+    /// full size from there, and a rewind attaches them again.
+    pub image_paths: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// The thread reducer under its short name.
@@ -263,6 +266,19 @@ impl ChatThread {
             }
             _ => false,
         }
+    }
+
+    /// Where a sent message's images are saved (#206); false when the message is gone.
+    pub fn set_image_paths(&mut self, id: &str, paths: Vec<String>) -> bool {
+        if !matches!(self.find(id), Some(ChatItem::User { .. })) {
+            return false;
+        }
+        if paths.is_empty() {
+            self.image_paths.remove(id);
+        } else {
+            self.image_paths.insert(id.to_string(), paths);
+        }
+        true
     }
 
     /// A line of the app's own (a restart, an account switch). Returns its id.
@@ -550,15 +566,45 @@ impl ChatThread {
     /// The saved view: the newest items, the conversation id and the models.
     pub fn serialize(&self) -> String {
         let from = self.items.len().saturating_sub(KEEP_ITEMS);
-        json!({
+        let mut out = json!({
             "v": SAVE_VERSION,
             "sessionId": self.session_id,
             "model": self.model,
             "seq": self.seq,
             "models": self.models,
             "items": &self.items[from..],
-        })
-        .to_string()
+        });
+        // The kept messages' saved images (#206); left out when there are none.
+        let paths: Map<String, Value> = self.items[from..]
+            .iter()
+            .filter_map(|it| match it {
+                ChatItem::User { id, .. } => {
+                    self.image_paths.get(id).map(|p| (id.clone(), json!(p)))
+                }
+                _ => None,
+            })
+            .collect();
+        if !paths.is_empty() {
+            out["imagePaths"] = Value::Object(paths);
+        }
+        // Too big to save (20 images a message, #206): the oldest messages' thumbnails go
+        // first; their images still open from where they were saved.
+        let mut s = out.to_string();
+        let mut at = 0;
+        while s.len() > crate::types::CHAT_SAVE_MAX {
+            let Some(list) = out["items"].as_array_mut() else {
+                break;
+            };
+            let Some(i) = (at..list.len()).find(|i| list[*i].get("thumbs").is_some()) else {
+                break;
+            };
+            if let Some(o) = list[i].as_object_mut() {
+                o.remove("thumbs");
+            }
+            at = i + 1;
+            s = out.to_string();
+        }
+        s
     }
 
     /// A saved view, or an empty thread when the file is missing, old or damaged. An item
@@ -596,7 +642,33 @@ impl ChatThread {
             Some(Value::Number(n)) => n.as_f64().map_or(0, |f| f.max(0.0) as u64),
             _ => shaped.len() as u64,
         };
+        // Saved images of messages still in the view: plain path strings, 20 at most each.
+        let image_paths = d
+            .get("imagePaths")
+            .and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter(|(id, _)| {
+                        items
+                            .iter()
+                            .any(|it| matches!(it, ChatItem::User { id: u, .. } if u == *id))
+                    })
+                    .filter_map(|(id, v)| {
+                        let list: Vec<String> = v
+                            .as_array()?
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .filter(|p| !p.is_empty() && p.len() <= 4096)
+                            .take(MAX_THUMBS)
+                            .map(String::from)
+                            .collect();
+                        (!list.is_empty()).then(|| (id.clone(), list))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         ChatThread {
+            image_paths,
             restored: items.len(),
             items,
             session_id: d.get("sessionId").and_then(Value::as_str).map(String::from),

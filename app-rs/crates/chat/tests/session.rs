@@ -235,6 +235,7 @@ fn a_message_past_the_limits_is_not_sent() {
     let img = ChatImage {
         media_type: ChatImageType::Png,
         data: "not base64!".into(),
+        path: None,
     };
     assert!(!chat.send("x", &[img], &[]));
     let files = vec!["f".to_string(); CHAT_FILES_MAX + 1];

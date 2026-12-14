@@ -320,8 +320,25 @@ impl ChatView {
             .unwrap_or_default()
     }
 
-    /// "3 files changed +40 −12" with View diff; open, the files, each opening its diff.
+    /// Under a finished turn: the documents it wrote (#204), then its files changed.
     pub(super) fn turn_files(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let docs = self.turn_docs(ix, cx);
+        let edits = self.turn_edits_card(ix, cx);
+        match (docs, edits) {
+            (None, edits) => edits,
+            (docs, edits) => Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .children(docs)
+                    .children(edits)
+                    .into_any_element(),
+            ),
+        }
+    }
+
+    /// "3 files changed +40 −12" with View diff; open, the files, each opening its diff.
+    fn turn_edits_card(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let edits = self.turn_edits(ix)?;
         let theme = cx.theme().clone();
         let mono = crate::terminal::mono(cx);

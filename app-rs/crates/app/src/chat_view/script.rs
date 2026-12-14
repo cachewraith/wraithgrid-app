@@ -1,7 +1,8 @@
 //! Debug builds only: `WRAITHGRID_CHAT_SCRIPT` drives a chat for headless screenshots, as
 //! `seconds:command` steps split by `;` (e.g. `6:find=orders;7:next;9:files`), in the chat
 //! named by `WRAITHGRID_CHAT_SCRIPT_PANE` (every chat when unset). Commands: `find=<text>`,
-//! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `quote=<text>`, `files` (the last
+//! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
+//! saved as a document, `docx`/`md` too), `quote=<text>`, `files` (the last
 //! turn's files and their diffs open), `approve`, `deny`, `focus` (the box), and `key=<keystroke>` (`ctrl-f`,
 //! `enter`, `escape`: pressed in the window).
 
@@ -70,6 +71,8 @@ impl ChatView {
             "type" => self.type_text(arg, window, cx),
             "send" => self.send_text(arg, window, cx),
             "stash" => self.stash_key(window, cx),
+            // `save=pdf:/tmp/x.pdf`: the whole chat saved there, as if picked in the dialog.
+            "save" => self.debug_export(&cmd["save=".len()..], cx),
             // The box takes the keys, as a click in it would.
             "focus" => self.composer.update(cx, |c, cx| c.focus(window, cx)),
             "quote" => {

@@ -335,6 +335,7 @@ impl ChatView {
             seq: self.thread.seq,
             model: self.thread.model.clone(),
             models: self.thread.models.clone(),
+            image_paths: self.thread.image_paths.clone(),
             ..ChatThread::default()
         };
         thread.restored = self.thread.restored.min(at);
@@ -348,6 +349,8 @@ impl ChatView {
         self.markdown.clear();
         self.turn_files.clear();
         self.set_box(text.to_string(), None, window, cx);
+        // Its images back with it, from where they were saved (#206).
+        self.reattach_saved(item, cx);
         cx.emit(ChatViewEvent::Rewound);
         self.schedule_save(cx);
         self.start_or_report(cx);

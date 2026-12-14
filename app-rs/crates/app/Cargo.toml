@@ -24,6 +24,7 @@ serde.workspace = true
 serde_json.workspace = true
 wraithgrid-cloud = { path = "../cloud" }
 wraithgrid-core = { path = "../core" }
+wraithgrid-docs = { path = "../docs" }
 wraithgrid-chat = { path = "../chat" }
 wraithgrid-git = { path = "../git" }
 wraithgrid-mods = { path = "../mods" }
@@ -56,3 +57,7 @@ gio = "=0.18.4"
 # The tray icon (StatusNotifierItem over D-Bus), as Electron's Linux tray.
 ksni = { version = "=0.3.7", default-features = false, features = ["blocking", "async-io"] }
 png = "=0.17.16"
+# The attach chooser opening in the folder last used (#206): GPUI's own file chooser takes no
+# starting folder. The portal client and URL parser GPUI's Linux platform already builds.
+ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "file_chooser"] }
+url = "=2.5.8"

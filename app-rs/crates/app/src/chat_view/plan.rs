@@ -116,7 +116,7 @@ fn plan_said(s: ToolState) -> &'static str {
 
 impl ChatView {
     /// The chat's title for the plan's file name: its first message's first words.
-    fn plan_title(&self) -> String {
+    pub(super) fn plan_title(&self) -> String {
         self.thread
             .items
             .iter()
@@ -135,7 +135,7 @@ impl ChatView {
     }
 
     /// Save: the system's save dialog, then the plan written there.
-    fn save_plan(&mut self, plan: String, cx: &mut Context<Self>) {
+    pub(super) fn save_plan(&mut self, plan: String, cx: &mut Context<Self>) {
         let name = plan_file_name(&self.plan_title());
         let dir = self.setup.cwd.clone();
         let pick = cx.prompt_for_new_path(&dir, Some(&name));
@@ -222,14 +222,16 @@ impl ChatView {
                     })),
             )
             .child(
-                small(format!("plan-save-{}", t.id), "Save plan")
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Save as .md").build(window, cx)
-                    })
-                    .child("Save")
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.save_plan(save_text.clone(), cx)),
-                    ),
+                // Markdown as before, or PDF or Word (#204).
+                self.plan_save_button(
+                    &t.id,
+                    &save_text,
+                    small(format!("plan-save-{}", t.id), "Save plan").tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new("Save as PDF, Word or .md")
+                            .build(window, cx)
+                    }),
+                    cx,
+                ),
             );
         let body = div()
             .relative()

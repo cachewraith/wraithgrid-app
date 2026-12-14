@@ -32,12 +32,23 @@ use wraithgrid_chat::{
     chat_adapter_for, now_ms, ApprovalDecision, ArgsOptions, ChatEvent, ChatItem, ChatLaunch,
     ChatSession, ChatStatus, ChatThread, ItemLevel,
 };
-use wraithgrid_chat::{
-    ChatImage, ChatImageType, ChatMode, ChatModel, CHAT_IMAGES_MAX, CHAT_IMAGE_MAX,
-};
+use wraithgrid_chat::{ChatImage, ChatImageType, ChatMode, ChatModel};
+
+/// The image kinds a message takes, from GPUI's.
+fn image_type(f: ImageFormat) -> Option<ChatImageType> {
+    Some(match f {
+        ImageFormat::Png => ChatImageType::Png,
+        ImageFormat::Jpeg => ChatImageType::Jpeg,
+        ImageFormat::Gif => ChatImageType::Gif,
+        ImageFormat::Webp => ChatImageType::Webp,
+        _ => return None,
+    })
+}
 
 mod accounts;
+mod attachments;
 mod drafts;
+mod export;
 mod extras;
 mod files;
 mod find;
@@ -60,6 +71,7 @@ mod web;
 pub(crate) mod working;
 pub use accounts::{clock_text, AccountChoice};
 pub use drafts::delete_draft;
+pub use export::Kind as ExportKind;
 
 pub use extras::Queued;
 pub use first::{chat_slug, FirstChat, FirstCtx, LimitSay};
@@ -84,6 +96,8 @@ pub struct ChatSetup {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Option<wraithgrid_chat::ChatMode>,
+    /// The pane's workspace id: the attach chooser opens where it last did in it (#206).
+    pub workspace: String,
 }
 
 pub enum ChatViewEvent {
@@ -251,6 +265,10 @@ pub struct ChatView {
     accounts_pinned: bool,
     /// Pasted images waiting to be sent, and their thumbnails.
     images: Vec<(ChatImage, Arc<Image>)>,
+    /// The attachment limit's note, images still being made to fit, the send chain (#206).
+    att: attachments::AttachState,
+    /// Saving as PDF / Word: the menu open, the "Saved" note, the agent's documents (#204).
+    exp: export::ExportState,
     /// Quotes, history, questions, image viewer and send-later state (`extras`).
     x: extras::Extras,
     /// Voice typing in the box (`voice.rs`).
@@ -340,6 +358,8 @@ impl ChatView {
             current_account: None,
             accounts_pinned: false,
             images: Vec::new(),
+            att: Default::default(),
+            exp: Default::default(),
             x: extras::Extras::default(),
             voice: Default::default(),
             find: find::FindBox::default(),
@@ -867,8 +887,16 @@ impl ChatView {
         if images.is_empty() {
             return false;
         }
-        for image in images {
-            self.attach_image(image, cx);
+        // Up to the limit (#206), made to fit off the UI thread.
+        let raw: Vec<(Vec<u8>, ChatImageType)> = images
+            .into_iter()
+            .filter_map(|i| image_type(i.format).map(|t| (i.bytes, t)))
+            .collect();
+        if raw.is_empty() {
+            self.error = Some("Only PNG, JPEG, GIF and WebP images can be sent.".into());
+            cx.notify();
+        } else {
+            self.attach_images(raw, cx);
         }
         true
     }
@@ -882,32 +910,29 @@ impl ChatView {
 
     /// A picture from elsewhere in the app (Annotate's screenshot) attached to the message.
     pub fn attach_png(&mut self, png: Vec<u8>, cx: &mut Context<Self>) {
-        self.attach_image(Image::from_bytes(ImageFormat::Png, png), cx);
+        self.attach_images(vec![(png, ChatImageType::Png)], cx);
     }
 
+    /// One image attached at once (a message from the web, sent right after), made to fit.
     fn attach_image(&mut self, image: Image, cx: &mut Context<Self>) {
         use base64::Engine as _;
-        let media_type = match image.format {
-            ImageFormat::Png => ChatImageType::Png,
-            ImageFormat::Jpeg => ChatImageType::Jpeg,
-            ImageFormat::Gif => ChatImageType::Gif,
-            ImageFormat::Webp => ChatImageType::Webp,
-            _ => {
-                self.error = Some("Only PNG, JPEG, GIF and WebP images can be sent.".into());
-                return cx.notify();
-            }
+        let Some(media_type) = image_type(image.format) else {
+            self.error = Some("Only PNG, JPEG, GIF and WebP images can be sent.".into());
+            return cx.notify();
         };
-        if self.images.len() >= CHAT_IMAGES_MAX {
-            self.error = Some(format!("A message takes {CHAT_IMAGES_MAX} images at most."));
+        if self.attach_room() == 0 {
+            self.att.left_out += 1;
             return cx.notify();
         }
-        let data = base64::engine::general_purpose::STANDARD.encode(&image.bytes);
-        if data.len() > CHAT_IMAGE_MAX {
-            self.error = Some("That image is too big to send (about 5 MB at most).".into());
+        let Some(img) = wraithgrid_chat::attach::fit_image(image.bytes, media_type) else {
+            self.error = Some("That image is too big to send.".into());
             return cx.notify();
+        };
+        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&img.data) {
+            let format = attachments::gpui_format(img.media_type);
+            self.images
+                .push((img, Arc::new(Image::from_bytes(format, bytes))));
         }
-        self.images
-            .push((ChatImage { media_type, data }, Arc::new(image)));
         cx.notify();
     }
 
@@ -1049,6 +1074,7 @@ impl ChatView {
                 self.x.thumbs.clear();
                 self.x.opened.clear();
                 self.turn_files.clear();
+                self.exp = Default::default();
                 self.find = find::FindBox::default();
                 self.exit = None;
                 self.error = None;
@@ -1158,6 +1184,10 @@ impl ChatView {
         if !self.can_send(cx) {
             return;
         }
+        if self.attaching() {
+            self.error = Some("Still attaching images \u{2014} send again in a moment.".into());
+            return cx.notify();
+        }
         // Send while recording: what's in the box is what's sent.
         if self.voice.busy() {
             self.voice_cancel(cx);
@@ -1208,15 +1238,43 @@ impl ChatView {
         files.truncate(wraithgrid_chat::CHAT_FILES_MAX);
         let id = self.thread.add_user_message(&text, images.len(), now_ms());
         let checkpoint = self.checkpoint(&id);
+        let msg_id = id.clone();
         if !shown.is_empty() {
             self.x.sent.insert(id.clone(), shown);
             self.make_thumbs(id, images.clone(), cx);
         }
         let wire = self.take_seed(&text);
+        self.att.left_out = 0;
+        // The images saved once in the chat's folder (#206), their paths kept with the message;
+        // a message waits for the one before it, so they go in order.
+        let store = wraithgrid_chat::views::attachments_dir(&self.views_dir, &self.pane_id)
+            .filter(|_| !images.is_empty());
+        let (done, next) = futures::channel::oneshot::channel::<()>();
+        let prev = self.att.chain.replace(futures::FutureExt::shared(next));
         // The files' checkpoint first (Rewind), then the message.
         cx.spawn(async move |this, cx| {
+            if let Some(prev) = prev {
+                let _ = prev.await;
+            }
             let _ = checkpoint.await;
+            let mut images = images;
+            if let Some(dir) = store {
+                images = cx
+                    .background_executor()
+                    .spawn(async move {
+                        wraithgrid_chat::attach::store_images(&dir, &mut images);
+                        images
+                    })
+                    .await;
+            }
             let _ = this.update(cx, |this, cx| {
+                let paths: Vec<String> = images.iter().filter_map(|i| i.path.clone()).collect();
+                if paths.len() == images.len()
+                    && !paths.is_empty()
+                    && this.thread.set_image_paths(&msg_id, paths)
+                {
+                    this.schedule_save(cx);
+                }
                 if let Some(session) = &this.session {
                     if !session.send(&wire, &images, &files) {
                         this.error = Some("The message is too long to send.".into());
@@ -1224,6 +1282,7 @@ impl ChatView {
                     }
                 }
             });
+            let _ = done.send(());
         })
         .detach();
         self.set_box(String::new(), None, window, cx);
@@ -1626,6 +1685,7 @@ impl Render for ChatView {
                             .child(self.glide_layer(cx)),
                     )
                     .children(jump)
+                    .children(self.saved_note(cx))
                     .children(find),
             )
             .child(footer)
@@ -1870,6 +1930,7 @@ impl ChatView {
                     .children(self.note_chips(cx))
                     .children(self.file_chips(cx))
                     .children(images)
+                    .children(self.left_out_line(cx))
                     .children(self.voice_bar(cx))
                     .child(
                         div()
@@ -2156,7 +2217,7 @@ impl ChatView {
                     let all = this.images.iter().map(|(_, i)| i.clone()).collect();
                     this.open_viewer(all, i, window, cx)
                 }))
-                .child(img(image.clone()).size_full())
+                .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
                 .child(
                     div()
                         .id(SharedString::from(format!("unattach-{i}")))
@@ -2174,11 +2235,21 @@ impl ChatView {
                             if i < this.images.len() {
                                 this.images.remove(i);
                             }
+                            this.att.left_out = 0;
                             cx.notify();
                         })),
                 )
         });
-        div().flex().gap_2().children(thumbs).into_any_element()
+        // Twenty wrap into rows, two in view, then scroll: the box stays on screen (#206).
+        div()
+            .id(SharedString::from(format!("thumbs-{}", self.pane_id)))
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .max_h(px(56. * 2. + 8.))
+            .overflow_y_scroll()
+            .children(thumbs)
+            .into_any_element()
     }
 }
 

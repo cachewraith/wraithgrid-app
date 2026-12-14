@@ -14,7 +14,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::adapter::{ArgsOptions, ChatAdapter, Decoded, ListModels};
-use crate::attach::{chat_images_dir, save_chat_images};
+use crate::attach::image_files;
 use crate::claude::ToolDescription;
 use crate::json::{get, js_string, now_ms, random_token, s, to_base36};
 use crate::types::{
@@ -374,8 +374,7 @@ impl ChatAdapter for AgyAdapter {
     fn user(&mut self, text: &str, images: &[ChatImage]) -> Option<Value> {
         // It reads only text: images go as `@path` file references. One that can't be written
         // is left out rather than failing the message.
-        let refs = save_chat_images(images, &chat_images_dir(), now_ms())
-            .unwrap_or_default()
+        let refs = image_files(images, now_ms())
             .iter()
             .map(|f| {
                 let f = f.to_string_lossy();

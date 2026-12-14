@@ -12,7 +12,7 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::adapter::{ArgsOptions, ChatAdapter, Decoded};
-use crate::attach::{chat_images_dir, save_chat_images};
+use crate::attach::image_files;
 use crate::json::{get, js_string, now_ms, objects, s};
 use crate::types::{
     clip, take_chars, AccountLimits, ApprovalDecision, ChatAccountInfo, ChatAnswers, ChatCommand,
@@ -898,7 +898,7 @@ impl ChatAdapter for CodexAdapter {
         }
         input.extend(skill_inputs(text, &self.skills));
         // An image that can't be written is left out rather than failing the message.
-        let paths = save_chat_images(images, &chat_images_dir(), now_ms()).unwrap_or_default();
+        let paths = image_files(images, now_ms());
         input.extend(
             paths
                 .iter()
