@@ -171,12 +171,14 @@ mod tests {
             text: format!("q {id}"),
             images: 0,
             thumbs: None,
+            at: None,
         }
     }
     fn agent(id: &str) -> ChatItem {
         ChatItem::Assistant {
             id: id.into(),
             text: format!("a {id}"),
+            at: None,
         }
     }
 
@@ -243,6 +245,8 @@ mod tests {
                 answers: None,
             }),
             result: None,
+            at: None,
+            end_at: None,
         });
         match &settle_approvals(vec![tool])[0] {
             ChatItem::Tool(t) => {

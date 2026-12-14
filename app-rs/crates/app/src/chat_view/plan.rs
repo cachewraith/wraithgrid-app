@@ -248,17 +248,30 @@ impl ChatView {
                     cx,
                 ),
             );
+        let width = self.md_width(&format!("plan:{}", t.id));
+        let w = width.get();
         let body = div()
             .relative()
             .pt(px(10.))
             .px(px(14.))
             .pb(px(4.))
             .child(
-                super::ic::md(TextView::new(&state), cx)
-                    .selectable(true)
-                    .code_block_actions(|block, _, cx| {
-                        super::transcript::code_copy(block.code(), block.lang(), cx)
-                    }),
+                div()
+                    .relative()
+                    .child(
+                        super::ic::md(TextView::new(&state), plan, cx)
+                            .selectable(true)
+                            .code_block_actions(move |block, _, cx| {
+                                super::transcript::code_copy(
+                                    block.code(),
+                                    block.lang(),
+                                    None,
+                                    w,
+                                    cx,
+                                )
+                            }),
+                    )
+                    .child(super::transcript::measure_width(width)),
             )
             .when(long && !open, |d| {
                 // About its first PLAN_LINES lines; the cut fades out rather than showing half.
@@ -339,6 +352,8 @@ mod tests {
             is_error: false,
             approval: None,
             result: None,
+            at: None,
+            end_at: None,
         }
     }
 

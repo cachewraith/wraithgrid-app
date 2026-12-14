@@ -4,7 +4,7 @@
 //! without a window.
 
 use std::collections::{HashMap, HashSet};
-use wraithgrid_chat::present::{tool_state, ToolState};
+use wraithgrid_chat::present::{step_ms, step_text, tool_state, ToolState, SHOW_TIME_MS};
 use wraithgrid_chat::{ChatItem, ToolItem, ToolKind};
 
 /// Steps of a run that is still going which stay in view.
@@ -27,12 +27,16 @@ pub struct RowPlan {
     pub end: bool,
     /// The next drawn row is of the same run: no gap, so the line is unbroken.
     pub joined: bool,
+    /// Its folder ("in web"), when the step before it in its run ran elsewhere (#236).
+    pub dir: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunHead {
     pub label: String,
     pub failed: String,
+    /// All its folded steps together (ms) once the run is done; 0 says no time (#236).
+    pub ms: i64,
     pub open: bool,
     /// Rows of its run are in view under it: the line goes on down.
     pub down: bool,
@@ -139,8 +143,15 @@ fn is_step(it: &ChatItem) -> bool {
     matches!(it, ChatItem::Tool(_) | ChatItem::Thinking { .. })
 }
 
-/// `open`: ids of runs (their first item) opened by hand.
-pub fn plan_steps(items: &[ChatItem], busy: bool, open: &HashSet<String>) -> StepPlan {
+/// `open`: ids of runs (their first item) opened by hand; `cwd` / `home` say where a step's
+/// folder is its own.
+pub fn plan_steps(
+    items: &[ChatItem],
+    busy: bool,
+    open: &HashSet<String>,
+    cwd: &str,
+    home: &str,
+) -> StepPlan {
     let last_turn = items
         .iter()
         .rposition(|i| matches!(i, ChatItem::Turn { .. }));
@@ -176,7 +187,15 @@ pub fn plan_steps(items: &[ChatItem], busy: bool, open: &HashSet<String>) -> Ste
         while start > 0 && is_step(&items[start - 1]) {
             start -= 1;
         }
-        plan_run(items, &mut rows, &mut heads, open, start, end, closed);
+        plan_run(
+            items,
+            &mut rows,
+            &mut heads,
+            open,
+            (start, end),
+            closed,
+            (cwd, home),
+        );
         end = start;
     }
     // A row joins the next drawn row of its run.
@@ -197,9 +216,9 @@ fn plan_run(
     rows: &mut [RowPlan],
     heads: &mut HashMap<usize, RunHead>,
     open_runs: &HashSet<String>,
-    start: usize,
-    end: usize,
+    (start, end): (usize, usize),
     finished: bool,
+    (cwd, home): (&str, &str),
 ) {
     let tool = |i: usize| match &items[i] {
         ChatItem::Tool(t) => Some(t),
@@ -239,11 +258,17 @@ fn plan_run(
                 String::new(),
             )
         };
+        let ms: i64 = if finished {
+            hidden.iter().map(|t| step_ms(t)).sum()
+        } else {
+            0
+        };
         heads.insert(
             start,
             RunHead {
                 label,
                 failed,
+                ms: if ms >= SHOW_TIME_MS { ms } else { 0 },
                 open,
                 down: false,
             },
@@ -256,6 +281,7 @@ fn plan_run(
     };
     let mut before = folding;
     let mut shown = None;
+    let mut dir = String::new();
     for (i, row) in rows.iter_mut().enumerate().take(end + 1).skip(start) {
         row.run = Some(start);
         let fold = goes.contains(&i)
@@ -269,6 +295,16 @@ fn plan_run(
         }
         row.cont = before;
         before = true;
+        if let ChatItem::Tool(t) = &items[i] {
+            // Only a shell step has a folder of its own (a leading `cd`).
+            let at = if t.tool_kind == ToolKind::Shell {
+                step_text(t, cwd, home).dir
+            } else {
+                String::new()
+            };
+            row.dir = if at == dir { String::new() } else { at.clone() };
+            dir = at;
+        }
     }
     if let Some(s) = shown {
         rows[s].end = true;
@@ -293,12 +329,15 @@ mod tests {
             is_error: false,
             approval: None,
             result: None,
+            at: None,
+            end_at: None,
         })
     }
     fn say(id: &str, text: &str) -> ChatItem {
         ChatItem::Assistant {
             id: id.into(),
             text: text.into(),
+            at: None,
         }
     }
 
@@ -309,7 +348,7 @@ mod tests {
             shell("b", Some("ok")),
             say("c", "Done."),
         ];
-        let p = plan_steps(&items, false, &HashSet::new());
+        let p = plan_steps(&items, false, &HashSet::new(), "/p", "/h");
         assert!(p.rows[0].folded && p.rows[1].folded);
         assert_eq!(p.heads[&0].label, "Ran 2 commands");
         assert!(!p.heads[&0].down);
@@ -318,14 +357,16 @@ mod tests {
     #[test]
     fn one_step_never_folds_and_opening_shows_the_steps() {
         let one = vec![shell("a", Some("ok")), say("c", "x")];
-        assert!(plan_steps(&one, false, &HashSet::new()).heads.is_empty());
+        assert!(plan_steps(&one, false, &HashSet::new(), "/p", "/h")
+            .heads
+            .is_empty());
         let two = vec![
             shell("a", Some("ok")),
             shell("b", Some("ok")),
             say("c", "x"),
         ];
         let open: HashSet<String> = ["a".to_string()].into();
-        let p = plan_steps(&two, false, &open);
+        let p = plan_steps(&two, false, &open, "/p", "/h");
         assert!(!p.rows[0].folded && p.rows[1].end && p.rows[0].joined);
         assert!(p.heads[&0].down);
     }
@@ -335,11 +376,41 @@ mod tests {
         let items: Vec<ChatItem> = (0..6)
             .map(|i| shell(&format!("s{i}"), (i < 5).then_some("ok")))
             .collect();
-        let p = plan_steps(&items, true, &HashSet::new());
+        let p = plan_steps(&items, true, &HashSet::new(), "/p", "/h");
         let folded: Vec<bool> = p.rows.iter().map(|r| r.folded).collect();
         assert_eq!(folded, [true, true, true, false, false, false]);
         assert_eq!(p.heads[&0].label, "3 earlier steps");
         assert!(p.rows[5].end && !p.rows[3].end);
+    }
+
+    #[test]
+    fn a_done_run_says_its_time_and_a_step_its_folder_once() {
+        let timed = |id: &str, cmd: &str, ms: i64| {
+            let mut it = shell(id, Some("ok"));
+            if let ChatItem::Tool(t) = &mut it {
+                t.preview = Some(wraithgrid_chat::ToolPreview::Code { text: cmd.into() });
+                t.subtitle = cmd.into();
+                t.at = Some(1_000);
+                t.end_at = Some(1_000 + ms);
+            }
+            it
+        };
+        let items = vec![
+            timed("a", "cd /p/web && npm ci", 1_500),
+            timed("b", "cd /p/web && npm test", 1_000),
+            say("c", "x"),
+        ];
+        let p = plan_steps(&items, false, &HashSet::new(), "/p", "/h");
+        assert_eq!(p.heads[&0].ms, 2_500);
+        assert_eq!(
+            (p.rows[0].dir.as_str(), p.rows[1].dir.as_str()),
+            ("web", "")
+        );
+        let short = vec![timed("a", "ls", 500), timed("b", "ls", 500), say("c", "x")];
+        assert_eq!(
+            plan_steps(&short, false, &HashSet::new(), "/p", "/h").heads[&0].ms,
+            0
+        );
     }
 
     #[test]
@@ -349,7 +420,7 @@ mod tests {
             t.is_error = true;
         }
         let items = vec![shell("a", Some("ok")), bad, say("c", "x")];
-        let p = plan_steps(&items, false, &HashSet::new());
+        let p = plan_steps(&items, false, &HashSet::new(), "/p", "/h");
         assert_eq!(p.heads[&0].failed, "1 failed");
     }
 }

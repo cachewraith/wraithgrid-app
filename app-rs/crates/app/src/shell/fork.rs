@@ -135,7 +135,7 @@ impl Shell {
                 .iter()
                 .rev()
                 .find_map(|it| match it {
-                    ChatItem::Assistant { id, text } => Some((id.clone(), text.clone())),
+                    ChatItem::Assistant { id, text, .. } => Some((id.clone(), text.clone())),
                     _ => None,
                 })
         };

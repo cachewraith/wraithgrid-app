@@ -385,22 +385,42 @@ impl ChatView {
         };
         let head_moved = matches!(&rw.preview, Some(Ok(p)) if p.head_moved);
         let no_files = matches!(&rw.preview, Some(Err(_)));
+        let (acc, fa) = (crate::theme::accent(cx), crate::theme::faint(cx));
+        let fill = theme.foreground.opacity(0.06);
         let modes = Mode::ALL.map(|m| {
             let on = rw.mode == m;
             let off = m.files() && no_files;
+            // `.rw-mode input`: a radio, accent when picked.
+            let radio = div()
+                .flex_none()
+                .mt(px(3.))
+                .size(px(14.))
+                .rounded_full()
+                .border_1()
+                .border_color(if on { acc } else { theme.input })
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(on, |d| d.child(div().size(px(6.)).rounded_full().bg(acc)));
+            // `.rw-mode`: 7px 12px, radius 10, a `--line` edge (`--acc` when picked), the
+            // radio then the label (13px 600 `--tx`) over its hint (12px `--fa`), 10px apart;
+            // hover `--fill`; one that can't be used at half strength.
             div()
                 .id(SharedString::from(format!("rw-mode-{}", m.label())))
                 .role(Role::RadioButton)
                 .aria_label(m.label())
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .p(px(10.))
-                .rounded(px(8.))
+                .px(px(12.))
+                .py(px(7.))
+                .rounded(px(10.))
                 .border_1()
-                .border_color(if on { theme.ring } else { theme.border })
-                .when(on, |d| d.bg(theme.secondary))
-                .when(off, |d| d.opacity(0.45))
+                .border_color(if on { acc } else { theme.border })
+                .flex()
+                .gap(px(10.))
+                .when(off, |d| d.opacity(0.5))
                 .when(!off, |d| {
                     d.cursor_pointer()
+                        .hover(move |d| d.bg(fill))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(rw) = this.rw.as_mut() {
                                 rw.mode = m;
@@ -408,25 +428,35 @@ impl ChatView {
                             }
                         }))
                 })
+                .child(radio)
                 .child(
                     div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(m.label()),
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(fg)
+                                .child(m.label()),
+                        )
+                        .child(div().text_size(px(12.)).text_color(fa).child(m.hint())),
                 )
-                .child(div().text_size(px(12.5)).text_color(mu).child(m.hint()))
         });
+        // `.rw-files`: one box, a `--line` edge, radius 10.
+        let note_in_box = |text: String| {
+            div()
+                .px(px(12.))
+                .py(px(10.))
+                .text_size(px(12.5))
+                .text_color(mu)
+                .child(text)
+                .into_any_element()
+        };
         let file_area = (rw.mode.files() || no_files).then(|| match &rw.preview {
-            None => div()
-                .text_size(px(12.5))
-                .text_color(mu)
-                .child("Reading the checkpoint…")
-                .into_any_element(),
-            Some(Err(e)) => div()
-                .text_size(px(12.5))
-                .text_color(mu)
-                .child(e.clone())
-                .into_any_element(),
+            None => note_in_box("Reading the checkpoint…".into()),
+            Some(Err(e)) => note_in_box(e.clone()),
             Some(Ok(plan)) => {
                 let at = {
                     use chrono::TimeZone;
@@ -439,13 +469,15 @@ impl ChatView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
+                    // `.rw-files-hd`: 8px 12px, 11.5px `--fa`, the count left, the time right.
                     .child(
                         div()
                             .flex()
                             .justify_between()
-                            .text_size(px(12.5))
-                            .text_color(mu)
+                            .px(px(12.))
+                            .py(px(8.))
+                            .text_size(px(11.5))
+                            .text_color(fa)
                             .child(files_summary(&files))
                             .child(
                                 div()
@@ -453,42 +485,76 @@ impl ChatView {
                                     .child(format!("checkpoint {at}")),
                             ),
                     )
-                    .child(
-                        div()
-                            .id("rw-files")
-                            .max_h(px(180.))
-                            .overflow_y_scroll()
-                            .flex()
-                            .flex_col()
-                            .children(files.iter().map(|f| {
-                                let out = outside.contains(&f.path);
-                                let (word, color) = match f.change {
-                                    FileChange::Add => ("restored", theme.success),
-                                    FileChange::Modify => ("reverted", theme.warning),
-                                    FileChange::Delete => ("deleted", theme.danger),
-                                };
-                                div()
-                                    .flex()
-                                    .gap(px(8.))
-                                    .text_size(px(12.5))
-                                    .when(out, |d| d.bg(theme.warning.opacity(0.1)))
-                                    .child(div().w(px(60.)).text_color(color).child(word))
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .font_family(crate::terminal::mono(cx))
-                                            .child(f.path.clone()),
-                                    )
-                            })),
-                    )
+                    // `.rw-files ul`: under a hairline, 4px 0, 150px at most; each file 3px 12px,
+                    // 12px `--mu`, its change in an 11px 58px column (`--dadd` / `--ddel` /
+                    // `--fa`), " · changed outside the agent" after it in `--warn`.
+                    .when(!files.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id("rw-files")
+                                .max_h(px(150.))
+                                .overflow_y_scroll()
+                                .py(px(4.))
+                                .border_t_1()
+                                .border_color(theme.border)
+                                .flex()
+                                .flex_col()
+                                .children(files.iter().map(|f| {
+                                    let out = outside.contains(&f.path);
+                                    let (word, color) = match f.change {
+                                        FileChange::Add => ("restored", theme.success),
+                                        FileChange::Modify => ("reverted", fa),
+                                        FileChange::Delete => ("deleted", theme.danger),
+                                    };
+                                    div()
+                                        .flex()
+                                        .items_baseline()
+                                        .gap(px(10.))
+                                        .px(px(12.))
+                                        .py(px(3.))
+                                        .text_size(px(12.))
+                                        .text_color(mu)
+                                        .child(
+                                            div()
+                                                .flex_none()
+                                                .w(px(58.))
+                                                .text_size(px(11.))
+                                                .text_color(color)
+                                                .child(word),
+                                        )
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_wrap()
+                                                .child(
+                                                    div()
+                                                        .font_family(crate::terminal::mono(cx))
+                                                        .child(f.path.clone()),
+                                                )
+                                                .when(out, |d| {
+                                                    d.child(
+                                                        div()
+                                                            .text_color(theme.warning)
+                                                            .child(" · changed outside the agent"),
+                                                    )
+                                                }),
+                                        )
+                                })),
+                        )
+                    })
                     .into_any_element()
             }
         });
+        // `.rw-warn`: 8px 12px, radius 8, `--warn` at 12% under `--tx`, 12.5px.
         let warn = |text: String| {
             div()
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(8.))
+                .bg(theme.warning.opacity(0.12))
                 .text_size(px(12.5))
-                .text_color(theme.warning)
+                .text_color(fg)
                 .child(text)
         };
         let outside_warn = (rw.mode.files() && !outside.is_empty()).then(|| {
@@ -548,7 +614,8 @@ impl ChatView {
             .p(px(20.))
             .flex()
             .flex_col()
-            .gap(px(12.))
+            // `.rewind-dlg .dlg-bd`: 10px apart.
+            .gap(px(10.))
             .rounded(px(12.))
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
@@ -560,16 +627,19 @@ impl ChatView {
                 }
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // `.dlg-hd h2`: 17px 600.
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(px(17.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Rewind to here"),
             )
             .child(
-                // `.rw-msg`: a quiet quote, 2px `--line2` edge, `--hover` fill, 12.5px, 54px
-                // high at most.
+                // `.rw-msg`: a quiet quote, 2px `--line2` edge, `--hover` fill, 12.5px `--mu`,
+                // 54px high at most, fading out from 60% of its height (`mask-image`: the
+                // dialog's own colour comes up over it).
                 div()
+                    .relative()
                     .py(px(8.))
                     .px(px(12.))
                     .border_l_2()
@@ -580,12 +650,24 @@ impl ChatView {
                     .overflow_hidden()
                     .text_size(px(12.5))
                     .text_color(mu)
-                    .line_clamp(2)
                     .child(if rw.text.trim().is_empty() {
                         "(no text)".to_string()
                     } else {
                         rw.text.trim().to_string()
-                    }),
+                    })
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .h(relative(0.4))
+                            .bg(linear_gradient(
+                                180.,
+                                linear_color_stop(theme.popover.opacity(0.), 0.),
+                                linear_color_stop(theme.popover, 1.),
+                            )),
+                    ),
             )
             .child(
                 div()
@@ -597,7 +679,14 @@ impl ChatView {
                     .gap(px(6.))
                     .children(modes),
             )
-            .children(file_area)
+            .children(file_area.map(|f| {
+                div()
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded(px(10.))
+                    .overflow_hidden()
+                    .child(f)
+            }))
             .children(outside_warn)
             .children(head_warn)
             .children(chat_note)
@@ -615,7 +704,7 @@ impl ChatView {
                         div()
                             .flex_1()
                             .text_size(px(12.))
-                            .text_color(mu)
+                            .text_color(fa)
                             .children(self.thread.busy.then_some(BUSY)),
                     )
                     .child(button("rw-cancel", "Cancel", false).on_click(cx.listener(

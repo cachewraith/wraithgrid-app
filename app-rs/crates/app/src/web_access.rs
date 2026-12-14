@@ -329,10 +329,12 @@ mod tests {
                 text: "hi".into(),
                 images: 0,
                 thumbs: None,
+                at: None,
             },
             ChatItem::Assistant {
                 id: "a1".into(),
                 text: "hello".into(),
+                at: None,
             },
         ];
         assert_eq!(relay_items(&items).len(), 2);

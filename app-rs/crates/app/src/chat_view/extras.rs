@@ -99,6 +99,11 @@ pub(super) struct Extras {
     pub thumbs: std::collections::HashMap<String, Vec<std::sync::Arc<Image>>>,
     /// The answer whose Copy shows a tick.
     pub copied: Option<String>,
+    /// A running step's clock was drawn since the last tick; the 1s tick runs (#236).
+    pub step_clock: bool,
+    pub step_ticking: bool,
+    /// Text views' widths as last laid out, by item, for code block heads (#242).
+    pub md_widths: std::collections::HashMap<String, std::rc::Rc<std::cell::Cell<f32>>>,
 }
 
 impl Extras {

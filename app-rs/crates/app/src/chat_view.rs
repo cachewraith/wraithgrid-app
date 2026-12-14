@@ -1493,7 +1493,15 @@ impl ChatView {
             .iter()
             .filter_map(|k| k.strip_prefix("run:").map(String::from))
             .collect();
-        self.plan = steps::plan_steps(&self.thread.items, self.thread.busy, &open);
+        let cwd = self.setup.cwd.to_string_lossy();
+        let home = wraithgrid_core::paths::home_dir();
+        self.plan = steps::plan_steps(
+            &self.thread.items,
+            self.thread.busy,
+            &open,
+            &cwd,
+            &home.to_string_lossy(),
+        );
         // Working at the run's end is its last node: the run's last row doesn't end the line.
         if self.working_shown() {
             if let Some(last) = self.plan.rows.iter().rposition(|r| !r.skip && !r.folded) {

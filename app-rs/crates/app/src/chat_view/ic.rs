@@ -24,9 +24,10 @@ pub(super) fn chevron(key: String, open: bool, size: f32, color: Hsla) -> AnyEle
 /// between rows on no fill, a 13px `--fa` header and no frame or column lines; headings one
 /// level down (`#` = 17px, `##` = 15.5px, the rest 14px, semibold); 10px between paragraphs;
 /// code blocks on `--code-bg` with no border, radius 10, 12px 14px under a 30px head, 12.5px
-/// at 1.55 (gpui-component draws a filled, framed grid and big headings; its defaults are
-/// taken from the theme once at start, so the look is set per text view).
-pub(super) fn md_style(cx: &App) -> gpui_kit::component::text::TextViewStyle {
+/// (Settings → Code text size) at 1.55, 1.2 for box-drawing diagrams (`.md-code.diagram`)
+/// (gpui-component draws a filled, framed grid and big headings; its defaults are taken from
+/// the theme once at start, so the look is set per text view).
+pub(super) fn md_style(diagram: bool, cx: &App) -> gpui_kit::component::text::TextViewStyle {
     let clear = transparent_black();
     let fa = crate::theme::faint(cx);
     let table = StyleRefinement::default().bg(clear).border_0();
@@ -42,6 +43,8 @@ pub(super) fn md_style(cx: &App) -> gpui_kit::component::text::TextViewStyle {
         .pr(px(14.))
         .py(px(8.))
         .text_size(px(13.));
+    // Long lines wrap whatever Settings → Wrap long code lines says: gpui-base lays a code
+    // block's text out at the block's width, so unwrapped text would be cut, not scroll (#242).
     let code_block = StyleRefinement::default()
         .bg(crate::theme::chat_colors(cx).code_block)
         .border_0()
@@ -49,8 +52,8 @@ pub(super) fn md_style(cx: &App) -> gpui_kit::component::text::TextViewStyle {
         .px(px(14.))
         .pt(px(30. + 12.))
         .pb(px(12.))
-        .text_size(px(12.5))
-        .line_height(relative(1.55));
+        .text_size(px(code_size(12.5)))
+        .line_height(relative(if diagram { 1.2 } else { 1.55 }));
     gpui_kit::component::text::TextViewStyle {
         table,
         table_head,
@@ -69,8 +72,33 @@ pub(super) fn md_style(cx: &App) -> gpui_kit::component::text::TextViewStyle {
 /// A text view with the chat's markdown look ([`md_style`]), inline code as `.md code`
 /// (parts.css: `--fill2`, 1.5px 6px, radius 6, 0.86em, no border) and quotes as
 /// `.md blockquote` (a 2px `--line2` bar, 14px in, `--mu`).
+/// `.md-code.diagram`: a fenced block with box-drawing characters (U+2500–U+259F) in `md`.
+pub(super) fn has_diagram(md: &str) -> bool {
+    let mut fence = false;
+    md.lines().any(|l| {
+        if l.trim_start().starts_with("```") {
+            fence = !fence;
+            return false;
+        }
+        fence && l.chars().any(|c| ('\u{2500}'..='\u{259F}').contains(&c))
+    })
+}
+
+/// `--code-size`: Settings → Code text size, else `theme` px.
+pub(super) fn code_size(theme: f32) -> f32 {
+    let pick = super::prefs::get().code_size;
+    if pick > 0. {
+        pick
+    } else {
+        theme
+    }
+}
+
+/// `text`: the markdown it shows (a message with a diagram sets its code blocks' lines
+/// closer, as one style serves all its blocks).
 pub(super) fn md(
     view: gpui_kit::component::text::TextView,
+    text: &str,
     cx: &App,
 ) -> gpui_kit::component::text::TextView {
     use gpui_kit::component::ActiveTheme as _;
@@ -86,7 +114,7 @@ pub(super) fn md(
         .pl(px(14.))
         .py(px(2.))
         .text_color(theme.muted_foreground);
-    view.style(md_style(cx))
+    view.style(md_style(has_diagram(text), cx))
         .inline_code_style(inline)
         .blockquote_style(quote)
 }

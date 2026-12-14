@@ -74,6 +74,11 @@ pub struct ToolItem {
     pub approval: Option<ToolApproval>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<TaskResult>,
+    /// When it began and returned (ms), for its time on the row (#236); unset on older views.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_at: Option<i64>,
 }
 
 /// One row of the conversation.
@@ -94,17 +99,22 @@ pub enum ChatItem {
         divider: String,
     },
     /// `thumbs`: the images as small data URLs (#50); views saved before have only the count.
+    /// `at` (ms, here and on answers): when it was sent or began (#234); unset on older views.
     User {
         id: String,
         text: String,
         images: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thumbs: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<i64>,
     },
     /// Answer text, markdown, growing while it streams.
     Assistant {
         id: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<i64>,
     },
     Thinking {
         id: String,
@@ -253,6 +263,7 @@ impl ChatThread {
             text: text.to_string(),
             images: images as u64,
             thumbs: None,
+            at: Some(now),
         });
         id
     }
@@ -377,7 +388,11 @@ impl ChatThread {
                     None => {
                         let (id, text) = (id.clone(), delta.clone());
                         self.items.push(if assistant {
-                            ChatItem::Assistant { id, text }
+                            ChatItem::Assistant {
+                                id,
+                                text,
+                                at: Some(now),
+                            }
                         } else {
                             ChatItem::Thinking { id, text }
                         });
@@ -408,6 +423,8 @@ impl ChatThread {
                     is_error: false,
                     approval: None,
                     result: None,
+                    at: Some(now),
+                    end_at: None,
                 })),
             },
             ChatEvent::ToolResult {
@@ -418,6 +435,9 @@ impl ChatThread {
                 if let Some(ChatItem::Tool(t)) = self.find(id) {
                     t.output = Some(output.clone());
                     t.is_error = *is_error;
+                    if t.at.is_some() {
+                        t.end_at = Some(now);
+                    }
                 }
             }
             ChatEvent::TaskResult { tool_id, ok, text } => match self.find(tool_id) {
@@ -469,6 +489,8 @@ impl ChatThread {
                         is_error: false,
                         approval: Some(approval),
                         result: None,
+                        at: Some(now),
+                        end_at: None,
                     })),
                 }
             }
@@ -480,6 +502,10 @@ impl ChatThread {
                 for it in &mut self.items {
                     if let ChatItem::Tool(t) = it {
                         if let Some(a) = t.approval.as_mut().filter(|a| &a.req_id == req_id) {
+                            // The wait for the answer isn't the step's time: it starts now.
+                            if a.decided.is_none() && t.output.is_none() && t.at.is_some() {
+                                t.at = Some(now);
+                            }
                             a.decided = Some(*decision);
                             if answers.is_some() {
                                 a.answers = answers.clone();
@@ -728,6 +754,14 @@ fn read_item(raw: &Map<String, Value>) -> Option<ChatItem> {
     if let Some(thumbs) = it.remove("thumbs") {
         if let Some(ok) = valid_thumbs(&thumbs) {
             it.insert("thumbs".into(), json!(ok));
+        }
+    }
+    // Times (#234, #236): whole ms; anything else is dropped rather than the item.
+    for key in ["at", "endAt"] {
+        if let Some(v) = it.remove(key) {
+            if let Some(ms) = v.as_f64().filter(|f| f.is_finite()) {
+                it.insert(key.into(), json!(ms.round() as i64));
+            }
         }
     }
     let mut item: ChatItem = serde_json::from_value(Value::Object(it)).ok()?;

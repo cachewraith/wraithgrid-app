@@ -884,6 +884,104 @@ fn the_saved_view_reads_the_ts_shape() {
 }
 
 #[test]
+fn messages_and_steps_keep_their_times_and_old_views_load_without_them() {
+    // Saved before #234/#236: no `at` / `endAt` anywhere; it loads as it was and saves the
+    // same way.
+    let old = r#"{"v":1,"sessionId":"s","model":null,"seq":3,"models":[],"items":[
+        {"kind":"user","id":"u-1","text":"hi","images":0},
+        {"kind":"assistant","id":"a","text":"ok"},
+        {"kind":"tool","id":"t","name":"Bash","toolKind":"shell","subtitle":"ls","preview":null,
+         "output":"x","isError":false,"approval":null}
+    ]}"#;
+    let back = ChatThread::parse(Some(old));
+    assert_eq!(back.items.len(), 3);
+    assert!(matches!(back.items[0], ChatItem::User { at: None, .. }));
+    assert!(matches!(
+        back.items[1],
+        ChatItem::Assistant { at: None, .. }
+    ));
+    assert!(matches!(&back.items[2], ChatItem::Tool(t) if t.at.is_none() && t.end_at.is_none()));
+    let saved: Value = serde_json::from_str(&back.serialize()).unwrap();
+    for it in saved["items"].as_array().unwrap() {
+        assert!(it.get("at").is_none() && it.get("endAt").is_none());
+    }
+
+    // Made now: the message when sent, the answer when it began, a step when it began and
+    // returned; a step asked about starts once it is answered.
+    let mut t = ChatThread::new();
+    t.add_user_message("go", 0, 1_000);
+    t.apply(
+        &ChatEvent::Text {
+            id: "a".into(),
+            delta: "hi".into(),
+        },
+        1_500,
+    );
+    t.apply(
+        &ChatEvent::Text {
+            id: "a".into(),
+            delta: " there".into(),
+        },
+        1_900,
+    );
+    t.apply(&bash_tool("t1", "ls"), 2_000);
+    t.apply(
+        &ChatEvent::ToolResult {
+            id: "t1".into(),
+            output: "x".into(),
+            is_error: false,
+        },
+        5_000,
+    );
+    t.apply(&approval("r", "t2"), 6_000);
+    t.apply(
+        &ChatEvent::ApprovalDone {
+            req_id: "r".into(),
+            decision: ApprovalDecision::Allow,
+            answers: None,
+        },
+        9_000,
+    );
+    assert!(matches!(
+        t.items[0],
+        ChatItem::User {
+            at: Some(1_000),
+            ..
+        }
+    ));
+    assert!(matches!(
+        t.items[1],
+        ChatItem::Assistant {
+            at: Some(1_500),
+            ..
+        }
+    ));
+    assert!(
+        matches!(&t.items[2], ChatItem::Tool(s) if s.at == Some(2_000) && s.end_at == Some(5_000))
+    );
+    assert!(matches!(&t.items[3], ChatItem::Tool(s) if s.at == Some(9_000) && s.end_at.is_none()));
+    let saved: Value = serde_json::from_str(&t.serialize()).unwrap();
+    assert_eq!(saved["items"][0]["at"], 1_000);
+    assert_eq!(saved["items"][2]["endAt"], 5_000);
+    assert_eq!(ChatThread::parse(Some(&t.serialize())).items, t.items);
+
+    // A time that isn't a number is dropped, not the item; a fraction is rounded.
+    let odd = r#"{"v":1,"seq":1,"items":[
+        {"kind":"user","id":"u","text":"hi","images":0,"at":"soon"},
+        {"kind":"assistant","id":"a","text":"ok","at":1500.6}
+    ]}"#;
+    let back = ChatThread::parse(Some(odd));
+    assert!(matches!(back.items[0], ChatItem::User { at: None, .. }));
+    assert!(matches!(
+        back.items[1],
+        ChatItem::Assistant {
+            at: Some(1_501),
+            ..
+        }
+    ));
+}
+
+#[test]
 fn keeps_sent_thumbnails_in_the_saved_view_and_only_image_data_urls() {
     let png = "data:image/png;base64,iVBORw0KGgo=";
     let mut t = ChatThread::new();

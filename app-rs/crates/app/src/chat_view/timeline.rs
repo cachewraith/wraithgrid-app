@@ -169,6 +169,19 @@ impl ChatView {
                 fa,
             ))
             .child(sum)
+            // `.ct-time` (`RunLine.tsx`): the run's total time once done, from 2s; 12px `--fa`
+            // with tabular figures, 12px after the line (the row's 8px gap + 4px).
+            .when(h.ms > 0, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .ml(px(4.))
+                        .text_size(px(12.))
+                        .text_color(fa)
+                        .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+                        .child(wraithgrid_chat::present::format_duration(h.ms as f64)),
+                )
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx)))
             .into_any_element()
     }

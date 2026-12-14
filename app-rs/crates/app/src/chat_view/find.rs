@@ -16,7 +16,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::compose::split_quotes;
-use wraithgrid_chat::present::{relative_to, tool_verb, turn_footer};
+use wraithgrid_chat::present::{step_text, tool_verb, turn_footer};
 use wraithgrid_chat::slash::{leading_command, split_mentions};
 use wraithgrid_chat::ChatItem;
 
@@ -452,9 +452,11 @@ impl ChatView {
                     return Vec::new();
                 }
                 let cwd = self.setup.cwd.to_string_lossy();
+                let home = wraithgrid_core::paths::home_dir();
+                // The row's words as drawn (#236): a shell step without its leading `cd`.
                 let mut out = vec![
                     plain(tool_verb(t.tool_kind).unwrap_or(&t.name)),
-                    plain(relative_to(&t.subtitle, &cwd)),
+                    plain(&step_text(t, &cwd, &home.to_string_lossy()).text),
                 ];
                 let opened = open.contains(&format!("tool:{}", t.id))
                     != (t.tool_kind == wraithgrid_chat::ToolKind::Todo);
