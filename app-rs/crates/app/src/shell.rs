@@ -5085,12 +5085,63 @@ impl Shell {
                 g
             }
         };
+        // The window can still be moved and closed while signed out (`.auth-top`: a 40px drag
+        // strip with our window buttons); close asks as it does signed in.
+        let controls = self.control_group(window, cx);
+        let quit = match &self.modal {
+            Some(Modal::Quit(q)) => Some(self.modal_overlay(q.clone().into_any_element(), cx)),
+            _ => None,
+        };
         Some(
             div()
+                .id("auth")
                 .size_full()
+                .relative()
+                .flex()
+                .flex_col()
+                .bg(cx.theme().background)
                 .font_family(crate::fonts::UI)
-                .child(gate)
+                .child(
+                    self.drag_area(div().id("auth-top"))
+                        .h(px(40.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .px(px(6.))
+                        .children(controls),
+                )
+                .child(div().flex_1().min_h(px(0.)).child(gate))
+                .children(quit)
                 .into_any_element(),
+        )
+    }
+
+    /// The dimmed layer a dialog rises in on; a click outside closes it.
+    fn modal_overlay(&self, modal: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        crate::motion::animate(
+            div()
+                .id("overlay")
+                .absolute()
+                .inset_0()
+                .flex()
+                .justify_center()
+                .pt(px(64.))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.close_modal(window, cx)),
+                )
+                .child(
+                    div()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        // `pol-pop`: a dialog rises in over 0.22s.
+                        .child(crate::motion::rise_in(modal, "modal", 220, 6.)),
+                ),
+            // `.scrim` fades in over 0.18s.
+            "overlay-in",
+            180,
+            crate::motion::ui_ease(),
+            |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
         )
     }
 }
@@ -5381,32 +5432,7 @@ impl Render for Shell {
             .children(drag_ghost)
             .children(badge)
             .children(toasts)
-            .when_some(modal, |d, modal| {
-                d.child(crate::motion::animate(
-                    div()
-                        .id("overlay")
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .justify_center()
-                        .pt(px(64.))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| this.close_modal(window, cx)),
-                        )
-                        .child(
-                            div()
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                // `pol-pop`: a dialog rises in over 0.22s.
-                                .child(crate::motion::rise_in(modal, "modal", 220, 6.)),
-                        ),
-                    // `.scrim` fades in over 0.18s.
-                    "overlay-in",
-                    180,
-                    crate::motion::ui_ease(),
-                    |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
-                ))
-            })
+            .when_some(modal, |d, modal| d.child(self.modal_overlay(modal, cx)))
             .children(self.web_request_dialog(cx))
             .children(bench::frame_probe())
             .into_any_element()
