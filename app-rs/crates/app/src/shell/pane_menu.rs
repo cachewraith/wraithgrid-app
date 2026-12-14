@@ -25,6 +25,8 @@ enum Act {
     Util(UtilAct),
     /// The whole chat as a document (#204).
     Export(crate::chat_view::ExportKind),
+    /// "Save what this chat learned" to the folder's project memory.
+    Learn,
 }
 
 impl Shell {
@@ -79,6 +81,7 @@ impl Shell {
             ] {
                 items.push(item(label, Act::Export(k)));
             }
+            items.push(item("Save what this chat learned", Act::Learn));
         }
         if resumable && !chat {
             let label = format!(
@@ -161,6 +164,11 @@ impl Shell {
             Act::Export(k) => {
                 if let Some(chat) = self.chats.get(&pane_id).cloned() {
                     chat.update(cx, |c, cx| c.export_chat(k, cx));
+                }
+            }
+            Act::Learn => {
+                if let Some(chat) = self.chats.get(&pane_id).cloned() {
+                    chat.update(cx, |c, cx| c.save_learned(false, window, cx));
                 }
             }
         }

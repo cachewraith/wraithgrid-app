@@ -21,8 +21,8 @@ use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
 use crate::page::Btn;
 
-/// The frame the Reply bar is centered in: wider than the bar (~210px).
-const REPLY_FRAME_W: f32 = 260.;
+/// The frame the Reply bar is centered in: wider than the bar (~300px with Remember).
+const REPLY_FRAME_W: f32 = 360.;
 
 /// The middle of a selection's top edge, from where its drag went down and let go: halfway
 /// across, half a 14px chat line (line height 1.65) above the higher of the two.
@@ -362,8 +362,8 @@ impl ChatView {
         }
     }
 
-    /// Select → Reply (`.chat-reply`): one bar, Reply and "Ask in side chat" behind a
-    /// hairline, centered over the selection and 6px above it (#216).
+    /// Select → Reply (`.chat-reply`): one bar, Reply, "Ask in side chat" and Remember behind
+    /// hairlines, centered over the selection and 6px above it (#216).
     pub(super) fn reply_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let at = self.x.reply_at.as_ref()?.0;
         let theme = cx.theme().clone();
@@ -415,6 +415,28 @@ impl ChatView {
             TextSelection::clear(window, cx);
             this.ask_side_about(text, window, cx)
         }));
+        let remember = half(
+            format!("remember-sel-{pane}"),
+            "Remember the selected text for this folder",
+            "Bookmark",
+            "Remember",
+        )
+        .border_l_1()
+        .border_color(line2)
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(
+                "Remember for this folder: new chats here start with it",
+            )
+            .build(window, cx)
+        })
+        .on_click(cx.listener(|this, _, window, cx| {
+            let text = match this.x.reply_at.take() {
+                Some((_, t)) => t,
+                None => TextSelection::selected_text(window, cx),
+            };
+            TextSelection::clear(window, cx);
+            this.remember(&text, cx);
+        }));
         let bar = div()
             .flex_none()
             .h(px(28.))
@@ -436,7 +458,8 @@ impl ChatView {
             .text_color(theme.foreground)
             .whitespace_nowrap()
             .child(reply)
-            .child(side);
+            .child(side)
+            .child(remember);
         // GPUI anchors by a corner, not the middle: a frame wider than the bar, centered on
         // the selection, with the bar in its middle (still snapped inside the window).
         Some(

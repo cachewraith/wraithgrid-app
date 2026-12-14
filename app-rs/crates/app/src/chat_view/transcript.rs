@@ -612,6 +612,7 @@ impl ChatView {
                         )
                         .child(self.read_aloud_button(id, text, cx))
                         .child(self.fork_button(id, cx))
+                        .child(self.remember_button(id, text, cx))
                         .child(self.export_button(id, text, cx))
                         // `.cmsg-note`: inline, 6px after the buttons, 12px `--fa`.
                         .children(note.map(|n| {
@@ -664,6 +665,9 @@ impl ChatView {
                     "Fork from here" => {
                         "Fork from here: a new chat that knows the conversation up to this reply"
                     }
+                    "Remember for this folder" => {
+                        "Remember for this folder: its start becomes a note new chats here begin with"
+                    }
                     l => l,
                 };
                 gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
@@ -702,6 +706,20 @@ impl ChatView {
                 cx.emit(super::ChatViewEvent::Fork(Some(reply.clone())));
             }))
             .into_any_element()
+    }
+
+    /// Remember: the answer's start as a note in the folder's project memory.
+    fn remember_button(&self, id: &str, text: &str, cx: &mut Context<Self>) -> AnyElement {
+        let md = text.to_string();
+        self.answer_tool(
+            format!("remember-{id}"),
+            "Remember for this folder",
+            "Bookmark",
+            false,
+            cx,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.remember(&md, cx)))
+        .into_any_element()
     }
 
     /// The Copy button shows a tick for a moment.

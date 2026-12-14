@@ -798,6 +798,9 @@ impl Shell {
                 ChatViewEvent::Fork(reply) => {
                     this.fork_chat(&pane_id, reply.as_deref(), cx);
                 }
+                ChatViewEvent::StartFresh => {
+                    this.start_fresh(&pane_id, cx);
+                }
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
@@ -1037,6 +1040,11 @@ impl Shell {
                     PaletteCommand::OpenRace(id) => return this.open_race(&id, window, cx),
                     PaletteCommand::Fork(id) => {
                         this.fork_chat(&id, None, cx);
+                    }
+                    PaletteCommand::Learn(id) => {
+                        if let Some(chat) = this.chats.get(&id).cloned() {
+                            chat.update(cx, |c, cx| c.save_learned(false, window, cx));
+                        }
                     }
                     PaletteCommand::TogglePin(id) => this.toggle_pin(&id, cx),
                     PaletteCommand::Settle(id) => this.settle_pane(&id, cx),
