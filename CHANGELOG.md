@@ -2,7 +2,7 @@
 
 ## 2026-12-14
 
-- [release] 2.17.0: the GPUI app is the shipped desktop app (the bridge release, #200): its version goes above the Tauri app's 2.16.0, so installed Tauri copies update to it; packages built by gpui.yml; WHATS-NEW section (files: app-rs/crates/app/Cargo.toml, app-rs/Cargo.lock, docs/WHATS-NEW.md, docs/CONTEXT.md, docs/TODO.md)
+- [release] 2.17.0: the GPUI app is the shipped desktop app (the bridge release, #200): its version goes above the Tauri app's 2.16.0, so installed Tauri copies update to it; packages built by gpui.yml; WHATS-NEW section published as v2.17.0 on cachewraith/wraithgrid (Latest) from the gpui.yml run 49194046743, every latest*.yml sha512 checked against its file (files: app-rs/crates/app/Cargo.toml, app-rs/Cargo.lock, docs/WHATS-NEW.md, docs/CONTEXT.md, docs/DECISIONS.md, docs/TODO.md)
 
 ## 2026-12-12
 
