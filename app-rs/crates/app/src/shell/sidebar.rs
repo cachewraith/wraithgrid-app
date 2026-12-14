@@ -2367,11 +2367,12 @@ impl Shell {
         if !c.accounts.is_empty() || !c.account_folders.is_empty() {
             let login = c.accounts.iter().any(|a| !a.signed_in);
             items.push(MenuItem {
-                kbd: Some(if login {
+                note: Some(if login {
                     "Login needed".to_string()
                 } else {
                     c.accounts.len().to_string()
                 }),
+                note_warn: login,
                 ..MenuItem::new(
                     if me.is_some() {
                         "Agent accounts"
@@ -2398,7 +2399,7 @@ impl Shell {
         items.push(MenuItem::new("Usage", Act::Usage).icon(g(Glyph::Gauge)));
         let running = self.running_count(cx);
         items.push(MenuItem {
-            kbd: (running > 0).then(|| running.to_string()),
+            note: (running > 0).then(|| running.to_string()),
             ..MenuItem::new("Running", Act::Running).icon(g(Glyph::Activity))
         });
         items.push(MenuItem::new("Settings", Act::Settings).icon(g(Glyph::Settings)));
@@ -2412,7 +2413,7 @@ impl Shell {
         if let Some(u) = me {
             items.push(MenuItem {
                 divider: true,
-                kbd: Some(u.email.clone()),
+                note: Some(u.email.clone()),
                 ..MenuItem::new("Sign out", Act::Cloud(super::account::CloudAct::SignOut))
                     .icon(g(Glyph::Login))
             });

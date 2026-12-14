@@ -1222,7 +1222,7 @@ impl Shell {
             .map(|(i, c)| MenuItem {
                 heading: (i == 0).then_some("Snooze until"),
                 divider: i == 0 && !m.snooze_only,
-                ..MenuItem::new(c.label, ChatAct::Snooze(id.clone(), c.at)).kbd(wake_label(
+                ..MenuItem::new(c.label, ChatAct::Snooze(id.clone(), c.at)).note(wake_label(
                     &chrono::Local,
                     c.at,
                     m.opened_at,

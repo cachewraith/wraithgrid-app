@@ -68,6 +68,41 @@ pub fn pal(cx: &App) -> Pal {
     }
 }
 
+/// The raised card's edge and shadow (`.cm, .cp, .dlg, .mp-pop…` in parts.css): no border,
+/// a 0.5px ring of `--edge` (text at 10%) and two soft shadows; the light themes get a 1px
+/// ring and lighter shadows.
+pub fn pop_shadow(cx: &App) -> Vec<BoxShadow> {
+    let t = cx.theme();
+    let dark = t.mode.is_dark();
+    let shadow = |a: f32, y: f32, blur: f32, spread: f32| BoxShadow {
+        color: hsla(0., 0., 0., a),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    let edge = BoxShadow {
+        color: t.foreground.opacity(0.10),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(if dark { 0.5 } else { 1. }),
+        inset: false,
+    };
+    if dark {
+        vec![
+            edge,
+            shadow(0.16, 4., 12., 0.),
+            shadow(0.5, 24., 60., -14.),
+        ]
+    } else {
+        vec![
+            edge,
+            shadow(0.06, 3., 10., 0.),
+            shadow(0.22, 24., 56., -16.),
+        ]
+    }
+}
+
 /// `color-mix(in srgb, var(--err) 82%, var(--tx))`: a danger button's words.
 pub fn danger_text(p: Pal) -> Hsla {
     let (a, b) = (Rgba::from(p.err), Rgba::from(p.tx));
