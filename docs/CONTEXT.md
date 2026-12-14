@@ -4,7 +4,7 @@
 Desktop app that runs many official agent CLI sessions side by side, one per pane, each with its
 own account and project folder: `claude`, `gemini`, `agy`, `codex`, `opencode`, `cursor-agent`,
 `copilot` (config-dir variables and sign-in isolation in `app-rs/crates/core/src/agent_cli.rs`).
-Windows, Linux, macOS. v2.17.0. Rust only (#211): the GPUI app (`app-rs/crates/app`) + pty host (`host-rs`).
+Windows, Linux, macOS. v2.18.0. Rust only (#211): the GPUI app (`app-rs/crates/app`) + pty host (`host-rs`).
 History: Electron (React/TS) to 2.1, Tauri 2.2–2.16 (same React UI, `desktop-rs`), GPUI from 2.17.0
 (ADR 0005, #200). That code is at tag `react-reference-2.16`: comments and issues citing `src/...`,
 `*.tsx`, `*.css`, `desktop-rs/...` mean `https://github.com/cachewraith/wraithgrid-app/blob/react-reference-2.16/<path>`.

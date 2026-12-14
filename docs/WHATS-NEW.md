@@ -1,3 +1,37 @@
+# What's new in 2.18.0: project memory, project actions, and a tray on every computer
+
+*v2.18.0 · 2026-12-14*
+
+On a Mac with Wraithgrid 2.12 or older: that version can't update itself. Quit it, delete Wraithgrid from Applications, then download this version below and open it. From then on it updates itself.
+
+Wraithgrid now remembers what each project taught it, runs your project actions from anywhere, and brings back the 2.16 features the native app was still missing. Your projects, chats, accounts and settings stay as they are.
+
+| New | What it does |
+|---|---|
+| Project memory | Remember a reply, type `/remember`, or "Save what this chat learned", and every new chat in that folder starts with those notes. See and edit them on the project page. Settings → Chat turns it off |
+| Context meter | Under the message box: how full the chat's context is, amber from 60%, red from 85%, with "Start fresh with memory" to carry on in a new chat |
+| Project actions | An Actions button in the top bar and a lone chat's header, an Actions section in the project's menu, and "Run action" rows in the command palette |
+| Side chats in full | Side chats show full tool cards, let you answer the agent's questions, and have Stop (Esc), image paste and the Working animation |
+| Terminal | Click links, programs can copy and send notifications, mouse-driven programs work, right-click selects a word, and the line height, scrollback, cursor, copy-on-select and bell settings apply |
+| Tray everywhere | The tray icon now works on macOS and Windows, Start in tray works, and clicking a notification takes you to that chat |
+| Web access approvals | Paired browsers can answer tool approvals, for every tool or only file reads and edits (off unless you turn it on). Pairing a browser opens a dialog with the link to open or copy |
+| Notes from Wraithgrid | A bar tells you when your version is no longer supported, team notes show in the corner, and the update bar says what the new version brings |
+| Keyboard | Tab reaches everything in the sidebar and the bars with a clear focus ring; F6 and Shift+F6 jump between the sidebar, the chat, Changes and the terminal |
+| Save as PDF or Word | Save an answer, a plan or a whole chat as a PDF or Word file, made on your computer |
+| More from 2.16 | In-app notes in the corner, a project switcher, a 3×2 grid, a resizable terminal drawer, message times, step details with times and exit codes, signed-in devices in Profile, the redesigned account picker, Send feedback with files, and moving projects by dragging |
+
+| Fix | What changed |
+|---|---|
+| Sign-in screen | You can move and close the window while signed out, and the code boxes work like before: click any box, use the arrows, fix a digit in place |
+| Tool call settings | Thinking, Tool calls and Tool calls shown shape the chat again, and PageUp, PageDown, Home and End scroll it |
+| Worktrees and accounts | New worktrees, races and teams use the worktree folder from Settings, and New chat remembers the account you used last |
+| Terminals feel instant | Keys echo without waiting, and Ctrl+C stops a flood of output at once |
+| Images in chats | Up to 20 images or files per message; big images are scaled down before they are sent |
+| Looks like 2.16 | Long messages wrap, folds open and close smoothly, the selection bar, question card, menus, dialogs and pages match 2.16 again |
+| Mac updates | A Mac updates in place, and a copy run from the disk image offers to move itself to Applications |
+
+---
+
 # What's new in 2.17.0: a native Wraithgrid, smooth in long chats
 
 *v2.17.0 · 2026-12-14*
