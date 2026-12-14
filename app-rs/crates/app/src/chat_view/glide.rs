@@ -1,6 +1,7 @@
 //! Smooth wheel scrolling for the transcript, as the web view gave it: a mouse wheel notch
 //! glides over a few frames instead of jumping 60px at once. A touchpad's pixel deltas are
-//! already smooth and pass through to the list untouched.
+//! already smooth and pass through to the list untouched. The keys a browser scrolls with
+//! (#235) glide the same way.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -12,6 +13,10 @@ use gpui_kit::*;
 const LINE: f32 = 20.;
 /// How much of what is left each frame takes (about 150ms to settle at 60fps).
 const EASE: f32 = 0.26;
+/// An arrow key's step, as a browser scrolls.
+const ARROW: f32 = 40.;
+/// A page key's step: this much of the view, so a line of the last page stays in sight.
+const PAGE: f32 = 0.875;
 
 /// What is left to scroll (positive: down), shared with the wheel listener.
 #[derive(Clone, Default)]
@@ -21,6 +26,48 @@ impl Glide {
     /// Drops what is left of a wheel glide (a smooth jump takes over).
     pub(super) fn stop(&self) {
         self.0.set(0.);
+    }
+}
+
+/// A key that scrolls the chat (`ChatView.tsx` scroll keys): by a line, a page, or to an end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ScrollKey {
+    /// Pixels (lines) or views (pages); negative goes up.
+    Lines(f32),
+    Pages(f32),
+    Top,
+    End,
+}
+
+impl ScrollKey {
+    /// Whether it goes up, which stops following the end.
+    pub(super) fn up(self) -> bool {
+        matches!(self, ScrollKey::Top)
+            || matches!(self, ScrollKey::Lines(n) | ScrollKey::Pages(n) if n < 0.)
+    }
+}
+
+/// The scroll key `key` is (GPUI's names), with Shift held or not; None for any other key.
+/// Shift+Space goes up a page, Space down one.
+pub(super) fn scroll_key(key: &str, shift: bool) -> Option<ScrollKey> {
+    Some(match key {
+        "up" => ScrollKey::Lines(-1.),
+        "down" => ScrollKey::Lines(1.),
+        "pageup" => ScrollKey::Pages(-1.),
+        "pagedown" => ScrollKey::Pages(1.),
+        "space" => ScrollKey::Pages(if shift { -1. } else { 1. }),
+        "home" => ScrollKey::Top,
+        "end" => ScrollKey::End,
+        _ => return None,
+    })
+}
+
+/// How far (px, negative up) a line or page key scrolls a view `view_h` tall.
+pub(super) fn scroll_px(k: ScrollKey, view_h: f32) -> f32 {
+    match k {
+        ScrollKey::Lines(n) => n * ARROW,
+        ScrollKey::Pages(n) => n * (view_h * PAGE).max(ARROW),
+        ScrollKey::Top | ScrollKey::End => 0.,
     }
 }
 
@@ -86,5 +133,73 @@ impl ChatView {
         self.list
             .bounds_for_item(last)
             .is_some_and(|b| b.bottom() <= view.bottom() + px(1.))
+    }
+
+    /// PageUp/PageDown, Home/End, the arrows and (Shift+)Space on the transcript scroll it
+    /// (#235); going up stops following the end, End jumps back to it.
+    pub(super) fn thread_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let m = &e.keystroke.modifiers;
+        if m.control || m.alt || m.platform || m.function {
+            return;
+        }
+        let Some(k) = scroll_key(&e.keystroke.key, m.shift) else {
+            return;
+        };
+        if k.up() {
+            self.x.unstuck = true;
+            self.list.pause_following_tail();
+        }
+        match k {
+            ScrollKey::Top => {
+                self.glide.stop();
+                self.cancel_jump();
+                self.list.scroll_to(ListOffset {
+                    item_ix: 0,
+                    offset_in_item: px(0.),
+                });
+            }
+            ScrollKey::End => self.start_jump(),
+            _ => {
+                self.cancel_jump();
+                let view_h = f32::from(self.list.viewport_bounds().size.height);
+                self.glide.0.set(self.glide.0.get() + scroll_px(k, view_h));
+            }
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn the_browser_scroll_keys() {
+        assert_eq!(scroll_key("pageup", false), Some(ScrollKey::Pages(-1.)));
+        assert_eq!(scroll_key("pagedown", false), Some(ScrollKey::Pages(1.)));
+        assert_eq!(scroll_key("space", true), Some(ScrollKey::Pages(-1.)));
+        assert_eq!(scroll_key("space", false), Some(ScrollKey::Pages(1.)));
+        assert_eq!(scroll_key("home", false), Some(ScrollKey::Top));
+        assert_eq!(scroll_key("end", false), Some(ScrollKey::End));
+        assert_eq!(scroll_key("up", false), Some(ScrollKey::Lines(-1.)));
+        assert_eq!(scroll_key("a", false), None);
+        assert_eq!(scroll_key("enter", false), None);
+    }
+
+    #[test]
+    fn going_up_stops_following() {
+        assert!(ScrollKey::Top.up() && ScrollKey::Lines(-1.).up() && ScrollKey::Pages(-1.).up());
+        assert!(!ScrollKey::End.up() && !ScrollKey::Lines(1.).up() && !ScrollKey::Pages(1.).up());
+    }
+
+    #[test]
+    fn a_page_is_most_of_the_view() {
+        assert_eq!(scroll_px(ScrollKey::Pages(-1.), 800.), -700.);
+        assert_eq!(scroll_px(ScrollKey::Lines(1.), 800.), 40.);
+        // A tiny view still moves a line.
+        assert_eq!(scroll_px(ScrollKey::Pages(1.), 10.), 40.);
+        assert_eq!(scroll_px(ScrollKey::End, 800.), 0.);
     }
 }

@@ -4,8 +4,9 @@
 //! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
 //! saved as a document, `docx`/`md` too), `quote=<text>`, `files` (the last
 //! turn's files and their diffs open), `approve`, `deny`, `focus` (the box), `learn` ("Save what
-//! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer), and
-//! `key=<keystroke>` (`ctrl-f`, `enter`, `escape`: pressed in the window).
+//! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer),
+//! `thread` (the transcript takes the keys), and `key=<keystroke>` (`ctrl-f`, `enter`,
+//! `escape`, `pageup`: pressed in the window).
 
 use std::time::Duration;
 
@@ -76,6 +77,8 @@ impl ChatView {
             "save" => self.debug_export(&cmd["save=".len()..], cx),
             // The box takes the keys, as a click in it would.
             "focus" => self.composer.update(cx, |c, cx| c.focus(window, cx)),
+            // The transcript takes the keys, as a click in it would (the scroll keys).
+            "thread" => window.focus(&self.list_focus, cx),
             "quote" => {
                 self.x.quotes.push(Quote {
                     text: arg.replace("\\n", "\n"),

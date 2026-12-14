@@ -414,8 +414,9 @@ impl ChatView {
         let mut opened: Vec<&String> = self.x.opened.iter().collect();
         opened.sort();
         opened.hash(&mut h);
+        super::prefs::tools_open().hash(&mut h);
         for r in &self.plan.rows {
-            r.folded.hash(&mut h);
+            (r.folded, r.skip).hash(&mut h);
         }
         h.finish()
     }
@@ -459,7 +460,8 @@ impl ChatView {
                     plain(&step_text(t, &cwd, &home.to_string_lossy()).text),
                 ];
                 let opened = open.contains(&format!("tool:{}", t.id))
-                    != (t.tool_kind == wraithgrid_chat::ToolKind::Todo);
+                    != (t.tool_kind == wraithgrid_chat::ToolKind::Todo
+                        || super::prefs::tools_open());
                 if let (true, Some(o)) = (opened, &t.output) {
                     out.push(plain(o));
                 }

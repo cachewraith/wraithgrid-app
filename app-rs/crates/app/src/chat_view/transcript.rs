@@ -1029,8 +1029,11 @@ impl ChatView {
         let has_body = t.preview.is_some()
             || t.output.as_ref().is_some_and(|o| !o.trim().is_empty())
             || t.result.is_some();
-        // A task list starts open; "opened" then means closed.
-        let open = has_body && (self.x.opened.contains(&key) != (t.tool_kind == ToolKind::Todo));
+        // A task list starts open, and every card with Settings → Tool calls: Open; "opened"
+        // then means closed.
+        let open = has_body
+            && (self.x.opened.contains(&key)
+                != (t.tool_kind == ToolKind::Todo || super::prefs::tools_open()));
         let cwd = self.setup.cwd.to_string_lossy().into_owned();
         let home = wraithgrid_core::paths::home_dir();
         // `stepText`: a shell step's own description, else its command without a leading

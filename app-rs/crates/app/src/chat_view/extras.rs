@@ -354,11 +354,14 @@ impl ChatView {
     pub(super) fn thread_mouse_down(
         &mut self,
         e: &MouseDownEvent,
-        _: &mut Window,
-        _: &mut Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) {
         if e.button == MouseButton::Left {
             self.x.reply_from = Some(e.position);
+            // The transcript takes the keys, as a clicked page does: the scroll keys (#235).
+            // Something in it that takes the focus itself (a field) still does after.
+            window.focus(&self.list_focus, cx);
         }
     }
 
