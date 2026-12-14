@@ -5,8 +5,8 @@
 //! per frame, and closing a view never stops the agent.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Instant;
 
 use alacritty_terminal::event::{Event as TermEvent, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -124,6 +124,32 @@ impl EventListener for Listener {
 
 /// A pane's screen state, shared by the host's reader thread (which parses into it) and
 /// the view (which draws it).
+/// `WRAITHGRID_TERM_TIMING=1` (#208): prints each key's path to stderr, `term-timing: write
+/// W echo E paint P ms` (from the key press to `host.write`, to the echo's `feed`, to the
+/// frame that drew it), every frame's layout time as `term-frame: layout L ms`, and the
+/// window's whole frame as `shell-frame: work W ms` (`shell/bench.rs`).
+static TIMING: LazyLock<bool> =
+    LazyLock::new(|| std::env::var("WRAITHGRID_TERM_TIMING").is_ok_and(|v| v == "1"));
+static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// `WRAITHGRID_TERM_TIMING=1` is on.
+pub fn timing() -> bool {
+    *TIMING
+}
+
+/// Milliseconds since the first timing line, to line up the timing lines.
+pub fn stamp() -> f64 {
+    EPOCH.elapsed().as_secs_f64() * 1e3
+}
+
+/// One key's timestamps while `TIMING` is on.
+#[derive(Default)]
+struct Probe {
+    key: Option<Instant>,
+    sent: Option<Instant>,
+    fed: Option<Instant>,
+}
+
 pub struct TermCore {
     term: FairMutex<Term<Listener>>,
     parser: Mutex<Processor<StdSyncHandler>>,
@@ -134,6 +160,7 @@ pub struct TermCore {
     /// Why the pane stopped: its exit, or an error starting it.
     ended: Mutex<Option<String>>,
     bytes: AtomicU64,
+    probe: Mutex<Probe>,
 }
 
 impl TermCore {
@@ -161,6 +188,7 @@ impl TermCore {
             title,
             ended: Mutex::new(None),
             bytes: AtomicU64::new(0),
+            probe: Mutex::default(),
         })
     }
 
@@ -172,6 +200,12 @@ impl TermCore {
             parser.advance(&mut *self.term.lock(), slice);
         }
         self.bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
+        if *TIMING {
+            let mut probe = self.probe.lock().unwrap();
+            if probe.sent.is_some() && probe.fed.is_none() {
+                probe.fed = Some(Instant::now());
+            }
+        }
         self.wake();
     }
 
@@ -215,6 +249,8 @@ pub struct TerminalView {
     cursor_bounds: Option<Bounds<Pixels>>,
     marked: Option<String>,
     selecting: bool,
+    /// Scrolled back or text selected since the last key: the next key undoes both.
+    moved: bool,
     scroll_px: Pixels,
     _pump: Task<()>,
 }
@@ -236,16 +272,15 @@ impl TerminalView {
             .take()
             .expect("one view per pane core");
         let pump_core = core.clone();
+        // Output is drawn on the next frame: GPUI folds every notify before a frame into
+        // that frame, so a stream never draws more often than the display does, and the
+        // first echo after a quiet spell waits for no timer (#208).
         let pump = cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 pump_core.dirty.store(false, Ordering::Release);
                 if this.update(cx, |_, cx| cx.notify()).is_err() {
                     break;
                 }
-                // Coalesce: never redraw a pane more than ~120 times a second.
-                cx.background_executor()
-                    .timer(Duration::from_millis(8))
-                    .await;
             }
         });
         Self {
@@ -263,6 +298,7 @@ impl TerminalView {
             cursor_bounds: None,
             marked: None,
             selecting: false,
+            moved: false,
             scroll_px: px(0.),
             _pump: pump,
         }
@@ -277,12 +313,21 @@ impl TerminalView {
     }
 
     fn write(&mut self, bytes: &[u8]) {
-        {
+        // Typing goes back to the bottom and drops a selection; the grid is locked for that
+        // only when the view was scrolled or text selected, not on every key (#208).
+        if std::mem::take(&mut self.moved) {
             let mut term = self.core.term.lock();
             term.scroll_display(Scroll::Bottom);
             term.selection = None;
         }
+        // Valid UTF-8 (every key) passes as is; only a stray byte is replaced.
         (self.writer)(&String::from_utf8_lossy(bytes));
+        if *TIMING {
+            let mut probe = self.core.probe.lock().unwrap();
+            if probe.key.is_some() && probe.sent.is_none() {
+                probe.sent = Some(Instant::now());
+            }
+        }
     }
 
     fn copy(&self, cx: &mut App) {
@@ -327,6 +372,12 @@ impl TerminalView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if *TIMING {
+            *self.core.probe.lock().unwrap() = Probe {
+                key: Some(Instant::now()),
+                ..Probe::default()
+            };
+        }
         let k = &event.keystroke;
         let m = k.modifiers;
         let shortcut = |key: &str| {
@@ -344,6 +395,7 @@ impl TerminalView {
         ) {
             self.write(new_line.as_bytes());
         } else if m.shift && (k.key == "pageup" || k.key == "pagedown") {
+            self.moved = true;
             let page = self.size.1 as i32;
             self.core
                 .term
@@ -395,6 +447,7 @@ impl TerminalView {
         };
         self.core.term.lock().selection = Some(Selection::new(ty, point, side));
         self.selecting = true;
+        self.moved = true;
         cx.notify();
     }
 
@@ -438,6 +491,7 @@ impl TerminalView {
             ));
         } else {
             self.core.term.lock().scroll_display(Scroll::Delta(lines));
+            self.moved = true;
         }
         cx.notify();
     }
@@ -445,6 +499,7 @@ impl TerminalView {
     /// Lays out one frame: resizes the grid to the bounds, then batches cells into
     /// background rects and shaped text runs placed on the cell grid.
     fn layout(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Frame {
+        let started = TIMING.then(Instant::now);
         let style = cx
             .try_global::<TerminalStyle>()
             .cloned()
@@ -719,8 +774,33 @@ impl TerminalView {
         }
         drop(term);
         let _ = cx;
+        if let Some(started) = started {
+            eprintln!(
+                "term-frame: layout {:.2} ms bytes {} t={:.1}",
+                started.elapsed().as_secs_f64() * 1e3,
+                self.core.bytes.load(Ordering::Relaxed),
+                stamp()
+            );
+        }
         frame
     }
+}
+
+/// The frame that drew a key's echo: prints the key's path (`TIMING`).
+fn report_probe(core: &TermCore) {
+    let mut probe = core.probe.lock().unwrap();
+    let (Some(key), Some(sent), Some(fed)) = (probe.key, probe.sent, probe.fed) else {
+        return;
+    };
+    let ms = |t: Instant| (t - key).as_secs_f64() * 1e3;
+    eprintln!(
+        "term-timing: write {:.2} echo {:.2} paint {:.2} ms t={:.1}",
+        ms(sent),
+        ms(fed),
+        ms(Instant::now()),
+        stamp()
+    );
+    *probe = Probe::default();
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -761,6 +841,7 @@ impl Render for TerminalView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity();
         let focus = self.focus.clone();
+        let core = self.core.clone();
         div()
             .id("terminal")
             .size_full()
@@ -798,6 +879,9 @@ impl Render for TerminalView {
                         }
                         for quad in frame.cursor {
                             window.paint_quad(quad);
+                        }
+                        if *TIMING {
+                            report_probe(&core);
                         }
                     },
                 )
