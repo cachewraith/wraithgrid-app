@@ -169,6 +169,8 @@ pub(super) struct RewindBox {
     pub preview: Option<Result<RewindPlan, String>>,
     pub busy: bool,
     pub error: Option<String>,
+    /// The dialog's keyboard: it takes focus when it opens, Esc closes it.
+    pub focus: FocusHandle,
 }
 
 impl ChatView {
@@ -200,14 +202,24 @@ impl ChatView {
     }
 
     /// "Rewind to here" on a message: the dialog, its checkpoint read meanwhile.
-    pub(super) fn open_rewind(&mut self, item: String, text: String, cx: &mut Context<Self>) {
+    pub(super) fn open_rewind(
+        &mut self,
+        item: String,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        // Code only to start with, as in 2.16 (`useState<RewindMode>('code')`).
         self.rw = Some(RewindBox {
             item: item.clone(),
             text,
-            mode: Mode::Both,
+            mode: Mode::Code,
             preview: None,
             busy: false,
             error: None,
+            focus,
         });
         let (cwd, pane) = (self.setup.cwd.clone(), self.pane_id.clone());
         let read = queue(move |git| rewind_preview(git, &cwd, &pane, &item).map_err(unavailable));
@@ -527,8 +539,10 @@ impl ChatView {
         let card = div()
             .id("rewind-dialog")
             .a11y_dialog("Rewind to here")
+            .track_focus(&rw.focus)
             .occlude()
-            .w(px(460.))
+            // `.dlg.rewind-dlg`: 500px, the edge shadow, no border.
+            .w(px(500.))
             .max_h(relative(0.9))
             .overflow_y_scroll()
             .p(px(20.))
@@ -536,10 +550,15 @@ impl ChatView {
             .flex_col()
             .gap(px(12.))
             .rounded(px(12.))
-            .border_1()
-            .border_color(fg.opacity(0.1))
             .bg(theme.popover)
-            .shadow_lg()
+            .shadow(crate::page::pop_shadow(cx))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" && this.rw.as_ref().is_some_and(|r| !r.busy) {
+                    this.rw = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
@@ -548,13 +567,20 @@ impl ChatView {
                     .child("Rewind to here"),
             )
             .child(
+                // `.rw-msg`: a quiet quote, 2px `--line2` edge, `--hover` fill, 12.5px, 54px
+                // high at most.
                 div()
-                    .pl(px(10.))
+                    .py(px(8.))
+                    .px(px(12.))
                     .border_l_2()
-                    .border_color(theme.border)
-                    .text_size(px(13.))
+                    .border_color(theme.input)
+                    .rounded(px(4.))
+                    .bg(theme.secondary)
+                    .max_h(px(54.))
+                    .overflow_hidden()
+                    .text_size(px(12.5))
                     .text_color(mu)
-                    .line_clamp(4)
+                    .line_clamp(2)
                     .child(if rw.text.trim().is_empty() {
                         "(no text)".to_string()
                     } else {

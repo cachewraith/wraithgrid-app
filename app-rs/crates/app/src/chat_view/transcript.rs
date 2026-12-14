@@ -319,8 +319,8 @@ impl ChatView {
                 gpui_kit::component::tooltip::Tooltip::new("Rewind to here").build(window, cx)
             })
             .child(super::ic::ic("Rewind", 13., theme.muted_foreground))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.open_rewind(rw_id.clone(), rw_text.clone(), cx)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_rewind(rw_id.clone(), rw_text.clone(), window, cx)
             }));
         div()
             .group(group)
