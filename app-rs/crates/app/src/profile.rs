@@ -1577,8 +1577,12 @@ fn file_uri_path(uri: &str) -> Option<PathBuf> {
         }
     }
     let path = String::from_utf8(out).ok()?;
+    // Windows: `file:///C:/x` → `C:/x` (only before a drive letter).
     #[cfg(windows)]
-    let path = path.trim_start_matches('/').to_string();
+    let path = match path.as_bytes() {
+        [b'/', d, b':', ..] if d.is_ascii_alphabetic() => path[1..].to_string(),
+        _ => path,
+    };
     Some(PathBuf::from(path))
 }
 
@@ -1887,6 +1891,11 @@ mod tests {
         assert_eq!(
             file_uri_path("file:///tmp/a%20b.png"),
             Some(PathBuf::from("/tmp/a b.png"))
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            file_uri_path("file:///C:/Users/a%20b.png"),
+            Some(PathBuf::from("C:/Users/a b.png"))
         );
         assert_eq!(file_uri_path("/tmp/x"), None);
     }

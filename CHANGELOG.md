@@ -2,6 +2,7 @@
 
 ## 2026-12-14
 
+- [gpui] Feedback paste: a `file://` URI only loses its leading `/` before a Windows drive letter; the test has a Windows case (Windows CI failed on the Unix one) (files: profile.rs)
 - [repo] Rust only (#211): removed `src/`, `desktop-rs/`, `tests/{unit,e2e,support,host}`, the Vite/Vitest/Playwright/electron-builder/TS/ESLint/Prettier configs, `package.json`, `bun.lock`, `bunfig.toml`, Electron-only scripts; React reference = tag `react-reference-2.16` (files: .gitignore, .gitattributes)
 - [release] `release-notes` bin replaces `scripts/release-notes.ts`, same bytes for all 51 WHATS-NEW versions (files: app-rs/crates/core/src/{release_notes.rs,bin/release-notes.rs})
 - [packaging] pe-imports in Rust, `WG_APP` gone (GPUI only) (files: app-rs/crates/pe-imports/*, app-rs/packaging/{app.sh,windows/package.sh,linux/package.sh})
