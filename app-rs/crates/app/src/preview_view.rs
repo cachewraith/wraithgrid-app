@@ -542,6 +542,18 @@ impl Focusable for PreviewView {
     }
 }
 
+impl PreviewView {
+    /// The pane header's word for the dev server (`PREVIEW_WORD`), and whether it warns.
+    pub fn state_word(&self) -> (&'static str, bool) {
+        match self.state {
+            State::Idle => ("Not started", false),
+            State::Starting => ("Starting", false),
+            State::Running => ("Running", false),
+            State::Stopped { .. } => ("Stopped", true),
+        }
+    }
+}
+
 impl Drop for PreviewView {
     fn drop(&mut self) {
         if let Some(s) = self.server.take() {

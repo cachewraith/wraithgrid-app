@@ -809,7 +809,7 @@ impl Shell {
         }
     }
 
-    fn toggle_sidebar(&mut self, narrow: bool, cx: &mut Context<Self>) {
+    pub(super) fn toggle_sidebar(&mut self, narrow: bool, cx: &mut Context<Self>) {
         if narrow {
             self.sidebar.drawer = !self.sidebar.drawer;
             cx.notify();
