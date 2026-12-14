@@ -20,9 +20,11 @@ use wraithgrid_core::release_notes::{
 use wraithgrid_core::update::{self, CheckResult, PackageKind, ReleaseInfo};
 use wraithgrid_core::update_mac;
 
+use crate::page::{z, Btn};
 use crate::runtime::APP_VERSION;
 use crate::settings::SettingsView;
 use crate::shell::{Shell, UpdateState};
+use crate::switch::Switch;
 
 const WHATS_NEW: &str = include_str!("../../../../docs/WHATS-NEW.md");
 /// Unauthenticated GitHub API calls are limited to 60 an hour: repeated clicks wait.
@@ -242,8 +244,9 @@ impl AboutView {
         let mut steps: Option<Div> = None;
         let mut failed = false;
         let mut headlines: Option<(String, Vec<String>)> = None;
-        let ok = |t: String| status_line("✓", theme.success, t);
-        let warn = |t: String| status_line("!", theme.danger, t);
+        let acct = crate::theme::accent(cx);
+        let ok = |t: String| status_line("Check", theme.success, t);
+        let warn = |t: String| status_line("Warn", theme.warning, t);
         let target: Option<String>;
         let status: Div = match state {
             UpdateState::Downloading {
@@ -253,7 +256,7 @@ impl AboutView {
                 // The file is checked against SHA256SUMS once it's all here: the Verify step.
                 let verifying = *percent >= 100;
                 buttons.push(
-                    btn("upd-cancel", "Cancel", false, cx)
+                    btn("upd-cancel", "Cancel", None, Btn::Ghost, cx)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.with_shell(cx, |s, _| s.cancel_update())
                         }))
@@ -281,7 +284,7 @@ impl AboutView {
                 target = Some(release.version.clone());
                 if !self.later {
                     buttons.push(
-                        btn("upd-later", "Later", false, cx)
+                        btn("upd-later", "Later", None, Btn::Ghost, cx)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.later = true;
                                 cx.notify();
@@ -290,7 +293,7 @@ impl AboutView {
                     );
                 }
                 buttons.push(
-                    btn("upd-restart", "↻ Restart now", true, cx)
+                    btn("upd-restart", "Restart now", Some("Restart"), Btn::Primary, cx)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.with_shell(cx, |s, cx| s.run_update(cx))
                         }))
@@ -321,7 +324,7 @@ impl AboutView {
                 failed = true;
                 if can_retry(error) {
                     buttons.push(
-                        btn("upd-retry", "↻ Retry", false, cx)
+                        btn("upd-retry", "Retry", Some("Restart"), Btn::Plain, cx)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.with_shell(cx, |s, cx| s.run_update(cx))
                             }))
@@ -330,7 +333,7 @@ impl AboutView {
                 }
                 let v = release.version.clone();
                 buttons.push(
-                    btn("upd-page", "Open release page", true, cx)
+                    btn("upd-page", "Open release page", Some("Import"), Btn::Primary, cx)
                         .on_click(cx.listener(move |this, _, _, cx| this.open_page(&v, cx)))
                         .into_any_element(),
                 );
@@ -364,11 +367,17 @@ impl AboutView {
                 target = Some(r.version.clone());
                 let v = r.version.clone();
                 buttons.push(if manual {
-                    btn("upd-page", "Open release page", true, cx)
+                    btn("upd-page", "Open release page", Some("Import"), Btn::Primary, cx)
                         .on_click(cx.listener(move |this, _, _, cx| this.open_page(&v, cx)))
                         .into_any_element()
                 } else {
-                    btn("upd-download", &format!("Download {}", r.version), true, cx)
+                    btn(
+                        "upd-download",
+                        &format!("Download {}", r.version),
+                        Some("Import"),
+                        Btn::Primary,
+                        cx,
+                    )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.with_shell(cx, |s, cx| s.run_update(cx))
                         }))
@@ -385,8 +394,8 @@ impl AboutView {
                 }
                 let date = r.published_at.as_deref().and_then(format_date);
                 status_line(
-                    "↑",
-                    theme.primary,
+                    "ArrowUp",
+                    acct,
                     format!(
                         "{} is out{}",
                         r.version,
@@ -409,12 +418,13 @@ impl AboutView {
                     if checking {
                         "Checking…"
                     } else {
-                        "↻ Check for updates"
+                        "Check for updates"
                     },
-                    false,
+                    Some("Restart"),
+                    Btn::Plain,
                     cx,
                 )
-                .when(checking, |d| d.opacity(0.6))
+                .when(checking, |d| d.opacity(0.5))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !checking {
                         this.check(cx);
@@ -424,96 +434,131 @@ impl AboutView {
             );
         }
         let on = self.on_launch;
+        let fa = theme.muted_foreground.opacity(0.72);
         div()
             .id("updates")
-            .p_5()
+            .role(Role::Group)
+            .aria_label("Updates")
+            // `.ab-upd`: 24 26 18, radius 12, the text colour at 4%, no border.
+            .pt(z(24.))
+            .px(z(26.))
+            .pb(z(18.))
             .flex()
             .flex_col()
-            .gap_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.secondary.opacity(0.35))
+            .rounded(z(12.))
+            .bg(theme.foreground.opacity(0.04))
             .child(
                 div()
                     .flex()
                     .items_start()
-                    .gap_4()
+                    .gap(z(18.))
+                    // `[data-state='installing'] .ab-top`: faded while it installs.
+                    .when(matches!(state, UpdateState::Installing(_)), |d| {
+                        d.opacity(0.45)
+                    })
                     .child(
                         div()
                             .flex_1()
+                            .min_w(px(0.))
                             .flex()
                             .flex_col()
-                            .gap_1()
+                            .child(div().text_size(z(13.)).text_color(fa).child("Wraithgrid"))
                             .child(
                                 div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child("WRAITHGRID"),
-                            )
-                            .child(
-                                div()
+                                    .mt(z(2.))
                                     .flex()
                                     .items_baseline()
-                                    .gap_2()
-                                    .text_2xl()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .whitespace_nowrap()
+                                    .text_size(z(34.))
+                                    .line_height(relative(1.15))
                                     .child(APP_VERSION)
                                     .when_some(target.filter(|t| t != APP_VERSION), |d, t| {
-                                        d.child(div().text_color(theme.muted_foreground).child("→"))
+                                        d.child(div().text_color(fa).child("\u{a0}→\u{a0}"))
                                             .child(t)
                                     }),
                             )
-                            .child(status.text_sm())
+                            .child(
+                                status
+                                    .min_h(z(24.))
+                                    .mt(z(8.))
+                                    .text_size(z(14.5))
+                                    .text_color(theme.muted_foreground),
+                            )
                             .when_some(note, |d, n| {
-                                d.child(div().text_xs().text_color(theme.muted_foreground).child(n))
+                                d.child(div().mt(z(4.)).text_size(z(13.)).text_color(fa).child(n))
                             }),
                     )
-                    .child(div().flex().gap_2().children(buttons)),
+                    .child(
+                        div()
+                            .ml_auto()
+                            .flex()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap(z(8.))
+                            .children(buttons),
+                    ),
             )
-            .children(steps)
+            .children(steps.map(|s| s.mt(z(22.))))
             .when_some(headlines, |d, (version, items)| {
+                // `.ab-in-ver`: under a rule, 18px down.
                 d.child(
                     div()
+                        .mt(z(18.))
+                        .pt(z(16.))
+                        .border_t_1()
+                        .border_color(theme.foreground.opacity(0.08))
                         .flex()
                         .flex_col()
-                        .gap_1()
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
+                                .text_size(z(13.))
+                                .text_color(fa)
                                 .child(format!("In {version}")),
                         )
-                        .children(
-                            items
-                                .into_iter()
-                                .map(|h| div().text_sm().child(format!("•  {h}"))),
+                        // `.ab-in-ver ul`: two columns, 14px 500, no bullets.
+                        .child(
+                            div()
+                                .mt(z(8.))
+                                .grid()
+                                .grid_cols(2)
+                                .gap_x(z(24.))
+                                .gap_y(z(6.))
+                                .text_size(z(14.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .children(items.into_iter().map(|h| div().child(h))),
                         ),
                 )
             })
+            // `.ab-ft`: 18px down, under a rule; 13.5px in `--mu`; the accent switch.
             .child(
                 div()
-                    .pt_3()
+                    .mt(z(18.))
+                    .pt(z(14.))
                     .border_t_1()
-                    .border_color(theme.border)
+                    .border_color(theme.foreground.opacity(0.08))
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .text_sm()
+                    .gap(z(12.))
+                    .text_size(z(13.5))
+                    .text_color(theme.muted_foreground)
                     .child(
-                        switch("upd-launch", on, cx)
-                            .aria_label("Check when Wraithgrid starts")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.on_launch = !on;
-                                cx.emit(AboutEvent::CheckOnLaunch(!on));
+                        Switch::new("upd-launch")
+                            .color(acct)
+                            .checked(on)
+                            .accessibility_label("Check when Wraithgrid starts")
+                            .on_click(cx.listener(move |this, v: &bool, _, cx| {
+                                this.on_launch = *v;
+                                cx.emit(AboutEvent::CheckOnLaunch(*v));
                                 cx.notify();
                             })),
                     )
                     .child(div().flex_1().child("Check when Wraithgrid starts"))
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
+                            .ml_auto()
+                            .whitespace_nowrap()
+                            .text_size(z(12.))
+                            .text_color(fa)
                             .child(if manual {
                                 "GitHub releases"
                             } else if mac {
@@ -568,6 +613,9 @@ impl AboutView {
     fn whats_new(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let entries = self.entries();
+        let acct = crate::theme::accent(cx);
+        let fa = theme.muted_foreground.opacity(0.72);
+        let (fill, fill2) = (theme.foreground.opacity(0.06), theme.foreground.opacity(0.105));
         let sel = entries
             .iter()
             .position(|e| Some(&e.version) == self.picked.as_ref())
@@ -582,40 +630,36 @@ impl AboutView {
                 &e.title
             });
             let version = e.version.clone();
+            let tip = title.clone();
+            // `.ab-vr`: 8 12, radius 8; `--hover` under the pointer, `--sel` when chosen.
             div()
                 .id(SharedString::from(format!("ver-{}", e.version)))
-                .a11y_button(format!("Version {}", e.version))
-                .px_3()
-                .py_2()
-                .rounded_md()
+                .a11y_toggle(format!("Version {}", e.version), i == sel)
+                .px(z(12.))
+                .py(z(8.))
+                .rounded(z(8.))
                 .cursor_pointer()
-                .when(i == sel, |d| d.bg(theme.secondary))
-                .hover(|d| d.bg(theme.secondary))
+                .when(i == sel, |d| d.bg(fill2))
+                .when(i != sel, |d| d.hover(move |d| d.bg(fill)))
                 .flex()
                 .flex_col()
+                .gap(z(1.))
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap_2()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
+                        .items_baseline()
+                        .gap(z(8.))
+                        .text_size(z(13.5))
                         .child(e.version.clone())
+                        // `.ab-tag`: words only, 11px; installed `--ok`, new the accent.
                         .when_some(e.tag, |d, tag| {
                             d.child(
                                 div()
-                                    .px_1p5()
-                                    .rounded_sm()
-                                    .text_xs()
-                                    .bg(if tag == "new" {
-                                        theme.primary
-                                    } else {
-                                        theme.border
-                                    })
-                                    .text_color(if tag == "new" {
-                                        theme.primary_foreground
-                                    } else {
-                                        theme.foreground
+                                    .text_size(z(11.))
+                                    .text_color(match tag {
+                                        "new" => acct,
+                                        "installed" => theme.success,
+                                        _ => fa,
                                     })
                                     .child(tag),
                             )
@@ -623,11 +667,16 @@ impl AboutView {
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_size(z(12.5))
                         .truncate()
-                        .text_color(theme.muted_foreground)
+                        .text_color(fa)
                         .child(title),
                 )
+                .when(!tip.is_empty(), |d| {
+                    d.tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.picked = Some(version.clone());
                     cx.notify();
@@ -645,13 +694,14 @@ impl AboutView {
                 .gap_1()
                 .child(
                     div()
-                        .text_lg()
+                        .text_size(z(26.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(sel_version.clone()),
                 )
                 .child(
                     div()
-                        .text_sm()
+                        .mt(z(6.))
+                        .text_size(z(15.5))
                         .text_color(theme.muted_foreground)
                         .child("No notes for this version."),
                 )
@@ -674,13 +724,15 @@ impl AboutView {
             self.version_notes(b, &parts, true, cx)
         });
         let page_version = sel_version.clone();
+        let tx = theme.foreground;
+        // `.ab-wn`: a 22px heading 18px above the split (210px versions, 36 apart).
         div()
             .flex()
             .flex_col()
-            .gap_3()
             .child(
                 div()
-                    .text_lg()
+                    .mb(z(18.))
+                    .text_size(z(22.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("What’s new"),
             )
@@ -688,28 +740,31 @@ impl AboutView {
                 div()
                     .flex()
                     .items_start()
-                    .gap_5()
+                    .gap(z(36.))
                     .child(
                         div()
-                            .w(px(220.))
+                            .w(z(210.))
                             .flex_shrink_0()
                             .flex()
                             .flex_col()
-                            .gap_0p5()
+                            .gap(z(2.))
                             .children(list)
                             .child(
                                 div()
                                     .id("ab-all")
                                     .a11y_button("Release notes on GitHub")
-                                    .mt_2()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
+                                    .mt(z(10.))
+                                    .px(z(12.))
+                                    .py(z(8.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(z(6.))
                                     .cursor_pointer()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .hover(|d| d.bg(theme.secondary))
-                                    .child("↗ Release notes on GitHub")
+                                    .text_size(z(12.5))
+                                    .text_color(fa)
+                                    .hover(move |d| d.text_color(tx))
+                                    .children(crate::icons::react("Export", z(14.), fa))
+                                    .child("Release notes on GitHub")
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.open_page(&page_version, cx)
                                     })),
@@ -721,13 +776,14 @@ impl AboutView {
                             .min_w(px(0.))
                             .flex()
                             .flex_col()
-                            .gap_6()
                             .child(notes)
+                            // `.ab-base`: 30px down, under a rule, 22px in.
                             .children(base.map(|b| {
                                 div()
-                                    .pt_4()
+                                    .mt(z(30.))
+                                    .pt(z(22.))
                                     .border_t_1()
-                                    .border_color(theme.border)
+                                    .border_color(theme.foreground.opacity(0.08))
                                     .child(b)
                             })),
                     ),
@@ -744,6 +800,8 @@ impl AboutView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
+        let acct = crate::theme::accent(cx);
+        let fa = theme.muted_foreground.opacity(0.72);
         let title = cap(if e.title.is_empty() {
             parts.title.as_deref().unwrap_or("")
         } else {
@@ -758,70 +816,93 @@ impl AboutView {
                 let cells: Vec<Div> = pair
                     .iter()
                     .map(|it| {
+                        // `.ab-card`: 16 20 18, radius 12, `--fill`, no border.
                         div()
                             .flex_1()
                             .min_w(px(0.))
-                            .p_3()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(theme.border)
+                            .pt(z(16.))
+                            .px(z(20.))
+                            .pb(z(18.))
+                            .rounded(z(12.))
+                            .bg(theme.foreground.opacity(0.06))
                             .flex()
                             .flex_col()
-                            .gap_1()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .mb(z(6.))
+                                    .text_size(z(15.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(it.name.clone()),
                             )
-                            .child(div().text_sm().child(self.md(&it.text, cx)))
+                            .child(
+                                div()
+                                    .text_size(z(14.5))
+                                    .line_height(relative(1.6))
+                                    .text_color(theme.muted_foreground)
+                                    .child(self.md(&it.text, cx)),
+                            )
                     })
                     .collect();
                 let lone = cells.len() == 1;
                 div()
                     .flex()
-                    .gap_3()
+                    .gap(z(12.))
                     .children(cells)
                     .when(lone, |d| d.child(div().flex_1()))
             })
             .collect();
+        let n_fixed = parts.fixed.len();
+        let line = theme.foreground.opacity(0.08);
+        // `.ab-fixes li`: the name and its words on one wrapping line, 11px apart, rules
+        // between.
         let fixes: Vec<Div> = parts
             .fixed
             .iter()
-            .map(|it| {
+            .enumerate()
+            .map(|(i, it)| {
                 div()
+                    .py(z(11.))
+                    .when(i + 1 < n_fixed, |d| d.border_b_1().border_color(line))
                     .flex()
-                    .flex_col()
-                    .text_sm()
+                    .flex_wrap()
+                    .gap_x(z(8.))
+                    .text_size(z(14.5))
+                    .line_height(relative(1.6))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .flex_none()
+                            .font_weight(FontWeight::MEDIUM)
                             .child(it.name.clone()),
                     )
-                    .child(self.md(&it.text, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(z(240.))
+                            .text_color(theme.muted_foreground)
+                            .child(self.md(&it.text, cx)),
+                    )
             })
             .collect();
+        // `.ab-grp`: 11.5px caps, 0.06em, 26px above and 10 below.
         let group = |label: &'static str, color: Hsla| {
             div()
-                .mt_2()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
+                .mt(z(26.))
+                .mb(z(10.))
+                .text_size(z(11.5))
                 .text_color(color)
                 .child(label)
         };
         div()
             .flex()
             .flex_col()
-            .gap_2()
             .child(
                 div()
                     .flex()
                     .items_baseline()
-                    .gap_3()
+                    .gap(z(14.))
                     .child(
                         div()
-                            .when(small, |d| d.text_base())
-                            .when(!small, |d| d.text_lg())
+                            .text_size(z(if small { 18. } else { 26. }))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(if small && !title.is_empty() {
                                 format!("{} · {title}", e.version)
@@ -829,11 +910,14 @@ impl AboutView {
                                 e.version.clone()
                             }),
                     )
+                    // `.ab-m`: the date at the right edge, 12px `--fa`.
                     .when_some(date, |d, date| {
                         d.child(
                             div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
+                                .ml_auto()
+                                .whitespace_nowrap()
+                                .text_size(z(12.))
+                                .text_color(fa)
                                 .child(date),
                         )
                     }),
@@ -841,19 +925,29 @@ impl AboutView {
             .when(!small && !title.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_sm()
+                        .mt(z(6.))
+                        .text_size(z(15.5))
                         .text_color(theme.muted_foreground)
                         .child(title.clone()),
                 )
             })
-            .when_some(intro, |d, intro| d.child(div().text_sm().child(intro)))
+            .when_some(intro, |d, intro| {
+                d.child(
+                    div()
+                        .mt(z(14.))
+                        .text_size(z(14.5))
+                        .line_height(relative(1.65))
+                        .text_color(theme.muted_foreground)
+                        .child(intro),
+                )
+            })
             .when(!cards.is_empty(), |d| {
-                d.child(group("NEW", theme.primary))
-                    .child(div().flex().flex_col().gap_3().children(cards))
+                d.child(group("NEW", acct))
+                    .child(div().flex().flex_col().gap(z(12.)).children(cards))
             })
             .when(!fixes.is_empty(), |d| {
                 d.child(group("FIXED", theme.success))
-                    .child(div().flex().flex_col().gap_2().children(fixes))
+                    .child(div().flex().flex_col().children(fixes))
             })
             .into_any_element()
     }
@@ -896,7 +990,7 @@ impl Render for AboutView {
             .w_full()
             .flex()
             .flex_col()
-            .gap_6()
+            .gap(z(44.))
             .child(self.updates_card(&state, cx))
             .child(self.whats_new(cx))
     }
@@ -908,17 +1002,14 @@ fn plain(text: String) -> Div {
     div().child(text)
 }
 
+/// `.ab-state` with its small icon (`IconCheck` in `--ok`, `IconWarn` in `--warn`,
+/// `IconArrowUp` in the accent).
 fn status_line(icon: &'static str, color: Hsla, text: String) -> Div {
     div()
         .flex()
         .items_center()
-        .gap_2()
-        .child(
-            div()
-                .text_color(color)
-                .font_weight(FontWeight::BOLD)
-                .child(icon),
-        )
+        .gap(z(8.))
+        .children(crate::icons::react(icon, z(14.), color))
         .child(text)
 }
 
@@ -930,41 +1021,9 @@ fn checked(i: usize) -> String {
     }
 }
 
-fn btn(id: &'static str, label: &str, primary: bool, cx: &App) -> Stateful<Div> {
-    let theme = cx.theme();
-    div()
-        .id(id)
-        .a11y_button(label.to_string())
-        .px_3()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .text_sm()
-        .cursor_pointer()
-        .border_color(if primary { theme.primary } else { theme.border })
-        .when(primary, |d| {
-            d.bg(theme.primary).text_color(theme.primary_foreground)
-        })
-        .when(!primary, |d| d.hover(|d| d.bg(theme.secondary)))
-        .child(label.to_string())
-}
-
-fn switch(id: &'static str, on: bool, cx: &App) -> Stateful<Div> {
-    let theme = cx.theme();
-    div()
-        .id(id)
-        .role(Role::Switch)
-        .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .w(px(30.))
-        .h(px(17.))
-        .flex_shrink_0()
-        .rounded_full()
-        .p(px(2.))
-        .cursor_pointer()
-        .flex()
-        .when(on, |d| d.justify_end())
-        .bg(if on { theme.primary } else { theme.border })
-        .child(div().size(px(13.)).rounded_full().bg(theme.background))
+/// `.btn` / `.btn.pri` / `.btn.gh`, with its icon.
+fn btn(id: &'static str, label: &str, icon: Option<&str>, kind: Btn, cx: &App) -> Stateful<Div> {
+    crate::page::btn(id, label.to_string(), icon, kind, false, true, cx)
 }
 
 /// The four install steps: `at` is the one in progress, earlier ones are done.
@@ -978,7 +1037,7 @@ fn steps_row(
     let theme = cx.theme();
     div()
         .flex()
-        .gap_3()
+        .gap(z(12.))
         .children(STEPS.iter().enumerate().map(|(i, name)| {
             let done = i < at || (ready && i == at);
             let on = i == at && !done;
@@ -993,43 +1052,54 @@ fn steps_row(
             } else {
                 0.0
             };
+            // `.ab-step`: the name (13.5px; dim `--fa` at 55% until reached, a check in
+            // `--ok` once done), a 3px line (`--tx`, `--ok` once done) and a mono detail.
+            let fa = theme.muted_foreground.opacity(0.72);
             div()
                 .flex_1()
+                .min_w(px(0.))
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(z(8.))
                 .child(
                     div()
-                        .text_xs()
+                        .h(z(20.))
+                        .flex()
+                        .items_center()
+                        .gap(z(6.))
+                        .text_size(z(13.5))
                         .text_color(if done || on {
                             theme.foreground
                         } else {
-                            theme.muted_foreground
+                            fa.opacity(0.55)
                         })
-                        .child(if done {
-                            format!("✓ {name}")
-                        } else {
-                            name.to_string()
-                        }),
+                        .when(done, |d| {
+                            d.children(crate::icons::react("Check", z(14.), theme.success))
+                        })
+                        .child(name.to_string()),
                 )
                 .child(
                     div()
-                        .h(px(3.))
+                        .h(z(3.))
                         .w_full()
-                        .rounded_full()
-                        .bg(theme.border)
+                        .rounded(z(2.))
+                        .bg(theme.foreground.opacity(0.08))
                         .child(
                             div()
                                 .h_full()
-                                .rounded_full()
+                                .rounded(z(2.))
                                 .w(relative(width))
-                                .bg(if done { theme.success } else { theme.primary }),
+                                .bg(if done { theme.success } else { theme.foreground }),
                         ),
                 )
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .min_h(z(16.))
+                        .text_size(z(11.5))
+                        .text_color(fa)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
                         .child(detail(i)),
                 )
         }))
