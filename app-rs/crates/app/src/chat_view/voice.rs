@@ -409,24 +409,33 @@ impl ChatView {
         let cancel = div()
             .id(SharedString::from(format!("rec-x-{}", self.pane_id)))
             .a11y_button("Cancel voice typing (Esc)")
+            // `.cc-rec-btn`: 30px round, a 1px `--line2` ring, `--mu`; hover `--raise`.
             .flex_none()
-            .size(px(26.))
+            .size(px(30.))
             .flex()
             .items_center()
             .justify_center()
             .rounded_full()
+            .border_1()
+            .border_color(theme.input)
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Cancel (Esc)").build(window, cx)
+            })
             .when(since.is_some(), |d| {
                 d.cursor_pointer()
-                    .hover(|d| d.bg(theme.secondary))
+                    .hover(|d| d.bg(theme.muted))
                     .on_click(cx.listener(|this, _, _, cx| this.voice_cancel(cx)))
             })
             .when(since.is_none(), |d| d.opacity(0.4))
-            .child(super::ic::ic("Close", 14., theme.foreground));
+            .child(super::ic::ic("Close", 12., theme.muted_foreground));
         let done = div()
             .id(SharedString::from(format!("rec-ok-{}", self.pane_id)))
             .a11y_button("Done: write it down (Enter)")
             .flex_none()
-            .size(px(26.))
+            .size(px(30.))
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Done (Enter)").build(window, cx)
+            })
             .flex()
             .items_center()
             .justify_center()
@@ -438,7 +447,7 @@ impl ChatView {
                     .on_click(cx.listener(|this, _, window, cx| this.voice_finish(window, cx)))
             })
             .when(since.is_none(), |d| d.opacity(0.4))
-            .child(super::ic::ic("Check", 14., theme.background));
+            .child(super::ic::ic("Check", 12., theme.background));
         Some(
             div()
                 .id(SharedString::from(format!("rec-{}", self.pane_id)))
