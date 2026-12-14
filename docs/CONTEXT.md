@@ -57,14 +57,16 @@ static C runtime).
   `runtime.rs` (PATH, host connection, pane router), `settings/`, `accounts_view/`, `changes/`,
   `dialogs/`, `preview_view/` (wry webview, `annotate.rs` + `assets/annotate-picker.js`),
   `about_view.rs` (release notes, updates), `cloud.rs` + `auth_gate.rs` (account, sign-in gate),
+  `project_memory.rs` + `chat_view/memory.rs` + `project_sections/memory.rs` (project memory),
   `web_access.rs` (relay), `page.rs`/`theme.rs`/`motion.rs`/`icons.rs` (look), `assets/` (fonts,
   icon JSON, picker JS)
 - `app-rs/crates/core`: config + store (`config.json`, atomic writes), paths, platform, pane env,
   spawn, host client (`host/`), layout tree, shortcuts, prefs, preview, login, folders, updater
-  (`update.rs`, `update_mac.rs`), release notes (+ bin `release-notes`), live alerts, procfs
+  (`update.rs`, `update_mac.rs`), release notes (+ bin `release-notes`), live alerts, procfs, project memory
+  (`memory.rs`: store, `/remember` and learned-bullets parsers)
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
   app-server, agy), sessions, thread reducer, slash/@ menus, attachments, transcripts, CLI sessions,
-  extra args; `tests/fixtures/*.ndjson` = real CLI output; `testdata/cli-args-cases.json`
+  extra args, context meter maths (`context.rs`); `tests/fixtures/*.ndjson` = real CLI output; `testdata/cli-args-cases.json`
 - `app-rs/crates/{git,themes,usage,mods,schedule,remote,cloud,relay,voice,docs}`: git (status,
   diff, worktrees, checkpoints, PRs/issues via gh), themes, usage + limits, mods/shared config,
   scheduled chats, ssh machines, Wraithgrid account, web-access relay (`src/testdata/ts-*.json` pin
@@ -77,7 +79,7 @@ static C runtime).
 - `scripts/`: host builds, `install.sh` (one-line installer), `update-packaging.sh <ver>` (fills
   `packaging/`: Homebrew cask, winget, AUR; publish steps in its README), `gen-icons.py`
 - `tests/fixtures/*.sh`: fake CLIs for manual/headless runs (fake-claude → fake-claude-chat for
-  stream-json, demo-claude(-chat) for README shots, fake-agy, fake-shell, fake-ssh, raw-keys)
+  stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, raw-keys)
 - `build/`: app icon (`icon.png`, used by tray.rs and the packages). `docs/`: `WHATS-NEW.md` (user notes; bundled in the app; release body), `THEMES.md`,
   `PROVIDER-LOGOS.md`, `REQUIREMENTS.md`, `adr/` (0001 host, 0002 chat, 0003 preview, 0004 Rust
   host, 0005 GPUI), `TODO.md`, `DECISIONS.md`
@@ -145,6 +147,9 @@ static C runtime).
   Worktree PORT (#168) is only an env var: Vite needs `--port $PORT`.
 - `agy` and opencode have no per-account dir (shared sign-in); codex/cursor/copilot may keep the
   sign-in in the keyring. Non-claude binaries: `settings.cliPaths`, else PATH.
+- Project memory: `<userData>/memory/<sha256 of the normalized folder>.md` (`~` expanded with HOME: a
+  scratch HOME has other memory); claude `--append-system-prompt-file` (`memory/prompt/`) every start,
+  codex `developerInstructions` on `thread/start`, agy first message; user-triggered only.
 - Single instance per user-data dir (`runtime::single_instance`); tests use
   `WRAITHGRID_USER_DATA_DIR`. Relay: ping every 25 s, drop after 70 s silence.
 
