@@ -1141,7 +1141,7 @@ impl Render for NewPaneDialog {
             .child(div().flex().child(more))
             .children({
                 // `np-in` 0.14s: the options come in as they open.
-                let section = self.more.then(|| {
+                let section = crate::motion::folding("np-more", self.more).then(|| {
                     let opts = div()
                         .id("np-more-bd")
                         .flex()

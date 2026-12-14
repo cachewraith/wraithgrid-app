@@ -182,28 +182,105 @@ pub fn turn(
     )
 }
 
-/// What a fold shows once open (`useFold`, `.cstep-in`): it fades in and rises 4px the moment
-/// it opens; shown at once when it was open from the start.
+thread_local! {
+    /// Per fold: the change it animates (`track`'s count) and when it happened, and the
+    /// height its body last had.
+    static FOLDS: RefCell<HashMap<SharedString, (u32, std::time::Instant)>> =
+        RefCell::new(HashMap::new());
+    static FOLD_H: RefCell<HashMap<SharedString, Pixels>> = RefCell::new(HashMap::new());
+}
+
+/// `useFold`'s FOLD_MS: a fold's body grows and shrinks over 190ms.
+const FOLD_MS: u64 = 190;
+
+/// `key`'s fold: how many times it changed (0: never) and how far (0–1, linear) its last
+/// change has run.
+fn fold_progress(key: &SharedString, open: bool) -> (u32, f32) {
+    let count = track(key, open);
+    if count == 0 {
+        return (0, 1.);
+    }
+    let since = FOLDS.with(|f| {
+        let mut f = f.borrow_mut();
+        let now = std::time::Instant::now();
+        let e = f.entry(key.clone()).or_insert((count, now));
+        if e.0 != count {
+            *e = (count, now);
+        }
+        e.1
+    });
+    let t = match ms(FOLD_MS) {
+        Some(d) => (since.elapsed().as_secs_f32() / d.as_secs_f32()).min(1.),
+        None => 1.,
+    };
+    (count, t)
+}
+
+/// Whether `key`'s fold has a body to draw: open, or still closing. Build what `reveal` shows
+/// when this is true, so a closing fold keeps its content while it shrinks.
+pub fn folding(key: impl Into<SharedString>, open: bool) -> bool {
+    open || fold_progress(&key.into(), open).1 < 1.
+}
+
+/// Records the height `key`'s body is drawn at (and keeps frames coming while it moves).
+fn measured(key: SharedString, moving: bool) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| {
+            FOLD_H.with(|h| h.borrow_mut().insert(key, bounds.size.height));
+            if moving {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// What a fold shows (`useFold`, `.ct-body { grid-template-rows }`): opening, its height
+/// grows from 0 to the body's over 190ms on the UI ease as the body fades in, so what is
+/// under it glides down; closing, it shrinks back and fades out, then it's gone (build the
+/// body while `folding`). Shown at once when it was open from the start, or with motion off.
+/// The body is clipped to the moving height; it is measured as drawn, so the list it sits in
+/// takes the new height every frame (#210).
 pub fn reveal<E: IntoElement>(
     key: impl Into<SharedString>,
     open: bool,
     child: impl FnOnce() -> E,
 ) -> Option<AnyElement> {
     let key = key.into();
-    let count = track(&key, open);
-    if !open {
-        return None;
+    let (_, t) = fold_progress(&key, open);
+    if t >= 1. {
+        return open.then(|| {
+            div()
+                .relative()
+                .child(child())
+                .child(measured(key, false))
+                .into_any_element()
+        });
     }
-    if count == 0 {
-        return Some(child().into_any_element());
-    }
-    Some(rise(
-        div().child(child()),
-        SharedString::from(format!("{key}-reveal-{count}")),
-        190,
-        4.,
-        ui_ease(),
-    ))
+    let e = ui_ease()(t);
+    let shown = if open { e } else { 1. - e };
+    // Not drawn yet (opened for the first time): it starts from nothing.
+    let full = FOLD_H.with(|h| h.borrow().get(&key).copied().unwrap_or_default());
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .h(full * shown)
+            .opacity(shown)
+            .child(
+                div()
+                    .flex_none()
+                    .relative()
+                    .child(child())
+                    .child(measured(key, true)),
+            )
+            .into_any_element(),
+    )
 }
 
 thread_local! {

@@ -1847,10 +1847,10 @@ impl Shell {
             .child(head)
             .children({
                 // `sch-in`: the project's chats come in as it opens.
-                let list = open.then(|| self.project_chat_list(w, cx));
-                crate::motion::reveal(format!("ws-list-{}", w.id), open, move || {
-                    div().children(list)
-                })
+                let fold = format!("ws-list-{}", w.id);
+                let list = crate::motion::folding(fold.clone(), open)
+                    .then(|| self.project_chat_list(w, cx));
+                crate::motion::reveal(fold, open, move || div().children(list))
             })
             .child(self.sidebar.reorder.measure(false, &w.id, dy));
         if held {

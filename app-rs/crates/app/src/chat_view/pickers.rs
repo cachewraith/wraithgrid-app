@@ -47,12 +47,16 @@ pub(super) fn above(menu: impl IntoElement, right: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// A list's frame: a popover that scrolls past its height and keeps clicks to itself.
+/// A list's frame: a popover that scrolls past its height and keeps clicks to itself. It
+/// sets its own text color and weight: it is drawn inside the chip that opens it, and would
+/// take that chip's (muted, or red in Full access) otherwise (#203).
 pub(super) fn pop_frame(id: impl Into<ElementId>, width: f32, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     div()
         .id(id)
         .occlude()
+        .text_color(theme.foreground)
+        .font_weight(FontWeight::NORMAL)
         .w(px(width))
         .max_h(px(420.))
         .overflow_y_scroll()
