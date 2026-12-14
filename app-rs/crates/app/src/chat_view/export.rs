@@ -694,6 +694,8 @@ mod tests {
             is_error: false,
             approval: None,
             result: None,
+            at: None,
+            end_at: None,
         })
     }
 
@@ -705,14 +707,17 @@ mod tests {
                 text: "Make a report".into(),
                 images: 1,
                 thumbs: None,
+                at: None,
             },
             ChatItem::Assistant {
                 id: "a-1".into(),
                 text: "# Report\n\n| a | b |\n|---|---|\n| 1 | 2 |".into(),
+                at: None,
             },
             ChatItem::Assistant {
                 id: "a-2".into(),
                 text: "More.".into(),
+                at: None,
             },
         ];
         let mut paths = BTreeMap::new();

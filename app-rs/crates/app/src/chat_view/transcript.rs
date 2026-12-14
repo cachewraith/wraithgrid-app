@@ -82,6 +82,70 @@ pub(super) fn code_copy(code: SharedString, lang: Option<SharedString>, cx: &App
         .into_any_element()
 }
 
+/// When a message was sent or an answer began (`messageTime`): "14:32" (Settings → Clock),
+/// with the day in front when it wasn't today and the year when it wasn't this year; and the
+/// full date for its title.
+pub(super) fn message_time<Tz: chrono::TimeZone>(
+    tz: &Tz,
+    at: i64,
+    now: i64,
+    clock: &str,
+) -> Option<(String, String)>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    use chrono::Datelike as _;
+    let (d, today) = (
+        tz.timestamp_millis_opt(at).single()?,
+        tz.timestamp_millis_opt(now).single()?,
+    );
+    let (hm, hms) = if clock == "12h" {
+        ("%I:%M %p", "%-I:%M:%S %p")
+    } else {
+        ("%H:%M", "%H:%M:%S")
+    };
+    let time = d.format(hm).to_string();
+    let label = if d.date_naive() == today.date_naive() {
+        time
+    } else if d.year() == today.year() {
+        format!("{}, {time}", d.format("%b %-d"))
+    } else {
+        format!("{}, {time}", d.format("%b %-d, %Y"))
+    };
+    let title = d.format(&format!("%A, %-d %B %Y, {hms}")).to_string();
+    Some((label, title))
+}
+
+/// `.cmsg-time`: 11.5px `--fa`, tabular figures, 4px under an answer (the column's gap), at a
+/// message's foot left of Rewind; the full date as its title. None while the setting is off or the item has no time.
+fn message_time_el(id: &str, at: Option<i64>, cx: &App) -> Option<AnyElement> {
+    let prefs = super::prefs::get();
+    if !prefs.show_times {
+        return None;
+    }
+    let (label, title) = message_time(
+        &chrono::Local,
+        at?,
+        wraithgrid_usage::now_ms(),
+        &prefs.clock,
+    )?;
+    let title = SharedString::from(title);
+    Some(
+        div()
+            .id(SharedString::from(format!("mtime-{id}")))
+            .flex_none()
+            .text_size(px(11.5))
+            .text_color(crate::theme::faint(cx))
+            .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+            .aria_label(title.clone())
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
+            })
+            .child(label)
+            .into_any_element(),
+    )
+}
+
 impl ChatView {
     /// Claude asked questions and waits on them (the box dims; the card is above it).
     pub(super) fn asking(&self) -> bool {
@@ -126,9 +190,18 @@ impl ChatView {
                     text,
                     images,
                     thumbs,
-                } => Some(self.user_row(ix, id, text, *images, thumbs.as_deref(), cx)),
-                ChatItem::Assistant { id, text } => {
-                    Some(self.answer_row(ix, id, text, streaming.as_ref() == Some(id), cx))
+                    at,
+                } => Some(self.user_row(ix, id, text, *images, thumbs.as_deref(), *at, cx)),
+                ChatItem::Assistant { id, text, at } => {
+                    let streaming = streaming.as_ref() == Some(id);
+                    Some(self.answer_row(
+                        ix,
+                        id,
+                        text,
+                        streaming,
+                        (!streaming).then_some(*at).flatten(),
+                        cx,
+                    ))
                 }
                 // Settings → Thinking: Hidden draws no row.
                 ChatItem::Thinking { id, text } => (!text.trim().is_empty()
@@ -187,6 +260,7 @@ impl ChatView {
 
     /// A sent message: the quotes it replies to above the bubble (#184), then its images and
     /// the text with `/command` and `@path` as chips (`UserText`); the text can be selected.
+    #[allow(clippy::too_many_arguments)]
     fn user_row(
         &mut self,
         ix: usize,
@@ -194,6 +268,7 @@ impl ChatView {
         text: &str,
         images: u64,
         thumbs: Option<&[String]>,
+        at: Option<i64>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -344,13 +419,14 @@ impl ChatView {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_rewind(rw_id.clone(), rw_text.clone(), window, cx)
             }));
-        // `.cmsg.user`: Rewind at the bubble's foot, 4px from it.
+        // `.cmsg.user`: Rewind at the bubble's foot, 4px from it; the time (#234) before it.
         div()
             .group(group)
             .flex()
             .justify_end()
             .items_end()
             .gap_1()
+            .children(message_time_el(id, at, cx))
             .child(div().mb(px(2.)).child(rewind))
             .child(
                 // `.cmsg-col`: max-width min(85%, 600px).
@@ -374,12 +450,14 @@ impl ChatView {
     }
 
     /// An answer: markdown with Copy on each code block, and "Copy answer" once it is done.
+    /// `at`: when it began, drawn under it once done (Settings → Show message times, #234).
     fn answer_row(
         &mut self,
         ix: usize,
         id: &str,
         text: &str,
         streaming: bool,
+        at: Option<i64>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let state = self.markdown(id, text, cx);
@@ -455,6 +533,7 @@ impl ChatView {
                         })),
                 )
             })
+            .children(message_time_el(id, at, cx))
             .into_any_element()
     }
 
@@ -1155,5 +1234,31 @@ impl ChatView {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::message_time;
+    use chrono::TimeZone as _;
+
+    #[test]
+    fn a_message_time_says_the_day_only_when_it_was_not_today() {
+        let tz = chrono::FixedOffset::east_opt(0).unwrap();
+        let ms = |y, mo, d, h, mi| {
+            tz.with_ymd_and_hms(y, mo, d, h, mi, 5)
+                .unwrap()
+                .timestamp_millis()
+        };
+        let now = ms(2026, 12, 14, 18, 0);
+        let (label, title) = message_time(&tz, ms(2026, 12, 14, 14, 32), now, "locale").unwrap();
+        assert_eq!(label, "14:32");
+        assert_eq!(title, "Monday, 14 December 2026, 14:32:05");
+        let (l12, _) = message_time(&tz, ms(2026, 12, 14, 14, 32), now, "12h").unwrap();
+        assert_eq!(l12, "02:32 PM");
+        let (day, _) = message_time(&tz, ms(2026, 12, 3, 9, 5), now, "24h").unwrap();
+        assert_eq!(day, "Dec 3, 09:05");
+        let (year, _) = message_time(&tz, ms(2025, 1, 2, 9, 5), now, "24h").unwrap();
+        assert_eq!(year, "Jan 2, 2025, 09:05");
     }
 }

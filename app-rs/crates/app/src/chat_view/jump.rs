@@ -350,12 +350,14 @@ mod tests {
             text: id.into(),
             images: 0,
             thumbs: None,
+            at: None,
         }
     }
     fn agent(id: &str, text: &str) -> ChatItem {
         ChatItem::Assistant {
             id: id.into(),
             text: text.into(),
+            at: None,
         }
     }
     fn turn(id: &str) -> ChatItem {
@@ -383,6 +385,8 @@ mod tests {
                 answers: None,
             }),
             result: None,
+            at: None,
+            end_at: None,
         })
     }
 

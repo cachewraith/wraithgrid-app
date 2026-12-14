@@ -574,6 +574,8 @@ mod tests {
             is_error: false,
             approval: None,
             result: None,
+            at: None,
+            end_at: None,
         })
     }
     fn turn(id: &str) -> ChatItem {
@@ -616,6 +618,8 @@ mod tests {
             is_error: false,
             approval: None,
             result: None,
+            at: None,
+            end_at: None,
         };
         assert_eq!(edit_counts(&t), Some((2, 1)));
         assert_eq!(paths_of(&t), ["a.rs", "b.rs"]);

@@ -396,12 +396,14 @@ mod tests {
             ChatItem::Assistant {
                 id: "a".into(),
                 text: "Found it: **every order** loads its items".into(),
+                at: None,
             },
             ChatItem::User {
                 id: "u".into(),
                 text: "> every order loads\n\nwhy?".into(),
                 images: 0,
                 thumbs: None,
+                at: None,
             },
         ];
         assert_eq!(quote_source(&items, 1, "every order loads"), Some(0));

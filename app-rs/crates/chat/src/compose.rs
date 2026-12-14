@@ -338,11 +338,13 @@ mod tests {
                 text: text.into(),
                 images: 0,
                 thumbs: None,
+                at: None,
             }
         } else {
             ChatItem::Assistant {
                 id: "a".into(),
                 text: text.into(),
+                at: None,
             }
         }
     }

@@ -293,12 +293,15 @@ mod tests {
             is_error: false,
             approval: None,
             result: None,
+            at: None,
+            end_at: None,
         })
     }
     fn say(id: &str, text: &str) -> ChatItem {
         ChatItem::Assistant {
             id: id.into(),
             text: text.into(),
+            at: None,
         }
     }
 

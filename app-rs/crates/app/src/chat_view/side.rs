@@ -59,7 +59,7 @@ pub fn side_answers(items: &[ChatItem], busy: bool) -> HashMap<String, String> {
     };
     for it in items {
         match it {
-            ChatItem::Assistant { id, text } => {
+            ChatItem::Assistant { id, text, .. } => {
                 parts.push(text);
                 last = Some(id);
             }
@@ -347,7 +347,7 @@ impl Render for SideChat {
                             .into_any_element(),
                     );
                 }
-                ChatItem::Assistant { id, text } => {
+                ChatItem::Assistant { id, text, .. } => {
                     let state = self.markdown(id, text, cx);
                     let whole = answers.get(id).cloned();
                     let live = streaming.as_deref() == Some(id.as_str());
@@ -757,12 +757,14 @@ mod tests {
         let a = |id: &str, t: &str| ChatItem::Assistant {
             id: id.into(),
             text: t.into(),
+            at: None,
         };
         let u = ChatItem::User {
             id: "u".into(),
             text: "q".into(),
             images: 0,
             thumbs: None,
+            at: None,
         };
         let items = vec![
             u.clone(),
