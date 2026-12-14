@@ -40,7 +40,7 @@ mod account;
 mod agents;
 pub(crate) mod icons;
 mod keys;
-mod logic;
+pub(crate) mod logic;
 mod look;
 pub(crate) mod pages;
 mod rows;

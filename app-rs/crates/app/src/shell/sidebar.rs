@@ -809,7 +809,7 @@ impl Shell {
         }
     }
 
-    fn toggle_sidebar(&mut self, narrow: bool, cx: &mut Context<Self>) {
+    pub(super) fn toggle_sidebar(&mut self, narrow: bool, cx: &mut Context<Self>) {
         if narrow {
             self.sidebar.drawer = !self.sidebar.drawer;
             cx.notify();
@@ -1172,7 +1172,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(z(10.))
-                .rounded(z(7.))
+                .rounded(z(6.))
                 .text_size(z(13.))
                 .text_color(color)
                 .cursor_pointer()
@@ -1485,9 +1485,10 @@ impl Shell {
                     .justify_between()
                     .pl(z(8.))
                     .pr(z(4.))
-                    .text_size(z(12.5))
+                    // `.sec-hd`: 12px, 500, faint.
+                    .text_size(z(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.mu)
+                    .text_color(p.fa)
                     .child("Projects")
                     .child(
                         div()
@@ -1528,10 +1529,18 @@ impl Shell {
         let c = self.config();
         let id = w.id.clone();
         let open = c.settings.sidebar_open_projects.contains(&w.id);
+        // Settings → Chat counts on projects (`showChatCounts`, on by default).
+        let counts = c
+            .settings
+            .prefs
+            .get("showChatCounts")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
         let on = c.active_workspace == w.id && self.side_view() == "project";
         let statuses: Vec<Option<&'static str>> =
             w.panes.iter().map(|p| self.pane_status(&p.id)).collect();
-        let running = statuses.contains(&Some("running")) || statuses.contains(&Some("starting"));
+        // Only running and background chats make a closed project "Working" (Sidebar.tsx).
+        let running = statuses.contains(&Some("running"));
         let background = statuses.contains(&Some("background"));
         let waiting = statuses.contains(&Some("approval")) || statuses.contains(&Some("login"));
         let busy = waiting || running || background;
@@ -1653,7 +1662,6 @@ impl Shell {
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .when(empty, |d| d.opacity(0.35).hover(|s| s.opacity(1.)))
                             .tooltip(move |window, cx| {
                                 Tooltip::new(tg_tip.clone()).build(window, cx)
                             })
@@ -1701,10 +1709,10 @@ impl Shell {
                                         .flex_none()
                                         .max_w(relative(0.4))
                                         .truncate()
+                                        // `.ws-mach`: no border, `--ctl-r`, `--fill`.
                                         .px(z(4.))
-                                        .rounded(z(4.))
-                                        .border_1()
-                                        .border_color(p.line)
+                                        .rounded(z(8.))
+                                        .bg(p.tx.opacity(0.06))
                                         .text_size(z(10.5))
                                         .text_color(p.mu)
                                         .tooltip(move |window, cx| {
@@ -1727,7 +1735,7 @@ impl Shell {
                                         format!("ws-working-{}", w.id),
                                         &p,
                                     ))
-                                } else if !empty {
+                                } else if !empty && counts {
                                     d.child(tag.text_color(p.fa).child(w.panes.len().to_string()))
                                 } else {
                                     d
@@ -2260,7 +2268,10 @@ impl Shell {
         }
         // A web preview runs on this computer only (H5).
         if w.machine_id.is_none() {
-            items.push(MenuItem::new("Preview", Act::Preview(ws.into())).icon(g(Glyph::Monitor)));
+            items.push(
+                MenuItem::new("Preview", Act::Preview(ws.into()))
+                    .icon(crate::icons::react("Globe", z(14.), p.mu).unwrap_or_else(svg)),
+            );
         }
         items.push(MenuItem::new("Rename", Act::Rename(ws.into())).icon(g(Glyph::Rename)));
         items.push(
@@ -2367,11 +2378,12 @@ impl Shell {
         if !c.accounts.is_empty() || !c.account_folders.is_empty() {
             let login = c.accounts.iter().any(|a| !a.signed_in);
             items.push(MenuItem {
-                kbd: Some(if login {
+                note: Some(if login {
                     "Login needed".to_string()
                 } else {
                     c.accounts.len().to_string()
                 }),
+                note_warn: login,
                 ..MenuItem::new(
                     if me.is_some() {
                         "Agent accounts"
@@ -2398,7 +2410,7 @@ impl Shell {
         items.push(MenuItem::new("Usage", Act::Usage).icon(g(Glyph::Gauge)));
         let running = self.running_count(cx);
         items.push(MenuItem {
-            kbd: (running > 0).then(|| running.to_string()),
+            note: (running > 0).then(|| running.to_string()),
             ..MenuItem::new("Running", Act::Running).icon(g(Glyph::Activity))
         });
         items.push(MenuItem::new("Settings", Act::Settings).icon(g(Glyph::Settings)));
@@ -2412,7 +2424,7 @@ impl Shell {
         if let Some(u) = me {
             items.push(MenuItem {
                 divider: true,
-                kbd: Some(u.email.clone()),
+                note: Some(u.email.clone()),
                 ..MenuItem::new("Sign out", Act::Cloud(super::account::CloudAct::SignOut))
                     .icon(g(Glyph::Login))
             });
@@ -2922,17 +2934,13 @@ fn icon_btn(id: &'static str, g: Glyph, tip: String, on: bool, p: &Pal) -> State
         .child(glyph(g, 16., p.mu, p.side))
 }
 
-fn kbd_el(text: String, p: &Pal, cx: &App) -> Div {
+/// A shortcut hint (`kbd` in parts.css): no box, 12px in the UI font, faint.
+fn kbd_el(text: String, p: &Pal, _: &App) -> Div {
     div()
         .flex_none()
-        .px(z(5.))
-        .rounded(z(4.))
-        .border_1()
-        .border_color(p.line2)
-        .bg(p.bg)
-        .font_family(crate::terminal::mono(cx))
-        .text_size(z(10.5))
-        .text_color(p.mu)
+        .font_family(crate::fonts::UI)
+        .text_size(z(12.))
+        .text_color(p.fa)
         .child(text)
 }
 

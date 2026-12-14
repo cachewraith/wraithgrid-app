@@ -908,6 +908,7 @@ impl Shell {
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.config().clone();
         let palette = cx.new(|cx| Palette::new(&config, window, cx));
+        let diff_open = self.changes.is_some();
         let statuses = self.pane_statuses();
         let chat = self.palette_chat();
         let races = self.palette_races();
@@ -926,6 +927,7 @@ impl Shell {
                 .and_then(|p| self.git_heads.get(&p.cwd))
                 .is_some_and(|g| g.repo);
         palette.update(cx, |p, _| {
+            p.set_diff_open(diff_open);
             p.add_statuses(&statuses);
             if let Some(chat) = chat {
                 p.add_chat_commands(chat);
@@ -4286,8 +4288,66 @@ impl Shell {
                     chat.update(cx, |c, cx| c.side_shortcut(window, cx));
                 }
             }
-            // Commands from the Tauri app's keymap that this app doesn't run yet.
+            Action::Shortcut(ShortcutId::Settings) => self.open_settings(window, cx),
+            Action::Shortcut(ShortcutId::ToggleSidebar) => {
+                let zoom = self.config().settings.ui_zoom as f32;
+                let narrow = f32::from(window.viewport_size().width) / zoom < 900.;
+                self.toggle_sidebar(narrow, cx)
+            }
+            Action::Shortcut(ShortcutId::NewChat) => self.new_chat_like_focused(window, cx),
+            Action::Shortcut(ShortcutId::NextApproval) => self.reveal_next_approval(window, cx),
+            // Commands from the Tauri app's keymap that this app doesn't run yet (F6 / Shift+F6:
+            // focus the next / previous area).
             Action::Shortcut(_) => {}
+        }
+    }
+
+    /// `newChat`: a chat like the focused one (its project, account and folder); with none, the
+    /// New chat dialog.
+    fn new_chat_like_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let like = self.focused.as_ref().and_then(|id| {
+            let c = self.config();
+            let ws = c
+                .workspaces
+                .iter()
+                .find(|w| w.panes.iter().any(|p| &p.id == id))?;
+            let pane = ws.panes.iter().find(|p| &p.id == id)?;
+            let account = pane
+                .account_id
+                .clone()
+                .filter(|a| !pane.shell && c.account(a).is_some())?;
+            Some((ws.id.clone(), account, pane.cwd.clone()))
+        });
+        match like {
+            Some((ws, account, cwd)) => {
+                let id = self.add_pane(Some(ws), Some(account), cwd, vec![], false, true, cx);
+                self.focused = Some(id);
+                cx.notify();
+            }
+            None => self.open_new_pane(window, cx),
+        }
+    }
+
+    /// `revealNextApproval`: the next chat that needs approval after the focused one, in
+    /// sidebar order across projects, shown and focused.
+    fn reveal_next_approval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let all: Vec<(String, String)> = self
+            .config()
+            .workspaces
+            .iter()
+            .flat_map(|w| w.panes.iter().map(|p| (w.id.clone(), p.id.clone())))
+            .collect();
+        let start = self
+            .focused
+            .as_ref()
+            .and_then(|f| all.iter().position(|(_, p)| p == f))
+            .map_or(0, |i| i + 1);
+        let next = (0..all.len())
+            .map(|k| &all[(start + k) % all.len()])
+            .find(|(_, p)| self.pane_status(p) == Some("approval"))
+            .cloned();
+        if let Some((ws, pane)) = next {
+            self.reveal_chat(&ws, &pane, window, cx);
         }
     }
 
@@ -4369,7 +4429,13 @@ impl Shell {
         let config = self.config().clone();
         let chat = pane.view == PaneView::Chat && !self.as_terminal.contains(&pane.id);
         let preview = pane.view == PaneView::Preview;
-        let label = pane_label(&config, pane);
+        // Named by its first message (#176); until then its folder is over the message box.
+        let label =
+            if chat && !pane.has_conversation && pane.title == auto_title(pane.shell, &pane.cwd) {
+                "New chat".to_string()
+            } else {
+                pane_label(&config, pane)
+            };
         let account = pane
             .account_id
             .as_deref()
@@ -4514,7 +4580,12 @@ impl Shell {
         let account = pane.account_id.as_deref().and_then(|a| config.account(a));
         let status = self.pane_status(&pane.id);
         let (word, tone) = if pane.view == PaneView::Preview {
-            ("Preview".to_string(), Tone::Quiet)
+            // A preview's word is its dev server's (`PREVIEW_WORD`); stopped is amber.
+            match self.previews.get(&pane.id).map(|v| v.read(cx).state_word()) {
+                Some((w, true)) => (w.to_string(), Tone::Warn),
+                Some((w, false)) => (w.to_string(), Tone::Quiet),
+                None => ("Not started".to_string(), Tone::Quiet),
+            }
         } else {
             state_word(status)
         };
@@ -4547,9 +4618,10 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(z(6.))
+                // `.icon-btn`: `--ctl-r`, `--fill2` on hover.
+                .rounded(z(8.))
                 .cursor_pointer()
-                .hover(|s| s.bg(p.raise))
+                .hover(|s| s.bg(p.tx.opacity(0.105)))
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
@@ -4596,6 +4668,48 @@ impl Shell {
                 d.child(self.layout_presets(false, cx))
                     .child(self.usage_pill(cx))
             })
+            // A chat's terminal drawer (#207): shown or not.
+            .when(chat, |d| {
+                let open = pane.drawer.as_ref().is_some_and(|d| d.open);
+                let tip = format!(
+                    "{} the terminal ({})",
+                    if open { "Hide" } else { "Show" },
+                    self.hint(ShortcutId::Drawer)
+                );
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("drawer-{id}")))
+                        .a11y_button("Terminal")
+                        .aria_toggled(if open { Toggled::True } else { Toggled::False })
+                        .when(solo, |d| d.occlude())
+                        .flex_none()
+                        .size(z(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(z(8.))
+                        .cursor_pointer()
+                        .when(open, |d| d.bg(p.tx.opacity(0.105)))
+                        .hover(|s| s.bg(p.tx.opacity(0.105)))
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        })
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(crate::icons::react(
+                            "Terminal",
+                            z(14.),
+                            if open { p.tx } else { p.mu },
+                        ))
+                        .on_click(cx.listener({
+                            let id = id.clone();
+                            move |this, _, window, cx| {
+                                this.focused = Some(id.clone());
+                                this.toggle_drawer(window, cx);
+                            }
+                        })),
+                )
+            })
             .child(
                 icon_btn(
                     format!("zoom-{id}"),
@@ -4614,10 +4728,15 @@ impl Shell {
                     if solo {
                         "Chat and app actions".into()
                     } else {
-                        format!("Pane actions: {label}")
+                        "Pane actions".into()
                     },
                 )
-                .when(menu_open, |d| d.bg(p.raise))
+                .aria_label(if solo {
+                    "More".to_string()
+                } else {
+                    format!("Pane actions: {label}")
+                })
+                .when(menu_open, |d| d.bg(p.tx.opacity(0.105)))
                 .on_click(cx.listener({
                     let id = id.clone();
                     move |this, e: &ClickEvent, _, cx| {
@@ -4942,8 +5061,22 @@ impl Render for Shell {
             self.update(cx, |c| c.settings.sidebar_collapsed = true);
         }
         self.was_dense = dense;
-        // `Wraithgrid — <project or screen>`.
-        let title = format!("Wraithgrid — {}", self.place_name());
+        // `Wraithgrid — <project or screen>`; with Settings → State in the window title
+        // (`titleStatus`), the focused chat's state first (`titleWithState`).
+        let mut title = format!("Wraithgrid — {}", self.place_name());
+        if wraithgrid_core::prefs::flag(&self.config().settings.prefs, "titleStatus")
+            && self.side_view() == "grid"
+        {
+            let state = match self.focused.as_deref().and_then(|f| self.pane_status(f)) {
+                Some("running" | "background") => Some("● Working"),
+                Some("approval") => Some("Approval"),
+                Some("login") => Some("Sign in"),
+                _ => None,
+            };
+            if let Some(state) = state {
+                title = format!("{state} — {title}");
+            }
+        }
         if title != self.window_title {
             window.set_window_title(&title);
             self.window_title = title;

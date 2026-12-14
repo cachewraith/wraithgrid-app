@@ -374,9 +374,10 @@ impl Shell {
             .items_center()
             .pl(z(8.))
             .pr(z(4.))
-            .text_size(z(12.5))
+            // `.sec-hd`: 12px, 500, faint.
+            .text_size(z(12.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(p.mu)
+            .text_color(p.fa)
             .child(label)
     }
 
@@ -1222,7 +1223,7 @@ impl Shell {
             .map(|(i, c)| MenuItem {
                 heading: (i == 0).then_some("Snooze until"),
                 divider: i == 0 && !m.snooze_only,
-                ..MenuItem::new(c.label, ChatAct::Snooze(id.clone(), c.at)).kbd(wake_label(
+                ..MenuItem::new(c.label, ChatAct::Snooze(id.clone(), c.at)).note(wake_label(
                     &chrono::Local,
                     c.at,
                     m.opened_at,

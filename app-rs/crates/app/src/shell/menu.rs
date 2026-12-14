@@ -21,6 +21,10 @@ pub(super) struct MenuItem<A> {
     pub sub_warn: bool,
     /// The item's shortcut, at the end.
     pub kbd: Option<String>,
+    /// A quiet word at the end (`.cm-note`: a count, an email, a wake time); `note_warn`
+    /// draws it amber ("Login needed").
+    pub note: Option<String>,
+    pub note_warn: bool,
     /// The current choice: filled, with a check at the end.
     pub checked: bool,
     /// A small heading above this row, starting a section.
@@ -40,6 +44,8 @@ impl<A> MenuItem<A> {
             sub: None,
             sub_warn: false,
             kbd: None,
+            note: None,
+            note_warn: false,
             checked: false,
             heading: None,
             divider: false,
@@ -57,6 +63,12 @@ impl<A> MenuItem<A> {
     pub fn kbd(mut self, kbd: impl Into<String>) -> Self {
         let kbd = kbd.into();
         self.kbd = (!kbd.is_empty()).then_some(kbd);
+        self
+    }
+
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        let note = note.into();
+        self.note = (!note.is_empty()).then_some(note);
         self
     }
 
@@ -138,8 +150,14 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let card = self.menu_card_inner(id, label, items, width, run, window, cx);
-        // `cm-in`: menus fade in over 110ms.
-        crate::motion::fade_in(card, SharedString::from(format!("menu-{id}")), 110)
+        // `refresh-pop`: menus fade in and rise 4px over 130ms on `--ui-ease`.
+        crate::motion::rise(
+            div().child(card),
+            SharedString::from(format!("menu-{id}")),
+            130,
+            4.,
+            crate::motion::glide_ease(),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -154,6 +172,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let p = pal(cx);
+        // Faint text sits on the raised card a step stronger (`--fa-up`, parts.css).
+        let fa = p.mu.opacity(0.89);
+        // `--fill2`: a lit or hovered row.
+        let fill2 = p.tx.opacity(0.105);
         let focus = self
             .menu_nav
             .focus
@@ -179,7 +201,7 @@ impl Shell {
         let rows = items.into_iter().enumerate().map(|(i, it)| {
             let act = it.act.clone();
             let color = if it.disabled {
-                p.fa
+                fa
             } else if it.danger {
                 p.err
             } else {
@@ -190,8 +212,9 @@ impl Shell {
             div()
                 .flex()
                 .flex_col()
-                .when(it.divider, |d| {
-                    d.child(div().h(px(1.)).mx(z(4.)).my(z(5.)).bg(p.line))
+                // Never a line above the first row (`it.divider && i > 0`).
+                .when(it.divider && i > 0, |d| {
+                    d.child(div().h(px(1.)).mx(z(4.)).my(z(5.)).bg(p.tx.opacity(0.08)))
                 })
                 .when_some(it.heading, |d, h| {
                     d.child(
@@ -199,9 +222,9 @@ impl Shell {
                             .px(z(8.))
                             .pt(z(6.))
                             .pb(z(4.))
-                            .text_size(z(11.5))
+                            .text_size(z(12.))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.fa)
+                            .text_color(fa)
                             .child(h),
                     )
                 })
@@ -214,20 +237,20 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(z(10.))
-                        .py(z(5.))
-                        .pl(z(if two { 6. } else { 8. }))
+                        .py(z(if two { 6. } else { 4. }))
+                        .pl(z(if two { 6. } else { 10. }))
                         .pr(z(if two { 10. } else { 12. }))
                         .rounded(z(7.))
-                        .text_size(z(13.))
+                        .text_size(z(13.5))
                         .text_color(color)
                         .when(it.checked, |d| d.bg(p.sel))
-                        .when(it.disabled && on, |d| d.bg(p.raise))
+                        .when(it.disabled && on, |d| d.bg(fill2))
                         .when(!it.checked && !it.disabled, |d| {
                             crate::motion::hover_fill(
                                 d,
                                 format!("{id}-{i}-fill"),
-                                on.then_some(p.raise),
-                                p.raise,
+                                on.then_some(fill2),
+                                fill2,
                             )
                         })
                         .when(!it.disabled, |d| {
@@ -262,19 +285,30 @@ impl Shell {
                                     div()
                                         .truncate()
                                         .text_size(z(11.5))
-                                        .text_color(if it.sub_warn { p.warn } else { p.fa })
+                                        .text_color(if it.sub_warn { p.warn } else { fa })
                                         .child(it.sub.unwrap_or_default()),
                                 )
                         } else {
                             div().flex_1().min_w(px(0.)).truncate().child(it.label)
+                        })
+                        .when_some(it.note, |d, n| {
+                            d.child(
+                                div()
+                                    .min_w(px(0.))
+                                    .pl(z(16.))
+                                    .truncate()
+                                    .text_size(z(12.))
+                                    .text_color(if it.note_warn { p.warn } else { fa })
+                                    .child(n),
+                            )
                         })
                         .when_some(it.kbd, |d, k| {
                             d.child(
                                 div()
                                     .flex_none()
                                     .pl(z(16.))
-                                    .text_size(z(11.))
-                                    .text_color(p.fa)
+                                    .text_size(z(12.))
+                                    .text_color(fa)
                                     .child(k),
                             )
                         })
@@ -290,14 +324,12 @@ impl Shell {
             .occlude()
             .min_w(z(210.))
             .when_some(width, |d, w| d.w(z(w)))
-            .p(z(5.))
+            .p(z(6.))
             .flex()
             .flex_col()
             .rounded(z(12.))
-            .border_1()
-            .border_color(p.line2)
             .bg(p.panel)
-            .shadow_lg()
+            .shadow(crate::page::pop_shadow(cx))
             .text_color(p.tx)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
