@@ -2,6 +2,16 @@
 
 ## 2026-12-14
 
+- [gpui] In-app notes (toasts) gated by `inAppToasts`: approval / done / limit notes in the corner, 5 s, held on hover, max 3, click shows the chat; a run started by sending a message now counts for "done" alerts (#222) (files: shell/toasts.rs, shell/alerts.rs, sounds.rs, shell.rs)
+- [gpui] Project switcher dialog from the palette's "Switch project…": filter, rows with icon/current/panes/accounts/key hint, F2 rename and Del delete inline, New project (#223) (files: dialogs/switcher.rs, dialogs.rs, shell.rs)
+- [gpui] Empty project as in 2.16 and a 3×2 grid preset in core, top bar, empty state and palette "Layout: …" rows (#227) (files: core/src/layout.rs, shell/empty.rs, shell/top_bar.rs, shell/icons.rs, dialogs.rs, shell.rs)
+- [gpui] Terminal drawer resize grip (180px…75%, saved on release, double-click → 280, ↑/↓ ±20px), bar 28px / 24px buttons (#228) (files: shell/drawer.rs, shell.rs)
+- [gpui] Message times: items save optional `at` (tool steps `at`/`endAt`; old chats load unchanged); Show message times draws them (#234) (files: chat/src/thread.rs, chat/tests/chat.rs, chat_view/{transcript,prefs}.rs)
+- [gpui] Step details on tool rows: live clock / duration from 2s, "in <dir>", +N −M, exit code + reason, `$ cmd`, Copy step, run total time (#236) (files: chat/src/present.rs, chat_view/{transcript,steps,timeline,find,extras}.rs, chat_view.rs)
+- [gpui] Rewind dialog as 2.16: radio rows, fading quote, file box, amber warnings (#241) (files: chat_view/rewind.rs)
+- [gpui] Code blocks: language left in a 30px head, Copy on hover with a tick, Code text size, diagram line height; `wrapCode` off not supported (gpui-base wraps) (#242) (files: chat_view/{transcript,ic,plan,side,prefs,extras}.rs)
+- [gpui] Settings → Profile "Signed-in devices" (list, This computer, seen X ago, two-step Sign out, states + Retry) (#244) (files: settings/account.rs, cloud.rs, settings.rs)
+- [gpui] Project icon picker: keyboard over a 7-column grid, "Icon for {name}", 2.16 size and fills (#257) (files: shell/sidebar.rs)
 - [gpui] Feedback paste: a `file://` URI only loses its leading `/` before a Windows drive letter; the test has a Windows case (Windows CI failed on the Unix one) (files: profile.rs)
 - [repo] Rust only (#211): removed `src/`, `desktop-rs/`, `tests/{unit,e2e,support,host}`, the Vite/Vitest/Playwright/electron-builder/TS/ESLint/Prettier configs, `package.json`, `bun.lock`, `bunfig.toml`, Electron-only scripts; React reference = tag `react-reference-2.16` (files: .gitignore, .gitattributes)
 - [release] `release-notes` bin replaces `scripts/release-notes.ts`, same bytes for all 51 WHATS-NEW versions (files: app-rs/crates/core/src/{release_notes.rs,bin/release-notes.rs})
