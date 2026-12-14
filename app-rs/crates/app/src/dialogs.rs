@@ -1493,6 +1493,11 @@ pub enum PaletteCommand {
     SwitchProject,
     /// "Layout: 3×2 grid": the active project's panes into a preset (#227).
     Layout(wraithgrid_core::layout::Preset),
+    /// "Run action: {name}": a project action in a new terminal (#226).
+    RunAction {
+        workspace: String,
+        action: String,
+    },
 }
 
 /// A preset's icon in `icons.tsx` (`PRESET_ICON`).
@@ -1617,6 +1622,7 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::StopProcess(_) | PaletteCommand::ForceStop(_) => "Stop",
             PaletteCommand::Layout(p) => preset_icon(*p),
             PaletteCommand::SwitchProject => "Sidebar",
+            PaletteCommand::RunAction { .. } => "Terminal",
         },
         Does::SnoozeMenu => "Snooze",
     };
@@ -1639,6 +1645,28 @@ fn hint_for(action: &Does, keys: &[(ShortcutId, String)]) -> String {
         .find(|(i, _)| *i == id)
         .map(|(_, h)| h.clone())
         .unwrap_or_default()
+}
+
+/// The active project's actions (`CommandPalette.tsx`): each opens a terminal in its folder that
+/// runs the command.
+fn action_items(ws: &wraithgrid_core::config::Workspace) -> Vec<Item> {
+    ws.actions
+        .iter()
+        .map(|a| {
+            let action = Does::Command(PaletteCommand::RunAction {
+                workspace: ws.id.clone(),
+                action: a.id.clone(),
+            });
+            Item {
+                group: Group::Commands,
+                label: format!("Run action: {}", a.name),
+                detail: a.command.clone(),
+                mark: mark_for(&action),
+                hint: String::new(),
+                action,
+            }
+        })
+        .collect()
 }
 
 /// The focused chat's palette rows, and the snooze presets' rows for "Snooze chat…"'s second
@@ -1792,6 +1820,7 @@ impl Palette {
             "Show / hide the git diff",
             Does::Run(PaletteAction::Changes),
         ));
+        items.extend(action_items(config.active()));
         for w in config.workspaces.iter().filter(|w| !w.team.is_empty()) {
             let on = w.panes.iter().any(|p| {
                 w.team
@@ -3577,7 +3606,7 @@ impl Render for ChoiceDialog {
 
 #[cfg(test)]
 mod tests {
-    use super::{chat_items, pane_status_label, Does, PaletteChat, PaletteCommand};
+    use super::{action_items, chat_items, pane_status_label, Does, PaletteChat, PaletteCommand};
 
     fn chat(pinned: bool, settled: bool, snoozed: bool) -> PaletteChat {
         PaletteChat {
@@ -3593,6 +3622,29 @@ mod tests {
                 ("Tomorrow".into(), 2_000, "Tomorrow 09:00".into()),
             ],
         }
+    }
+
+    #[test]
+    fn each_project_action_is_a_run_row() {
+        let mut ws = wraithgrid_core::config::default_config().active().clone();
+        assert!(action_items(&ws).is_empty());
+        ws.actions.push(wraithgrid_core::config::ProjectAction {
+            id: "x1".into(),
+            name: "Dev server".into(),
+            command: "npm run dev".into(),
+            icon: String::new(),
+        });
+        let rows = action_items(&ws);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].label, "Run action: Dev server");
+        assert_eq!(rows[0].detail, "npm run dev");
+        assert!(
+            rows[0].action
+                == Does::Command(PaletteCommand::RunAction {
+                    workspace: ws.id.clone(),
+                    action: "x1".into(),
+                })
+        );
     }
 
     #[test]

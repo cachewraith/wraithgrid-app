@@ -60,6 +60,7 @@ pub(super) enum Glyph {
     Login,
     User,
     Feedback,
+    Terminal,
 }
 
 impl Glyph {
@@ -145,6 +146,7 @@ impl Glyph {
             Glyph::Login => r#"<path d="M9 3h3.5v10H9M3 8h7M7.5 5.5L10 8l-2.5 2.5"/>"#,
             Glyph::User => crate::icons_svg::react_icon("User").unwrap_or_default(),
             Glyph::Feedback => crate::icons_svg::react_icon("Feedback").unwrap_or_default(),
+            Glyph::Terminal => crate::icons_svg::react_icon("Terminal").unwrap_or_default(),
         }
     }
 }

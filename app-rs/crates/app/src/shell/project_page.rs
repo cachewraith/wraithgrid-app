@@ -85,7 +85,7 @@ impl Shell {
 
     /// `runProjectAction`: a new terminal in the project's folder, titled with the action,
     /// which types the command once its shell runs.
-    fn run_project_action(
+    pub(super) fn run_project_action(
         &mut self,
         ws_id: &str,
         action_id: &str,

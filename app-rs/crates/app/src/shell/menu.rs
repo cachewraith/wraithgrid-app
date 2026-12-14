@@ -109,6 +109,7 @@ impl Shell {
         let open = self.pane_menu.take().is_some()
             | self.utility_menu.take().is_some()
             | self.git_menu.take().is_some()
+            | self.close_actions_menu()
             | self.close_side_menu();
         if open {
             self.menu_nav.give_back = true;

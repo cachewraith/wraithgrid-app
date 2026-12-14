@@ -1,9 +1,9 @@
 //! The top row over the panes (`TopBar.tsx`): on a screen, back to the project; on the project
-//! page, "Open chats"; zoomed, the pane's place in the grid and Back to grid; in the grid, the
-//! project link, the chat count, "+N hidden", the Git button and the layout presets. At its end,
-//! the usage pill, the ⋯ menu (Keyboard shortcuts, Mods, Settings) and the window buttons. With
-//! one pane on screen the pane's own header is the top row instead (#89). Its empty space moves
-//! the window; its buttons never do.
+//! page, Actions and "Open chats"; zoomed, the pane's place in the grid and Back to grid; in the
+//! grid, the project link, the chat count, "+N hidden", the Git and Actions buttons and the
+//! layout presets. At its end, the usage pill, the ⋯ menu (Keyboard shortcuts, Mods, Settings)
+//! and the window buttons. With one pane on screen the pane's own header is the top row instead
+//! (#89). Its empty space moves the window; its buttons never do.
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::ActiveTheme as _;
@@ -218,6 +218,7 @@ impl Shell {
         } else if self.project_view.is_some() {
             left.push(title(ws.name.clone()));
             left.push(sub("Project".into()));
+            left.extend(self.actions_button(false, window, cx));
             if !ws.panes.is_empty() {
                 right.push(
                     super::ui_btn("top-open-chats", super::BtnKind::Plain, &p)
@@ -322,6 +323,7 @@ impl Shell {
             let hidden = n.saturating_sub(pane_ids(shown_tree.as_ref()).len());
             left.extend(self.hidden_chip(hidden, cx));
             left.extend(self.git_button(window, cx));
+            left.extend(self.actions_button(false, window, cx));
             if !empty {
                 right.push(self.layout_presets(true, cx));
             }
