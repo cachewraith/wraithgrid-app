@@ -102,7 +102,7 @@ pub(crate) fn key_caps(keys: &[String], cx: &App) -> Div {
 }
 
 impl Render for ShortcutsSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let p = crate::page::pal(cx);
         // Faint text on the raised sheet (`--fa-up`).
@@ -159,7 +159,8 @@ impl Render for ShortcutsSheet {
         div()
             .track_focus(&self.focus)
             .w(px(440.))
-            .max_h(relative(0.86))
+            // The body scrolls when the window is short (the dialog keeps 64px above and below).
+            .max_h(window.viewport_size().height - px(128.))
             .flex()
             .flex_col()
             .rounded(px(12.))
