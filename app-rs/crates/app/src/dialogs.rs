@@ -1490,6 +1490,20 @@ pub enum PaletteCommand {
     /// and "Force stop" once it outlived that (#207).
     StopProcess(String),
     ForceStop(String),
+    /// "Layout: 3×2 grid": the active project's panes into a preset (#227).
+    Layout(wraithgrid_core::layout::Preset),
+}
+
+/// A preset's icon in `icons.tsx` (`PRESET_ICON`).
+pub(crate) fn preset_icon(p: wraithgrid_core::layout::Preset) -> &'static str {
+    use wraithgrid_core::layout::Preset;
+    match p {
+        Preset::One => "Preset1",
+        Preset::Two => "Preset2",
+        Preset::Four => "Preset4",
+        Preset::Three => "Preset3",
+        Preset::Six => "Preset6",
+    }
 }
 
 /// The focused chat, as the palette offers its commands.
@@ -1601,6 +1615,7 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::Wake(_) => "ArrowUp",
             PaletteCommand::Snooze(..) => "Snooze",
             PaletteCommand::StopProcess(_) | PaletteCommand::ForceStop(_) => "Stop",
+            PaletteCommand::Layout(p) => preset_icon(*p),
         },
         Does::SwitchProject => "Sidebar",
         Does::SnoozeMenu => "Snooze",
@@ -1834,6 +1849,12 @@ impl Palette {
             },
             Does::Command(PaletteCommand::SetTheme { dark: !dark }),
         ));
+        for p in wraithgrid_core::layout::Preset::ALL {
+            items.push(cmd(
+                &format!("Layout: {}", p.label()),
+                Does::Command(PaletteCommand::Layout(p)),
+            ));
+        }
         for (label, action) in [
             ("Zoom pane / back to grid", PaletteAction::ToggleZoom),
             ("Close pane", PaletteAction::ClosePane),

@@ -41,6 +41,7 @@ pub(super) enum Glyph {
     Preset2,
     Preset3,
     Preset4,
+    Preset6,
     Zoom,
     Unzoom,
     Keyboard,
@@ -111,6 +112,7 @@ impl Glyph {
             Glyph::Preset4 => {
                 r#"<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M8 3v10M2 8h12"/>"#
             }
+            Glyph::Preset6 => crate::icons_svg::react_icon("Preset6").unwrap_or_default(),
             Glyph::Zoom => r#"<path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3"/>"#,
             Glyph::Unzoom => r#"<path d="M6 3v3H3M10 3v3h3M6 13v-3H3M10 13v-3h3"/>"#,
             Glyph::Keyboard => {

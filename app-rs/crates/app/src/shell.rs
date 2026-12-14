@@ -1045,6 +1045,7 @@ impl Shell {
                         this.force_stop(&pty, cx);
                         return this.focus_pty(pty, window, cx);
                     }
+                    PaletteCommand::Layout(p) => this.apply_preset(p, cx),
                 }
                 this.close_modal(window, cx);
             },

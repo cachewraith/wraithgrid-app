@@ -323,17 +323,24 @@ pub fn shown_layout(saved: Option<&LayoutNode>, pane_ids: &[String]) -> Option<L
     normalize_layout(saved, pane_ids).or_else(|| auto_grid(pane_ids))
 }
 
-/// The top bar's layout presets (`PRESETS`): 1 pane, 2 side by side, 2×2, 3 columns.
+/// The layout presets (`PRESETS`): 1 pane, 2 side by side, 2×2, 3 columns, 3×2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
     One,
     Two,
     Four,
     Three,
+    Six,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 4] = [Preset::One, Preset::Two, Preset::Four, Preset::Three];
+    pub const ALL: [Preset; 5] = [
+        Preset::One,
+        Preset::Two,
+        Preset::Four,
+        Preset::Three,
+        Preset::Six,
+    ];
 
     pub fn slots(self) -> usize {
         match self {
@@ -341,6 +348,7 @@ impl Preset {
             Preset::Two => 2,
             Preset::Four => 4,
             Preset::Three => 3,
+            Preset::Six => 6,
         }
     }
 
@@ -350,6 +358,7 @@ impl Preset {
             Preset::Two => "2 side by side",
             Preset::Four => "2×2 grid",
             Preset::Three => "3 columns",
+            Preset::Six => "3×2 grid",
         }
     }
 }
@@ -372,8 +381,8 @@ pub fn build_preset(
     match preset {
         Preset::One => cells.remove(0),
         Preset::Two | Preset::Three => split(SplitDir::Row, cells, &[]),
-        Preset::Four => {
-            let bottom = cells.split_off(2);
+        Preset::Four | Preset::Six => {
+            let bottom = cells.split_off(preset.slots() / 2);
             split(
                 SplitDir::Col,
                 vec![
@@ -409,15 +418,15 @@ pub fn detect_preset(node: Option<&LayoutNode>) -> Option<Preset> {
             dir: SplitDir::Col,
             sizes,
             children,
-        } if children.len() == 2
-            && evenly(sizes)
-            && children.iter().all(|r| {
-                matches!(r, LayoutNode::Split { dir: SplitDir::Row, sizes, children }
-                    if children.len() == 2 && children.iter().all(leaf) && evenly(sizes))
-            }) =>
-        {
-            Some(Preset::Four)
-        }
+        } if children.len() == 2 && evenly(sizes) => [(Preset::Four, 2), (Preset::Six, 3)]
+            .into_iter()
+            .find(|(_, cols)| {
+                children.iter().all(|r| {
+                    matches!(r, LayoutNode::Split { dir: SplitDir::Row, sizes, children }
+                        if children.len() == *cols && children.iter().all(leaf) && evenly(sizes))
+                })
+            })
+            .map(|(p, _)| p),
         _ => None,
     }
 }
@@ -449,6 +458,15 @@ mod tests {
             detect_preset(Some(&build_preset(Preset::Three, &ids, &mut slot))),
             Some(Preset::Three)
         );
+        let six = build_preset(Preset::Six, &ids, &mut slot);
+        assert_eq!(pane_ids(Some(&six)), ["a", "b", "c"]);
+        assert_eq!(empty_slot_ids(Some(&six)).len(), 3);
+        assert_eq!(
+            shape_key(&six).matches("row(").count(),
+            2,
+            "two rows of three"
+        );
+        assert_eq!(detect_preset(Some(&six)), Some(Preset::Six));
         let uneven = split(SplitDir::Row, vec![pane("a"), pane("b")], &[70.0, 30.0]);
         assert_eq!(detect_preset(Some(&uneven)), None);
         assert_eq!(detect_preset(None), None);
