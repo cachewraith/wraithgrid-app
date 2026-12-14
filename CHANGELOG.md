@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-14
+
+- [release] 2.17.0: the GPUI app is the shipped desktop app (the bridge release, #200): its version goes above the Tauri app's 2.16.0, so installed Tauri copies update to it; packages built by gpui.yml; WHATS-NEW section (files: app-rs/crates/app/Cargo.toml, app-rs/Cargo.lock, docs/WHATS-NEW.md, docs/CONTEXT.md, docs/TODO.md)
+
 ## 2026-12-12
 
 - [ci] Windows `cargo test` linked whisper.cpp built for the DLL C runtime (RelWithDebInfo in debug builds) against the static one: `.cargo/config.toml` sets `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` with policy CMP0091 (a first try with `CMAKE_BUILD_TYPE` didn't reach the cmake crate); CI also runs on `.cargo/**` changes (files: .cargo/config.toml, .github/workflows/{desktop,gpui}.yml)

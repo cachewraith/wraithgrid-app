@@ -1,3 +1,20 @@
+# What's new in 2.17.0: a native Wraithgrid, smooth in long chats
+
+*v2.17.0 · 2026-12-14*
+
+On a Mac with Wraithgrid 2.12 or older: that version can't update itself. Quit it, delete Wraithgrid from Applications, then download this version below and open it. From then on it updates itself.
+
+Wraithgrid is now a native app: the window, the chats and every page are drawn by Wraithgrid itself instead of a web page inside it. It looks and works like 2.16 and stays smooth in long chats. It updates in place over 2.16, and your projects, chats, accounts, themes and settings stay as they are.
+
+| New | What it does |
+|---|---|
+| Native and fast | Long chats only draw what is on screen, so a chat with a thousand steps opens and scrolls as quickly as an empty one, and switching panes no longer waits |
+| Smooth scrolling | A mouse wheel notch glides instead of jumping, and the chat follows the answer again once you are back at the end |
+| Same look | The same sidebar, panes, dialogs, Settings, Changes panel and pages as 2.16, with the same fonts, icons and animations; Settings → Animations still makes them faster, reduced or off |
+| Everything from 2.16 | Race this prompt, Rewind, preview Annotate, fork and side chats, Read aloud, notification sounds, voice typing, web access, pull requests and issues, Running and Usage pages, scheduled runs |
+
+---
+
 # What's new in 2.16.0: update alerts, a Running page, and pull requests from the app
 
 *v2.16.0 · 2026-12-10*
