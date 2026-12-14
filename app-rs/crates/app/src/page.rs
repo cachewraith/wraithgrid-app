@@ -440,22 +440,59 @@ pub fn account_avatar(cli: &str, name: &str, size: f32, cx: &App) -> Div {
         )
 }
 
-/// `.pn-spin`: a small ring turning, for a chat that works (`bg`: quieter, in the background).
-pub fn spinner(id: impl Into<ElementId>, size: f32, color: Hsla) -> AnyElement {
-    crate::motion::looping(
-        crate::icons::stroke(
-            r#"<path d="M8 2.5a5.5 5.5 0 1 0 5.5 5.5" />"#,
-            z(size),
-            color,
-        ),
-        id,
-        900,
-        0.,
-        |t| t,
-        |svg, t| {
-            svg.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))
-        },
-    )
+/// `.pn-spin`: a small ring turning, for a chat that works: a faint `--ok` track (30%) with
+/// its top quarter in `--ok`, a turn every 0.8s.
+pub fn spinner(id: impl Into<ElementId>, size: f32, ok: Hsla) -> AnyElement {
+    ring(id, size, ok.opacity(0.3), ok, 800)
+}
+
+/// `.pn-spin.bg` (#39): work left running in the background; the same ring, quieter (22% /
+/// 70%) and slower (2.4s), so it reads "still going".
+pub fn spinner_bg(id: impl Into<ElementId>, size: f32, ok: Hsla) -> AnyElement {
+    ring(id, size, ok.opacity(0.22), ok.opacity(0.7), 2400)
+}
+
+/// A `size` px circle with a 1.6px border in `track`, its top border in `top` (a quarter,
+/// cut at the corners' diagonals as CSS draws it), turning once per `ms`; still with motion
+/// off.
+fn ring(id: impl Into<ElementId>, size: f32, track: Hsla, top: Hsla, ms: u64) -> AnyElement {
+    // In the icons' 16-unit box at `size` px: the border's middle and its width.
+    let unit = 16. / size;
+    let r = (size - 1.6) / 2. * unit;
+    let w = 1.6 * unit;
+    let d = r * std::f32::consts::FRAC_1_SQRT_2;
+    let circle = format!(r#"<circle cx="8" cy="8" r="{r:.3}" stroke-width="{w:.3}" />"#);
+    let arc = format!(
+        r#"<path d="M{:.3} {:.3}A{r:.3} {r:.3} 0 0 1 {:.3} {:.3}" stroke-width="{w:.3}" stroke-linecap="butt" />"#,
+        8. - d,
+        8. - d,
+        8. + d,
+        8. - d
+    );
+    div()
+        .relative()
+        .flex_none()
+        .size(z(size))
+        .child(
+            crate::icons::stroke(&circle, z(size), track)
+                .absolute()
+                .top_0()
+                .left_0(),
+        )
+        .child(crate::motion::looping(
+            crate::icons::stroke(&arc, z(size), top)
+                .absolute()
+                .top_0()
+                .left_0(),
+            id,
+            ms,
+            0.,
+            |t| t,
+            |svg, t| {
+                svg.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))
+            },
+        ))
+        .into_any_element()
 }
 
 #[cfg(test)]

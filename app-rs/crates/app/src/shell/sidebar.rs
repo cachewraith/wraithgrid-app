@@ -1720,10 +1720,12 @@ impl Shell {
                                     .group_hover(group.clone(), |s| s.opacity(0.));
                                 // A closed project says it's working; approvals show on the chat (#75).
                                 if !open && (running || background) {
+                                    // `.ws-row > .sch-st::first-letter`: "Working".
                                     d.child(working_word(
-                                        tag.child("working"),
+                                        tag,
+                                        "Working",
                                         format!("ws-working-{}", w.id),
-                                        p.ok,
+                                        &p,
                                     ))
                                 } else if !empty {
                                     d.child(tag.text_color(p.fa).child(w.panes.len().to_string()))
@@ -2894,16 +2896,10 @@ fn lifted<E: Styled>(d: E, p: &Pal) -> E {
         .spread_radius(px(-18.))])
 }
 
-/// A Working / Background word: it breathes (#75) rather than carrying a dot.
-fn working_word(el: Div, id: String, color: Hsla) -> AnyElement {
-    crate::motion::looping(
-        el.text_color(color),
-        SharedString::from(id),
-        1800,
-        0.,
-        bounce(ease_in_out),
-        |d, t| d.opacity(1.0 - 0.45 * t),
-    )
+/// A Working / Background word: a light sweeps across it (#75, `sch-sweep`) rather than it
+/// carrying a dot.
+fn working_word(el: Div, word: &'static str, id: String, p: &Pal) -> AnyElement {
+    crate::motion::sweep(el, SharedString::from(id), word, p.ok, p.fa, p.mu)
 }
 
 /// A square icon button (`.icon-btn`).

@@ -558,12 +558,12 @@ impl Shell {
             .children(rows)
     }
 
-    /// A state word in its color with its icon (working: the breathing word); never color
+    /// A state word in its color with its icon (working: the sweeping word); never color
     /// alone.
     fn state_word_el(&self, st: &RowState, id: String, p: &Pal) -> AnyElement {
         let base = div().flex_none().text_size(z(12.));
         if st.tone == RowTone::Working {
-            return working_word(base.child(st.word), id, p.ok);
+            return working_word(base, st.word, id, p);
         }
         let color = match st.tone {
             RowTone::Warn => p.warn,
@@ -733,9 +733,10 @@ impl Shell {
                         "Working"
                     };
                     Some(working_word(
-                        div().flex_none().text_size(z(12.)).child(word),
+                        div().flex_none().text_size(z(12.)),
+                        word,
                         word_id,
-                        p.ok,
+                        &p,
                     ))
                 } else {
                     when.clone().map(|t| {

@@ -387,7 +387,7 @@ pub enum RowTone {
     Bad,
 }
 
-/// The icon beside a state word; working has its breathing word instead.
+/// The icon beside a state word; working has its sweeping word instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowIcon {
     Approve,

@@ -1608,66 +1608,121 @@ impl ChatView {
 }
 
 impl ChatView {
-    /// Work the agent left running after its turn (`BackgroundTasks`): it reports back when done.
+    /// Work the agent left running after its turn (`BackgroundTasks`, `.chat-bg`): a dashed
+    /// green card with the slow ring; it reports back when done.
     pub(super) fn background_tasks(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let tasks = &self.thread.background;
         if tasks.is_empty() {
             return None;
         }
-        let theme = cx.theme();
+        let p = crate::page::pal(cx);
         let now = wraithgrid_usage::now_ms();
-        Some(
-            div()
-                .id(SharedString::from(format!("bg-{}", self.pane_id)))
-                .role(Role::Status)
-                .aria_label(if tasks.len() == 1 {
-                    "Running in background".to_string()
-                } else {
-                    format!("{} running in background", tasks.len())
-                })
-                .p_2()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .flex()
-                .flex_col()
-                .gap_1()
-                .text_xs()
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(div().text_color(theme.info).child("◌"))
-                        .child(if tasks.len() == 1 {
-                            "Running in background".to_string()
-                        } else {
-                            format!("{} running in background", tasks.len())
-                        })
-                        .child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child("it reports back when done"),
-                        ),
-                )
-                .children(tasks.iter().map(|t| {
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(div().w(px(12.)).text_color(theme.muted_foreground).child(
-                            match t.kind {
+        let title = if tasks.len() == 1 {
+            "Running in background".to_string()
+        } else {
+            format!("{} running in background", tasks.len())
+        };
+        // `color-mix(in srgb, var(--ok) 45%, var(--line))`, `--line` being the hairline.
+        let edge = {
+            let (a, b) = (Rgba::from(p.ok), Rgba::from(p.hair));
+            let (wa, wb) = (0.45 * a.a, 0.55 * b.a);
+            let alpha = wa + wb;
+            let c = |x: f32, y: f32| (x * wa + y * wb) / alpha.max(1e-6);
+            Hsla::from(Rgba {
+                r: c(a.r, b.r),
+                g: c(a.g, b.g),
+                b: c(a.b, b.b),
+                a: alpha,
+            })
+        };
+        let tabular = FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]));
+        let card = div()
+            .id(SharedString::from(format!("bg-{}", self.pane_id)))
+            .role(Role::Status)
+            .aria_label(title.clone())
+            .my(px(6.))
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(8.))
+            .border_1()
+            .border_dashed()
+            .border_color(edge)
+            .bg(p.ok.opacity(0.05))
+            .flex()
+            .flex_col()
+            .text_size(px(12.5))
+            .child(
+                // `.cb-head`: the ring, the count, and the hint at the right.
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_color(p.tx)
+                    .child(crate::page::spinner_bg(
+                        SharedString::from(format!("bg-spin-{}", self.pane_id)),
+                        11.,
+                        p.ok,
+                    ))
+                    .child(title)
+                    .child(
+                        div()
+                            .ml_auto()
+                            .text_size(px(11.5))
+                            .text_color(p.fa)
+                            .child("it reports back when done"),
+                    ),
+            )
+            .children(tasks.iter().map(|t| {
+                let label = t.label.clone();
+                div()
+                    .mt(px(6.))
+                    .min_w(px(0.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    // `.cb-kind`: a mono mark, `$` shell, `◇` agent, `•` other.
+                    .child(
+                        div()
+                            .w(px(11.))
+                            .flex_none()
+                            .flex()
+                            .justify_center()
+                            .font_family(crate::fonts::MONO)
+                            .text_color(p.fa)
+                            .child(match t.kind {
                                 wraithgrid_chat::BackgroundKind::Shell => "$",
                                 wraithgrid_chat::BackgroundKind::Agent => "◇",
                                 wraithgrid_chat::BackgroundKind::Other => "•",
-                            },
-                        ))
-                        .child(div().flex_1().truncate().child(t.label.clone()))
-                        .child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child(format_duration((now - t.since) as f64)),
-                        )
-                }))
-                .into_any_element(),
-        )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("bg-task-{}", t.id)))
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_color(p.mu)
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(label.clone())
+                                    .build(window, cx)
+                            })
+                            .child(t.label.clone()),
+                    )
+                    // `.cw-time`.
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.5))
+                            .text_color(p.fa)
+                            .font_features(tabular.clone())
+                            .child(format_duration((now - t.since).max(0) as f64)),
+                    )
+            }));
+        // `chat-fade` 0.3s ease-out as it appears.
+        Some(crate::motion::fade_in(
+            card,
+            SharedString::from(format!("bg-in-{}", self.pane_id)),
+            300,
+        ))
     }
 }

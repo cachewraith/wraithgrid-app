@@ -4569,25 +4569,19 @@ impl Shell {
                     gpui_kit::component::tooltip::Tooltip::new(word_tip.clone()).build(window, cx)
                 })
                 .flex_none()
-                .text_size(z(12.5))
-                .text_color(match tone {
-                    Tone::Working => p.ok,
-                    Tone::Warn => p.warn,
-                    Tone::Quiet => p.fa,
-                })
-                .child(word);
-            if tone == Tone::Working {
-                // `working` sweeps (#75): the word breathes rather than carrying a dot.
-                crate::motion::looping(
+                .text_size(z(12.5));
+            match tone {
+                // `working` sweeps (#75, `sch-sweep`) rather than carrying a dot.
+                Tone::Working => crate::motion::sweep(
                     el,
                     SharedString::from(format!("ph-st-{id}")),
-                    1800,
-                    0.,
-                    bounce(ease_in_out),
-                    |d, t| d.opacity(1.0 - 0.45 * t),
-                )
-            } else {
-                el.into_any_element()
+                    word,
+                    p.ok,
+                    p.fa,
+                    p.mu,
+                ),
+                Tone::Warn => el.text_color(p.warn).child(word).into_any_element(),
+                Tone::Quiet => el.text_color(p.fa).child(word).into_any_element(),
             }
         };
         let tools = div()
@@ -4764,7 +4758,7 @@ enum Tone {
 }
 
 /// The state as one quiet word (#75), capitalised (`.ph-st::first-letter`): `Working`
-/// breathes, `Approve` is amber; no dots.
+/// sweeps, `Approve` is amber; no dots.
 fn state_word(status: Option<&str>) -> (String, Tone) {
     let (w, t) = match status {
         Some("running") => ("Working", Tone::Working),
