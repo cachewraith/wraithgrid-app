@@ -44,19 +44,22 @@ impl Drop for Host {
     }
 }
 
+/// A fresh folder under the temp dir, with a short name: the host's socket goes inside, and Unix
+/// socket paths max out at ~104 bytes (macOS's temp dir alone is ~50).
 fn scratch(what: &str) -> PathBuf {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("wgp-{what}-{}-{stamp}", std::process::id()));
+        .subsec_nanos();
+    let name = format!("wg{what}{}-{}", std::process::id(), unique(""));
+    let dir = std::env::temp_dir().join(format!("{name}-{}", stamp % 100_000));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
 impl Host {
     fn start() -> Host {
-        let dir = scratch("host");
+        let dir = scratch("h");
         let socket = dir.join("h/host.sock");
         let paths = json!({
             "dir": dir.join("h"),
