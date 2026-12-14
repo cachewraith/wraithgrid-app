@@ -238,11 +238,11 @@ pub(crate) fn srow(title: impl Into<SharedString>, ex: Option<SharedString>, cx:
         )
 }
 
-/// `.hint`: a quiet line.
+/// `.hint`: a quiet line (13px, 1.6, `ui.css` 309).
 pub(crate) fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_size(z(13.))
-        .line_height(relative(1.5))
+        .line_height(relative(1.6))
         .text_color(fa(cx))
         .child(text.into())
 }
@@ -285,12 +285,12 @@ pub(crate) fn field(input: &Entity<InputState>, icon: Option<&str>, h: f32, cx: 
         )
 }
 
-/// A field's label (`.lbl`).
+/// A field's label (`.lbl`: 13px, 500, the text colour; `parts.css` 621).
 pub(crate) fn label(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
-        .text_size(z(12.5))
+        .text_size(z(13.))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(mu(cx))
+        .text_color(cx.theme().foreground)
         .child(text.into())
 }
 
@@ -391,7 +391,8 @@ pub(crate) fn dialog_layer(
         .overflow_y_scroll()
         .flex()
         .flex_col()
-        .rounded(z(14.))
+        // `.dlg`: `--pop-r`, no border but the 10% edge ring (`parts.css` 546).
+        .rounded(z(12.))
         .border_1()
         .border_color(theme.foreground.opacity(0.1))
         .bg(theme.popover)
@@ -410,7 +411,12 @@ pub(crate) fn dialog_layer(
                 .flex_col()
                 .items_center()
                 .pt(px(64.))
-                .bg(hsla(0., 0., 0., 0.45))
+                // `.scrim`: `--bg2` at 55%; light themes a soft grey (`parts.css` 685).
+                .bg(if theme.mode.is_dark() {
+                    theme.background.opacity(0.55)
+                } else {
+                    hsla(240. / 360., 0.06, 0.125, 0.24)
+                })
                 .on_mouse_down(MouseButton::Left, on_close)
                 .child(crate::motion::rise_in(frame, id, 220, 6.)),
         ),
@@ -419,41 +425,41 @@ pub(crate) fn dialog_layer(
     .into_any_element()
 }
 
-/// `.dlg-hd`: the title (with what sits above it), padded as the React dialog is.
+/// `.dlg-hd`: the title (with what sits above it), padded as the React dialog is
+/// (`ui.css` 536: 24 24 8; the title 17px, -0.012em, `parts.css` 606).
 pub(crate) fn dialog_head(top: Option<AnyElement>, title: impl Into<SharedString>) -> Div {
     div()
-        .pt(z(16.))
-        .pb(z(4.))
-        .pl(z(20.))
-        .pr(z(14.))
+        .pt(z(24.))
+        .pb(z(8.))
+        .px(z(24.))
         .flex()
         .flex_col()
         .children(top)
         .child(
             div()
-                .text_size(z(16.))
+                .text_size(z(17.))
                 .line_height(relative(1.4))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title.into()),
         )
 }
 
-/// `.dlg-bd`.
+/// `.dlg-bd` (`ui.css` 544: 16 24 24, 24 between its parts).
 pub(crate) fn dialog_body() -> Div {
     div()
-        .pt(z(12.))
-        .px(z(20.))
-        .pb(z(18.))
+        .pt(z(16.))
+        .px(z(24.))
+        .pb(z(24.))
         .flex()
         .flex_col()
-        .gap(z(18.))
+        .gap(z(24.))
 }
 
-/// `.dlg-ft`: its buttons at the right.
+/// `.dlg-ft`: its buttons at the right (`parts.css` 611: 4 24 18, no rule).
 pub(crate) fn dialog_foot() -> Div {
     div()
         .pt(z(4.))
-        .px(z(20.))
+        .px(z(24.))
         .pb(z(18.))
         .flex()
         .items_center()
