@@ -995,7 +995,7 @@ impl ChangesPanel {
         };
         div()
             .flex_none()
-            .h(z(44.))
+            .h(z(48.))
             .pl(z(10.))
             .pr(z(8.))
             .flex()
