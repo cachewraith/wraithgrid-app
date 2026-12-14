@@ -274,7 +274,9 @@ impl ChatView {
         _: &mut Window,
         _: &mut Context<Self>,
     ) {
-        self.x.reply_from = Some(e.position);
+        if e.button == MouseButton::Left {
+            self.x.reply_from = Some(e.position);
+        }
     }
 
     /// Select → Reply (`.chat-reply`): one bar, Reply and "Ask in side chat" behind a

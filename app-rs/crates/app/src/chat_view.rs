@@ -1680,7 +1680,8 @@ impl Render for ChatView {
                     .child(
                         div()
                             .id(SharedString::from(format!("thread-{}", self.pane_id)))
-                            .on_mouse_down(MouseButton::Left, cx.listener(Self::thread_mouse_down))
+                            // Capture phase: the selectable text under the press keeps its own mouse-down.
+                            .capture_any_mouse_down(cx.listener(Self::thread_mouse_down))
                             .on_mouse_up(MouseButton::Left, cx.listener(Self::thread_mouse_up))
                             .flex_1()
                             .min_h(px(0.))
