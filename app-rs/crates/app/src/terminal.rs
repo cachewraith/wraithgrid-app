@@ -58,9 +58,11 @@ pub fn mono(cx: &App) -> SharedString {
 }
 
 /// A pane's terminal tells the window when something was sent (Enter), so the pane has a
-/// conversation to continue next time (`hasConversation`).
+/// conversation to continue next time (`hasConversation`), and when its program rang the bell
+/// (BEL; Settings → Terminal bell, #259).
 pub enum TerminalEvent {
     Submitted,
+    Bell,
 }
 const PADDING: f32 = 6.0;
 const SCROLLBACK: usize = 10_000;
@@ -109,6 +111,7 @@ pub type PaneStarter = Box<dyn FnOnce(u16, u16, &mut App)>;
 pub struct Listener {
     writer: PaneWriter,
     title: Arc<Mutex<Option<String>>>,
+    bell: Arc<AtomicBool>,
 }
 
 impl EventListener for Listener {
@@ -117,6 +120,7 @@ impl EventListener for Listener {
             TermEvent::PtyWrite(text) => (self.writer)(&text),
             TermEvent::Title(title) => *self.title.lock().unwrap() = Some(title),
             TermEvent::ResetTitle => *self.title.lock().unwrap() = None,
+            TermEvent::Bell => self.bell.store(true, Ordering::Relaxed),
             _ => {}
         }
     }
@@ -171,6 +175,8 @@ pub struct TermCore {
     wake: futures::channel::mpsc::UnboundedSender<()>,
     wake_rx: Mutex<Option<futures::channel::mpsc::UnboundedReceiver<()>>>,
     title: Arc<Mutex<Option<String>>>,
+    /// The program rang the bell since the view last looked.
+    bell: Arc<AtomicBool>,
     /// Why the pane stopped: its exit, or an error starting it.
     ended: Mutex<Option<String>>,
     bytes: AtomicU64,
@@ -180,9 +186,11 @@ pub struct TermCore {
 impl TermCore {
     pub fn new(writer: PaneWriter) -> Arc<TermCore> {
         let title = Arc::new(Mutex::new(None));
+        let bell = Arc::new(AtomicBool::new(false));
         let listener = Listener {
             writer,
             title: title.clone(),
+            bell: bell.clone(),
         };
         let config = TermConfig {
             scrolling_history: SCROLLBACK,
@@ -200,6 +208,7 @@ impl TermCore {
             wake,
             wake_rx: Mutex::new(Some(wake_rx)),
             title,
+            bell,
             ended: Mutex::new(None),
             bytes: AtomicU64::new(0),
             probe: Mutex::default(),
@@ -292,7 +301,14 @@ impl TerminalView {
         let pump = cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 pump_core.dirty.store(false, Ordering::Release);
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                let bell = pump_core.bell.swap(false, Ordering::Relaxed);
+                let alive = this.update(cx, |_, cx| {
+                    if bell {
+                        cx.emit(TerminalEvent::Bell);
+                    }
+                    cx.notify()
+                });
+                if alive.is_err() {
                     break;
                 }
             }

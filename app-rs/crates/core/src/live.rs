@@ -143,6 +143,18 @@ pub fn sort_announcements(
     out
 }
 
+/// A notification's words from an announcement (`announcementNotice`; the OS shows a few
+/// lines): its title (else "Wraithgrid"), the body on one line.
+pub fn announcement_notice(a: &Announcement) -> (String, String) {
+    let title = if a.title.is_empty() {
+        "Wraithgrid".to_string()
+    } else {
+        a.title.chars().take(120).collect()
+    };
+    let body = a.body.split_whitespace().collect::<Vec<_>>().join(" ");
+    (title, body.chars().take(300).collect())
+}
+
 /// `2026-12-14T08:30:00.123Z` (or without the fraction, or with an offset) → ms since 1970.
 pub fn iso_ms(s: &str) -> Option<i64> {
     let s = s.trim();
@@ -319,6 +331,17 @@ mod tests {
         let a = Announcement::from_value(&json!({ "id": "x", "url": "http://e.com" })).unwrap();
         assert_eq!((a.level.as_str(), a.url), ("info", None));
         assert!(Announcement::from_value(&json!({ "title": "no id" })).is_none());
+    }
+
+    #[test]
+    fn announcement_notification_words() {
+        let a = Announcement::from_value(&json!({ "id": "a", "body": "Two\n\nlines  here" }));
+        assert_eq!(
+            announcement_notice(&a.unwrap()),
+            ("Wraithgrid".into(), "Two lines here".into())
+        );
+        let long = Announcement::from_value(&json!({ "id": "b", "title": "t".repeat(200) }));
+        assert_eq!(announcement_notice(&long.unwrap()).0.len(), 120);
     }
 
     #[test]

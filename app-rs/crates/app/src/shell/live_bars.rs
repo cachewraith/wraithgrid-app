@@ -19,6 +19,8 @@ use crate::a11y::A11y as _;
 
 /// Below this main-area width the rows drop their detail (`@container main (max-width: 640px)`).
 const NARROW_MAIN: f32 = 640.;
+/// Corner notes kept at once.
+const MAX_NOTES: usize = 3;
 
 #[derive(Default)]
 pub(super) struct Live {
@@ -159,13 +161,36 @@ impl Shell {
             let _ = this.update(cx, |this, cx| {
                 let l = &mut this.alerts.live;
                 l.unsupported = min.filter(|m| live::below_min(crate::runtime::APP_VERSION, m));
+                let mut newest = None;
                 if let Some(sort) = sorted {
                     l.important = sort.important;
-                    for n in sort.notes {
-                        if !l.notes.iter().any(|x| x.id == n.id) {
-                            l.notes.push(n);
-                        }
-                    }
+                    newest = sort.notes.first().cloned();
+                    // New notes first, the newest 3 kept (`liveAnnouncements`).
+                    let mut notes: Vec<Announcement> = sort
+                        .notes
+                        .into_iter()
+                        .filter(|n| !l.notes.iter().any(|x| x.id == n.id))
+                        .collect();
+                    notes.append(&mut l.notes);
+                    notes.truncate(MAX_NOTES);
+                    l.notes = notes;
+                }
+                // One notification per round, for the newest new note, as Update alerts, the
+                // window and the quiet hours allow (`alertPlan`, #259).
+                let prefs = crate::sounds::prefs(&this.config().settings.prefs);
+                let may = crate::sounds::may_notify_update(
+                    &prefs,
+                    crate::sounds::local_minutes(),
+                    this.window_active,
+                );
+                if let (Some(a), true) = (newest, may) {
+                    let (title, body) = live::announcement_notice(&a);
+                    cx.show_system_notification(SystemNotification {
+                        tag: "note".into(),
+                        title: title.into(),
+                        body: body.into(),
+                        actions: vec![],
+                    });
                 }
                 cx.notify();
             });

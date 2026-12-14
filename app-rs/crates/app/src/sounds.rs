@@ -217,6 +217,8 @@ pub fn play(sound: &str, event: SoundEvent, volume: i64) {
 pub enum NotifyKind {
     Finished,
     Approval,
+    /// An agent's terminal waits on a sign-in (`notifyLogin`).
+    Login,
     Limit,
     Scheduled,
 }
@@ -268,6 +270,7 @@ pub fn may_notify(
     let switch = match kind {
         NotifyKind::Finished => Some("notifyFinished"),
         NotifyKind::Approval => Some("notifyApproval"),
+        NotifyKind::Login => Some("notifyLogin"),
         NotifyKind::Limit => Some("notifyLimit"),
         NotifyKind::Scheduled => None,
     };
@@ -287,7 +290,7 @@ pub fn may_toast(kind: NotifyKind, p: &Map<String, Value>, now: u32, window_focu
     if !wraithgrid_core::prefs::flag(p, "inAppToasts") || !window_focused {
         return false;
     }
-    if kind == NotifyKind::Scheduled {
+    if matches!(kind, NotifyKind::Scheduled | NotifyKind::Login) {
         return false;
     }
     let mut rules = p.clone();
@@ -298,6 +301,33 @@ pub fn may_toast(kind: NotifyKind, p: &Map<String, Value>, now: u32, window_focu
 /// `maySound`: as `mayNotify`, but "background only" is for the popup alone.
 pub fn may_sound(kind: NotifyKind, notify_panes: bool, p: &Map<String, Value>, now: u32) -> bool {
     may_notify(kind, notify_panes, p, now, false)
+}
+
+/// `alertPlan`'s notification for a newer version or a server note (Settings → Updates →
+/// Update alerts `notify`): only where its bar can't be seen (the window in the background),
+/// and never in the quiet hours. Once per version is the caller's (`notice_once`).
+pub fn may_notify_update(p: &Map<String, Value>, now: u32, window_focused: bool) -> bool {
+    wraithgrid_core::prefs::text(p, "updateAlerts") == "notify"
+        && !window_focused
+        && !is_quiet(p, now)
+}
+
+/// Settings → Terminal → Bell (`termBell`): what a terminal's BEL does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BellAction {
+    Nothing,
+    /// The terminal dims to 45% and comes back over 160 ms.
+    Flash,
+    /// The soft beep.
+    Sound,
+}
+
+pub fn bell_action(p: &Map<String, Value>) -> BellAction {
+    match wraithgrid_core::prefs::text(p, "termBell") {
+        "visual" => BellAction::Flash,
+        "sound" => BellAction::Sound,
+        _ => BellAction::Nothing,
+    }
 }
 
 /// `crossedLimit`: the reading went past `warn_at` percent.
@@ -315,8 +345,8 @@ pub fn local_minutes() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        crossed_limit, is_quiet, may_notify, may_sound, may_toast, prefs, synth, wav, NotifyKind,
-        SoundEvent,
+        bell_action, crossed_limit, is_quiet, may_notify, may_notify_update, may_sound, may_toast,
+        prefs, synth, wav, BellAction, NotifyKind, SoundEvent,
     };
     use serde_json::{json, Map, Value};
 
@@ -399,5 +429,62 @@ mod tests {
         assert!(crossed_limit(None, Some(90), 80));
         assert!(!crossed_limit(Some(10), Some(90), 0));
         assert!(!crossed_limit(Some(10), None, 80));
+    }
+
+    #[test]
+    fn sign_in_alerts_follow_their_switch() {
+        let at = 12 * 60;
+        let on = p(json!({ "inAppToasts": true }));
+        assert!(may_notify(NotifyKind::Login, true, &on, at, false));
+        let off = p(json!({ "notifyLogin": false }));
+        assert!(!may_notify(NotifyKind::Login, true, &off, at, false));
+        assert!(!may_sound(NotifyKind::Login, true, &off, at));
+        // Not an in-app note (2.16 `mayToast`), and quiet hours hold it.
+        assert!(!may_toast(NotifyKind::Login, &on, at, true));
+        let quiet = p(json!({ "quietHours": "on", "quietFrom": "11:00", "quietTo": "13:00" }));
+        assert!(!may_notify(NotifyKind::Login, true, &quiet, at, false));
+    }
+
+    #[test]
+    fn update_alerts_as_alert_plan() {
+        let at = 12 * 60;
+        let notify = p(json!({ "updateAlerts": "notify" }));
+        assert!(may_notify_update(&notify, at, false));
+        // The bar is in view: no popup.
+        assert!(!may_notify_update(&notify, at, true));
+        assert!(!may_notify_update(
+            &p(json!({ "updateAlerts": "bar" })),
+            at,
+            false
+        ));
+        assert!(!may_notify_update(
+            &p(json!({ "updateAlerts": "off" })),
+            at,
+            false
+        ));
+        let quiet = p(
+            json!({ "updateAlerts": "notify", "quietHours": "on", "quietFrom": "11:00", "quietTo": "13:00" }),
+        );
+        assert!(!may_notify_update(&quiet, at, false));
+    }
+
+    #[test]
+    fn terminal_bell_setting() {
+        assert_eq!(
+            bell_action(&p(json!({ "termBell": "off" }))),
+            BellAction::Nothing
+        );
+        assert_eq!(
+            bell_action(&p(json!({ "termBell": "visual" }))),
+            BellAction::Flash
+        );
+        assert_eq!(
+            bell_action(&p(json!({ "termBell": "sound" }))),
+            BellAction::Sound
+        );
+        assert_eq!(
+            bell_action(&p(json!({ "termBell": "loud" }))),
+            bell_action(&p(json!({})))
+        );
     }
 }

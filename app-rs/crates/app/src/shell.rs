@@ -251,6 +251,8 @@ pub struct Shell {
     drawer_grips: HashMap<String, FocusHandle>,
     /// In-app notes in the window's corner (#222, `toasts.rs`).
     toasts: toasts::Toasts,
+    /// Sign-in alerts, notification clicks, the terminal bell, Start in tray (#259).
+    notices: alerts::Notices,
 }
 
 impl Shell {
@@ -366,6 +368,7 @@ impl Shell {
             drawer_drag: None,
             drawer_grips: HashMap::new(),
             toasts: Default::default(),
+            notices: Default::default(),
         }
     }
 
@@ -492,6 +495,7 @@ impl Shell {
                 self.alert(id, crate::sounds::NotifyKind::Finished, cx);
             }
         }
+        self.login_alerts(cx);
     }
 
     /// Is the user looking at this pane right now? Then no notification is needed.
@@ -522,7 +526,8 @@ impl Shell {
         }
     }
 
-    fn notify_pane(&self, pane_id: &str, asks: bool, cx: &mut Context<Self>) {
+    fn notify_pane(&self, pane_id: &str, kind: crate::sounds::NotifyKind, cx: &mut Context<Self>) {
+        use crate::sounds::NotifyKind;
         let c = self.config();
         let Some((ws, pane)) = c
             .workspaces
@@ -542,19 +547,23 @@ impl Shell {
             .spec()
             .bin;
         let place = format!("{} · {}", pane_label(c, pane), ws.name);
-        let (title, body) = if asks {
-            (
+        let (title, body) = match kind {
+            NotifyKind::Approval => (
                 format!("{place} needs approval"),
                 format!("{bin} is waiting for your answer."),
-            )
-        } else {
-            (
+            ),
+            NotifyKind::Login => (
+                format!("{place} needs a login"),
+                format!("{bin} is signed out."),
+            ),
+            _ => (
                 format!("{place} is done"),
                 format!("{bin} finished and is waiting for you."),
-            )
+            ),
         };
+        // A click shows the pane (`alerts::notice_target`).
         cx.show_system_notification(SystemNotification {
-            tag: pane_id.to_string().into(),
+            tag: alerts::pane_tag(pane_id).into(),
             title: title.into(),
             body: body.into(),
             actions: vec![],
@@ -2262,11 +2271,19 @@ impl Shell {
         }
     }
 
-    /// `launch`: a newer release is also announced through the OS, once per version.
-    pub(crate) fn check_updates(&mut self, launch: bool, cx: &mut Context<Self>) {
+    /// `background` (at launch, the live checks): a newer release is also announced through
+    /// the OS, once per version, as Settings → Update alerts, the window and the quiet hours
+    /// allow (`alertPlan`, #259); a check from About never is.
+    pub(crate) fn check_updates(&mut self, background: bool, cx: &mut Context<Self>) {
         self.update = UpdateState::Checking;
         // The beta channel is chosen in Settings (`prefs.channel`).
         let beta = wraithgrid_core::prefs::text(&self.config().settings.prefs, "channel") == "beta";
+        let launch = background
+            && crate::sounds::may_notify_update(
+                &crate::sounds::prefs(&self.config().settings.prefs),
+                crate::sounds::local_minutes(),
+                self.window_active,
+            );
         self._update_task = Some(cx.spawn(async move |this, cx| {
             let (result, notice) = cx
                 .background_spawn(async move {
@@ -3465,6 +3482,7 @@ impl Shell {
             &view,
             move |this, _, event: &TerminalEvent, cx| match event {
                 TerminalEvent::Submitted => this.mark_conversation(&submitted, cx),
+                TerminalEvent::Bell => this.term_bell(&submitted, cx),
             },
         )
         .detach();
@@ -4587,10 +4605,7 @@ impl Shell {
                 self.ended_at.remove(&pane.id);
             }
             ended_text = ended;
-            div()
-                .size_full()
-                .child(body_of(view.into()))
-                .into_any_element()
+            self.bell_flash(&pane.id, div().size_full().child(body_of(view.into())))
         };
         let exited = ended_text.is_some();
         let confirm = self.close_confirm(&pane.id, &command, &pane.cwd, window, cx);

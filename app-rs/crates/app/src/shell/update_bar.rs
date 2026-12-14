@@ -79,6 +79,11 @@ impl Shell {
         self.live_round(Trigger::Start, cx);
     }
 
+    /// The update notification was clicked: Later no longer hides the bar (`live:reveal`).
+    pub(super) fn clear_update_later(&mut self) {
+        self.alerts.later = None;
+    }
+
     /// A round's update check: when nothing is under way, unless Settings turned them off.
     pub(super) fn live_update_check(&mut self, cx: &mut Context<Self>) {
         let quiet = matches!(
@@ -88,7 +93,7 @@ impl Shell {
         let off =
             wraithgrid_core::prefs::text(&self.config().settings.prefs, "updateAlerts") == "off";
         if quiet && !off && self.config().settings.check_updates_on_launch {
-            self.check_updates(false, cx);
+            self.check_updates(true, cx);
         }
     }
 

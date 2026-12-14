@@ -1,8 +1,10 @@
 //! When a chat or terminal is done, needs you, or an account nears its limit (#193, #196;
 //! the store's `maybeNotify` / `takeLimits`): its sound, then its popup, each as Settings →
-//! Notifications has them (the kind's switch, quiet hours, background only).
+//! Notifications has them (the kind's switch, quiet hours, background only). Also (#259): a
+//! terminal agent that needs a sign-in (`notifyLogin`), a click on a notification showing its
+//! pane or the update (2.16 `sys/notify.rs`), and a terminal's bell (`termBell`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
@@ -20,9 +22,6 @@ const MIN_RUN: Duration = Duration::from_secs(8);
 impl Shell {
     /// A pane finished or waits: the sound, then the popup, unless the user is looking at it.
     pub(super) fn alert(&mut self, pane_id: &str, kind: NotifyKind, cx: &mut Context<Self>) {
-        if self.attending(pane_id) {
-            return;
-        }
         let c = self.config();
         let Some((ws, pane)) = c
             .workspaces
@@ -34,6 +33,19 @@ impl Shell {
         };
         let p = sounds::prefs(&c.settings.prefs);
         let now = sounds::local_minutes();
+        if self.attending(pane_id) {
+            // In view: no popup or note, but an approval is still heard (the agent waits).
+            if kind == NotifyKind::Approval
+                && sounds::may_sound(kind, c.settings.notify_panes, &p, now)
+            {
+                sounds::play(
+                    text(&p, "notifySound"),
+                    SoundEvent::Ask,
+                    number(&p, "notifyVolume"),
+                );
+            }
+            return;
+        }
         // Looking at another chat: a note in the window as well, when Settings asks for one.
         if sounds::may_toast(kind, &p, now, self.window_active) {
             let what = if kind == NotifyKind::Approval {
@@ -57,7 +69,7 @@ impl Shell {
         };
         sounds::play(text(&p, "notifySound"), event, number(&p, "notifyVolume"));
         if sounds::may_notify(kind, on, &p, now, self.window_active) {
-            self.notify_pane(pane_id, kind == NotifyKind::Approval, cx);
+            self.notify_pane(pane_id, kind, cx);
         }
     }
 
@@ -151,5 +163,194 @@ impl Shell {
                 });
             }
         }
+    }
+}
+
+/// What the alerts remember between polls (#259).
+#[derive(Default)]
+pub(super) struct Notices {
+    /// Panes waiting on a sign-in at the last poll: a pane is told about once per wait.
+    login: HashSet<String>,
+    /// A notification clicked while there was no window: the pane to show once it opens.
+    reveal: Option<String>,
+    /// Started in the tray (`startInTray`) and not opened yet: it stays with nothing running.
+    pub(super) tray_waiting: bool,
+    /// Each terminal's bell: how often it flashed (each flash animates once), when it last rang.
+    bells: HashMap<String, (u32, Instant)>,
+}
+
+/// A bell again this soon after the last is not heard or flashed again (a program printing
+/// BEL in a loop would otherwise beep without end).
+const BELL_GAP: Duration = Duration::from_millis(200);
+
+/// A pane's notification tag: a click on it shows the pane.
+pub(super) fn pane_tag(pane_id: &str) -> String {
+    format!("pane:{pane_id}")
+}
+
+/// What a click on one of the app's notifications shows, from its tag.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum NoticeTarget {
+    Pane(String),
+    /// An account near its limit: its first pane.
+    Account(String),
+    /// A newer version: the update bar comes back (Later undone).
+    Update,
+    /// Anything else (a scheduled run): the window only.
+    Window,
+}
+
+pub(super) fn notice_target(tag: &str) -> NoticeTarget {
+    if let Some(id) = tag.strip_prefix("pane:").filter(|id| !id.is_empty()) {
+        NoticeTarget::Pane(id.to_string())
+    } else if let Some(id) = tag.strip_prefix("limit-").filter(|id| !id.is_empty()) {
+        NoticeTarget::Account(id.to_string())
+    } else if tag == "update" {
+        NoticeTarget::Update
+    } else {
+        NoticeTarget::Window
+    }
+}
+
+impl Shell {
+    /// Clicks on the app's notifications, from now on (one handler for the app).
+    pub fn listen_for_notice_clicks(&mut self, cx: &mut Context<Self>) {
+        let shell = cx.entity().downgrade();
+        cx.on_system_notification_response(move |r, cx| {
+            let _ = shell.update(cx, |this, cx| this.notice_clicked(&r.tag, cx));
+        });
+    }
+
+    /// A notification was clicked: the window comes back (from the tray too) and shows what
+    /// it was about.
+    fn notice_clicked(&mut self, tag: &str, cx: &mut Context<Self>) {
+        let pane = match notice_target(tag) {
+            NoticeTarget::Pane(id) => Some(id),
+            NoticeTarget::Account(account) => self
+                .config()
+                .workspaces
+                .iter()
+                .flat_map(|w| &w.panes)
+                .find(|p| p.account_id.as_deref() == Some(account.as_str()))
+                .map(|p| p.id.clone()),
+            NoticeTarget::Update => {
+                self.clear_update_later();
+                None
+            }
+            NoticeTarget::Window => None,
+        };
+        let had_window = !self.in_tray() && !self.notices.tray_waiting;
+        self.bring_window_back(cx);
+        let Some(pane) = pane else {
+            return cx.notify();
+        };
+        if !had_window {
+            // Shown once the window is attached (`take_reveal`).
+            self.notices.reveal = Some(pane);
+            return;
+        }
+        let shell = cx.entity();
+        cx.defer(move |cx| {
+            if let Some(w) = cx.windows().first().copied() {
+                let _ = w.update(cx, |_, window, cx| {
+                    shell.update(cx, |this, cx| this.reveal_pane(&pane, window, cx))
+                });
+            }
+        });
+    }
+
+    /// The pane a click asked for while the window was closed, once there is one again.
+    pub(super) fn take_reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pane) = self.notices.reveal.take() {
+            self.reveal_pane(&pane, window, cx);
+        }
+    }
+
+    fn reveal_pane(&mut self, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let ws = self
+            .config()
+            .workspaces
+            .iter()
+            .find(|w| w.panes.iter().any(|p| p.id == pane))
+            .map(|w| w.id.clone());
+        if let Some(ws) = ws {
+            self.reveal_chat(&ws, pane, window, cx);
+        }
+    }
+
+    /// `notifyLogin`: a terminal agent whose account is signed out, once each time it starts
+    /// waiting (`maybeNotify`'s `login`).
+    pub(super) fn login_alerts(&mut self, cx: &mut Context<Self>) {
+        let waiting: HashSet<String> = self
+            .pane_statuses()
+            .into_iter()
+            .filter(|(_, s)| *s == "login")
+            .map(|(id, _)| id)
+            .collect();
+        let fresh: Vec<String> = waiting.difference(&self.notices.login).cloned().collect();
+        self.notices.login = waiting;
+        for id in fresh {
+            self.alert(&id, NotifyKind::Login, cx);
+        }
+    }
+
+    /// A terminal rang its bell: Settings → Terminal → Bell says whether it flashes or beeps.
+    pub(super) fn term_bell(&mut self, pane_id: &str, cx: &mut Context<Self>) {
+        let action = sounds::bell_action(&sounds::prefs(&self.config().settings.prefs));
+        if action == sounds::BellAction::Nothing {
+            return;
+        }
+        let now = Instant::now();
+        let (count, at) = self
+            .notices
+            .bells
+            .entry(pane_id.to_string())
+            .or_insert((0, now - BELL_GAP));
+        if now.duration_since(*at) < BELL_GAP {
+            return;
+        }
+        *at = now;
+        if action == sounds::BellAction::Sound {
+            sounds::play("soft", SoundEvent::Done, 60);
+        } else {
+            *count += 1;
+            cx.notify();
+        }
+    }
+
+    /// The visual bell (`host.animate([{ opacity: 0.45 }, { opacity: 1 }], 160)`): the
+    /// terminal dims and comes back, once per ring.
+    pub(super) fn bell_flash(&self, pane_id: &str, el: Div) -> AnyElement {
+        match self.notices.bells.get(pane_id) {
+            Some((n, _)) if *n > 0 => crate::motion::animate(
+                el,
+                SharedString::from(format!("bell-{pane_id}-{n}")),
+                160,
+                |t| t,
+                |d, t| d.opacity(0.45 + 0.55 * t),
+            ),
+            _ => el.into_any_element(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{notice_target, pane_tag, NoticeTarget};
+
+    #[test]
+    fn a_click_shows_what_the_notification_was_about() {
+        assert_eq!(
+            notice_target(&pane_tag("p-12")),
+            NoticeTarget::Pane("p-12".into())
+        );
+        assert_eq!(
+            notice_target("limit-a1"),
+            NoticeTarget::Account("a1".into())
+        );
+        assert_eq!(notice_target("update"), NoticeTarget::Update);
+        assert_eq!(notice_target("run-job1"), NoticeTarget::Window);
+        assert_eq!(notice_target("pane:"), NoticeTarget::Window);
+        assert_eq!(notice_target(""), NoticeTarget::Window);
     }
 }
