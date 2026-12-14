@@ -60,16 +60,36 @@ pub(super) fn pop_frame(id: impl Into<ElementId>, width: f32, cx: &App) -> State
         .w(px(width))
         .max_h(px(420.))
         .overflow_y_scroll()
-        .p_1()
-        .rounded_lg()
+        // `.mp-pop` / `.cm` (parts.css): 6px in, radius 12 (`--pop-r`), no border but an
+        // `--edge` hairline, the pop shadow, on `--panel`.
+        .p(px(6.))
+        .rounded(px(12.))
         .border_1()
-        .border_color(theme.border)
+        .border_color(theme.foreground.opacity(0.1))
         .bg(theme.popover)
-        .shadow_lg()
+        .shadow(pop_shadow(cx))
         .flex()
         .flex_col()
         .text_sm()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+/// The menus' shadow (parts.css): `0 4px 12px` at 16% and `0 24px 60px -14px` at 50% on
+/// dark; `0 3px 10px` at 6% and `0 24px 56px -16px` at 22% on light.
+pub(super) fn pop_shadow(cx: &App) -> Vec<BoxShadow> {
+    let dark = cx.theme().is_dark();
+    let s = |y: f32, blur: f32, spread: f32, a: f32| BoxShadow {
+        color: hsla(0., 0., 0., a),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    if dark {
+        vec![s(4., 12., 0., 0.16), s(24., 60., -14., 0.5)]
+    } else {
+        vec![s(3., 10., 0., 0.06), s(24., 56., -16., 0.22)]
+    }
 }
 
 /// One choice in a list (`Option`): name and hint, a tick when it is the current one.
@@ -83,18 +103,20 @@ fn option(
     cx: &App,
 ) -> Stateful<Div> {
     let theme = cx.theme();
+    let fa = crate::theme::faint(cx);
+    // `.mp-opt`: 8px 10px, gap 10, radius 9; hover `--hover`. The current one is only its
+    // tick in `--acct` (no fill); the name 13px at 500, the hint 11.5px `--fa`.
     div()
         .id(SharedString::from(id))
         .role(Role::ListItem)
         .aria_label(name.clone())
         .aria_selected(on)
-        .px_2()
-        .py_1()
+        .py(px(8.))
+        .px(px(10.))
         .flex()
         .items_center()
-        .gap_2()
-        .rounded_md()
-        .when(on, |d| d.bg(theme.secondary))
+        .gap(px(10.))
+        .rounded(px(9.))
         .when(disabled, |d| d.opacity(0.5))
         .when(!disabled, |d| {
             d.cursor_pointer().hover(|d| d.bg(theme.secondary))
@@ -105,24 +127,24 @@ fn option(
                 .min_w_0()
                 .flex()
                 .flex_col()
+                .gap(px(1.))
                 .child(
                     div()
+                        .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .when(danger, |d| d.text_color(theme.danger))
                         .child(name),
                 )
                 .when(!hint.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(hint),
-                    )
+                    d.child(div().text_size(px(11.5)).text_color(fa).child(hint))
                 }),
         )
-        .child(div().flex_none().w(px(12.)).when(on, |d| {
-            d.child(super::ic::ic("Check", 12., theme.foreground))
-        }))
+        .child(
+            div()
+                .flex_none()
+                .w(px(14.))
+                .when(on, |d| d.child(super::ic::ic("Check", 14., theme.link))),
+        )
 }
 
 /// The quiet line under a list.

@@ -59,6 +59,7 @@ mod ic;
 mod jump;
 mod pickers;
 mod plan;
+pub mod prefs;
 mod quotes;
 mod rewind;
 mod script;
@@ -386,18 +387,30 @@ impl ChatView {
             composer,
             window,
             |this, _, e: &InputEvent, window, cx| match e {
-                InputEvent::PressEnter { shift: false, .. } => {
+                InputEvent::PressEnter { shift, secondary } => {
+                    let (shift, ctrl) = (*shift, *secondary);
                     // Enter while listening writes it down; it doesn't send.
                     if this.voice.busy() {
-                        if matches!(this.voice.state, voice::VoiceState::Recording(_)) {
+                        if !shift && matches!(this.voice.state, voice::VoiceState::Recording(_)) {
                             this.voice_finish(window, cx);
                         }
+                    } else if shift && !ctrl {
+                        // Shift+Enter: the box has put a new line in.
                     } else if this.drafts.stash.is_some() {
                         this.stash_nav("enter", window, cx);
                     } else if this.menu.as_ref().is_some_and(|m| !m.items.is_empty()) {
                         this.accept_menu(window, cx);
                     } else {
-                        this.send(window, cx);
+                        // Settings → Send with (`enterSends`); an Enter that doesn't send
+                        // starts a new line.
+                        let text = this.composer.read(cx).value().to_string();
+                        let mode = prefs::get().send_with;
+                        if prefs::enter_sends(&mode, shift, ctrl, &text) {
+                            this.send(window, cx);
+                        } else if !shift {
+                            this.composer.update(cx, |c, cx| c.insert("\n", window, cx));
+                            this.draft_changed(cx);
+                        }
                     }
                 }
                 InputEvent::Change => {
@@ -692,6 +705,10 @@ impl ChatView {
             },
         );
         let mentions: Vec<SlashItem> = all.iter().filter(|c| c.sigil == '$').cloned().collect();
+        // Settings → Skills in the / menu (`slashMenuItems`); `$` still lists them.
+        if !prefs::get().slash_skills {
+            all.retain(|c| c.group != SlashGroup::Skill);
+        }
         let next = if let Some(q) = slash_query(&text, caret) {
             // Shown even when nothing matches: "No command matches".
             Some(('/', q.to_string(), 0, rank_slash(&all, q, SLASH_LIMIT)))
@@ -761,7 +778,8 @@ impl ChatView {
             return;
         };
         let (text, caret) = self.box_state(cx);
-        if item.group == SlashGroup::App {
+        // Only a command that takes nothing runs at once; `/side <question>` goes in the box.
+        if item.group == SlashGroup::App && item.argument_hint.is_empty() {
             self.set_box(String::new(), None, window, cx);
             self.app_command(&item.name, window, cx);
             return;
@@ -1588,12 +1606,14 @@ impl ChatView {
                     .child(row),
             );
         match rising {
+            // `.chat-it.enter` as refresh.css has it: refresh-rise, 4px over `--ui-time`
+            // (190ms) on `--ui-ease` (0.22, 1, 0.36, 1).
             Some((id, _)) => crate::motion::rise(
                 entry,
                 SharedString::from(format!("rise-{id}")),
-                220,
-                6.,
-                crate::motion::ease_out(),
+                190,
+                4.,
+                crate::motion::glide_ease(),
             )
             .into_any_element(),
             None => entry.into_any_element(),
@@ -1656,7 +1676,7 @@ impl Render for ChatView {
                     .children(question)
                     .children(self.approval_bar(cx))
                     .children(self.stopped_bar(cx))
-                    .child(self.composer_box(cx)),
+                    .child(self.composer_box(window, cx)),
             );
         let find = self.find_bar(window, cx);
         let root = div()
@@ -1726,27 +1746,32 @@ impl ChatView {
                 .aria_label(e.clone())
                 .mx_2()
                 .mt_2()
-                .px_3()
-                .py_1()
+                // As `.cnote.error`: radius 10, a 35% red edge on 8%, 8px 12px.
+                .pl(px(12.))
+                .pr(px(6.))
+                .py(px(4.))
                 .flex()
                 .items_center()
                 .gap_2()
-                .rounded_md()
+                .rounded(px(10.))
                 .border_1()
-                .border_color(theme.danger.opacity(0.5))
+                .border_color(theme.danger.opacity(0.35))
                 .bg(theme.danger.opacity(0.08))
-                .text_sm()
+                .text_size(px(12.5))
                 .text_color(theme.danger)
                 .child(div().flex_1().min_w_0().child(e))
                 .child(
                     div()
                         .id(SharedString::from(format!("error-x-{}", self.pane_id)))
                         .a11y_button("Dismiss")
-                        .px_1()
-                        .rounded_sm()
+                        .size(px(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.))
                         .cursor_pointer()
                         .hover(|d| d.bg(theme.secondary))
-                        .child("×")
+                        .child(ic::ic("Close", 12., theme.danger))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.error = None;
                             cx.notify();
@@ -1760,45 +1785,57 @@ impl ChatView {
     /// (`chat-bar`).
     fn stopped_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
-        let bar = |id: &str, err: bool| {
+        let pal = crate::page::pal(cx);
+        let dens = crate::theme::density(cx);
+        // `.chat-bar` (refresh.css wins): no border, a 1px `--edge` ring, radius 12 (`--sheet-r`),
+        // `--panel`, 8px 10px 8px 12px, 12.5px `--mu`, gap 8; it rises in. `.err` looks the
+        // same (refresh.css sets both).
+        let bar = |id: &str, _err: bool| {
             div()
                 .id(SharedString::from(format!("{id}-{}", self.pane_id)))
                 .role(Role::Status)
                 .mx_2()
                 .mt_2()
-                .px_3()
-                .py_2()
+                .pl(px(12.))
+                .pr(px(10.))
+                .py(px(8.))
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .gap_2()
-                .rounded_md()
+                .gap(px(8.))
+                .rounded(px(12.))
                 .border_1()
-                .border_color(if err {
-                    theme.danger.opacity(0.5)
-                } else {
-                    theme.border
-                })
-                .bg(if err {
-                    theme.danger.opacity(0.08)
-                } else {
-                    theme.secondary
-                })
-                .text_sm()
+                .border_color(theme.foreground.opacity(0.1))
+                .bg(theme.popover)
+                .text_size(px(12.5))
+                .text_color(theme.muted_foreground)
         };
-        let button = |id: &str, label: &'static str| {
+        // `.btn` (parts.css): 32px × `--dens`, 0 13px, radius 8, `--fill` (hover `--fill2`),
+        // 13px weight 500; `.btn.gh`: no fill, `--mu`, hover `--fill` with `--tx`.
+        let button = |id: &str, label: &'static str, ghost: bool| {
             div()
                 .id(SharedString::from(format!("{id}-{}", self.pane_id)))
                 .a11y_button(label)
                 .flex_none()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.background)
+                .h(px(32. * dens))
+                .px(px(13.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(8.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
-                .child(label)
+                .map(|d| {
+                    if ghost {
+                        d.text_color(pal.mu)
+                            .hover(move |d| d.bg(pal.fill).text_color(pal.tx))
+                    } else {
+                        d.text_color(pal.tx)
+                            .bg(pal.fill)
+                            .hover(move |d| d.bg(pal.fill2))
+                    }
+                })
         };
         if let Some(stop) = &self.exit {
             let ported = chat_adapter_for(&self.setup.cli).is_some();
@@ -1815,19 +1852,13 @@ impl ChatView {
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(180.))
                             .flex()
                             .flex_wrap()
                             .gap_1()
                             .child(text)
                             .when_some(detail, |d, m| {
-                                d.child(
-                                    div()
-                                        .font_family(crate::terminal::mono(cx))
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(m),
-                                )
+                                d.child(div().font_family(crate::terminal::mono(cx)).child(m))
                             }),
                     )
                     .when(!stop.spawn_error, |d| {
@@ -1837,18 +1868,22 @@ impl ChatView {
                             "{title}\n{}",
                             stop.message.as_deref().unwrap_or("No message.")
                         );
-                        d.child(button("report", "Report this").on_click(cx.listener(
-                            move |_, _, _, cx| {
-                                cx.emit(ChatViewEvent::Report {
-                                    title: title.clone(),
-                                    log: log.clone(),
-                                })
-                            },
-                        )))
+                        d.child(
+                            button("report", "Report this", true)
+                                .child("Report this")
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(ChatViewEvent::Report {
+                                        title: title.clone(),
+                                        log: log.clone(),
+                                    })
+                                })),
+                        )
                     })
                     .when(ported, |d| {
                         d.child(
-                            button("restart", "↻ Restart")
+                            button("restart", "Restart", false)
+                                .child(ic::ic("Restart", 14., theme.foreground))
+                                .child("Restart")
                                 .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
                         )
                     })
@@ -1863,9 +1898,11 @@ impl ChatView {
                     account.name
                 )))
                 .child(
-                    button("signin-btn", "Sign in").on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(ChatViewEvent::SignIn(account.id.clone()))
-                    })),
+                    button("signin-btn", "Sign in", false)
+                        .child("Sign in")
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(ChatViewEvent::SignIn(account.id.clone()))
+                        })),
                 )
                 .into_any_element(),
         )
@@ -1873,11 +1910,30 @@ impl ChatView {
 
     /// The box (`cc`): the `/` menu over it; quotes, reports, files and images; the text;
     /// then the chips, attach, send later, stop and send.
-    fn composer_box(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn composer_box(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        // `.cc-box` (parts.css over refresh.css): no border, radius 16 on `--panel`; a hairline
+        // ring of `--edge` (0.5px dark, 1px light) and a soft drop shadow; focused, the ring is
+        // `--ring` (the text at 50%).
+        let focused = self.composer.read(cx).focus_handle(cx).is_focused(window);
+        let dark = theme.is_dark();
+        let edge = theme.foreground.opacity(0.1);
+        let ring = if focused {
+            theme.foreground.opacity(0.5)
+        } else if dark {
+            theme.foreground.opacity(0.05)
+        } else {
+            edge
+        };
+        let drop = if dark {
+            (hsla(0., 0., 0., 0.35), -16.)
+        } else {
+            (hsla(0., 0., 0., 0.18), -18.)
+        };
+        let (fa, pal) = (crate::theme::faint(cx), crate::page::pal(cx));
         let busy = self.thread.busy;
         let can_send = self.can_send(cx);
-        let menu = self.menu_list(cx).or_else(|| {
+        let menu = self.menu_list(window, cx).or_else(|| {
             self.stash_menu(cx).map(|m| {
                 div()
                     .absolute()
@@ -1907,7 +1963,16 @@ impl ChatView {
                     .gap_1()
                     .rounded(px(16.))
                     .border_1()
-                    .border_color(theme.border)
+                    .border_color(ring)
+                    .when(!(focused && !dark), |d| {
+                        d.shadow(vec![BoxShadow {
+                            color: drop.0,
+                            offset: point(px(0.), px(8.)),
+                            blur_radius: px(24.),
+                            spread_radius: px(drop.1),
+                            inset: false,
+                        }])
+                    })
                     .bg(theme.popover)
                     // Its width for the narrow chips (`@container ccrow`), read after layout.
                     .relative()
@@ -1981,6 +2046,8 @@ impl ChatView {
                                 }
                             }))
                             .relative()
+                            // `.cc textarea`: `--chat-size`.
+                            .text_size(px(prefs::chat_size(cx)))
                             .child(Textarea::new(&self.composer).appearance(false))
                             .children(self.voice_recorder(cx)),
                     )
@@ -1991,63 +2058,79 @@ impl ChatView {
                             .gap_1()
                             .child(self.choices_row(cx))
                             .child(div().flex_1())
+                            // `.cc-folder`: 12.5px `--fa`, the whole path as its tooltip.
                             .children(folder.map(|f| {
+                                let tip: SharedString = f.clone().into();
                                 div()
+                                    .id(SharedString::from(format!("folder-{}", self.pane_id)))
                                     .flex_shrink(1.)
                                     .min_w_0()
                                     .truncate()
-                                    .px_1()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
+                                    .pl_1()
+                                    .pr_2()
+                                    .text_size(px(12.5))
+                                    .text_color(fa)
+                                    .tooltip(move |window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                            .build(window, cx)
+                                    })
                                     .child(f)
                             }))
+                            // 2.16's order: attach, stop, later, race, mic, send.
                             .child(self.attach_button(cx))
                             .when(busy, |d| {
-                                d.child(crate::motion::pop_in(
+                                // `.cc-btn.stop`: 30px round on `--fill2` in `--tx`; no pop.
+                                d.child(
                                     div()
                                         .id(SharedString::from(format!("stop-{}", self.pane_id)))
                                         .a11y_button("Stop (Esc)")
                                         .flex_none()
-                                        .size(px(28.))
+                                        .size(px(30.))
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .rounded_full()
-                                        .bg(theme.foreground)
+                                        .bg(pal.fill2)
                                         .cursor_pointer()
-                                        .hover(|d| d.opacity(0.85))
+                                        .hover(|d| d.bg(theme.selection))
                                         .tooltip(|window, cx| {
                                             gpui_kit::component::tooltip::Tooltip::new("Stop (Esc)")
                                                 .build(window, cx)
                                         })
                                         .child(
-                                            div().size(px(9.)).rounded(px(2.)).bg(theme.background),
+                                            div()
+                                                .size(px(10.))
+                                                .rounded(px(2.))
+                                                .bg(theme.foreground),
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
-                                    // `chat-pop-in` 0.25s: Stop pops in as the turn starts.
-                                    SharedString::from(format!("stop-in-{}", self.pane_id)),
-                                    250,
-                                ))
+                                )
                             })
-                            .children(self.race_button(cx))
                             .child(self.later_button(cx))
+                            .children(self.race_button(cx))
                             .child(self.mic_button(cx))
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).
-                                let label = if busy { "Queue" } else { "Send" };
+                                // `.cc-btn.send`: 30px round, `--solid` with `--on-solid`
+                                // (hover `--solid-h`); disabled `--tx` at 10% with a `--fa` arrow.
+                                let (bg, fg) = if can_send {
+                                    (pal.solid, pal.on_solid)
+                                } else {
+                                    (theme.foreground.opacity(0.1), fa)
+                                };
                                 div()
                                     .id(SharedString::from(format!("send-{}", self.pane_id)))
-                                    .a11y_button(label)
+                                    .a11y_button("Send (Enter)")
                                     .flex_none()
-                                    .size(px(28.))
+                                    .size(px(30.))
                                     .rounded_full()
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .bg(theme.foreground)
-                                    .text_color(theme.background)
-                                    .when(can_send, |d| d.cursor_pointer())
-                                    .when(!can_send, |d| d.opacity(0.5))
+                                    .bg(bg)
+                                    .when(can_send, |d| {
+                                        d.cursor_pointer().hover(move |d| d.bg(pal.solid_hover))
+                                    })
                                     .tooltip(move |window, cx| {
                                         gpui_kit::component::tooltip::Tooltip::new(if busy {
                                             "Queue message (Enter)"
@@ -2056,7 +2139,7 @@ impl ChatView {
                                         })
                                         .build(window, cx)
                                     })
-                                    .child(ic::ic("ArrowUp", 15., theme.background))
+                                    .child(ic::ic("ArrowUp", 14., fg))
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.send(window, cx)),
                                     )
@@ -2069,9 +2152,10 @@ impl ChatView {
 
     /// The `/`, `$` or `@` menu, over the box (`SlashMenu`): group headings on a bare `/`,
     /// argument hints and sources, "No command matches" when nothing does.
-    fn menu_list(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn menu_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let theme = cx.theme().clone();
+        let fa = crate::theme::faint(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut selected_row = 0;
         if menu.items.is_empty() {
@@ -2080,12 +2164,12 @@ impl ChatView {
                 '@' => "file",
                 _ => "command",
             };
+            // `.slash-none`: 10px, 12.5px `--fa`.
             rows.push(
                 div()
-                    .px_2()
-                    .py_1()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
+                    .p(px(10.))
+                    .text_size(px(12.5))
+                    .text_color(fa)
                     .child(format!("No {what} matches “{}{}”.", menu.sigil, menu.query))
                     .into_any_element(),
             );
@@ -2094,12 +2178,15 @@ impl ChatView {
             let head = (menu.query.is_empty() && (i == 0 || menu.items[i - 1].group != item.group))
                 .then(|| item.group.label());
             if let Some(head) = head {
+                // `.slash-hd`: 8px 10px 4px, 11.5px `--fa` at 500.
                 rows.push(
                     div()
-                        .px_2()
-                        .pt_1()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .pt(px(8.))
+                        .px(px(10.))
+                        .pb(px(4.))
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(fa)
                         .child(head)
                         .into_any_element(),
                 );
@@ -2115,50 +2202,63 @@ impl ChatView {
                     .aria_label(format!("{}{}", item.sigil, item.name))
                     .aria_selected(on)
                     .when(on, |d| d.aria_active_descendant())
-                    .px_2()
-                    .py_1()
+                    // `.slash-it`: 7px 10px, radius 9, 13px; the current one on `--sel` with
+                    // its name in `--acct`. The name, then the source pill (and the
+                    // description under them), or the description beside the name.
+                    .py(px(7.))
+                    .px(px(10.))
                     .flex()
-                    .items_baseline()
-                    .gap_2()
-                    .rounded_md()
-                    .text_sm()
+                    .flex_col()
+                    .gap(px(2.))
+                    .rounded(px(9.))
+                    .text_size(px(13.))
                     .cursor_pointer()
-                    .when(on, |d| d.bg(theme.secondary))
-                    .child(
-                        div()
+                    .when(on, |d| d.bg(theme.selection))
+                    .child({
+                        let name = div()
                             .flex_none()
+                            .whitespace_nowrap()
                             .font_weight(FontWeight::MEDIUM)
+                            .text_color(if on { theme.link } else { theme.foreground })
                             .child(format!("{}{}", item.sigil, item.name))
                             .when(!item.argument_hint.is_empty(), |d| {
                                 d.child(
                                     div()
-                                        .text_color(theme.muted_foreground)
+                                        .text_color(fa)
                                         .font_weight(FontWeight::NORMAL)
                                         .child(format!(" {}", item.argument_hint)),
                                 )
-                            }),
-                    )
-                    .when_some(item.source.clone(), |d, s| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .px_1()
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(theme.border)
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(s),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
+                            });
+                        let desc = div()
                             .min_w_0()
                             .truncate()
-                            .text_color(theme.muted_foreground)
-                            .child(item.description.clone()),
-                    )
+                            .text_size(px(12.))
+                            .text_color(fa)
+                            .child(item.description.clone());
+                        let line = div().flex().items_baseline().gap(px(8.)).child(name);
+                        match item.source.clone() {
+                            // `.slash-src`: a pill on `--raise`, 0 6px, 11px/18px `--mu`.
+                            Some(src) => div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    line.child(
+                                        div()
+                                            .flex_none()
+                                            .px(px(6.))
+                                            .rounded_full()
+                                            .bg(theme.muted)
+                                            .text_size(px(11.))
+                                            .line_height(px(18.))
+                                            .text_color(theme.muted_foreground)
+                                            .child(src),
+                                    ),
+                                )
+                                .child(desc),
+                            None => line.child(div().flex_1().min_w_0().child(desc)),
+                        }
+                    })
                     .on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if let Some(m) = this.menu.as_mut().filter(|m| m.selected != i) {
                             m.selected = i;
@@ -2192,15 +2292,17 @@ impl ChatView {
                             "Commands"
                         })
                         .occlude()
-                        .max_h(px(300.))
+                        // `.slash`: min(340px, 55vh), 6px in, the pop frame (radius 12, an
+                        // `--edge` hairline, the pop shadow) on `--panel`.
+                        .max_h(px(340.).min(window.viewport_size().height * 0.55))
                         .overflow_y_scroll()
                         .track_scroll(&self.menu_scroll)
-                        .p_1()
-                        .rounded_lg()
+                        .p(px(6.))
+                        .rounded(px(12.))
                         .border_1()
-                        .border_color(theme.border)
+                        .border_color(theme.foreground.opacity(0.1))
                         .bg(theme.popover)
-                        .shadow_lg()
+                        .shadow(pickers::pop_shadow(cx))
                         .flex()
                         .flex_col()
                         .children(rows),
@@ -2216,11 +2318,11 @@ impl ChatView {
                 .id(SharedString::from(format!("thumb-{i}")))
                 .a11y_button(format!("Preview image {} of {}", i + 1, self.images.len()))
                 .relative()
+                // `.cc-img` (parts.css): 56px, no border, radius 8 on `--fill`.
                 .size(px(56.))
-                .rounded_md()
+                .rounded(px(8.))
                 .overflow_hidden()
-                .border_1()
-                .border_color(theme.border)
+                .bg(theme.foreground.opacity(0.06))
                 .cursor_pointer()
                 // A click previews it (#163); × only removes.
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -2231,15 +2333,19 @@ impl ChatView {
                 .child(
                     div()
                         .id(SharedString::from(format!("unattach-{i}")))
-                        .a11y_button(format!("Remove image {}", i + 1))
+                        .a11y_button("Remove image")
+                        // `.cc-img-x`: an 18px circle 3px in, black at 65%, a white 10px ×.
                         .absolute()
-                        .top_0()
-                        .right_0()
-                        .px_1()
-                        .bg(theme.background.opacity(0.8))
-                        .text_xs()
+                        .top(px(3.))
+                        .right(px(3.))
+                        .size(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(black().opacity(0.65))
                         .cursor_pointer()
-                        .child("×")
+                        .child(ic::ic("Close", 10., white()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             if i < this.images.len() {

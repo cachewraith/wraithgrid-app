@@ -156,6 +156,84 @@ struct Questions {
 pub(super) const NARROW_CARD_BOX: f32 = 480.;
 
 /// `hh:mm` of a time, local.
+/// `.cc-file` (parts.css wins): no border, radius 8, `--fill`, 3px 4px 3px 8px, gap 5, 12px
+/// `--mu`, at most 240px (the name ellipsized), an 11px icon, the full text as its tooltip and
+/// an 18px round × (`--fa`; hover `--raise` with `--tx`). It pops in (`chat-pop-in`).
+fn attach_chip(
+    key: String,
+    icon: &'static str,
+    label: SharedString,
+    tip: SharedString,
+    remove: Stateful<Div>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let p = crate::page::pal(cx);
+    let fa = crate::theme::faint(cx);
+    let raise = theme.muted;
+    let chip = div()
+        .id(SharedString::from(format!("chip-{key}")))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .max_w(px(240.))
+        .pl(px(8.))
+        .pr(px(4.))
+        .py(px(3.))
+        .rounded(px(8.))
+        .bg(p.fill)
+        .text_size(px(12.))
+        .text_color(p.mu)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .child(super::ic::ic(icon, 11., p.mu))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(label),
+        )
+        .child(
+            remove
+                .flex_none()
+                .size(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover(move |d| d.bg(raise))
+                .child(super::ic::ic("Close", 11., fa)),
+        );
+    crate::motion::pop_in(chip, SharedString::from(format!("chip-in-{key}")), 250)
+}
+
+/// A quiet button on the box's row (`.cc-btn.attach/.later/.race/.mic`, parts.css wins): 30px,
+/// radius 8 (`--ctl-r`), no border or fill, the icon in `--fa`; hover `--fill2`; disabled at
+/// 0.35.
+pub(super) fn box_btn(
+    id: SharedString,
+    label: &'static str,
+    enabled: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let fill2 = crate::page::pal(cx).fill2;
+    div()
+        .id(id)
+        .a11y_button(label)
+        .flex_none()
+        .size(px(30.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .when(enabled, |d| d.cursor_pointer().hover(move |d| d.bg(fill2)))
+        .when(!enabled, |d| d.opacity(0.35))
+}
+
 fn hm(ms: i64) -> String {
     let d = wraithgrid_schedule::local_of(&chrono::Local, ms);
     format!(
@@ -388,37 +466,24 @@ impl ChatView {
         if self.x.notes.is_empty() {
             return None;
         }
-        let theme = cx.theme().clone();
-        let chips = self.x.notes.iter().enumerate().map(|(i, (label, _))| {
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
-                .child(div().text_color(theme.muted_foreground).child("◎"))
-                .child(label.clone())
-                .child(
-                    div()
-                        .id(SharedString::from(format!("unnote-{i}")))
-                        .a11y_button(format!("Remove {label}"))
-                        .px_1()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .text_color(theme.muted_foreground)
-                        .hover(|d| d.bg(theme.secondary))
-                        .child("×")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if i < this.x.notes.len() {
-                                this.x.notes.remove(i);
-                            }
-                            cx.notify();
-                        })),
-                )
+        let chips = self.x.notes.iter().enumerate().map(|(i, (label, text))| {
+            let remove = div()
+                .id(SharedString::from(format!("unnote-{i}")))
+                .a11y_button(format!("Remove {label}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if i < this.x.notes.len() {
+                        this.x.notes.remove(i);
+                    }
+                    cx.notify();
+                }));
+            attach_chip(
+                format!("note-{i}-{label}"),
+                "Globe",
+                label.clone().into(),
+                text.clone().into(),
+                remove,
+                cx,
+            )
         });
         Some(
             div()
@@ -459,8 +524,9 @@ impl ChatView {
         };
         let n = images.len().max(1);
         match e.keystroke.key.as_str() {
-            "left" => *at = (*at + n - 1) % n,
-            "right" => *at = (*at + 1) % n,
+            // The ends stop (no wrap), as in 2.16.
+            "left" => *at = at.saturating_sub(1),
+            "right" => *at = (*at + 1).min(n - 1),
             "escape" => {
                 self.x.viewer = None;
                 self.composer.update(cx, |c, cx| c.focus(window, cx));
@@ -471,7 +537,10 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The full-window viewer over pasted or sent images (`ImageViewer`).
+    /// The full-window viewer over pasted or sent images (`ImageViewer`, `.chat-viewer`):
+    /// black at 78% with 48px around the image (radius 6, a deep shadow), a 32px round Close
+    /// at the top right, "Image N of M" at the foot only when there are several; it fades in
+    /// (`chat-fade` 0.16s).
     pub(super) fn image_viewer(
         &self,
         window: &Window,
@@ -481,40 +550,91 @@ impl ChatView {
         let (at, n) = (*at, images.len());
         let image = images[at].clone();
         let size = window.viewport_size();
-        let theme = cx.theme().clone();
+        let label = if n > 1 {
+            format!("Image {} of {n}", at + 1)
+        } else {
+            "Image".to_string()
+        };
+        let close = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.x.viewer = None;
+            this.composer.update(cx, |c, cx| c.focus(window, cx));
+            cx.notify();
+        };
+        let viewer = div()
+            .id(SharedString::from(format!("viewer-{}", self.pane_id)))
+            .a11y_dialog(label.clone())
+            .occlude()
+            .relative()
+            .w(size.width)
+            .h(size.height)
+            .p(px(48.))
+            .bg(hsla(0., 0., 0., 0.78))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_click(cx.listener(move |this, _, window, cx| close(this, window, cx)))
+            .child(
+                div()
+                    .rounded(px(6.))
+                    .overflow_hidden()
+                    .shadow(vec![BoxShadow {
+                        color: hsla(0., 0., 0., 0.5),
+                        offset: point(px(0.), px(12.)),
+                        blur_radius: px(48.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .child(
+                        img(image)
+                            .max_w(size.width - px(96.))
+                            .max_h(size.height - px(96.))
+                            .object_fit(ObjectFit::Contain),
+                    ),
+            )
+            .child(
+                div()
+                    .id("viewer-close")
+                    .a11y_button("Close image")
+                    .absolute()
+                    .top(px(14.))
+                    .right(px(14.))
+                    .size(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(hsla(0., 0., 1., 0.12))
+                    .hover(|d| d.bg(hsla(0., 0., 1., 0.22)))
+                    .cursor_pointer()
+                    .child(super::ic::ic("Close", 16., white()))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        close(this, window, cx)
+                    })),
+            )
+            .when(n > 1, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom(px(16.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .text_size(px(12.))
+                        .text_color(hsla(0., 0., 1., 0.75))
+                        .child(label),
+                )
+            });
         Some(
             deferred(
-                anchored().position(point(px(0.), px(0.))).child(
-                    div()
-                        .id(SharedString::from(format!("viewer-{}", self.pane_id)))
-                        .a11y_dialog("Image viewer")
-                        .occlude()
-                        .w(size.width)
-                        .h(size.height)
-                        .bg(hsla(0., 0., 0., 0.85))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .gap_2()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.x.viewer = None;
-                            this.composer.update(cx, |c, cx| c.focus(window, cx));
-                            cx.notify();
-                        }))
-                        .child(
-                            img(image)
-                                .max_w(size.width * 0.9)
-                                .max_h(size.height * 0.85)
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(format!("Image {} of {n} · ← → · Esc closes", at + 1)),
-                        ),
-                ),
+                anchored()
+                    .position(point(px(0.), px(0.)))
+                    .child(crate::motion::fade_in(
+                        viewer,
+                        SharedString::from(format!("viewer-in-{}", self.pane_id)),
+                        160,
+                    )),
             )
             .with_priority(3)
             .into_any_element(),
@@ -1150,27 +1270,28 @@ impl ChatView {
     /// "Race this prompt" (`Composer.tsx`): only in a git folder (its branch is known).
     pub(super) fn race_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.meta.get(1)?;
-        let theme = cx.theme().clone();
+        let enabled = !self.composer.read(cx).value().trim().is_empty();
+        let fa = crate::theme::faint(cx);
         Some(
-            div()
-                .id(SharedString::from(format!("race-{}", self.pane_id)))
-                .a11y_button("Race this prompt")
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
+            // Nothing to race while the box is empty.
+            box_btn(
+                SharedString::from(format!("race-{}", self.pane_id)),
+                "Race this prompt…",
+                enabled,
+                cx,
+            )
                 .tooltip(|window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(
                         "Race this prompt: send it to several agents, each on its own branch, and keep the best",
                     )
                     .build(window, cx)
                 })
-                .child(super::ic::ic("Race", 15., theme.muted_foreground))
-                .on_click(cx.listener(|this, _, _, cx| {
+                .child(super::ic::ic("Race", 14., fa))
+                .on_click(cx.listener(move |this, _, _, cx| {
                     let text = this.composer.read(cx).value().trim().to_string();
+                    if !enabled || text.is_empty() {
+                        return;
+                    }
                     cx.emit(ChatViewEvent::Race(text));
                 }))
                 .into_any_element(),
@@ -1182,36 +1303,36 @@ impl ChatView {
         let on = self.x.later_open();
         let enabled = on || !self.composer.read(cx).value().trim().is_empty();
         let list = self.later_panel(cx);
-        div()
-            .id(SharedString::from(format!("later-{}", self.pane_id)))
-            .relative()
-            .a11y_button("Send later")
-            .aria_expanded(on)
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.border)
-            .when(on, |d| d.bg(theme.secondary))
-            .when(enabled, |d| {
-                d.cursor_pointer().hover(|d| d.bg(theme.secondary))
-            })
-            .when(!enabled, |d| d.opacity(0.5))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Send later").build(window, cx)
-            })
-            .child(super::ic::ic("Clock", 15., theme.muted_foreground))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !enabled {
-                    return;
-                }
-                let was = this.x.later_open();
-                this.close_popovers(cx);
-                this.x.later_menu = !was;
-                cx.notify();
-            }))
-            .children(list.map(|l| super::pickers::above(l, true)))
-            .into_any_element()
+        let fa = crate::theme::faint(cx);
+        // `.cc-btn.later.on`: `--sel` while its list is open.
+        box_btn(
+            SharedString::from(format!("later-{}", self.pane_id)),
+            "Send later",
+            enabled,
+            cx,
+        )
+        .relative()
+        .aria_expanded(on)
+        .when(on, |d| d.bg(theme.selection))
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Send later").build(window, cx)
+        })
+        .child(super::ic::ic(
+            "Clock",
+            14.,
+            if on { theme.foreground } else { fa },
+        ))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !enabled {
+                return;
+            }
+            let was = this.x.later_open();
+            this.close_popovers(cx);
+            this.x.later_menu = !was;
+            cx.notify();
+        }))
+        .children(list.map(|l| super::pickers::above(l, true)))
+        .into_any_element()
     }
 
     /// Queues the box for the time in the "At a time…" field, or says why it can't.
@@ -1337,6 +1458,14 @@ impl ChatView {
                     d.child(row("later-reset", label, hint).on_click(
                         cx.listener(|this, _, window, cx| this.queue(SendLater::Reset, window, cx)),
                     ))
+                    // `.cm-sep`: a `--hair` line, 5px 4px, under the reset row.
+                    .child(
+                        div()
+                            .h(px(1.))
+                            .mx(px(4.))
+                            .my(px(5.))
+                            .bg(crate::page::pal(cx).hair),
+                    )
                 })
                 .child(
                     row("later-hour", "In 1 hour".into(), hm(now + 3_600_000)).on_click(
@@ -1449,26 +1578,19 @@ impl ChatView {
 
 impl ChatView {
     pub(super) fn attach_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        div()
-            .id(SharedString::from(format!("attach-{}", self.pane_id)))
-            .a11y_button("Attach files")
-            .flex_none()
-            .size(px(28.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .text_color(theme.muted_foreground)
-            .cursor_pointer()
-            .hover(|d| d.bg(theme.secondary))
-            .child(super::ic::ic("Paperclip", 15., theme.muted_foreground))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Attach files (or drop them here)")
-                    .build(window, cx)
-            })
-            .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
-            .into_any_element()
+        box_btn(
+            SharedString::from(format!("attach-{}", self.pane_id)),
+            "Attach files",
+            true,
+            cx,
+        )
+        .child(super::ic::ic("Paperclip", 14., crate::theme::faint(cx)))
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Attach files (or drop them here)")
+                .build(window, cx)
+        })
+        .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
+        .into_any_element()
     }
 
     /// The attached files as chips, each with ×.
@@ -1476,38 +1598,25 @@ impl ChatView {
         if self.x.files.is_empty() {
             return None;
         }
-        let theme = cx.theme().clone();
         let chips = self.x.files.iter().enumerate().map(|(i, f)| {
             let name = wraithgrid_core::paths::base_name(f);
             let path = f.clone();
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
-                .child(div().text_color(theme.muted_foreground).child("▤"))
-                .child(name.clone())
-                .child(
-                    div()
-                        .id(SharedString::from(format!("unfile-{i}")))
-                        .a11y_button(format!("Remove {name}"))
-                        .px_1()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .text_color(theme.muted_foreground)
-                        .hover(|d| d.bg(theme.secondary))
-                        .child("×")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.x.files.retain(|x| *x != path);
-                            this.att.left_out = 0;
-                            cx.notify();
-                        })),
-                )
+            let remove = div()
+                .id(SharedString::from(format!("unfile-{i}")))
+                .a11y_button(format!("Remove {name}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.x.files.retain(|x| *x != path);
+                    this.att.left_out = 0;
+                    cx.notify();
+                }));
+            attach_chip(
+                format!("file-{f}"),
+                "File",
+                name.to_string().into(),
+                f.clone().into(),
+                remove,
+                cx,
+            )
         });
         Some(
             div()
@@ -1516,7 +1625,8 @@ impl ChatView {
                 .aria_label("Attached files")
                 .flex()
                 .flex_wrap()
-                .gap_1()
+                // `.cc-files`: 6px apart.
+                .gap(px(6.))
                 // Twenty chips wrap, then scroll: the box stays on screen (#206).
                 .max_h(px(64.))
                 .overflow_y_scroll()
@@ -1538,8 +1648,10 @@ impl ChatView {
         if text.trim().is_empty() {
             return div().into_any_element();
         }
+        let fa = crate::theme::faint(cx);
         let theme = cx.theme();
-        let open = self.x.opened.contains(id);
+        // Settings → Thinking: Open shows it open (a click folds it), else it starts folded.
+        let open = self.x.opened.contains(id) != (super::prefs::get().thinking_view == "open");
         let key = id.to_string();
         div()
             .flex()
@@ -1551,8 +1663,9 @@ impl ChatView {
                     .role(Role::Button)
                     .aria_label("Thought process")
                     .aria_expanded(open)
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
+                    // `.cthink`: 12.5px `--fa`.
+                    .text_size(px(12.5))
+                    .text_color(fa)
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -1561,24 +1674,28 @@ impl ChatView {
                         format!("{}-thinkchev-{id}", self.pane_id),
                         open,
                         12.,
-                        theme.muted_foreground,
+                        fa,
                     ))
                     .child("Thought process")
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx))),
             )
             .children({
-                let (border, mu) = (theme.border, theme.muted_foreground);
+                let border = theme.border;
                 let fold = format!("{}-think-{id}", self.pane_id);
                 let body = crate::motion::folding(fold.clone(), open)
                     .then(|| self.marked(ix, 0, text.to_string(), cx));
                 crate::motion::reveal(fold, open, || {
+                    // `.cthink-body`: 6px 0 4px 4px out, 12px in, a 2px `--line` bar, 1.55.
                     div()
-                        .pl_3()
+                        .mt(px(2.))
+                        .mb(px(4.))
+                        .ml(px(4.))
+                        .pl(px(12.))
                         .border_l_2()
                         .border_color(border)
-                        .text_sm()
-                        .italic()
-                        .text_color(mu)
+                        .text_size(px(12.5))
+                        .line_height(relative(1.55))
+                        .text_color(fa)
                         .children(body)
                 })
             })

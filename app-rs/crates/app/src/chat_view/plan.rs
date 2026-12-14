@@ -174,19 +174,19 @@ impl ChatView {
         let open = self.x.opened.contains(&key);
         let copied = self.x.copied.as_deref() == Some(id.as_str());
         let (copy_text, save_text, copy_key) = (plan.to_string(), plan.to_string(), id.clone());
+        let fa = crate::theme::faint(cx);
+        // `.md-copy`: a 24px icon button, radius 6, `--fa`; hover `--hover`.
         let small = |eid: String, label: &'static str| {
             div()
                 .id(SharedString::from(eid))
                 .a11y_button(label)
-                .h(px(22.))
-                .px(px(6.))
+                .size(px(24.))
                 .flex()
                 .items_center()
+                .justify_center()
                 .rounded(px(6.))
-                .text_size(px(11.5))
-                .text_color(theme.muted_foreground)
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
+                .hover(|d| d.bg(theme.secondary))
         };
         let head = div()
             .h(px(30.))
@@ -197,12 +197,13 @@ impl ChatView {
             .gap_2()
             .border_b_1()
             .border_color(theme.border)
+            // `.cplan-h`: 11.5px `--fa`; the title `--mu` at 500.
             .text_size(px(11.5))
-            .text_color(theme.muted_foreground)
+            .text_color(fa)
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.foreground.opacity(0.75))
+                    .text_color(theme.muted_foreground)
                     .child("Proposed plan"),
             )
             .when(!said.is_empty(), |d| {
@@ -215,7 +216,19 @@ impl ChatView {
             .child(div().flex_1())
             .child(
                 small(format!("plan-copy-{}", t.id), "Copy plan")
-                    .child(if copied { "✓ Copied" } else { "Copy" })
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new("Copy plan").build(window, cx)
+                    })
+                    // `.md-copy.done`: `IconCheck` in `--ok`, popping in.
+                    .child(if copied {
+                        crate::motion::pop_in(
+                            super::ic::ic("Check", 14., theme.success),
+                            SharedString::from(format!("plan-copied-{}", t.id)),
+                            300,
+                        )
+                    } else {
+                        super::ic::ic("Copy", 14., fa)
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
                         this.flash_copied(copy_key.clone(), cx);
@@ -226,10 +239,12 @@ impl ChatView {
                 self.plan_save_button(
                     &t.id,
                     &save_text,
-                    small(format!("plan-save-{}", t.id), "Save plan").tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Save as PDF, Word or .md")
-                            .build(window, cx)
-                    }),
+                    small(format!("plan-save-{}", t.id), "Save plan")
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new("Save as PDF, Word or .md")
+                                .build(window, cx)
+                        })
+                        .child(super::ic::ic("Import", 14., fa)),
                     cx,
                 ),
             );
@@ -239,16 +254,15 @@ impl ChatView {
             .px(px(14.))
             .pb(px(4.))
             .child(
-                TextView::new(&state)
-                    .style(super::ic::md_style(cx.theme().muted_foreground))
+                super::ic::md(TextView::new(&state), cx)
                     .selectable(true)
                     .code_block_actions(|block, _, cx| {
-                        super::transcript::code_copy(block.code(), cx)
+                        super::transcript::code_copy(block.code(), block.lang(), cx)
                     }),
             )
             .when(long && !open, |d| {
                 // About its first PLAN_LINES lines; the cut fades out rather than showing half.
-                d.max_h(px(PLAN_LINES as f32 * 14.5 * 1.6))
+                d.max_h(px(PLAN_LINES as f32 * super::prefs::chat_size(cx) * 1.6))
                     .overflow_hidden()
                     .child(
                         div()
@@ -274,7 +288,7 @@ impl ChatView {
             .border_1()
             .border_color(theme.border)
             .overflow_hidden()
-            .text_size(px(14.5))
+            .text_size(px(super::prefs::chat_size(cx)))
             .line_height(relative(1.65))
             .flex()
             .flex_col()

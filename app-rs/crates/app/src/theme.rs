@@ -60,12 +60,15 @@ pub struct TerminalColors {
 
 impl Global for TerminalColors {}
 
-/// Theme colours the component theme has no slot for: `--user-bg` (your messages) and
-/// `--code-bg` (code and command boxes).
+/// Theme colours the component theme has no slot for: `--user-bg` (your messages),
+/// `--code-bg` (code and command boxes) and `--fa` (the faint text under `--mu`).
 #[derive(Clone, Copy)]
 pub struct ChatColors {
     pub user_bubble: Hsla,
     pub code_block: Hsla,
+    pub faint: Hsla,
+    /// `--chat-size`: the theme's answer text size (14.5px unless the theme sets one).
+    pub text_size: f32,
 }
 
 impl Global for ChatColors {}
@@ -111,12 +114,19 @@ pub fn density(cx: &App) -> f32 {
     cx.try_global::<Density>().map_or(1., |d| d.0)
 }
 
+/// `--fa`: the faint text (times, labels, quiet icons) under `--mu`.
+pub fn faint(cx: &App) -> Hsla {
+    chat_colors(cx).faint
+}
+
 pub fn chat_colors(cx: &App) -> ChatColors {
     cx.try_global::<ChatColors>()
         .copied()
         .unwrap_or(ChatColors {
             user_bubble: cx.theme().muted,
             code_block: cx.theme().secondary,
+            faint: cx.theme().muted_foreground.opacity(0.72),
+            text_size: 14.5,
         })
 }
 
@@ -198,6 +208,8 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
     cx.set_global(ChatColors {
         user_bubble: hsla(c.user_bubble),
         code_block: hsla(c.code_block),
+        faint: hsla(c.faint),
+        text_size: r.style.chat_text_size,
     });
     cx.set_global(DiffColors {
         add: hsla(c.diff_add),

@@ -308,6 +308,7 @@ impl ChatView {
             0.
         };
         let red = theme.danger;
+        let (fa, fill2) = (crate::theme::faint(cx), crate::page::pal(cx).fill2);
         div()
             .id(SharedString::from(format!("mic-{}", self.pane_id)))
             .a11y_toggle(
@@ -318,27 +319,29 @@ impl ChatView {
                 },
                 listening,
             )
+            // `.cc-btn.mic`: 30px, radius 8, `--fa`; hover `--fill2`.
             .flex_none()
-            .size(px(28.))
+            .size(px(30.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .rounded(px(8.))
             // How loud it hears you: a ring that swells with the level.
             .when(listening, |d| {
                 d.bg(red.opacity(0.12 + 0.2 * level))
                     .border_1()
                     .border_color(red.opacity(0.35 + 0.5 * level))
             })
-            .when(!off, |d| {
-                d.cursor_pointer().hover(|d| d.bg(theme.secondary))
-            })
-            .when(off, |d| d.opacity(0.5))
+            .when(!off, |d| d.cursor_pointer().hover(move |d| d.bg(fill2)))
+            .when(off, |d| d.opacity(0.4))
             .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(
-                    "Voice typing (Ctrl+Shift+M): speak, then ✓ to write it in the box",
-                )
-                .build(window, cx)
+                // `SHORTCUT_HINT.voice`: ⌘⇧M on a Mac.
+                let tip = if cfg!(target_os = "macos") {
+                    "Voice typing (⌘⇧M): speak, then ✓ to write it in the box"
+                } else {
+                    "Voice typing (Ctrl+Shift+M): speak, then ✓ to write it in the box"
+                };
+                gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
             })
             .child(if listening {
                 div()
@@ -347,7 +350,7 @@ impl ChatView {
                     .bg(red)
                     .into_any_element()
             } else {
-                super::ic::ic("Mic", 15., theme.muted_foreground)
+                super::ic::ic("Mic", 14., fa)
             })
             .when(!off, |d| {
                 d.on_click(cx.listener(|this, _, window, cx| this.voice_toggle(window, cx)))
@@ -406,24 +409,33 @@ impl ChatView {
         let cancel = div()
             .id(SharedString::from(format!("rec-x-{}", self.pane_id)))
             .a11y_button("Cancel voice typing (Esc)")
+            // `.cc-rec-btn`: 30px round, a 1px `--line2` ring, `--mu`; hover `--raise`.
             .flex_none()
-            .size(px(26.))
+            .size(px(30.))
             .flex()
             .items_center()
             .justify_center()
             .rounded_full()
+            .border_1()
+            .border_color(theme.input)
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Cancel (Esc)").build(window, cx)
+            })
             .when(since.is_some(), |d| {
                 d.cursor_pointer()
-                    .hover(|d| d.bg(theme.secondary))
+                    .hover(|d| d.bg(theme.muted))
                     .on_click(cx.listener(|this, _, _, cx| this.voice_cancel(cx)))
             })
             .when(since.is_none(), |d| d.opacity(0.4))
-            .child(super::ic::ic("Close", 14., theme.foreground));
+            .child(super::ic::ic("Close", 12., theme.muted_foreground));
         let done = div()
             .id(SharedString::from(format!("rec-ok-{}", self.pane_id)))
             .a11y_button("Done: write it down (Enter)")
             .flex_none()
-            .size(px(26.))
+            .size(px(30.))
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Done (Enter)").build(window, cx)
+            })
             .flex()
             .items_center()
             .justify_center()
@@ -435,7 +447,7 @@ impl ChatView {
                     .on_click(cx.listener(|this, _, window, cx| this.voice_finish(window, cx)))
             })
             .when(since.is_none(), |d| d.opacity(0.4))
-            .child(super::ic::ic("Check", 14., theme.background));
+            .child(super::ic::ic("Check", 12., theme.background));
         Some(
             div()
                 .id(SharedString::from(format!("rec-{}", self.pane_id)))

@@ -706,7 +706,13 @@ impl ChatView {
             .read(cx)
             .focus_handle(cx)
             .contains_focused(window, cx);
-        let button = |id: &'static str, label: &'static str, glyph: &'static str, on: bool| {
+        let fa = crate::theme::faint(cx);
+        // The label for screen readers, the title with its key (`FindBar.tsx`).
+        let button = |id: &'static str,
+                      label: &'static str,
+                      tip: &'static str,
+                      glyph: &'static str,
+                      on: bool| {
             div()
                 .id(id)
                 .a11y_button(label)
@@ -723,7 +729,7 @@ impl ChatView {
                 })
                 .when(!on, |d| d.opacity(0.4))
                 .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx)
+                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
                 })
                 .child(super::ic::ic(glyph, 14., theme.muted_foreground))
         };
@@ -742,14 +748,11 @@ impl ChatView {
                 .flex()
                 .items_center()
                 .gap(px(2.))
-                .rounded(px(10.))
+                // `.chat-find`: radius `--sheet-r` (12), a `--line2` ring, `--fa` when focused.
+                .rounded(px(12.))
                 .bg(theme.popover)
                 .border_1()
-                .border_color(if focused {
-                    theme.muted_foreground
-                } else {
-                    theme.border
-                })
+                .border_color(if focused { fa } else { theme.input })
                 .text_size(px(12.))
                 .capture_action(cx.listener(|this, _: &input::Escape, window, cx| {
                     this.close_find(window, cx);
@@ -762,23 +765,38 @@ impl ChatView {
                 )
                 .child(
                     div()
+                        .id("find-n")
                         .min_w(px(64.))
                         .px(px(6.))
-                        .text_color(theme.muted_foreground)
+                        // `.chat-find-n`: `--fa`; read out as it changes.
+                        .role(Role::Status)
+                        .text_color(fa)
                         .text_right()
                         .whitespace_nowrap()
                         .child(count),
                 )
                 .child(
-                    button("find-prev", "Previous (Shift+Enter)", "ArrowUp", total > 0)
-                        .on_click(cx.listener(|this, _, _, cx| this.find_step(false, cx))),
+                    button(
+                        "find-prev",
+                        "Previous match",
+                        "Previous (Shift+Enter)",
+                        "ArrowUp",
+                        total > 0,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.find_step(false, cx))),
                 )
                 .child(
-                    button("find-next", "Next (Enter)", "ArrowDown", total > 0)
-                        .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
+                    button(
+                        "find-next",
+                        "Next match",
+                        "Next (Enter)",
+                        "ArrowDown",
+                        total > 0,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
                 )
                 .child(
-                    button("find-close", "Close (Esc)", "Close", true)
+                    button("find-close", "Close find", "Close (Esc)", "Close", true)
                         .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
                 )
                 .into_any_element(),
