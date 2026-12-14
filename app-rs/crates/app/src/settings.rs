@@ -590,6 +590,10 @@ impl SettingsView {
             return;
         }
         self.screen = None;
+        if self.page != id {
+            // Profile lists the signed-in devices afresh each time it opens.
+            self.profile.devices.requested = false;
+        }
         self.page = id;
         self.open_pick = None;
         self.recording = None;
