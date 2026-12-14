@@ -1,6 +1,7 @@
 //! A chat as web access (#194, `shell/web.rs`) reads and drives it: its model, effort and mode
 //! in the relay's terms, and what a paired browser may do — send (with images), stop, answer
-//! the agent's question, switch model, effort or mode.
+//! the agent's question or (when this computer allows it) a tool approval, switch model, effort
+//! or mode.
 
 use gpui_kit::*;
 use wraithgrid_chat::{ApprovalDecision, ChatItem, ChatMode};
@@ -71,6 +72,19 @@ impl ChatView {
             session.interrupt();
         }
         cx.notify();
+    }
+
+    /// A tool approval answered from a paired browser (`chat.approve`), once the window checked
+    /// that this computer lets the web answer it; false when it isn't pending any more.
+    pub fn web_approve(
+        &mut self,
+        req: &str,
+        decision: ApprovalDecision,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let done = (self.session.as_ref()).is_some_and(|s| s.approve(req, decision, None));
+        cx.notify();
+        done
     }
 
     /// The agent's question `ask` (its tool item) answered, or skipped (None).

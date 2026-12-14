@@ -1163,6 +1163,9 @@ impl Shell {
             }
             Ok("shortcuts") => self.toggle_shortcuts(window, cx),
             Ok("actions-menu") => self.open_actions_from_env(window, cx),
+            Ok(what @ ("web" | "web-pair")) => {
+                self.open_web_from_env(what == "web-pair", window, cx)
+            }
             Ok("profile") => self.open_profile(window, cx),
             Ok("feedback") => self.open_feedback(window, cx),
             // `account-picker:<default|codex|search|limit|switch>`: the first chat's account

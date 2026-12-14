@@ -209,8 +209,10 @@ pub struct SettingsView {
     export_note: Option<String>,
     import_note: Option<String>,
     reset_asking: bool,
-    /// Web access: the browser whose Remove was clicked once, and the link copied.
+    /// Web access: the browser whose Remove was clicked once, the pairing dialog open, and its
+    /// link copied.
     web_confirm: Option<String>,
+    web_pairing: bool,
     web_copied: bool,
     copied: bool,
     /// Profile: the password form and sign out.
@@ -396,6 +398,7 @@ impl SettingsView {
             import_note: None,
             reset_asking: false,
             web_confirm: None,
+            web_pairing: false,
             web_copied: false,
             copied: false,
             profile,
@@ -1410,6 +1413,10 @@ impl Render for SettingsView {
                 if this.open_pick.take().is_some() {
                     cx.stop_propagation();
                     return cx.notify();
+                }
+                if this.web_pairing {
+                    cx.stop_propagation();
+                    return this.web_close_pairing(cx);
                 }
                 // Not typing, nothing open: back to the panes.
                 if !(this.focus.is_focused(window) || this.nav_focus.is_focused(window)) {
