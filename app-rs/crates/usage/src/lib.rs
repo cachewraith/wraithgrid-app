@@ -1,12 +1,14 @@
 //! What chats used and how close each account is to its plan limits: the usage model and its
 //! summaries (`model`), usage.json (`store`), the live claude limits poll (`poll`) and the
-//! switch-account-at-the-limit decision (`auto_switch`). A pure library: the app injects the
-//! clock, file paths and HTTP, and drives the save and poll timers itself.
+//! switch-account-at-the-limit decision (`auto_switch`), the tables' order (`sort`). A pure
+//! library: the app injects the clock, file paths and HTTP, and drives the save and poll timers
+//! itself.
 
 pub mod auto_switch;
 pub mod format;
 pub mod model;
 pub mod poll;
+pub mod sort;
 pub mod store;
 
 use std::path::PathBuf;

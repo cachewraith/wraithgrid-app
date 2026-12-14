@@ -1,10 +1,12 @@
 //! The Usage screen (`UsageView.tsx`): limits first, as claude words them, for every account
 //! whatever its CLI; then the range's totals per account and per model (2.16); then spend: one
-//! sentence, a daily chart and two tables. Only claude reports a cost; codex and agy report
-//! tokens, so their cost reads "–", never $0. Quiet on purpose: grey until a limit gets close,
-//! color only when it matters.
+//! sentence, a daily chart (hover a day for its cost) and two sortable tables. Only claude
+//! reports a cost; codex and agy report tokens, so their cost reads "–", never $0. Quiet on
+//! purpose: grey until a limit gets close, color only when it matters. Redrawn every 30 s so
+//! the reset times and expired windows stay true (`useTicker(30_000)`).
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -16,6 +18,27 @@ use wraithgrid_usage::model::{
     live_window, summarize_usage, usage_breakdown, UsageData, UsageRange, UsageRow, UsageTotals,
     UsageWindow,
 };
+use wraithgrid_usage::sort::{sort_rows, Sort, SortDir, SortValue};
+
+/// `@container main (max-width: 560px)`: the limits in one column, no Tokens column.
+const NARROW: f32 = 560.;
+
+/// The projects table's columns.
+#[derive(Clone, Copy, PartialEq)]
+enum ProjCol {
+    Name,
+    Turns,
+    Tokens,
+    Cost,
+}
+
+/// The chats table's columns.
+#[derive(Clone, Copy, PartialEq)]
+enum ChatCol {
+    Title,
+    Project,
+    Cost,
+}
 
 /// Each range: its short label, the words a screen reader says, the sentence it ends and its
 /// tooltip. Turns are kept per local day, so "24h" reads today's.
@@ -65,6 +88,11 @@ pub struct UsageView {
     /// Each account's plan as its running CLI reports it ("Claude Max"; `accountInfo`).
     plans: HashMap<String, String>,
     width: crate::page::PageWidth,
+    proj_sort: Sort<ProjCol>,
+    chat_sort: Sort<ChatCol>,
+    /// The chart's day under the pointer (its index in the series).
+    hover: Option<usize>,
+    _tick: Task<()>,
 }
 
 /// CSS px that follow the app zoom.
@@ -105,6 +133,32 @@ fn axis_label(day: &str, long: bool) -> String {
         Ok(d) => d.format("%a").to_string().chars().take(1).collect(),
         Err(_) => day.to_string(),
     }
+}
+
+/// A hovered day in the chart's caption ("Tue, Nov 3"), or in its tooltip ("Nov 3").
+fn day_label(day: &str, weekday: bool) -> String {
+    match chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d") {
+        Ok(d) if weekday => d.format("%a, %b %-d").to_string(),
+        Ok(d) => d.format("%b %-d").to_string(),
+        Err(_) => day.to_string(),
+    }
+}
+
+/// The Tokens cell's tooltip: the four kinds apart.
+fn tokens_tip(r: &UsageRow) -> String {
+    format!(
+        "{} in · {} out · {} cache read · {} cache write",
+        fmt_tokens(r.input),
+        fmt_tokens(r.output),
+        fmt_tokens(r.cache_read),
+        fmt_tokens(r.cache_write)
+    )
+}
+
+/// The cell indexes a table shows: narrow, a middle column (Tokens, the third) goes, never a
+/// table's last one (the chats' Cost).
+fn shown_columns(n: usize, narrow: bool) -> Vec<usize> {
+    (0..n).filter(|&i| !(narrow && i == 2 && n > 3)).collect()
 }
 
 /// "1 pane open", "3 panes open".
@@ -152,6 +206,17 @@ impl UsageView {
             start_scroll,
             plans: HashMap::new(),
             width: crate::page::PageWidth::default(),
+            proj_sort: Sort::new(ProjCol::Cost, SortDir::Desc),
+            chat_sort: Sort::new(ChatCol::Cost, SortDir::Desc),
+            hover: None,
+            _tick: cx.spawn(async move |this, cx| loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(30))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }),
         }
     }
 
@@ -280,31 +345,126 @@ impl UsageView {
             .child(crate::page::heading(title, None, cx).mb(z(6.)))
     }
 
-    /// One table row: the first cell takes the room, the others are right-aligned numbers.
-    fn table_row(cells: Vec<String>, head: bool, dim: &[usize], cx: &App) -> Div {
-        let theme = cx.theme();
+    /// A row's cells: the first takes the room, the others are right-aligned numbers.
+    fn cells(cells: Vec<AnyElement>, dim: &[usize], narrow: bool, cx: &App) -> Vec<Div> {
+        let faint = cx.theme().muted_foreground.opacity(0.8);
         let n = cells.len();
-        div()
-            .flex()
-            .items_center()
-            // `.u-tbl td, .u-tbl th`: 12px above and below.
-            .py(z(12.))
-            .border_b_1()
-            .border_color(theme.border)
-            .text_size(z(if head { 12. } else { 13. }))
-            .when(head, |d| d.text_color(theme.muted_foreground.opacity(0.8)))
-            .children(cells.into_iter().enumerate().map(|(i, c)| {
+        let shown = shown_columns(n, narrow);
+        cells
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| shown.contains(i))
+            .map(|(i, c)| {
                 div()
                     .when(i == 0, |d| d.flex_1().min_w(px(0.)))
                     .when(i > 0, |d| {
                         d.w(relative(if n > 4 { 0.14 } else { 0.16 })).text_right()
                     })
-                    .when(dim.contains(&i), |d| {
-                        d.text_color(theme.muted_foreground.opacity(0.8))
-                    })
+                    .when(dim.contains(&i), |d| d.text_color(faint))
                     .truncate()
                     .child(c)
-            }))
+            })
+            .collect()
+    }
+
+    /// `.u-tbl th`: 12px in `--fa`, 12px above and below, a hairline under.
+    fn head_row(cells: Vec<AnyElement>, narrow: bool, cx: &App) -> Div {
+        let theme = cx.theme();
+        div()
+            .flex()
+            .items_center()
+            .py(z(12.))
+            .border_b_1()
+            .border_color(theme.foreground.opacity(0.08))
+            .text_size(z(12.))
+            .text_color(theme.muted_foreground.opacity(0.8))
+            .children(Self::cells(cells, &[], narrow, cx))
+    }
+
+    /// `.u-tbl td`: 13px, a hairline under, `--hover` under the pointer.
+    fn body_row(
+        id: SharedString,
+        cells: Vec<AnyElement>,
+        dim: &[usize],
+        narrow: bool,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let theme = cx.theme();
+        let row = div()
+            .id(id.clone())
+            .flex()
+            .items_center()
+            .py(z(12.))
+            .border_b_1()
+            .border_color(theme.foreground.opacity(0.08))
+            .text_size(z(13.))
+            .children(Self::cells(cells, dim, narrow, cx));
+        crate::motion::hover_fill(row, id, None, theme.foreground.opacity(0.06))
+    }
+
+    /// A sortable header (`SortTh`): the name and a chevron (down: largest or Z first, up: the
+    /// other way), hidden until the pointer is over it or the table is sorted by it.
+    #[allow(clippy::too_many_arguments)]
+    fn sort_head<K: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        k: K,
+        first: SortDir,
+        lead: bool,
+        sort: fn(&mut Self) -> &mut Sort<K>,
+        cur: Sort<K>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let (tx, fa) = (theme.foreground, theme.muted_foreground.opacity(0.8));
+        let on = cur.of(k);
+        let group = SharedString::from(format!("{id}-g"));
+        let chev =
+            crate::icons::react("Chevron", z(10.), if on.is_some() { tx } else { fa }).map(|svg| {
+                crate::motion::turn(
+                    SharedString::from(format!("{id}-chev")),
+                    on == Some(SortDir::Asc),
+                    svg,
+                    std::f32::consts::FRAC_PI_2,
+                    -std::f32::consts::FRAC_PI_2,
+                )
+            });
+        let button = div()
+            .id(id)
+            .group(group.clone())
+            .role(Role::Button)
+            .aria_label(match on {
+                Some(SortDir::Asc) => format!("{label}, sorted ascending"),
+                Some(SortDir::Desc) => format!("{label}, sorted descending"),
+                None => format!("Sort by {label}"),
+            })
+            .flex()
+            .items_center()
+            .gap(z(2.))
+            // Number columns read right to left: the chevron before the name.
+            .when(!lead, |d| d.flex_row_reverse())
+            .cursor_pointer()
+            .text_color(if on.is_some() { tx } else { fa })
+            .hover(move |s| s.text_color(tx))
+            .child(label)
+            .child(
+                div()
+                    .flex()
+                    .opacity(if on.is_some() { 1. } else { 0. })
+                    .when(on.is_none(), |d| d.group_hover(group, |s| s.opacity(0.5)))
+                    .children(chev),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let s = sort(this);
+                *s = s.click(k, first);
+                cx.notify();
+            }));
+        div()
+            .flex()
+            .when(!lead, |d| d.justify_end())
+            .child(button)
+            .into_any_element()
     }
 
     /// Per account or per model in the range: turns, tokens, cache hits, cost.
@@ -313,6 +473,7 @@ impl UsageView {
         head: &str,
         rows: &[UsageRow],
         name: impl Fn(&Option<String>) -> String,
+        narrow: bool,
         cx: &App,
     ) -> Option<Div> {
         if rows.is_empty() {
@@ -323,20 +484,12 @@ impl UsageView {
                 .mb(z(18.))
                 .flex()
                 .flex_col()
-                .child(Self::table_row(
-                    ["", "Turns", "Tokens", "Cache hits", "Cost"]
+                .child(Self::head_row(
+                    [head, "Turns", "Tokens", "Cache hits", "Cost"]
                         .iter()
-                        .enumerate()
-                        .map(|(i, h)| {
-                            if i == 0 {
-                                head.to_string()
-                            } else {
-                                h.to_string()
-                            }
-                        })
+                        .map(|h| h.to_string().into_any_element())
                         .collect(),
-                    true,
-                    &[],
+                    narrow,
                     cx,
                 ))
                 .children(rows.iter().map(|r| {
@@ -346,16 +499,26 @@ impl UsageView {
                     } else {
                         &[]
                     };
-                    Self::table_row(
+                    let key = format!("u-bd-{head}-{}", r.key.as_deref().unwrap_or("-"));
+                    let tip = tokens_tip(r);
+                    Self::body_row(
+                        SharedString::from(key.clone()),
                         vec![
-                            name(&r.key),
-                            r.turns.to_string(),
-                            fmt_tokens(r.tokens),
-                            pct_of(r.cache_hit_rate()),
-                            row_cost(r),
+                            name(&r.key).into_any_element(),
+                            r.turns.to_string().into_any_element(),
+                            div()
+                                .id(SharedString::from(format!("{key}-tok")))
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                        .build(window, cx)
+                                })
+                                .child(fmt_tokens(r.tokens))
+                                .into_any_element(),
+                            pct_of(r.cache_hit_rate()).into_any_element(),
+                            row_cost(r).into_any_element(),
                         ],
-                        false,
                         dim,
+                        narrow,
                         cx,
                     )
                 })),
@@ -386,6 +549,7 @@ impl Render for UsageView {
         }
         let now = wraithgrid_usage::now_ms();
         let pad = crate::page::side_pad(self.width.get());
+        let narrow = self.width.get() <= NARROW;
         let sum = summarize_usage(&self.data, self.range, now);
         let bd = usage_breakdown(&self.data, self.range, now);
         let tot = bd.total.clone();
@@ -512,8 +676,9 @@ impl Render for UsageView {
                             div()
                                 .mt(z(16.))
                                 .flex()
-                                // `.u-lims`: 32 between the limits.
-                                .gap(z(32.))
+                                // `.u-lims`: 32 between the limits; narrow, one column, 16.
+                                .when(narrow, |d| d.flex_col())
+                                .gap(z(if narrow { 16. } else { 32. }))
                                 .when_some(five, |d, w| {
                                     d.child(self.limit_row("Current session", w, now, cx))
                                 })
@@ -640,12 +805,14 @@ impl Render for UsageView {
                                 .unwrap_or_else(|| "Removed account".into()),
                         }
                     },
+                    narrow,
                     cx,
                 ))
                 .children(self.breakdown(
                     "Model",
                     &bd.models,
                     |m| m.clone().unwrap_or_else(|| "Not recorded".into()),
+                    narrow,
                     cx,
                 ))
             });
@@ -665,27 +832,69 @@ impl Render for UsageView {
         let max = top.max(0.0001);
         let in_range = self.range.days() as usize;
         let n = daily.len();
-        let bars = daily.iter().enumerate().map(|(i, (_, cost))| {
-            let on = i + in_range >= n;
-            let h = if *cost > 0.0 {
-                (*cost / max).max(0.03) as f32
-            } else {
-                0.0
-            };
-            div()
-                .flex_1()
-                .h_full()
-                .flex()
-                .flex_col()
-                .justify_end()
-                .child(
-                    div()
-                        .w_full()
-                        .rounded_t(px(2.))
-                        .bg(theme.foreground.opacity(if on { 0.6 } else { 0.22 }))
-                        .h(relative(h)),
+        let hover = self.hover.filter(|&i| i < n);
+        // `.uc-bar`: `--line2`, the range's days `--mu`, the hovered one `--tx`.
+        let (mu, line2, hair) = (
+            theme.muted_foreground,
+            theme.foreground.opacity(0.13),
+            theme.foreground.opacity(0.08),
+        );
+        let cols: Vec<AnyElement> = daily
+            .iter()
+            .enumerate()
+            .map(|(i, (day, cost))| {
+                let on = hover == Some(i);
+                let color = if on {
+                    theme.foreground
+                } else if i + in_range >= n {
+                    mu
+                } else {
+                    line2
+                };
+                let h = if *cost > 0.0 {
+                    (*cost / max).max(0.03) as f32
+                } else {
+                    0.0
+                };
+                let tip = format!("{}: {}", day_label(day, false), fmt_cost(*cost));
+                // `.uc-col`: the day's whole height, `--hover` behind it while pointed at.
+                let col = div()
+                    .id(SharedString::from(format!("uc-col-{day}")))
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .items_end()
+                    .justify_center()
+                    .rounded_t(z(4.))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                        if *over {
+                            this.hover = Some(i);
+                        } else if this.hover == Some(i) {
+                            this.hover = None;
+                        }
+                        cx.notify();
+                    }))
+                    // `u-rise`: the bar grows from the axis (0.25s).
+                    .child(crate::motion::animate(
+                        div().w_full().max_w(z(22.)).rounded_t(z(2.)).bg(color),
+                        SharedString::from(format!("uc-bar-{day}")),
+                        250,
+                        crate::motion::ease_out(),
+                        move |d, t| d.h(relative(h * t)),
+                    ));
+                crate::motion::fill_fade(
+                    col,
+                    format!("uc-col-{day}"),
+                    on,
+                    None,
+                    theme.foreground.opacity(0.06),
                 )
-        });
+                .into_any_element()
+            })
+            .collect();
         let axis = if n > 10 {
             vec![
                 daily
@@ -707,25 +916,66 @@ impl Render for UsageView {
                 })
                 .collect()
         };
-        let projects: Vec<Div> = sum
-            .projects
+        let two = axis.len() == 2;
+        let caption = match hover.map(|i| &daily[i]) {
+            Some((day, cost)) => div()
+                .flex()
+                .gap(z(4.))
+                .child(format!("{} ·", day_label(day, true)))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(fmt_cost(*cost)),
+                ),
+            None => div().child("Cost per day"),
+        };
+
+        let mut projects = sum.projects.clone();
+        let ps = self.proj_sort;
+        sort_rows(
+            &mut projects,
+            |p| match ps.key {
+                ProjCol::Name => SortValue::Text(self.ws_name(&p.workspace_id)),
+                ProjCol::Turns => SortValue::Num(p.totals.turns as f64),
+                ProjCol::Tokens => SortValue::Num(p.totals.tokens as f64),
+                ProjCol::Cost => SortValue::Num(p.totals.cost_usd),
+            },
+            ps.dir,
+        );
+        let projects: Vec<Stateful<Div>> = projects
             .iter()
             .map(|p| {
-                Self::table_row(
+                Self::body_row(
+                    SharedString::from(format!(
+                        "u-proj-{}",
+                        p.workspace_id.as_deref().unwrap_or("-")
+                    )),
                     vec![
-                        self.ws_name(&p.workspace_id),
-                        p.totals.turns.to_string(),
-                        fmt_tokens(p.totals.tokens),
-                        cost_of(&p.totals),
+                        self.ws_name(&p.workspace_id).into_any_element(),
+                        p.totals.turns.to_string().into_any_element(),
+                        fmt_tokens(p.totals.tokens).into_any_element(),
+                        cost_of(&p.totals).into_any_element(),
                     ],
-                    false,
                     &[],
+                    narrow,
                     cx,
                 )
             })
             .collect();
-        let chats: Vec<Div> = sum
-            .chats
+        let mut chats = sum.chats.clone();
+        let cs = self.chat_sort;
+        sort_rows(
+            &mut chats,
+            |c| match cs.key {
+                ChatCol::Title if c.title.is_empty() => SortValue::Text("Untitled chat".into()),
+                ChatCol::Title => SortValue::Text(c.title.clone()),
+                ChatCol::Project => SortValue::Text(self.ws_name(&c.workspace_id)),
+                ChatCol::Cost => SortValue::Num(c.cost_usd),
+            },
+            cs.dir,
+        );
+        let chats: Vec<Stateful<Div>> = chats
             .iter()
             .map(|c| {
                 let cost = if c.has_cost() {
@@ -733,22 +983,100 @@ impl Render for UsageView {
                 } else {
                     "–".into()
                 };
-                Self::table_row(
+                Self::body_row(
+                    SharedString::from(format!("u-chat-{}", c.pane_id)),
                     vec![
                         if c.title.is_empty() {
-                            "Untitled chat".into()
+                            "Untitled chat".to_string()
                         } else {
                             c.title.clone()
-                        },
-                        self.ws_name(&c.workspace_id),
-                        cost,
+                        }
+                        .into_any_element(),
+                        self.ws_name(&c.workspace_id).into_any_element(),
+                        cost.into_any_element(),
                     ],
-                    false,
                     &[1],
+                    narrow,
                     cx,
                 )
             })
             .collect();
+        let proj: fn(&mut Self) -> &mut Sort<ProjCol> = |v| &mut v.proj_sort;
+        let proj_head = vec![
+            self.sort_head(
+                "uth-p-name",
+                "Project",
+                ProjCol::Name,
+                SortDir::Asc,
+                true,
+                proj,
+                ps,
+                cx,
+            ),
+            self.sort_head(
+                "uth-p-turns",
+                "Turns",
+                ProjCol::Turns,
+                SortDir::Desc,
+                false,
+                proj,
+                ps,
+                cx,
+            ),
+            self.sort_head(
+                "uth-p-tokens",
+                "Tokens",
+                ProjCol::Tokens,
+                SortDir::Desc,
+                false,
+                proj,
+                ps,
+                cx,
+            ),
+            self.sort_head(
+                "uth-p-cost",
+                "Cost",
+                ProjCol::Cost,
+                SortDir::Desc,
+                false,
+                proj,
+                ps,
+                cx,
+            ),
+        ];
+        let chat: fn(&mut Self) -> &mut Sort<ChatCol> = |v| &mut v.chat_sort;
+        let chat_head = vec![
+            self.sort_head(
+                "uth-c-title",
+                "Chat",
+                ChatCol::Title,
+                SortDir::Asc,
+                true,
+                chat,
+                cs,
+                cx,
+            ),
+            self.sort_head(
+                "uth-c-proj",
+                "Project",
+                ChatCol::Project,
+                SortDir::Asc,
+                false,
+                chat,
+                cs,
+                cx,
+            ),
+            self.sort_head(
+                "uth-c-cost",
+                "Cost",
+                ChatCol::Cost,
+                SortDir::Desc,
+                false,
+                chat,
+                cs,
+                cx,
+            ),
+        ];
         let spend = self
             .section("u-spend", "Spend".into(), cx)
             .child(
@@ -773,37 +1101,80 @@ impl Render for UsageView {
                     )),
             )
             .when(!daily.is_empty(), |d| {
+                // `.uc`: the caption (the hovered day, or what this is), the plot on a dashed
+                // hairline grid, the axis.
                 d.child(
                     div()
                         .mb(z(22.))
                         .flex()
                         .flex_col()
-                        .gap(z(6.))
                         .child(
                             div()
+                                .h(z(18.))
+                                .mb(z(8.))
                                 .flex()
+                                .items_baseline()
                                 .justify_between()
+                                .gap(z(12.))
                                 .text_size(z(12.))
                                 .text_color(faint)
-                                .child("Cost per day")
-                                .when(top > 0.0, |d| d.child(format!("{} top", fmt_cost(top)))),
+                                .child(caption)
+                                .when(top > 0.0, |d| {
+                                    d.child(
+                                        div()
+                                            .text_size(z(11.))
+                                            .whitespace_nowrap()
+                                            .child(format!("{} top", fmt_cost(top))),
+                                    )
+                                }),
                         )
                         .child(
                             div()
-                                .h(z(90.))
-                                .flex()
-                                .gap(px(3.))
-                                .border_b_1()
-                                .border_color(theme.foreground.opacity(0.08))
-                                .children(bars),
+                                .relative()
+                                // `.uc-plot::before`: dashed hairlines at the top of the scale
+                                // and halfway; the axis border is the baseline.
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .top_0()
+                                        .left_0()
+                                        .right_0()
+                                        .h(relative(0.5))
+                                        .border_t_1()
+                                        .border_b_1()
+                                        .border_dashed()
+                                        .border_color(hair),
+                                )
+                                .child(
+                                    div()
+                                        .h(z(92.))
+                                        .flex()
+                                        .items_end()
+                                        .gap(px(3.))
+                                        .border_b_1()
+                                        .border_color(line2)
+                                        .children(cols),
+                                ),
                         )
                         .child(
                             div()
+                                .mt(z(6.))
                                 .flex()
                                 .justify_between()
-                                .text_size(z(11.))
+                                .gap(px(3.))
+                                .text_size(z(10.5))
                                 .text_color(faint)
-                                .children(axis.into_iter().map(|a| div().child(a))),
+                                .children(axis.into_iter().enumerate().map(|(i, a)| {
+                                    let d = div().flex_1();
+                                    let d = if two && i == 0 {
+                                        d.text_left()
+                                    } else if two {
+                                        d.text_right()
+                                    } else {
+                                        d.text_center()
+                                    };
+                                    d.child(a)
+                                })),
                         ),
                 )
             })
@@ -819,17 +1190,7 @@ impl Render for UsageView {
                 d.child(
                     div()
                         .mb(z(18.))
-                        .child(Self::table_row(
-                            vec![
-                                "Project".into(),
-                                "Turns".into(),
-                                "Tokens".into(),
-                                "Cost".into(),
-                            ],
-                            true,
-                            &[],
-                            cx,
-                        ))
+                        .child(Self::head_row(proj_head, narrow, cx))
                         .children(projects),
                 )
             })
@@ -837,12 +1198,7 @@ impl Render for UsageView {
                 d.child(
                     div()
                         .mb(z(18.))
-                        .child(Self::table_row(
-                            vec!["Chat".into(), "Project".into(), "Cost".into()],
-                            true,
-                            &[],
-                            cx,
-                        ))
+                        .child(Self::head_row(chat_head, narrow, cx))
                         .children(chats),
                 )
             });
@@ -856,7 +1212,7 @@ impl Render for UsageView {
             .relative()
             .bg(theme.background)
             .line_height(relative(1.5))
-            .child(self.width.measure())
+            .child(self.width.measure_at(&[NARROW]))
             .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     cx.emit(UsageViewEvent::Close);
@@ -932,6 +1288,35 @@ mod tests {
         assert_eq!(RANGES[3].0.days(), 90);
         assert_eq!(axis_label("2026-11-01", true), "Nov 1");
         assert_eq!(axis_label("2026-11-02", false), "M");
+    }
+
+    #[test]
+    fn narrow_drops_tokens_never_the_last_column() {
+        assert_eq!(shown_columns(4, false), vec![0, 1, 2, 3]);
+        // Projects: Project, Turns, Cost.
+        assert_eq!(shown_columns(4, true), vec![0, 1, 3]);
+        // Breakdowns: Tokens goes, Cache hits stays.
+        assert_eq!(shown_columns(5, true), vec![0, 1, 3, 4]);
+        // Chats: Chat, Project, Cost; Cost is last, so all stay.
+        assert_eq!(shown_columns(3, true), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn chart_and_tokens_words() {
+        assert_eq!(day_label("2026-11-03", true), "Tue, Nov 3");
+        assert_eq!(day_label("2026-11-03", false), "Nov 3");
+        assert_eq!(day_label("junk", false), "junk");
+        let r = UsageRow {
+            input: 1200,
+            output: 350,
+            cache_read: 2_500_000,
+            cache_write: 40_000,
+            ..UsageRow::default()
+        };
+        assert_eq!(
+            tokens_tip(&r),
+            "1.2K in · 350 out · 2.5M cache read · 40K cache write"
+        );
     }
 
     #[test]

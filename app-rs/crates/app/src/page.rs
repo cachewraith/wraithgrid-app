@@ -133,11 +133,21 @@ impl PageWidth {
 
     /// An invisible layer that keeps the width of the box it fills.
     pub fn measure(&self) -> impl IntoElement {
+        self.measure_at(&[])
+    }
+
+    /// `measure`, and a new frame when the width crosses one of `breaks` (CSS px), so a
+    /// layout chosen by width (`@container … (max-width: …)`) doesn't wait for the next one.
+    pub fn measure_at(&self, breaks: &'static [f32]) -> impl IntoElement {
         let cell = self.0.clone();
         canvas(
             move |b, window, _| {
                 let zoom = f32::from(window.rem_size()) / 16.;
-                cell.set(f32::from(b.size.width) / zoom.max(0.1));
+                let now = f32::from(b.size.width) / zoom.max(0.1);
+                let was = cell.replace(now);
+                if breaks.iter().any(|&w| (was <= w) != (now <= w)) {
+                    window.refresh();
+                }
             },
             |_, _, _, _| {},
         )
