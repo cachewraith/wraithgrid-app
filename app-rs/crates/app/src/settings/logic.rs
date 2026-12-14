@@ -88,7 +88,7 @@ pub(crate) fn shortcut_group(id: ShortcutId) -> &'static str {
         | I::ForkChat
         | I::SideChat
         | I::ReadAloud => "Chat",
-        I::Drawer => "Terminal",
+        I::Drawer | I::DrawerAlt => "Terminal",
         I::Diff | I::ToggleSidebar | I::ToggleZoom | I::FocusNext | I::FocusPrev => "Panels",
     }
 }
@@ -115,6 +115,7 @@ pub(crate) const SHORTCUT_ORDER: &[ShortcutId] = &[
     ShortcutId::SideChat,
     ShortcutId::ReadAloud,
     ShortcutId::Drawer,
+    ShortcutId::DrawerAlt,
     ShortcutId::Diff,
     ShortcutId::ToggleSidebar,
     ShortcutId::ToggleZoom,

@@ -1451,6 +1451,10 @@ pub enum PaletteCommand {
     Settle(String),
     Wake(String),
     Snooze(String, i64),
+    /// "Stop running process": Ctrl+C to a pty (a chat's drawer or the focused terminal),
+    /// and "Force stop" once it outlived that (#207).
+    StopProcess(String),
+    ForceStop(String),
 }
 
 /// The focused chat, as the palette offers its commands.
@@ -1561,6 +1565,7 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::Settle(_) => "Settle",
             PaletteCommand::Wake(_) => "ArrowUp",
             PaletteCommand::Snooze(..) => "Snooze",
+            PaletteCommand::StopProcess(_) | PaletteCommand::ForceStop(_) => "Stop",
         },
         Does::SwitchProject => "Sidebar",
         Does::SnoozeMenu => "Snooze",
@@ -1896,6 +1901,45 @@ impl Palette {
     }
 
     /// "Race this prompt…" (in a git folder here) and each race's page, after the chat's own.
+    /// "Stop running process" for `pty` (`name` says whose), first among the commands; and
+    /// "Force stop running process" when a Stop was sent a while ago and it still runs.
+    pub fn add_stop_commands(&mut self, pty: String, name: String, force: bool) {
+        let at = self
+            .items
+            .iter()
+            .position(|i| i.group == Group::Commands)
+            .unwrap_or(self.items.len());
+        let mut add = vec![(
+            "Stop running process".to_string(),
+            format!("Ctrl+C in {name}"),
+            PaletteCommand::StopProcess(pty.clone()),
+        )];
+        if force {
+            add.insert(
+                0,
+                (
+                    "Force stop running process".to_string(),
+                    format!("Still running in {name}: SIGTERM, then SIGKILL; the shell stays"),
+                    PaletteCommand::ForceStop(pty),
+                ),
+            );
+        }
+        for (n, (label, detail, command)) in add.into_iter().enumerate() {
+            let action = Does::Command(command);
+            self.items.insert(
+                at + n,
+                Item {
+                    group: Group::Commands,
+                    label,
+                    detail,
+                    mark: mark_for(&action),
+                    hint: String::new(),
+                    action,
+                },
+            );
+        }
+    }
+
     pub fn add_races(&mut self, raceable: bool, races: Vec<(String, usize)>) {
         let at = self
             .items

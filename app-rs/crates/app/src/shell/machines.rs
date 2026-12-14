@@ -64,6 +64,8 @@ pub fn probe_text(r: Result<Probe, String>) -> String {
 impl Shell {
     /// The machine a pane's project runs on (`machineOfPane`); None: this computer.
     pub(super) fn machine_of_pane(&self, pane_id: &str) -> Option<Machine> {
+        // A chat's drawer shell runs where its chat does.
+        let pane_id = wraithgrid_core::config::pane_owner(pane_id);
         let c = self.config();
         let ws = c
             .workspaces

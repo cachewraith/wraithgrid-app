@@ -117,12 +117,12 @@ struct State {
 pub struct Host {
     cfg: Config,
     state: Mutex<State>,
-    events: mpsc::UnboundedSender<PtyEvent>,
+    events: mpsc::Sender<PtyEvent>,
 }
 
 impl Host {
     pub fn new(cfg: Config) -> Arc<Self> {
-        let (events, mut rx) = mpsc::unbounded_channel();
+        let (events, mut rx) = mpsc::channel(crate::pty::EVENT_QUEUE);
         let host = Arc::new(Self {
             cfg,
             state: Mutex::new(State::default()),

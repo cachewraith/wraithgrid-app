@@ -254,6 +254,11 @@ fn ticking(on: bool) -> impl IntoElement {
     .size_0()
 }
 
+/// Keeps frames coming for a tween drawn by hand (the pane grid's, `shell/grid_motion.rs`).
+pub fn keep_ticking() -> impl IntoElement {
+    ticking(true)
+}
+
 fn faded(el: Stateful<Div>, on: bool, t: f32, rest: Hsla, fill: Hsla) -> Stateful<Div> {
     let (from, to) = if on { (rest, fill) } else { (fill, rest) };
     el.bg(mix(from, to, t)).child(ticking(t < 1.))

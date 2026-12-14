@@ -117,6 +117,12 @@ pub const DRAWER_HEIGHT_MIN: i64 = 180;
 pub const DRAWER_HEIGHT_SAVED_MAX: i64 = 4000;
 const DRAWER_SUFFIX: &str = "-drawer";
 
+/// The pty id of a chat's drawer (`drawerPaneId` in types.ts): the id cut to fit 64 chars.
+pub fn drawer_pane_id(pane_id: &str) -> String {
+    let keep: String = pane_id.chars().take(64 - DRAWER_SUFFIX.len()).collect();
+    format!("{keep}{DRAWER_SUFFIX}")
+}
+
 /// The pane a pty belongs to: a drawer's chat, else the id itself (`drawerOwnerId` in types.ts).
 pub fn drawer_owner(pty_id: &str) -> &str {
     pty_id.strip_suffix(DRAWER_SUFFIX).unwrap_or(pty_id)
@@ -2202,6 +2208,10 @@ mod tests {
         assert_eq!(pane_owner("p1-drawer"), "p1");
         assert_eq!(pane_owner("p1"), "p1");
         assert_eq!(drawer_owner("p1-side"), "p1-side");
+        assert_eq!(drawer_pane_id("p1"), "p1-drawer");
+        let long = "x".repeat(70);
+        assert_eq!(drawer_pane_id(&long).len(), 64);
+        assert_eq!(drawer_owner(&drawer_pane_id("p1")), "p1");
     }
 
     #[test]
