@@ -31,7 +31,9 @@ use crate::a11y::A11y as _;
 use crate::folder_picker::Picking;
 
 mod race;
+mod switcher;
 pub use race::{RaceDialog, RaceDialogEvent, RaceTarget};
+pub use switcher::{SwitcherEvent, WorkspaceSwitcher};
 
 // ---- Shared pieces -------------------------------------------------------------------------
 
@@ -1490,6 +1492,8 @@ pub enum PaletteCommand {
     /// and "Force stop" once it outlived that (#207).
     StopProcess(String),
     ForceStop(String),
+    /// "Switch project…": the project switcher (`WorkspaceSwitcher`, #223).
+    SwitchProject,
     /// "Layout: 3×2 grid": the active project's panes into a preset (#227).
     Layout(wraithgrid_core::layout::Preset),
 }
@@ -1526,8 +1530,6 @@ pub struct PaletteChat {
 enum Does {
     Run(PaletteAction),
     Command(PaletteCommand),
-    /// "Switch project…": the same list, projects only.
-    SwitchProject,
     /// "Snooze chat…": the list becomes that chat's snooze presets.
     SnoozeMenu,
 }
@@ -1616,8 +1618,8 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::Snooze(..) => "Snooze",
             PaletteCommand::StopProcess(_) | PaletteCommand::ForceStop(_) => "Stop",
             PaletteCommand::Layout(p) => preset_icon(*p),
+            PaletteCommand::SwitchProject => "Sidebar",
         },
-        Does::SwitchProject => "Sidebar",
         Does::SnoozeMenu => "Snooze",
     };
     Mark::Icon(name)
@@ -1709,8 +1711,6 @@ pub struct Palette {
     query: Entity<InputState>,
     items: Vec<Item>,
     selected: usize,
-    /// "Switch project…": only projects are listed.
-    projects_only: bool,
     /// "Snooze chat…" picked: the list is that chat's presets (`snoozeItemsFor`).
     snooze_items: Vec<Item>,
     snoozing: bool,
@@ -1825,14 +1825,10 @@ impl Palette {
             "New project…",
             Does::Command(PaletteCommand::NewProject),
         ));
-        items.push(Item {
-            mark: Mark::Icon("Sidebar"),
-            hint: String::new(),
-            group: Group::Commands,
-            label: "Switch project…".into(),
-            detail: String::new(),
-            action: Does::SwitchProject,
-        });
+        items.push(cmd(
+            "Switch project…",
+            Does::Command(PaletteCommand::SwitchProject),
+        ));
         items.push(cmd(
             if config.settings.sidebar_collapsed {
                 "Expand sidebar"
@@ -1919,7 +1915,6 @@ impl Palette {
             query,
             items,
             selected: 0,
-            projects_only: false,
             snooze_items: Vec::new(),
             snoozing: false,
             scroll: ScrollHandle::new(),
@@ -2103,7 +2098,6 @@ impl Palette {
         let q = self.query.read(cx).value().to_string();
         let items = self.list();
         (0..items.len())
-            .filter(|&i| !self.projects_only || items[i].group == Group::Projects)
             .filter(|&i| fuzzy_match(&format!("{} {}", items[i].label, items[i].detail), &q))
             .collect()
     }
@@ -2127,10 +2121,6 @@ impl Palette {
         match item.action.clone() {
             Does::Run(action) => cx.emit(PaletteEvent::Run(action)),
             Does::Command(command) => cx.emit(command),
-            Does::SwitchProject => {
-                self.projects_only = true;
-                self.select(0, cx);
-            }
             Does::SnoozeMenu => {
                 self.snoozing = true;
                 self.query.update(cx, |q, cx| {
@@ -2315,15 +2305,6 @@ impl Render for Palette {
                     .border_b_1()
                     .border_color(hair(&theme))
                     .child(ic("Search", 16., mu))
-                    .when(self.projects_only, |d| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .text_size(px(12.))
-                                .text_color(mu)
-                                .child("Projects"),
-                        )
-                    })
                     .child(
                         div().flex_1().min_w_0().child(
                             Input::new(&self.query)

@@ -1046,6 +1046,7 @@ impl Shell {
                         return this.focus_pty(pty, window, cx);
                     }
                     PaletteCommand::Layout(p) => this.apply_preset(p, cx),
+                    PaletteCommand::SwitchProject => return this.open_switcher(window, cx),
                 }
                 this.close_modal(window, cx);
             },
@@ -1115,6 +1116,7 @@ impl Shell {
             }
             Ok("quit") => self.request_close(window, cx),
             Ok("new-project") => self.open_new_project(window, cx),
+            Ok("switch-project") => self.open_switcher(window, cx),
             Ok("accounts") => self.open_accounts(window, cx),
             Ok("changes") => self.toggle_changes(window, cx),
             Ok("history") => {
@@ -1278,6 +1280,51 @@ impl Shell {
         .detach();
         window.focus(&sheet.focus_handle(cx), cx);
         self.modal = Some(Modal::Shortcuts(sheet));
+        cx.notify();
+    }
+
+    /// "Switch project…" (`WorkspaceSwitcher`, #223): open, rename or delete a project.
+    fn open_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::dialogs::{SwitcherEvent, WorkspaceSwitcher};
+        let config = self.config().clone();
+        let dialog = cx.new(|cx| WorkspaceSwitcher::new(&config, window, cx));
+        cx.subscribe_in(
+            &dialog,
+            window,
+            |this, dialog, e: &SwitcherEvent, window, cx| match e {
+                SwitcherEvent::Cancel => this.close_modal(window, cx),
+                SwitcherEvent::Open(id) => {
+                    this.select_workspace(id.clone(), cx);
+                    this.close_modal(window, cx);
+                }
+                SwitcherEvent::NewProject => this.open_new_project(window, cx),
+                SwitcherEvent::Rename(id, name) => {
+                    this.update(cx, |c| {
+                        if let Some(w) = c.workspaces.iter_mut().find(|w| &w.id == id) {
+                            w.name = name.clone();
+                        }
+                    });
+                    let config = this.config().clone();
+                    dialog.update(cx, |d, cx| {
+                        d.refresh(&config);
+                        cx.notify();
+                    });
+                }
+                SwitcherEvent::Delete(id) => {
+                    if this.project_view.is_some() && &this.config().active_workspace == id {
+                        this.project_view = None;
+                    }
+                    this.delete_project(id.clone(), cx);
+                    let config = this.config().clone();
+                    dialog.update(cx, |d, cx| {
+                        d.refresh(&config);
+                        cx.notify();
+                    });
+                }
+            },
+        )
+        .detach();
+        self.modal = Some(Modal::Projects(dialog));
         cx.notify();
     }
 
@@ -5149,6 +5196,7 @@ impl Render for Shell {
             Modal::Palette(p) => p.clone().into_any_element(),
             Modal::Folder(p) => p.clone().into_any_element(),
             Modal::Race(d) => d.clone().into_any_element(),
+            Modal::Projects(d) => d.clone().into_any_element(),
             Modal::Quit(q) => q.clone().into_any_element(),
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
@@ -5688,6 +5736,8 @@ enum Modal {
     Folder(Entity<crate::folder_picker::FolderPicker>),
     /// Race this prompt (`dialogs/race.rs`).
     Race(Entity<crate::dialogs::RaceDialog>),
+    /// Switch project (`dialogs/switcher.rs`, #223).
+    Projects(Entity<crate::dialogs::WorkspaceSwitcher>),
 }
 
 /// Where the in-app update is (`update-install.ts` phases); About shows it.
