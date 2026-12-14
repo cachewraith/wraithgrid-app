@@ -4,7 +4,7 @@
 //! updater, the same one the title bar button drives); this view shows it and asks it.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::text::{TextView, TextViewState};
@@ -18,6 +18,7 @@ use wraithgrid_core::release_notes::{
     cmp_versions, note_parts, parse_whats_new, release_page_url, NoteParts, NotesView,
 };
 use wraithgrid_core::update::{self, CheckResult, PackageKind, ReleaseInfo};
+use wraithgrid_core::update_mac;
 
 use crate::runtime::APP_VERSION;
 use crate::settings::SettingsView;
@@ -53,6 +54,73 @@ pub fn after_check(result: &CheckResult, launch: bool) -> Option<(String, String
         .flatten()
 }
 
+/// Whether this copy installs an update itself (`in_place` in desktop-rs/src/ipc/update.rs):
+/// Ok(its package kind), or Err(why not), and the release page is the way. Shared by the
+/// update bar, About and `Shell::run_update`.
+pub(crate) fn in_place() -> Result<PackageKind, &'static str> {
+    let exe = std::env::current_exe().unwrap_or_default();
+    in_place_for(update::package_kind(&exe, |k| std::env::var(k).ok()), &exe)
+}
+
+/// `in_place` for this kind and executable: a build from source can't; on macOS (#218) only an
+/// installed `Wraithgrid.app` can, not one run from the dmg or Downloads (App Translocation).
+pub(crate) fn in_place_for(kind: PackageKind, exe: &Path) -> Result<PackageKind, &'static str> {
+    match kind {
+        PackageKind::Manual => Err(update::MANUAL),
+        PackageKind::Mac => match update_mac::bundle_of(exe) {
+            None => Err(update::MANUAL),
+            Some(b) if update_mac::is_translocated(&b) => Err(update_mac::MOVE_TO_APPLICATIONS),
+            Some(_) => Ok(kind),
+        },
+        _ => Ok(kind),
+    }
+}
+
+/// The note beside Download for a copy that could update once moved (macOS: to Applications);
+/// None for one that never can (a build from source) or one that can.
+pub(crate) fn in_place_note(in_place: Result<PackageKind, &'static str>) -> Option<&'static str> {
+    in_place.err().filter(|why| *why != update::MANUAL)
+}
+
+/// macOS (#218): replaces this `Wraithgrid.app` with the one in the downloaded zip
+/// (`update_mac::install`: signature checked, the old app back on any failure, the admin
+/// password asked once for a folder we can't write to). Ok(the command that opens the new app
+/// once this process has quit); never `current_exe()`, a path inside the replaced bundle.
+pub(crate) fn install_mac(zip: &Path) -> Result<(String, Vec<String>), String> {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let bundle = update_mac::bundle_of(&exe).ok_or_else(|| update::MANUAL.to_string())?;
+    update_mac::install(zip, &bundle, &update_mac::run).map_err(|e| {
+        eprintln!("[wraithgrid] update: {e}");
+        mac_install_error(&e).to_string()
+    })?;
+    Ok(update_mac::relaunch_command(std::process::id(), &bundle))
+}
+
+/// What a failed macOS install says (desktop-rs `restart`): its own message, which may carry
+/// details after it, else the generic one.
+pub(crate) fn mac_install_error(error: &str) -> &'static str {
+    [
+        update_mac::MOVE_TO_APPLICATIONS,
+        update_mac::ADMIN_REFUSED,
+        update_mac::SWAP_FAILED,
+        update::MANUAL,
+    ]
+    .into_iter()
+    .find(|m| error.starts_with(m))
+    .unwrap_or("The update was cancelled or could not be installed.")
+}
+
+/// A failed update worth trying again: not one that says to download it by hand.
+pub(crate) fn can_retry(error: &str) -> bool {
+    ![
+        update::MANUAL,
+        update_mac::MOVE_TO_APPLICATIONS,
+        update_mac::ADMIN_REFUSED,
+        update_mac::SWAP_FAILED,
+    ]
+    .contains(&error)
+}
+
 /// Gives Settings its About tab, reading and driving `shell`'s updater.
 pub fn attach(
     settings: &Entity<SettingsView>,
@@ -71,7 +139,8 @@ pub enum AboutEvent {
 
 pub struct AboutView {
     shell: WeakEntity<Shell>,
-    kind: PackageKind,
+    /// Whether this copy updates itself (`in_place`).
+    in_place: Result<PackageKind, &'static str>,
     on_launch: bool,
     notes: NotesView,
     bundled_parts: HashMap<String, NoteParts>,
@@ -96,13 +165,12 @@ impl AboutView {
     fn new(shell: WeakEntity<Shell>, on_launch: bool, cx: &mut Context<Self>) -> Self {
         let bundled = parse_whats_new(WHATS_NEW);
         let notes = wraithgrid_core::release_notes::view(&notes_file(), APP_VERSION, &bundled);
-        let exe = std::env::current_exe().unwrap_or_default();
         let observe = shell
             .upgrade()
             .map(|s| cx.observe(&s, |_, _, cx| cx.notify()));
         AboutView {
             shell,
-            kind: update::package_kind(&exe, |k| std::env::var(k).ok()),
+            in_place: in_place(),
             on_launch,
             notes,
             bundled_parts: HashMap::new(),
@@ -167,7 +235,9 @@ impl AboutView {
     /// verifying · ready to restart · restarting · failed.
     fn updates_card(&mut self, state: &UpdateState, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let manual = self.kind == PackageKind::Manual;
+        let manual = self.in_place.is_err();
+        let mac = self.in_place == Ok(PackageKind::Mac);
+        let mut note: Option<&'static str> = None;
         let mut buttons: Vec<AnyElement> = Vec::new();
         let mut steps: Option<Div> = None;
         let mut failed = false;
@@ -249,7 +319,7 @@ impl AboutView {
             UpdateState::Failed { release, error } => {
                 target = Some(release.version.clone());
                 failed = true;
-                if error != update::MANUAL {
+                if can_retry(error) {
                     buttons.push(
                         btn("upd-retry", "↻ Retry", false, cx)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -304,6 +374,8 @@ impl AboutView {
                         }))
                         .into_any_element()
                 });
+                // Run from the dmg or Downloads: move it to Applications first (#218).
+                note = in_place_note(self.in_place);
                 let added = self.parts(&r.notes).added;
                 if !added.is_empty() {
                     headlines = Some((
@@ -392,7 +464,10 @@ impl AboutView {
                                             .child(t)
                                     }),
                             )
-                            .child(status.text_sm()),
+                            .child(status.text_sm())
+                            .when_some(note, |d, n| {
+                                d.child(div().text_xs().text_color(theme.muted_foreground).child(n))
+                            }),
                     )
                     .child(div().flex().gap_2().children(buttons)),
             )
@@ -441,6 +516,8 @@ impl AboutView {
                             .text_color(theme.muted_foreground)
                             .child(if manual {
                                 "GitHub releases"
+                            } else if mac {
+                                "GitHub releases · asks for your password if Applications needs it"
                             } else {
                                 "GitHub releases · on Linux your password is asked for"
                             }),
@@ -994,6 +1071,72 @@ fn format_date(iso: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use wraithgrid_core::update::{PackageKind, MANUAL};
+    use wraithgrid_core::update_mac::{ADMIN_REFUSED, MOVE_TO_APPLICATIONS, SWAP_FAILED};
+
+    use super::{can_retry, in_place_for, in_place_note, mac_install_error};
+
+    #[test]
+    fn which_copies_update_in_place() {
+        let installed = Path::new("/Applications/Wraithgrid.app/Contents/MacOS/Wraithgrid");
+        let from_dmg = Path::new(
+            "/private/var/folders/x/AppTranslocation/1234/d/Wraithgrid.app/Contents/MacOS/Wraithgrid",
+        );
+        let from_source = Path::new("/home/me/wraithgrid/app-rs/target/release/wraithgrid");
+        assert_eq!(
+            in_place_for(PackageKind::Mac, installed),
+            Ok(PackageKind::Mac)
+        );
+        assert_eq!(
+            in_place_for(PackageKind::Mac, from_dmg),
+            Err(MOVE_TO_APPLICATIONS)
+        );
+        // Mac without a bundle around it can't swap anything.
+        assert_eq!(in_place_for(PackageKind::Mac, from_source), Err(MANUAL));
+        assert_eq!(in_place_for(PackageKind::Manual, from_source), Err(MANUAL));
+        assert_eq!(
+            in_place_for(PackageKind::Deb, from_source),
+            Ok(PackageKind::Deb)
+        );
+        assert_eq!(
+            in_place_for(PackageKind::Nsis, from_source),
+            Ok(PackageKind::Nsis)
+        );
+        // Only the copy that could update once moved gets the note.
+        assert_eq!(
+            in_place_note(in_place_for(PackageKind::Mac, from_dmg)),
+            Some(MOVE_TO_APPLICATIONS)
+        );
+        assert_eq!(in_place_note(Err(MANUAL)), None);
+        assert_eq!(in_place_note(Ok(PackageKind::Mac)), None);
+    }
+
+    #[test]
+    fn mac_install_errors_say_what_to_do() {
+        assert_eq!(mac_install_error(ADMIN_REFUSED), ADMIN_REFUSED);
+        assert_eq!(
+            mac_install_error(&format!("{SWAP_FAILED} (ditto: exit 1)")),
+            SWAP_FAILED
+        );
+        assert_eq!(
+            mac_install_error(MOVE_TO_APPLICATIONS),
+            MOVE_TO_APPLICATIONS
+        );
+        assert_eq!(
+            mac_install_error("codesign: invalid signature"),
+            "The update was cancelled or could not be installed."
+        );
+        assert!(!can_retry(ADMIN_REFUSED));
+        assert!(!can_retry(SWAP_FAILED));
+        assert!(!can_retry(MOVE_TO_APPLICATIONS));
+        assert!(!can_retry(MANUAL));
+        assert!(can_retry(
+            "The update was cancelled or could not be installed."
+        ));
+    }
+
     #[test]
     fn dates_and_ago() {
         assert_eq!(
