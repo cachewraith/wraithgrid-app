@@ -542,7 +542,6 @@ impl ChatView {
             .relative()
             .child(
                 base.aria_expanded(open)
-                    .child("Save")
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_export(&k, cx))),
             )
             .when(open, |d| d.child(self.export_menu(&key, plan, "plan", cx)))
