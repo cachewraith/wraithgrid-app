@@ -411,11 +411,12 @@ impl ChatView {
                 _ => {}
             }
         }
-        let mut opened: Vec<&String> = self.x.opened.iter().collect();
+        let mut opened: Vec<&String> = self.x.cards.opened.iter().collect();
         opened.sort();
         opened.hash(&mut h);
+        super::prefs::tools_open().hash(&mut h);
         for r in &self.plan.rows {
-            r.folded.hash(&mut h);
+            (r.folded, r.skip).hash(&mut h);
         }
         h.finish()
     }
@@ -459,7 +460,8 @@ impl ChatView {
                     plain(&step_text(t, &cwd, &home.to_string_lossy()).text),
                 ];
                 let opened = open.contains(&format!("tool:{}", t.id))
-                    != (t.tool_kind == wraithgrid_chat::ToolKind::Todo);
+                    != (t.tool_kind == wraithgrid_chat::ToolKind::Todo
+                        || super::prefs::tools_open());
                 if let (true, Some(o)) = (opened, &t.output) {
                     out.push(plain(o));
                 }
@@ -509,7 +511,7 @@ impl ChatView {
                 }
             }
         } else if stale {
-            let open = self.x.opened.clone();
+            let open = self.x.cards.opened.clone();
             let plan = &self.plan.rows;
             let hits = search_fields(
                 (0..self.thread.items.len()).map(|ix| {

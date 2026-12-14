@@ -47,6 +47,7 @@ fn image_type(f: ImageFormat) -> Option<ChatImageType> {
 
 mod accounts;
 mod attachments;
+mod cards;
 mod drafts;
 mod export;
 mod extras;
@@ -255,6 +256,11 @@ pub struct ChatView {
     /// frame: a row that folds or opens is measured again.
     plan: steps::StepPlan,
     folded_prev: Vec<bool>,
+    /// While the reader is up in the chat: the items folded when they left the end; only
+    /// those may fold until they are back (`held`, #235).
+    held: Option<std::collections::HashSet<String>>,
+    /// The transcript's own focus: the scroll keys work on it (#235).
+    list_focus: FocusHandle,
     /// The `/` menu's list, kept so the highlighted row stays in view.
     menu_scroll: ScrollHandle,
     /// Under the box: the folder and branch.
@@ -357,6 +363,8 @@ impl ChatView {
             box_w: Default::default(),
             plan: steps::StepPlan::default(),
             folded_prev: Vec::new(),
+            held: None,
+            list_focus: cx.focus_handle(),
             menu_scroll: ScrollHandle::new(),
             _tick: None,
             meta: Vec::new(),
@@ -1124,7 +1132,7 @@ impl ChatView {
                 // Ids start over with the new thread: nothing kept by id may carry over.
                 self.x.sent.clear();
                 self.x.thumbs.clear();
-                self.x.opened.clear();
+                self.x.cards.opened.clear();
                 self.turn_files.clear();
                 self.exp = Default::default();
                 self.find = find::FindBox::default();
@@ -1534,19 +1542,28 @@ impl ChatView {
     fn sync_plan(&mut self) {
         let open: std::collections::HashSet<String> = self
             .x
+            .cards
             .opened
             .iter()
             .filter_map(|k| k.strip_prefix("run:").map(String::from))
             .collect();
         let cwd = self.setup.cwd.to_string_lossy();
         let home = wraithgrid_core::paths::home_dir();
-        self.plan = steps::plan_steps(
-            &self.thread.items,
-            self.thread.busy,
-            &open,
-            &cwd,
-            &home.to_string_lossy(),
-        );
+        let home = home.to_string_lossy();
+        // Up in the chat, nothing more folds until the reader is back at its end.
+        if !self.x.unstuck {
+            self.held = None;
+        } else if self.held.is_none() {
+            self.held = Some(self.plan.folds.clone());
+        }
+        let p = prefs::get();
+        let mut o = steps::PlanOptions::new(self.thread.busy, &open, &cwd, &home);
+        o.turn_started_at = self.thread.turn_started_at;
+        o.thinking = steps::Thinking::parse(&p.thinking_view);
+        o.fold = p.tool_view != "open";
+        o.tool_calls = steps::ToolCalls::parse(&p.tool_calls);
+        o.held = self.held.as_ref();
+        self.plan = steps::plan_steps(&self.thread.items, &o);
         // Working at the run's end is its last node: the run's last row doesn't end the line.
         if self.working_shown() {
             if let Some(last) = self.plan.rows.iter().rposition(|r| !r.skip && !r.folded) {
@@ -1695,7 +1712,7 @@ impl Render for ChatView {
         self.sync_find(cx);
         self.sync_first_box(cx);
         self.sync_memory();
-        let question = self.question_card(window, cx);
+        let question = cards::question_card(self, window, cx);
         let viewer = self.image_viewer(window, cx);
         let empty = self.thread.items.is_empty();
         let view = cx.entity();
@@ -1728,7 +1745,7 @@ impl Render for ChatView {
                         )
                     })
                     .children(question)
-                    .children(self.approval_bar(cx))
+                    .children(cards::approval_bar(self, cx))
                     .children(self.stopped_bar(cx))
                     .children(self.memory_line(cx))
                     .child(self.composer_box(window, cx)),
@@ -1755,6 +1772,8 @@ impl Render for ChatView {
                     .child(
                         div()
                             .id(SharedString::from(format!("thread-{}", self.pane_id)))
+                            .track_focus(&self.list_focus)
+                            .on_key_down(cx.listener(Self::thread_key))
                             // Capture phase: the selectable text under the press keeps its own mouse-down.
                             .capture_any_mouse_down(cx.listener(Self::thread_mouse_down))
                             .on_mouse_up(MouseButton::Left, cx.listener(Self::thread_mouse_up))

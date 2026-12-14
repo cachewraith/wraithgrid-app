@@ -4,8 +4,10 @@
 //! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
 //! saved as a document, `docx`/`md` too), `quote=<text>`, `files` (the last
 //! turn's files and their diffs open), `approve`, `deny`, `focus` (the box), `learn` ("Save what
-//! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer), and
-//! `key=<keystroke>` (`ctrl-f`, `enter`, `escape`: pressed in the window).
+//! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer),
+//! `thread` (the transcript takes the keys), `side=<text>` (the side chat asks it),
+//! `side-approve` (Allow in the side chat), and `key=<keystroke>` (`ctrl-f`, `enter`,
+//! `escape`, `pageup`: pressed in the window).
 
 use std::time::Duration;
 
@@ -76,6 +78,15 @@ impl ChatView {
             "save" => self.debug_export(&cmd["save=".len()..], cx),
             // The box takes the keys, as a click in it would.
             "focus" => self.composer.update(cx, |c, cx| c.focus(window, cx)),
+            // The transcript takes the keys, as a click in it would (the scroll keys).
+            "thread" => window.focus(&self.list_focus, cx),
+            // The side chat opens (and asks `arg` in it); `side-approve` allows what it asks.
+            "side" => self.open_side(arg, None, window, cx),
+            "side-approve" => {
+                if let Some((side, _)) = &self.side {
+                    side.update(cx, |s, cx| s.debug_approve(cx));
+                }
+            }
             "quote" => {
                 self.x.quotes.push(Quote {
                     text: arg.replace("\\n", "\n"),
@@ -91,9 +102,9 @@ impl ChatView {
                     .rposition(|i| matches!(i, ChatItem::Turn { .. }));
                 if let Some(ix) = last {
                     let id = self.thread.items[ix].id().to_string();
-                    self.x.opened.insert(format!("files:{id}"));
+                    self.x.cards.opened.insert(format!("files:{id}"));
                     for f in self.debug_turn_paths(ix) {
-                        self.x.opened.insert(format!("file:{id}:{f}"));
+                        self.x.cards.opened.insert(format!("file:{id}:{f}"));
                     }
                     self.list.remeasure_items(ix..ix + 1);
                 }

@@ -241,63 +241,73 @@ impl ChatView {
         if !self.working_shown() {
             return None;
         }
-        let last = self.thread.items.last();
-        let now = now_ms();
-        let label = match last {
-            Some(ChatItem::Tool(_) | ChatItem::Assistant { .. }) => "Working",
-            _ => "Thinking",
-        };
-        let elapsed = self.thread.turn_started_at.map_or(0, |t| now - t);
-        let theme = cx.theme().clone();
         let name = self
             .current_choice()
             .map_or_else(|| self.setup.cli.clone(), |a| a.name.clone());
-        let logo = working_logo(
-            &self.setup.cli,
-            &name,
-            SharedString::from(format!("cw-logo-{}", self.pane_id)),
+        Some(working_row(
+            &self.pane_id,
+            &self.thread,
+            (&self.setup.cli, &name),
+            tip,
             cx,
-        );
-        Some(
-            div()
-                .id(SharedString::from(format!("working-{}", self.pane_id)))
-                .role(Role::Status)
-                .aria_label(label)
-                .relative()
-                .py(px(6.))
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_size(px(12.5))
-                .when(tip, |d| {
-                    // The run's line comes down into the logo (`sp-tip`).
-                    d.mt(px(-6.)).pl(px(4.5)).child(
-                        div()
-                            .absolute()
-                            .left(px(11.5))
-                            .top_0()
-                            .h(px(13.5))
-                            .w(px(1.))
-                            .bg(theme.input),
-                    )
-                })
-                .child(logo)
-                .child(shimmer_label(
-                    label,
-                    SharedString::from(format!("cw-label-{}", self.pane_id)),
-                    cx,
-                ))
-                .when(elapsed >= 2000, |d| {
-                    d.child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(theme.muted_foreground)
-                            .child(wraithgrid_chat::present::format_duration(elapsed as f64)),
-                    )
-                })
-                .into_any_element(),
-        )
+        ))
     }
+}
+
+/// The working line of a thread that runs (`chat-working`): the CLI's logo popping, "Working"
+/// after a step or text, else "Thinking", and the turn's time from two seconds. Drawn by the
+/// chat and its side chat (#239); `key` keeps their animations apart.
+pub(super) fn working_row(
+    key: &str,
+    thread: &wraithgrid_chat::ChatThread,
+    (cli, name): (&str, &str),
+    tip: bool,
+    cx: &App,
+) -> AnyElement {
+    let label = match thread.items.last() {
+        Some(ChatItem::Tool(_) | ChatItem::Assistant { .. }) => "Working",
+        _ => "Thinking",
+    };
+    let elapsed = thread.turn_started_at.map_or(0, |t| now_ms() - t);
+    let theme = cx.theme().clone();
+    let logo = working_logo(cli, name, SharedString::from(format!("cw-logo-{key}")), cx);
+    div()
+        .id(SharedString::from(format!("working-{key}")))
+        .role(Role::Status)
+        .aria_label(label)
+        .relative()
+        .py(px(6.))
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_size(px(12.5))
+        .when(tip, |d| {
+            // The run's line comes down into the logo (`sp-tip`).
+            d.mt(px(-6.)).pl(px(4.5)).child(
+                div()
+                    .absolute()
+                    .left(px(11.5))
+                    .top_0()
+                    .h(px(13.5))
+                    .w(px(1.))
+                    .bg(theme.input),
+            )
+        })
+        .child(logo)
+        .child(shimmer_label(
+            label,
+            SharedString::from(format!("cw-label-{key}")),
+            cx,
+        ))
+        .when(elapsed >= 2000, |d| {
+            d.child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme.muted_foreground)
+                    .child(wraithgrid_chat::present::format_duration(elapsed as f64)),
+            )
+        })
+        .into_any_element()
 }
 
 #[cfg(test)]

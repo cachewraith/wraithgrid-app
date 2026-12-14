@@ -2,21 +2,25 @@
 //! the right of a chat pane, with the pane's account, CLI, model and folder, seeded with the
 //! conversation so far. Its own short transcript and box; each answer can go into the main
 //! chat's box as a quote (Add to chat). Closing it ends its session; it is never saved.
+//! Tool calls, approvals, questions and the working line are the chat's own (#239).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use futures::StreamExt as _;
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{self, InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_chat::attach::fit_image;
 use wraithgrid_chat::compose::split_quotes;
 use wraithgrid_chat::{
-    chat_adapter_for, now_ms, ApprovalDecision, ArgsOptions, ChatEvent, ChatItem, ChatLaunch,
-    ChatSession, ChatThread, ItemLevel,
+    chat_adapter_for, now_ms, ArgsOptions, ChatEvent, ChatImage, ChatImageType, ChatItem,
+    ChatLaunch, ChatSession, ChatThread, ItemLevel, CHAT_ATTACH_MAX,
 };
 
+use super::cards::{self, CardHost, CardState};
 use super::fork::with_seed;
 use super::{ChatSetup, ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
@@ -80,15 +84,25 @@ pub enum SideEvent {
 }
 
 pub struct SideChat {
+    /// Its session's pane id (`<pane>-side`): element ids and motion keys.
+    key: String,
+    /// The CLI and its account's name, for the working line and the question card.
+    logo: (String, String),
+    focus: FocusHandle,
     setup: ChatSetup,
     thread: ChatThread,
     session: Option<ChatSession>,
     seed: Option<String>,
     composer: Entity<TextareaState>,
     markdown: HashMap<String, Entity<TextViewState>>,
+    /// The shared cards' state: tool cards opened, Copy ticks, Claude's questions (#239).
+    cards: CardState,
+    /// Pasted images waiting to be sent, and their thumbnails; images still being made to fit.
+    images: Vec<(ChatImage, Arc<Image>)>,
+    fitting: usize,
     error: Option<String>,
-    /// Messages typed before its CLI was up.
-    pending: Vec<String>,
+    /// Messages typed before its CLI was up, with their images.
+    pending: Vec<(String, Vec<ChatImage>)>,
     scroll: ScrollHandle,
     _events: Option<Task<()>>,
     _sub: Subscription,
@@ -98,7 +112,9 @@ impl EventEmitter<SideEvent> for SideChat {}
 
 impl SideChat {
     pub fn new(
+        key: String,
         setup: ChatSetup,
+        logo: (String, String),
         cli_label: String,
         seed: String,
         window: &mut Window,
@@ -112,22 +128,23 @@ impl SideChat {
         });
         let sub = cx.subscribe_in(&composer, window, |this, _, e: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { shift: false, .. } = e {
-                let text = this.composer.read(cx).value().trim().to_string();
-                if !text.is_empty() {
-                    this.composer
-                        .update(cx, |c, cx| c.set_value("", window, cx));
-                    this.send(text, cx);
-                }
+                this.submit(window, cx);
             }
         });
         window.focus(&composer.focus_handle(cx), cx);
         let mut side = SideChat {
+            key,
+            logo,
+            focus: cx.focus_handle(),
             setup,
             thread: ChatThread::new(),
             session: None,
             seed: (!seed.is_empty()).then_some(seed),
             composer,
             markdown: HashMap::new(),
+            cards: CardState::default(),
+            images: Vec::new(),
+            fitting: 0,
             error: None,
             pending: Vec::new(),
             scroll: ScrollHandle::new(),
@@ -143,8 +160,8 @@ impl SideChat {
         self.error = None;
         match self.launch(cx) {
             Ok(()) => {
-                for text in std::mem::take(&mut self.pending) {
-                    self.send(text, cx);
+                for (text, images) in std::mem::take(&mut self.pending) {
+                    self.send_with(text, images, cx);
                 }
             }
             Err(e) => self.error = Some(e),
@@ -213,22 +230,104 @@ impl SideChat {
 
     /// Asks in it (`sideChatSend`): queued until its CLI is up; the first carries the seed.
     pub fn send(&mut self, text: String, cx: &mut Context<Self>) {
+        self.send_with(text, Vec::new(), cx);
+    }
+
+    fn send_with(&mut self, text: String, images: Vec<ChatImage>, cx: &mut Context<Self>) {
         let Some(session) = &self.session else {
-            self.pending.push(text);
+            self.pending.push((text, images));
             return cx.notify();
         };
         let wire = match self.seed.take() {
             Some(seed) => with_seed(&seed, &text),
             None => text.clone(),
         };
-        if !session.send(&wire, &[], &[]) {
+        if !session.send(&wire, &images, &[]) {
             self.thread
                 .add_notice(ItemLevel::Error, "The message is too long to send.");
         } else {
-            self.thread.add_user_message(&text, 0, now_ms());
+            self.thread.add_user_message(&text, images.len(), now_ms());
         }
         self.scroll.scroll_to_bottom();
         cx.notify();
+    }
+
+    /// Enter or Send: the box and its images go; nothing while an image is still being made
+    /// to fit.
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.composer.read(cx).value().trim().to_string();
+        if (text.is_empty() && self.images.is_empty()) || self.fitting > 0 {
+            return;
+        }
+        self.composer
+            .update(cx, |c, cx| c.set_value("", window, cx));
+        let images = std::mem::take(&mut self.images)
+            .into_iter()
+            .map(|(i, _)| i)
+            .collect();
+        self.send_with(text, images, cx);
+    }
+
+    /// Stop (or Esc in its box while it works): the turn is interrupted (`sideChatInterrupt`).
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = &self.session {
+            s.interrupt();
+        }
+        cx.notify();
+    }
+
+    /// An image on the clipboard is attached rather than pasted as text, up to the limit,
+    /// made to fit off the UI thread (as the chat's box does).
+    fn paste_image(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(item) = cx.read_from_clipboard() else {
+            return false;
+        };
+        let raw: Vec<(Vec<u8>, ChatImageType)> = item
+            .entries()
+            .iter()
+            .filter_map(|e| match e {
+                ClipboardEntry::Image(i) => {
+                    super::image_type(i.format).map(|t| (i.bytes.clone(), t))
+                }
+                _ => None,
+            })
+            .collect();
+        if raw.is_empty() {
+            // Text, or an image kind a message can't take: the box pastes what it can.
+            return false;
+        }
+        let room = CHAT_ATTACH_MAX.saturating_sub(self.images.len() + self.fitting);
+        let take = raw.len().min(room);
+        self.fitting += take;
+        let tasks: Vec<_> = raw
+            .into_iter()
+            .take(take)
+            .map(|(bytes, ty)| {
+                cx.background_executor().spawn(async move {
+                    fit_image(bytes, ty).and_then(|i| super::attachments::shown(&i).map(|s| (i, s)))
+                })
+            })
+            .collect();
+        cx.spawn(async move |this, cx| {
+            let done = futures::future::join_all(tasks).await;
+            let _ = this.update(cx, |this, cx| {
+                this.fitting = this.fitting.saturating_sub(take);
+                this.images.extend(done.into_iter().flatten());
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+        true
+    }
+
+    /// Debug builds' chat script (`side-approve`): Allow on what waits.
+    pub(super) fn debug_approve(&mut self, cx: &mut Context<Self>) {
+        if let Some(t) = cards::pending_tool(&self.thread) {
+            if let Some(a) = t.approval {
+                self.decide(a.req_id, wraithgrid_chat::ApprovalDecision::Allow, None, cx);
+            }
+        }
     }
 
     /// Puts `quote` (text chosen in the main chat) in its box, to ask about.
@@ -255,13 +354,6 @@ impl SideChat {
         }
     }
 
-    fn approve(&mut self, req: String, d: ApprovalDecision, cx: &mut Context<Self>) {
-        if let Some(s) = &self.session {
-            s.approve(&req, d, None);
-        }
-        cx.notify();
-    }
-
     fn markdown(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
         if let Some(m) = self.markdown.get(id) {
             let m = m.clone();
@@ -272,7 +364,160 @@ impl SideChat {
         self.markdown.insert(id.to_string(), m.clone());
         m
     }
+
+    /// The pasted images over its box (`.cc-img`, 48px here), each with ×.
+    fn image_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.images.is_empty() && self.fitting == 0 {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        let thumbs = self.images.iter().enumerate().map(|(i, (_, image))| {
+            div()
+                .id(SharedString::from(format!("sc-thumb-{i}")))
+                .relative()
+                .size(px(48.))
+                .rounded(px(8.))
+                .overflow_hidden()
+                .bg(theme.foreground.opacity(0.06))
+                .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("sc-unattach-{i}")))
+                        .a11y_button("Remove image")
+                        .absolute()
+                        .top(px(3.))
+                        .right(px(3.))
+                        .size(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(black().opacity(0.65))
+                        .cursor_pointer()
+                        .child(super::ic::ic("Close", 10., white()))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if i < this.images.len() {
+                                this.images.remove(i);
+                            }
+                            cx.notify();
+                        })),
+                )
+        });
+        let busy = (0..self.fitting).map(|i| {
+            div()
+                .id(SharedString::from(format!("sc-fitting-{i}")))
+                .size(px(48.))
+                .rounded(px(8.))
+                .bg(theme.foreground.opacity(0.06))
+        });
+        Some(
+            div()
+                .id("sc-thumbs")
+                .flex()
+                .flex_wrap()
+                .gap(px(6.))
+                .max_h(px(48. * 2. + 6.))
+                .overflow_y_scroll()
+                .children(thumbs)
+                .children(busy)
+                .into_any_element(),
+        )
+    }
+
+    /// Stop while it works, else Send (`.cc-btn`, 30px round): as the chat's box has them.
+    fn send_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let pal = crate::page::pal(cx);
+        let fa = crate::theme::faint(cx);
+        if self.thread.busy {
+            return div()
+                .id("sc-stop")
+                .a11y_button("Stop (Esc)")
+                .flex_none()
+                .size(px(30.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(pal.fill2)
+                .cursor_pointer()
+                .hover(|d| d.bg(theme.selection))
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new("Stop (Esc)").build(window, cx)
+                })
+                .child(div().size(px(10.)).rounded(px(2.)).bg(theme.foreground))
+                .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
+                .into_any_element();
+        }
+        let can = self.error.is_none()
+            && self.fitting == 0
+            && (!self.images.is_empty() || !self.composer.read(cx).value().trim().is_empty());
+        let (bg, fg) = if can {
+            (pal.solid, pal.on_solid)
+        } else {
+            (theme.foreground.opacity(0.1), fa)
+        };
+        div()
+            .id("sc-send")
+            .a11y_button("Send (Enter)")
+            .flex_none()
+            .size(px(30.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(bg)
+            .when(can, |d| {
+                d.cursor_pointer().hover(move |d| d.bg(pal.solid_hover))
+            })
+            .child(super::ic::ic("ArrowUp", 14., fg))
+            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+            .into_any_element()
+    }
 }
+
+/// The side chat draws the chat's own cards (#239): no Find, no runs, a narrow panel.
+impl CardHost for SideChat {
+    fn card_key(&self) -> &str {
+        &self.key
+    }
+    fn card_thread(&self) -> &ChatThread {
+        &self.thread
+    }
+    fn card_session(&self) -> Option<&ChatSession> {
+        self.session.as_ref()
+    }
+    fn card_cwd(&self) -> String {
+        self.setup.cwd.to_string_lossy().into_owned()
+    }
+    fn card_cli(&self, _: &App) -> (String, String) {
+        self.logo.clone()
+    }
+    fn cards(&self) -> &CardState {
+        &self.cards
+    }
+    fn cards_mut(&mut self) -> &mut CardState {
+        &mut self.cards
+    }
+    fn card_markdown(
+        &mut self,
+        id: &str,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextViewState> {
+        self.markdown(id, text, cx)
+    }
+    fn card_focused(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+    fn card_width(&self) -> f32 {
+        // The 360px panel less its foot's sides: always the question card's narrow look.
+        SIDE_BOX_W
+    }
+}
+
+/// The side chat's box width (`.sc-panel` 360px, `.sc-foot` 10px sides).
+const SIDE_BOX_W: f32 = 340.;
 
 impl Drop for SideChat {
     fn drop(&mut self) {
@@ -281,7 +526,7 @@ impl Drop for SideChat {
 }
 
 impl Render for SideChat {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let busy = self.thread.busy;
         let items = self.thread.items.clone();
@@ -290,15 +535,7 @@ impl Render for SideChat {
             Some(ChatItem::Assistant { id, .. }) if busy => Some(id.clone()),
             _ => None,
         };
-        let pending = self
-            .thread
-            .pending_approval()
-            .filter(|_| busy)
-            .and_then(|t| {
-                t.approval
-                    .as_ref()
-                    .map(|a| (t.name.clone(), t.subtitle.clone(), a.req_id.clone()))
-            });
+        let waiting = busy && self.thread.pending_approval().is_some();
         let mu = theme.muted_foreground;
         let fa = crate::theme::faint(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -313,10 +550,11 @@ impl Render for SideChat {
                     .into_any_element(),
             );
         }
-        for it in &items {
+        for (ix, it) in items.iter().enumerate() {
             match it {
-                ChatItem::User { text, .. } => {
+                ChatItem::User { text, images, .. } => {
                     let (quotes, rest) = split_quotes(text);
+                    let n = *images;
                     rows.push(
                         div()
                             .flex()
@@ -334,7 +572,7 @@ impl Render for SideChat {
                                     .line_clamp(2)
                                     .child(q)
                             }))
-                            .when(!rest.trim().is_empty(), |d| {
+                            .when(!rest.trim().is_empty() || n > 0, |d| {
                                 d.child(
                                     div()
                                         .max_w_full()
@@ -343,7 +581,16 @@ impl Render for SideChat {
                                         .rounded(px(12.))
                                         .bg(cx.global::<crate::theme::ChatColors>().user_bubble)
                                         .text_size(px(13.5))
-                                        .child(rest.clone()),
+                                        .child(rest.clone())
+                                        // `.cmsg-imgs`: "2 images" after the text, `--mu`.
+                                        .when(n > 0, |d| {
+                                            d.child(div().text_color(mu).child(format!(
+                                                " {n} image{}",
+                                                if n == 1 { "" } else { "s" }
+                                            )))
+                                            .flex()
+                                            .flex_wrap()
+                                        }),
                                 )
                             })
                             .into_any_element(),
@@ -415,16 +662,9 @@ impl Render for SideChat {
                             .into_any_element(),
                     );
                 }
-                ChatItem::Tool(t) => rows.push(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .text_size(px(12.5))
-                        .text_color(mu)
-                        .child(div().flex_none().child(t.name.clone()))
-                        .child(div().min_w_0().truncate().child(t.subtitle.clone()))
-                        .into_any_element(),
-                ),
+                // The chat's own tool card (`ToolCard`): a line that opens, its state, the
+                // question line when Claude asks.
+                ChatItem::Tool(t) => rows.push(cards::tool_card(self, ix, t, busy, cx)),
                 ChatItem::Notice { level, text, .. } if *level != ItemLevel::Divider => rows.push(
                     div()
                         .text_size(px(12.5))
@@ -446,23 +686,16 @@ impl Render for SideChat {
                 _ => {}
             }
         }
-        if busy && pending.is_none() && streaming.is_none() {
-            rows.push(
-                div()
-                    .text_size(px(13.))
-                    .text_color(mu)
-                    .child(
-                        if matches!(
-                            items.last(),
-                            Some(ChatItem::Tool(_) | ChatItem::Assistant { .. })
-                        ) {
-                            "Working…"
-                        } else {
-                            "Thinking…"
-                        },
-                    )
-                    .into_any_element(),
-            );
+        // The chat's working line: the logo popping, "Working" / "Thinking", the time.
+        if busy && !waiting && streaming.is_none() {
+            let (cli, name) = self.logo.clone();
+            rows.push(super::working::working_row(
+                &self.key,
+                &self.thread,
+                (&cli, &name),
+                false,
+                cx,
+            ));
         }
         // `.sc-head`: 34px, 0 6px 0 12px, gap 7, 12.5px `--mu`; the title `--tx` semibold, the
         // note `--fa`; Close as `.md-copy` (24px, radius 6, `--fa`).
@@ -507,53 +740,8 @@ impl Render for SideChat {
                     .child(super::ic::ic("Close", 14., fa))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SideEvent::Close))),
             );
-        let approval = pending.map(|(name, sub, req)| {
-            let (allow, deny) = (req.clone(), req);
-            div()
-                .p(px(10.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(theme.warning.opacity(0.55))
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .text_size(px(13.))
-                .child(format!("{name} {sub}"))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .id("sc-allow")
-                                .a11y_button("Allow")
-                                .px(px(10.))
-                                .py(px(4.))
-                                .rounded(px(7.))
-                                .bg(theme.primary)
-                                .text_color(theme.primary_foreground)
-                                .cursor_pointer()
-                                .child("Allow")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.approve(allow.clone(), ApprovalDecision::Allow, cx)
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("sc-deny")
-                                .a11y_button("Deny")
-                                .px(px(10.))
-                                .py(px(4.))
-                                .rounded(px(7.))
-                                .cursor_pointer()
-                                .hover(|d| d.bg(theme.secondary))
-                                .child("Deny")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.approve(deny.clone(), ApprovalDecision::Deny, cx)
-                                })),
-                        ),
-                )
-        });
+        // Claude's questions (answered here), else Allow / Deny: the chat's own cards.
+        let ask = cards::question_card(self, window, cx).or_else(|| cards::approval_bar(self, cx));
         let error = self.error.clone().map(|e| {
             div()
                 .p(px(8.))
@@ -583,10 +771,13 @@ impl Render for SideChat {
                         })),
                 )
         });
-        div()
+        let images = self.image_row(cx);
+        let send = self.send_button(cx);
+        let panel = div()
             .id("sc-panel")
             .role(Role::Complementary)
             .aria_label("Side chat")
+            .track_focus(&self.focus)
             .flex_none()
             .w(px(360.))
             .max_w(relative(0.6))
@@ -626,7 +817,7 @@ impl Render for SideChat {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .children(approval)
+                    .children(ask)
                     .children(error)
                     .child(
                         div()
@@ -635,9 +826,34 @@ impl Render for SideChat {
                             .border_color(theme.border)
                             .bg(theme.popover)
                             .p(px(8.))
-                            .child(Textarea::new(&self.composer).appearance(false)),
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            // Esc in the box stops a turn; an image on the clipboard attaches.
+                            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                                if e.keystroke.key == "escape" && this.thread.busy {
+                                    this.stop(cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .capture_action(cx.listener(|this, _: &input::Paste, _, cx| {
+                                if this.paste_image(cx) {
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .children(images)
+                            .child(Textarea::new(&self.composer).appearance(false))
+                            .child(div().flex().justify_end().child(send)),
                     ),
-            )
+            );
+        // `.sc-panel` fades in (`ui-fade-in`, `--ui-time` on `--ui-ease`).
+        crate::motion::animate(
+            panel,
+            SharedString::from(format!("sc-in-{}", self.key)),
+            180,
+            crate::motion::ui_ease(),
+            |el, t| el.opacity(t),
+        )
     }
 }
 
@@ -666,11 +882,12 @@ impl ChatView {
             let seed = super::fork::seed(&self.thread.items, super::fork::SIDE_SEED_HEADER);
             let mut setup = self.setup.clone();
             setup.session_id = None;
-            setup
-                .env
-                .insert("WRAITHGRID_PANE".into(), side_pane_id(&self.pane_id));
+            let key = side_pane_id(&self.pane_id);
+            setup.env.insert("WRAITHGRID_PANE".into(), key.clone());
             let label = self.cli_label();
-            let side = cx.new(|cx| SideChat::new(setup, label.to_string(), seed, window, cx));
+            let logo = cards::CardHost::card_cli(self, cx);
+            let side =
+                cx.new(|cx| SideChat::new(key, setup, logo, label.to_string(), seed, window, cx));
             let sub = cx.subscribe_in(
                 &side,
                 window,

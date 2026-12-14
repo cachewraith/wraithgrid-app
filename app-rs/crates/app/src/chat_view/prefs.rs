@@ -11,6 +11,10 @@ pub(super) struct ChatPrefs {
     pub slash_skills: bool,
     /// `thinkingView`: `collapsed`, `hidden` or `open`.
     pub thinking_view: String,
+    /// `toolView`: `collapsed` (runs fold) or `open` (no run folds, cards start open).
+    pub tool_view: String,
+    /// `chatToolCalls`: `all`, `hideSuccessful`, `zen` or `hideAll` (#235).
+    pub tool_calls: String,
     /// `chatTextSize` in px; 0 follows the theme.
     pub text_size: f32,
     /// `showTimes`: a time under each message and answer (#234).
@@ -23,16 +27,20 @@ pub(super) struct ChatPrefs {
     pub project_memory: bool,
 }
 
-static PREFS: RwLock<ChatPrefs> = RwLock::new(ChatPrefs {
+const DEFAULTS: ChatPrefs = ChatPrefs {
     send_with: String::new(),
     slash_skills: true,
     thinking_view: String::new(),
+    tool_view: String::new(),
+    tool_calls: String::new(),
     text_size: 0.,
     show_times: false,
     clock: String::new(),
     code_size: 0.,
     project_memory: true,
-});
+};
+
+static PREFS: RwLock<ChatPrefs> = RwLock::new(DEFAULTS);
 
 /// Takes the chat options from the config's prefs.
 pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
@@ -43,6 +51,8 @@ pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
         send_with: text(prefs, "sendWith").to_string(),
         slash_skills: flag(prefs, "slashSkills"),
         thinking_view: text(prefs, "thinkingView").to_string(),
+        tool_view: text(prefs, "toolView").to_string(),
+        tool_calls: text(prefs, "chatToolCalls").to_string(),
         text_size: number(prefs, "chatTextSize") as f32,
         show_times: flag(prefs, "showTimes"),
         clock: text(prefs, "clock").to_string(),
@@ -55,16 +65,12 @@ pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
 }
 
 pub(super) fn get() -> ChatPrefs {
-    PREFS.read().map(|p| p.clone()).unwrap_or(ChatPrefs {
-        send_with: String::new(),
-        slash_skills: true,
-        thinking_view: String::new(),
-        text_size: 0.,
-        show_times: false,
-        clock: String::new(),
-        code_size: 0.,
-        project_memory: true,
-    })
+    PREFS.read().map(|p| p.clone()).unwrap_or(DEFAULTS)
+}
+
+/// Settings → Tool calls: Open, so a tool card starts open (`ToolCard` `openByDefault`).
+pub(super) fn tools_open() -> bool {
+    get().tool_view == "open"
 }
 
 /// `--chat-size`: Settings → Text size, or the theme's (14.5px by default); answers, plans and
@@ -129,6 +135,8 @@ mod tests {
         m.insert("slashSkills".into(), false.into());
         m.insert("thinkingView".into(), "open".into());
         m.insert("chatTextSize".into(), 16.into());
+        m.insert("toolView".into(), "open".into());
+        m.insert("chatToolCalls".into(), "zen".into());
         let prefs = wraithgrid_core::prefs::parse_prefs(Some(&serde_json::Value::Object(m)));
         super::sync(&prefs);
         let p = super::get();
@@ -136,7 +144,16 @@ mod tests {
         assert!(!p.slash_skills);
         assert_eq!(p.thinking_view, "open");
         assert_eq!(p.text_size, 16.);
+        assert_eq!(
+            (p.tool_view.as_str(), p.tool_calls.as_str()),
+            ("open", "zen")
+        );
         super::sync(&wraithgrid_core::prefs::parse_prefs(None));
-        assert_eq!(super::get().send_with, "enter");
+        let p = super::get();
+        assert_eq!(p.send_with, "enter");
+        assert_eq!(
+            (p.tool_view.as_str(), p.tool_calls.as_str()),
+            ("collapsed", "all")
+        );
     }
 }

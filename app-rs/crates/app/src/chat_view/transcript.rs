@@ -1,7 +1,7 @@
-//! The conversation itself (`Item`, `ToolCard`, `ApprovalBar` and the first screen of
-//! ChatView.tsx): messages with their chips and images, answers with Copy, tool calls as a
-//! line that opens, notices and turn footers, the working line, and the approval pinned over
-//! the box. How each row is worded is the chat crate's `present` module.
+//! The conversation itself (`Item` and the first screen of ChatView.tsx): messages with
+//! their chips and images, answers with Copy, notices and turn footers. Tool calls, the
+//! approval over the box and Claude's questions are the shared cards (`cards.rs`). How each
+//! row is worded is the chat crate's `present` module.
 
 use std::sync::Arc;
 
@@ -10,12 +10,10 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::present::{
-    failure, format_duration, plain_first_line, split_cd, step_ms, step_text, tool_state,
-    tool_verb, turn_footer, ToolState, SHOW_TIME_MS,
-};
-use wraithgrid_chat::{ApprovalDecision, ChatItem, ItemLevel, ToolItem, ToolKind, ToolPreview};
+use wraithgrid_chat::present::turn_footer;
+use wraithgrid_chat::{ChatItem, ItemLevel};
 
+use super::cards::CardHost as _;
 use super::ChatView;
 use crate::a11y::A11y as _;
 
@@ -233,16 +231,6 @@ impl ChatView {
                 .is_some_and(|t| t.approval.as_ref().is_some_and(|a| a.questions.is_some()))
     }
 
-    /// The tool call waiting on Allow / Deny: only while its turn runs.
-    fn pending_tool(&self) -> Option<ToolItem> {
-        self.thread
-            .busy
-            .then(|| self.thread.pending_approval())
-            .flatten()
-            .filter(|t| t.approval.as_ref().is_some_and(|a| a.questions.is_none()))
-            .cloned()
-    }
-
     /// Each item of the conversation as a row; items that draw nothing have no row (and no
     /// gap).
     pub(super) fn transcript_row(
@@ -289,7 +277,7 @@ impl ChatView {
                         let live = self.plan.rows.get(ix).is_some_and(|r| r.current);
                         self.plan_card(ix, t, &plan, live, cx)
                     }
-                    None => self.tool_card(ix, t, busy, cx),
+                    None => super::cards::tool_card(self, ix, t, busy, cx),
                 }),
                 ChatItem::Notice { level, text, .. } => Some(self.notice(ix, *level, text, cx)),
                 ChatItem::Turn {
@@ -541,7 +529,7 @@ impl ChatView {
         self.mark_markdown(ix, 0, id, &state, cx);
         let size = super::prefs::chat_size(cx);
         let theme = cx.theme().clone();
-        let copied = self.x.copied.as_deref() == Some(id);
+        let copied = self.x.cards.copied.as_deref() == Some(id);
         let (key, whole) = (id.to_string(), text.to_string());
         let group = SharedString::from(format!("ans-{id}"));
         let width = self.md_width(id);
@@ -642,39 +630,7 @@ impl ChatView {
         on: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let theme = cx.theme().clone();
-        let color = if on {
-            crate::theme::accent(cx)
-        } else {
-            crate::theme::faint(cx)
-        };
-        div()
-            .id(SharedString::from(id))
-            .a11y_button(label)
-            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .size(px(24.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.))
-            .cursor_pointer()
-            .hover(|d| d.bg(theme.secondary))
-            .tooltip(move |window, cx| {
-                // The title says more than the label where 2.16's did.
-                let tip = match label {
-                    "Fork from here" => {
-                        "Fork from here: a new chat that knows the conversation up to this reply"
-                    }
-                    "Remember for this folder" => {
-                        "Remember for this folder: its start becomes a note new chats here begin with"
-                    }
-                    l => l,
-                };
-                gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-            })
-            .when(!icon.is_empty(), |d| {
-                d.child(super::ic::ic(icon, 14., color))
-            })
+        super::cards::answer_tool(id, label, icon, on, cx)
     }
 
     /// Read aloud, Stop while it reads (`ReadAloudButton`).
@@ -720,57 +676,6 @@ impl ChatView {
         )
         .on_click(cx.listener(move |this, _, _, cx| this.remember(&md, cx)))
         .into_any_element()
-    }
-
-    /// The Copy button shows a tick for a moment.
-    pub(super) fn flash_copied(&mut self, id: String, cx: &mut Context<Self>) {
-        self.x.copied = Some(id.clone());
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(1200))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.x.copied.as_deref() == Some(id.as_str()) {
-                    this.x.copied = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// The cell a text view's width is kept in for its code blocks' heads (`code_copy`).
-    pub(super) fn md_width(&mut self, key: &str) -> std::rc::Rc<std::cell::Cell<f32>> {
-        self.x.md_widths.entry(key.to_string()).or_default().clone()
-    }
-
-    /// A running step's clock was drawn: redraw once a second while one is (#236). The tick
-    /// stops by itself once no running step was drawn since the last one (off screen, done).
-    fn keep_step_clock(&mut self, cx: &mut Context<Self>) {
-        self.x.step_clock = true;
-        if self.x.step_ticking {
-            return;
-        }
-        self.x.step_ticking = true;
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(1))
-                .await;
-            let go = this.update(cx, |this, cx| {
-                let seen = std::mem::take(&mut this.x.step_clock);
-                if seen {
-                    cx.notify();
-                } else {
-                    this.x.step_ticking = false;
-                }
-                seen
-            });
-            if !go.unwrap_or(false) {
-                break;
-            }
-        })
-        .detach();
     }
 
     /// A notice: a line across the chat, or a boxed note (`cnote`).
@@ -828,725 +733,61 @@ impl ChatView {
                 .into_any_element(),
         }
     }
+}
 
-    /// A tool's input, as the card (and the approval bar) shows it, in a box that scrolls
-    /// past a height.
-    fn preview(&self, key: &str, p: &ToolPreview, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let mono = crate::terminal::mono(cx);
-        let boxed = |id: String| {
-            div()
-                .id(SharedString::from(id))
-                .max_h(px(320.))
-                .overflow_y_scroll()
-                .rounded_md()
-                .font_family(mono.clone())
-                .text_size(px(super::ic::code_size(12.)))
-        };
-        match p {
-            ToolPreview::Code { text } => boxed(format!("code-{key}"))
-                .px_3()
-                .py_2()
-                .bg(crate::theme::chat_colors(cx).code_block)
-                .child(text.clone())
-                .into_any_element(),
-            ToolPreview::Diff {
-                path,
-                before,
-                after,
-            } => {
-                // Lines wrap rather than run out of the card.
-                let lines = before
-                    .lines()
-                    .map(|l| (false, l))
-                    .chain(after.lines().map(|l| (true, l)))
-                    .map(|(add, l)| {
-                        div()
-                            .px_2()
-                            .flex()
-                            .gap_1()
-                            .bg(if add {
-                                theme.success.opacity(0.12)
-                            } else {
-                                theme.danger.opacity(0.12)
-                            })
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_color(theme.muted_foreground)
-                                    .child(if add { "+" } else { "-" }),
-                            )
-                            .child(div().flex_1().min_w_0().child(l.to_string()))
-                    });
-                boxed(format!("diff-{key}"))
-                    .border_1()
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .px_2()
-                            .py_1()
-                            .text_color(theme.muted_foreground)
-                            .child(path.clone()),
-                    )
-                    .children(lines)
-                    .into_any_element()
-            }
-            // `.ct-todos` (refresh.css): 2px 6px 6px, 13.5px rows 2.5px apart, a 10px gap;
-            // done: `IconCheck` in `--ok` with the text in `--fa` (no strike); the one in
-            // progress `--tx` at 500; the rest `--mu` with a 4px `--fa` dot.
-            ToolPreview::Todos { items } => {
-                let fa = crate::theme::faint(cx);
-                div()
-                    .pt(px(2.))
-                    .px(px(6.))
-                    .pb(px(6.))
-                    .flex()
-                    .flex_col()
-                    .text_size(px(13.5))
-                    .children(items.iter().map(|i| {
-                        use wraithgrid_chat::TodoStatus as S;
-                        div()
-                            .py(px(2.5))
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .map(|d| match i.status {
-                                S::Done => d.text_color(fa),
-                                S::Active => d
-                                    .text_color(theme.foreground)
-                                    .font_weight(FontWeight::MEDIUM),
-                                S::Pending => d.text_color(theme.muted_foreground),
-                            })
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .size(px(14.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .map(|d| {
-                                        if i.status == S::Done {
-                                            d.child(super::ic::ic("Check", 13., theme.success))
-                                        } else {
-                                            d.child(div().size(px(4.)).rounded_full().bg(fa))
-                                        }
-                                    }),
-                            )
-                            .child(i.text.clone())
-                    }))
-                    .into_any_element()
-            }
-        }
+/// The chat draws the shared cards (`cards.rs`) with its Find marks, its runs' folders and
+/// its box's width.
+impl super::cards::CardHost for ChatView {
+    fn card_key(&self) -> &str {
+        &self.pane_id
     }
-
-    /// A step's first word as its row says it (`stepVerb`): "Failed", "Run", "Running", "Ran".
-    fn step_verb(kind: ToolKind, state: ToolState) -> &'static str {
-        use ToolKind as K;
-        if state == ToolState::Error {
-            return "Failed";
-        }
-        match (state, kind) {
-            (ToolState::Running, K::Shell) => "Running",
-            (ToolState::Running, K::Edit) => "Editing",
-            (ToolState::Running, K::Read) => "Reading",
-            (ToolState::Running, K::Search) => "Searching",
-            (ToolState::Running, K::Web) => "Fetching",
-            (ToolState::Running, K::Other) => "Using",
-            (ToolState::Waiting, K::Shell) => "Run",
-            (ToolState::Waiting, K::Edit) => "Edit",
-            (ToolState::Waiting, K::Search) => "Search",
-            (ToolState::Waiting, K::Web) => "Fetch",
-            (ToolState::Waiting, K::Other) => "Use",
-            (_, K::Shell) => "Ran",
-            (_, K::Edit) => "Edited",
-            (_, K::Read) => "Read",
-            (_, K::Search) => "Searched",
-            (_, K::Web) => "Fetched",
-            (_, K::Agent) => "Agent",
-            (_, K::Todo) => "Tasks",
-            (_, K::Other) => "Used",
-        }
+    fn card_thread(&self) -> &wraithgrid_chat::ChatThread {
+        &self.thread
     }
-
-    /// One tool call (`ToolCard`): a line (mark, verb, path, state, chevron) that opens to its
-    /// input and output. Closed by default, except the task list.
-    fn tool_card(
+    fn card_session(&self) -> Option<&wraithgrid_chat::ChatSession> {
+        self.session.as_ref()
+    }
+    fn card_cwd(&self) -> String {
+        self.setup.cwd.to_string_lossy().into_owned()
+    }
+    fn card_cli(&self, _: &App) -> (String, String) {
+        let name = self
+            .current_choice()
+            .map_or_else(|| self.setup.cli.clone(), |a| a.name.clone());
+        (self.setup.cli.clone(), name)
+    }
+    fn cards(&self) -> &super::cards::CardState {
+        &self.x.cards
+    }
+    fn cards_mut(&mut self) -> &mut super::cards::CardState {
+        &mut self.x.cards
+    }
+    fn card_markdown(
         &mut self,
-        ix: usize,
-        t: &ToolItem,
-        live: bool,
+        id: &str,
+        text: &str,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        use super::find::{TOOL_OUTPUT, TOOL_SUBTITLE, TOOL_VERB};
-        let theme = cx.theme().clone();
-        let state = tool_state(t, live);
-        // Claude's questions (#127): one quiet line; the questions are in the card below.
-        if let Some(asked) = t
-            .approval
-            .as_ref()
-            .and_then(|a| a.questions.as_ref().map(|q| q.len()))
-            .filter(|n| *n > 0)
-        {
-            let waiting = state == ToolState::Waiting;
-            let word = match t.approval.as_ref().and_then(|a| a.decided) {
-                _ if waiting => "waiting for you",
-                Some(ApprovalDecision::Deny) => "skipped",
-                Some(_) => "answered",
-                None => "",
-            };
-            // `.ct-ask`: the usual row (4px × `--dens` 8px, 13px/20px `--mu`); the state word
-            // 12px, 12px from the text, amber while it waits (`--fa` after).
-            let dens = crate::theme::density(cx);
-            return div()
-                .py(px(4. * dens))
-                .px(px(8.))
-                .flex()
-                .items_baseline()
-                .text_size(px(13.))
-                .line_height(px(20.))
-                .text_color(theme.muted_foreground)
-                .child(div().flex_1().min_w_0().truncate().child(format!(
-                    "Claude {} {asked} {}",
-                    if waiting { "asks" } else { "asked" },
-                    if asked == 1 { "question" } else { "questions" }
-                )))
-                .child(
-                    div()
-                        .flex_none()
-                        .ml(px(12.))
-                        .text_size(px(12.))
-                        .text_color(if waiting {
-                            theme.warning
-                        } else {
-                            crate::theme::faint(cx)
-                        })
-                        .child(word),
-                )
-                .child(div().flex_none().w(px(18.)))
-                .into_any_element();
-        }
-        let key = format!("tool:{}", t.id);
-        let has_body = t.preview.is_some()
-            || t.output.as_ref().is_some_and(|o| !o.trim().is_empty())
-            || t.result.is_some();
-        // A task list starts open; "opened" then means closed.
-        let open = has_body && (self.x.opened.contains(&key) != (t.tool_kind == ToolKind::Todo));
-        let cwd = self.setup.cwd.to_string_lossy().into_owned();
-        let home = wraithgrid_core::paths::home_dir();
-        // `stepText`: a shell step's own description, else its command without a leading
-        // `cd` (the folder goes to "in <dir>"); all of it as the title.
-        let words = step_text(t, &cwd, &home.to_string_lossy());
-        let subtitle = words.text.clone();
-        let verb = Self::step_verb(t.tool_kind, state);
-        let name = verb.to_string();
-        let _ = tool_verb;
-        let fa = crate::theme::faint(cx);
-        let dens = crate::theme::density(cx);
-        let fill = theme.foreground.opacity(0.06);
-        let full: SharedString = words.full.clone().into();
-        let running = state == ToolState::Running;
-        // Step details (#236): where it ran, what an edit changed, why it failed, the
-        // command while it runs, and how long it took (from 2s).
-        let dir = self
-            .plan
+    ) -> Entity<gpui_kit::component::text::TextViewState> {
+        self.markdown(id, text, cx)
+    }
+    fn card_focused(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+    fn card_marked(&self, ix: usize, field: usize, text: String, cx: &App) -> AnyElement {
+        self.marked(ix, field, text, cx)
+    }
+    fn card_has_hits(&self, ix: usize, field: usize) -> bool {
+        self.has_hits(ix, field)
+    }
+    fn card_dir(&self, ix: usize) -> String {
+        self.plan
             .rows
             .get(ix)
             .map(|r| r.dir.clone())
-            .unwrap_or_default();
-        let counts = super::files::edit_counts(t).filter(|(a, d)| *a > 0 || *d > 0);
-        let failed = (state == ToolState::Error).then(|| failure(t));
-        let tail = if running && t.tool_kind == ToolKind::Shell {
-            let cmd = split_cd(&words.full).map_or(words.full.as_str(), |c| c.1);
-            let line = cmd.trim_start().lines().next().unwrap_or("").to_string();
-            (!line.is_empty() && line != words.text).then_some(line)
-        } else {
-            None
-        };
-        let took = match state {
-            ToolState::Done | ToolState::Error => step_ms(t),
-            ToolState::Running => t.at.map_or(0, |at| {
-                // The clock ticks once a second while it is drawn (`keep_step_clock`).
-                self.keep_step_clock(cx);
-                (wraithgrid_chat::now_ms() - at).max(0)
-            }),
-            _ => 0,
-        };
-        let time = (took >= SHOW_TIME_MS).then(|| {
-            // `.ct-time`: 12px `--fa`, tabular figures, 12px from what comes before.
-            div()
-                .flex_none()
-                .ml(px(12.))
-                .text_size(px(12.))
-                .text_color(fa)
-                .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
-                .child(format_duration(took as f64))
-        });
-        let state_el = {
-            // `ToolCard.tsx`: only what needs a look says something; done says nothing.
-            // `.ct-state`: 12px, 12px from the text, `--fa`; red when it failed or was denied,
-            // amber while it waits; a failed step says its exit code ("exit 1").
-            let failed_label = failed.as_ref().map(|f| f.0.clone()).unwrap_or_default();
-            let (text, color) = match state {
-                ToolState::Running => ("", fa),
-                ToolState::Waiting => ("Needs approval", theme.warning),
-                ToolState::Stopped => ("stopped", fa),
-                ToolState::Denied => ("denied", theme.danger),
-                ToolState::Error => (failed_label.as_str(), theme.danger),
-                ToolState::Done => ("", fa),
-            };
-            // A mark is an icon (`IconCheck` / `IconClose`), a state is a word.
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_1()
-                .when(!text.is_empty(), |d| d.ml(px(12.)))
-                .text_size(px(12.))
-                .text_color(color)
-                .child(text.to_string())
-        };
-        let decided = match t.approval.as_ref().and_then(|a| a.decided) {
-            Some(ApprovalDecision::Allow) => Some("allowed"),
-            Some(ApprovalDecision::Always) => Some("always allowed"),
-            _ => None,
-        };
-        let head_key = key.clone();
-        let head_group = SharedString::from(format!("toolg-{}", t.id));
-        let header = div()
-            .id(SharedString::from(format!("toolh-{}", t.id)))
-            .group(head_group.clone())
-            .role(Role::Button)
-            .aria_label(format!("{name} {subtitle}"))
-            .when(has_body, |d| d.aria_expanded(open))
-            // `.ct-h`: 4px × `--dens` 8px, 13px/20px, radius 7; hover `--fill`; the whole
-            // command or path as its title.
-            .py(px(4. * dens))
-            .px(px(8.))
-            .rounded(px(7.))
-            .flex()
-            .items_center()
-            .text_size(px(13.))
-            .line_height(px(20.))
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
-            })
-            .when(has_body, |d| {
-                d.cursor_pointer()
-                    .hover(move |d| d.bg(fill))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&head_key, cx)))
-            })
-            // `--verb`: the step's word in a 68px column, so the subjects line up; the
-            // timeline's dot is the step's mark (no kind icon, `ToolCard.tsx`).
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(68.))
-                    .truncate()
-                    .text_color(if state == ToolState::Error {
-                        theme.danger
-                    } else {
-                        fa
-                    })
-                    // `.ct-name.sweep`: light passes over the running step's word.
-                    .map(|d| {
-                        if state == ToolState::Running && !self.has_hits(ix, TOOL_VERB) {
-                            d.child(super::working::shimmer_label(
-                                verb,
-                                SharedString::from(format!("verb-{}", t.id)),
-                                cx,
-                            ))
-                        } else {
-                            d.child(self.marked(ix, TOOL_VERB, name, cx))
-                        }
-                    }),
-            )
-            // `.ct-what`: the text, "in <dir>" and `+N −M`, 10px apart.
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            // `.ct-sub`: 12px mono in `--mu`; `--tx` while it runs or is open.
-                            .when(t.tool_kind != ToolKind::Todo, |d| {
-                                d.font_family(crate::fonts::MONO).text_size(px(12.))
-                            })
-                            .text_color(if open || running {
-                                theme.foreground
-                            } else {
-                                theme.muted_foreground
-                            })
-                            .child(self.marked(ix, TOOL_SUBTITLE, subtitle, cx)),
-                    )
-                    // `.ct-dir`: 12px `--fa`, at most 45% of the row.
-                    .when(!dir.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .flex_shrink(1.)
-                                .min_w_0()
-                                .max_w(relative(0.45))
-                                .truncate()
-                                .text_size(px(12.))
-                                .text_color(fa)
-                                .child(format!("in {dir}")),
-                        )
-                    })
-                    // `.ct-dif`: 12px/20px mono, 6px apart; added `--dadd`, removed `--ddel`.
-                    .when_some(counts, |d, (add, del)| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .flex()
-                                .gap(px(6.))
-                                .font_family(crate::fonts::MONO)
-                                .text_size(px(12.))
-                                .line_height(px(20.))
-                                .when(add > 0, |d| {
-                                    d.child(
-                                        div().text_color(theme.success).child(format!("+{add}")),
-                                    )
-                                })
-                                .when(del > 0, |d| {
-                                    d.child(div().text_color(theme.danger).child(format!("−{del}")))
-                                }),
-                        )
-                    }),
-            )
-            .when_some(decided, |d, s| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(s),
-                )
-            })
-            .child(state_el)
-            .children(time)
-            // Something to open: the chevron (`IconChevron`), turned while open.
-            // `.ct-chev`: shown while the row is pointed at or open.
-            .when(has_body, |d| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .ml(px(6.))
-                        .opacity(if open { 1. } else { 0. })
-                        .group_hover(head_group.clone(), |s| s.opacity(1.))
-                        .child(super::ic::chevron(
-                            format!("{}-toolchev-{}", self.pane_id, t.id),
-                            open,
-                            12.,
-                            fa,
-                        )),
-                )
-            })
-            // `.ct-nochev`: rows with nothing to open keep the chevron's 18px.
-            .when(!has_body, |d| d.child(div().flex_none().w(px(18.))));
-        // `.ct-live` / `.ct-why`: under the verb column (8px + 68px), one line, while closed:
-        // the running command (11.5px/18px mono `--fa`, fading in) and why a step failed
-        // (12px/18px mono `--err`).
-        let under = |id: String, text: String, size: f32, color: Hsla| {
-            div()
-                .id(SharedString::from(id))
-                .pl(px(8. + 68.))
-                .pr(px(8.))
-                .pb(px(4. * dens))
-                .mt(px(-2.))
-                .truncate()
-                .font_family(crate::fonts::MONO)
-                .text_size(px(size))
-                .line_height(px(18.))
-                .text_color(color)
-                .child(text)
-        };
-        let live_line = tail.filter(|_| !open).map(|line| {
-            crate::motion::fade_in(
-                under(format!("toollive-{}", t.id), format!("$ {line}"), 11.5, fa),
-                SharedString::from(format!("toollive-in-{}", t.id)),
-                300,
-            )
-        });
-        let why = failed
-            .as_ref()
-            .map(|f| f.1.clone())
-            .filter(|w| !w.is_empty() && !open)
-            .map(|w| under(format!("toolwhy-{}", t.id), w, 12., theme.danger));
-        // A task's result, closed: its first line, which opens the card.
-        let peek = t.result.as_ref().filter(|_| !open).map(|r| {
-            let open_key = key.clone();
-            div()
-                .id(SharedString::from(format!("toolr-{}", t.id)))
-                // `.ct-res`: under the verb column (8px + 68px), 12px/18px `--fa`.
-                .pl(px(8. + 68.))
-                .pr(px(8.))
-                .pb(px(4.))
-                .mt(px(-2.))
-                .truncate()
-                .text_size(px(12.))
-                .line_height(px(18.))
-                .cursor_pointer()
-                .text_color(if r.ok {
-                    crate::theme::faint(cx)
-                } else {
-                    theme.danger
-                })
-                .child(plain_first_line(&r.text))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&open_key, cx)))
-        });
-        // Kept while the body folds shut (`motion::reveal`).
-        let fold = format!("{}-tool-{}", self.pane_id, t.id);
-        // What "Copy step" copies: the command, then what it printed.
-        let copy_text = [
-            match (&t.preview, t.tool_kind) {
-                (Some(ToolPreview::Code { text }), ToolKind::Shell) => text.clone(),
-                _ => String::new(),
-            },
-            t.output
-                .clone()
-                .filter(|_| t.tool_kind != ToolKind::Todo || t.is_error)
-                .unwrap_or_default(),
-        ]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-        let body = crate::motion::folding(fold.clone(), open).then(|| {
-            let preview = t.preview.as_ref().map(|p| self.preview(&t.id, p, cx));
-            // A task list's own answer says nothing the list doesn't.
-            let output = t
-                .output
-                .as_ref()
-                .filter(|o| !o.trim().is_empty())
-                .filter(|_| t.tool_kind != ToolKind::Todo || t.is_error)
-                .map(|o| {
-                    div()
-                        .id(SharedString::from(format!("out-{}", t.id)))
-                        .max_h(px(320.))
-                        .overflow_y_scroll()
-                        .p_2()
-                        .rounded_md()
-                        .bg(theme.secondary)
-                        .font_family(crate::terminal::mono(cx))
-                        .text_size(px(super::ic::code_size(12.)))
-                        .when(t.is_error, |d| d.text_color(theme.danger))
-                        .child(self.marked(ix, TOOL_OUTPUT, o.clone(), cx))
-                });
-            let result = t.result.as_ref().map(|r| {
-                let state = self.markdown(&format!("res:{}", t.id), &r.text, cx);
-                let width = self.md_width(&format!("res:{}", t.id));
-                div()
-                    .relative()
-                    .text_sm()
-                    .when(!r.ok, |d| d.text_color(theme.danger))
-                    .child(
-                        super::ic::md(TextView::new(&state), &r.text, cx)
-                            .selectable(true)
-                            .code_block_actions({
-                                let hover = SharedString::from(format!("toold-{}", t.id));
-                                let w = width.get();
-                                move |block, _, cx| {
-                                    code_copy(
-                                        block.code(),
-                                        block.lang(),
-                                        Some(hover.clone()),
-                                        w,
-                                        cx,
-                                    )
-                                }
-                            }),
-                    )
-                    .child(measure_width(width))
-            });
-            // `.ct-det > .md-copy`: "Copy step" in the details' top corner (5px, 6px) on
-            // their fill, shown while they are pointed at; a tick once copied.
-            let group = SharedString::from(format!("toold-{}", t.id));
-            let copy_key = format!("step:{}", t.id);
-            let copied = self.x.copied.as_deref() == Some(copy_key.as_str());
-            let copy = (!copy_text.is_empty()).then(|| {
-                self.answer_tool(format!("copystep-{}", t.id), "Copy step", "", false, cx)
-                    .absolute()
-                    .top(px(5.))
-                    .right(px(6.))
-                    .bg(crate::theme::chat_colors(cx).code_block)
-                    .when(!copied, |d| {
-                        d.opacity(0.).group_hover(group.clone(), |d| d.opacity(1.))
-                    })
-                    .when(copied, |d| {
-                        d.child(crate::motion::pop_in(
-                            super::ic::ic("Check", 14., theme.success),
-                            SharedString::from(format!("copiedstep-{}", t.id)),
-                            300,
-                        ))
-                    })
-                    .when(!copied, |d| d.child(super::ic::ic("Copy", 14., fa)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
-                        this.flash_copied(copy_key.clone(), cx);
-                    }))
-            });
-            div()
-                .group(group.clone())
-                .relative()
-                .px_2()
-                .pb_2()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .children(preview)
-                .children(output)
-                .children(result)
-                .children(copy)
-        });
-        div()
-            .flex()
-            .flex_col()
-            .child(header)
-            .children(live_line)
-            .children(why)
-            .children(peek)
-            .children(crate::motion::reveal(fold, open, move || {
-                div().children(body.map(|b| b.pl(px(30.))))
-            }))
-            .into_any_element()
+            .unwrap_or_default()
     }
-
-    /// The question over the box while the agent waits to run a tool (`ApprovalBar`).
-    pub(super) fn approval_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let t = self.pending_tool()?;
-        let a = t.approval.clone()?;
-        let theme = cx.theme().clone();
-        // A proposed plan: the plan card above shows it; approving it leaves plan mode.
-        let is_plan = super::plan::is_plan_tool(&t.name);
-        let preview = t
-            .preview
-            .as_ref()
-            .filter(|p| !is_plan && !matches!(p, ToolPreview::Todos { .. }))
-            .map(|p| self.preview(&format!("ask-{}", t.id), p, cx));
-        let (verb, what, sub, yes, no) = if is_plan {
-            (
-                "Approve the ",
-                "plan?".to_string(),
-                "It leaves plan mode and starts on it.".to_string(),
-                "Approve",
-                "Keep planning",
-            )
-        } else {
-            (
-                "Allow ",
-                format!("{}?", t.name),
-                t.subtitle.clone(),
-                "Allow",
-                "Deny",
-            )
-        };
-        let button = |id: String, label: &'static str, primary: bool| {
-            div()
-                .id(SharedString::from(id))
-                .a11y_button(label)
-                .h(px(32.))
-                .px_3()
-                .flex()
-                .items_center()
-                .rounded_lg()
-                .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
-                // The solid button: near-white on dark, near-black on light (`--solid`).
-                .when(primary, |d| {
-                    d.bg(theme.foreground)
-                        .text_color(theme.background)
-                        .hover(|d| d.opacity(0.9))
-                })
-                .when(!primary, |d| {
-                    d.text_color(theme.muted_foreground)
-                        .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
-                })
-                .child(label)
-        };
-        let (allow, always, deny) = (a.req_id.clone(), a.req_id.clone(), a.req_id.clone());
-        Some(
-            div()
-                .id(SharedString::from(format!("ask-{}", self.pane_id)))
-                .role(Role::AlertDialog)
-                .aria_label(format!("{verb}{what}"))
-                .mb_2()
-                .p_3()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .rounded(px(16.))
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.popover)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .text_sm()
-                        .child(div().flex_none().child(super::ic::ic(
-                            if is_plan {
-                                "List"
-                            } else {
-                                super::ic::tool_icon(t.tool_kind)
-                            },
-                            15.,
-                            theme.warning,
-                        )))
-                        .child(
-                            div()
-                                .flex_none()
-                                .child(verb)
-                                .child(div().font_weight(FontWeight::SEMIBOLD).child(what))
-                                .flex(),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(theme.muted_foreground)
-                                .child(sub),
-                        ),
-                )
-                .children(preview)
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(button(format!("allow-{}", a.req_id), yes, true).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.approve(allow.clone(), ApprovalDecision::Allow, cx)
-                            }),
-                        ))
-                        .when(a.can_always, |d| {
-                            d.child(
-                                button(format!("always-{}", a.req_id), "Always allow", false)
-                                    .tooltip(|window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(
-                                            "Allow, and remember it the way the agent suggests",
-                                        )
-                                        .build(window, cx)
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.approve(always.clone(), ApprovalDecision::Always, cx)
-                                    })),
-                            )
-                        })
-                        .child(div().flex_1())
-                        .child(button(format!("deny-{}", a.req_id), no, false).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.approve(deny.clone(), ApprovalDecision::Deny, cx)
-                            }),
-                        )),
-                )
-                .into_any_element(),
-        )
+    fn card_width(&self) -> f32 {
+        self.box_w.get()
     }
 }
 

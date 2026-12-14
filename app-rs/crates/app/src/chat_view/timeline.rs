@@ -2,6 +2,7 @@
 //! hairline down the gutter, one dot per step (grey done, red failed or denied, amber asked,
 //! green blinking while it runs), and "Ran 3 commands" as a hollow node that opens the run.
 
+use super::cards::CardHost as _;
 use super::steps::{RowPlan, RunHead};
 use super::ChatView;
 use gpui_kit::component::ActiveTheme as _;
