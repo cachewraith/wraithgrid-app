@@ -29,9 +29,11 @@ if [ "$1" = "auth" ]; then
   esac
   exit 0
 fi
-# `claude mcp …` (list, add-json, get, remove), state in the config dir: tests/fixtures/fake-mcp.mjs.
+# `claude mcp …`: the Node fake (fake-mcp.mjs) went with the TypeScript tree (#211); it is at
+# the react-reference-2.16 tag.
 if [ "$1" = "mcp" ]; then
-  exec node "$(dirname "$0")/fake-mcp.mjs" claude "$@"
+  echo "fake-claude: no fake for 'claude mcp' (fake-mcp.mjs is at tag react-reference-2.16)" >&2
+  exit 1
 fi
 # `claude plugin …`: one mod that toggles (state kept in the config dir) and one that fails.
 if [ "$1" = "plugin" ]; then

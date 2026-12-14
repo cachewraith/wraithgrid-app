@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stand-in for `claude -p --input-format stream-json --output-format stream-json …` in E2E
-# tests of the chat view: the protocol shapes of tests/fixtures/claude-chat.ndjson, scripted.
+# tests of the chat view: the protocol shapes of app-rs/crates/chat/tests/fixtures/claude-chat.ndjson, scripted.
 # "run it" asks to run a Bash tool and waits for the approval; "ask me" asks two questions
 # (AskUserQuestion) and says what was picked; "in background" starts a Bash
 # job that outlives the turn and reports back 2s later (claude-background.ndjson's shapes);
@@ -28,7 +28,7 @@ commands='[{"name":"product-management:brainstorm","description":"(product-manag
 n=0
 say() { printf '%s\n' "$1"; }
 field() { sed -E "s/.*\"$1\":\"([^\"]*)\".*/\\1/" <<<"$2"; }
-# Limits and usage in the shapes real claude 2.1.306 sends (tests/fixtures/claude-usage.ndjson).
+# Limits and usage in the shapes real claude 2.1.306 sends (app-rs/crates/chat/tests/fixtures/claude-usage.ndjson).
 result() {
   local now; now=$(date +%s)
   local five="${1:-0.42}"
