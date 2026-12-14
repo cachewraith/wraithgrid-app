@@ -3358,15 +3358,19 @@ impl Shell {
         }
     }
 
-    /// Empty space that moves the window; a double-click maximizes, as a title bar does. What
+    /// Empty space that moves the window; a double-click maximizes, as a title bar does (on
+    /// macOS it does what System Settings says: zoom, fill, minimize or nothing, #217). What
     /// sits on it occludes it, so its buttons never move the window (and on Windows the hit
     /// test sees them, not the drag area).
     fn drag_area(&self, el: Stateful<Div>) -> Stateful<Div> {
         let zoom = self.chrome != Chrome::Tiling;
+        let mac = self.chrome == Chrome::Mac;
         el.window_control_area(WindowControlArea::Drag)
             .on_mouse_down(MouseButton::Left, move |event, window, _| {
                 if event.click_count == 2 {
-                    if zoom {
+                    if mac {
+                        window.titlebar_double_click();
+                    } else if zoom {
                         window.zoom_window();
                     }
                 } else {
@@ -3520,7 +3524,9 @@ impl Shell {
             .flex()
             .items_center()
             .gap(z(8.))
-            .pl(if mac {
+            // The native traffic lights' room (12px in, three 14px buttons); full screen
+            // hides them, so the name moves back to the edge (#217).
+            .pl(if mac && !window.is_fullscreen() {
                 DefiniteLength::from(px(80.))
             } else {
                 DefiniteLength::from(z(12.))
