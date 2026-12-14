@@ -489,12 +489,67 @@ pub fn pop_in(child: impl IntoElement, id: impl Into<ElementId>, ms: u64) -> Any
 /// text's gradient is 2.5 words wide (`background-size: 250%`), its bright band 35%–65% of
 /// that, and it moves from `background-position: 100%` to `-150%`, repeating; so the band's
 /// centre runs from −0.25 to 3.5 words, with a copy 2.5 words behind it.
-pub fn sweep_at(p: f32, t: f32) -> f32 {
+#[cfg(test)]
+fn sweep_at(p: f32, t: f32) -> f32 {
+    band_at(p, t, 0.375)
+}
+
+/// `sweep_at` for a bright band `half` words wide on each side of its centre (`sch-sweep`'s
+/// 35%–65% of the gradient: 0.375; `ab-sweep`'s 40%–60%: 0.25).
+fn band_at(p: f32, t: f32, half: f32) -> f32 {
     let center = -0.25 + 3.75 * t;
     [center - 2.5, center, center + 2.5]
         .iter()
-        .map(|c| (1. - (p - c).abs() / 0.375).max(0.))
+        .map(|c| (1. - (p - c).abs() / half).max(0.))
         .fold(0., f32::max)
+}
+
+/// `word` lit by the band at `t`: one colour per character, from `base` to `lit`.
+fn lit_word(word: &SharedString, t: f32, half: f32, base: Hsla, lit: Hsla) -> StyledText {
+    let n = word.chars().count().max(1);
+    let mut at = 0;
+    let runs = word
+        .chars()
+        .enumerate()
+        .map(|(i, c)| {
+            let r = at..at + c.len_utf8();
+            at = r.end;
+            let k = band_at((i as f32 + 0.5) / n as f32, t, half);
+            let style = HighlightStyle {
+                color: Some(mix(base, lit, k)),
+                ..Default::default()
+            };
+            (r, style)
+        })
+        .collect::<Vec<_>>();
+    StyledText::new(word.clone()).with_highlights(runs)
+}
+
+/// A status word with the light passing over it (`.ab-sweep`: `--fa` with a `--tx` band,
+/// `chat-shimmer` 2s linear, forever): About while it checks, downloads or installs. With
+/// motion off the word stands still in `--fa`, as the stopped gradient leaves it.
+pub fn shimmer<E>(
+    el: E,
+    id: impl Into<ElementId>,
+    word: impl Into<SharedString>,
+    fa: Hsla,
+    tx: Hsla,
+) -> AnyElement
+where
+    E: ParentElement + Styled + IntoElement + 'static,
+{
+    let word: SharedString = word.into();
+    if ms(2000).is_none() {
+        return el.text_color(fa).child(word).into_any_element();
+    }
+    looping(
+        el.text_color(fa),
+        id,
+        2000,
+        0.,
+        |t| t,
+        move |el, t| el.child(lit_word(&word, t, 0.25, fa, tx)),
+    )
 }
 
 /// "Working" / "Background" with a light sweeping across it (`.sch-st.working`: the word in
@@ -524,25 +579,7 @@ where
         1800,
         0.,
         |t| t,
-        move |el, t| {
-            let n = word.chars().count().max(1);
-            let mut at = 0;
-            let runs = word
-                .chars()
-                .enumerate()
-                .map(|(i, c)| {
-                    let r = at..at + c.len_utf8();
-                    at = r.end;
-                    let k = sweep_at((i as f32 + 0.5) / n as f32, t);
-                    let style = HighlightStyle {
-                        color: Some(mix(base, lit, k)),
-                        ..Default::default()
-                    };
-                    (r, style)
-                })
-                .collect::<Vec<_>>();
-            el.child(StyledText::new(word.clone()).with_highlights(runs))
-        },
+        move |el, t| el.child(lit_word(&word, t, 0.375, base, lit)),
     )
 }
 
@@ -576,6 +613,11 @@ mod tests {
             let k = sweep_at(0.3, i as f32 / 100.);
             assert!((0. ..=1.).contains(&k));
         }
+        // About's `ab-sweep` band is narrower: dark 0.3 words off its centre, where the
+        // sidebar's is still lit.
+        assert!((super::band_at(0.5, 0.2, 0.25) - 1.).abs() < 1e-4);
+        assert_eq!(super::band_at(0.8, 0.2, 0.25), 0.);
+        assert!(sweep_at(0.8, 0.2) > 0.);
     }
 
     #[test]

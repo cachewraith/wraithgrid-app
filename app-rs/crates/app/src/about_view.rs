@@ -2,6 +2,8 @@
 //! (Download · Verify · Ready · Restart), and What's new: the versions beside the chosen one's
 //! notes, New as cards and Fixed as a list. The update itself is the window's (`Shell`'s
 //! updater, the same one the title bar button drives); this view shows it and asks it.
+//! Motion as 2.16: the status sweeps while it checks, downloads or installs, the version list
+//! stays in view while the notes scroll, picked notes fade in; narrow, it stacks.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -30,6 +32,9 @@ const WHATS_NEW: &str = include_str!("../../../../docs/WHATS-NEW.md");
 /// Unauthenticated GitHub API calls are limited to 60 an hour: repeated clicks wait.
 const MIN_CHECK_INTERVAL: Duration = Duration::from_secs(30);
 const STEPS: [&str; 4] = ["Download", "Verify", "Ready", "Restart"];
+/// `@container main (max-width: 760px)`: Settings' 220px nav and 88px of padding around
+/// About, so About itself at 760 - 308 or less.
+const NARROW: f32 = 760. - 220. - 88.;
 
 fn notes_file() -> PathBuf {
     current_user_data_dir().join("release-notes.json")
@@ -152,6 +157,8 @@ pub struct AboutView {
     later: bool,
     last_check: Option<Instant>,
     markdown: HashMap<String, Entity<TextViewState>>,
+    /// About's width last frame, for its narrow layout.
+    width: crate::page::PageWidth,
     _observe: Option<Subscription>,
 }
 
@@ -181,8 +188,14 @@ impl AboutView {
             later: false,
             last_check: None,
             markdown: HashMap::new(),
+            width: crate::page::PageWidth::default(),
             _observe: observe,
         }
+    }
+
+    /// About is narrow (`@container main (max-width: 760px)`).
+    fn narrow(&self) -> bool {
+        self.width.get() <= NARROW
     }
 
     fn state(&self, cx: &App) -> UpdateState {
@@ -244,13 +257,18 @@ impl AboutView {
         let mut steps: Option<Div> = None;
         let mut failed = false;
         let mut headlines: Option<(String, Vec<String>)> = None;
+        let narrow = self.narrow();
         let acct = crate::theme::accent(cx);
         let ok = |t: String| status_line("Check", theme.success, t);
         let warn = |t: String| status_line("Warn", theme.warning, t);
         let target: Option<String>;
         let status: Div = match state {
             UpdateState::Downloading {
-                version, percent, ..
+                version,
+                percent,
+                done,
+                total,
+                ..
             } => {
                 target = Some(version.clone());
                 // The file is checked against SHA256SUMS once it's all here: the Verify step.
@@ -263,36 +281,55 @@ impl AboutView {
                         .into_any_element(),
                 );
                 let pct = *percent;
-                steps = Some(steps_row(
-                    if verifying { 1 } else { 0 },
-                    false,
-                    pct,
-                    |i| match i {
-                        0 => format!("{pct}%"),
-                        1 if verifying => "checking…".into(),
-                        _ => String::new(),
+                let size = download_detail(pct, *done, *total);
+                // `role=progressbar` around the steps, 0–100.
+                steps = Some(
+                    div().child(
+                        div()
+                            .id("ab-progress")
+                            .role(Role::ProgressIndicator)
+                            .aria_label(format!("Downloading {version}"))
+                            .aria_min_numeric_value(0.)
+                            .aria_max_numeric_value(100.)
+                            .aria_numeric_value(pct as f64)
+                            .child(steps_row(
+                                if verifying { 1 } else { 0 },
+                                false,
+                                pct,
+                                |i| match i {
+                                    0 => size.clone(),
+                                    1 if verifying => "checking…".into(),
+                                    _ => String::new(),
+                                },
+                                narrow,
+                                cx,
+                            )),
+                    ),
+                );
+                sweeping(
+                    if verifying {
+                        "Checking the download".to_string()
+                    } else {
+                        format!("Downloading {version}")
                     },
                     cx,
-                ));
-                plain(if verifying {
-                    "Checking the download".to_string()
-                } else {
-                    format!("Downloading {version}")
-                })
+                )
             }
             UpdateState::Ready { release, .. } => {
                 target = Some(release.version.clone());
+                // `.ab-in`: Later and Restart now rise in once it's ready (350ms).
                 if !self.later {
-                    buttons.push(
-                        btn("upd-later", "Later", None, Btn::Ghost, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
+                    buttons.push(ab_in(
+                        btn("upd-later", "Later", None, Btn::Ghost, cx).on_click(cx.listener(
+                            |this, _, _, cx| {
                                 this.later = true;
                                 cx.notify();
-                            }))
-                            .into_any_element(),
-                    );
+                            },
+                        )),
+                        "ab-in-later",
+                    ));
                 }
-                buttons.push(
+                buttons.push(ab_in(
                     btn(
                         "upd-restart",
                         "Restart now",
@@ -302,10 +339,10 @@ impl AboutView {
                     )
                     .on_click(
                         cx.listener(|this, _, _, cx| this.with_shell(cx, |s, cx| s.run_update(cx))),
-                    )
-                    .into_any_element(),
-                );
-                steps = Some(steps_row(2, true, 100, checked, cx));
+                    ),
+                    "ab-in-restart",
+                ));
+                steps = Some(steps_row(2, true, 100, checked, narrow, cx));
                 ok(if self.later {
                     format!(
                         "{} is downloaded. Restart when you are ready.",
@@ -320,10 +357,11 @@ impl AboutView {
             }
             UpdateState::Installing(version) => {
                 target = Some(version.clone());
-                steps = Some(steps_row(3, false, 100, checked, cx));
-                plain(format!(
-                    "Installing {version}. Wraithgrid restarts when it is done."
-                ))
+                steps = Some(steps_row(3, false, 100, checked, narrow, cx));
+                sweeping(
+                    format!("Installing {version}. Wraithgrid restarts when it is done."),
+                    cx,
+                )
             }
             UpdateState::Failed { release, error } => {
                 target = Some(release.version.clone());
@@ -353,7 +391,7 @@ impl AboutView {
             }
             UpdateState::Checking => {
                 target = None;
-                plain("Checking GitHub for a newer release…".into())
+                sweeping("Checking GitHub for a newer release…".into(), cx)
             }
             UpdateState::Idle => {
                 target = None;
@@ -457,6 +495,8 @@ impl AboutView {
             .id("updates")
             .role(Role::Group)
             .aria_label("Updates")
+            .relative()
+            .child(self.width.measure_at(&[NARROW]))
             // `.ab-upd`: 24 26 18, radius 12, the text colour at 4%, no border.
             .pt(z(24.))
             .px(z(26.))
@@ -496,7 +536,10 @@ impl AboutView {
                                     }),
                             )
                             .child(
+                                // `.ab-state`: `role=status` (GPUI has no `aria-live`).
                                 status
+                                    .id("ab-state")
+                                    .role(Role::Status)
                                     .min_h(z(24.))
                                     .mt(z(8.))
                                     .text_size(z(14.5))
@@ -533,12 +576,12 @@ impl AboutView {
                                 .text_color(fa)
                                 .child(format!("In {version}")),
                         )
-                        // `.ab-in-ver ul`: two columns, 14px 500, no bullets.
+                        // `.ab-in-ver ul`: two columns (narrow, one), 14px 500, no bullets.
                         .child(
                             div()
                                 .mt(z(8.))
                                 .grid()
-                                .grid_cols(2)
+                                .grid_cols(if narrow { 1 } else { 2 })
                                 .gap_x(z(24.))
                                 .gap_y(z(6.))
                                 .text_size(z(14.))
@@ -631,6 +674,7 @@ impl AboutView {
     fn whats_new(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let entries = self.entries();
+        let narrow = self.narrow();
         let acct = crate::theme::accent(cx);
         let fa = theme.muted_foreground.opacity(0.72);
         let (fill, fill2) = (
@@ -686,14 +730,17 @@ impl AboutView {
                             )
                         }),
                 )
-                .child(
-                    div()
-                        .text_size(z(12.5))
-                        .truncate()
-                        .text_color(fa)
-                        .child(title),
-                )
-                .when(!tip.is_empty(), |d| {
+                // Narrow, the versions go in a row without their titles.
+                .when(!narrow, |d| {
+                    d.child(
+                        div()
+                            .text_size(z(12.5))
+                            .truncate()
+                            .text_color(fa)
+                            .child(title),
+                    )
+                })
+                .when(!tip.is_empty() && !narrow, |d| {
                     d.tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                     })
@@ -746,10 +793,60 @@ impl AboutView {
         });
         let page_version = sel_version.clone();
         let tx = theme.foreground;
-        // `.ab-wn`: a 22px heading 18px above the split (210px versions, 36 apart).
+        // `.ab-vl`: the versions and the GitHub link; narrow, in a wrapping row.
+        let versions = div()
+            .flex()
+            .when(narrow, |d| d.flex_row().flex_wrap())
+            .when(!narrow, |d| d.flex_col())
+            .gap(z(2.))
+            .children(list)
+            .child(
+                div()
+                    .id("ab-all")
+                    .a11y_button("Release notes on GitHub")
+                    .mt(z(10.))
+                    .px(z(12.))
+                    .py(z(8.))
+                    .flex()
+                    .items_center()
+                    .gap(z(6.))
+                    .cursor_pointer()
+                    .text_size(z(12.5))
+                    .text_color(fa)
+                    .hover(move |d| d.text_color(tx))
+                    .children(crate::icons::react("Export", z(14.), fa))
+                    .child("Release notes on GitHub")
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_page(&page_version, cx))),
+            );
+        // `.ab-notes`: the picked version's notes fade in (`ab-in` 250ms).
+        let notes = crate::motion::rise(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .child(notes)
+                // `.ab-base`: 30px down, under a rule, 22px in.
+                .children(base.map(|b| {
+                    div()
+                        .mt(z(30.))
+                        .pt(z(22.))
+                        .border_t_1()
+                        .border_color(theme.foreground.opacity(0.08))
+                        .child(b)
+                })),
+            SharedString::from(format!("ab-notes-{sel_version}")),
+            250,
+            4.,
+            crate::motion::ui_ease(),
+        );
+        // `.ab-wn`: a 22px heading 18px above the split: 210px versions that stay in view
+        // (`position: sticky; top: 56px`), 36 apart; narrow, stacked 20 apart.
         div()
+            .relative()
             .flex()
             .flex_col()
+            .child(self.width.measure_at(&[NARROW]))
             .child(
                 div()
                     .mb(z(18.))
@@ -760,54 +857,22 @@ impl AboutView {
             .child(
                 div()
                     .flex()
-                    .items_start()
-                    .gap(z(36.))
-                    .child(
-                        div()
-                            .w(z(210.))
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_col()
-                            .gap(z(2.))
-                            .children(list)
-                            .child(
-                                div()
-                                    .id("ab-all")
-                                    .a11y_button("Release notes on GitHub")
-                                    .mt(z(10.))
-                                    .px(z(12.))
-                                    .py(z(8.))
+                    .when(narrow, |d| d.flex_col().gap(z(20.)))
+                    .when(!narrow, |d| d.gap(z(36.)))
+                    .map(|d| {
+                        if narrow {
+                            d.child(versions)
+                        } else {
+                            d.child(
+                                crate::sticky::sticky(z(56.), versions)
+                                    .w(z(210.))
+                                    .flex_shrink_0()
                                     .flex()
-                                    .items_center()
-                                    .gap(z(6.))
-                                    .cursor_pointer()
-                                    .text_size(z(12.5))
-                                    .text_color(fa)
-                                    .hover(move |d| d.text_color(tx))
-                                    .children(crate::icons::react("Export", z(14.), fa))
-                                    .child("Release notes on GitHub")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.open_page(&page_version, cx)
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .child(notes)
-                            // `.ab-base`: 30px down, under a rule, 22px in.
-                            .children(base.map(|b| {
-                                div()
-                                    .mt(z(30.))
-                                    .pt(z(22.))
-                                    .border_t_1()
-                                    .border_color(theme.foreground.opacity(0.08))
-                                    .child(b)
-                            })),
-                    ),
+                                    .flex_col(),
+                            )
+                        }
+                    })
+                    .child(notes),
             )
             .into_any_element()
     }
@@ -821,6 +886,7 @@ impl AboutView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
+        let narrow = self.narrow();
         let acct = crate::theme::accent(cx);
         let fa = theme.muted_foreground.opacity(0.72);
         let title = cap(if e.title.is_empty() {
@@ -832,7 +898,8 @@ impl AboutView {
         let intro = (!parts.intro.is_empty()).then(|| self.md(&parts.intro, cx));
         let cards: Vec<Div> = parts
             .added
-            .chunks(2)
+            // `.ab-cards`: two columns, one when narrow.
+            .chunks(if narrow { 1 } else { 2 })
             .map(|pair| {
                 let cells: Vec<Div> = pair
                     .iter()
@@ -864,7 +931,8 @@ impl AboutView {
                             )
                     })
                     .collect();
-                let lone = cells.len() == 1;
+                // A lone card in a two-column row keeps its column's width.
+                let lone = cells.len() == 1 && !narrow;
                 div()
                     .flex()
                     .gap(z(12.))
@@ -1023,6 +1091,44 @@ fn plain(text: String) -> Div {
     div().child(text)
 }
 
+/// `.ab-sweep`: the status while something is under way, with the light passing over it.
+fn sweeping(text: String, cx: &App) -> Div {
+    let theme = cx.theme();
+    let id = SharedString::from(format!("ab-sweep-{text}"));
+    div().child(crate::motion::shimmer(
+        div(),
+        id,
+        text,
+        theme.muted_foreground.opacity(0.72),
+        theme.foreground,
+    ))
+}
+
+/// `.ab-in`: rises 4px into place as it fades in (350ms, `--ui-ease`).
+fn ab_in(el: Stateful<Div>, id: &'static str) -> AnyElement {
+    crate::motion::rise(el, id, 350, 4., crate::motion::ui_ease())
+}
+
+/// "41.9 MB" (`fmtMB`): one decimal under 10 MB; None when the size isn't known.
+fn fmt_mb(bytes: u64) -> Option<String> {
+    (bytes > 0).then(|| {
+        let mb = bytes as f64 / 1_000_000.;
+        if bytes < 10_000_000 {
+            format!("{mb:.1} MB")
+        } else {
+            format!("{mb:.0} MB")
+        }
+    })
+}
+
+/// The Download step's detail: "18 MB / 42 MB" with a known size, else the percent.
+fn download_detail(percent: u8, done: u64, total: Option<u64>) -> String {
+    match total.and_then(fmt_mb) {
+        Some(size) => format!("{} / {size}", fmt_mb(done).unwrap_or_else(|| "0 MB".into())),
+        None => format!("{percent}%"),
+    }
+}
+
 /// `.ab-state` with its small icon (`IconCheck` in `--ok`, `IconWarn` in `--warn`,
 /// `IconArrowUp` in the accent).
 fn status_line(icon: &'static str, color: Hsla, text: String) -> Div {
@@ -1053,11 +1159,14 @@ fn steps_row(
     ready: bool,
     percent: u8,
     detail: impl Fn(usize) -> String,
+    narrow: bool,
     cx: &App,
 ) -> Div {
     let theme = cx.theme();
+    // `.ab-steps`: four columns, two when narrow.
     div()
-        .flex()
+        .grid()
+        .grid_cols(if narrow { 2 } else { 4 })
         .gap(z(12.))
         .children(STEPS.iter().enumerate().map(|(i, name)| {
             let done = i < at || (ready && i == at);
@@ -1077,7 +1186,6 @@ fn steps_row(
             // `--ok` once done), a 3px line (`--tx`, `--ok` once done) and a mono detail.
             let fa = theme.muted_foreground.opacity(0.72);
             div()
-                .flex_1()
                 .min_w(px(0.))
                 .flex()
                 .flex_col()
@@ -1097,7 +1205,17 @@ fn steps_row(
                         .when(done, |d| {
                             d.children(crate::icons::react("Check", z(14.), theme.success))
                         })
-                        .child(name.to_string()),
+                        // The step under way sweeps (`.ab-sweep` on its name).
+                        .when(on, |d| {
+                            d.child(crate::motion::shimmer(
+                                div(),
+                                SharedString::from(format!("ab-step-{name}")),
+                                *name,
+                                fa,
+                                theme.foreground,
+                            ))
+                        })
+                        .when(!on, |d| d.child(name.to_string())),
                 )
                 .child(
                     div()
@@ -1230,6 +1348,33 @@ mod tests {
         assert!(can_retry(
             "The update was cancelled or could not be installed."
         ));
+    }
+
+    #[test]
+    fn the_download_step_says_megabytes_when_the_size_is_known() {
+        use super::{download_detail, fmt_mb};
+        assert_eq!(fmt_mb(0), None);
+        assert_eq!(fmt_mb(8_430_000).as_deref(), Some("8.4 MB"));
+        assert_eq!(fmt_mb(41_900_000).as_deref(), Some("42 MB"));
+        assert_eq!(
+            download_detail(42, 17_598_000, Some(41_900_000)),
+            "18 MB / 42 MB"
+        );
+        assert_eq!(
+            download_detail(10, 920_000, Some(9_500_000)),
+            "0.9 MB / 9.5 MB"
+        );
+        // Nothing yet: "0 MB", as 2.16 says.
+        assert_eq!(download_detail(0, 0, Some(9_500_000)), "0 MB / 9.5 MB");
+        // No size from the server: the percent.
+        assert_eq!(download_detail(0, 1_000_000, None), "0%");
+        assert_eq!(download_detail(37, 1_000_000, Some(0)), "37%");
+    }
+
+    #[test]
+    fn narrow_as_2_16s_main_at_760() {
+        // About's own width, with Settings' nav and padding around it.
+        assert_eq!(super::NARROW, 452.);
     }
 
     #[test]

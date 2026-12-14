@@ -394,11 +394,51 @@ pub enum Progress {
 pub const MANUAL: &str =
     "This copy of Wraithgrid can’t update itself. Download the new version instead.";
 
-/// Downloads `url` to `dest`, reporting percent; a `cancel` that returns true stops it.
+/// How far a download is: About shows "18 MB / 42 MB" (`AboutView.tsx`), the bars the
+/// percent. `total` is None when the server sent no length (then `percent` stays 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DownloadProgress {
+    pub percent: u8,
+    pub done: u64,
+    pub total: Option<u64>,
+}
+
+/// Copies `reader` into `writer`, reporting after every chunk; a `cancel` that returns true
+/// stops it with "cancelled".
+fn copy_with_progress(
+    reader: &mut dyn Read,
+    writer: &mut dyn std::io::Write,
+    total: Option<u64>,
+    on_progress: &mut dyn FnMut(DownloadProgress),
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let total = total.filter(|t| *t > 0);
+    let mut buf = vec![0u8; 1 << 16];
+    let mut done: u64 = 0;
+    loop {
+        if cancel() {
+            return Err("cancelled".into());
+        }
+        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        done += n as u64;
+        on_progress(DownloadProgress {
+            percent: total.map_or(0, |t| (done * 100 / t).min(100) as u8),
+            done,
+            total,
+        });
+    }
+    Ok(())
+}
+
+/// Downloads `url` to `dest`, reporting progress; a `cancel` that returns true stops it.
 pub fn download(
     url: &str,
     dest: &Path,
-    on_progress: &mut dyn FnMut(u8),
+    on_progress: &mut dyn FnMut(DownloadProgress),
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -412,23 +452,7 @@ pub fn download(
         .and_then(|v| v.to_str().ok()?.parse().ok());
     let mut reader = response.into_body().into_reader();
     let mut file = std::fs::File::create(dest).map_err(|e| e.to_string())?;
-    let mut buf = vec![0u8; 1 << 16];
-    let mut done: u64 = 0;
-    loop {
-        if cancel() {
-            return Err("cancelled".into());
-        }
-        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        std::io::Write::write_all(&mut file, &buf[..n]).map_err(|e| e.to_string())?;
-        done += n as u64;
-        if let Some(t) = total.filter(|t| *t > 0) {
-            on_progress((done * 100 / t).min(100) as u8);
-        }
-    }
-    Ok(())
+    copy_with_progress(&mut reader, &mut file, total, on_progress, cancel)
 }
 
 /// Fetches a small text file (SHA256SUMS.txt) or the API answer.
@@ -467,7 +491,7 @@ pub fn fetch_update(
     kind: PackageKind,
     dir: &Path,
     user_agent: &str,
-    on_progress: &mut dyn FnMut(u8),
+    on_progress: &mut dyn FnMut(DownloadProgress),
     cancel: &dyn Fn() -> bool,
 ) -> Result<PathBuf, String> {
     let asset = asset_name(kind, &release.version, cfg!(target_arch = "aarch64")).ok_or(MANUAL)?;
@@ -551,6 +575,77 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::cmp::Ordering::*;
+
+    #[test]
+    fn a_download_reports_its_bytes_and_share() {
+        let data = vec![7u8; 150_000];
+        let mut out = Vec::new();
+        let mut seen = Vec::new();
+        copy_with_progress(
+            &mut data.as_slice(),
+            &mut out,
+            Some(150_000),
+            &mut |p| seen.push(p),
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(out, data);
+        // 64 KB chunks: 65536, 131072, 150000.
+        assert_eq!(seen.len(), 3);
+        assert_eq!(
+            seen[0],
+            DownloadProgress {
+                percent: 43,
+                done: 65_536,
+                total: Some(150_000)
+            }
+        );
+        assert_eq!((seen[2].percent, seen[2].done), (100, 150_000));
+
+        // No length from the server: bytes only, the share stays 0.
+        let mut seen = Vec::new();
+        copy_with_progress(
+            &mut data.as_slice(),
+            &mut Vec::new(),
+            None,
+            &mut |p| seen.push(p),
+            &|| false,
+        )
+        .unwrap();
+        assert!(seen.iter().all(|p| p.percent == 0 && p.total.is_none()));
+        assert_eq!(seen.last().unwrap().done, 150_000);
+        // A zero length counts as unknown, never a division by zero.
+        let mut last = None;
+        copy_with_progress(
+            &mut data.as_slice(),
+            &mut Vec::new(),
+            Some(0),
+            &mut |p| last = Some(p),
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(last.unwrap().total, None);
+    }
+
+    #[test]
+    fn a_cancelled_download_stops_before_writing_more() {
+        let data = vec![1u8; 200_000];
+        let mut out = Vec::new();
+        let calls = std::cell::Cell::new(0);
+        let err = copy_with_progress(
+            &mut data.as_slice(),
+            &mut out,
+            Some(200_000),
+            &mut |_| {},
+            &|| {
+                calls.set(calls.get() + 1);
+                calls.get() > 1
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err, "cancelled");
+        assert_eq!(out.len(), 65_536);
+    }
 
     fn v(s: &str) -> Version {
         parse_version(s).unwrap()
