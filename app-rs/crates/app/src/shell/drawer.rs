@@ -23,6 +23,18 @@ use crate::terminal::TerminalView;
 /// `DRAWER_HEIGHT_DEFAULT`, and at most this share of the pane (`DRAWER_MAX_SHARE`).
 const DRAWER_HEIGHT_DEFAULT: u32 = 280;
 const DRAWER_MAX_SHARE: f32 = 0.75;
+/// ArrowUp / ArrowDown on the grip change the height by this much (`KEY_STEP`).
+const KEY_STEP: f32 = 20.;
+
+/// The drawer's top edge being dragged (`.pdrawer-grip`).
+#[derive(Clone)]
+struct DrawerResize;
+
+impl Render for DrawerResize {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
 /// Stop sent and the job still runs this long after: Force stop is offered.
 pub(super) const FORCE_AFTER: Duration = Duration::from_secs(3);
 /// Between Force stop's SIGTERM and its SIGKILL.
@@ -132,6 +144,33 @@ impl Shell {
         true
     }
 
+    /// Saves a drawer's height (release, double-click, arrow keys).
+    fn set_drawer_height(&mut self, chat_id: &str, height: f32, cx: &mut Context<Self>) {
+        let id = chat_id.to_string();
+        self.update(cx, |c| {
+            if let Some(p) = c
+                .workspaces
+                .iter_mut()
+                .flat_map(|w| w.panes.iter_mut())
+                .find(|p| p.id == id)
+            {
+                let open = p.drawer.is_some_and(|d| d.open);
+                p.drawer = Some(PaneDrawer {
+                    open,
+                    height: height.round() as u32,
+                });
+            }
+        });
+        cx.notify();
+    }
+
+    /// The drag let go: the height it reached is saved, and the shell gets its new size once.
+    fn commit_drawer_drag(&mut self, cx: &mut Context<Self>) {
+        if let Some((id, h)) = self.drawer_drag.take() {
+            self.set_drawer_height(&id, h, cx);
+        }
+    }
+
     fn set_drawer_open(&mut self, chat_id: &str, open: bool, cx: &mut Context<Self>) {
         let id = chat_id.to_string();
         self.update(cx, |c| {
@@ -172,6 +211,7 @@ impl Shell {
         self.terminals.remove(&pty);
         self.stop_sent.remove(&pty);
         self.drawer_jobs.remove(&pty);
+        self.drawer_grips.remove(chat_id);
     }
 
     /// The trash icon (and closing the chat): the shell ends and the drawer hides.
@@ -276,7 +316,21 @@ impl Shell {
             .borrow()
             .get(&chat.id)
             .map_or(0., |b| f32::from(b.size.height));
-        let height = drawer_height(saved.height.min(DRAWER_HEIGHT_SAVED_MAX as u32), pane_h);
+        let clamp = move |h: f32| drawer_height(h.max(0.).round() as u32, pane_h);
+        let dragging = self
+            .drawer_drag
+            .as_ref()
+            .filter(|(id, _)| id == &chat.id)
+            .map(|(_, h)| *h);
+        let height = dragging.unwrap_or_else(|| {
+            drawer_height(saved.height.min(DRAWER_HEIGHT_SAVED_MAX as u32), pane_h)
+        });
+        let grip_focus = self
+            .drawer_grips
+            .entry(chat.id.clone())
+            .or_insert_with(|| cx.focus_handle())
+            .clone();
+        let grip_on = dragging.is_some() || grip_focus.is_focused(window);
         let ended = view.read(cx).ended().is_some();
         let remote = self.machine_of_pane(&pty).is_some();
         let job = self.drawer_jobs.contains_key(&pty);
@@ -289,7 +343,7 @@ impl Shell {
                 .id(SharedString::from(bid))
                 .a11y_button(tip.clone())
                 .flex_none()
-                .size(z(22.))
+                .size(z(24.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -307,7 +361,7 @@ impl Shell {
                 .id(SharedString::from(bid))
                 .a11y_button(tip.clone())
                 .flex_none()
-                .h(z(22.))
+                .h(z(24.))
                 .px(z(8.))
                 .flex()
                 .items_center()
@@ -324,21 +378,24 @@ impl Shell {
                 .child(small(Glyph::Stop, color, p.bg))
                 .child(label)
         };
+        // `.pdrawer-bar`: 28px, padding 0 6 0 14, 11.5px `--fa`, 24px buttons 2px apart.
         let bar = div()
             .flex_none()
-            .h(z(30.))
-            .px(z(10.))
+            .h(z(28.))
+            .pl(z(14.))
+            .pr(z(6.))
             .flex()
             .items_center()
-            .gap(z(4.))
-            .border_t_1()
-            .border_color(p.line)
+            .gap(z(2.))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(z(12.))
-                    .text_color(p.mu)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(z(11.5))
+                    .text_color(p.fa)
                     .child(if ended {
                         "Terminal · the shell ended".to_string()
                     } else {
@@ -391,15 +448,98 @@ impl Shell {
                     cx.notify();
                 }))
             });
+        // `.pdrawer-grip`: a 6px strip over the top hairline; the line turns `--line2` while
+        // hovered, focused or held. Drag (180px … 75% of the pane, saved on release),
+        // double-click back to 280, ArrowUp / ArrowDown by 20px.
+        let grip = {
+            let (up_id, dbl_id) = (chat.id.clone(), chat.id.clone());
+            let group: SharedString = format!("drawer-grip-{}", chat.id).into();
+            div()
+                .id(SharedString::from(format!("drawer-grip-{}", chat.id)))
+                .group(group.clone())
+                .role(Role::Splitter)
+                .aria_label("Resize the terminal")
+                .track_focus(&grip_focus)
+                .absolute()
+                .top(px(-1.))
+                .left_0()
+                .right_0()
+                .h(px(6.))
+                .cursor_row_resize()
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(
+                        "Drag to resize, double-click to reset",
+                    )
+                    .build(window, cx)
+                })
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(1.))
+                        .when(grip_on, |d| d.bg(p.line2))
+                        .group_hover(group, |s| s.bg(p.line2)),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                        if e.click_count == 2 {
+                            this.drawer_drag = None;
+                            this.set_drawer_height(&dbl_id, DRAWER_HEIGHT_DEFAULT as f32, cx);
+                        }
+                    }),
+                )
+                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                    let step = match e.keystroke.key.as_str() {
+                        "up" => KEY_STEP,
+                        "down" => -KEY_STEP,
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    this.set_drawer_height(&up_id, clamp(height + step), cx);
+                }))
+                .on_drag(DrawerResize, |r, _, _, cx| cx.new(|_| r.clone()))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| this.commit_drawer_drag(cx)),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| this.commit_drawer_drag(cx)),
+                )
+        };
+        let drag_id = chat.id.clone();
         Some(
             div()
+                .id(SharedString::from(format!("drawer-{}", chat.id)))
+                .relative()
                 .flex_none()
                 .h(px(height))
                 .flex()
                 .flex_col()
+                .border_t_1()
+                .border_color(p.line)
                 .bg(p.bg)
+                .on_drag_move(
+                    cx.listener(move |this, e: &DragMoveEvent<DrawerResize>, _, cx| {
+                        let h = f32::from(e.bounds.bottom() - e.event.position.y);
+                        this.drawer_drag = Some((drag_id.clone(), clamp(h)));
+                        cx.notify();
+                    }),
+                )
                 .child(bar)
-                .child(div().flex_1().min_h(px(0.)).overflow_hidden().child(view))
+                // `.pdrawer-term`: 14px in from the left like the bar (the terminal pads 6 itself).
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .pl(z(8.))
+                        .overflow_hidden()
+                        .child(view),
+                )
+                .child(grip)
                 .into_any_element(),
         )
     }

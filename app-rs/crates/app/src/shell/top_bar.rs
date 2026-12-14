@@ -28,6 +28,7 @@ fn preset_glyph(p: Preset) -> Glyph {
         Preset::Two => Glyph::Preset2,
         Preset::Four => Glyph::Preset4,
         Preset::Three => Glyph::Preset3,
+        Preset::Six => Glyph::Preset6,
     }
 }
 

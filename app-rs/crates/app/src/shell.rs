@@ -75,6 +75,7 @@ mod running;
 mod sidebar;
 mod status_bar;
 mod team;
+mod toasts;
 mod top_bar;
 mod tray;
 mod update_bar;
@@ -240,6 +241,12 @@ pub struct Shell {
     drawer_jobs: HashMap<String, i32>,
     /// When Stop (Ctrl+C) was sent to a pty, for Force stop after a while (`drawer.rs`).
     stop_sent: HashMap<String, std::time::Instant>,
+    /// A chat drawer's height while its grip is dragged: the chat and the height (#228).
+    drawer_drag: Option<(String, f32)>,
+    /// Each chat drawer's grip, focusable for ArrowUp / ArrowDown (#228).
+    drawer_grips: HashMap<String, FocusHandle>,
+    /// In-app notes in the window's corner (#222, `toasts.rs`).
+    toasts: toasts::Toasts,
 }
 
 impl Shell {
@@ -351,6 +358,9 @@ impl Shell {
             web: Default::default(),
             drawer_jobs: HashMap::new(),
             stop_sent: HashMap::new(),
+            drawer_drag: None,
+            drawer_grips: HashMap::new(),
+            toasts: Default::default(),
         }
     }
 
@@ -1039,6 +1049,8 @@ impl Shell {
                         this.force_stop(&pty, cx);
                         return this.focus_pty(pty, window, cx);
                     }
+                    PaletteCommand::Layout(p) => this.apply_preset(p, cx),
+                    PaletteCommand::SwitchProject => return this.open_switcher(window, cx),
                 }
                 this.close_modal(window, cx);
             },
@@ -1108,6 +1120,7 @@ impl Shell {
             }
             Ok("quit") => self.request_close(window, cx),
             Ok("new-project") => self.open_new_project(window, cx),
+            Ok("switch-project") => self.open_switcher(window, cx),
             Ok("accounts") => self.open_accounts(window, cx),
             Ok("changes") => self.toggle_changes(window, cx),
             Ok("history") => {
@@ -1271,6 +1284,51 @@ impl Shell {
         .detach();
         window.focus(&sheet.focus_handle(cx), cx);
         self.modal = Some(Modal::Shortcuts(sheet));
+        cx.notify();
+    }
+
+    /// "Switch project…" (`WorkspaceSwitcher`, #223): open, rename or delete a project.
+    fn open_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::dialogs::{SwitcherEvent, WorkspaceSwitcher};
+        let config = self.config().clone();
+        let dialog = cx.new(|cx| WorkspaceSwitcher::new(&config, window, cx));
+        cx.subscribe_in(
+            &dialog,
+            window,
+            |this, dialog, e: &SwitcherEvent, window, cx| match e {
+                SwitcherEvent::Cancel => this.close_modal(window, cx),
+                SwitcherEvent::Open(id) => {
+                    this.select_workspace(id.clone(), cx);
+                    this.close_modal(window, cx);
+                }
+                SwitcherEvent::NewProject => this.open_new_project(window, cx),
+                SwitcherEvent::Rename(id, name) => {
+                    this.update(cx, |c| {
+                        if let Some(w) = c.workspaces.iter_mut().find(|w| &w.id == id) {
+                            w.name = name.clone();
+                        }
+                    });
+                    let config = this.config().clone();
+                    dialog.update(cx, |d, cx| {
+                        d.refresh(&config);
+                        cx.notify();
+                    });
+                }
+                SwitcherEvent::Delete(id) => {
+                    if this.project_view.is_some() && &this.config().active_workspace == id {
+                        this.project_view = None;
+                    }
+                    this.delete_project(id.clone(), cx);
+                    let config = this.config().clone();
+                    dialog.update(cx, |d, cx| {
+                        d.refresh(&config);
+                        cx.notify();
+                    });
+                }
+            },
+        )
+        .detach();
+        self.modal = Some(Modal::Projects(dialog));
         cx.notify();
     }
 
@@ -3739,7 +3797,9 @@ impl Shell {
             let still = self.drag.is_some();
             self.grid_motion.frame(&ws.id, key, target, size, still)
         });
-        crate::terminal::hold_resizes(self.drag.is_some() || motion.is_some());
+        crate::terminal::hold_resizes(
+            self.drag.is_some() || motion.is_some() || self.drawer_drag.is_some(),
+        );
         let grid = match (motion, &zoomed, layout) {
             (Some(frame), _, _) => self.moving_grid(frame, &ws.panes, window, cx),
             (None, Some(p), _) => div()
@@ -4468,8 +4528,13 @@ impl Shell {
             div().size_full().child(view).into_any_element()
         } else if chat {
             let view = self.chat(pane, window, cx);
-            self.chat_states
-                .insert(pane.id.clone(), view.read(cx).status());
+            // A change the view doesn't announce (a message sent starts a run) is seen here:
+            // the run's clock starts, so its end can say "done" (#222).
+            let status = view.read(cx).status();
+            let from = self.chat_states.insert(pane.id.clone(), status);
+            if from.is_some_and(|f| f != status) {
+                self.chat_status_alert(&pane.id, from, status, cx);
+            }
             if view.focus_handle(cx).contains_focused(window, cx)
                 || view
                     .read(cx)
@@ -5140,6 +5205,7 @@ impl Render for Shell {
             Modal::Palette(p) => p.clone().into_any_element(),
             Modal::Folder(p) => p.clone().into_any_element(),
             Modal::Race(d) => d.clone().into_any_element(),
+            Modal::Projects(d) => d.clone().into_any_element(),
             Modal::Quit(q) => q.clone().into_any_element(),
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
@@ -5169,6 +5235,7 @@ impl Render for Shell {
             )
             .with_priority(5)
         });
+        let toasts = self.toasts_layer(window, cx);
         let badge = self.zoom_badge.map(|z| {
             let size = window.viewport_size();
             deferred(
@@ -5304,6 +5371,7 @@ impl Render for Shell {
             .children(utility_menu)
             .children(drag_ghost)
             .children(badge)
+            .children(toasts)
             .when_some(modal, |d, modal| {
                 d.child(crate::motion::animate(
                     div()
@@ -5679,6 +5747,8 @@ enum Modal {
     Folder(Entity<crate::folder_picker::FolderPicker>),
     /// Race this prompt (`dialogs/race.rs`).
     Race(Entity<crate::dialogs::RaceDialog>),
+    /// Switch project (`dialogs/switcher.rs`, #223).
+    Projects(Entity<crate::dialogs::WorkspaceSwitcher>),
 }
 
 /// Where the in-app update is (`update-install.ts` phases); About shows it.

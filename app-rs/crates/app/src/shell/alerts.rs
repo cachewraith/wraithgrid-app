@@ -24,17 +24,29 @@ impl Shell {
             return;
         }
         let c = self.config();
-        if c.workspaces
+        let Some((ws, pane)) = c
+            .workspaces
             .iter()
-            .flat_map(|w| &w.panes)
-            .find(|p| p.id == pane_id)
-            .is_none_or(|p| p.shell)
-        {
+            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))
+            .filter(|(_, p)| !p.shell)
+        else {
             return;
-        }
-        let on = c.settings.notify_panes;
+        };
         let p = sounds::prefs(&c.settings.prefs);
         let now = sounds::local_minutes();
+        // Looking at another chat: a note in the window as well, when Settings asks for one.
+        if sounds::may_toast(kind, &p, now, self.window_active) {
+            let what = if kind == NotifyKind::Approval {
+                "needs approval"
+            } else {
+                "is done"
+            };
+            let title = format!("{} {what}", super::pane_label(c, pane));
+            let body = ws.name.clone();
+            self.show_toast(pane_id, title, body, cx);
+        }
+        let c = self.config();
+        let on = c.settings.notify_panes;
         if !sounds::may_sound(kind, on, &p, now) {
             return;
         }
@@ -83,12 +95,12 @@ impl Shell {
         next: &BTreeMap<String, AccountLimits>,
         cx: &mut Context<Self>,
     ) {
-        let c = self.config();
-        let p = sounds::prefs(&c.settings.prefs);
+        let p = sounds::prefs(&self.config().settings.prefs);
         let warn_at = number(&p, "warnAt");
         let at = wraithgrid_usage::now_ms();
         let minutes = sounds::local_minutes();
         for (id, l) in next {
+            let c = self.config();
             // A first reading says nothing new: the app just started.
             let Some(before) = peak_use(self.limits.get(id), at).map(|u| u.pct) else {
                 continue;
@@ -100,14 +112,27 @@ impl Shell {
             let Some(account) = c.account(id) else {
                 continue;
             };
-            if !c
+            let Some(pane) = c
                 .workspaces
                 .iter()
                 .flat_map(|w| &w.panes)
-                .any(|p| p.account_id.as_deref() == Some(id.as_str()))
-            {
+                .find(|p| p.account_id.as_deref() == Some(id.as_str()))
+            else {
                 continue;
+            };
+            let title = format!("{} is at {}%", account.name, after.unwrap_or(0));
+            if sounds::may_toast(NotifyKind::Limit, &p, minutes, self.window_active)
+                && !self.attending(&pane.id)
+            {
+                let pane = pane.id.clone();
+                self.show_toast(
+                    &pane,
+                    title.clone(),
+                    "It nears one of its limits.".into(),
+                    cx,
+                );
             }
+            let c = self.config();
             let on = c.settings.notify_panes;
             if !sounds::may_sound(NotifyKind::Limit, on, &p, minutes) {
                 continue;
@@ -120,7 +145,7 @@ impl Shell {
             if sounds::may_notify(NotifyKind::Limit, on, &p, minutes, self.window_active) {
                 cx.show_system_notification(SystemNotification {
                     tag: format!("limit-{id}").into(),
-                    title: format!("{} is at {}%", account.name, after.unwrap_or(0)).into(),
+                    title: title.into(),
                     body: "It nears one of its limits.".into(),
                     actions: vec![],
                 });

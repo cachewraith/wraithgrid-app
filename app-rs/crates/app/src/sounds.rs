@@ -280,6 +280,21 @@ pub fn may_notify(
     kind == NotifyKind::Approval || !is_quiet(p, now)
 }
 
+/// `mayToast`: an in-app note (Settings → In-app notes, #222) for a chat that finished, waits
+/// for an approval or nears its limit, while the window is in front; the kind's switch and the
+/// quiet hours count, "background only" and the popups' own switch don't.
+pub fn may_toast(kind: NotifyKind, p: &Map<String, Value>, now: u32, window_focused: bool) -> bool {
+    if !wraithgrid_core::prefs::flag(p, "inAppToasts") || !window_focused {
+        return false;
+    }
+    if kind == NotifyKind::Scheduled {
+        return false;
+    }
+    let mut rules = p.clone();
+    rules.insert("notifyBackgroundOnly".into(), Value::Bool(false));
+    may_notify(kind, true, &rules, now, false)
+}
+
 /// `maySound`: as `mayNotify`, but "background only" is for the popup alone.
 pub fn may_sound(kind: NotifyKind, notify_panes: bool, p: &Map<String, Value>, now: u32) -> bool {
     may_notify(kind, notify_panes, p, now, false)
@@ -300,7 +315,8 @@ pub fn local_minutes() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        crossed_limit, is_quiet, may_notify, may_sound, prefs, synth, wav, NotifyKind, SoundEvent,
+        crossed_limit, is_quiet, may_notify, may_sound, may_toast, prefs, synth, wav, NotifyKind,
+        SoundEvent,
     };
     use serde_json::{json, Map, Value};
 
@@ -361,6 +377,19 @@ mod tests {
         let quiet = p(json!({ "quietHours": "on", "quietFrom": "11:00", "quietTo": "13:00" }));
         assert!(!may_notify(NotifyKind::Finished, true, &quiet, at, false));
         assert!(may_notify(NotifyKind::Approval, true, &quiet, at, false));
+    }
+
+    #[test]
+    fn notes_only_when_asked_and_in_front() {
+        let at = 12 * 60;
+        let on = p(json!({ "inAppToasts": true, "notifyBackgroundOnly": true }));
+        assert!(may_toast(NotifyKind::Finished, &on, at, true));
+        assert!(may_toast(NotifyKind::Limit, &on, at, true));
+        assert!(!may_toast(NotifyKind::Finished, &on, at, false));
+        assert!(!may_toast(NotifyKind::Scheduled, &on, at, true));
+        assert!(!may_toast(NotifyKind::Approval, &p(json!({})), at, true));
+        let off = p(json!({ "inAppToasts": true, "notifyApproval": false }));
+        assert!(!may_toast(NotifyKind::Approval, &off, at, true));
     }
 
     #[test]
