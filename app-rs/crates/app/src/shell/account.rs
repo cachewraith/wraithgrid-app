@@ -6,7 +6,8 @@ use gpui_kit::*;
 
 use super::{Modal, Shell};
 use crate::profile::{
-    photo, user_avatar, CloudUser, FeedbackDialog, FeedbackEvent, ProfileDialog, ProfileEvent,
+    photo, user_avatar, CloudUser, FeedbackDialog, FeedbackEvent, FeedbackReport, ProfileDialog,
+    ProfileEvent,
 };
 use crate::settings::SettingsLink;
 
@@ -84,8 +85,42 @@ impl Shell {
 
     /// Send feedback (`FeedbackDialog`); it works signed out too.
     pub(super) fn open_feedback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_feedback_with(None, window, cx)
+    }
+
+    /// The form, filled in by "Report this" on a chat that stopped when `report` is set.
+    pub(super) fn open_feedback_with(
+        &mut self,
+        report: Option<FeedbackReport>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let cloud = self.cloud.clone();
-        let dialog = cx.new(|cx| FeedbackDialog::new(cloud, window, cx));
+        let dialog = cx.new(|cx| FeedbackDialog::new(cloud, report, window, cx));
+        // Debug builds: `WRAITHGRID_FEEDBACK_ATTACH=<path>[:<path>…]` attaches files as a drop
+        // does once the server said it takes them; `WRAITHGRID_FEEDBACK_CLIP=<png>` puts a
+        // picture on the clipboard for a Ctrl+V test.
+        if cfg!(debug_assertions) {
+            if let Ok(png) = std::env::var("WRAITHGRID_FEEDBACK_CLIP") {
+                if let Ok(bytes) = std::fs::read(png) {
+                    cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
+                        ImageFormat::Png,
+                        bytes,
+                    )));
+                }
+            }
+            if let Ok(paths) = std::env::var("WRAITHGRID_FEEDBACK_ATTACH") {
+                let paths: Vec<std::path::PathBuf> = std::env::split_paths(&paths).collect();
+                let d = dialog.clone();
+                cx.spawn(async move |_, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(1500))
+                        .await;
+                    d.update(cx, |d, cx| d.add_paths(&paths, cx));
+                })
+                .detach();
+            }
+        }
         cx.subscribe_in(&dialog, window, |this, _, _: &FeedbackEvent, window, cx| {
             this.close_modal(window, cx)
         })

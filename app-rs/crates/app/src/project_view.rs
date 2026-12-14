@@ -173,6 +173,21 @@ impl ProjectView {
     }
 
     fn ask_delete(&mut self, pane: &Pane, open: bool, cx: &mut Context<Self>) {
+        // "Confirm before deleting a chat" off: straight away (`requestDeleteChat`).
+        let ask = self
+            .config
+            .settings
+            .prefs
+            .get("confirmDeleteChat")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        if !ask {
+            cx.emit(ProjectPageEvent::Delete(
+                self.ws_id.clone(),
+                pane.id.clone(),
+            ));
+            return;
+        }
         let busy = matches!(
             self.statuses.get(&pane.id).copied(),
             Some("running" | "starting" | "approval" | "background")
@@ -293,6 +308,7 @@ impl ProjectView {
         cx: &App,
     ) -> (Stateful<Div>, Stateful<Div>) {
         let p = pal(cx);
+        let del_label = format!("Delete {title}");
         let row = div()
             .id(SharedString::from(id))
             .a11y_button(format!("{title} ({account})"))
@@ -339,7 +355,10 @@ impl ProjectView {
             );
         let trash = div()
             .id(SharedString::from(trash_id))
-            .a11y_button("Delete chat")
+            .a11y_button(del_label)
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new("Delete chat").build(window, cx)
+            })
             .absolute()
             .right(z(10.))
             .top(relative(0.5))
@@ -433,15 +452,12 @@ impl Render for ProjectView {
                 .gap(z(6.))
                 .text_color(color)
                 .when(busy, |d| {
-                    d.child(page::spinner(
-                        SharedString::from(format!("pj-spin-{}", pn.id)),
-                        11.,
-                        if status == Some("background") {
-                            p.fa
-                        } else {
-                            p.ok
-                        },
-                    ))
+                    let id = SharedString::from(format!("pj-spin-{}", pn.id));
+                    d.child(if status == Some("background") {
+                        page::spinner_bg(id, 11., p.ok)
+                    } else {
+                        page::spinner(id, 11., p.ok)
+                    })
                 })
                 .when(status == Some("background"), |d| {
                     d.child(status_label("background"))
@@ -632,78 +648,61 @@ impl Render for ProjectView {
                 } else {
                     "It is removed from History and can no longer be reopened here.".into()
                 };
-                d.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .bg(gpui_kit::black().opacity(0.4))
-                        .flex()
-                        .justify_center()
-                        .items_center()
-                        .child(
-                            div()
-                                .w(z(420.))
-                                .p(z(18.))
-                                .flex()
-                                .flex_col()
-                                .gap(z(12.))
-                                .rounded(z(12.))
-                                .border_1()
-                                .border_color(p.line)
-                                .bg(p.panel)
-                                .shadow_lg()
-                                .child(
-                                    div()
-                                        .text_size(z(15.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(format!("Delete “{}”?", c.title)),
+                // `DeleteChatDialog` (`.dlg.w4`, an alertdialog): over the window, a click
+                // beside it keeps the chat.
+                let title = format!("Delete “{}”?", c.title);
+                d.child(crate::settings::screen::dialog_layer(
+                    "pj-delete-dialog",
+                    title.clone(),
+                    440.,
+                    vec![
+                        crate::settings::screen::dialog_head(None, title).into_any_element(),
+                        crate::settings::screen::dialog_body()
+                            .child(
+                                div()
+                                    .text_size(z(13.))
+                                    .line_height(relative(1.6))
+                                    .text_color(p.mu)
+                                    .child(body),
+                            )
+                            .into_any_element(),
+                        crate::settings::screen::dialog_foot()
+                            .child(
+                                btn("pj-keep", "Keep it", None, Btn::Ghost, false, true, cx)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                btn(
+                                    "pj-delete",
+                                    "Delete chat",
+                                    None,
+                                    Btn::Danger,
+                                    false,
+                                    true,
+                                    cx,
                                 )
-                                .child(div().text_size(z(13.)).text_color(p.mu).child(body))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .justify_end()
-                                        .gap(z(8.))
-                                        .child(
-                                            btn(
-                                                "pj-keep",
-                                                "Keep it",
-                                                None,
-                                                Btn::Ghost,
-                                                false,
-                                                true,
-                                                cx,
-                                            )
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| {
-                                                    this.confirm = None;
-                                                    cx.notify();
-                                                }),
-                                            ),
-                                        )
-                                        .child(
-                                            btn(
-                                                "pj-delete",
-                                                "Delete chat",
-                                                None,
-                                                Btn::Danger,
-                                                false,
-                                                true,
-                                                cx,
-                                            )
-                                            .on_click(
-                                                cx.listener(move |this, _, _, cx| {
-                                                    this.confirm = None;
-                                                    cx.emit(ProjectPageEvent::Delete(
-                                                        ws_id.clone(),
-                                                        pane.clone(),
-                                                    ));
-                                                }),
-                                            ),
-                                        ),
-                                ),
-                        ),
-                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.confirm = None;
+                                        cx.emit(ProjectPageEvent::Delete(
+                                            ws_id.clone(),
+                                            pane.clone(),
+                                        ));
+                                    },
+                                )),
+                            )
+                            .into_any_element(),
+                    ],
+                    cx.listener(|this, _, _, cx| {
+                        this.confirm = None;
+                        cx.notify();
+                    }),
+                    window,
+                    cx,
+                ))
             })
             .children(row_menu)
     }

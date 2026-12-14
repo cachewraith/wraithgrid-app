@@ -19,6 +19,26 @@ use wraithgrid_schedule::SendLater;
 
 use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
+use crate::page::Btn;
+
+/// The frame the Reply bar is centered in: wider than the bar (~210px).
+const REPLY_FRAME_W: f32 = 260.;
+
+/// The middle of a selection's top edge, from where its drag went down and let go: halfway
+/// across, half a 14px chat line (line height 1.65) above the higher of the two.
+fn reply_anchor(from: Option<Point<Pixels>>, to: Point<Pixels>) -> Point<Pixels> {
+    let from = from.unwrap_or(to);
+    point((from.x + to.x) / 2., from.y.min(to.y) - px(12.))
+}
+
+/// Reply's shortcut (`SHORTCUT_HINT.reply`, `extras_key`).
+fn reply_hint() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "⌘⇧R"
+    } else {
+        "Ctrl+Shift+R"
+    }
+}
 
 /// A queued "send later" message of this chat, as the window describes it.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +62,9 @@ pub(super) struct Extras {
     /// Where the Reply button shows (where the selection in the chat was let go), and the
     /// text it quotes: taken then, as pressing the button ends the selection.
     pub reply_at: Option<(Point<Pixels>, String)>,
+    /// Where the press that may make a selection in the chat went down (the Reply bar is
+    /// centered between it and where it let go).
+    pub reply_from: Option<Point<Pixels>>,
     /// The images the viewer steps through (pasted ones, or a sent message's), and which.
     viewer: Option<(Vec<std::sync::Arc<Image>>, usize)>,
     later_menu: bool,
@@ -122,9 +145,95 @@ struct Questions {
     at: usize,
     picks: Vec<QuestionPick>,
     other: Vec<Entity<InputState>>,
+    /// Each question's option rows, focusable as `.cq-opt` buttons (↑↓, Space, the ring).
+    rows: Vec<Vec<FocusHandle>>,
+    /// The question whose row was last given the focus.
+    shown_at: Option<usize>,
 }
 
+/// The message box this narrow or less: the pane is ≤520px (`@container pane`, the
+/// footer's 20px sides off), and the question card goes narrow.
+pub(super) const NARROW_CARD_BOX: f32 = 480.;
+
 /// `hh:mm` of a time, local.
+/// `.cc-file` (parts.css wins): no border, radius 8, `--fill`, 3px 4px 3px 8px, gap 5, 12px
+/// `--mu`, at most 240px (the name ellipsized), an 11px icon, the full text as its tooltip and
+/// an 18px round × (`--fa`; hover `--raise` with `--tx`). It pops in (`chat-pop-in`).
+fn attach_chip(
+    key: String,
+    icon: &'static str,
+    label: SharedString,
+    tip: SharedString,
+    remove: Stateful<Div>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let p = crate::page::pal(cx);
+    let fa = crate::theme::faint(cx);
+    let raise = theme.muted;
+    let chip = div()
+        .id(SharedString::from(format!("chip-{key}")))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .max_w(px(240.))
+        .pl(px(8.))
+        .pr(px(4.))
+        .py(px(3.))
+        .rounded(px(8.))
+        .bg(p.fill)
+        .text_size(px(12.))
+        .text_color(p.mu)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .child(super::ic::ic(icon, 11., p.mu))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(label),
+        )
+        .child(
+            remove
+                .flex_none()
+                .size(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover(move |d| d.bg(raise))
+                .child(super::ic::ic("Close", 11., fa)),
+        );
+    crate::motion::pop_in(chip, SharedString::from(format!("chip-in-{key}")), 250)
+}
+
+/// A quiet button on the box's row (`.cc-btn.attach/.later/.race/.mic`, parts.css wins): 30px,
+/// radius 8 (`--ctl-r`), no border or fill, the icon in `--fa`; hover `--fill2`; disabled at
+/// 0.35.
+pub(super) fn box_btn(
+    id: SharedString,
+    label: &'static str,
+    enabled: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let fill2 = crate::page::pal(cx).fill2;
+    div()
+        .id(id)
+        .a11y_button(label)
+        .flex_none()
+        .size(px(30.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .when(enabled, |d| d.cursor_pointer().hover(move |d| d.bg(fill2)))
+        .when(!enabled, |d| d.opacity(0.35))
+}
+
 fn hm(ms: i64) -> String {
     let d = wraithgrid_schedule::local_of(&chrono::Local, ms);
     format!(
@@ -160,6 +269,12 @@ impl ChatView {
         let m = k.modifiers;
         if (m.control || m.platform) && m.shift && k.key.eq_ignore_ascii_case("r") {
             self.reply_from_selection(window, cx);
+            return true;
+        }
+        // Esc hides the Reply bar (the selection stays).
+        if k.key == "escape" && self.x.reply_at.is_some() {
+            self.x.reply_at = None;
+            cx.notify();
             return true;
         }
         false
@@ -225,77 +340,121 @@ impl ChatView {
         } else {
             String::new()
         };
-        self.x.reply_at = (!text.trim().is_empty()).then_some((e.position, text));
+        let at = reply_anchor(self.x.reply_from.take(), e.position);
+        self.x.reply_at = (!text.trim().is_empty()).then_some((at, text));
         cx.notify();
     }
 
+    /// The press that may start a selection in the chat.
+    pub(super) fn thread_mouse_down(
+        &mut self,
+        e: &MouseDownEvent,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        if e.button == MouseButton::Left {
+            self.x.reply_from = Some(e.position);
+        }
+    }
+
+    /// Select → Reply (`.chat-reply`): one bar, Reply and "Ask in side chat" behind a
+    /// hairline, centered over the selection and 6px above it (#216).
     pub(super) fn reply_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let at = self.x.reply_at.as_ref()?.0;
         let theme = cx.theme().clone();
+        let (line2, raise) = (theme.input, theme.muted);
+        let pane = &self.pane_id;
+        let half = |id: String, aria: &'static str, icon: &str, label: &'static str| {
+            crate::motion::hover_fill(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .a11y_button(aria)
+                    .h_full()
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+                id,
+                None,
+                raise,
+            )
+            .child(super::ic::ic(icon, 12., theme.foreground))
+            .child(label)
+        };
+        let reply = half(
+            format!("reply-{pane}"),
+            "Reply to the selected text",
+            "Reply",
+            "Reply",
+        )
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(format!("Reply ({})", reply_hint()))
+                .build(window, cx)
+        })
+        .on_click(cx.listener(|this, _, window, cx| this.reply_from_selection(window, cx)));
+        let side = half(
+            format!("ask-side-{pane}"),
+            "Ask about the selected text in a side chat",
+            "SideChat",
+            "Ask in side chat",
+        )
+        .border_l_1()
+        .border_color(line2)
+        .on_click(cx.listener(|this, _, window, cx| {
+            let text = match this.x.reply_at.take() {
+                Some((_, t)) => t,
+                None => TextSelection::selected_text(window, cx),
+            };
+            TextSelection::clear(window, cx);
+            this.ask_side_about(text, window, cx)
+        }));
+        let bar = div()
+            .flex_none()
+            .h(px(28.))
+            .flex()
+            .items_stretch()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(line2)
+            .bg(theme.popover)
+            .overflow_hidden()
+            .shadow(vec![BoxShadow {
+                color: hsla(0., 0., 0., 0.25),
+                offset: point(px(0.), px(4.)),
+                blur_radius: px(14.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+            .text_size(px(12.5))
+            .text_color(theme.foreground)
+            .whitespace_nowrap()
+            .child(reply)
+            .child(side);
+        // GPUI anchors by a corner, not the middle: a frame wider than the bar, centered on
+        // the selection, with the bar in its middle (still snapped inside the window).
         Some(
             deferred(
                 anchored()
-                    .position(at - point(px(0.), px(34.)))
+                    .anchor(Anchor::BottomLeft)
+                    .position(at - point(px(REPLY_FRAME_W / 2.), px(6.)))
                     .snap_to_window_with_margin(px(4.))
-                    .child(crate::motion::rise(
+                    .child(
                         div()
+                            .w(px(REPLY_FRAME_W))
                             .flex()
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("reply-{}", self.pane_id)))
-                                    .a11y_button("Reply")
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.popover)
-                                    .shadow_md()
-                                    .text_sm()
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(theme.secondary))
-                                    .child("↩ Reply")
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.reply_from_selection(window, cx)
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("ask-side-{}", self.pane_id)))
-                                    .a11y_button("Ask in side chat")
-                                    .ml_1()
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.popover)
-                                    .shadow_md()
-                                    .text_sm()
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(theme.secondary))
-                                    .child("Ask in side chat")
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let text = match this.x.reply_at.take() {
-                                            Some((_, t)) => t,
-                                            None => TextSelection::selected_text(window, cx),
-                                        };
-                                        TextSelection::clear(window, cx);
-                                        this.ask_side_about(text, window, cx)
-                                    })),
-                            ),
-                        // `chat-reply-in` 0.18s.
-                        SharedString::from(format!("reply-in-{}", self.pane_id)),
-                        180,
-                        4.,
-                        crate::motion::ui_ease(),
-                    )),
+                            .justify_center()
+                            // `chat-reply-in` 0.18s on the spring: a fade and 2px of rise
+                            // (GPUI has no scale for elements).
+                            .child(crate::motion::rise(
+                                bar,
+                                SharedString::from(format!("reply-in-{pane}")),
+                                180,
+                                2.,
+                                crate::motion::spring(),
+                            )),
+                    ),
             )
             .with_priority(2)
             .into_any_element(),
@@ -307,37 +466,24 @@ impl ChatView {
         if self.x.notes.is_empty() {
             return None;
         }
-        let theme = cx.theme().clone();
-        let chips = self.x.notes.iter().enumerate().map(|(i, (label, _))| {
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
-                .child(div().text_color(theme.muted_foreground).child("◎"))
-                .child(label.clone())
-                .child(
-                    div()
-                        .id(SharedString::from(format!("unnote-{i}")))
-                        .a11y_button(format!("Remove {label}"))
-                        .px_1()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .text_color(theme.muted_foreground)
-                        .hover(|d| d.bg(theme.secondary))
-                        .child("×")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if i < this.x.notes.len() {
-                                this.x.notes.remove(i);
-                            }
-                            cx.notify();
-                        })),
-                )
+        let chips = self.x.notes.iter().enumerate().map(|(i, (label, text))| {
+            let remove = div()
+                .id(SharedString::from(format!("unnote-{i}")))
+                .a11y_button(format!("Remove {label}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if i < this.x.notes.len() {
+                        this.x.notes.remove(i);
+                    }
+                    cx.notify();
+                }));
+            attach_chip(
+                format!("note-{i}-{label}"),
+                "Globe",
+                label.clone().into(),
+                text.clone().into(),
+                remove,
+                cx,
+            )
         });
         Some(
             div()
@@ -378,8 +524,9 @@ impl ChatView {
         };
         let n = images.len().max(1);
         match e.keystroke.key.as_str() {
-            "left" => *at = (*at + n - 1) % n,
-            "right" => *at = (*at + 1) % n,
+            // The ends stop (no wrap), as in 2.16.
+            "left" => *at = at.saturating_sub(1),
+            "right" => *at = (*at + 1).min(n - 1),
             "escape" => {
                 self.x.viewer = None;
                 self.composer.update(cx, |c, cx| c.focus(window, cx));
@@ -390,7 +537,10 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The full-window viewer over pasted or sent images (`ImageViewer`).
+    /// The full-window viewer over pasted or sent images (`ImageViewer`, `.chat-viewer`):
+    /// black at 78% with 48px around the image (radius 6, a deep shadow), a 32px round Close
+    /// at the top right, "Image N of M" at the foot only when there are several; it fades in
+    /// (`chat-fade` 0.16s).
     pub(super) fn image_viewer(
         &self,
         window: &Window,
@@ -400,40 +550,91 @@ impl ChatView {
         let (at, n) = (*at, images.len());
         let image = images[at].clone();
         let size = window.viewport_size();
-        let theme = cx.theme().clone();
+        let label = if n > 1 {
+            format!("Image {} of {n}", at + 1)
+        } else {
+            "Image".to_string()
+        };
+        let close = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.x.viewer = None;
+            this.composer.update(cx, |c, cx| c.focus(window, cx));
+            cx.notify();
+        };
+        let viewer = div()
+            .id(SharedString::from(format!("viewer-{}", self.pane_id)))
+            .a11y_dialog(label.clone())
+            .occlude()
+            .relative()
+            .w(size.width)
+            .h(size.height)
+            .p(px(48.))
+            .bg(hsla(0., 0., 0., 0.78))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_click(cx.listener(move |this, _, window, cx| close(this, window, cx)))
+            .child(
+                div()
+                    .rounded(px(6.))
+                    .overflow_hidden()
+                    .shadow(vec![BoxShadow {
+                        color: hsla(0., 0., 0., 0.5),
+                        offset: point(px(0.), px(12.)),
+                        blur_radius: px(48.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .child(
+                        img(image)
+                            .max_w(size.width - px(96.))
+                            .max_h(size.height - px(96.))
+                            .object_fit(ObjectFit::Contain),
+                    ),
+            )
+            .child(
+                div()
+                    .id("viewer-close")
+                    .a11y_button("Close image")
+                    .absolute()
+                    .top(px(14.))
+                    .right(px(14.))
+                    .size(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(hsla(0., 0., 1., 0.12))
+                    .hover(|d| d.bg(hsla(0., 0., 1., 0.22)))
+                    .cursor_pointer()
+                    .child(super::ic::ic("Close", 16., white()))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        close(this, window, cx)
+                    })),
+            )
+            .when(n > 1, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom(px(16.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .text_size(px(12.))
+                        .text_color(hsla(0., 0., 1., 0.75))
+                        .child(label),
+                )
+            });
         Some(
             deferred(
-                anchored().position(point(px(0.), px(0.))).child(
-                    div()
-                        .id(SharedString::from(format!("viewer-{}", self.pane_id)))
-                        .a11y_dialog("Image viewer")
-                        .occlude()
-                        .w(size.width)
-                        .h(size.height)
-                        .bg(hsla(0., 0., 0., 0.85))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .gap_2()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.x.viewer = None;
-                            this.composer.update(cx, |c, cx| c.focus(window, cx));
-                            cx.notify();
-                        }))
-                        .child(
-                            img(image)
-                                .max_w(size.width * 0.9)
-                                .max_h(size.height * 0.85)
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(format!("Image {} of {n} · ← → · Esc closes", at + 1)),
-                        ),
-                ),
+                anchored()
+                    .position(point(px(0.), px(0.)))
+                    .child(crate::motion::fade_in(
+                        viewer,
+                        SharedString::from(format!("viewer-in-{}", self.pane_id)),
+                        160,
+                    )),
             )
             .with_priority(3)
             .into_any_element(),
@@ -577,12 +778,55 @@ impl ChatView {
             self.x.question = Some(Questions {
                 req_id,
                 picks: vec![QuestionPick::default(); questions.len()],
+                rows: questions
+                    .iter()
+                    .map(|x| x.options.iter().map(|_| cx.focus_handle()).collect())
+                    .collect(),
                 questions,
                 at: 0,
                 other,
+                shown_at: None,
             });
         }
-        let theme = cx.theme().clone();
+        // `.cq` (ui.css, parts.css): a soft raised sheet. On it `--fa` is `--fa-up` (40% faint,
+        // 60% muted), `--line` the hairline, `--line2` the text at 13%.
+        let p = crate::page::pal(cx);
+        let fa = p.mu.opacity(0.888);
+        let (line, line2) = (p.hair, p.tx.opacity(0.13));
+        let (hover, sel) = (p.fill, p.fill2);
+        let acct = cx.theme().link;
+        let mono = crate::fonts::MONO;
+        // `@container pane (max-width: 520px)`: the pane less the footer's 20px sides.
+        let narrow = {
+            let w = self.box_w.get();
+            w > 0. && w <= NARROW_CARD_BOX
+        };
+        let name = self
+            .current_choice()
+            .map_or_else(|| self.setup.cli.clone(), |a| a.name.clone());
+        let logo = crate::shell::provider_mark(&self.setup.cli, &name, 14., cx);
+        let pane_focused = self.focus.contains_focused(window, cx);
+        // Each question starts with its picked row (or the first) focused, so keys work at once;
+        // a new card only takes the focus from its own pane.
+        if let Some(q) = self.x.question.as_mut() {
+            if q.shown_at != Some(q.at) {
+                let first = q.shown_at.is_none();
+                q.shown_at = Some(q.at);
+                let at = q.at;
+                let picked = q.questions[at]
+                    .options
+                    .iter()
+                    .position(|o| q.picks[at].labels.contains(&o.label))
+                    .unwrap_or(0);
+                let target = q.rows[at]
+                    .get(picked)
+                    .cloned()
+                    .unwrap_or_else(|| q.other[at].focus_handle(cx));
+                if !first || pane_focused {
+                    window.defer(cx, move |window, cx| window.focus(&target, cx));
+                }
+            }
+        }
         let q = self.x.question.as_ref()?;
         let answered = Self::answered(q, cx);
         let ready = answered.iter().all(|a| *a);
@@ -591,21 +835,33 @@ impl ChatView {
         let pick = &q.picks[at];
         let last = at + 1 == q.questions.len();
         let n = q.questions.len();
-        let button = |id: String, label: &str, primary: bool, enabled: bool| {
+        // `.cq-k`: the number key; in the 22px grid column it fills the column's width.
+        let key = move |k: usize, on: bool| {
             div()
-                .id(SharedString::from(id))
-                .a11y_button(label.to_string())
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .text_sm()
-                .when(primary, |d| {
-                    d.bg(theme.primary).text_color(theme.primary_foreground)
-                })
-                .when(!primary, |d| d.border_1().border_color(theme.border))
-                .when(enabled, |d| d.cursor_pointer())
-                .when(!enabled, |d| d.opacity(0.5))
-                .child(label.to_string())
+                .flex_none()
+                .w(px(22.))
+                .h(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(if on { line2 } else { line })
+                .rounded(px(4.))
+                .font_family(mono)
+                .text_size(px(10.5))
+                .text_color(if on { p.tx } else { fa })
+                .child(k.to_string())
+        };
+        // `.cq-keys kbd`.
+        let kbd = move || {
+            div()
+                .flex_none()
+                .px(px(4.))
+                .border_1()
+                .border_color(line)
+                .rounded(px(4.))
+                .font_family(mono)
+                .text_size(px(10.5))
         };
         let tabs = q.questions.iter().enumerate().map(|(i, x)| {
             let label = if x.header.is_empty() {
@@ -613,22 +869,29 @@ impl ChatView {
             } else {
                 x.header.clone()
             };
+            let on = i == at;
+            let did = answered[i] && !on;
             div()
                 .id(SharedString::from(format!("cq-tab-{i}")))
                 .role(Role::Tab)
                 .aria_label(label.clone())
-                .aria_selected(i == at)
-                .px_2()
-                .py(px(1.))
-                .rounded_md()
-                .text_xs()
+                .aria_selected(on)
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(5.))
+                .min_h(px(24.))
+                .px(px(8.))
+                .py(px(3.))
+                .rounded(px(6.))
+                .font_family(mono)
+                .text_size(px(11.))
+                .text_color(if on { p.tx } else { fa })
                 .cursor_pointer()
-                .when(i == at, |d| d.bg(theme.secondary))
-                .child(if answered[i] && i != at {
-                    format!("✓ {label}")
-                } else {
-                    label
-                })
+                .when(on, |d| d.bg(sel))
+                .when(!on && !did, |d| d.hover(move |s| s.text_color(p.tx)))
+                .when(did, |d| d.child(super::ic::ic("Check", 14., p.ok)))
+                .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(q) = &mut this.x.question {
                         q.at = i;
@@ -636,6 +899,7 @@ impl ChatView {
                     cx.notify();
                 }))
         });
+        let rows = q.rows[at].clone();
         let options = cur.options.iter().enumerate().map(|(k, o)| {
             let on = pick.labels.contains(&o.label);
             let (text, recommended) = split_recommended(&o.label);
@@ -643,212 +907,342 @@ impl ChatView {
             div()
                 .id(SharedString::from(format!("cq-opt-{at}-{k}")))
                 .a11y_toggle(label.clone(), on)
+                .when_some(rows.get(k), |d, h| d.track_focus(h))
                 .flex()
                 .items_start()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .rounded_md()
+                .gap(px(10.))
+                // `padding: 10px 12px`, 2px of it the focus ring's (`outline-offset: -2px`).
+                .px(px(10.))
+                .py(px(8.))
+                .border_2()
+                .border_color(transparent_black())
+                .focus_visible(move |s| s.border_color(acct))
+                .rounded(px(9.))
+                .text_color(p.tx)
                 .cursor_pointer()
-                .border_1()
-                .border_color(if on { theme.ring } else { theme.border })
-                .when(on, |d| d.bg(theme.secondary))
-                .hover(|d| d.bg(theme.secondary))
-                .child(
-                    div()
-                        .text_xs()
-                        .px_1()
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(theme.border)
-                        .child((k + 1).to_string()),
-                )
+                .when(on, |d| d.bg(sel))
+                .when(!on, |d| d.hover(move |s| s.bg(hover)))
+                .child(key(k + 1, on).mt(px(1.)))
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.))
                         .flex()
                         .flex_col()
-                        .child(div().flex().gap_2().text_sm().child(text.to_string()).when(
-                            recommended,
-                            |d| {
-                                d.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.primary)
-                                        .child("recommended"),
-                                )
-                            },
-                        ))
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_baseline()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(text.to_string())
+                                .when(recommended, |d| {
+                                    d.child(
+                                        div()
+                                            .ml(px(8.))
+                                            .font_family(mono)
+                                            .text_size(px(11.))
+                                            .font_weight(FontWeight::NORMAL)
+                                            .text_color(p.ok)
+                                            .child("recommended"),
+                                    )
+                                }),
+                        )
                         .when(!o.description.is_empty(), |d| {
                             d.child(
                                 div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
+                                    .text_size(px(13.))
+                                    .line_height(relative(1.55))
+                                    .text_color(fa)
                                     .child(o.description.clone()),
                             )
                         }),
                 )
-                .child(div().w(px(14.)).when(on, |d| {
-                    d.child(super::ic::ic("Check", 14., theme.foreground))
-                }))
+                .child(
+                    div()
+                        .flex_none()
+                        .mt(px(3.))
+                        .when(on, |d| d.child(super::ic::ic("Check", 14., p.tx))),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| this.pick(label.clone(), cx)))
         });
         let other = q.other[at].clone();
-        Some(
+        let group = |keys: Vec<AnyElement>, word: &'static str| {
             div()
-                .id(SharedString::from(format!("cq-{}", self.pane_id)))
-                .mx_2()
-                .mt_2()
-                .max_h(px(360.))
-                .overflow_y_scroll()
-                .p_3()
-                .rounded_lg()
-                .border_1()
-                .border_color(theme.warning)
-                .bg(theme.popover)
                 .flex()
-                .flex_col()
-                .gap_2()
-                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
-                    let Some(q) = &this.x.question else { return };
-                    let key = e.keystroke.key.as_str();
-                    let n_opts = q.questions[q.at].options.len();
-                    let typing = q.other[q.at].focus_handle(cx).is_focused(window);
-                    match key {
-                        "escape" => this.skip_questions(cx),
-                        "enter" => {
-                            let answered = Self::answered(q, cx);
-                            if q.at + 1 == q.questions.len() {
-                                if answered.iter().all(|a| *a) {
-                                    this.answer_questions(cx);
-                                }
-                            } else if answered[q.at] {
-                                if let Some(q) = &mut this.x.question {
-                                    q.at += 1;
-                                }
+                .flex_none()
+                .items_center()
+                .children(keys)
+                .child(div().ml(px(3.5)).child(word))
+        };
+        let hints = div()
+            .flex_1()
+            .min_w(px(0.))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .text_size(px(11.5))
+            .text_color(fa)
+            // Hidden, not gone: the buttons keep their place.
+            .when(narrow, |d| d.invisible())
+            .child(group(
+                vec![
+                    kbd().child("1").into_any_element(),
+                    div().child("–").into_any_element(),
+                    kbd()
+                        .child((cur.options.len() + 1).to_string())
+                        .into_any_element(),
+                ],
+                "pick",
+            ))
+            .child(group(
+                vec![kbd().child("Enter").into_any_element()],
+                if last { "answer" } else { "next" },
+            ))
+            .when(at > 0, |d| {
+                d.child(group(
+                    vec![kbd()
+                        .px(px(2.))
+                        .py(px(1.))
+                        .flex()
+                        .items_center()
+                        .child(super::ic::ic("Back", 10., fa))
+                        .into_any_element()],
+                    "back",
+                ))
+            });
+        let card = div()
+            .id(SharedString::from(format!("cq-{}", self.pane_id)))
+            .a11y_dialog("Claude asks")
+            .w_full()
+            .mb(px(8.))
+            .pt(px(14.))
+            .px(px(16.))
+            .pb(px(12.))
+            .rounded(px(14.))
+            .bg(crate::motion::mix(p.bg, p.tx, 0.05))
+            .flex()
+            .flex_col()
+            .text_size(px(13.5))
+            .line_height(relative(1.5))
+            .text_color(p.tx)
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                let Some(q) = &this.x.question else { return };
+                let key = e.keystroke.key.as_str();
+                let n_opts = q.questions[q.at].options.len();
+                let typing = q.other[q.at].focus_handle(cx).is_focused(window);
+                match key {
+                    "escape" => this.skip_questions(cx),
+                    "enter" => {
+                        let answered = Self::answered(q, cx);
+                        if q.at + 1 == q.questions.len() {
+                            if answered.iter().all(|a| *a) {
+                                this.answer_questions(cx);
                             }
-                        }
-                        _ if typing => return,
-                        "left" => {
+                        } else if answered[q.at] {
                             if let Some(q) = &mut this.x.question {
-                                q.at = q.at.saturating_sub(1);
+                                q.at += 1;
                             }
                         }
-                        k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => {
-                            let d = (k.as_bytes()[0] - b'0') as usize;
-                            if (1..=n_opts).contains(&d) {
-                                let label = q.questions[q.at].options[d - 1].label.clone();
-                                this.pick(label, cx);
-                            } else if d == n_opts + 1 {
-                                let input = q.other[q.at].clone();
-                                input.update(cx, |i, cx| i.focus(window, cx));
-                            } else {
-                                return;
-                            }
-                        }
-                        _ => return,
                     }
-                    cx.stop_propagation();
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
+                    _ if typing => return,
+                    "left" => {
+                        if let Some(q) = &mut this.x.question {
+                            q.at = q.at.saturating_sub(1);
+                        }
+                    }
+                    "right" => {
+                        let can = Self::answered(q, cx)[q.at];
+                        if let Some(q) = &mut this.x.question {
+                            if can && q.at + 1 < q.questions.len() {
+                                q.at += 1;
+                            }
+                        }
+                    }
+                    // ↑↓ move between the options and the Other field.
+                    "up" | "down" => {
+                        let mut all = q.rows[q.at].clone();
+                        all.push(q.other[q.at].focus_handle(cx));
+                        let i = all.iter().position(|h| h.is_focused(window));
+                        let to = match (i, key) {
+                            (None, _) => 0,
+                            (Some(i), "up") => i.saturating_sub(1),
+                            (Some(i), _) => (i + 1).min(all.len() - 1),
+                        };
+                        window.focus(&all[to], cx);
+                    }
+                    // Space presses the focused option, as on a button.
+                    "space" => {
+                        let at = q.at;
+                        let Some(k) = q.rows[at].iter().position(|h| h.is_focused(window)) else {
+                            return;
+                        };
+                        let label = q.questions[at].options[k].label.clone();
+                        this.pick(label, cx);
+                    }
+                    k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => {
+                        let d = (k.as_bytes()[0] - b'0') as usize;
+                        if (1..=n_opts).contains(&d) {
+                            let label = q.questions[q.at].options[d - 1].label.clone();
+                            this.pick(label, cx);
+                        } else if d == n_opts + 1 {
+                            let input = q.other[q.at].clone();
+                            input.update(cx, |i, cx| i.focus(window, cx));
+                        } else {
+                            return;
+                        }
+                    }
+                    _ => return,
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(
+                // `.cq-top`: who asks, and the questions as tabs at the right (under it when
+                // the pane is narrow).
+                div()
+                    .mb(px(10.))
+                    .min_w(px(0.))
+                    .flex()
+                    .map(|d| {
+                        if narrow {
+                            d.flex_col().items_start().gap(px(6.))
+                        } else {
+                            d.items_center().gap(px(14.))
+                        }
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(7.))
+                            .text_size(px(12.5))
+                            .text_color(p.mu)
+                            .child(logo)
+                            .child("Claude asks"),
+                    )
+                    .when(n > 1, |d| {
+                        d.child(
                             div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child("Claude asks"),
+                                .id("cq-tabs")
+                                .role(Role::TabList)
+                                .aria_label("Questions")
+                                .when(!narrow, |d| d.ml_auto())
+                                .when(narrow, |d| d.max_w_full())
+                                .min_w(px(0.))
+                                .overflow_x_scroll()
+                                .flex()
+                                .gap(px(2.))
+                                .children(tabs),
                         )
-                        .when(n > 1, |d| d.child(div().flex().gap_1().children(tabs))),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(format!(
-                            "{}{}",
-                            if n > 1 {
-                                format!("{} of {n}", at + 1)
-                            } else {
-                                cur.header.clone()
-                            },
-                            if cur.multi_select { " · pick any" } else { "" }
-                        )),
-                )
-                .child(div().text_sm().child(cur.question.clone()))
-                .child(div().flex().flex_col().gap_1().children(options))
-                .child(
+                    }),
+            )
+            .child(
+                div()
+                    .font_family(mono)
+                    .text_size(px(11.))
+                    .text_color(fa)
+                    .child(format!(
+                        "{}{}",
+                        if n > 1 {
+                            format!("{} of {n}", at + 1)
+                        } else {
+                            cur.header.clone()
+                        },
+                        if cur.multi_select { " · pick any" } else { "" }
+                    )),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .mb(px(12.))
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .line_height(relative(1.45))
+                    .child(cur.question.clone()),
+            )
+            .child(
+                div().flex().flex_col().gap(px(2.)).children(options).child(
+                    // `.cq-other`: the next number, and an answer of your own.
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .px_1()
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(theme.border)
-                                .child((cur.options.len() + 1).to_string()),
-                        )
-                        .child(div().flex_1().child(Input::new(&other))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            button("cq-skip".into(), "Skip", false, true)
-                                .on_click(cx.listener(|this, _, _, cx| this.skip_questions(cx))),
-                        )
+                        .gap(px(10.))
+                        .px(px(12.))
+                        .py(px(6.))
+                        .child(key(cur.options.len() + 1, false))
                         .child(
                             div()
                                 .flex_1()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(format!(
-                                    "1–{} pick · Enter {}{}",
-                                    cur.options.len() + 1,
-                                    if last { "answer" } else { "next" },
-                                    if at > 0 { " · ← back" } else { "" }
-                                )),
-                        )
-                        .when(at > 0, |d| {
-                            d.child(button("cq-back".into(), "Back", false, true).on_click(
-                                cx.listener(|this, _, _, cx| {
+                                .min_w(px(0.))
+                                .child(crate::page::field(&other, false, false, cx)),
+                        ),
+                ),
+            )
+            .child(
+                div()
+                    .mt(px(12.))
+                    .pt(px(12.))
+                    .border_t_1()
+                    .border_color(line)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        crate::page::btn("cq-skip", "Skip", None, Btn::Ghost, false, true, cx)
+                            .on_click(cx.listener(|this, _, _, cx| this.skip_questions(cx))),
+                    )
+                    .child(hints)
+                    .when(at > 0, |d| {
+                        d.child(
+                            crate::page::btn("cq-back", "Back", None, Btn::Plain, false, true, cx)
+                                .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(q) = &mut this.x.question {
                                         q.at = q.at.saturating_sub(1);
                                     }
                                     cx.notify();
-                                }),
-                            ))
-                        })
-                        .child(if last {
-                            button("cq-answer".into(), "Answer", true, ready).on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    if ready {
-                                        this.answer_questions(cx)
-                                    }
-                                },
-                            ))
-                        } else {
-                            let can = answered[at];
-                            button("cq-next".into(), "Next", true, can).on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    if let (true, Some(q)) = (can, &mut this.x.question) {
-                                        q.at += 1;
-                                    }
-                                    cx.notify();
-                                },
-                            ))
-                        }),
-                )
-                .into_any_element(),
-        )
+                                })),
+                        )
+                    })
+                    .child(if last {
+                        crate::page::btn(
+                            "cq-answer",
+                            "Answer",
+                            None,
+                            Btn::Primary,
+                            false,
+                            ready,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if ready {
+                                this.answer_questions(cx)
+                            }
+                        }))
+                    } else {
+                        let can = answered[at];
+                        crate::page::btn("cq-next", "Next", None, Btn::Primary, false, can, cx)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let (true, Some(q)) = (can, &mut this.x.question) {
+                                    q.at += 1;
+                                }
+                                cx.notify();
+                            }))
+                    }),
+            );
+        // `chat-rise` 0.3s on the spring, once per question set.
+        Some(crate::motion::rise(
+            card,
+            SharedString::from(format!("cq-rise-{}", q.req_id)),
+            300,
+            6.,
+            crate::motion::spring(),
+        ))
     }
 
     /// The text to queue: the box, with its quotes first; the box and quotes clear.
@@ -876,27 +1270,28 @@ impl ChatView {
     /// "Race this prompt" (`Composer.tsx`): only in a git folder (its branch is known).
     pub(super) fn race_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.meta.get(1)?;
-        let theme = cx.theme().clone();
+        let enabled = !self.composer.read(cx).value().trim().is_empty();
+        let fa = crate::theme::faint(cx);
         Some(
-            div()
-                .id(SharedString::from(format!("race-{}", self.pane_id)))
-                .a11y_button("Race this prompt")
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
+            // Nothing to race while the box is empty.
+            box_btn(
+                SharedString::from(format!("race-{}", self.pane_id)),
+                "Race this prompt…",
+                enabled,
+                cx,
+            )
                 .tooltip(|window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(
                         "Race this prompt: send it to several agents, each on its own branch, and keep the best",
                     )
                     .build(window, cx)
                 })
-                .child(super::ic::ic("Race", 15., theme.muted_foreground))
-                .on_click(cx.listener(|this, _, _, cx| {
+                .child(super::ic::ic("Race", 14., fa))
+                .on_click(cx.listener(move |this, _, _, cx| {
                     let text = this.composer.read(cx).value().trim().to_string();
+                    if !enabled || text.is_empty() {
+                        return;
+                    }
                     cx.emit(ChatViewEvent::Race(text));
                 }))
                 .into_any_element(),
@@ -908,36 +1303,36 @@ impl ChatView {
         let on = self.x.later_open();
         let enabled = on || !self.composer.read(cx).value().trim().is_empty();
         let list = self.later_panel(cx);
-        div()
-            .id(SharedString::from(format!("later-{}", self.pane_id)))
-            .relative()
-            .a11y_button("Send later")
-            .aria_expanded(on)
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.border)
-            .when(on, |d| d.bg(theme.secondary))
-            .when(enabled, |d| {
-                d.cursor_pointer().hover(|d| d.bg(theme.secondary))
-            })
-            .when(!enabled, |d| d.opacity(0.5))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Send later").build(window, cx)
-            })
-            .child(super::ic::ic("Clock", 15., theme.muted_foreground))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !enabled {
-                    return;
-                }
-                let was = this.x.later_open();
-                this.close_popovers(cx);
-                this.x.later_menu = !was;
-                cx.notify();
-            }))
-            .children(list.map(|l| super::pickers::above(l, true)))
-            .into_any_element()
+        let fa = crate::theme::faint(cx);
+        // `.cc-btn.later.on`: `--sel` while its list is open.
+        box_btn(
+            SharedString::from(format!("later-{}", self.pane_id)),
+            "Send later",
+            enabled,
+            cx,
+        )
+        .relative()
+        .aria_expanded(on)
+        .when(on, |d| d.bg(theme.selection))
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Send later").build(window, cx)
+        })
+        .child(super::ic::ic(
+            "Clock",
+            14.,
+            if on { theme.foreground } else { fa },
+        ))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !enabled {
+                return;
+            }
+            let was = this.x.later_open();
+            this.close_popovers(cx);
+            this.x.later_menu = !was;
+            cx.notify();
+        }))
+        .children(list.map(|l| super::pickers::above(l, true)))
+        .into_any_element()
     }
 
     /// Queues the box for the time in the "At a time…" field, or says why it can't.
@@ -1063,6 +1458,14 @@ impl ChatView {
                     d.child(row("later-reset", label, hint).on_click(
                         cx.listener(|this, _, window, cx| this.queue(SendLater::Reset, window, cx)),
                     ))
+                    // `.cm-sep`: a `--hair` line, 5px 4px, under the reset row.
+                    .child(
+                        div()
+                            .h(px(1.))
+                            .mx(px(4.))
+                            .my(px(5.))
+                            .bg(crate::page::pal(cx).hair),
+                    )
                 })
                 .child(
                     row("later-hour", "In 1 hour".into(), hm(now + 3_600_000)).on_click(
@@ -1174,73 +1577,20 @@ impl ChatView {
 }
 
 impl ChatView {
-    /// The paperclip: the system file chooser, then [`Self::attach_paths`].
-    pub(super) fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pick = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: None,
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = pick.await else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| this.attach_paths(&paths, cx));
-        })
-        .detach();
-    }
-
-    /// Picked or dropped files: images (small enough) go as images, like a paste; the rest as
-    /// paths listed after the message (`withAttachments`).
-    pub(super) fn attach_paths(&mut self, paths: &[std::path::PathBuf], cx: &mut Context<Self>) {
-        use base64::Engine as _;
-        let picked = wraithgrid_chat::attach::read_picked(paths);
-        for img in picked.images {
-            if self.images.len() >= wraithgrid_chat::CHAT_IMAGES_MAX {
-                break;
-            }
-            let format = match img.media_type {
-                wraithgrid_chat::ChatImageType::Png => ImageFormat::Png,
-                wraithgrid_chat::ChatImageType::Jpeg => ImageFormat::Jpeg,
-                wraithgrid_chat::ChatImageType::Gif => ImageFormat::Gif,
-                wraithgrid_chat::ChatImageType::Webp => ImageFormat::Webp,
-            };
-            let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&img.data) else {
-                continue;
-            };
-            self.images
-                .push((img, std::sync::Arc::new(Image::from_bytes(format, bytes))));
-        }
-        for f in picked.files {
-            if !self.x.files.contains(&f) && self.x.files.len() < wraithgrid_chat::CHAT_FILES_MAX {
-                self.x.files.push(f);
-            }
-        }
-        cx.notify();
-    }
-
     pub(super) fn attach_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        div()
-            .id(SharedString::from(format!("attach-{}", self.pane_id)))
-            .a11y_button("Attach files")
-            .flex_none()
-            .size(px(28.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .text_color(theme.muted_foreground)
-            .cursor_pointer()
-            .hover(|d| d.bg(theme.secondary))
-            .child(super::ic::ic("Paperclip", 15., theme.muted_foreground))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Attach files (or drop them here)")
-                    .build(window, cx)
-            })
-            .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
-            .into_any_element()
+        box_btn(
+            SharedString::from(format!("attach-{}", self.pane_id)),
+            "Attach files",
+            true,
+            cx,
+        )
+        .child(super::ic::ic("Paperclip", 14., crate::theme::faint(cx)))
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Attach files (or drop them here)")
+                .build(window, cx)
+        })
+        .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
+        .into_any_element()
     }
 
     /// The attached files as chips, each with ×.
@@ -1248,37 +1598,25 @@ impl ChatView {
         if self.x.files.is_empty() {
             return None;
         }
-        let theme = cx.theme().clone();
         let chips = self.x.files.iter().enumerate().map(|(i, f)| {
             let name = wraithgrid_core::paths::base_name(f);
             let path = f.clone();
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
-                .child(div().text_color(theme.muted_foreground).child("▤"))
-                .child(name.clone())
-                .child(
-                    div()
-                        .id(SharedString::from(format!("unfile-{i}")))
-                        .a11y_button(format!("Remove {name}"))
-                        .px_1()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .text_color(theme.muted_foreground)
-                        .hover(|d| d.bg(theme.secondary))
-                        .child("×")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.x.files.retain(|x| *x != path);
-                            cx.notify();
-                        })),
-                )
+            let remove = div()
+                .id(SharedString::from(format!("unfile-{i}")))
+                .a11y_button(format!("Remove {name}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.x.files.retain(|x| *x != path);
+                    this.att.left_out = 0;
+                    cx.notify();
+                }));
+            attach_chip(
+                format!("file-{f}"),
+                "File",
+                name.to_string().into(),
+                f.clone().into(),
+                remove,
+                cx,
+            )
         });
         Some(
             div()
@@ -1287,7 +1625,11 @@ impl ChatView {
                 .aria_label("Attached files")
                 .flex()
                 .flex_wrap()
-                .gap_1()
+                // `.cc-files`: 6px apart.
+                .gap(px(6.))
+                // Twenty chips wrap, then scroll: the box stays on screen (#206).
+                .max_h(px(64.))
+                .overflow_y_scroll()
                 .children(chips)
                 .into_any_element(),
         )
@@ -1306,8 +1648,10 @@ impl ChatView {
         if text.trim().is_empty() {
             return div().into_any_element();
         }
+        let fa = crate::theme::faint(cx);
         let theme = cx.theme();
-        let open = self.x.opened.contains(id);
+        // Settings → Thinking: Open shows it open (a click folds it), else it starts folded.
+        let open = self.x.opened.contains(id) != (super::prefs::get().thinking_view == "open");
         let key = id.to_string();
         div()
             .flex()
@@ -1319,8 +1663,9 @@ impl ChatView {
                     .role(Role::Button)
                     .aria_label("Thought process")
                     .aria_expanded(open)
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
+                    // `.cthink`: 12.5px `--fa`.
+                    .text_size(px(12.5))
+                    .text_color(fa)
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -1329,22 +1674,28 @@ impl ChatView {
                         format!("{}-thinkchev-{id}", self.pane_id),
                         open,
                         12.,
-                        theme.muted_foreground,
+                        fa,
                     ))
                     .child("Thought process")
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx))),
             )
             .children({
-                let (border, mu) = (theme.border, theme.muted_foreground);
-                let body = open.then(|| self.marked(ix, 0, text.to_string(), cx));
-                crate::motion::reveal(format!("{}-think-{id}", self.pane_id), open, || {
+                let border = theme.border;
+                let fold = format!("{}-think-{id}", self.pane_id);
+                let body = crate::motion::folding(fold.clone(), open)
+                    .then(|| self.marked(ix, 0, text.to_string(), cx));
+                crate::motion::reveal(fold, open, || {
+                    // `.cthink-body`: 6px 0 4px 4px out, 12px in, a 2px `--line` bar, 1.55.
                     div()
-                        .pl_3()
+                        .mt(px(2.))
+                        .mb(px(4.))
+                        .ml(px(4.))
+                        .pl(px(12.))
                         .border_l_2()
                         .border_color(border)
-                        .text_sm()
-                        .italic()
-                        .text_color(mu)
+                        .text_size(px(12.5))
+                        .line_height(relative(1.55))
+                        .text_color(fa)
                         .children(body)
                 })
             })
@@ -1448,66 +1799,121 @@ impl ChatView {
 }
 
 impl ChatView {
-    /// Work the agent left running after its turn (`BackgroundTasks`): it reports back when done.
+    /// Work the agent left running after its turn (`BackgroundTasks`, `.chat-bg`): a dashed
+    /// green card with the slow ring; it reports back when done.
     pub(super) fn background_tasks(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let tasks = &self.thread.background;
         if tasks.is_empty() {
             return None;
         }
-        let theme = cx.theme();
+        let p = crate::page::pal(cx);
         let now = wraithgrid_usage::now_ms();
-        Some(
-            div()
-                .id(SharedString::from(format!("bg-{}", self.pane_id)))
-                .role(Role::Status)
-                .aria_label(if tasks.len() == 1 {
-                    "Running in background".to_string()
-                } else {
-                    format!("{} running in background", tasks.len())
-                })
-                .p_2()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .flex()
-                .flex_col()
-                .gap_1()
-                .text_xs()
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(div().text_color(theme.info).child("◌"))
-                        .child(if tasks.len() == 1 {
-                            "Running in background".to_string()
-                        } else {
-                            format!("{} running in background", tasks.len())
-                        })
-                        .child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child("it reports back when done"),
-                        ),
-                )
-                .children(tasks.iter().map(|t| {
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(div().w(px(12.)).text_color(theme.muted_foreground).child(
-                            match t.kind {
+        let title = if tasks.len() == 1 {
+            "Running in background".to_string()
+        } else {
+            format!("{} running in background", tasks.len())
+        };
+        // `color-mix(in srgb, var(--ok) 45%, var(--line))`, `--line` being the hairline.
+        let edge = {
+            let (a, b) = (Rgba::from(p.ok), Rgba::from(p.hair));
+            let (wa, wb) = (0.45 * a.a, 0.55 * b.a);
+            let alpha = wa + wb;
+            let c = |x: f32, y: f32| (x * wa + y * wb) / alpha.max(1e-6);
+            Hsla::from(Rgba {
+                r: c(a.r, b.r),
+                g: c(a.g, b.g),
+                b: c(a.b, b.b),
+                a: alpha,
+            })
+        };
+        let tabular = FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]));
+        let card = div()
+            .id(SharedString::from(format!("bg-{}", self.pane_id)))
+            .role(Role::Status)
+            .aria_label(title.clone())
+            .my(px(6.))
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(8.))
+            .border_1()
+            .border_dashed()
+            .border_color(edge)
+            .bg(p.ok.opacity(0.05))
+            .flex()
+            .flex_col()
+            .text_size(px(12.5))
+            .child(
+                // `.cb-head`: the ring, the count, and the hint at the right.
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_color(p.tx)
+                    .child(crate::page::spinner_bg(
+                        SharedString::from(format!("bg-spin-{}", self.pane_id)),
+                        11.,
+                        p.ok,
+                    ))
+                    .child(title)
+                    .child(
+                        div()
+                            .ml_auto()
+                            .text_size(px(11.5))
+                            .text_color(p.fa)
+                            .child("it reports back when done"),
+                    ),
+            )
+            .children(tasks.iter().map(|t| {
+                let label = t.label.clone();
+                div()
+                    .mt(px(6.))
+                    .min_w(px(0.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    // `.cb-kind`: a mono mark, `$` shell, `◇` agent, `•` other.
+                    .child(
+                        div()
+                            .w(px(11.))
+                            .flex_none()
+                            .flex()
+                            .justify_center()
+                            .font_family(crate::fonts::MONO)
+                            .text_color(p.fa)
+                            .child(match t.kind {
                                 wraithgrid_chat::BackgroundKind::Shell => "$",
                                 wraithgrid_chat::BackgroundKind::Agent => "◇",
                                 wraithgrid_chat::BackgroundKind::Other => "•",
-                            },
-                        ))
-                        .child(div().flex_1().truncate().child(t.label.clone()))
-                        .child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child(format_duration((now - t.since) as f64)),
-                        )
-                }))
-                .into_any_element(),
-        )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("bg-task-{}", t.id)))
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_color(p.mu)
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(label.clone())
+                                    .build(window, cx)
+                            })
+                            .child(t.label.clone()),
+                    )
+                    // `.cw-time`.
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.5))
+                            .text_color(p.fa)
+                            .font_features(tabular.clone())
+                            .child(format_duration((now - t.since).max(0) as f64)),
+                    )
+            }));
+        // `chat-fade` 0.3s ease-out as it appears.
+        Some(crate::motion::fade_in(
+            card,
+            SharedString::from(format!("bg-in-{}", self.pane_id)),
+            300,
+        ))
     }
 }

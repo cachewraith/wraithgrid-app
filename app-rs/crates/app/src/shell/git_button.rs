@@ -149,22 +149,23 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(z(6.))
-                .rounded(z(7.))
-                .border_1()
-                .border_color(p.line)
+                // `.top-git` (parts.css): no border, `--ctl-r`, `--fill` on hover / open.
+                .rounded(z(8.))
                 .text_size(z(12.))
                 .text_color(if open { p.tx } else { p.mu })
                 .cursor_pointer()
-                .when(open, |d| d.bg(p.raise))
-                .hover(|s| s.bg(p.raise).text_color(p.tx))
+                .when(open, |d| d.bg(p.tx.opacity(0.06)))
+                .hover(|s| s.bg(p.tx.opacity(0.06)).text_color(p.tx))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .child(bounds_probe(self.git_bounds.clone()))
                 .child(small(Glyph::Branch, p.mu, p.bg))
                 .child(
+                    // `.top-git-b`: the UI font, 13px.
                     div()
                         .min_w(px(0.))
                         .truncate()
-                        .font_family(crate::terminal::mono(cx))
+                        .font_family(crate::fonts::UI)
+                        .text_size(z(13.))
                         .child(branch),
                 )
                 .when(git.changed > 0, |d| {
@@ -763,17 +764,20 @@ impl Render for RemoveWorktreeDialog {
             ),
         };
         let can_remove = matches!(self.check, Some(Ok(_))) && !self.busy;
+        // `.dlg.w4`: 440px, the edge shadow; header 24 24 8, body 16 24 24, footer 4 24 18.
+        let fa = theme.muted_foreground.opacity(0.89);
+        let remove_label = if dirty > 0 {
+            format!("Remove and lose {dirty} {}", files(dirty))
+        } else {
+            "Remove worktree".into()
+        };
         div()
-            .w(px(480.))
-            .p_4()
+            .w(px(440.))
             .flex()
             .flex_col()
-            .gap_3()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
+            .rounded(px(12.))
             .bg(theme.popover)
-            .shadow_lg()
+            .shadow(crate::page::pop_shadow(cx))
             .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     cx.emit(RemoveWorktreeEvent::Close);
@@ -781,63 +785,71 @@ impl Render for RemoveWorktreeDialog {
             }))
             .child(
                 div()
-                    .text_base()
+                    .pt(px(24.))
+                    .px(px(24.))
+                    .pb(px(8.))
+                    .text_size(px(17.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format!("Remove the worktree of “{}”?", self.title)),
             )
             .child(
                 div()
-                    .text_xs()
-                    .font_family(crate::terminal::mono(cx))
-                    .text_color(theme.muted_foreground)
-                    .child(self.cwd.clone()),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(text),
-            )
-            .when_some(self.error.clone(), |d, e| {
-                d.child(div().text_sm().text_color(theme.danger).child(e))
-            })
-            .child(
-                div()
+                    .pt(px(16.))
+                    .px(px(24.))
+                    .pb(px(24.))
                     .flex()
-                    .justify_end()
-                    .gap_2()
+                    .flex_col()
+                    .gap(px(10.))
                     .child(
                         div()
-                            .id("rmwt-keep")
-                            .a11y_button("Keep it")
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme.border)
-                            .cursor_pointer()
-                            .child("Keep it")
-                            .on_click(
-                                cx.listener(|_, _, _, cx| cx.emit(RemoveWorktreeEvent::Close)),
-                            ),
+                            .text_size(px(13.))
+                            .line_height(px(20.8))
+                            .font_family(crate::terminal::mono(cx))
+                            .text_color(fa)
+                            .child(self.cwd.clone()),
                     )
                     .child(
                         div()
-                            .id("rmwt-remove")
-                            .a11y_button("Remove")
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(theme.danger)
-                            .text_color(white())
-                            .cursor_pointer()
-                            .when(!can_remove, |d| d.opacity(0.5))
-                            .child(if dirty > 0 {
-                                format!("Remove and lose {dirty} {}", files(dirty))
-                            } else {
-                                "Remove worktree".into()
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| this.remove(cx))),
+                            .text_size(px(13.))
+                            .line_height(px(20.8))
+                            .text_color(theme.muted_foreground)
+                            .child(text),
+                    )
+                    .when_some(self.error.clone(), |d, e| {
+                        d.child(div().text_size(px(13.)).text_color(theme.danger).child(e))
+                    }),
+            )
+            .child(
+                div()
+                    .pt(px(4.))
+                    .px(px(24.))
+                    .pb(px(18.))
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        crate::page::btn(
+                            "rmwt-keep",
+                            "Keep it",
+                            None,
+                            crate::page::Btn::Ghost,
+                            false,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(RemoveWorktreeEvent::Close))),
+                    )
+                    .child(
+                        crate::page::btn(
+                            "rmwt-remove",
+                            remove_label,
+                            None,
+                            crate::page::Btn::Danger,
+                            false,
+                            can_remove,
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.remove(cx))),
                     ),
             )
     }

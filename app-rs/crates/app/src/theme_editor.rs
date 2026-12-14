@@ -13,6 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
+use crate::page::Btn;
 use serde_json::Value;
 use wraithgrid_core::config::Settings;
 use wraithgrid_core::paths::{home_dir, themes_root};
@@ -20,8 +21,8 @@ use wraithgrid_core::types::{Accent, ThemePreference};
 use wraithgrid_themes::{
     all_themes, contrast_issues, drawn_theme, resolve_active_theme, resolve_draft, save_theme,
     theme_file_text, theme_slug, AppTheme, MonoFont, TerminalPalette, ThemeBorder, ThemeColor,
-    ThemeDensity, ThemeDepth, ThemeFile, ThemeMotion, ThemeName, ThemeRadius, ThemeStyle, UiFont,
-    CHAT_TEXT_MAX, CHAT_TEXT_MIN, THEMES_FILE_MAX,
+    ThemeDensity, ThemeDepth, ThemeFile, ThemeLayout, ThemeMotion, ThemeName, ThemeRadius,
+    ThemeStyle, UiFont, CHAT_TEXT_MAX, CHAT_TEXT_MIN, THEMES_FILE_MAX,
 };
 
 use ThemeColor as C;
@@ -99,6 +100,8 @@ fn label(o: &str) -> &str {
         "on" => "On",
         "reduced" => "Reduced",
         "off" => "Off",
+        "classic" => "Classic",
+        "lane" => "Centered lane",
         o => o,
     }
 }
@@ -595,56 +598,33 @@ impl ThemeEditor {
 
 impl EventEmitter<ThemeEditorEvent> for ThemeEditor {}
 
-/// A small bordered button; `primary` fills it with the accent.
+/// `.btn` of `kind` (`.btn.sm` when `small`): a soft fill or none, no border.
 fn button(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
-    primary: bool,
+    kind: Btn,
+    small: bool,
     enabled: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme();
-    let text = text.into();
-    div()
-        .id(id)
-        .a11y_button(text.clone())
-        .px_3()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .text_sm()
-        .border_color(if primary { theme.primary } else { theme.border })
-        .when(primary, |d| {
-            d.bg(theme.primary).text_color(theme.primary_foreground)
-        })
-        .when(enabled, |d| {
-            d.cursor_pointer().hover(|d| {
-                if primary {
-                    d.bg(theme.primary_hover)
-                } else {
-                    d.bg(theme.secondary)
-                }
-            })
-        })
-        .when(!enabled, |d| d.opacity(0.5))
-        .child(text)
+    crate::page::btn(id, text, None, kind, small, enabled, cx)
 }
 
-/// A fieldset: a bordered group under a small title.
+/// `.ted-grp`: a hairline above, no box (`parts.css`), the legend 12px `--mu`.
 fn group(title: &'static str, cx: &App) -> Div {
     let theme = cx.theme();
     div()
-        .p_2()
-        .px_3()
-        .rounded_lg()
-        .border_1()
-        .border_color(theme.border)
+        .pt(px(8.))
+        .px(px(10.))
+        .pb(px(10.))
+        .border_t_1()
+        .border_color(theme.foreground.opacity(0.08))
         .flex()
         .flex_col()
-        .gap_1p5()
+        .gap(px(6.))
         .child(
             div()
-                .text_xs()
+                .text_size(px(12.))
                 .text_color(theme.muted_foreground)
                 .child(title),
         )
@@ -660,6 +640,11 @@ fn seg<T: Copy + PartialEq + 'static>(
     cx: &mut Context<ThemeEditor>,
 ) -> Div {
     let theme = cx.theme().clone();
+    let (f, f2, tx) = (
+        theme.foreground.opacity(0.06),
+        theme.foreground.opacity(0.105),
+        theme.foreground,
+    );
     div()
         .flex()
         .flex_wrap()
@@ -668,21 +653,20 @@ fn seg<T: Copy + PartialEq + 'static>(
             let (o, on) = (*o, *o == value);
             div()
                 .id(SharedString::from(format!("ted-{key}-{}", name(o))))
+                // `.ted-seg button`: no border, radius 8; `--fill` on hover, `--fill2` on.
                 .a11y_toggle(label(name(o)).to_string(), on)
                 .px(px(10.))
                 .py(px(3.))
-                .rounded_full()
-                .border_1()
-                .text_sm()
+                .rounded(px(8.))
+                .text_size(px(12.5))
                 .cursor_pointer()
-                .border_color(if on { theme.ring } else { theme.input })
                 .text_color(if on {
                     theme.foreground
                 } else {
                     theme.muted_foreground
                 })
-                .when(on, |d| d.bg(theme.ring.opacity(0.12)))
-                .hover(|d| d.bg(theme.secondary))
+                .when(on, |d| d.bg(f2))
+                .when(!on, |d| d.hover(move |d| d.bg(f).text_color(tx)))
                 .child(label(name(o)).to_string())
                 .on_click(
                     cx.listener(move |this, _, window, cx| {
@@ -781,7 +765,8 @@ impl Render for ThemeEditor {
                             button(
                                 SharedString::from(format!("ted-fix-{}", fg.key())),
                                 format!("Use {}", i.fix),
-                                false,
+                                Btn::Plain,
+                                true,
                                 true,
                                 cx,
                             )
@@ -928,7 +913,15 @@ impl Render for ThemeEditor {
                             .text_color(theme.muted_foreground)
                             .child("Your system's reduce-motion setting always wins."),
                     ),
-            );
+            )
+            .child(group("Chat layout", cx).child(seg(
+                "layout",
+                ThemeLayout::ALL,
+                st.layout.unwrap_or(ThemeLayout::Classic),
+                ThemeLayout::as_str,
+                |s, v| s.layout = Some(v),
+                cx,
+            )));
 
         let can_undo = !self.history.is_empty();
         let can_save = !self.draft.name.trim().is_empty();
@@ -941,7 +934,7 @@ impl Render for ThemeEditor {
             .border_t_1()
             .border_color(theme.border)
             .child(
-                button("ted-undo", "Undo", false, can_undo, cx).when(can_undo, |d| {
+                button("ted-undo", "Undo", Btn::Ghost, false, can_undo, cx).when(can_undo, |d| {
                     d.on_click(cx.listener(|this, _, window, cx| this.undo(window, cx)))
                 }),
             )
@@ -949,6 +942,7 @@ impl Render for ThemeEditor {
                 button(
                     "ted-reset",
                     format!("Reset to {}", self.base.name),
+                    Btn::Ghost,
                     false,
                     changes > 0,
                     cx,
@@ -962,15 +956,23 @@ impl Render for ThemeEditor {
             )
             .child(div().flex_1())
             .child(
-                button("ted-cancel", "Cancel", false, true, cx)
+                button("ted-cancel", "Cancel", Btn::Ghost, false, true, cx)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ThemeEditorEvent::Close))),
             )
             .child(
-                button("ted-export", "Export…", false, true, cx)
+                button("ted-export", "Export…", Btn::Plain, false, true, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.export(cx))),
             )
             .child(
-                button("ted-save", "Save as new theme", true, can_save, cx).when(can_save, |d| {
+                button(
+                    "ted-save",
+                    "Save as new theme",
+                    Btn::Primary,
+                    false,
+                    can_save,
+                    cx,
+                )
+                .when(can_save, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
                 }),
             );
@@ -979,11 +981,8 @@ impl Render for ThemeEditor {
             .flex()
             .flex_col()
             .gap_3()
+            // `.ted`: on the page itself, no box (`parts.css` takes its border and panel off).
             .p(px(14.))
-            .rounded_xl()
-            .border_1()
-            .border_color(theme.input)
-            .bg(theme.popover)
             .child(header)
             .children(warnings)
             .child(

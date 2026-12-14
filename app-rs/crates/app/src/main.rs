@@ -170,6 +170,11 @@ pub fn open_main_window(shell: Entity<Shell>, cx: &mut App) {
         app_id: Some("wraithgrid".into()),
         window_min_size: Some(size(px(MIN_WINDOW.0), px(MIN_WINDOW.1))),
         window_decorations: Some(WindowDecorations::Client),
+        // macOS (#217): the title strip moves the window and answers its double-click itself
+        // (`Shell::drag_area`); without this AppKit acts on the same double-click too, so a
+        // zoom undid ours. The native lights stay: gpui gives any window with a titlebar
+        // Titled|Closable|Miniaturizable|Resizable (`window_decorations` is X11/Wayland only).
+        app_owns_titlebar_drag: cfg!(target_os = "macos"),
         ..Default::default()
     };
     gpui_kit::open_window(options, cx, move |window, cx| {

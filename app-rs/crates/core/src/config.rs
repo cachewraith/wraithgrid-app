@@ -117,6 +117,12 @@ pub const DRAWER_HEIGHT_MIN: i64 = 180;
 pub const DRAWER_HEIGHT_SAVED_MAX: i64 = 4000;
 const DRAWER_SUFFIX: &str = "-drawer";
 
+/// The pty id of a chat's drawer (`drawerPaneId` in types.ts): the id cut to fit 64 chars.
+pub fn drawer_pane_id(pane_id: &str) -> String {
+    let keep: String = pane_id.chars().take(64 - DRAWER_SUFFIX.len()).collect();
+    format!("{keep}{DRAWER_SUFFIX}")
+}
+
 /// The pane a pty belongs to: a drawer's chat, else the id itself (`drawerOwnerId` in types.ts).
 pub fn drawer_owner(pty_id: &str) -> &str {
     pty_id.strip_suffix(DRAWER_SUFFIX).unwrap_or(pty_id)
@@ -1794,12 +1800,63 @@ impl Config {
             w.worktree_port(&p.cwd, home)
         })
     }
+
+    /// `moveWorkspace` (#179): the project moves to `index` (clamped) and the rest close up;
+    /// an unknown id changes nothing. Its new place, or None when nothing moved.
+    pub fn move_workspace(&mut self, id: &str, index: usize) -> Option<usize> {
+        let from = self.workspaces.iter().position(|w| w.id == id)?;
+        let to = index.min(self.workspaces.len() - 1);
+        if to == from {
+            return None;
+        }
+        let w = self.workspaces.remove(from);
+        self.workspaces.insert(to, w);
+        Some(to)
+    }
+}
+
+impl Workspace {
+    /// When the project was made (`createdAt`, ms); None for projects from before it was kept.
+    pub fn created_at(&self) -> Option<i64> {
+        self.extra
+            .get("createdAt")
+            .and_then(Value::as_i64)
+            .filter(|n| *n >= 0)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn moving_a_workspace() {
+        let mut c = default_config();
+        for (i, id) in ["b", "c"].iter().enumerate() {
+            c.workspaces.push(Workspace {
+                id: id.to_string(),
+                name: id.to_string(),
+                extra: [("createdAt".to_string(), json!(i))].into_iter().collect(),
+                ..default_workspace()
+            });
+        }
+        let first = c.workspaces[0].id.clone();
+        let ids = |c: &Config| {
+            c.workspaces
+                .iter()
+                .map(|w| w.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(c.move_workspace("c", 0), Some(0));
+        assert_eq!(ids(&c), ["c", first.as_str(), "b"]);
+        assert_eq!(c.move_workspace("c", 99), Some(2));
+        assert_eq!(ids(&c), [first.as_str(), "b", "c"]);
+        assert_eq!(c.move_workspace("c", 2), None);
+        assert_eq!(c.move_workspace("nope", 0), None);
+        assert_eq!(c.workspaces[1].created_at(), Some(0));
+        assert_eq!(c.workspaces[0].created_at(), None);
+    }
 
     #[test]
     fn reads_worktree_setup_and_ports_and_keeps_races() {
@@ -2151,6 +2208,10 @@ mod tests {
         assert_eq!(pane_owner("p1-drawer"), "p1");
         assert_eq!(pane_owner("p1"), "p1");
         assert_eq!(drawer_owner("p1-side"), "p1-side");
+        assert_eq!(drawer_pane_id("p1"), "p1-drawer");
+        let long = "x".repeat(70);
+        assert_eq!(drawer_pane_id(&long).len(), 64);
+        assert_eq!(drawer_owner(&drawer_pane_id("p1")), "p1");
     }
 
     #[test]

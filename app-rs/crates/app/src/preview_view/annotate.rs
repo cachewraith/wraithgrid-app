@@ -523,43 +523,43 @@ impl PreviewView {
         let theme = cx.theme().clone();
         let on = self.ann.on;
         let n = self.ann.notes.len();
-        div()
-            .id("annotate")
-            .a11y_button("Annotate")
-            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .h(px(26.))
-            .px(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .rounded(px(6.))
-            .text_size(px(12.5))
-            .cursor_pointer()
-            .when(on, |d| d.bg(theme.secondary))
-            .hover(|d| d.bg(theme.secondary))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(
-                    "Click elements of the page to comment on them, then send the notes to the chat",
-                )
-                .build(window, cx)
-            })
-            .child(crate::icons::react("Annotate", px(14.), theme.muted_foreground).map_or_else(
-                || div().into_any_element(),
-                |s| s.into_any_element(),
-            ))
-            .child("Annotate")
-            .when(n > 0, |d| {
-                d.child(
-                    div()
-                        .px(px(5.))
-                        .rounded_full()
-                        .bg(theme.foreground.opacity(0.12))
-                        .text_size(px(11.))
-                        .child(n.to_string()),
-                )
-            })
-            .on_click(cx.listener(|this, _, _, cx| this.annotate_toggle(cx)))
-            .into_any_element()
+        // `.btn.gh.pv-ann-btn` (`.on`: the selection fill), with `.pv-ann-count`.
+        crate::page::btn(
+            "annotate",
+            "Annotate",
+            Some("Annotate"),
+            crate::page::Btn::Ghost,
+            false,
+            true,
+            cx,
+        )
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .when(on, |d| d.bg(theme.list_active).text_color(theme.foreground))
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(
+                "Click elements of the page to comment on them, then send the notes to the chat",
+            )
+            .build(window, cx)
+        })
+        .when(n > 0, |d| {
+            d.child(
+                div()
+                    .id("pv-ann-count")
+                    .aria_label(format!("{n} notes"))
+                    .min_w(px(16.))
+                    .px(px(4.))
+                    .rounded(px(8.))
+                    .bg(rgb(0xf43f5e))
+                    .text_color(white())
+                    .font_family(crate::terminal::mono(cx))
+                    .text_size(px(10.5))
+                    .line_height(px(16.))
+                    .text_center()
+                    .child(n.to_string()),
+            )
+        })
+        .on_click(cx.listener(|this, _, _, cx| this.annotate_toggle(cx)))
+        .into_any_element()
     }
 
     /// The bar under the page while Annotate is on or has notes (`AnnotateBar` + the notes).
@@ -661,7 +661,7 @@ impl PreviewView {
                 .flex_none()
                 .max_h(px(220.))
                 .p(px(10.))
-                .border_t_1()
+                .border_b_1()
                 .border_color(theme.border)
                 .flex()
                 .flex_col()

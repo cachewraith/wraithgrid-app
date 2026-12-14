@@ -374,9 +374,10 @@ impl Shell {
             .items_center()
             .pl(z(8.))
             .pr(z(4.))
-            .text_size(z(12.5))
+            // `.sec-hd`: 12px, 500, faint.
+            .text_size(z(12.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(p.mu)
+            .text_color(p.fa)
             .child(label)
     }
 
@@ -558,12 +559,12 @@ impl Shell {
             .children(rows)
     }
 
-    /// A state word in its color with its icon (working: the breathing word); never color
+    /// A state word in its color with its icon (working: the sweeping word); never color
     /// alone.
     fn state_word_el(&self, st: &RowState, id: String, p: &Pal) -> AnyElement {
         let base = div().flex_none().text_size(z(12.));
         if st.tone == RowTone::Working {
-            return working_word(base.child(st.word), id, p.ok);
+            return working_word(base, st.word, id, p);
         }
         let color = match st.tone {
             RowTone::Warn => p.warn,
@@ -643,17 +644,15 @@ impl Shell {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
+        // Working or in the background, the logo pops and turns (`.side-chat.busy`).
+        let mark_size = if style == SidebarStyle::Cards {
+            14.
+        } else {
+            13.
+        };
         let mark = match account {
-            Some(a) => provider_logo(
-                a.cli.as_str(),
-                &a.name,
-                if style == SidebarStyle::Cards {
-                    14.
-                } else {
-                    13.
-                },
-                &p,
-            ),
+            Some(a) if busy => turning_logo(a.cli.as_str(), &a.name, mark_size, &p, cx),
+            Some(a) => provider_logo(a.cli.as_str(), &a.name, mark_size, &p),
             None => glyph(Glyph::Monitor, 14., p.mu, p.side).into_any_element(),
         };
         let group = SharedString::from(format!("sch-g-{}", pane.id));
@@ -735,9 +734,10 @@ impl Shell {
                         "Working"
                     };
                     Some(working_word(
-                        div().flex_none().text_size(z(12.)).child(word),
+                        div().flex_none().text_size(z(12.)),
+                        word,
                         word_id,
-                        p.ok,
+                        &p,
                     ))
                 } else {
                     when.clone().map(|t| {
@@ -1223,7 +1223,7 @@ impl Shell {
             .map(|(i, c)| MenuItem {
                 heading: (i == 0).then_some("Snooze until"),
                 divider: i == 0 && !m.snooze_only,
-                ..MenuItem::new(c.label, ChatAct::Snooze(id.clone(), c.at)).kbd(wake_label(
+                ..MenuItem::new(c.label, ChatAct::Snooze(id.clone(), c.at)).note(wake_label(
                     &chrono::Local,
                     c.at,
                     m.opened_at,

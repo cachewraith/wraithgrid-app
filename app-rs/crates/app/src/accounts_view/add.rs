@@ -409,8 +409,10 @@ impl AccountsView {
         cx: &App,
     ) -> Stateful<Div> {
         let theme = cx.theme();
-        let (line, line2) = (ui::hair(cx), theme.foreground.opacity(0.16));
-        let tx = theme.foreground;
+        let line2 = theme.foreground.opacity(0.16);
+        let (tx, f) = (theme.foreground, ui::fill(cx));
+        // `.add-opt`: no border, radius 10; `--fill` on hover, `--fill2` when chosen
+        // (`parts.css` 653, 1046).
         div()
             .id(id)
             .role(Role::RadioButton)
@@ -421,12 +423,10 @@ impl AccountsView {
             .flex()
             .items_center()
             .gap(z(12.))
-            .rounded(z(8.))
-            .border_1()
+            .rounded(z(10.))
             .cursor_pointer()
-            .border_color(if on { line2 } else { line })
-            .when(on, |d| d.bg(ui::fill(cx)))
-            .when(!on, |d| d.hover(move |d| d.border_color(line2)))
+            .when(on, |d| d.bg(ui::fill2(cx)))
+            .when(!on, |d| d.hover(move |d| d.bg(f)))
             .child(
                 div()
                     .flex_none()

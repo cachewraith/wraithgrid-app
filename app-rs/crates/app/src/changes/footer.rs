@@ -556,6 +556,28 @@ impl ChangesPanel {
             let s = &self.status;
             let (ahead, behind) = (s.ahead, s.behind);
             let confirm_push = self.prefs.confirm_push;
+            let tip = |text: String| {
+                let text = SharedString::from(text);
+                move |window: &mut Window, cx: &mut App| {
+                    gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+                }
+            };
+            let commit_tip = if files.is_some() {
+                "Commit only the checked files (Ctrl+Enter)"
+            } else {
+                "Stage every change and commit (Ctrl+Enter)"
+            };
+            let pull_tip = if behind > 0 {
+                format!("{behind} commits to pull (as of the last fetch)")
+            } else {
+                "Fetch and pull".into()
+            };
+            let push_tip = if ahead > 0 {
+                format!("{ahead} commits not pushed")
+            } else {
+                "Push the branch".into()
+            };
+            let pr_tip = made_url.as_ref().map(|u| format!("Open {u}"));
             ft = ft.child(
                 div()
                     .flex()
@@ -574,6 +596,7 @@ impl ChangesPanel {
                             commit_ok,
                             p,
                         )
+                        .tooltip(tip(commit_tip.into()))
                         .when(commit_ok, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| this.run(Act::Commit, cx)))
                         }),
@@ -592,6 +615,7 @@ impl ChangesPanel {
                             has_branch,
                             p,
                         )
+                        .tooltip(tip(pull_tip))
                         .when(has_branch, |d| {
                             d.on_click(cx.listener(move |this, _, _, cx| {
                                 if changed > 0 {
@@ -617,6 +641,7 @@ impl ChangesPanel {
                             has_branch,
                             p,
                         )
+                        .tooltip(tip(push_tip))
                         .when(has_branch, |d| {
                             d.on_click(cx.listener(move |this, _, _, cx| {
                                 if confirm_push {
@@ -643,6 +668,7 @@ impl ChangesPanel {
                             has_branch,
                             p,
                         )
+                        .when_some(pr_tip, |d, t| d.tooltip(tip(t)))
                         .when(has_branch, |d| {
                             d.on_click(cx.listener(move |this, _, window, cx| match &url {
                                 Some(u) => cx.open_url(u),

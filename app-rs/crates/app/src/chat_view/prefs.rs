@@ -1,0 +1,122 @@
+//! The Settings → Chat options the chat view reads, synced from the config whenever it
+//! changes (like `motion::sync`): Send with, Skills in the / menu, Thinking and Text size.
+
+use std::sync::RwLock;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ChatPrefs {
+    /// `sendWith`: `enter`, `ctrl-enter` or `ctrl-enter-multiline`.
+    pub send_with: String,
+    /// `slashSkills`: skills in the `/` menu.
+    pub slash_skills: bool,
+    /// `thinkingView`: `collapsed`, `hidden` or `open`.
+    pub thinking_view: String,
+    /// `chatTextSize` in px; 0 follows the theme.
+    pub text_size: f32,
+}
+
+static PREFS: RwLock<ChatPrefs> = RwLock::new(ChatPrefs {
+    send_with: String::new(),
+    slash_skills: true,
+    thinking_view: String::new(),
+    text_size: 0.,
+});
+
+/// Takes the chat options from the config's prefs.
+pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
+    use wraithgrid_core::prefs::{flag, number, parse_prefs, text};
+    // Missing options take their defaults (Skills in the / menu is on unless turned off).
+    let prefs = &parse_prefs(Some(&serde_json::Value::Object(prefs.clone())));
+    let next = ChatPrefs {
+        send_with: text(prefs, "sendWith").to_string(),
+        slash_skills: flag(prefs, "slashSkills"),
+        thinking_view: text(prefs, "thinkingView").to_string(),
+        text_size: number(prefs, "chatTextSize") as f32,
+    };
+    if let Ok(mut p) = PREFS.write() {
+        *p = next;
+    }
+}
+
+pub(super) fn get() -> ChatPrefs {
+    PREFS.read().map(|p| p.clone()).unwrap_or(ChatPrefs {
+        send_with: String::new(),
+        slash_skills: true,
+        thinking_view: String::new(),
+        text_size: 0.,
+    })
+}
+
+/// `--chat-size`: Settings → Text size, or the theme's (14.5px by default); answers, plans and
+/// the box's text.
+pub(super) fn chat_size(cx: &gpui_kit::App) -> f32 {
+    let pick = get().text_size;
+    if pick > 0. {
+        pick
+    } else {
+        crate::theme::chat_colors(cx).text_size
+    }
+}
+
+/// Whether this Enter sends (`lib/send-key.ts` `enterSends`). enter: Enter (Shift+Enter is a
+/// new line); ctrl-enter: Ctrl/⌘+Enter; ctrl-enter-multiline: Enter while the message is one
+/// line, Ctrl/⌘+Enter once it has more. `ctrl` is Ctrl (⌘ on a Mac).
+pub(super) fn enter_sends(mode: &str, shift: bool, ctrl: bool, text: &str) -> bool {
+    if mode == "ctrl-enter" {
+        return ctrl;
+    }
+    if mode == "ctrl-enter-multiline" && text.contains('\n') {
+        return ctrl;
+    }
+    ctrl || !shift
+}
+
+#[cfg(test)]
+mod tests {
+    use super::enter_sends;
+
+    #[test]
+    fn enter_sends_as_in_send_key_ts() {
+        assert!(enter_sends("enter", false, false, "a"));
+        assert!(!enter_sends("enter", true, false, "a"));
+        assert!(enter_sends("enter", false, true, "a"));
+        assert!(!enter_sends("ctrl-enter", false, false, "a"));
+        assert!(enter_sends("ctrl-enter", false, true, "a"));
+        assert!(enter_sends(
+            "ctrl-enter-multiline",
+            false,
+            false,
+            "one line"
+        ));
+        assert!(!enter_sends(
+            "ctrl-enter-multiline",
+            false,
+            false,
+            "two\nlines"
+        ));
+        assert!(enter_sends(
+            "ctrl-enter-multiline",
+            false,
+            true,
+            "two\nlines"
+        ));
+    }
+
+    #[test]
+    fn sync_reads_the_options() {
+        let mut m = serde_json::Map::new();
+        m.insert("sendWith".into(), "ctrl-enter".into());
+        m.insert("slashSkills".into(), false.into());
+        m.insert("thinkingView".into(), "open".into());
+        m.insert("chatTextSize".into(), 16.into());
+        let prefs = wraithgrid_core::prefs::parse_prefs(Some(&serde_json::Value::Object(m)));
+        super::sync(&prefs);
+        let p = super::get();
+        assert_eq!(p.send_with, "ctrl-enter");
+        assert!(!p.slash_skills);
+        assert_eq!(p.thinking_view, "open");
+        assert_eq!(p.text_size, 16.);
+        super::sync(&wraithgrid_core::prefs::parse_prefs(None));
+        assert_eq!(super::get().send_with, "enter");
+    }
+}

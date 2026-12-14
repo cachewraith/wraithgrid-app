@@ -734,11 +734,11 @@ impl Shell {
     }
 
     /// The palette's race rows: "Race: compare N runners" per race in the open project.
-    pub(super) fn palette_races(&self) -> Vec<(String, usize)> {
+    pub(super) fn palette_races(&self) -> Vec<(String, usize, String)> {
         let ws = self.config().active_workspace.clone();
         self.races_in(&ws)
             .into_iter()
-            .map(|r| (r.id, r.runners.len()))
+            .map(|r| (r.id, r.runners.len(), r.prompt.chars().take(80).collect()))
             .collect()
     }
 }

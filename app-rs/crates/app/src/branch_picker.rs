@@ -6,12 +6,11 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::a11y::A11y as _;
 use wraithgrid_core::paths::{contract_home, home_dir, worktrees_root};
 use wraithgrid_git::{
     add_worktree, list_branches, switch_branch, valid_branch_name, GitBranches, GitCli,
@@ -263,46 +262,73 @@ impl Render for BranchPicker {
         let options = self.options(cx);
         let count = options.len();
         let open = self.mode == PickerMode::Open;
+        // `.bp-note`: 4px 8px, 11.5px, wrapping.
         let note = |text: String| {
             div()
-                .px_2()
-                .text_xs()
+                .px(px(8.))
+                .py(px(4.))
+                .text_size(px(11.5))
                 .text_color(theme.muted_foreground)
                 .child(text)
         };
+        // `.bp-it.on` is `--raise`; hover is the menu's `--fill2`.
+        let fill2 = theme.foreground.opacity(0.105);
         let rows = options.iter().enumerate().map(|(i, o)| {
             let pick = o.clone();
             div()
                 .id(SharedString::from(format!("branch-{i}")))
                 .role(Role::ListItem)
                 .aria_label(o.name.clone())
-                .px_2()
-                .py_1()
-                .rounded_md()
+                // `.cm-it.bp-it`: 34px, 4 12 4 10, 7px corners, 10px gap.
+                .min_h(px(34.))
+                .pl(px(10.))
+                .pr(px(12.))
+                .py(px(4.))
+                .rounded(px(7.))
                 .flex()
                 .items_center()
-                .gap_2()
+                .gap(px(10.))
+                .text_size(px(13.5))
                 .cursor_pointer()
-                .when(i == self.selected, |d| d.bg(theme.secondary))
-                .hover(|d| d.bg(theme.secondary))
+                .when(i == self.selected, |d| d.bg(theme.muted))
+                .hover(move |d| d.bg(fill2))
                 .child(
                     div()
-                        .w(px(14.))
-                        .text_color(theme.muted_foreground)
-                        .child(if o.kind == Kind::Create { "+" } else { "⑂" }),
+                        .w(px(16.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .children(crate::icons::react(
+                            if o.kind == Kind::Create {
+                                "Plus"
+                            } else {
+                                "Branch"
+                            },
+                            px(14.),
+                            theme.muted_foreground,
+                        )),
                 )
-                .child(div().flex_1().truncate().child(if o.kind == Kind::Create {
-                    format!(
-                        "{} {}",
-                        if open { "New branch" } else { "Create branch" },
-                        o.name
-                    )
-                } else {
-                    o.name.clone()
-                }))
                 .child(
                     div()
-                        .text_xs()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .child(if o.kind == Kind::Create {
+                            format!(
+                                "{} {}",
+                                if open { "New branch" } else { "Create branch" },
+                                o.name
+                            )
+                        } else {
+                            o.name.clone()
+                        }),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.))
                         .text_color(theme.muted_foreground)
                         .child(o.sub.clone()),
                 )
@@ -332,33 +358,32 @@ impl Render for BranchPicker {
         } else {
             None
         };
+        // `.btn.gh.sm` / `.btn.pri.sm`.
         let button = |id: &'static str, label: String, primary: bool| {
-            div()
-                .id(id)
-                .a11y_button(label.clone())
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .text_xs()
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(theme.primary).text_color(theme.primary_foreground)
-                })
-                .when(!primary, |d| d.border_1().border_color(theme.border))
-                .child(label)
+            crate::page::btn(
+                id,
+                label,
+                None,
+                if primary {
+                    crate::page::Btn::Primary
+                } else {
+                    crate::page::Btn::Ghost
+                },
+                true,
+                true,
+                cx,
+            )
         };
+        // `.cm.bp`: the menu card, 360px, 4px between its parts.
         div()
-            .w(px(460.))
-            .max_h(px(440.))
-            .p_2()
+            .w(px(360.))
+            .p(px(6.))
             .flex()
             .flex_col()
-            .gap_1()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
+            .gap(px(4.))
+            .rounded(px(12.))
             .bg(theme.popover)
-            .shadow_lg()
+            .shadow(crate::page::pop_shadow(cx))
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 match e.keystroke.key.as_str() {
                     "escape" => {
@@ -378,10 +403,17 @@ impl Render for BranchPicker {
                     _ => {}
                 }
             }))
-            .child(Input::new(&self.query))
+            .child(
+                div()
+                    .mx(px(2.))
+                    .mt(px(2.))
+                    .mb(px(4.))
+                    .child(crate::page::field(&self.query, false, false, cx)),
+            )
             .child(
                 div()
                     .id("branch-list")
+                    .max_h(px(300.))
                     .flex()
                     .flex_col()
                     .overflow_y_scroll()
@@ -398,14 +430,20 @@ impl Render for BranchPicker {
                 let uses = if sharing == 1 { "uses" } else { "use" };
                 let (all, new) = (c.clone(), c.clone());
                 d.child(
+                    // `.bp-ask`: a bordered note on `--bg2`, 12px.
                     div()
-                        .p_2()
+                        .mx(px(4.))
+                        .mt(px(4.))
+                        .mb(px(2.))
+                        .p(px(8.))
                         .flex()
                         .flex_col()
-                        .gap_2()
-                        .rounded_md()
-                        .bg(theme.secondary)
-                        .text_sm()
+                        .gap(px(8.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(theme.input)
+                        .bg(theme.background)
+                        .text_size(px(12.))
                         .child(format!(
                             "{sharing} other pane{s} {uses} this folder. Switching to {} moves {them} too.",
                             c.name
@@ -414,7 +452,7 @@ impl Render for BranchPicker {
                             div()
                                 .flex()
                                 .justify_end()
-                                .gap_2()
+                                .gap(px(6.))
                                 .child(
                                     button("branch-all", format!("Switch all {}", sharing + 1), false)
                                         .on_click(cx.listener(move |this, _, _, cx| {

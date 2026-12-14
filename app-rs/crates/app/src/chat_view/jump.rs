@@ -176,6 +176,14 @@ impl ChatView {
         let gap = self.end_gap();
         let (from, ms) = jump_plan(gap, view);
         self.glide.stop();
+        // `motionMs(plan.ms)`: Faster halves the glide; with motion off it lands at once.
+        let x = crate::motion::x();
+        if x <= 0. {
+            self.jp.jump = None;
+            self.follow_end();
+            return;
+        }
+        let ms = ms * x;
         match gap {
             Some(g) if g <= view * 1.5 => {
                 self.jp.jump = Some(Jump::Gliding {
@@ -214,6 +222,7 @@ impl ChatView {
             (Jump::Pending, Some(g)) => {
                 let (from, ms) =
                     jump_plan(Some(g), f32::from(self.list.viewport_bounds().size.height));
+                let ms = (ms * crate::motion::x()).max(1.);
                 let at = Instant::now();
                 self.jp.jump = Some(Jump::Gliding { at, from, ms });
                 (at, from, ms)
@@ -247,7 +256,13 @@ impl ChatView {
     /// The pill, in a row of no height between the conversation and the box (`.chat-jump-at`).
     pub(super) fn jump_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let changed = self.jp.changed?;
-        let t = (changed.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.);
+        // Reduced motion: `.chat-jump { transition: none }`, so it shows or hides at once.
+        let x = crate::motion::x();
+        let t = if x <= 0. {
+            1.
+        } else {
+            (changed.elapsed().as_secs_f32() / (FADE.as_secs_f32() * x)).min(1.)
+        };
         let t = crate::motion::ui_ease()(t);
         let opacity = if self.jp.on { t } else { 1. - t };
         if opacity <= 0. && !self.jp.on {

@@ -159,7 +159,7 @@ impl SettingsView {
                     .items_center()
                     .gap_2()
                     .text_sm()
-                    .child(div().text_color(theme.warning).child("⚠"))
+                    .children(crate::icons::react("Warn", px(14.), theme.warning))
                     .child(match &c.path {
                         Some(p) => div()
                             .flex()

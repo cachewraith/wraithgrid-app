@@ -1,5 +1,6 @@
 //! Pane processes, as `src/host/pty-manager.ts` runs them with node-pty: one pty per pane,
-//! output coalesced (16 ms, 256 KB) and decoded as UTF-8. Unix: a process group per pane
+//! output coalesced (16 ms, 256 KB; the first chunk after a quiet spell goes at once) and
+//! decoded as UTF-8. Unix: a process group per pane
 //! (portable-pty), SIGHUP to the group on kill, SIGKILL after the grace period, then a sweep.
 //! Windows: a ConPTY of our own (portable-pty quotes every argument, and an npm `.cmd` CLI
 //! comes as a ready `cmd.exe` command line), closed on kill, `taskkill /T /F` after the grace.
@@ -16,6 +17,11 @@ use crate::utf8::Utf8Stream;
 pub const FLUSH: Duration = Duration::from_millis(16);
 pub const MAX_BUFFER: usize = 256 * 1024;
 pub const KILL_GRACE: Duration = Duration::from_millis(2000);
+/// Output read ahead of the host, per pane (in 64 KB reads), and output frames queued for the
+/// host across panes: a flood (`yes`) waits in the pty instead of piling up in memory, so
+/// Ctrl+C stops it at once rather than after seconds of queued output (#208).
+const READ_AHEAD: usize = 4;
+pub const EVENT_QUEUE: usize = 8;
 
 /// What a pane's process reports to the host. `gen` tells a replaced process's late events
 /// from the current one's.
@@ -80,11 +86,7 @@ impl Pty {
 }
 
 /// Starts a pane process. Its output and exit arrive on `events`.
-pub fn spawn(
-    req: &SpawnRequest,
-    gen: u64,
-    events: mpsc::UnboundedSender<PtyEvent>,
-) -> Result<Pty, String> {
+pub fn spawn(req: &SpawnRequest, gen: u64, events: mpsc::Sender<PtyEvent>) -> Result<Pty, String> {
     let Started {
         pid,
         console,
@@ -107,7 +109,7 @@ pub fn spawn(
     });
 
     let (exited_tx, exited) = watch::channel(false);
-    let (chunks_tx, chunks_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let (chunks_tx, chunks_rx) = mpsc::channel::<Vec<u8>>(READ_AHEAD);
     std::thread::spawn(move || read_loop(reader, chunks_tx));
     let (status_tx, status_rx) = tokio::sync::oneshot::channel::<(i64, Option<i64>)>();
     std::thread::spawn(move || {
@@ -130,13 +132,13 @@ pub fn spawn(
     })
 }
 
-fn read_loop(mut reader: Box<dyn Read + Send>, out: mpsc::UnboundedSender<Vec<u8>>) {
+fn read_loop(mut reader: Box<dyn Read + Send>, out: mpsc::Sender<Vec<u8>>) {
     let mut buf = vec![0u8; 64 * 1024];
     loop {
         match reader.read(&mut buf) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
-                if out.send(buf[..n].to_vec()).is_err() {
+                if out.blocking_send(buf[..n].to_vec()).is_err() {
                     break;
                 }
             }
@@ -145,27 +147,28 @@ fn read_loop(mut reader: Box<dyn Read + Send>, out: mpsc::UnboundedSender<Vec<u8
 }
 
 /// Coalesces output into flushes of up to 16 ms or 256 KB, then reports the exit after the
-/// last output, as node-pty's onExit follows a final flush.
+/// last output, as node-pty's onExit follows a final flush. Output after a quiet spell (a
+/// typed key's echo) goes out at once; only a stream waits for the next 16 ms slot (#208).
 async fn pump(
     pane_id: String,
     gen: u64,
-    mut chunks: mpsc::UnboundedReceiver<Vec<u8>>,
+    mut chunks: mpsc::Receiver<Vec<u8>>,
     status: tokio::sync::oneshot::Receiver<(i64, Option<i64>)>,
     exited: watch::Sender<bool>,
-    events: mpsc::UnboundedSender<PtyEvent>,
+    events: mpsc::Sender<PtyEvent>,
 ) {
     let mut decoder = Utf8Stream::default();
     let mut pending = String::new();
     let mut status = Box::pin(status);
     let mut deadline: Option<tokio::time::Instant> = None;
+    let mut last_flush = tokio::time::Instant::now() - FLUSH;
     let flush = |pending: &mut String| {
-        if !pending.is_empty() {
-            let data = std::mem::take(pending);
-            let _ = events.send(PtyEvent::Data {
-                pane_id: pane_id.clone(),
-                gen,
-                data,
-            });
+        let data = std::mem::take(pending);
+        let (events, pane_id) = (events.clone(), pane_id.clone());
+        async move {
+            if !data.is_empty() {
+                let _ = events.send(PtyEvent::Data { pane_id, gen, data }).await;
+            }
         }
     };
     let result = loop {
@@ -179,11 +182,22 @@ async fn pump(
             chunk = chunks.recv() => match chunk {
                 Some(bytes) => {
                     pending.push_str(&decoder.push(&bytes));
-                    if pending.len() >= MAX_BUFFER {
-                        flush(&mut pending);
+                    // What the reader already has goes in the same frame.
+                    while pending.len() < MAX_BUFFER {
+                        match chunks.try_recv() {
+                            Ok(more) => pending.push_str(&decoder.push(&more)),
+                            Err(_) => break,
+                        }
+                    }
+                    let now = tokio::time::Instant::now();
+                    if pending.len() >= MAX_BUFFER
+                        || (deadline.is_none() && now >= last_flush + FLUSH)
+                    {
+                        flush(&mut pending).await;
+                        last_flush = now;
                         deadline = None;
                     } else if deadline.is_none() {
-                        deadline = Some(tokio::time::Instant::now() + FLUSH);
+                        deadline = Some(last_flush + FLUSH);
                     }
                 }
                 // The pty closed; the exit status comes from the waiter.
@@ -193,7 +207,8 @@ async fn pump(
                 }
             },
             () = sleep => {
-                flush(&mut pending);
+                flush(&mut pending).await;
+                last_flush = tokio::time::Instant::now();
                 deadline = None;
             }
             s = &mut status => {
@@ -208,14 +223,16 @@ async fn pump(
             }
         }
     };
-    flush(&mut pending);
+    flush(&mut pending).await;
     let _ = exited.send(true);
-    let _ = events.send(PtyEvent::Exit {
-        pane_id,
-        gen,
-        exit_code: result.0,
-        signal: result.1,
-    });
+    let _ = events
+        .send(PtyEvent::Exit {
+            pane_id,
+            gen,
+            exit_code: result.0,
+            signal: result.1,
+        })
+        .await;
 }
 
 #[cfg(unix)]

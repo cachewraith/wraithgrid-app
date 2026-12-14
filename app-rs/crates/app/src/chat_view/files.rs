@@ -320,8 +320,25 @@ impl ChatView {
             .unwrap_or_default()
     }
 
-    /// "3 files changed +40 −12" with View diff; open, the files, each opening its diff.
+    /// Under a finished turn: the documents it wrote (#204), then its files changed.
     pub(super) fn turn_files(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let docs = self.turn_docs(ix, cx);
+        let edits = self.turn_edits_card(ix, cx);
+        match (docs, edits) {
+            (None, edits) => edits,
+            (docs, edits) => Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .children(docs)
+                    .children(edits)
+                    .into_any_element(),
+            ),
+        }
+    }
+
+    /// "3 files changed +40 −12" with View diff; open, the files, each opening its diff.
+    fn turn_edits_card(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let edits = self.turn_edits(ix)?;
         let theme = cx.theme().clone();
         let mono = crate::terminal::mono(cx);
@@ -407,7 +424,8 @@ impl ChatView {
                 this.list.remeasure_items(ix..ix + 1);
                 cx.notify();
             }));
-        let list = open.then(|| {
+        let fold = format!("{}-files-{id}", self.pane_id);
+        let list = crate::motion::folding(fold.clone(), open).then(|| {
             div()
                 .ml(px(20.))
                 .mt(px(2.))
@@ -419,6 +437,7 @@ impl ChatView {
                 .children(edits.files.iter().map(|f| {
                     let fkey = format!("file:{id}:{}", f.path);
                     let fopen = self.x.opened.contains(&fkey);
+                    let fold = format!("{}-{fkey}", self.pane_id);
                     let row = div()
                         .id(SharedString::from(format!("cfile-{id}-{}", f.path)))
                         .role(Role::Button)
@@ -430,6 +449,14 @@ impl ChatView {
                         .gap_2()
                         .cursor_pointer()
                         .hover(|d| d.text_color(theme.foreground))
+                        // The whole path as its title (a long one is cut short in the row).
+                        .tooltip({
+                            let tip: SharedString = format!("{}: show its diff", f.path).into();
+                            move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                    .build(window, cx)
+                            }
+                        })
                         .child(
                             div()
                                 .min_w_0()
@@ -444,11 +471,11 @@ impl ChatView {
                             this.toggle_opened(&fkey, cx);
                             this.list.remeasure_items(ix..ix + 1);
                         }));
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(row)
-                        .when(fopen, |d| d.child(self.file_diff(&f.steps, cx)))
+                    div().flex().flex_col().child(row).children({
+                        let diff = crate::motion::folding(fold.clone(), fopen)
+                            .then(|| self.file_diff(&f.steps, cx));
+                        crate::motion::reveal(fold, fopen, move || div().children(diff))
+                    })
                 }))
         });
         Some(
@@ -459,11 +486,9 @@ impl ChatView {
                 .text_size(px(12.))
                 .text_color(theme.muted_foreground)
                 .child(div().flex().items_center().gap_3().child(sum).child(go))
-                .children(crate::motion::reveal(
-                    format!("{}-files-{id}", self.pane_id),
-                    open,
-                    move || div().children(list),
-                ))
+                .children(crate::motion::reveal(fold, open, move || {
+                    div().children(list)
+                }))
                 .into_any_element(),
         )
     }

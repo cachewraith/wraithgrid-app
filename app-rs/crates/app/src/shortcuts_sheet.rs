@@ -1,76 +1,60 @@
-//! The shortcuts sheet (`ShortcutsSheet.tsx`): every app shortcut, rebound ones with their
-//! new keys. Opened by its own shortcut (which also closes it) and the command palette.
+//! The shortcuts sheet (`ShortcutsSheet.tsx`): the keymap as it is now, by group (App, Chat,
+//! Terminal, Panels): every command with a key (rebound ones with their new keys, " · in a
+//! chat" where they only work there), then the fixed keys. Opened by its own shortcut (which
+//! also closes it) and the command palette.
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::a11y::A11y as _;
-use crate::keymap::bindings;
+use crate::keymap::{entries, MAC};
+use crate::settings::logic::{fixed_rows, shortcut_group, when_label, SHORTCUT_GROUPS};
 use wraithgrid_core::config::ShortcutSetting;
-use wraithgrid_core::shortcuts::{binding_keys, chord_keys, Binding};
-use wraithgrid_core::types::ShortcutId;
+use wraithgrid_core::shortcuts::{binding_keys, label, Entry};
+use wraithgrid_core::types::{ShortcutId, ShortcutWhen};
 
 pub enum ShortcutsSheetEvent {
     Close,
 }
 
-/// A row's keys: a rebindable shortcut, or fixed keys (`mod` is Ctrl, or ⌘ on macOS).
-enum Keys {
-    Bound(ShortcutId),
-    Fixed(&'static [&'static str]),
-}
-
-const ROWS: &[(&str, Keys)] = &[
-    (
-        "Search panes and commands",
-        Keys::Bound(ShortcutId::Palette),
-    ),
-    ("New pane", Keys::Bound(ShortcutId::NewPane)),
-    ("Close pane", Keys::Bound(ShortcutId::ClosePane)),
-    (
-        "Zoom pane / back to grid",
-        Keys::Bound(ShortcutId::ToggleZoom),
-    ),
-    (
-        "Focus pane left / up / right / down",
-        Keys::Fixed(&["mod", "alt", "←", "↑", "→", "↓"]),
-    ),
-    (
-        "Switch project",
-        Keys::Fixed(&["mod", "shift", "1", "…", "9"]),
-    ),
-    ("Show / hide the git diff", Keys::Bound(ShortcutId::Diff)),
-    (
-        "Zoom the app in / out / reset",
-        Keys::Fixed(&["mod", "+", "-", "0"]),
-    ),
-    ("New line in claude", Keys::Fixed(&["Shift", "Enter"])),
-    (
-        "Reply to the selected chat text",
-        Keys::Fixed(&["mod", "shift", "R"]),
-    ),
-    (
-        "Copy / paste in a terminal",
-        Keys::Fixed(if cfg!(target_os = "macos") {
-            &["⌘", "C", "/", "V"]
-        } else {
-            &["Ctrl", "Shift", "C", "/", "V"]
-        }),
-    ),
-    ("Show this sheet", Keys::Bound(ShortcutId::Shortcuts)),
-];
-
 pub struct ShortcutsSheet {
     focus: FocusHandle,
-    bindings: Vec<(ShortcutId, Binding)>,
+    entries: Vec<(ShortcutId, Entry)>,
 }
 
 impl ShortcutsSheet {
     pub fn new(saved: &[(ShortcutId, ShortcutSetting)], cx: &mut Context<Self>) -> Self {
         ShortcutsSheet {
             focus: cx.focus_handle(),
-            bindings: bindings(saved),
+            entries: entries(saved),
         }
+    }
+
+    /// One group's rows: label, where it works (None: anywhere), keys.
+    fn rows(&self, group: &str) -> Vec<(String, Option<String>, Vec<String>)> {
+        let mut rows: Vec<_> = ShortcutId::ALL
+            .iter()
+            // Alt+↑/↓ are one fixed row ("Move the focused project up / down").
+            .filter(|id| {
+                !matches!(id, ShortcutId::MoveProjectUp | ShortcutId::MoveProjectDown)
+                    && shortcut_group(**id) == group
+            })
+            .filter_map(|id| {
+                let (_, e) = self.entries.iter().find(|(i, _)| i == id)?;
+                let chord = e.chord.as_ref()?;
+                let when =
+                    (e.when != ShortcutWhen::Always).then(|| when_label(e.when).to_lowercase());
+                Some((label(*id).to_string(), when, binding_keys(chord, MAC)))
+            })
+            .collect();
+        rows.extend(
+            fixed_rows(MAC)
+                .into_iter()
+                .filter(|(_, g, _)| *g == group)
+                .map(|(l, _, keys)| (l.to_string(), None, keys)),
+        );
+        rows
     }
 }
 
@@ -82,35 +66,35 @@ impl Focusable for ShortcutsSheet {
     }
 }
 
-/// One key cap.
+/// One key cap (`.keys kbd`): 24px high, at least 26px wide, on `--fill2`, no border, 12px in
+/// the UI font.
 pub(crate) fn kbd(key: impl Into<SharedString>, cx: &App) -> Div {
     let theme = cx.theme();
     div()
-        .min_w(px(22.))
-        .px_1p5()
-        .py(px(1.))
-        .rounded_md()
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.secondary)
-        .text_xs()
-        .text_center()
-        .font_family(crate::terminal::mono(cx))
+        .flex_none()
+        .min_w(px(26.))
+        .h(px(24.))
+        .px(px(7.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.))
+        .bg(theme.foreground.opacity(0.105))
+        .text_size(px(12.))
+        .text_color(theme.foreground)
+        .font_family(crate::fonts::UI)
         .child(key.into())
 }
 
-/// Key caps for a list of keys; `…` and `/` stay plain text between them.
+/// Key caps for a list of keys (`.keys`, 4px apart); `…` and `/` stay plain text between them.
 pub(crate) fn key_caps(keys: &[String], cx: &App) -> Div {
     div()
         .flex()
         .items_center()
-        .gap_1()
+        .gap(px(4.))
         .children(keys.iter().map(|k| {
             if k == "…" || k == "/" {
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(k.clone())
+                div().text_size(px(12.)).child(k.clone())
             } else {
                 kbd(k.clone(), cx)
             }
@@ -118,105 +102,159 @@ pub(crate) fn key_caps(keys: &[String], cx: &App) -> Div {
 }
 
 impl Render for ShortcutsSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let mac = cfg!(target_os = "macos");
-        let rows = ROWS.iter().map(|(label, keys)| {
-            let keys = match keys {
-                Keys::Bound(id) => self
-                    .bindings
-                    .iter()
-                    .find(|(i, _)| i == id)
-                    .map(|(_, b)| binding_keys(b, mac))
-                    .unwrap_or_default(),
-                Keys::Fixed(k) => chord_keys(k, mac),
-            };
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_4()
-                .py(px(7.))
-                .border_b_1()
-                .border_color(theme.border)
-                .child(div().text_sm().child(*label))
-                .child(key_caps(&keys, cx))
-        });
-        let button = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .a11y_button(label)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
-                .child(label)
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(ShortcutsSheetEvent::Close)))
-        };
+        let p = crate::page::pal(cx);
+        // Faint text on the raised sheet (`--fa-up`).
+        let fa = theme.muted_foreground.opacity(0.89);
+        let sections =
+            SHORTCUT_GROUPS.iter().filter_map(|group| {
+                let rows = self.rows(group);
+                if rows.is_empty() {
+                    return None;
+                }
+                Some(
+                    div()
+                        .id(SharedString::from(format!("scl-{group}")))
+                        .role(Role::Group)
+                        .aria_label(*group)
+                        .flex()
+                        .flex_col()
+                        // `.scl + .scl`: 14px between groups.
+                        .when(*group != SHORTCUT_GROUPS[0], |d| d.mt(px(14.)))
+                        .child(
+                            div()
+                                .py(px(6.))
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(fa)
+                                .child(*group),
+                        )
+                        .children(rows.into_iter().map(|(label, when, keys)| {
+                            div()
+                                .min_h(px(46.))
+                                .py(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(16.))
+                                .border_t_1()
+                                .border_color(p.hair)
+                                .text_size(px(13.5))
+                                .child(div().flex().flex_wrap().child(label).when_some(
+                                    when,
+                                    |d, w| {
+                                        d.child(
+                                            div()
+                                                .text_size(px(13.))
+                                                .text_color(theme.muted_foreground.opacity(0.72))
+                                                .child(format!("\u{a0}· {w}")),
+                                        )
+                                    },
+                                ))
+                                .child(key_caps(&keys, cx))
+                        })),
+                )
+            });
         div()
             .track_focus(&self.focus)
-            .w(px(520.))
-            .p_4()
+            .w(px(440.))
+            // The body scrolls when the window is short (the dialog keeps 64px above and below).
+            .max_h(window.viewport_size().height - px(128.))
             .flex()
             .flex_col()
-            .gap_3()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
+            .rounded(px(12.))
             .bg(theme.popover)
-            .shadow_lg()
+            .shadow(crate::page::pop_shadow(cx))
             .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     cx.emit(ShortcutsSheetEvent::Close);
                 }
             }))
+            // `.dlg-hd`: 24 24 8, the 17px title, the close button.
             .child(
                 div()
+                    .flex_none()
+                    .pt(px(24.))
+                    .px(px(24.))
+                    .pb(px(8.))
                     .flex()
                     .items_center()
                     .child(
                         div()
                             .flex_1()
-                            .text_base()
+                            .text_size(px(17.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Keyboard shortcuts"),
                     )
                     .child(
                         div()
                             .id("shortcuts-x")
-                            .a11y_button("Close")
-                            .px_2()
-                            .rounded_md()
+                            .a11y_button("Close (Esc)")
+                            .size(px(30.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(8.))
                             .cursor_pointer()
-                            .text_color(theme.muted_foreground)
-                            .hover(|d| d.bg(theme.secondary))
+                            .hover(move |d| d.bg(p.fill2))
                             .tooltip(|window, cx| {
                                 gpui_kit::component::tooltip::Tooltip::new("Close (Esc)")
                                     .build(window, cx)
                             })
-                            .child("✕")
+                            .children(crate::icons::react(
+                                "Close",
+                                px(16.),
+                                theme.muted_foreground,
+                            ))
                             .on_click(
                                 cx.listener(|_, _, _, cx| cx.emit(ShortcutsSheetEvent::Close)),
                             ),
                     ),
             )
-            .child(div().flex().flex_col().children(rows))
+            // `.dlg-bd`: 16 24 24, no gap; the groups scroll when the window is short.
             .child(
                 div()
+                    .id("shortcuts-body")
+                    .flex_1()
+                    .min_h(px(0.))
+                    .overflow_y_scroll()
+                    .pt(px(16.))
+                    .px(px(24.))
+                    .pb(px(24.))
+                    .flex()
+                    .flex_col()
+                    .children(sections),
+            )
+            // `.dlg-ft`: 4 24 18, no line; the hint, then Done.
+            .child(
+                div()
+                    .flex_none()
+                    .pt(px(4.))
+                    .px(px(24.))
+                    .pb(px(18.))
                     .flex()
                     .items_center()
-                    .gap_3()
+                    .gap(px(8.))
                     .child(
                         div()
                             .flex_1()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("Change them in Settings → Keyboard shortcuts."),
+                            .text_size(px(13.))
+                            .text_color(theme.muted_foreground.opacity(0.72))
+                            .child("Change them in Settings → Keyboard."),
                     )
-                    .child(button("shortcuts-done", "Done")),
+                    .child(
+                        crate::page::btn(
+                            "shortcuts-done",
+                            "Done",
+                            None,
+                            crate::page::Btn::Plain,
+                            false,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ShortcutsSheetEvent::Close))),
+                    ),
             )
     }
 }

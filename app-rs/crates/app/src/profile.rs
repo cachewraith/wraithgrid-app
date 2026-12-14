@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::switch::Switch;
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{self, Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -288,9 +288,8 @@ fn header(
                 .justify_center()
                 .rounded(z(6.))
                 .cursor_pointer()
-                .text_color(theme.muted_foreground)
                 .hover(|d| d.bg(theme.foreground.opacity(0.06)))
-                .child("✕")
+                .children(crate::icons::react("Close", z(16.), theme.muted_foreground))
                 .on_click(on_close),
         )
 }
@@ -888,14 +887,17 @@ const FEEDBACK_TYPES: [(&str, &str); 4] = [
     ("other", "Other"),
 ];
 
-/// What `POST /v1/feedback` gets (`cloud.feedback`).
-pub fn feedback_body(kind: &str, title: &str, details: &str, system: bool) -> Value {
+/// What `POST /v1/feedback` gets (`cloud.feedback`): `rating` (1–5) only when one was given.
+pub fn feedback_body(kind: &str, title: &str, details: &str, rating: u8, system: bool) -> Value {
     let mut v = json!({
         "source": "desktop",
         "type": kind,
         "title": title.trim(),
         "details": details.trim(),
     });
+    if (1..=5).contains(&rating) {
+        v["rating"] = json!(rating);
+    }
     if system {
         v["version"] = json!(crate::runtime::APP_VERSION);
         v["os"] = json!(format!(
@@ -907,15 +909,144 @@ pub fn feedback_body(kind: &str, title: &str, details: &str, system: bool) -> Va
     v
 }
 
-/// Send feedback (`FeedbackDialog`): a bug, design note or idea; works signed out too.
+// Which files may go with feedback, and how they are named (`lib/feedback.ts`, server#46).
+
+pub const FEEDBACK_FILES_MAX: usize = 5;
+pub const FEEDBACK_FILE_BYTES: u64 = 5 * 1024 * 1024;
+
+fn file_ext(name: &str) -> Option<String> {
+    name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())
+}
+
+/// A file's type by its name (a path carries no type); None when it can't go with feedback.
+pub fn feedback_kind(name: &str) -> Option<&'static str> {
+    Some(match file_ext(name)?.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "pdf" => "application/pdf",
+        "txt" | "log" => "text/plain",
+        "md" => "text/markdown",
+        "json" => "application/json",
+        "zip" => "application/zip",
+        _ => return None,
+    })
+}
+
+/// `isImage`: shown as a thumbnail.
+pub fn is_image(kind: &str) -> bool {
+    matches!(
+        kind,
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+    )
+}
+
+/// `sizeText`: "12 KB", "1.4 MB".
+pub fn size_text(n: u64) -> String {
+    if n < 1_048_576 {
+        format!("{} KB", ((n as f64 / 1024.).round() as u64).max(1))
+    } else {
+        format!("{:.1} MB", n as f64 / 1_048_576.)
+    }
+}
+
+/// `fileName`: a pasted picture has no real name: `screenshot-1.png`, then -2…
+pub fn feedback_file_name(name: &str, kind: &str, taken: &[&str]) -> String {
+    if (!name.is_empty() && name != "image.png") || !is_image(kind) {
+        return name.to_string();
+    }
+    let ext = kind.trim_start_matches("image/").replace("jpeg", "jpg");
+    (1..)
+        .map(|i| format!("screenshot-{i}.{ext}"))
+        .find(|n| !taken.contains(&n.as_str()))
+        .unwrap_or_default()
+}
+
+/// `fileProblem`: why a file can't go with feedback (`count` already attached), or None.
+pub fn file_problem(name: &str, size: u64, count: usize) -> Option<String> {
+    if feedback_kind(name).is_none() {
+        let name = if name.is_empty() { "That item" } else { name };
+        return Some(format!("{name} is not a supported type."));
+    }
+    if size == 0 {
+        return Some(format!("{name} is empty."));
+    }
+    if size > FEEDBACK_FILE_BYTES {
+        return Some(format!("{name} is {}. The limit is 5 MB.", size_text(size)));
+    }
+    if count >= FEEDBACK_FILES_MAX {
+        return Some(format!("You can attach up to {FEEDBACK_FILES_MAX} files."));
+    }
+    None
+}
+
+/// "Report this" on a chat that stopped: the form opens as a Bug with this title, and the
+/// log attached as `agent.log`.
+pub struct FeedbackReport {
+    pub title: String,
+    pub log: String,
+}
+
+/// A file going with the feedback.
+struct FbFile {
+    name: String,
+    kind: String,
+    bytes: Arc<Vec<u8>>,
+    image: Option<Arc<Image>>,
+}
+
+impl FbFile {
+    fn new(name: String, kind: &str, bytes: Vec<u8>) -> FbFile {
+        let image = is_image(kind).then(|| {
+            Arc::new(Image::from_bytes(
+                feedback_image_format(kind),
+                bytes.clone(),
+            ))
+        });
+        FbFile {
+            name,
+            kind: kind.to_string(),
+            bytes: Arc::new(bytes),
+            image,
+        }
+    }
+}
+
+fn feedback_image_format(kind: &str) -> ImageFormat {
+    match kind {
+        "image/gif" => ImageFormat::Gif,
+        _ => image_format(kind),
+    }
+}
+
+/// A file offered to the form: a path (picked or dropped), or bytes (pasted).
+enum Incoming {
+    Path(PathBuf),
+    Bytes {
+        name: String,
+        kind: &'static str,
+        bytes: Vec<u8>,
+    },
+}
+
+/// Send feedback (`FeedbackDialog`): a bug, design note or idea, with files attached, pasted
+/// or dropped, and an optional rating; works signed out too.
 pub struct FeedbackDialog {
     cloud: Arc<Cloud>,
     kind: usize,
     title: Entity<InputState>,
     details: Entity<TextareaState>,
+    rating: u8,
     system: bool,
+    files: Vec<FbFile>,
+    /// The server takes files with feedback (`uploads.feedbackFiles` in its config).
+    uploads: bool,
+    /// The image viewer over the attached pictures: which one.
+    viewer: Option<usize>,
     error_title: Option<String>,
     error_details: Option<String>,
+    error_files: Option<String>,
     error_send: Option<String>,
     busy: bool,
     sent: bool,
@@ -925,20 +1056,178 @@ pub struct FeedbackDialog {
 impl EventEmitter<FeedbackEvent> for FeedbackDialog {}
 
 impl FeedbackDialog {
-    pub fn new(cloud: Arc<Cloud>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        cloud: Arc<Cloud>,
+        report: Option<FeedbackReport>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let title = cx.new(|cx| {
+            let mut s = InputState::new(window, cx);
+            if let Some(r) = &report {
+                s.set_value(r.title.clone(), window, cx);
+            }
+            s
+        });
+        let files = report
+            .map(|r| {
+                vec![FbFile::new(
+                    "agent.log".into(),
+                    "text/plain",
+                    r.log.into_bytes(),
+                )]
+            })
+            .unwrap_or_default();
+        // Whether the server takes files, asked once off the window's thread.
+        let ask = cloud.clone();
+        let task = cx.background_spawn(async move { ask.feedback_files() });
+        cx.spawn(async move |this, cx| {
+            let uploads = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.uploads = uploads;
+                cx.notify();
+            });
+        })
+        .detach();
         FeedbackDialog {
             cloud,
             kind: 0,
-            title: cx.new(|cx| InputState::new(window, cx)),
+            title,
             details: cx.new(|cx| TextareaState::new(window, cx).auto_grow(5, 12)),
+            rating: 0,
             system: true,
+            files,
+            uploads: false,
+            viewer: None,
             error_title: None,
             error_details: None,
+            error_files: None,
             error_send: None,
             busy: false,
             sent: false,
             focus: ModalFocus::new(),
         }
+    }
+
+    /// `add`: each file checked against the rules (refused ones said why, inline), the same
+    /// file twice kept once.
+    fn add(&mut self, incoming: Vec<Incoming>, cx: &mut Context<Self>) {
+        if !self.uploads || self.busy || incoming.is_empty() {
+            return;
+        }
+        let mut problems: Vec<String> = vec![];
+        for item in incoming {
+            let (name, size) = match &item {
+                Incoming::Path(p) => (
+                    p.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    std::fs::metadata(p)
+                        .ok()
+                        .filter(|m| m.is_file())
+                        .map_or(0, |m| m.len()),
+                ),
+                Incoming::Bytes { name, kind, bytes } => {
+                    let taken: Vec<&str> = self.files.iter().map(|f| f.name.as_str()).collect();
+                    (feedback_file_name(name, kind, &taken), bytes.len() as u64)
+                }
+            };
+            if let Some(p) = file_problem(&name, size, self.files.len()) {
+                problems.push(p);
+                continue;
+            }
+            if self
+                .files
+                .iter()
+                .any(|f| f.name == name && f.bytes.len() as u64 == size)
+            {
+                continue;
+            }
+            let kind = feedback_kind(&name).unwrap_or("application/octet-stream");
+            let bytes = match item {
+                Incoming::Path(p) => match std::fs::read(&p) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        problems.push(format!("{name} could not be read ({e})."));
+                        continue;
+                    }
+                },
+                Incoming::Bytes { bytes, .. } => bytes,
+            };
+            self.files.push(FbFile::new(name, kind, bytes));
+        }
+        self.error_files = (!problems.is_empty()).then(|| problems.join(" "));
+        cx.notify();
+    }
+
+    /// Files dropped on the dialog or picked with Attach files.
+    pub fn add_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        self.add(paths.iter().cloned().map(Incoming::Path).collect(), cx);
+    }
+
+    /// "Attach files": the system's file chooser, several at once.
+    fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pick = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Attach".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = pick.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| this.add_paths(&paths, cx));
+        })
+        .detach();
+    }
+
+    /// Ctrl+V: pictures and copied files on the clipboard are attached; true when something
+    /// was (text is left to the field being typed in).
+    fn paste_files(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.uploads {
+            return false;
+        }
+        let Some(item) = cx.read_from_clipboard() else {
+            return false;
+        };
+        let mut incoming = vec![];
+        for e in item.entries() {
+            match e {
+                ClipboardEntry::Image(image) => {
+                    let kind = match image.format {
+                        ImageFormat::Png => "image/png",
+                        ImageFormat::Jpeg => "image/jpeg",
+                        ImageFormat::Webp => "image/webp",
+                        ImageFormat::Gif => "image/gif",
+                        _ => "",
+                    };
+                    incoming.push(Incoming::Bytes {
+                        name: String::new(),
+                        kind,
+                        bytes: image.bytes.clone(),
+                    });
+                }
+                // Files copied in a file manager arrive as `file://` lines.
+                ClipboardEntry::String(s) => {
+                    let lines: Vec<&str> = s.text().lines().map(str::trim).collect();
+                    if !lines.is_empty() && lines.iter().all(|l| l.starts_with("file://")) {
+                        incoming.extend(
+                            lines
+                                .iter()
+                                .filter_map(|l| file_uri_path(l))
+                                .map(Incoming::Path),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        if incoming.is_empty() {
+            return false;
+        }
+        self.add(incoming, cx);
+        true
     }
 
     fn send(&mut self, cx: &mut Context<Self>) {
@@ -956,11 +1245,26 @@ impl FeedbackDialog {
         }
         self.busy = true;
         self.error_send = None;
-        let body = feedback_body(FEEDBACK_TYPES[self.kind].0, &title, &details, self.system);
+        let body = feedback_body(
+            FEEDBACK_TYPES[self.kind].0,
+            &title,
+            &details,
+            self.rating,
+            self.system,
+        );
+        let files: Vec<wraithgrid_cloud::UploadFile> = self
+            .files
+            .iter()
+            .map(|f| wraithgrid_cloud::UploadFile {
+                name: f.name.clone(),
+                kind: f.kind.clone(),
+                bytes: f.bytes.as_ref().clone(),
+            })
+            .collect();
         let cloud = self.cloud.clone();
         let task = cx.background_spawn(async move {
             let token = cloud.token();
-            cloud.client.send_feedback(token.as_deref(), &body, &[])
+            cloud.client.send_feedback(token.as_deref(), &body, &files)
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -981,20 +1285,312 @@ impl FeedbackDialog {
         .detach();
         cx.notify();
     }
+
+    fn images(&self) -> Vec<Arc<Image>> {
+        self.files.iter().filter_map(|f| f.image.clone()).collect()
+    }
+
+    /// The attach row, the file list and its refusals (`fb-attach`, `fb-files`).
+    fn attachments(&self, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let busy = self.busy;
+        let fa = theme.muted_foreground.opacity(0.72);
+        let mut image_at = 0;
+        let rows: Vec<AnyElement> = self
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let thumb = div()
+                    .id(SharedString::from(format!("fb-th-{i}")))
+                    .w(z(44.))
+                    .h(z(32.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .overflow_hidden()
+                    .rounded(z(4.))
+                    .bg(theme.foreground.opacity(0.06));
+                let thumb = match &f.image {
+                    Some(image) => {
+                        let at = image_at;
+                        image_at += 1;
+                        thumb
+                            .a11y_button(format!("View {}", f.name))
+                            .cursor_pointer()
+                            .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.viewer = Some(at);
+                                cx.notify();
+                            }))
+                    }
+                    None => thumb.children(crate::icons::react("File", z(14.), fa)),
+                };
+                div()
+                    .min_h(z(40.))
+                    .flex()
+                    .items_center()
+                    .gap(z(10.))
+                    .child(thumb)
+                    .child(div().flex_1().min_w_0().truncate().child(f.name.clone()))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(z(12.))
+                            .text_color(fa)
+                            .child(size_text(f.bytes.len() as u64)),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("fb-rm-{i}")))
+                            .a11y_button(format!("Remove {}", f.name))
+                            .size(z(26.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(z(6.))
+                            .when(!busy, |d| {
+                                d.cursor_pointer()
+                                    .hover(|d| d.bg(theme.foreground.opacity(0.06)))
+                            })
+                            .children(crate::icons::react("Close", z(12.), theme.muted_foreground))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.busy && i < this.files.len() {
+                                    this.files.remove(i);
+                                    this.error_files = None;
+                                    this.viewer = None;
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .flex()
+            .flex_col()
+            .gap(z(4.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(z(10.))
+                    .child(
+                        // `.btn` with the paperclip before its words.
+                        div()
+                            .id("fb-attach")
+                            .a11y_button("Attach files")
+                            .h(z(30.))
+                            .px(z(13.))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(z(6.))
+                            .rounded(z(6.))
+                            .text_size(z(13.))
+                            .bg(theme.foreground.opacity(0.06))
+                            .when(!busy, |d| {
+                                d.cursor_pointer()
+                                    .hover(|d| d.bg(theme.foreground.opacity(0.1)))
+                            })
+                            .when(busy, |d| d.opacity(0.45))
+                            .children(crate::icons::react("Paperclip", z(13.), theme.foreground))
+                            .child("Attach files")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if !this.busy {
+                                    this.pick_files(window, cx)
+                                }
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_size(z(12.))
+                            .text_color(theme.muted_foreground)
+                            .child("Or paste or drop them here. Up to 5 files, 5 MB each."),
+                    ),
+            )
+            .when(!rows.is_empty(), |d| {
+                d.child(
+                    div()
+                        .id("fb-files")
+                        .role(Role::List)
+                        .aria_label("Attached files")
+                        .mt(z(2.))
+                        .flex()
+                        .flex_col()
+                        .children(rows),
+                )
+            })
+            .when_some(self.error_files.clone(), |d, e| {
+                d.child(alert("fb-files-error", e, cx))
+            })
+    }
+
+    /// "How is Wraithgrid so far?" with five stars; the same star again clears it.
+    fn stars(&self, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let fa = theme.muted_foreground.opacity(0.72);
+        let star = crate::icons_svg::react_icon("Star").unwrap_or_default();
+        let filled = star.replace("<path ", "<path fill=\"#000\" ");
+        let busy = self.busy;
+        div()
+            .flex()
+            .flex_col()
+            .gap(z(4.))
+            .child(
+                div()
+                    .flex()
+                    .gap(z(6.))
+                    .text_size(z(12.))
+                    .text_color(theme.muted_foreground)
+                    .child("How is Wraithgrid so far?")
+                    .child(div().text_color(fa).child("Optional")),
+            )
+            .child(
+                div()
+                    .id("fb-stars")
+                    .role(Role::RadioGroup)
+                    .aria_label("Rating")
+                    .ml(z(-6.))
+                    .flex()
+                    .children((1..=5u8).map(|n| {
+                        let on = n <= self.rating;
+                        div()
+                            .id(SharedString::from(format!("fb-star-{n}")))
+                            .role(Role::RadioButton)
+                            .aria_label(format!("{n} of 5"))
+                            .aria_toggled(if self.rating == n {
+                                Toggled::True
+                            } else {
+                                Toggled::False
+                            })
+                            .size(z(30.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(!busy, |d| d.cursor_pointer())
+                            .child(crate::icons::stroke(
+                                if on { &filled } else { star },
+                                z(16.),
+                                if on { theme.foreground } else { fa },
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.busy {
+                                    this.rating = if this.rating == n { 0 } else { n };
+                                }
+                                cx.notify();
+                            }))
+                    })),
+            )
+    }
+
+    /// The pictures attached, full size over the window (`ImageViewer`): ← → step, Esc or a
+    /// click closes.
+    fn image_viewer(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let images = self.images();
+        let at = self.viewer.filter(|i| *i < images.len())?;
+        let size = window.viewport_size();
+        let theme = cx.theme().clone();
+        Some(
+            deferred(
+                anchored().position(point(px(0.), px(0.))).child(
+                    div()
+                        .id("fb-viewer")
+                        .a11y_dialog("Image viewer")
+                        .occlude()
+                        .w(size.width)
+                        .h(size.height)
+                        .bg(hsla(0., 0., 0., 0.85))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.viewer = None;
+                            cx.notify();
+                        }))
+                        .child(
+                            img(images[at].clone())
+                                .max_w(size.width * 0.9)
+                                .max_h(size.height * 0.85)
+                                .object_fit(ObjectFit::Contain),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(format!(
+                                    "Image {} of {} · ← → · Esc closes",
+                                    at + 1,
+                                    images.len()
+                                )),
+                        ),
+                ),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    fn key(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        let key = e.keystroke.key.as_str();
+        if let Some(at) = self.viewer {
+            let n = self.images().len().max(1);
+            match key {
+                "escape" => self.viewer = None,
+                "left" => self.viewer = Some((at + n - 1) % n),
+                "right" => self.viewer = Some((at + 1) % n),
+                _ => return,
+            }
+            cx.stop_propagation();
+            return cx.notify();
+        }
+        // Ctrl+V outside a field (inside one it comes as the field's Paste).
+        if key == "v" && e.keystroke.modifiers.secondary(cx) && self.paste_files(cx) {
+            return cx.stop_propagation();
+        }
+        if key == "escape" {
+            cx.stop_propagation();
+            cx.emit(FeedbackEvent::Close);
+        }
+    }
+}
+
+/// `file:///home/a/b%20c.png` → the path.
+fn file_uri_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let path = String::from_utf8(out).ok()?;
+    #[cfg(windows)]
+    let path = path.trim_start_matches('/').to_string();
+    Some(PathBuf::from(path))
 }
 
 impl Render for FeedbackDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focus = self.focus.keep(window, cx);
         let theme = cx.theme().clone();
+        let uploads = self.uploads;
         let frame = frame("feedback-dialog", "Send feedback", 520., window, cx)
             .track_focus(&focus)
-            .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    cx.emit(FeedbackEvent::Close);
-                }
-            }))
+            .relative()
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key(e, cx)))
             .child(header(
                 "Send feedback",
                 cx.listener(|_, _, _, cx| cx.emit(FeedbackEvent::Close)),
@@ -1009,6 +1605,9 @@ impl Render for FeedbackDialog {
             );
         }
         let busy = self.busy;
+        let attachments = uploads.then(|| self.attachments(cx));
+        let stars = self.stars(cx);
+        let viewer = self.image_viewer(window, cx);
         let (fill, fill2) = (
             theme.foreground.opacity(0.06),
             theme.foreground.opacity(0.12),
@@ -1042,6 +1641,18 @@ impl Render for FeedbackDialog {
             std::env::consts::ARCH
         );
         frame
+            .group("fb")
+            // A picture or copied file pasted into a field is attached instead of typed.
+            .capture_action(cx.listener(|this, _: &input::Paste, _, cx| {
+                if this.paste_files(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .when(uploads, |d| {
+                d.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                    this.add_paths(paths.paths(), cx)
+                }))
+            })
             .child(
                 div()
                     .id("fb-type")
@@ -1076,6 +1687,8 @@ impl Render for FeedbackDialog {
                         d.child(alert("fb-details-error", e, cx))
                     }),
             )
+            .children(attachments)
+            .child(stars)
             .child(
                 div()
                     .flex()
@@ -1133,6 +1746,29 @@ impl Render for FeedbackDialog {
                         .on_click(cx.listener(|this, _, _, cx| this.send(cx))),
                     ),
             )
+            // "Drop to attach" (`drop-veil`): shown while files are dragged over the dialog.
+            .when(uploads, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(z(8.))
+                        .left(z(8.))
+                        .right(z(8.))
+                        .bottom(z(8.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(z(10.))
+                        .bg(theme.popover.opacity(0.94))
+                        .border_1()
+                        .border_color(theme.muted_foreground.opacity(0.72))
+                        .font_weight(FontWeight::MEDIUM)
+                        .opacity(0.)
+                        .group_drag_over::<ExternalPaths>("fb", |s| s.opacity(1.))
+                        .child("Drop to attach"),
+                )
+            })
+            .children(viewer)
     }
 }
 
@@ -1189,11 +1825,69 @@ mod tests {
 
     #[test]
     fn feedback_carries_system_details_only_when_asked() {
-        let v = feedback_body("bug", " It broke ", " details ", false);
+        let v = feedback_body("bug", " It broke ", " details ", 0, false);
         assert_eq!(v["title"], "It broke");
         assert_eq!(v["source"], "desktop");
         assert!(v.get("version").is_none());
-        let v = feedback_body("idea", "a", "b", true);
+        assert!(v.get("rating").is_none());
+        let v = feedback_body("idea", "a", "b", 4, true);
         assert_eq!(v["version"], crate::runtime::APP_VERSION);
+        assert_eq!(v["rating"], 4);
+    }
+
+    #[test]
+    fn feedback_files_follow_the_rules() {
+        const MB: u64 = 1024 * 1024;
+        assert_eq!(file_problem("shot.PNG", 10, 0), None);
+        assert_eq!(file_problem("notes.log", 10, 4), None);
+        assert_eq!(
+            file_problem("setup.exe", 10, 0).as_deref(),
+            Some("setup.exe is not a supported type.")
+        );
+        assert_eq!(
+            file_problem("", 10, 0).as_deref(),
+            Some("That item is not a supported type.")
+        );
+        assert_eq!(
+            file_problem("README", 10, 0).as_deref(),
+            Some("README is not a supported type.")
+        );
+        assert_eq!(
+            file_problem("a.txt", 0, 0).as_deref(),
+            Some("a.txt is empty.")
+        );
+        assert_eq!(
+            file_problem("big.zip", 6 * MB, 0).as_deref(),
+            Some("big.zip is 6.0 MB. The limit is 5 MB.")
+        );
+        assert_eq!(file_problem("edge.zip", 5 * MB, 0), None);
+        assert_eq!(
+            file_problem("six.png", 10, 5).as_deref(),
+            Some("You can attach up to 5 files.")
+        );
+        assert_eq!(feedback_kind("a.jpeg"), Some("image/jpeg"));
+        assert_eq!(feedback_kind("a.log"), Some("text/plain"));
+        assert_eq!(feedback_kind("a.exe"), None);
+        assert!(is_image("image/gif") && !is_image("application/pdf"));
+    }
+
+    #[test]
+    fn feedback_sizes_and_names_read_like_the_web_form() {
+        assert_eq!(size_text(1), "1 KB");
+        assert_eq!(size_text(1536), "2 KB");
+        assert_eq!(size_text(1_048_575), "1024 KB");
+        assert_eq!(size_text(1_572_864), "1.5 MB");
+        assert_eq!(feedback_file_name("", "image/png", &[]), "screenshot-1.png");
+        assert_eq!(
+            feedback_file_name("image.png", "image/jpeg", &["screenshot-1.jpg"]),
+            "screenshot-2.jpg"
+        );
+        assert_eq!(feedback_file_name("mine.png", "image/png", &[]), "mine.png");
+        assert_eq!(feedback_file_name("", "text/plain", &[]), "");
+        assert_eq!(
+            file_uri_path("file:///tmp/a%20b.png"),
+            Some(PathBuf::from("/tmp/a b.png"))
+        );
+        assert_eq!(file_uri_path("/tmp/x"), None);
     }
 }

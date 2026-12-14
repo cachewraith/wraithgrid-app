@@ -445,12 +445,15 @@ impl ChatImageType {
 
 /// Base64 length of one pasted image (about 5 MB of image).
 pub const CHAT_IMAGE_MAX: usize = 7_000_000;
-pub const CHAT_IMAGES_MAX: usize = 4;
+/// Images in one message (#206); with the files, [`CHAT_ATTACH_MAX`] at most.
+pub const CHAT_IMAGES_MAX: usize = 20;
 pub const CHAT_TEXT_MAX: usize = 200_000;
 /// A saved conversation view, as the view serialised it.
 pub const CHAT_SAVE_MAX: usize = 4_000_000;
 /// Files attached to one message as paths (the agent reads them with its own tools).
 pub const CHAT_FILES_MAX: usize = 20;
+/// Images and files together in one message (#206): paste, drop and the paperclip all count.
+pub const CHAT_ATTACH_MAX: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -458,6 +461,10 @@ pub struct ChatImage {
     pub media_type: ChatImageType,
     /// Base64, no `data:` prefix.
     pub data: String,
+    /// Where it is saved for the chat (#206): CLIs that read images from a file take it from
+    /// there rather than from a temp copy. Set by the app only, never read from outside.
+    #[serde(skip)]
+    pub path: Option<String>,
 }
 
 /// Handed to a chat's box from elsewhere (a preview report, #74): added to the draft, not sent.
@@ -476,6 +483,9 @@ pub struct ChatDrop {
 pub struct ChatPickResult {
     pub images: Vec<ChatImage>,
     pub files: Vec<String>,
+    /// Picked past [`CHAT_ATTACH_MAX`]: left out, and said so (#206).
+    #[serde(default, rename = "leftOut")]
+    pub left_out: usize,
 }
 
 /// The message with its attached files listed after it, one path a line.

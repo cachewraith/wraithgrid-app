@@ -931,13 +931,12 @@ impl RaceView {
                     div()
                         .id("race-keep")
                         .occlude()
-                        .w(px(480.))
+                        // `.dlg.w6.race-dlg`: 680px, the edge shadow, no border.
+                        .w(px(680.))
                         .p(px(20.))
                         .rounded(px(12.))
-                        .border_1()
-                        .border_color(theme.foreground.opacity(0.1))
                         .bg(theme.popover)
-                        .shadow_lg()
+                        .shadow(crate::page::pop_shadow(cx))
                         .child(card),
                 ),
             "race-keep-in",

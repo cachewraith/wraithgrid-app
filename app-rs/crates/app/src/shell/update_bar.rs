@@ -110,9 +110,10 @@ impl Shell {
         }
         let p = pal(cx);
         let sm = |b: Stateful<Div>| b.h(z(26.)).px(z(10.)).text_size(z(12.));
-        let exe = std::env::current_exe().unwrap_or_default();
-        let manual =
-            update::package_kind(&exe, |k| std::env::var(k).ok()) == update::PackageKind::Manual;
+        // Copies that can't update themselves offer Download (#218: macOS run from the dmg or
+        // Downloads also says to move it to Applications).
+        let in_place = crate::about_view::in_place();
+        let manual = in_place.is_err();
         let (line, buttons): (Option<String>, Vec<AnyElement>) = match &self.update {
             UpdateState::Downloading {
                 version, percent, ..
@@ -143,20 +144,23 @@ impl Shell {
             ),
             UpdateState::Failed { release, error } => {
                 let url = release.url.clone();
+                let retry = crate::about_view::can_retry(error).then(|| {
+                    sm(ui_btn("upd-retry", BtnKind::Plain, &p))
+                        .a11y_button("Try again")
+                        .child("Try again")
+                        .on_click(cx.listener(|this, _, _, cx| this.run_update(cx)))
+                        .into_any_element()
+                });
                 (
                     Some(error.clone()),
-                    vec![
-                        sm(ui_btn("upd-retry", BtnKind::Plain, &p))
-                            .a11y_button("Try again")
-                            .child("Try again")
-                            .on_click(cx.listener(|this, _, _, cx| this.run_update(cx)))
-                            .into_any_element(),
-                        sm(ui_btn("upd-download", BtnKind::Plain, &p))
+                    retry
+                        .into_iter()
+                        .chain([sm(ui_btn("upd-download", BtnKind::Plain, &p))
                             .a11y_button("Download")
                             .child("Download")
                             .on_click(move |_, _, cx| cx.open_url(&url))
-                            .into_any_element(),
-                    ],
+                            .into_any_element()])
+                        .collect(),
                 )
             }
             _ => {
@@ -168,7 +172,7 @@ impl Shell {
                     BtnKind::Primary
                 };
                 (
-                    None,
+                    crate::about_view::in_place_note(in_place).map(str::to_string),
                     vec![sm(ui_btn("upd-now", kind, &p))
                         .a11y_button(label)
                         .child(label)

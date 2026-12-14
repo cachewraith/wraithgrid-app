@@ -34,8 +34,10 @@ fn preset_glyph(p: Preset) -> Glyph {
 /// What the ⋯ menu does (`utilityItems`); also the lone pane's ⋯ (#89).
 #[derive(Clone, Copy)]
 pub(super) enum UtilAct {
+    Feedback,
     Shortcuts,
     Mods,
+    Mcp,
     Settings,
 }
 
@@ -527,7 +529,7 @@ impl Shell {
             .into_any_element()
     }
 
-    /// Shortcuts, Mods and Settings (`utilityItems`).
+    /// Send feedback, Shortcuts, Mods and Settings (`utilityItems`).
     pub(super) fn utility_items<A>(
         &self,
         wrap: impl Fn(UtilAct) -> A,
@@ -535,10 +537,17 @@ impl Shell {
     ) -> Vec<MenuItem<A>> {
         let p = pal(cx);
         vec![
+            MenuItem::new("Send feedback", wrap(UtilAct::Feedback)).icon(small(
+                Glyph::Feedback,
+                p.mu,
+                p.panel,
+            )),
             MenuItem::new("Keyboard shortcuts", wrap(UtilAct::Shortcuts))
                 .icon(small(Glyph::Keyboard, p.mu, p.panel))
                 .kbd(self.hint(ShortcutId::Shortcuts)),
             MenuItem::new("Mods", wrap(UtilAct::Mods)).icon(small(Glyph::Mods, p.mu, p.panel)),
+            MenuItem::new("MCP servers", wrap(UtilAct::Mcp))
+                .icon(crate::icons::react("Server", z(14.), p.mu).unwrap_or_else(svg)),
             MenuItem::new("Settings", wrap(UtilAct::Settings)).icon(small(
                 Glyph::Settings,
                 p.mu,
@@ -550,8 +559,16 @@ impl Shell {
     pub(super) fn run_util(&mut self, act: UtilAct, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(cx);
         match act {
+            UtilAct::Feedback => self.open_feedback(window, cx),
             UtilAct::Shortcuts => self.toggle_shortcuts(window, cx),
             UtilAct::Mods => self.open_mods(window, cx),
+            // MCP servers is a page of Settings here.
+            UtilAct::Mcp => {
+                self.open_settings(window, cx);
+                if let Some(view) = self.settings_view.clone() {
+                    view.update(cx, |s, cx| s.show_tab("mcp", cx));
+                }
+            }
             UtilAct::Settings => self.open_settings(window, cx),
         }
     }

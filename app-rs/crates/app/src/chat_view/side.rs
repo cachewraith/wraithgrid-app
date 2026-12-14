@@ -198,8 +198,14 @@ impl SideChat {
             self.session = None;
             self.error = Some("The side chat stopped.".into());
         }
+        // Follows the end only while the reader is within 40px of it (`SideChat.tsx` stick).
+        let max = f32::from(self.scroll.max_offset().y);
+        let at = -f32::from(self.scroll.offset().y);
+        let stuck = max - at <= 40.;
         self.thread.update(e, now_ms());
-        self.scroll.scroll_to_bottom();
+        if stuck {
+            self.scroll.scroll_to_bottom();
+        }
         cx.notify();
     }
 
@@ -292,13 +298,15 @@ impl Render for SideChat {
                     .map(|a| (t.name.clone(), t.subtitle.clone(), a.req_id.clone()))
             });
         let mu = theme.muted_foreground;
+        let fa = crate::theme::faint(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
         if items.is_empty() && !busy {
             rows.push(
                 div()
+                    // `.sc-empty`: 12.5px at 1.5, `--fa`.
                     .text_size(px(12.5))
-                    .line_height(px(19.))
-                    .text_color(mu)
+                    .line_height(relative(1.5))
+                    .text_color(fa)
                     .child("Ask about this conversation without adding to it. Add to chat puts an answer in your message as a quote.")
                     .into_any_element(),
             );
@@ -350,7 +358,7 @@ impl Render for SideChat {
                             .gap_1()
                             .text_size(px(13.5))
                             .line_height(relative(1.6))
-                            .child(TextView::new(&state).style(super::ic::md_style(mu)).selectable(true))
+                            .child(super::ic::md(TextView::new(&state), cx).selectable(true))
                             .when_some(whole.filter(|_| !live), |d, whole| {
                                 let copy = whole.clone();
                                 d.child(
@@ -452,33 +460,38 @@ impl Render for SideChat {
                     .into_any_element(),
             );
         }
+        // `.sc-head`: 34px, 0 6px 0 12px, gap 7, 12.5px `--mu`; the title `--tx` semibold, the
+        // note `--fa`; Close as `.md-copy` (24px, radius 6, `--fa`).
         let head = div()
             .flex_none()
-            .h(px(40.))
-            .px(px(12.))
+            .h(px(34.))
+            .pl(px(12.))
+            .pr(px(6.))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(7.))
             .border_b_1()
             .border_color(theme.border)
-            .child(super::ic::ic("SideChat", 13., mu))
+            .text_size(px(12.5))
+            .text_color(mu)
+            .child(super::ic::ic("SideChat", 14., mu))
             .child(
                 div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.foreground)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child("Side chat"),
             )
-            .child(div().text_size(px(12.)).text_color(mu).child("Not saved"))
+            .child(div().text_color(fa).child("Not saved"))
             .child(div().flex_1())
             .child(
                 div()
                     .id("sc-close")
                     .a11y_button("Close side chat")
-                    .size(px(22.))
+                    .size(px(24.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .rounded(px(6.))
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.secondary))
                     .tooltip(|window, cx| {
@@ -487,7 +500,7 @@ impl Render for SideChat {
                         )
                         .build(window, cx)
                     })
-                    .child(super::ic::ic("Close", 13., mu))
+                    .child(super::ic::ic("Close", 14., fa))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SideEvent::Close))),
             );
         let approval = pending.map(|(name, sub, req)| {
@@ -587,19 +600,25 @@ impl Render for SideChat {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
+                    // `.sc-col`: 12px 12px 8px, 6px apart.
                     .child(
                         div()
-                            .p(px(14.))
+                            .pt(px(12.))
+                            .px(px(12.))
+                            .pb(px(8.))
                             .flex()
                             .flex_col()
-                            .gap(px(14.))
+                            .gap(px(6.))
                             .children(rows),
                     ),
             )
             .child(
+                // `.sc-foot`: 4px 10px 10px.
                 div()
                     .flex_none()
-                    .p(px(10.))
+                    .pt(px(4.))
+                    .px(px(10.))
+                    .pb(px(10.))
                     .flex()
                     .flex_col()
                     .gap(px(8.))

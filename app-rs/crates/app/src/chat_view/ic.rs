@@ -20,23 +20,75 @@ pub(super) fn chevron(key: String, open: bool, size: f32, color: Hsla) -> AnyEle
     }
 }
 
-/// Markdown as `.md` in chat.css: tables are hairlines between rows on no fill, a muted
-/// header and no frame or column lines (gpui-component draws a filled, framed grid; its
-/// defaults are taken from the theme once at start, so the look is set per text view).
-pub(super) fn md_style(muted: Hsla) -> gpui_kit::component::text::TextViewStyle {
+/// Markdown as `.md` in chat.css (with parts.css/refresh.css over it): tables are hairlines
+/// between rows on no fill, a 13px `--fa` header and no frame or column lines; headings one
+/// level down (`#` = 17px, `##` = 15.5px, the rest 14px, semibold); 10px between paragraphs;
+/// code blocks on `--code-bg` with no border, radius 10, 12px 14px under a 30px head, 12.5px
+/// at 1.55 (gpui-component draws a filled, framed grid and big headings; its defaults are
+/// taken from the theme once at start, so the look is set per text view).
+pub(super) fn md_style(cx: &App) -> gpui_kit::component::text::TextViewStyle {
     let clear = transparent_black();
+    let fa = crate::theme::faint(cx);
     let table = StyleRefinement::default().bg(clear).border_0();
     let table_head = StyleRefinement::default()
         .bg(clear)
-        .text_color(muted)
+        .text_color(fa)
+        .text_size(px(13.))
         .font_weight(FontWeight::MEDIUM);
-    let table_cell = StyleRefinement::default().border_color(clear);
+    // `.md-table th, td`: 8px 14px 8px 0, 13px.
+    let table_cell = StyleRefinement::default()
+        .border_color(clear)
+        .pl(px(0.))
+        .pr(px(14.))
+        .py(px(8.))
+        .text_size(px(13.));
+    let code_block = StyleRefinement::default()
+        .bg(crate::theme::chat_colors(cx).code_block)
+        .border_0()
+        .rounded(px(10.))
+        .px(px(14.))
+        .pt(px(30. + 12.))
+        .pb(px(12.))
+        .text_size(px(12.5))
+        .line_height(relative(1.55));
     gpui_kit::component::text::TextViewStyle {
         table,
         table_head,
         table_cell,
+        code_block,
+        paragraph_gap: rems(10. / 16.),
         ..Default::default()
     }
+    .heading_font_size(|level, _| match level {
+        1 => px(17.),
+        2 => px(15.5),
+        _ => px(14.),
+    })
+}
+
+/// A text view with the chat's markdown look ([`md_style`]), inline code as `.md code`
+/// (parts.css: `--fill2`, 1.5px 6px, radius 6, 0.86em, no border) and quotes as
+/// `.md blockquote` (a 2px `--line2` bar, 14px in, `--mu`).
+pub(super) fn md(
+    view: gpui_kit::component::text::TextView,
+    cx: &App,
+) -> gpui_kit::component::text::TextView {
+    use gpui_kit::component::ActiveTheme as _;
+    let theme = cx.theme();
+    let inline = StyleRefinement::default()
+        .bg(theme.foreground.opacity(0.105))
+        .border_0()
+        .rounded(px(6.))
+        .px(px(6.))
+        .py(px(1.5));
+    let quote = StyleRefinement::default()
+        .border_color(theme.input)
+        .pl(px(14.))
+        .py(px(2.))
+        .text_color(theme.muted_foreground);
+    view.style(md_style(cx))
+        .inline_code_style(inline)
+        .blockquote_style(quote)
 }
 
 /// A tool call's icon by kind (`ToolCard.tsx` `KIND_ICON`).

@@ -205,6 +205,14 @@ impl Cloud {
             .unwrap_or_default()
     }
 
+    /// Whether the server takes files with feedback (`uploads.feedbackFiles`); no offline.
+    /// Blocking.
+    pub fn feedback_files(&self) -> bool {
+        self.client
+            .config()
+            .is_ok_and(|c| c["uploads"]["feedbackFiles"] == serde_json::Value::Bool(true))
+    }
+
     /// Ends the session here, and this device on the server (offline the token just expires).
     /// Blocking.
     pub fn sign_out(&self) {

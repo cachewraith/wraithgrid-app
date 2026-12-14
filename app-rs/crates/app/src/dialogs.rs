@@ -19,7 +19,7 @@ use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::args::{format_args, parse_args};
 use wraithgrid_core::config::Config;
 use wraithgrid_core::config::Pane;
-use wraithgrid_core::paths::{contract_home, home_dir, resolve_user_path, worktrees_root};
+use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
 use wraithgrid_core::shortcuts::binding_hint;
 use wraithgrid_core::types::ShortcutId;
 use wraithgrid_git::{
@@ -220,11 +220,10 @@ fn frame(
         .flex()
         .flex_col()
         .gap_3()
+        // `.dlg` (parts.css): no border, the edge ring and soft shadows.
         .rounded(px(12.))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
         .bg(theme.popover)
-        .shadow_lg()
+        .shadow(crate::page::pop_shadow(cx))
 }
 
 /// A footer button. A disabled one is dimmed and takes no clicks.
@@ -612,6 +611,10 @@ pub struct NewPaneDialog {
     branch: Entity<InputState>,
     /// Opened from the Git menu for a pane (`branchFrom`): not remembered for the project.
     branch_from: bool,
+    /// Settings → Git: what a suggested branch starts with (`branchPrefix`) and where new
+    /// worktrees go (`worktreeFolder`, empty for `~/.wraithgrid/worktrees`).
+    branch_prefix: String,
+    worktree_folder: String,
     /// The project runs on another machine: its folder is there, so nothing is checked here
     /// and no worktree is made.
     remote: bool,
@@ -670,12 +673,21 @@ impl NewPaneDialog {
         });
         let args_state = cx.new(|cx| InputState::new(window, cx).placeholder("--resume"));
         let remote = project.machine_id.is_some();
-        let worktree = project.worktree_panes && !remote;
+        let pref = |k: &str| {
+            s.prefs
+                .get(k)
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let (branch_prefix, worktree_folder) = (pref("branchPrefix"), pref("worktreeFolder"));
+        // Settings → New chats work on a new branch: on unless the project says otherwise.
+        let worktree = (project.worktree_panes || pref("newChatWhere") == "worktree") && !remote;
         let branch_state = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("feat/rate-limit")
                 .default_value(if worktree {
-                    suggest_branch(chrono::Local::now())
+                    format!("{branch_prefix}{}", suggest_branch(chrono::Local::now()))
                 } else {
                     String::new()
                 })
@@ -734,6 +746,8 @@ impl NewPaneDialog {
             worktree,
             branch: branch_state,
             branch_from: false,
+            branch_prefix,
+            worktree_folder,
             remote,
             busy: false,
             check: None,
@@ -768,9 +782,13 @@ impl NewPaneDialog {
         let folder = contract_home(&pane.cwd, &home);
         self.folder
             .update(cx, |s, cx| s.set_value(folder, window, cx));
-        self.branch.update(cx, |s, cx| {
-            s.set_value(suggest_branch(chrono::Local::now()), window, cx)
-        });
+        let branch = format!(
+            "{}{}",
+            self.branch_prefix,
+            suggest_branch(chrono::Local::now())
+        );
+        self.branch
+            .update(cx, |s, cx| s.set_value(branch, window, cx));
         self.worktree = true;
         self.branch_from = true;
         self.more = true;
@@ -842,6 +860,7 @@ impl NewPaneDialog {
             .then(|| self.branch.read(cx).value().trim().to_string());
         self.busy = branch.is_some();
         self.error = None;
+        let chosen_root = self.worktree_folder.clone();
         cx.notify();
         // Off the UI thread: the folder is checked again, then the worktree made, if asked.
         cx.spawn(async move |this, cx| {
@@ -857,11 +876,12 @@ impl NewPaneDialog {
                     let Some(branch) = branch else {
                         return Ok(folder);
                     };
+                    let root = new_worktrees_root(&home, &chosen_root)?;
                     add_worktree(
                         &GitCli::default(),
                         &dir,
                         &branch,
-                        &worktrees_root(&home),
+                        &root,
                         false,
                         WorktreeFrom::New,
                     )
@@ -895,6 +915,16 @@ impl NewPaneDialog {
         self.recheck(cx);
     }
 
+    /// `worktreeRootLabel`: the chosen worktree folder without a trailing slash, or the usual.
+    fn worktree_root_label(&self) -> String {
+        let root = self.worktree_folder.trim().trim_end_matches(['/', '\\']);
+        if root.is_empty() {
+            "~/.wraithgrid/worktrees".into()
+        } else {
+            root.into()
+        }
+    }
+
     /// What Start will run, as the Electron dialog shows it.
     fn will_run(&self, cx: &App) -> String {
         let folder = self.folder.read(cx).value().to_string();
@@ -905,7 +935,7 @@ impl NewPaneDialog {
         };
         let branch = self.branch.read(cx).value().trim().to_string();
         let run_in = if self.worktree && !branch.is_empty() {
-            format!("~/.wraithgrid/worktrees/…/{branch}")
+            format!("{}/…/{branch}", self.worktree_root_label())
         } else {
             folder.clone()
         };
@@ -1141,7 +1171,7 @@ impl Render for NewPaneDialog {
             .child(div().flex().child(more))
             .children({
                 // `np-in` 0.14s: the options come in as they open.
-                let section = self.more.then(|| {
+                let section = crate::motion::folding("np-more", self.more).then(|| {
                     let opts = div()
                         .id("np-more-bd")
                         .flex()
@@ -1309,9 +1339,13 @@ impl NewPaneDialog {
         )
         .on_click(cx.listener(|this, _, window, cx| {
             if !this.worktree && this.branch.read(cx).value().trim().is_empty() {
-                this.branch.update(cx, |s, cx| {
-                    s.set_value(suggest_branch(chrono::Local::now()), window, cx)
-                });
+                let branch = format!(
+                    "{}{}",
+                    this.branch_prefix,
+                    suggest_branch(chrono::Local::now())
+                );
+                this.branch
+                    .update(cx, |s, cx| s.set_value(branch, window, cx));
             }
             this.worktree = !this.worktree;
             this.error = None;
@@ -1326,7 +1360,8 @@ impl NewPaneDialog {
                 .child(Input::new(&self.branch))
                 .child(hint(
                     format!(
-                        "Branches off the folder's current commit, in ~/.wraithgrid/worktrees.{}",
+                        "Branches off the folder's current commit, in {}.{}",
+                        self.worktree_root_label(),
                         if self.branch_from {
                             ""
                         } else {
@@ -1451,6 +1486,10 @@ pub enum PaletteCommand {
     Settle(String),
     Wake(String),
     Snooze(String, i64),
+    /// "Stop running process": Ctrl+C to a pty (a chat's drawer or the focused terminal),
+    /// and "Force stop" once it outlived that (#207).
+    StopProcess(String),
+    ForceStop(String),
 }
 
 /// The focused chat, as the palette offers its commands.
@@ -1561,6 +1600,7 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::Settle(_) => "Settle",
             PaletteCommand::Wake(_) => "ArrowUp",
             PaletteCommand::Snooze(..) => "Snooze",
+            PaletteCommand::StopProcess(_) | PaletteCommand::ForceStop(_) => "Stop",
         },
         Does::SwitchProject => "Sidebar",
         Does::SnoozeMenu => "Snooze",
@@ -1725,7 +1765,7 @@ impl Palette {
         }
         let dark = crate::theme::resolve(config, crate::theme::system_dark(window)).mode
             == wraithgrid_themes::ThemeName::Dark;
-        items.push(cmd("New chat…", Does::Run(PaletteAction::NewPane)));
+        items.push(cmd("New pane…", Does::Run(PaletteAction::NewPane)));
         items.push(cmd("New terminal", Does::Run(PaletteAction::NewTerminal)));
         items.push(cmd(
             "Show / hide the git diff",
@@ -1896,7 +1936,61 @@ impl Palette {
     }
 
     /// "Race this prompt…" (in a git folder here) and each race's page, after the chat's own.
-    pub fn add_races(&mut self, raceable: bool, races: Vec<(String, usize)>) {
+    /// "Stop running process" for `pty` (`name` says whose), first among the commands; and
+    /// "Force stop running process" when a Stop was sent a while ago and it still runs.
+    pub fn add_stop_commands(&mut self, pty: String, name: String, force: bool) {
+        let at = self
+            .items
+            .iter()
+            .position(|i| i.group == Group::Commands)
+            .unwrap_or(self.items.len());
+        let mut add = vec![(
+            "Stop running process".to_string(),
+            format!("Ctrl+C in {name}"),
+            PaletteCommand::StopProcess(pty.clone()),
+        )];
+        if force {
+            add.insert(
+                0,
+                (
+                    "Force stop running process".to_string(),
+                    format!("Still running in {name}: SIGTERM, then SIGKILL; the shell stays"),
+                    PaletteCommand::ForceStop(pty),
+                ),
+            );
+        }
+        for (n, (label, detail, command)) in add.into_iter().enumerate() {
+            let action = Does::Command(command);
+            self.items.insert(
+                at + n,
+                Item {
+                    group: Group::Commands,
+                    label,
+                    detail,
+                    mark: mark_for(&action),
+                    hint: String::new(),
+                    action,
+                },
+            );
+        }
+    }
+
+    /// The diff command says what it will do (`Hide changes` / `Show changes (git diff)`).
+    pub fn set_diff_open(&mut self, open: bool) {
+        if let Some(it) = self
+            .items
+            .iter_mut()
+            .find(|i| i.action == Does::Run(PaletteAction::Changes))
+        {
+            it.label = if open {
+                "Hide changes".into()
+            } else {
+                "Show changes (git diff)".into()
+            };
+        }
+    }
+
+    pub fn add_races(&mut self, raceable: bool, races: Vec<(String, usize, String)>) {
         let at = self
             .items
             .iter()
@@ -1919,12 +2013,12 @@ impl Palette {
                 action,
             });
         }
-        for (id, n) in races {
+        for (id, n, prompt) in races {
             let action = Does::Command(PaletteCommand::OpenRace(id));
             add.push(Item {
                 group: Group::Commands,
                 label: format!("Race: compare {n} runners"),
-                detail: String::new(),
+                detail: prompt,
                 mark: mark_for(&action),
                 hint: String::new(),
                 action,
@@ -2163,30 +2257,12 @@ impl Render for Palette {
             .flex()
             .flex_col()
             .rounded(px(12.))
-            .border_1()
-            .border_color(fg.opacity(0.1))
             .bg(theme.popover)
-            .shadow_lg()
+            .shadow(crate::page::pop_shadow(cx))
             .overflow_hidden()
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 match e.keystroke.key.as_str() {
-                    "escape" if this.projects_only => {
-                        this.projects_only = false;
-                        this.select(0, cx);
-                    }
-                    // Back from the snooze presets to everything.
-                    "escape" if this.snoozing => {
-                        this.snoozing = false;
-                        this.query.update(cx, |q, cx| {
-                            q.set_value("", window, cx);
-                            q.set_placeholder(
-                                "Search panes, projects, accounts and commands",
-                                window,
-                                cx,
-                            );
-                        });
-                        this.select(0, cx);
-                    }
+                    // Esc closes the palette, from a sub-list too (`Dialog`).
                     "escape" => cx.emit(PaletteEvent::Cancel),
                     "enter" => this.run(window, cx),
                     _ => return,
@@ -2255,11 +2331,13 @@ impl Render for Palette {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .when(count == 0, |d| {
+                        // `.wsl-empty`: 16px, 13px in the faint colour, centred.
                         d.child(
                             div()
-                                .p_3()
-                                .text_sm()
-                                .text_color(mu)
+                                .p(px(16.))
+                                .text_size(px(13.))
+                                .text_center()
+                                .text_color(theme.muted_foreground.opacity(0.89))
                                 .child(format!("Nothing matches “{query}”.")),
                         )
                     })

@@ -279,11 +279,11 @@ pub fn empty(text: impl Into<SharedString>, p: &Pal) -> Div {
         .child(text.into())
 }
 
-/// `.hint`: 12 px faint text (red when `err`).
+/// `.hint`: 13 px faint text, line-height 1.6 (ui.css over base.css); red when `err`.
 pub fn hint(text: impl Into<SharedString>, err: bool, p: &Pal) -> Div {
     div()
-        .text_size(z(12.))
-        .line_height(z(18.))
+        .text_size(z(13.))
+        .line_height(z(20.8))
         .text_color(if err { p.err } else { p.fa })
         .child(text.into())
 }

@@ -182,28 +182,105 @@ pub fn turn(
     )
 }
 
-/// What a fold shows once open (`useFold`, `.cstep-in`): it fades in and rises 4px the moment
-/// it opens; shown at once when it was open from the start.
+thread_local! {
+    /// Per fold: the change it animates (`track`'s count) and when it happened, and the
+    /// height its body last had.
+    static FOLDS: RefCell<HashMap<SharedString, (u32, std::time::Instant)>> =
+        RefCell::new(HashMap::new());
+    static FOLD_H: RefCell<HashMap<SharedString, Pixels>> = RefCell::new(HashMap::new());
+}
+
+/// `useFold`'s FOLD_MS: a fold's body grows and shrinks over 190ms.
+const FOLD_MS: u64 = 190;
+
+/// `key`'s fold: how many times it changed (0: never) and how far (0–1, linear) its last
+/// change has run.
+fn fold_progress(key: &SharedString, open: bool) -> (u32, f32) {
+    let count = track(key, open);
+    if count == 0 {
+        return (0, 1.);
+    }
+    let since = FOLDS.with(|f| {
+        let mut f = f.borrow_mut();
+        let now = std::time::Instant::now();
+        let e = f.entry(key.clone()).or_insert((count, now));
+        if e.0 != count {
+            *e = (count, now);
+        }
+        e.1
+    });
+    let t = match ms(FOLD_MS) {
+        Some(d) => (since.elapsed().as_secs_f32() / d.as_secs_f32()).min(1.),
+        None => 1.,
+    };
+    (count, t)
+}
+
+/// Whether `key`'s fold has a body to draw: open, or still closing. Build what `reveal` shows
+/// when this is true, so a closing fold keeps its content while it shrinks.
+pub fn folding(key: impl Into<SharedString>, open: bool) -> bool {
+    open || fold_progress(&key.into(), open).1 < 1.
+}
+
+/// Records the height `key`'s body is drawn at (and keeps frames coming while it moves).
+fn measured(key: SharedString, moving: bool) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| {
+            FOLD_H.with(|h| h.borrow_mut().insert(key, bounds.size.height));
+            if moving {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// What a fold shows (`useFold`, `.ct-body { grid-template-rows }`): opening, its height
+/// grows from 0 to the body's over 190ms on the UI ease as the body fades in, so what is
+/// under it glides down; closing, it shrinks back and fades out, then it's gone (build the
+/// body while `folding`). Shown at once when it was open from the start, or with motion off.
+/// The body is clipped to the moving height; it is measured as drawn, so the list it sits in
+/// takes the new height every frame (#210).
 pub fn reveal<E: IntoElement>(
     key: impl Into<SharedString>,
     open: bool,
     child: impl FnOnce() -> E,
 ) -> Option<AnyElement> {
     let key = key.into();
-    let count = track(&key, open);
-    if !open {
-        return None;
+    let (_, t) = fold_progress(&key, open);
+    if t >= 1. {
+        return open.then(|| {
+            div()
+                .relative()
+                .child(child())
+                .child(measured(key, false))
+                .into_any_element()
+        });
     }
-    if count == 0 {
-        return Some(child().into_any_element());
-    }
-    Some(rise(
-        div().child(child()),
-        SharedString::from(format!("{key}-reveal-{count}")),
-        190,
-        4.,
-        ui_ease(),
-    ))
+    let e = ui_ease()(t);
+    let shown = if open { e } else { 1. - e };
+    // Not drawn yet (opened for the first time): it starts from nothing.
+    let full = FOLD_H.with(|h| h.borrow().get(&key).copied().unwrap_or_default());
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .h(full * shown)
+            .opacity(shown)
+            .child(
+                div()
+                    .flex_none()
+                    .relative()
+                    .child(child())
+                    .child(measured(key, true)),
+            )
+            .into_any_element(),
+    )
 }
 
 thread_local! {
@@ -252,6 +329,11 @@ fn ticking(on: bool) -> impl IntoElement {
     )
     .absolute()
     .size_0()
+}
+
+/// Keeps frames coming for a tween drawn by hand (the pane grid's, `shell/grid_motion.rs`).
+pub fn keep_ticking() -> impl IntoElement {
+    ticking(true)
 }
 
 fn faded(el: Stateful<Div>, on: bool, t: f32, rest: Hsla, fill: Hsla) -> Stateful<Div> {
@@ -355,6 +437,16 @@ pub fn ease_out() -> impl Fn(f32) -> f32 + 'static {
     bezier(0.2, 0.8, 0.2, 1.)
 }
 
+/// CSS `ease-out`: cubic-bezier(0, 0, 0.58, 1) (`side-fade`).
+pub fn css_ease_out() -> impl Fn(f32) -> f32 + 'static {
+    bezier(0., 0., 0.58, 1.)
+}
+
+/// cubic-bezier(0.22, 1, 0.36, 1): rows gliding to a new place (`useReorder`).
+pub fn glide_ease() -> impl Fn(f32) -> f32 + 'static {
+    bezier(0.22, 1., 0.36, 1.)
+}
+
 /// `--ui-ease`: cubic-bezier(0.2, 0, 0, 1).
 pub fn ui_ease() -> impl Fn(f32) -> f32 + 'static {
     bezier(0.2, 0., 0., 1.)
@@ -391,6 +483,69 @@ pub fn pop_in(child: impl IntoElement, id: impl Into<ElementId>, ms: u64) -> Any
     rise(div().child(child), id, ms, 3., spring())
 }
 
+// ---- The state word's light (`.sch-st.working`, `sch-sweep`) -------------------------------
+
+/// How lit a point `p` (0 left … 1 right of the word) is at `t` (0..1) of `sch-sweep`: the
+/// text's gradient is 2.5 words wide (`background-size: 250%`), its bright band 35%–65% of
+/// that, and it moves from `background-position: 100%` to `-150%`, repeating; so the band's
+/// centre runs from −0.25 to 3.5 words, with a copy 2.5 words behind it.
+pub fn sweep_at(p: f32, t: f32) -> f32 {
+    let center = -0.25 + 3.75 * t;
+    [center - 2.5, center, center + 2.5]
+        .iter()
+        .map(|c| (1. - (p - c).abs() / 0.375).max(0.))
+        .fold(0., f32::max)
+}
+
+/// "Working" / "Background" with a light sweeping across it (`.sch-st.working`: the word in
+/// `color-mix(--ok 60%, --fa)`, a band of `color-mix(--ok 35%, #fff)`, 1.8s linear, forever):
+/// sidebar rows, a folded project and the pane header. With motion off a still word in `--mu`
+/// (`.sweep` in refresh.css).
+pub fn sweep<E>(
+    el: E,
+    id: impl Into<ElementId>,
+    word: impl Into<SharedString>,
+    ok: Hsla,
+    fa: Hsla,
+    mu: Hsla,
+) -> AnyElement
+where
+    E: ParentElement + Styled + IntoElement + 'static,
+{
+    let word: SharedString = word.into();
+    if ms(1800).is_none() {
+        return el.text_color(mu).child(word).into_any_element();
+    }
+    let base = mix(fa, ok, 0.6);
+    let lit = mix(white(), ok, 0.35);
+    looping(
+        el.text_color(base),
+        id,
+        1800,
+        0.,
+        |t| t,
+        move |el, t| {
+            let n = word.chars().count().max(1);
+            let mut at = 0;
+            let runs = word
+                .chars()
+                .enumerate()
+                .map(|(i, c)| {
+                    let r = at..at + c.len_utf8();
+                    at = r.end;
+                    let k = sweep_at((i as f32 + 0.5) / n as f32, t);
+                    let style = HighlightStyle {
+                        color: Some(mix(base, lit, k)),
+                        ..Default::default()
+                    };
+                    (r, style)
+                })
+                .collect::<Vec<_>>();
+            el.child(StyledText::new(word.clone()).with_highlights(runs))
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ease_out, ui_ease};
@@ -404,6 +559,23 @@ mod tests {
         assert_eq!(super::factor("faster", M::Off), 0.5);
         assert_eq!(super::factor("on", M::Off), 1.);
         assert_eq!(super::factor("off", M::On), 0.);
+    }
+
+    #[test]
+    fn the_sweep_crosses_the_word_then_rests() {
+        use super::sweep_at;
+        // A fifth of the way in, the band's centre is mid-word.
+        assert!((sweep_at(0.5, 0.2) - 1.).abs() < 1e-4);
+        assert!(sweep_at(0.0, 0.2) < 0.1 && sweep_at(1.0, 0.2) < 0.1);
+        // Half way, both copies of the band are off the word.
+        for i in 0..=10 {
+            assert_eq!(sweep_at(i as f32 / 10., 0.5), 0.);
+        }
+        // Never brighter than the band.
+        for i in 0..=100 {
+            let k = sweep_at(0.3, i as f32 / 100.);
+            assert!((0. ..=1.).contains(&k));
+        }
     }
 
     #[test]

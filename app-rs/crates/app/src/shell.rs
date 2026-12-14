@@ -55,10 +55,12 @@ mod account;
 mod alerts;
 mod auto_switch;
 mod bench;
+mod drawer;
 mod empty;
 mod first;
 mod fork;
 mod git_button;
+mod grid_motion;
 mod handoff;
 mod icons;
 mod later;
@@ -164,6 +166,8 @@ pub struct Shell {
     split_bounds: Rc<RefCell<HashMap<Vec<usize>, Bounds<Pixels>>>>,
     pane_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     drag: Option<DividerDrag>,
+    /// Split, close and zoom animate (#209, `grid_motion.rs`).
+    grid_motion: grid_motion::GridMotion,
     /// Each pane's state in the host (running, idle, blocked, exited), polled.
     states: HashMap<String, String>,
     /// When each pane started its current run, for "done" notifications.
@@ -232,6 +236,10 @@ pub struct Shell {
     alerts: update_bar::UpdateBar,
     /// Web access: the relay socket and paired browsers (#194, `web.rs`).
     web: web::Web,
+    /// The job running in each chat drawer's shell (its process group), polled (#207).
+    drawer_jobs: HashMap<String, i32>,
+    /// When Stop (Ctrl+C) was sent to a pty, for Force stop after a while (`drawer.rs`).
+    stop_sent: HashMap<String, std::time::Instant>,
 }
 
 impl Shell {
@@ -245,6 +253,7 @@ impl Shell {
         let owners: Arc<std::sync::Mutex<HashMap<String, wraithgrid_usage::store::PaneOwner>>> =
             Arc::new(std::sync::Mutex::new(pane_owners(store.get())));
         crate::motion::sync(&store.get().settings.prefs);
+        crate::chat_view::prefs::sync(&store.get().settings.prefs);
         Shell {
             cloud: crate::cloud::Cloud::load(),
             gate: None,
@@ -285,6 +294,7 @@ impl Shell {
             split_bounds: Rc::default(),
             pane_bounds: Rc::default(),
             drag: None,
+            grid_motion: Default::default(),
             states: HashMap::new(),
             running_since: HashMap::new(),
             chat_since: HashMap::new(),
@@ -339,6 +349,8 @@ impl Shell {
             running: Default::default(),
             alerts: Default::default(),
             web: Default::default(),
+            drawer_jobs: HashMap::new(),
+            stop_sent: HashMap::new(),
         }
     }
 
@@ -397,7 +409,17 @@ impl Shell {
         self._poll = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             let host = host.clone();
-            let panes = cx.background_spawn(async move { host.list() }).await;
+            let (panes, jobs) = cx
+                .background_spawn(async move {
+                    let panes = host.list();
+                    // What runs in each chat drawer's shell, for its Stop button (#207).
+                    let jobs: HashMap<String, i32> = (panes.iter())
+                        .filter(|p| p.pane_id.ends_with("-drawer") && p.exit.is_none())
+                        .filter_map(|p| Some((p.pane_id.clone(), drawer::foreground_job(p.pid)?)))
+                        .collect();
+                    (panes, jobs)
+                })
+                .await;
             let pids: HashMap<String, i64> =
                 panes.iter().map(|p| (p.pane_id.clone(), p.pid)).collect();
             let states: HashMap<String, String> =
@@ -405,6 +427,13 @@ impl Shell {
             if this
                 .update(cx, |this, cx| {
                     this.pids = pids;
+                    if this.drawer_jobs != jobs {
+                        // A stopped job: its Stop is done.
+                        (this.stop_sent)
+                            .retain(|k, _| !k.ends_with("-drawer") || jobs.contains_key(k));
+                        this.drawer_jobs = jobs;
+                        cx.notify();
+                    }
                     if this.states != states {
                         this.state_changes(&states, cx);
                         this.states = states;
@@ -541,6 +570,7 @@ impl Shell {
         self.refresh_chat_later(cx);
         self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
+        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
         cx.notify();
         if self.store.is_dirty() {
             self.save_task = Some(cx.spawn(async move |this, cx| {
@@ -619,6 +649,12 @@ impl Shell {
             mode: pane
                 .chat_mode
                 .and_then(|m| serde_json::from_value(serde_json::Value::from(m.as_str())).ok()),
+            workspace: config
+                .workspaces
+                .iter()
+                .find(|w| w.panes.iter().any(|p| p.id == pane.id))
+                .map(|w| w.id.clone())
+                .unwrap_or_default(),
         };
         if let Some(account) = account {
             crate::mods_glue::sync_before_start(&config, &account.id);
@@ -733,6 +769,14 @@ impl Shell {
                     this.continue_as(&pane_id, &to, None, window, cx)
                 }
                 ChatViewEvent::SignIn(id) => this.login(id.clone(), window, cx),
+                ChatViewEvent::Report { title, log } => this.open_feedback_with(
+                    Some(crate::profile::FeedbackReport {
+                        title: title.clone(),
+                        log: log.clone(),
+                    }),
+                    window,
+                    cx,
+                ),
                 e @ (ChatViewEvent::MoveTo(_)
                 | ChatViewEvent::ChooseFolder
                 | ChatViewEvent::CloneRepo
@@ -866,9 +910,16 @@ impl Shell {
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.config().clone();
         let palette = cx.new(|cx| Palette::new(&config, window, cx));
+        let diff_open = self.changes.is_some();
         let statuses = self.pane_statuses();
         let chat = self.palette_chat();
         let races = self.palette_races();
+        // "Stop running process" for the focused chat's drawer or terminal (#207).
+        let stop = self.stop_target().map(|(pty, name)| {
+            let job = self.job_of(&pty).is_some();
+            let force = self.force_due(&pty, job);
+            (pty, name, force)
+        });
         // A race needs a git folder on this computer (`raceable`).
         let raceable = self.config().active().machine_id.is_none()
             && self
@@ -878,11 +929,15 @@ impl Shell {
                 .and_then(|p| self.git_heads.get(&p.cwd))
                 .is_some_and(|g| g.repo);
         palette.update(cx, |p, _| {
+            p.set_diff_open(diff_open);
             p.add_statuses(&statuses);
             if let Some(chat) = chat {
                 p.add_chat_commands(chat);
             }
             p.add_races(raceable, races);
+            if let Some((pty, name, force)) = stop {
+                p.add_stop_commands(pty, name, force);
+            }
         });
         self.add_git_commands(&palette, cx);
         cx.subscribe_in(
@@ -976,6 +1031,14 @@ impl Shell {
                     PaletteCommand::Settle(id) => this.settle_pane(&id, cx),
                     PaletteCommand::Wake(id) => this.wake_pane(&id, cx),
                     PaletteCommand::Snooze(id, at) => this.snooze_pane(&id, at, cx),
+                    PaletteCommand::StopProcess(pty) => {
+                        this.stop_process(&pty, cx);
+                        return this.focus_pty(pty, window, cx);
+                    }
+                    PaletteCommand::ForceStop(pty) => {
+                        this.force_stop(&pty, cx);
+                        return this.focus_pty(pty, window, cx);
+                    }
                 }
                 this.close_modal(window, cx);
             },
@@ -1064,6 +1127,25 @@ impl Shell {
             Ok("shortcuts") => self.toggle_shortcuts(window, cx),
             Ok("profile") => self.open_profile(window, cx),
             Ok("feedback") => self.open_feedback(window, cx),
+            // `account-picker:<default|codex|search|limit|switch>`: the first chat's account
+            // picker with demo accounts, once the chats are up.
+            Ok(what) if what.starts_with("account-picker") => {
+                let state = what
+                    .split_once(':')
+                    .map_or("default", |(_, s)| s)
+                    .to_string();
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(1500))
+                        .await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if let Some(chat) = this.chats.values().next().cloned() {
+                            chat.update(cx, |c, cx| c.demo_account_picker(&state, window, cx));
+                        }
+                    });
+                })
+                .detach();
+            }
             Ok("account-menu") => self.open_account_menu(cx),
             Ok(tab @ ("about" | "keyboard")) => {
                 self.open_settings(window, cx);
@@ -1289,6 +1371,13 @@ impl Shell {
             name,
             folder: folder.clone(),
             account_id: account.clone(),
+            // Settings → Project order → Created (#212).
+            extra: [(
+                "createdAt".to_string(),
+                serde_json::json!(wraithgrid_usage::now_ms()),
+            )]
+            .into_iter()
+            .collect(),
             ..wraithgrid_core::config::default_workspace()
         };
         let id = ws.id.clone();
@@ -2135,14 +2224,15 @@ impl Shell {
         cx.notify();
     }
 
-    /// The title bar's update button: download and verify, then restart into it. Builds that
-    /// can't update themselves (macOS, from source) open the release page instead.
+    /// The title bar's update button: download and verify, then restart into it. Copies that
+    /// can't update themselves (from source; macOS run from the dmg or Downloads) open the
+    /// release page instead (`about_view::in_place`).
     pub(crate) fn run_update(&mut self, cx: &mut Context<Self>) {
-        let exe = std::env::current_exe().unwrap_or_default();
-        let kind = update::package_kind(&exe, |k| std::env::var(k).ok());
+        let in_place = crate::about_view::in_place();
+        let kind = in_place.unwrap_or(update::PackageKind::Manual);
         match std::mem::replace(&mut self.update, UpdateState::Idle) {
             UpdateState::Available(release) | UpdateState::Failed { release, .. }
-                if kind == update::PackageKind::Manual =>
+                if in_place.is_err() =>
             {
                 cx.open_url(&release.url);
                 self.update = UpdateState::Available(release);
@@ -2209,6 +2299,16 @@ impl Shell {
                 self._update_task = Some(cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_spawn(async move {
+                            // macOS (#218): the zip's app replaces this bundle and opens once
+                            // this process has quit; agents stay in the host.
+                            if kind == update::PackageKind::Mac {
+                                let (sh, args) = crate::about_view::install_mac(&file)?;
+                                host.detach();
+                                if let Err(e) = std::process::Command::new(sh).args(args).spawn() {
+                                    eprintln!("[wraithgrid] update: relaunch: {e}");
+                                }
+                                return Ok(());
+                            }
                             let appimage =
                                 std::env::var("APPIMAGE").ok().map(std::path::PathBuf::from);
                             let installed = match (kind, &appimage) {
@@ -3050,6 +3150,8 @@ impl Shell {
         self.host_for(pane_id).kill(pane_id);
         self.router.unregister(pane_id);
         self.terminals.remove(pane_id);
+        // A chat's drawer shell ends with it (`endDrawer`).
+        self.end_drawer_view(pane_id);
         // Dropping the view stops its dev server.
         self.previews.remove(pane_id);
         if let Some(chat) = self.chats.remove(pane_id) {
@@ -3347,15 +3449,19 @@ impl Shell {
         }
     }
 
-    /// Empty space that moves the window; a double-click maximizes, as a title bar does. What
+    /// Empty space that moves the window; a double-click maximizes, as a title bar does (on
+    /// macOS it does what System Settings says: zoom, fill, minimize or nothing, #217). What
     /// sits on it occludes it, so its buttons never move the window (and on Windows the hit
     /// test sees them, not the drag area).
     fn drag_area(&self, el: Stateful<Div>) -> Stateful<Div> {
         let zoom = self.chrome != Chrome::Tiling;
+        let mac = self.chrome == Chrome::Mac;
         el.window_control_area(WindowControlArea::Drag)
             .on_mouse_down(MouseButton::Left, move |event, window, _| {
                 if event.click_count == 2 {
-                    if zoom {
+                    if mac {
+                        window.titlebar_double_click();
+                    } else if zoom {
                         window.zoom_window();
                     }
                 } else {
@@ -3509,7 +3615,9 @@ impl Shell {
             .flex()
             .items_center()
             .gap(z(8.))
-            .pl(if mac {
+            // The native traffic lights' room (12px in, three 14px buttons); full screen
+            // hides them, so the name moves back to the edge (#217).
+            .pl(if mac && !window.is_fullscreen() {
                 DefiniteLength::from(px(80.))
             } else {
                 DefiniteLength::from(z(12.))
@@ -3609,27 +3717,50 @@ impl Shell {
         }
         let ws = self.config().active().clone();
         let ids: Vec<String> = ws.panes.iter().map(|p| p.id.clone()).collect();
-        if let Some(p) = self
-            .zoomed
-            .as_ref()
-            .and_then(|z| ws.panes.iter().find(|p| &p.id == z))
-        {
-            return div()
-                .size_full()
-                .p(z(6.))
-                .child(self.pane(&p.clone(), window, cx))
-                .into_any_element();
-        }
         // While a divider is dragged, its sizes live here and are saved on release.
         let layout = self
             .drag
             .as_ref()
             .and_then(|d| d.current.clone())
             .or_else(|| shown_layout(ws.layout.as_ref(), &ids));
-        let grid = match layout {
-            None => self.empty_project(cx),
-            Some(layout) => self.node(&layout, &ws.panes, vec![], window, cx),
+        let zoomed = self
+            .zoomed
+            .as_ref()
+            .and_then(|z| ws.panes.iter().find(|p| &p.id == z))
+            .cloned();
+        // A layout or zoom change tweens the panes' boxes (#209); terminals keep their grid
+        // size while the grid moves and resize once when it stops.
+        let pad = z(6.).to_pixels(window.rem_size());
+        let size = self.grid_motion.bounds.get().map(|b| b.size);
+        let motion = size.and_then(|size| {
+            let zoom = zoomed.as_ref().map(|p| p.id.as_str());
+            let target = grid_motion::GridMotion::target(layout.as_ref(), zoom, size, pad);
+            let key = format!("{layout:?}|{zoom:?}");
+            let still = self.drag.is_some();
+            self.grid_motion.frame(&ws.id, key, target, size, still)
+        });
+        crate::terminal::hold_resizes(self.drag.is_some() || motion.is_some());
+        let grid = match (motion, &zoomed, layout) {
+            (Some(frame), _, _) => self.moving_grid(frame, &ws.panes, window, cx),
+            (None, Some(p), _) => div()
+                .size_full()
+                .p(z(6.))
+                .child(self.pane(p, window, cx))
+                .into_any_element(),
+            (None, None, None) => self.empty_project(cx),
+            (None, None, Some(layout)) => self.node(&layout, &ws.panes, vec![], window, cx),
         };
+        let bounds = self.grid_motion.bounds.clone();
+        let grid = div()
+            .size_full()
+            .relative()
+            .child(
+                canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
+            .child(grid)
+            .into_any_element();
         // A race still to decide in this project: its bar over the grid (`RaceBar`).
         match self.race_bar(&ws.id, cx) {
             Some(bar) => div()
@@ -3641,6 +3772,51 @@ impl Shell {
                 .into_any_element(),
             None => grid,
         }
+    }
+
+    /// One frame of a grid tween: every pane at its box and opacity, the closed ones fading
+    /// on the sheet's colour, the growing one on top (`grid_motion.rs`).
+    fn moving_grid(
+        &mut self,
+        frame: grid_motion::Frame,
+        panes: &[Pane],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = sidebar::pal(cx);
+        let place = |b: Bounds<Pixels>, o: f32| {
+            div()
+                .absolute()
+                .left(b.origin.x)
+                .top(b.origin.y)
+                .w(b.size.width)
+                .h(b.size.height)
+                .overflow_hidden()
+                .opacity(o)
+        };
+        let mut root = div().size_full().relative();
+        for (b, o) in frame.ghosts {
+            root = root.child(place(b, o).bg(p.bg));
+        }
+        for (id, b, o) in frame.panes {
+            if o <= 0.01 {
+                continue;
+            }
+            let el = match id.strip_prefix("slot:") {
+                Some(slot) => {
+                    let node = LayoutNode::Empty {
+                        slot_id: slot.to_string(),
+                    };
+                    self.node(&node, panes, vec![], window, cx)
+                }
+                None => match panes.iter().find(|p| p.id == id) {
+                    Some(pane) => self.pane(&pane.clone(), window, cx),
+                    None => continue,
+                },
+            };
+            root = root.child(place(b, o).child(el));
+        }
+        root.child(crate::motion::keep_ticking()).into_any_element()
     }
 
     fn node(
@@ -3990,9 +4166,15 @@ impl Shell {
             alt: m.alt,
             meta: m.platform,
         };
+        // In a chat's drawer the keys are the terminal's, as in a terminal pane.
+        let context = if self.drawer_has_focus(window, cx) {
+            KeyContext::Terminal
+        } else {
+            self.key_context()
+        };
         let Some(action) = match_shortcut(
             press,
-            self.key_context(),
+            context,
             cfg!(target_os = "macos"),
             &entries(&self.config().settings.shortcuts),
         ) else {
@@ -4010,6 +4192,28 @@ impl Shell {
             )
         );
         if self.modal.is_some() && !toggles {
+            return;
+        }
+        // Alt+↑ / Alt+↓ move the focused project row; elsewhere the key goes on (#212).
+        if let Action::Shortcut(id @ (ShortcutId::MoveProjectUp | ShortcutId::MoveProjectDown)) =
+            action
+        {
+            let by = if id == ShortcutId::MoveProjectUp {
+                -1
+            } else {
+                1
+            };
+            if self.move_focused_project(by, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        // Ctrl+` / Ctrl+J (⌘J): the focused chat's terminal drawer (#207). With no chat
+        // focused, Ctrl+J stays the terminal's (a line feed).
+        if let Action::Shortcut(id @ (ShortcutId::Drawer | ShortcutId::DrawerAlt)) = action {
+            if self.toggle_drawer(window, cx) || id == ShortcutId::Drawer {
+                cx.stop_propagation();
+            }
             return;
         }
         cx.stop_propagation();
@@ -4086,8 +4290,66 @@ impl Shell {
                     chat.update(cx, |c, cx| c.side_shortcut(window, cx));
                 }
             }
-            // Commands from the Tauri app's keymap that this app doesn't run yet.
+            Action::Shortcut(ShortcutId::Settings) => self.open_settings(window, cx),
+            Action::Shortcut(ShortcutId::ToggleSidebar) => {
+                let zoom = self.config().settings.ui_zoom as f32;
+                let narrow = f32::from(window.viewport_size().width) / zoom < 900.;
+                self.toggle_sidebar(narrow, cx)
+            }
+            Action::Shortcut(ShortcutId::NewChat) => self.new_chat_like_focused(window, cx),
+            Action::Shortcut(ShortcutId::NextApproval) => self.reveal_next_approval(window, cx),
+            // Commands from the Tauri app's keymap that this app doesn't run yet (F6 / Shift+F6:
+            // focus the next / previous area).
             Action::Shortcut(_) => {}
+        }
+    }
+
+    /// `newChat`: a chat like the focused one (its project, account and folder); with none, the
+    /// New chat dialog.
+    fn new_chat_like_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let like = self.focused.as_ref().and_then(|id| {
+            let c = self.config();
+            let ws = c
+                .workspaces
+                .iter()
+                .find(|w| w.panes.iter().any(|p| &p.id == id))?;
+            let pane = ws.panes.iter().find(|p| &p.id == id)?;
+            let account = pane
+                .account_id
+                .clone()
+                .filter(|a| !pane.shell && c.account(a).is_some())?;
+            Some((ws.id.clone(), account, pane.cwd.clone()))
+        });
+        match like {
+            Some((ws, account, cwd)) => {
+                let id = self.add_pane(Some(ws), Some(account), cwd, vec![], false, true, cx);
+                self.focused = Some(id);
+                cx.notify();
+            }
+            None => self.open_new_pane(window, cx),
+        }
+    }
+
+    /// `revealNextApproval`: the next chat that needs approval after the focused one, in
+    /// sidebar order across projects, shown and focused.
+    fn reveal_next_approval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let all: Vec<(String, String)> = self
+            .config()
+            .workspaces
+            .iter()
+            .flat_map(|w| w.panes.iter().map(|p| (w.id.clone(), p.id.clone())))
+            .collect();
+        let start = self
+            .focused
+            .as_ref()
+            .and_then(|f| all.iter().position(|(_, p)| p == f))
+            .map_or(0, |i| i + 1);
+        let next = (0..all.len())
+            .map(|k| &all[(start + k) % all.len()])
+            .find(|(_, p)| self.pane_status(p) == Some("approval"))
+            .cloned();
+        if let Some((ws, pane)) = next {
+            self.reveal_chat(&ws, &pane, window, cx);
         }
     }
 
@@ -4169,7 +4431,13 @@ impl Shell {
         let config = self.config().clone();
         let chat = pane.view == PaneView::Chat && !self.as_terminal.contains(&pane.id);
         let preview = pane.view == PaneView::Preview;
-        let label = pane_label(&config, pane);
+        // Named by its first message (#176); until then its folder is over the message box.
+        let label =
+            if chat && !pane.has_conversation && pane.title == auto_title(pane.shell, &pane.cwd) {
+                "New chat".to_string()
+            } else {
+                pane_label(&config, pane)
+            };
         let account = pane
             .account_id
             .as_deref()
@@ -4184,6 +4452,17 @@ impl Shell {
         let mut ended_text: Option<String> = None;
         // The terminal's own title (what the CLI set), for the state word's tooltip.
         let mut detail: Option<String> = None;
+        // While the grid moves, a pane whose box stays put is drawn from last frame; only the
+        // ones that change size lay out again (#209).
+        let moving = self.drag.is_some() || self.grid_motion.moving();
+        let body_of = |view: AnyView| -> AnyElement {
+            if moving {
+                view.cached(StyleRefinement::default().size_full())
+                    .into_any_element()
+            } else {
+                view.into_any_element()
+            }
+        };
         let body: AnyElement = if preview {
             let view = self.preview(pane, window, cx);
             div().size_full().child(view).into_any_element()
@@ -4199,7 +4478,20 @@ impl Shell {
             {
                 self.focused = Some(pane.id.clone());
             }
-            div().size_full().child(view).into_any_element()
+            // The chat's terminal drawer docks under it while open (#207).
+            match self.drawer(pane, window, cx) {
+                Some(drawer) => div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().min_h(px(0.)).child(body_of(view.into())))
+                    .child(drawer)
+                    .into_any_element(),
+                None => div()
+                    .size_full()
+                    .child(body_of(view.into()))
+                    .into_any_element(),
+            }
         } else {
             let view = self.terminal(pane, cx);
             let ended = view.read(cx).ended();
@@ -4211,7 +4503,10 @@ impl Shell {
                 self.ended_at.remove(&pane.id);
             }
             ended_text = ended;
-            div().size_full().child(view).into_any_element()
+            div()
+                .size_full()
+                .child(body_of(view.into()))
+                .into_any_element()
         };
         let exited = ended_text.is_some();
         let confirm = self.close_confirm(&pane.id, &command, &pane.cwd, window, cx);
@@ -4287,7 +4582,12 @@ impl Shell {
         let account = pane.account_id.as_deref().and_then(|a| config.account(a));
         let status = self.pane_status(&pane.id);
         let (word, tone) = if pane.view == PaneView::Preview {
-            ("Preview".to_string(), Tone::Quiet)
+            // A preview's word is its dev server's (`PREVIEW_WORD`); stopped is amber.
+            match self.previews.get(&pane.id).map(|v| v.read(cx).state_word()) {
+                Some((w, true)) => (w.to_string(), Tone::Warn),
+                Some((w, false)) => (w.to_string(), Tone::Quiet),
+                None => ("Not started".to_string(), Tone::Quiet),
+            }
         } else {
             state_word(status)
         };
@@ -4320,9 +4620,10 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(z(6.))
+                // `.icon-btn`: `--ctl-r`, `--fill2` on hover.
+                .rounded(z(8.))
                 .cursor_pointer()
-                .hover(|s| s.bg(p.raise))
+                .hover(|s| s.bg(p.tx.opacity(0.105)))
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
@@ -4342,25 +4643,19 @@ impl Shell {
                     gpui_kit::component::tooltip::Tooltip::new(word_tip.clone()).build(window, cx)
                 })
                 .flex_none()
-                .text_size(z(12.5))
-                .text_color(match tone {
-                    Tone::Working => p.ok,
-                    Tone::Warn => p.warn,
-                    Tone::Quiet => p.fa,
-                })
-                .child(word);
-            if tone == Tone::Working {
-                // `working` sweeps (#75): the word breathes rather than carrying a dot.
-                crate::motion::looping(
+                .text_size(z(12.5));
+            match tone {
+                // `working` sweeps (#75, `sch-sweep`) rather than carrying a dot.
+                Tone::Working => crate::motion::sweep(
                     el,
                     SharedString::from(format!("ph-st-{id}")),
-                    1800,
-                    0.,
-                    bounce(ease_in_out),
-                    |d, t| d.opacity(1.0 - 0.45 * t),
-                )
-            } else {
-                el.into_any_element()
+                    word,
+                    p.ok,
+                    p.fa,
+                    p.mu,
+                ),
+                Tone::Warn => el.text_color(p.warn).child(word).into_any_element(),
+                Tone::Quiet => el.text_color(p.fa).child(word).into_any_element(),
             }
         };
         let tools = div()
@@ -4374,6 +4669,48 @@ impl Shell {
             .when(solo, |d| {
                 d.child(self.layout_presets(false, cx))
                     .child(self.usage_pill(cx))
+            })
+            // A chat's terminal drawer (#207): shown or not.
+            .when(chat, |d| {
+                let open = pane.drawer.as_ref().is_some_and(|d| d.open);
+                let tip = format!(
+                    "{} the terminal ({})",
+                    if open { "Hide" } else { "Show" },
+                    self.hint(ShortcutId::Drawer)
+                );
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("drawer-{id}")))
+                        .a11y_button("Terminal")
+                        .aria_toggled(if open { Toggled::True } else { Toggled::False })
+                        .when(solo, |d| d.occlude())
+                        .flex_none()
+                        .size(z(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(z(8.))
+                        .cursor_pointer()
+                        .when(open, |d| d.bg(p.tx.opacity(0.105)))
+                        .hover(|s| s.bg(p.tx.opacity(0.105)))
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        })
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(crate::icons::react(
+                            "Terminal",
+                            z(14.),
+                            if open { p.tx } else { p.mu },
+                        ))
+                        .on_click(cx.listener({
+                            let id = id.clone();
+                            move |this, _, window, cx| {
+                                this.focused = Some(id.clone());
+                                this.toggle_drawer(window, cx);
+                            }
+                        })),
+                )
             })
             .child(
                 icon_btn(
@@ -4393,10 +4730,15 @@ impl Shell {
                     if solo {
                         "Chat and app actions".into()
                     } else {
-                        format!("Pane actions: {label}")
+                        "Pane actions".into()
                     },
                 )
-                .when(menu_open, |d| d.bg(p.raise))
+                .aria_label(if solo {
+                    "More".to_string()
+                } else {
+                    format!("Pane actions: {label}")
+                })
+                .when(menu_open, |d| d.bg(p.tx.opacity(0.105)))
                 .on_click(cx.listener({
                     let id = id.clone();
                     move |this, e: &ClickEvent, _, cx| {
@@ -4537,7 +4879,7 @@ enum Tone {
 }
 
 /// The state as one quiet word (#75), capitalised (`.ph-st::first-letter`): `Working`
-/// breathes, `Approve` is amber; no dots.
+/// sweeps, `Approve` is amber; no dots.
 fn state_word(status: Option<&str>) -> (String, Tone) {
     let (w, t) = match status {
         Some("running") => ("Working", Tone::Working),
@@ -4681,6 +5023,7 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        bench::frame_begin();
         bench::maybe_start(window, cx);
         self.ensure_focus();
         if let Some(gate) = self.auth_gate(window, cx) {
@@ -4720,8 +5063,22 @@ impl Render for Shell {
             self.update(cx, |c| c.settings.sidebar_collapsed = true);
         }
         self.was_dense = dense;
-        // `Wraithgrid — <project or screen>`.
-        let title = format!("Wraithgrid — {}", self.place_name());
+        // `Wraithgrid — <project or screen>`; with Settings → State in the window title
+        // (`titleStatus`), the focused chat's state first (`titleWithState`).
+        let mut title = format!("Wraithgrid — {}", self.place_name());
+        if wraithgrid_core::prefs::flag(&self.config().settings.prefs, "titleStatus")
+            && self.side_view() == "grid"
+        {
+            let state = match self.focused.as_deref().and_then(|f| self.pane_status(f)) {
+                Some("running" | "background") => Some("● Working"),
+                Some("approval") => Some("Approval"),
+                Some("login") => Some("Sign in"),
+                _ => None,
+            };
+            if let Some(state) = state {
+                title = format!("{state} — {title}");
+            }
+        }
         if title != self.window_title {
             window.set_window_title(&title);
             self.window_title = title;
@@ -4974,6 +5331,7 @@ impl Render for Shell {
                 ))
             })
             .children(self.web_request_dialog(cx))
+            .children(bench::frame_probe())
             .into_any_element()
     }
 }
