@@ -195,7 +195,7 @@ fn mix(a: Hsla, b: Hsla, k: f32) -> Hsla {
 }
 
 /// "Working" with the light passing over it (`cw-label`).
-fn shimmer_label(label: &'static str, id: SharedString, cx: &App) -> AnyElement {
+pub(super) fn shimmer_label(label: &'static str, id: SharedString, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let (dim, lit) = (theme.muted_foreground, theme.foreground);
     crate::motion::looping(

@@ -668,39 +668,51 @@ impl ChatView {
                     .children(lines)
                     .into_any_element()
             }
-            ToolPreview::Todos { items } => div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .text_size(px(13.))
-                .children(items.iter().map(|i| {
-                    use wraithgrid_chat::TodoStatus as S;
-                    // Done: a muted tick; the one in progress: a filled dot; the rest: a dot.
-                    let (mark, mark_color) = match i.status {
-                        S::Done => ("", theme.success),
-                        S::Active => ("•", theme.foreground),
-                        S::Pending => ("•", theme.muted_foreground),
-                    };
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .text_color(if i.status == S::Active {
-                            theme.foreground
-                        } else {
-                            theme.muted_foreground
-                        })
-                        // Done: `IconCheck` (Geist draws "✓" as a root sign).
-                        .child(div().w(px(14.)).text_color(mark_color).map(|d| {
-                            if i.status == S::Done {
-                                d.child(super::ic::ic("Check", 13., mark_color))
-                            } else {
-                                d.child(mark)
-                            }
-                        }))
-                        .child(i.text.clone())
-                }))
-                .into_any_element(),
+            // `.ct-todos` (refresh.css): 2px 6px 6px, 13.5px rows 2.5px apart, a 10px gap;
+            // done: `IconCheck` in `--ok` with the text in `--fa` (no strike); the one in
+            // progress `--tx` at 500; the rest `--mu` with a 4px `--fa` dot.
+            ToolPreview::Todos { items } => {
+                let fa = crate::theme::faint(cx);
+                div()
+                    .pt(px(2.))
+                    .px(px(6.))
+                    .pb(px(6.))
+                    .flex()
+                    .flex_col()
+                    .text_size(px(13.5))
+                    .children(items.iter().map(|i| {
+                        use wraithgrid_chat::TodoStatus as S;
+                        div()
+                            .py(px(2.5))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .map(|d| match i.status {
+                                S::Done => d.text_color(fa),
+                                S::Active => d
+                                    .text_color(theme.foreground)
+                                    .font_weight(FontWeight::MEDIUM),
+                                S::Pending => d.text_color(theme.muted_foreground),
+                            })
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .size(px(14.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .map(|d| {
+                                        if i.status == S::Done {
+                                            d.child(super::ic::ic("Check", 13., theme.success))
+                                        } else {
+                                            d.child(div().size(px(4.)).rounded_full().bg(fa))
+                                        }
+                                    }),
+                            )
+                            .child(i.text.clone())
+                    }))
+                    .into_any_element()
+            }
         }
     }
 
@@ -759,20 +771,35 @@ impl ChatView {
                 Some(_) => "answered",
                 None => "",
             };
+            // `.ct-ask`: the usual row (4px × `--dens` 8px, 13px/20px `--mu`); the state word
+            // 12px, 12px from the text, amber while it waits (`--fa` after).
+            let dens = crate::theme::density(cx);
             return div()
-                .px_2()
-                .py_1()
+                .py(px(4. * dens))
+                .px(px(8.))
                 .flex()
-                .gap_2()
-                .text_sm()
+                .items_baseline()
+                .text_size(px(13.))
+                .line_height(px(20.))
                 .text_color(theme.muted_foreground)
-                .child("?")
-                .child(div().flex_1().child(format!(
+                .child(div().flex_1().min_w_0().truncate().child(format!(
                     "Claude {} {asked} {}",
                     if waiting { "asks" } else { "asked" },
                     if asked == 1 { "question" } else { "questions" }
                 )))
-                .child(div().text_xs().child(word))
+                .child(
+                    div()
+                        .flex_none()
+                        .ml(px(12.))
+                        .text_size(px(12.))
+                        .text_color(if waiting {
+                            theme.warning
+                        } else {
+                            crate::theme::faint(cx)
+                        })
+                        .child(word),
+                )
+                .child(div().flex_none().w(px(18.)))
                 .into_any_element();
         }
         let key = format!("tool:{}", t.id);
@@ -783,17 +810,24 @@ impl ChatView {
         let open = has_body && (self.x.opened.contains(&key) != (t.tool_kind == ToolKind::Todo));
         let cwd = self.setup.cwd.to_string_lossy().into_owned();
         let subtitle = relative_to(&t.subtitle, &cwd).to_string();
-        let name = Self::step_verb(t.tool_kind, state).to_string();
+        let verb = Self::step_verb(t.tool_kind, state);
+        let name = verb.to_string();
         let _ = tool_verb;
+        let fa = crate::theme::faint(cx);
+        let dens = crate::theme::density(cx);
+        let fill = theme.foreground.opacity(0.06);
+        let full: SharedString = t.subtitle.clone().into();
         let state_el = {
             // `ToolCard.tsx`: only what needs a look says something; done says nothing.
+            // `.ct-state`: 12px, 12px from the text, `--fa`; red when it failed or was denied,
+            // amber while it waits.
             let (text, color) = match state {
-                ToolState::Running => ("", theme.muted_foreground),
+                ToolState::Running => ("", fa),
                 ToolState::Waiting => ("Needs approval", theme.warning),
-                ToolState::Stopped => ("stopped", theme.muted_foreground),
-                ToolState::Denied => ("denied", theme.muted_foreground),
+                ToolState::Stopped => ("stopped", fa),
+                ToolState::Denied => ("denied", theme.danger),
                 ToolState::Error => ("failed", theme.danger),
-                ToolState::Done => ("", theme.muted_foreground),
+                ToolState::Done => ("", fa),
             };
             // A mark is an icon (`IconCheck` / `IconClose`), a state is a word.
             div()
@@ -801,7 +835,8 @@ impl ChatView {
                 .flex()
                 .items_center()
                 .gap_1()
-                .text_xs()
+                .when(!text.is_empty(), |d| d.ml(px(12.)))
+                .text_size(px(12.))
                 .text_color(color)
                 .map(|d| match text {
                     "✓" => d.child(super::ic::ic("Check", 14., color)),
@@ -823,16 +858,21 @@ impl ChatView {
             .role(Role::Button)
             .aria_label(format!("{name} {subtitle}"))
             .when(has_body, |d| d.aria_expanded(open))
-            .h(px(30.))
-            .px_2()
-            .rounded_md()
+            // `.ct-h`: 4px × `--dens` 8px, 13px/20px, radius 7; hover `--fill`; the whole
+            // command or path as its title.
+            .py(px(4. * dens))
+            .px(px(8.))
+            .rounded(px(7.))
             .flex()
             .items_center()
-            .gap_2()
             .text_size(px(13.))
+            .line_height(px(20.))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
+            })
             .when(has_body, |d| {
                 d.cursor_pointer()
-                    .hover(|d| d.bg(theme.secondary))
+                    .hover(move |d| d.bg(fill))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&head_key, cx)))
             })
             // `--verb`: the step's word in a 68px column, so the subjects line up; the
@@ -845,19 +885,35 @@ impl ChatView {
                     .text_color(if state == ToolState::Error {
                         theme.danger
                     } else {
-                        theme.muted_foreground
+                        fa
                     })
-                    .child(self.marked(ix, TOOL_VERB, name, cx)),
+                    // `.ct-name.sweep`: light passes over the running step's word.
+                    .map(|d| {
+                        if state == ToolState::Running && !self.has_hits(ix, TOOL_VERB) {
+                            d.child(super::working::shimmer_label(
+                                verb,
+                                SharedString::from(format!("verb-{}", t.id)),
+                                cx,
+                            ))
+                        } else {
+                            d.child(self.marked(ix, TOOL_VERB, name, cx))
+                        }
+                    }),
             )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
+                    // `.ct-sub`: 12px mono in `--mu`; `--tx` while it runs or is open.
                     .when(t.tool_kind != ToolKind::Todo, |d| {
-                        d.font_family(crate::fonts::MONO).text_size(px(12.5))
+                        d.font_family(crate::fonts::MONO).text_size(px(12.))
                     })
-                    .text_color(theme.foreground)
+                    .text_color(if open || state == ToolState::Running {
+                        theme.foreground
+                    } else {
+                        theme.muted_foreground
+                    })
                     .child(self.marked(ix, TOOL_SUBTITLE, subtitle, cx)),
             )
             .when_some(decided, |d, s| {
@@ -876,28 +932,35 @@ impl ChatView {
                 d.child(
                     div()
                         .flex_none()
+                        .ml(px(6.))
                         .opacity(if open { 1. } else { 0. })
                         .group_hover(head_group.clone(), |s| s.opacity(1.))
                         .child(super::ic::chevron(
                             format!("{}-toolchev-{}", self.pane_id, t.id),
                             open,
                             12.,
-                            theme.muted_foreground,
+                            fa,
                         )),
                 )
-            });
+            })
+            // `.ct-nochev`: rows with nothing to open keep the chevron's 18px.
+            .when(!has_body, |d| d.child(div().flex_none().w(px(18.))));
         // A task's result, closed: its first line, which opens the card.
         let peek = t.result.as_ref().filter(|_| !open).map(|r| {
             let open_key = key.clone();
             div()
                 .id(SharedString::from(format!("toolr-{}", t.id)))
-                .px_2()
-                .pb_1()
+                // `.ct-res`: under the verb column (8px + 68px), 12px/18px `--fa`.
+                .pl(px(8. + 68.))
+                .pr(px(8.))
+                .pb(px(4.))
+                .mt(px(-2.))
                 .truncate()
-                .text_xs()
+                .text_size(px(12.))
+                .line_height(px(18.))
                 .cursor_pointer()
                 .text_color(if r.ok {
-                    theme.muted_foreground
+                    crate::theme::faint(cx)
                 } else {
                     theme.danger
                 })
