@@ -733,6 +733,14 @@ impl Shell {
                     this.continue_as(&pane_id, &to, None, window, cx)
                 }
                 ChatViewEvent::SignIn(id) => this.login(id.clone(), window, cx),
+                ChatViewEvent::Report { title, log } => this.open_feedback_with(
+                    Some(crate::profile::FeedbackReport {
+                        title: title.clone(),
+                        log: log.clone(),
+                    }),
+                    window,
+                    cx,
+                ),
                 e @ (ChatViewEvent::MoveTo(_)
                 | ChatViewEvent::ChooseFolder
                 | ChatViewEvent::CloneRepo
@@ -1064,6 +1072,25 @@ impl Shell {
             Ok("shortcuts") => self.toggle_shortcuts(window, cx),
             Ok("profile") => self.open_profile(window, cx),
             Ok("feedback") => self.open_feedback(window, cx),
+            // `account-picker:<default|codex|search|limit|switch>`: the first chat's account
+            // picker with demo accounts, once the chats are up.
+            Ok(what) if what.starts_with("account-picker") => {
+                let state = what
+                    .split_once(':')
+                    .map_or("default", |(_, s)| s)
+                    .to_string();
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(1500))
+                        .await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if let Some(chat) = this.chats.values().next().cloned() {
+                            chat.update(cx, |c, cx| c.demo_account_picker(&state, window, cx));
+                        }
+                    });
+                })
+                .detach();
+            }
             Ok("account-menu") => self.open_account_menu(cx),
             Ok(tab @ ("about" | "keyboard")) => {
                 self.open_settings(window, cx);

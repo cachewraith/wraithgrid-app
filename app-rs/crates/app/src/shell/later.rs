@@ -115,7 +115,8 @@ impl Shell {
                     fmt_until(at, now),
                 ))
             });
-            // The account chip (#160): every account, with its 5-hour use.
+            // The account chip (#160): every account, with its 5-hour use and reset time.
+            let h24 = c.settings.prefs.get("clock").and_then(|v| v.as_str()) == Some("24h");
             let choices: Vec<AccountChoice> = c
                 .accounts
                 .iter()
@@ -128,6 +129,12 @@ impl Shell {
                         .get(&a.id)
                         .and_then(|l| live_window(l.five_hour, now))
                         .map(|w| (w.utilization * 100.0).round() as i64),
+                    session_resets: self
+                        .limits
+                        .get(&a.id)
+                        .and_then(|l| live_window(l.five_hour, now))
+                        .filter(|w| w.resets_at > now)
+                        .map(|w| crate::chat_view::clock_text(&tz, w.resets_at, h24)),
                     signed_in: a.signed_in,
                     plan: self.plans.get(&a.id).cloned(),
                 })

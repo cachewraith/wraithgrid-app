@@ -58,7 +58,7 @@ mod transcript;
 mod voice;
 mod web;
 mod working;
-pub use accounts::AccountChoice;
+pub use accounts::{clock_text, AccountChoice};
 pub use drafts::delete_draft;
 
 pub use extras::Queued;
@@ -120,6 +120,11 @@ pub enum ChatViewEvent {
     ContinueAs(String),
     /// The account chip picked an account that is not signed in.
     SignIn(String),
+    /// "Report this" on "The agent stopped.": Send feedback as a Bug, with the exit message.
+    Report {
+        title: String,
+        log: String,
+    },
     /// The first screen (`FirstScreen.tsx`): move this new chat to a folder (`chatMove`), pick
     /// one, clone a repository as a new project, reopen an earlier chat (project, pane), show
     /// a project's chats or another chat, or send the first message in a worktree of its own.
@@ -241,6 +246,9 @@ pub struct ChatView {
     account_picker: Option<accounts::AccountPicker>,
     account_choices: Vec<AccountChoice>,
     current_account: Option<String>,
+    /// Debug builds: the picker shows demo accounts (`demo_account_picker`); the window's
+    /// refreshes leave them be.
+    accounts_pinned: bool,
     /// Pasted images waiting to be sent, and their thumbnails.
     images: Vec<(ChatImage, Arc<Image>)>,
     /// Quotes, history, questions, image viewer and send-later state (`extras`).
@@ -330,6 +338,7 @@ impl ChatView {
             account_picker: None,
             account_choices: Vec::new(),
             current_account: None,
+            accounts_pinned: false,
             images: Vec::new(),
             x: extras::Extras::default(),
             voice: Default::default(),
@@ -1754,6 +1763,22 @@ impl ChatView {
                                 )
                             }),
                     )
+                    .when(!stop.spawn_error, |d| {
+                        let cli = self.cli_label();
+                        let title = format!("{cli} stopped");
+                        let log = format!(
+                            "{title}\n{}",
+                            stop.message.as_deref().unwrap_or("No message.")
+                        );
+                        d.child(button("report", "Report this").on_click(cx.listener(
+                            move |_, _, _, cx| {
+                                cx.emit(ChatViewEvent::Report {
+                                    title: title.clone(),
+                                    log: log.clone(),
+                                })
+                            },
+                        )))
+                    })
                     .when(ported, |d| {
                         d.child(
                             button("restart", "↻ Restart")
