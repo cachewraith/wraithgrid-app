@@ -5061,8 +5061,22 @@ impl Render for Shell {
             self.update(cx, |c| c.settings.sidebar_collapsed = true);
         }
         self.was_dense = dense;
-        // `Wraithgrid — <project or screen>`.
-        let title = format!("Wraithgrid — {}", self.place_name());
+        // `Wraithgrid — <project or screen>`; with Settings → State in the window title
+        // (`titleStatus`), the focused chat's state first (`titleWithState`).
+        let mut title = format!("Wraithgrid — {}", self.place_name());
+        if wraithgrid_core::prefs::flag(&self.config().settings.prefs, "titleStatus")
+            && self.side_view() == "grid"
+        {
+            let state = match self.focused.as_deref().and_then(|f| self.pane_status(f)) {
+                Some("running" | "background") => Some("● Working"),
+                Some("approval") => Some("Approval"),
+                Some("login") => Some("Sign in"),
+                _ => None,
+            };
+            if let Some(state) = state {
+                title = format!("{state} — {title}");
+            }
+        }
         if title != self.window_title {
             window.set_window_title(&title);
             self.window_title = title;

@@ -37,6 +37,7 @@ pub(super) enum UtilAct {
     Feedback,
     Shortcuts,
     Mods,
+    Mcp,
     Settings,
 }
 
@@ -545,6 +546,8 @@ impl Shell {
                 .icon(small(Glyph::Keyboard, p.mu, p.panel))
                 .kbd(self.hint(ShortcutId::Shortcuts)),
             MenuItem::new("Mods", wrap(UtilAct::Mods)).icon(small(Glyph::Mods, p.mu, p.panel)),
+            MenuItem::new("MCP servers", wrap(UtilAct::Mcp))
+                .icon(crate::icons::react("Server", z(14.), p.mu).unwrap_or_else(svg)),
             MenuItem::new("Settings", wrap(UtilAct::Settings)).icon(small(
                 Glyph::Settings,
                 p.mu,
@@ -559,6 +562,13 @@ impl Shell {
             UtilAct::Feedback => self.open_feedback(window, cx),
             UtilAct::Shortcuts => self.toggle_shortcuts(window, cx),
             UtilAct::Mods => self.open_mods(window, cx),
+            // MCP servers is a page of Settings here.
+            UtilAct::Mcp => {
+                self.open_settings(window, cx);
+                if let Some(view) = self.settings_view.clone() {
+                    view.update(cx, |s, cx| s.show_tab("mcp", cx));
+                }
+            }
             UtilAct::Settings => self.open_settings(window, cx),
         }
     }
