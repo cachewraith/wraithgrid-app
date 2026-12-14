@@ -855,6 +855,7 @@ impl Shell {
                 ChatViewEvent::StartFresh => {
                     this.start_fresh(&pane_id, cx);
                 }
+                ChatViewEvent::ShowTurnChanges => this.show_turn_changes(&pane_id, window, cx),
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
