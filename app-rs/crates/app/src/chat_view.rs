@@ -1934,7 +1934,7 @@ impl ChatView {
         let (fa, pal) = (crate::theme::faint(cx), crate::page::pal(cx));
         let busy = self.thread.busy;
         let can_send = self.can_send(cx);
-        let menu = self.menu_list(cx).or_else(|| {
+        let menu = self.menu_list(window, cx).or_else(|| {
             self.stash_menu(cx).map(|m| {
                 div()
                     .absolute()
@@ -2150,9 +2150,10 @@ impl ChatView {
 
     /// The `/`, `$` or `@` menu, over the box (`SlashMenu`): group headings on a bare `/`,
     /// argument hints and sources, "No command matches" when nothing does.
-    fn menu_list(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn menu_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let theme = cx.theme().clone();
+        let fa = crate::theme::faint(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut selected_row = 0;
         if menu.items.is_empty() {
@@ -2161,12 +2162,12 @@ impl ChatView {
                 '@' => "file",
                 _ => "command",
             };
+            // `.slash-none`: 10px, 12.5px `--fa`.
             rows.push(
                 div()
-                    .px_2()
-                    .py_1()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
+                    .p(px(10.))
+                    .text_size(px(12.5))
+                    .text_color(fa)
                     .child(format!("No {what} matches “{}{}”.", menu.sigil, menu.query))
                     .into_any_element(),
             );
@@ -2175,12 +2176,15 @@ impl ChatView {
             let head = (menu.query.is_empty() && (i == 0 || menu.items[i - 1].group != item.group))
                 .then(|| item.group.label());
             if let Some(head) = head {
+                // `.slash-hd`: 8px 10px 4px, 11.5px `--fa` at 500.
                 rows.push(
                     div()
-                        .px_2()
-                        .pt_1()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .pt(px(8.))
+                        .px(px(10.))
+                        .pb(px(4.))
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(fa)
                         .child(head)
                         .into_any_element(),
                 );
@@ -2196,50 +2200,63 @@ impl ChatView {
                     .aria_label(format!("{}{}", item.sigil, item.name))
                     .aria_selected(on)
                     .when(on, |d| d.aria_active_descendant())
-                    .px_2()
-                    .py_1()
+                    // `.slash-it`: 7px 10px, radius 9, 13px; the current one on `--sel` with
+                    // its name in `--acct`. The name, then the source pill (and the
+                    // description under them), or the description beside the name.
+                    .py(px(7.))
+                    .px(px(10.))
                     .flex()
-                    .items_baseline()
-                    .gap_2()
-                    .rounded_md()
-                    .text_sm()
+                    .flex_col()
+                    .gap(px(2.))
+                    .rounded(px(9.))
+                    .text_size(px(13.))
                     .cursor_pointer()
-                    .when(on, |d| d.bg(theme.secondary))
-                    .child(
-                        div()
+                    .when(on, |d| d.bg(theme.selection))
+                    .child({
+                        let name = div()
                             .flex_none()
+                            .whitespace_nowrap()
                             .font_weight(FontWeight::MEDIUM)
+                            .text_color(if on { theme.link } else { theme.foreground })
                             .child(format!("{}{}", item.sigil, item.name))
                             .when(!item.argument_hint.is_empty(), |d| {
                                 d.child(
                                     div()
-                                        .text_color(theme.muted_foreground)
+                                        .text_color(fa)
                                         .font_weight(FontWeight::NORMAL)
                                         .child(format!(" {}", item.argument_hint)),
                                 )
-                            }),
-                    )
-                    .when_some(item.source.clone(), |d, s| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .px_1()
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(theme.border)
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(s),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
+                            });
+                        let desc = div()
                             .min_w_0()
                             .truncate()
-                            .text_color(theme.muted_foreground)
-                            .child(item.description.clone()),
-                    )
+                            .text_size(px(12.))
+                            .text_color(fa)
+                            .child(item.description.clone());
+                        let line = div().flex().items_baseline().gap(px(8.)).child(name);
+                        match item.source.clone() {
+                            // `.slash-src`: a pill on `--raise`, 0 6px, 11px/18px `--mu`.
+                            Some(src) => div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    line.child(
+                                        div()
+                                            .flex_none()
+                                            .px(px(6.))
+                                            .rounded_full()
+                                            .bg(theme.muted)
+                                            .text_size(px(11.))
+                                            .line_height(px(18.))
+                                            .text_color(theme.muted_foreground)
+                                            .child(src),
+                                    ),
+                                )
+                                .child(desc),
+                            None => line.child(div().flex_1().min_w_0().child(desc)),
+                        }
+                    })
                     .on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if let Some(m) = this.menu.as_mut().filter(|m| m.selected != i) {
                             m.selected = i;
@@ -2273,15 +2290,17 @@ impl ChatView {
                             "Commands"
                         })
                         .occlude()
-                        .max_h(px(300.))
+                        // `.slash`: min(340px, 55vh), 6px in, the pop frame (radius 12, an
+                        // `--edge` hairline, the pop shadow) on `--panel`.
+                        .max_h(px(340.).min(window.viewport_size().height * 0.55))
                         .overflow_y_scroll()
                         .track_scroll(&self.menu_scroll)
-                        .p_1()
-                        .rounded_lg()
+                        .p(px(6.))
+                        .rounded(px(12.))
                         .border_1()
-                        .border_color(theme.border)
+                        .border_color(theme.foreground.opacity(0.1))
                         .bg(theme.popover)
-                        .shadow_lg()
+                        .shadow(pickers::pop_shadow(cx))
                         .flex()
                         .flex_col()
                         .children(rows),
