@@ -918,7 +918,7 @@ impl McpView {
         let theme = cx.theme().clone();
         let accounts = self.accounts();
         let transport = f.transport;
-        let seg = div().flex().gap(z(4.)).children(
+        let seg = ui::seg_track(cx).children(
             [
                 (Transport::Stdio, "Command (stdio)"),
                 (Transport::Http, "HTTP"),
@@ -926,7 +926,7 @@ impl McpView {
             ]
             .into_iter()
             .map(|(t, label)| {
-                ui::seg_button(
+                ui::seg_item(
                     SharedString::from(format!("mcp-tr-{}", t.as_str())),
                     label,
                     t == transport,

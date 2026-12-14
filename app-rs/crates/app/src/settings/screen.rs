@@ -615,7 +615,49 @@ pub(crate) fn menu_layer<V: 'static>(
     .into_any_element()
 }
 
-/// A segmented choice (`.seg`): the chosen one on a stronger fill.
+/// `.seg`: one track (the text colour at 6%, radius 9, 3px in, 2 between its buttons).
+pub(crate) fn seg_track(cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .gap(z(2.))
+        .p(z(3.))
+        .rounded(z(9.))
+        .bg(fill(cx))
+}
+
+/// `.seg-btn` in a `seg_track`: 28px, no fill until chosen (the text colour at 10%), `--mu`
+/// words that turn `--tx` under the pointer.
+pub(crate) fn seg_item(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    let theme = cx.theme();
+    let tx = theme.foreground;
+    div()
+        .id(id.into())
+        .role(Role::RadioButton)
+        .aria_label(label.clone())
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .min_h(z(28.))
+        .px(z(8.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(z(6.))
+        .rounded(z(6.5))
+        .text_size(z(13.))
+        .cursor_pointer()
+        .when(on, |d| d.bg(theme.foreground.opacity(0.1)))
+        .text_color(if on { tx } else { theme.muted_foreground })
+        .when(!on, |d| d.hover(move |d| d.text_color(tx)))
+        .child(label)
+}
+
+/// A chip choice (`.rchip`): a soft fill, the chosen one on a stronger fill.
 pub(crate) fn seg_button(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,

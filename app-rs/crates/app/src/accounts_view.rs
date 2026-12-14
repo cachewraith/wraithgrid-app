@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -683,6 +684,7 @@ impl AccountsView {
                     28.,
                     cx,
                 )
+                .tooltip(|window, cx| Tooltip::new("Actions").build(window, cx))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -841,16 +843,14 @@ impl AccountsView {
         let seg = (providers.len() > 1).then(|| {
             let mut choices: Vec<Option<AgentCli>> = vec![None];
             choices.extend(providers.iter().map(|p| Some(*p)));
-            div()
-                .flex()
-                .gap(z(4.))
+            ui::seg_track(cx)
                 .children(choices.into_iter().map(|c| {
                     let n = match c {
                         Some(c) => accounts.iter().filter(|a| a.cli == c).count(),
                         None => accounts.len(),
                     };
                     let label = c.map_or("All", |c| c.spec().label);
-                    ui::seg_button(
+                    ui::seg_item(
                         SharedString::from(format!("acc-prov-{}", c.map_or("all", |c| c.as_str()))),
                         label,
                         active == c,
@@ -1134,14 +1134,17 @@ impl AccountsView {
                             .child(dir),
                     )
                     .child(
-                        icon_button("acc-det-copy", "Copy", "Copy path", 24., cx).on_click(
-                            cx.listener(move |_, _, _, cx| {
+                        icon_button("acc-det-copy", "Copy", "Copy path", 24., cx)
+                            .tooltip(|window, cx| Tooltip::new("Copy path").build(window, cx))
+                            .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy_dir.clone()))
-                            }),
-                        ),
+                            })),
                     )
                     .child(
                         icon_button("acc-det-reveal", "Folder", "Show in file manager", 24., cx)
+                            .tooltip(|window, cx| {
+                                Tooltip::new("Show in file manager").build(window, cx)
+                            })
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.reveal(&reveal_dir, cx)),
                             ),
@@ -1342,23 +1345,32 @@ impl Render for AccountsView {
             .child(head);
         if empty {
             main = main.child(
+                // `.emptyc`: centred, 56 24, 12 apart; a 17px title, the line 13px `--mu`.
                 div()
-                    .py(z(20.))
+                    .py(z(56.))
+                    .px(z(24.))
                     .flex()
                     .flex_col()
-                    .items_start()
-                    .gap(z(8.))
+                    .items_center()
+                    .gap(z(12.))
+                    .text_center()
                     .child(
                         div()
-                            .text_size(z(14.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(z(17.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child("No accounts yet"),
                     )
-                    .child(ui::hint(
-                        "Add your Claude Code, Codex, Gemini or other CLI login to start a chat. If you already use one in the terminal, you can reuse that login.",
-                        cx,
-                    ))
-                    .child(div().mt(z(4.)).child(add_button("acc-add-empty", cx))),
+                    .child(
+                        div()
+                            .max_w(z(420.))
+                            .text_size(z(13.))
+                            .line_height(relative(1.5))
+                            .text_color(mu(cx))
+                            .child(
+                                "Add your Claude Code, Codex, Gemini or other CLI login to start a chat. If you already use one in the terminal, you can reuse that login.",
+                            ),
+                    )
+                    .child(add_button("acc-add-empty", cx)),
             );
         } else {
             let bar = self.bar(window, cx);
