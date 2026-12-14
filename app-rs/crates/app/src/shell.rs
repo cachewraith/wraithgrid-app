@@ -261,6 +261,7 @@ impl Shell {
             Arc::new(std::sync::Mutex::new(pane_owners(store.get())));
         crate::motion::sync(&store.get().settings.prefs);
         crate::chat_view::prefs::sync(&store.get().settings.prefs);
+        crate::terminal::sync_prefs(&store.get().settings.prefs);
         Shell {
             cloud: crate::cloud::Cloud::load(),
             gate: None,
@@ -498,6 +499,36 @@ impl Shell {
         self.window_active && self.settings_view.is_none() && visible
     }
 
+    /// A program in a terminal asked for a notification (OSC 9 / 777 / 99, #225): a system
+    /// notification "title · pane · project" unless pane notifications are off or the pane is
+    /// in view (2.16's `paneNotice`).
+    fn pane_notice(&mut self, pty_id: &str, title: &str, body: &str, cx: &mut Context<Self>) {
+        let pane_id = wraithgrid_core::config::drawer_owner(pty_id);
+        let c = self.config();
+        let found = c
+            .workspaces
+            .iter()
+            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)));
+        let Some((ws, pane)) = found else {
+            return;
+        };
+        if !c.settings.notify_panes || self.attending(pane_id) {
+            return;
+        }
+        let place = format!("{} · {}", pane_label(c, pane), ws.name);
+        let title = if title.is_empty() {
+            place
+        } else {
+            format!("{title} · {place}")
+        };
+        cx.show_system_notification(SystemNotification {
+            tag: format!("osc-{pane_id}").into(),
+            title: title.chars().take(120).collect::<String>().into(),
+            body: body.to_string().into(),
+            actions: vec![],
+        });
+    }
+
     /// Where a key goes: the focused pane's chat or terminal, else the rest of the app.
     fn key_context(&self) -> KeyContext {
         let c = self.config();
@@ -581,6 +612,7 @@ impl Shell {
         self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
         crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
+        crate::terminal::sync_prefs(&self.store.get().settings.prefs);
         cx.notify();
         if self.store.is_dirty() {
             self.save_task = Some(cx.spawn(async move |this, cx| {
@@ -3448,14 +3480,25 @@ impl Shell {
         } else {
             self.spawn_spec(pane).cli.spec().new_line
         };
-        let view =
-            cx.new(|cx| TerminalView::new(core, writer, resizer, starter, command, new_line, cx));
+        // An agent CLI's pane pastes images as paths; a chat's drawer has no well of its own.
+        let place = (
+            !self.spawn_spec(pane).shell,
+            wraithgrid_core::config::drawer_owner(&pane.id) != pane.id,
+        );
+        let view = cx.new(|cx| {
+            TerminalView::new(core, writer, resizer, starter, command, new_line, place, cx)
+        });
         cx.observe(&view, |_, _, cx| cx.notify()).detach();
         let submitted = pane.id.clone();
         cx.subscribe(
             &view,
             move |this, _, event: &TerminalEvent, cx| match event {
                 TerminalEvent::Submitted => this.mark_conversation(&submitted, cx),
+                TerminalEvent::Notice { title, body } => {
+                    this.pane_notice(&submitted, title, body, cx)
+                }
+                // The terminal flashes or sounds it itself; an OS notice for it is #259's.
+                TerminalEvent::Bell => {}
             },
         )
         .detach();

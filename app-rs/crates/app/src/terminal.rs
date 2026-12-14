@@ -2,11 +2,17 @@
 //! (Zed's terminal_view is GPL and only read for reference). Panes live in the background
 //! host (ADR 0001/0004), so the view only draws and sends input: the host's reader thread
 //! parses output straight into the grid (`TermCore::feed`) and wakes the view at most once
-//! per frame, and closing a view never stops the agent.
+//! per frame, and closing a view never stops the agent. Links, OSC notices and copies, mouse
+//! reporting, the bell and the Settings → Terminal options as xterm had them in 2.16 (#225).
 
+mod links;
+mod mouse;
+mod osc;
+
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Instant;
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{Event as TermEvent, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -17,12 +23,100 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{Config as TermConfig, RenderableContent, Term, TermMode};
 use alacritty_terminal::vte::ansi::{
-    Color, CursorShape, NamedColor, Processor, Rgb, StdSyncHandler,
+    Color, CursorShape, CursorStyle as TermCursorStyle, NamedColor, Processor, Rgb, StdSyncHandler,
 };
 use futures::StreamExt as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::keys::{self, Mods};
+
+/// Settings → Terminal (`termLineHeight`, `termScrollback`, `termCursor`, `termBlink`,
+/// `termCopyOnSelect`, `termBell`), synced from the config whenever it changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TermPrefs {
+    /// Times the font's own line height (1.15 by default).
+    pub line_height: f32,
+    pub scrollback: usize,
+    pub cursor: CursorShape,
+    pub blink: bool,
+    pub copy_on_select: bool,
+    pub bell: Bell,
+    /// `notifyVolume`, for the bell's sound.
+    pub volume: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bell {
+    Off,
+    Visual,
+    Sound,
+}
+
+const DEFAULT_PREFS: TermPrefs = TermPrefs {
+    line_height: 1.15,
+    scrollback: 5000,
+    cursor: CursorShape::Block,
+    blink: true,
+    copy_on_select: false,
+    bell: Bell::Off,
+    volume: 60,
+};
+
+static PREFS: RwLock<TermPrefs> = RwLock::new(DEFAULT_PREFS);
+
+/// The terminal options from the config's prefs (missing or invalid ones take their
+/// defaults).
+pub fn term_prefs_from(prefs: &serde_json::Map<String, serde_json::Value>) -> TermPrefs {
+    use wraithgrid_core::prefs::{flag, number, parse_prefs, text};
+    let p = &parse_prefs(Some(&serde_json::Value::Object(prefs.clone())));
+    TermPrefs {
+        line_height: number(p, "termLineHeight") as f32 / 100.,
+        scrollback: number(p, "termScrollback").max(0) as usize,
+        cursor: match text(p, "termCursor") {
+            "bar" => CursorShape::Beam,
+            "underline" => CursorShape::Underline,
+            _ => CursorShape::Block,
+        },
+        blink: flag(p, "termBlink"),
+        copy_on_select: flag(p, "termCopyOnSelect"),
+        bell: match text(p, "termBell") {
+            "visual" => Bell::Visual,
+            "sound" => Bell::Sound,
+            _ => Bell::Off,
+        },
+        volume: number(p, "notifyVolume"),
+    }
+}
+
+/// Takes the terminal options from the config's prefs (like `motion::sync`).
+pub fn sync_prefs(prefs: &serde_json::Map<String, serde_json::Value>) {
+    let next = term_prefs_from(prefs);
+    if let Ok(mut p) = PREFS.write() {
+        *p = next;
+    }
+}
+
+fn prefs() -> TermPrefs {
+    PREFS.read().map(|p| p.clone()).unwrap_or(DEFAULT_PREFS)
+}
+
+/// The grid's options for these prefs: scrollback, and the cursor a program didn't set.
+fn term_config(p: &TermPrefs) -> TermConfig {
+    TermConfig {
+        scrolling_history: p.scrollback,
+        default_cursor_style: TermCursorStyle {
+            shape: p.cursor,
+            blinking: p.blink,
+        },
+        ..TermConfig::default()
+    }
+}
+
+/// xterm's cursor blink: half a period on, half off.
+const BLINK: Duration = Duration::from_millis(600);
+/// The bell rings at most this often (a program can print a stream of BELs).
+const BELL_GAP: Duration = Duration::from_millis(200);
 
 /// The terminal font from Settings, at the app's zoom. Set by the window as a global so
 /// every pane follows a change at once.
@@ -61,9 +155,16 @@ pub fn mono(cx: &App) -> SharedString {
 /// conversation to continue next time (`hasConversation`).
 pub enum TerminalEvent {
     Submitted,
+    /// The program asked for a notification (OSC 9 / 777 / 99): the window shows it as a
+    /// system notification, as 2.16's `paneNotice` did.
+    Notice {
+        title: String,
+        body: String,
+    },
+    /// The program rang the bell (BEL). The terminal flashes or sounds it itself (Settings →
+    /// Terminal bell); this lets the window add its own (an OS notification, #259).
+    Bell,
 }
-const PADDING: f32 = 6.0;
-const SCROLLBACK: usize = 10_000;
 /// Fallbacks after the Settings font, until one is bundled (`WRAITHGRID_FONT` overrides).
 const MONO_FAMILIES: &[&str] = &[
     "JetBrains Mono",
@@ -104,11 +205,15 @@ pub type PaneResizer = Arc<dyn Fn(u16, u16) + Send + Sync>;
 /// Starts or reattaches the pane once its size is known.
 pub type PaneStarter = Box<dyn FnOnce(u16, u16, &mut App)>;
 
-/// Terminal replies (device attributes, cursor reports) go straight back to the process.
+/// Terminal replies (device attributes, cursor reports) go straight back to the process; a
+/// copy (OSC 52) and the bell wait for the view. A clipboard read is never answered (alacritty
+/// only takes copies by default): a program in a pane must not see what was copied.
 #[derive(Clone)]
 pub struct Listener {
     writer: PaneWriter,
     title: Arc<Mutex<Option<String>>>,
+    copied: Arc<Mutex<Option<String>>>,
+    bell: Arc<AtomicBool>,
 }
 
 impl EventListener for Listener {
@@ -117,6 +222,12 @@ impl EventListener for Listener {
             TermEvent::PtyWrite(text) => (self.writer)(&text),
             TermEvent::Title(title) => *self.title.lock().unwrap() = Some(title),
             TermEvent::ResetTitle => *self.title.lock().unwrap() = None,
+            TermEvent::ClipboardStore(_, text) => {
+                if let Some(text) = osc::copy_text(text) {
+                    *self.copied.lock().unwrap() = Some(text);
+                }
+            }
+            TermEvent::Bell => self.bell.store(true, Ordering::Release),
             _ => {}
         }
     }
@@ -175,19 +286,27 @@ pub struct TermCore {
     ended: Mutex<Option<String>>,
     bytes: AtomicU64,
     probe: Mutex<Probe>,
+    /// OSC 52: text the program copied, for the view to put on the clipboard.
+    copied: Arc<Mutex<Option<String>>>,
+    /// BEL since the view last looked.
+    bell: Arc<AtomicBool>,
+    /// OSC 9 / 777 / 99 found in the output, and notices waiting for the view.
+    scanner: Mutex<osc::OscScanner>,
+    notices: Mutex<Vec<osc::TermNotice>>,
 }
 
 impl TermCore {
     pub fn new(writer: PaneWriter) -> Arc<TermCore> {
         let title = Arc::new(Mutex::new(None));
+        let copied = Arc::new(Mutex::new(None));
+        let bell = Arc::new(AtomicBool::new(false));
         let listener = Listener {
             writer,
             title: title.clone(),
+            copied: copied.clone(),
+            bell: bell.clone(),
         };
-        let config = TermConfig {
-            scrolling_history: SCROLLBACK,
-            ..TermConfig::default()
-        };
+        let config = term_config(&prefs());
         let (wake, wake_rx) = futures::channel::mpsc::unbounded();
         Arc::new(TermCore {
             term: FairMutex::new(Term::new(
@@ -203,11 +322,23 @@ impl TermCore {
             ended: Mutex::new(None),
             bytes: AtomicU64::new(0),
             probe: Mutex::default(),
+            copied,
+            bell,
+            scanner: Mutex::default(),
+            notices: Mutex::default(),
         })
     }
 
     /// Parses output into the grid. Called on the host's reader thread.
     pub fn feed(&self, data: &str) {
+        let found = self.scanner.lock().unwrap().feed(data.as_bytes());
+        if !found.is_empty() {
+            let mut notices = self.notices.lock().unwrap();
+            // A program can't pile them up while the view isn't looking.
+            if notices.len() < 8 {
+                notices.extend(found);
+            }
+        }
         let mut parser = self.parser.lock().unwrap();
         // Small slices, so the view never waits on a whole read for the lock (ADR 0005).
         for slice in data.as_bytes().chunks(4096) {
@@ -266,10 +397,33 @@ pub struct TerminalView {
     /// Scrolled back or text selected since the last key: the next key undoes both.
     moved: bool,
     scroll_px: Pixels,
+    /// An agent CLI's pane (not a shell): Ctrl+V pastes a clipboard image as a file path.
+    agent: bool,
+    /// A chat's terminal drawer, not a pane: no well of its own (the drawer is one).
+    drawer: bool,
+    /// The link under the mouse: its screen row, columns and address.
+    hover: Option<(usize, Range<usize>, String)>,
+    /// The link a left press went down on: a release there without a drag opens it.
+    pressed_link: Option<String>,
+    /// The button held for mouse reporting, and the cell last reported.
+    report_button: Option<mouse::Button>,
+    report_cell: Option<(usize, usize)>,
+    /// The options last given to the grid (scrollback, cursor), so they're set on a change.
+    applied: Option<(usize, CursorShape, bool)>,
+    /// The cursor blinks from here (a key restarts it), and blinked in the last frame.
+    blink_from: Instant,
+    blinking: bool,
+    /// The visual bell: how many times it flashed (its animation's key), and the last ring.
+    bells: u32,
+    rang_at: Option<Instant>,
+    /// The background as last drawn: the well around the grid is the same.
+    background: Option<Hsla>,
     _pump: Task<()>,
+    _blink: Task<()>,
 }
 
 impl TerminalView {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         core: Arc<TermCore>,
         writer: PaneWriter,
@@ -277,6 +431,7 @@ impl TerminalView {
         starter: PaneStarter,
         command: String,
         new_line: Option<&'static str>,
+        (agent, drawer): (bool, bool),
         cx: &mut Context<Self>,
     ) -> Self {
         let mut rx = core
@@ -292,10 +447,31 @@ impl TerminalView {
         let pump = cx.spawn(async move |this, cx| {
             while rx.next().await.is_some() {
                 pump_core.dirty.store(false, Ordering::Release);
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                if this
+                    .update(cx, |this, cx| {
+                        this.take_requests(cx);
+                        cx.notify()
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
+        });
+        // A blinking cursor is drawn again at each half period, only while it blinks.
+        let blink = cx.spawn(async move |this, cx| loop {
+            let Ok(wait) = this.update(cx, |this, cx| {
+                if this.blinking {
+                    cx.notify();
+                }
+                let into = this.blink_from.elapsed().as_millis() % BLINK.as_millis();
+                BLINK - Duration::from_millis(into as u64)
+            }) else {
+                break;
+            };
+            cx.background_executor()
+                .timer(wait.max(Duration::from_millis(20)))
+                .await;
         });
         Self {
             focus: cx.focus_handle(),
@@ -314,8 +490,55 @@ impl TerminalView {
             selecting: false,
             moved: false,
             scroll_px: px(0.),
+            agent,
+            drawer,
+            hover: None,
+            pressed_link: None,
+            report_button: None,
+            report_cell: None,
+            applied: None,
+            blink_from: Instant::now(),
+            blinking: false,
+            bells: 0,
+            rang_at: None,
+            background: None,
             _pump: pump,
+            _blink: blink,
         }
+    }
+
+    /// What the program asked for since the last frame: a copy (OSC 52), notifications
+    /// (OSC 9 / 777 / 99) and the bell.
+    fn take_requests(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.core.copied.lock().unwrap().take() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        let notices = std::mem::take(&mut *self.core.notices.lock().unwrap());
+        for n in notices {
+            cx.emit(TerminalEvent::Notice {
+                title: n.title,
+                body: n.body,
+            });
+        }
+        if self.core.bell.swap(false, Ordering::AcqRel) {
+            self.ring(cx);
+        }
+    }
+
+    /// The bell (`onBell`): a flash or a soft sound by Settings → Terminal bell, at most every
+    /// `BELL_GAP`; the window hears of it either way.
+    fn ring(&mut self, cx: &mut Context<Self>) {
+        if self.rang_at.is_some_and(|t| t.elapsed() < BELL_GAP) {
+            return;
+        }
+        self.rang_at = Some(Instant::now());
+        let p = prefs();
+        match p.bell {
+            Bell::Visual => self.bells = self.bells.wrapping_add(1),
+            Bell::Sound => crate::sounds::play("soft", crate::sounds::SoundEvent::Done, p.volume),
+            Bell::Off => {}
+        }
+        cx.emit(TerminalEvent::Bell);
     }
 
     pub fn title(&self) -> String {
@@ -327,6 +550,8 @@ impl TerminalView {
     }
 
     fn write(&mut self, bytes: &[u8]) {
+        // A key shows the cursor at once; it blinks again from here.
+        self.blink_from = Instant::now();
         // Typing goes back to the bottom and drops a selection; the grid is locked for that
         // only when the view was scrolled or text selected, not on every key (#208).
         if std::mem::take(&mut self.moved) {
@@ -350,11 +575,24 @@ impl TerminalView {
         }
     }
 
-    /// Text pastes as text; an image (a Wayland screenshot) is saved to a file and its
-    /// path pasted, as the Electron app does for agent panes.
+    /// Text pastes as text; in an agent pane an image (a Wayland screenshot) is saved to a
+    /// file and its path pasted, as 2.16 did (`pasteImage`).
     fn paste(&mut self, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else {
+        if self.paste_image(cx) {
             return;
+        }
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            self.paste_text(&text);
+        }
+    }
+
+    /// An agent pane with an image on the clipboard: its path pasted; false otherwise.
+    fn paste_image(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.agent {
+            return false;
+        }
+        let Some(item) = cx.read_from_clipboard() else {
+            return false;
         };
         for entry in item.entries() {
             if let ClipboardEntry::Image(image) = entry {
@@ -366,13 +604,12 @@ impl TerminalView {
                 if std::fs::write(&path, &image.bytes).is_ok() {
                     let text = path.to_string_lossy().into_owned();
                     self.paste_text(&text);
+                    return true;
                 }
-                return;
+                return false;
             }
         }
-        if let Some(text) = item.text() {
-            self.paste_text(&text);
-        }
+        false
     }
 
     fn paste_text(&mut self, text: &str) {
@@ -399,10 +636,16 @@ impl TerminalView {
         };
         if shortcut("c") {
             self.copy(cx);
-        } else if shortcut("v")
-            || (m.control && !m.shift && !m.alt && k.key == "v" && !cfg!(target_os = "macos"))
-        {
+        } else if shortcut("v") {
             self.paste(cx);
+        } else if m.control && !m.shift && !m.alt && !m.platform && k.key == "v" {
+            // Ctrl+V reaches the program (`\x16`, quoted insert in a shell; claude reads the
+            // clipboard itself), unless an agent pane has an image to paste as a path (not on
+            // a Mac, where Ctrl is all the terminal's).
+            let pasted = !cfg!(target_os = "macos") && self.paste_image(cx);
+            if !pasted {
+                self.write(b"\x16");
+            }
         } else if let (true, Some(new_line)) = (
             k.key == "enter" && m.shift && !m.control && !m.alt,
             self.new_line,
@@ -436,9 +679,9 @@ impl TerminalView {
         cx.stop_propagation();
     }
 
-    fn grid_point(&self, position: Point<Pixels>) -> (GridPoint, Side) {
-        let term = self.core.term.lock();
-        let x = (position.x - self.origin.x - px(PADDING)).max(px(0.)) / self.cell.width;
+    /// The screen cell under `position`: column, row from the top of the view, and side.
+    fn cell_at(&self, position: Point<Pixels>) -> (usize, usize, Side) {
+        let x = (position.x - self.origin.x).max(px(0.)) / self.cell.width;
         let y = (position.y - self.origin.y).max(px(0.)) / self.cell.height;
         let col = (x.floor() as usize).min(self.size.0.saturating_sub(1));
         let row = (y.floor() as usize).min(self.size.1.saturating_sub(1));
@@ -447,13 +690,139 @@ impl TerminalView {
         } else {
             Side::Right
         };
-        let line = Line(row as i32 - term.grid().display_offset() as i32);
-        (GridPoint::new(line, Column(col)), side)
+        (col, row, side)
+    }
+
+    fn grid_point(&self, position: Point<Pixels>) -> (GridPoint, Side) {
+        let (col, row, side) = self.cell_at(position);
+        let offset = self.core.term.lock().grid().display_offset() as i32;
+        (GridPoint::new(Line(row as i32 - offset), Column(col)), side)
+    }
+
+    /// What the program asked of the mouse, unless Shift keeps the terminal's selection.
+    fn report_modes(&self, shift: bool) -> Option<mouse::Modes> {
+        if shift {
+            return None;
+        }
+        let mode = *self.core.term.lock().mode();
+        let m = mouse::Modes {
+            click: mode.contains(TermMode::MOUSE_REPORT_CLICK),
+            drag: mode.contains(TermMode::MOUSE_DRAG),
+            motion: mode.contains(TermMode::MOUSE_MOTION),
+            sgr: mode.contains(TermMode::SGR_MOUSE),
+            utf8: mode.contains(TermMode::UTF8_MOUSE),
+        };
+        m.any().then_some(m)
+    }
+
+    /// Sends one mouse event to the program (`mouse::report`); the cell is remembered so a
+    /// drag reports each cell once.
+    fn report(
+        &mut self,
+        button: mouse::Button,
+        action: mouse::Action,
+        mods: &Modifiers,
+        position: Point<Pixels>,
+        m: mouse::Modes,
+    ) {
+        let (col, row, _) = self.cell_at(position);
+        self.report_cell = Some((col, row));
+        let mods = mouse::Mods {
+            shift: mods.shift,
+            alt: mods.alt,
+            ctrl: mods.control,
+        };
+        if let Some(bytes) = mouse::report(button, action, mods, (col, row), m) {
+            (self.writer)(&String::from_utf8_lossy(&bytes));
+        }
+    }
+
+    /// The link at a screen cell: an OSC 8 link's address, else a web address in the row's
+    /// text; with the columns it spans. Only http(s) ones (`links::web_link`).
+    fn link_at(&self, col: usize, row: usize) -> Option<(Range<usize>, String)> {
+        let term = self.core.term.lock();
+        let grid = term.grid();
+        let cols = grid.columns();
+        let line = Line(row as i32 - grid.display_offset() as i32);
+        if col >= cols || line.0 >= grid.screen_lines() as i32 {
+            return None;
+        }
+        let r = &grid[line];
+        if let Some(link) = r[Column(col)].hyperlink() {
+            let uri = links::web_link(link.uri())?;
+            let same = |c: usize| r[Column(c)].hyperlink().as_ref() == Some(&link);
+            let (mut a, mut b) = (col, col + 1);
+            while a > 0 && same(a - 1) {
+                a -= 1;
+            }
+            while b < cols && same(b) {
+                b += 1;
+            }
+            return Some((a..b, uri));
+        }
+        let (mut chars, mut at) = (Vec::with_capacity(cols), Vec::with_capacity(cols));
+        for c in 0..cols {
+            let cell = &r[Column(c)];
+            if cell
+                .flags
+                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+            {
+                continue;
+            }
+            chars.push(cell.c);
+            at.push(c);
+        }
+        let i = at.iter().rposition(|&c| c <= col)?;
+        let (range, url) = links::url_at(&chars, i)?;
+        let end = at.get(range.end).copied().unwrap_or(cols);
+        Some((at[range.start]..end, url))
+    }
+
+    /// The link under the mouse, underlined, with the pointing hand (`WebLinksAddon` hover).
+    fn hover_link(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let (col, row, _) = self.cell_at(position);
+        let hover = self.link_at(col, row).map(|(cols, url)| (row, cols, url));
+        if hover != self.hover {
+            self.hover = hover;
+            cx.notify();
+        }
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        let button = match event.button {
+            MouseButton::Left => mouse::Button::Left,
+            MouseButton::Middle => mouse::Button::Middle,
+            MouseButton::Right => mouse::Button::Right,
+            _ => return,
+        };
+        // A program that asked for the mouse gets the press (Shift keeps the selection).
+        if let Some(m) = self.report_modes(event.modifiers.shift) {
+            self.report_button = Some(button);
+            self.report(
+                button,
+                mouse::Action::Press,
+                &event.modifiers,
+                event.position,
+                m,
+            );
+            return cx.notify();
+        }
         let (point, side) = self.grid_point(event.position);
+        if button == mouse::Button::Right {
+            // Right-click selects the word under it (`rightClickSelectsWord`).
+            self.core.term.lock().selection =
+                Some(Selection::new(SelectionType::Semantic, point, side));
+            self.moved = true;
+            self.selected(cx);
+            return cx.notify();
+        }
+        if button != mouse::Button::Left {
+            return;
+        }
+        self.pressed_link = (event.click_count == 1)
+            .then(|| self.hover.as_ref().map(|(_, _, url)| url.clone()))
+            .flatten();
         let ty = match event.click_count {
             2 => SelectionType::Semantic,
             3 => SelectionType::Lines,
@@ -466,7 +835,22 @@ impl TerminalView {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(m) = self.report_modes(event.modifiers.shift) {
+            let (col, row, _) = self.cell_at(event.position);
+            if self.report_cell != Some((col, row)) {
+                let button = self.report_button.unwrap_or(mouse::Button::None);
+                self.report(
+                    button,
+                    mouse::Action::Motion,
+                    &event.modifiers,
+                    event.position,
+                    m,
+                );
+            }
+            return;
+        }
         if !self.selecting || event.pressed_button != Some(MouseButton::Left) {
+            self.hover_link(event.position, cx);
             return;
         }
         let (point, side) = self.grid_point(event.position);
@@ -476,13 +860,59 @@ impl TerminalView {
         cx.notify();
     }
 
-    fn mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.selecting = false;
-        #[cfg(target_os = "linux")]
-        if let Some(text) = self.core.term.lock().selection_to_string() {
-            cx.write_to_primary(ClipboardItem::new_string(text));
+    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(button) = self.report_button.take() {
+            if let Some(m) = self.report_modes(event.modifiers.shift) {
+                self.report(
+                    button,
+                    mouse::Action::Release,
+                    &event.modifiers,
+                    event.position,
+                    m,
+                );
+                return;
+            }
         }
-        let _ = cx;
+        if event.button != MouseButton::Left {
+            return;
+        }
+        self.selecting = false;
+        // A click on a link (no drag) opens it in the browser.
+        if let Some(url) = self.pressed_link.take() {
+            let empty = self
+                .core
+                .term
+                .lock()
+                .selection
+                .as_ref()
+                .is_none_or(|s| s.is_empty());
+            let still = self.hover.as_ref().is_some_and(|(_, _, u)| *u == url);
+            if empty && still {
+                self.core.term.lock().selection = None;
+                cx.open_url(&url);
+                return cx.notify();
+            }
+        }
+        self.selected(cx);
+    }
+
+    /// Text was selected: the primary selection on Linux, and the clipboard with Settings →
+    /// Copy on select.
+    fn selected(&mut self, cx: &mut Context<Self>) {
+        let Some(text) = self
+            .core
+            .term
+            .lock()
+            .selection_to_string()
+            .filter(|t| !t.is_empty())
+        else {
+            return;
+        };
+        #[cfg(target_os = "linux")]
+        cx.write_to_primary(ClipboardItem::new_string(text.clone()));
+        if prefs().copy_on_select {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -492,6 +922,24 @@ impl TerminalView {
             return;
         }
         self.scroll_px -= self.cell.height * lines as f32;
+        // A program that asked for the mouse gets the wheel.
+        if let Some(m) = self.report_modes(event.modifiers.shift) {
+            let button = if lines > 0 {
+                mouse::Button::WheelUp
+            } else {
+                mouse::Button::WheelDown
+            };
+            for _ in 0..lines.unsigned_abs().min(10) {
+                self.report(
+                    button,
+                    mouse::Action::Press,
+                    &event.modifiers,
+                    event.position,
+                    m,
+                );
+            }
+            return;
+        }
         let mode = *self.core.term.lock().mode();
         if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
             let key: &[u8] = match (lines > 0, mode.contains(TermMode::APP_CURSOR)) {
@@ -507,6 +955,7 @@ impl TerminalView {
             self.core.term.lock().scroll_display(Scroll::Delta(lines));
             self.moved = true;
         }
+        self.hover = None;
         cx.notify();
     }
 
@@ -549,11 +998,22 @@ impl TerminalView {
             .advance(font_id, font_size, 'm')
             .map(|s| s.width)
             .unwrap_or(px(8.));
-        let line_height = px((style.size * 1.3).round());
+        // Settings → Line height times the font's own (ascent + descent), as xterm sizes a
+        // row; never under the font size.
+        let p = prefs();
+        let natural =
+            text_system.ascent(font_id, font_size) + text_system.descent(font_id, font_size).abs();
+        let line_height = px((f32::from(natural).max(style.size) * p.line_height).round());
         self.cell = size(cell_width, line_height);
         self.origin = bounds.origin;
+        // Scrollback and the cursor a program didn't set follow Settings.
+        let want = (p.scrollback, p.cursor, p.blink);
+        if self.applied != Some(want) {
+            self.applied = Some(want);
+            self.core.term.lock().set_options(term_config(&p));
+        }
 
-        let cols = (((bounds.size.width - px(PADDING * 2.)) / cell_width).floor() as usize).max(2);
+        let cols = ((bounds.size.width / cell_width).floor() as usize).max(2);
         let rows = ((bounds.size.height / line_height).floor() as usize).max(2);
         // A moving grid resizes nothing (a reflow of the whole scrollback and a pty resize per
         // frame); a pane that never started waits to start at its final size.
@@ -594,7 +1054,7 @@ impl TerminalView {
             .map_or(rgba(0x3d5a8acc).into(), |p| p.selection);
         let cell_origin = |row: usize, col: usize| {
             point(
-                bounds.left() + px(PADDING) + cell_width * col as f32,
+                bounds.left() + cell_width * col as f32,
                 bounds.top() + line_height * row as f32,
             )
         };
@@ -734,11 +1194,39 @@ impl TerminalView {
         flush_bg(bg_run.take(), &mut frame);
         flush_text(text_run.take(), &mut frame);
 
-        // Cursor, and the IME's uncommitted text over it.
+        // The link under the mouse is underlined.
+        if let Some((row, link, _)) = &self.hover {
+            let fg = color(
+                Color::Named(NamedColor::Foreground),
+                colors,
+                palette.as_ref(),
+            );
+            let at = cell_origin(*row, link.start);
+            frame.rects.push(fill(
+                Bounds::new(
+                    point(at.x, at.y + line_height - px(2.)),
+                    size(cell_width * link.len() as f32, px(1.)),
+                ),
+                fg,
+            ));
+        }
+
+        // Cursor, and the IME's uncommitted text over it. Focused, it blinks with Settings →
+        // Cursor blink (or what the program set); a key shows it again at once.
         let cursor_row = cursor.point.line.0 + display_offset as i32;
         self.cursor_bounds = None;
+        let blinks = focused && self.marked.is_none() && term.cursor_style().blinking;
+        self.blinking = blinks;
+        let lit = !blinks
+            || (self.blink_from.elapsed().as_millis() / BLINK.as_millis()).is_multiple_of(2);
+        if !lit && (0..term.screen_lines() as i32).contains(&cursor_row) {
+            // Off for half a period, still where the IME puts its window.
+            let origin = cell_origin(cursor_row as usize, cursor.point.column.0);
+            self.cursor_bounds = Some(Bounds::new(origin, size(cell_width, line_height)));
+        }
         if (0..term.screen_lines() as i32).contains(&cursor_row)
             && mode.contains(TermMode::SHOW_CURSOR)
+            && lit
         {
             let origin = cell_origin(cursor_row as usize, cursor.point.column.0);
             let cell_bounds = Bounds::new(origin, size(cell_width, line_height));
@@ -797,6 +1285,7 @@ impl TerminalView {
             }
         }
         drop(term);
+        self.background = Some(background);
         let _ = cx;
         if let Some(started) = started {
             eprintln!(
@@ -866,51 +1355,96 @@ impl Render for TerminalView {
         let view = cx.entity();
         let focus = self.focus.clone();
         let core = self.core.clone();
+        // The grid's background, as last drawn (a program may set its own), around it too.
+        let bg = self
+            .background
+            .or_else(|| {
+                cx.try_global::<crate::theme::TerminalColors>()
+                    .map(|p| p.background)
+            })
+            .unwrap_or_else(|| hsla(default_color(257)));
+        let drawer = self.drawer;
+        let grid = div().size_full().overflow_hidden().bg(bg).map(|d| {
+            if drawer {
+                // `.pdrawer-term`: 0 4px 6px 14px, 8 of the left the drawer's own.
+                d.pr(px(4.)).pb(px(6.)).pl(px(6.))
+            } else {
+                // `.term-host`: 8px 4px 6px 12px, in a darker well (radius 7).
+                d.pt(px(8.))
+                    .pr(px(4.))
+                    .pb(px(6.))
+                    .pl(px(12.))
+                    .rounded(px(7.))
+            }
+        });
+        let grid = grid.child(
+            canvas(
+                {
+                    let view = view.clone();
+                    move |bounds, window, cx| {
+                        view.update(cx, |pane, cx| pane.layout(bounds, window, cx))
+                    }
+                },
+                move |bounds, frame: Frame, window, cx| {
+                    window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
+                    window.paint_quad(fill(bounds, frame.background));
+                    for rect in frame.rects {
+                        window.paint_quad(rect);
+                    }
+                    for (origin, line) in &frame.lines {
+                        let _ = line.paint(
+                            *origin,
+                            frame.line_height,
+                            TextAlign::Left,
+                            None,
+                            window,
+                            cx,
+                        );
+                    }
+                    for quad in frame.cursor {
+                        window.paint_quad(quad);
+                    }
+                    if *TIMING {
+                        report_probe(&core);
+                    }
+                },
+            )
+            .size_full(),
+        );
+        // The visual bell: the grid dims to 45% and comes back over 160ms (`host.animate`).
+        let grid = if self.bells > 0 {
+            crate::motion::animate(
+                grid,
+                SharedString::from(format!("term-bell-{}", self.bells)),
+                160,
+                crate::motion::ease_out(),
+                |el, t| el.opacity(0.45 + 0.55 * t),
+            )
+        } else {
+            grid.into_any_element()
+        };
         div()
             .id("terminal")
             .size_full()
             .track_focus(&self.focus)
             .key_context("Terminal")
-            .cursor(CursorStyle::IBeam)
+            .cursor(if self.hover.is_some() {
+                CursorStyle::PointingHand
+            } else {
+                CursorStyle::IBeam
+            })
+            // `.pane > .term-host`: margin 0 8px 8px.
+            .when(!drawer, |d| d.px(px(8.)).pb(px(8.)))
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::mouse_up))
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::scroll))
-            .child(
-                canvas(
-                    {
-                        let view = view.clone();
-                        move |bounds, window, cx| {
-                            view.update(cx, |pane, cx| pane.layout(bounds, window, cx))
-                        }
-                    },
-                    move |bounds, frame: Frame, window, cx| {
-                        window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
-                        window.paint_quad(fill(bounds, frame.background));
-                        for rect in frame.rects {
-                            window.paint_quad(rect);
-                        }
-                        for (origin, line) in &frame.lines {
-                            let _ = line.paint(
-                                *origin,
-                                frame.line_height,
-                                TextAlign::Left,
-                                None,
-                                window,
-                                cx,
-                            );
-                        }
-                        for quad in frame.cursor {
-                            window.paint_quad(quad);
-                        }
-                        if *TIMING {
-                            report_probe(&core);
-                        }
-                    },
-                )
-                .size_full(),
-            )
+            .child(grid)
     }
 }
 
@@ -1088,4 +1622,37 @@ fn color(color: Color, colors: &Colors, palette: Option<&crate::theme::TerminalC
         }
     }
     hsla(default_color(index))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // `gpui_kit::*` has a `test` of its own.
+    use core::prelude::v1::test;
+
+    #[test]
+    fn the_terminal_options_and_their_defaults() {
+        let none = term_prefs_from(&serde_json::Map::new());
+        assert_eq!(none, DEFAULT_PREFS);
+        let set: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+            r#"{"termLineHeight":130,"termScrollback":20000,"termCursor":"bar",
+                "termBlink":false,"termCopyOnSelect":true,"termBell":"sound","notifyVolume":40}"#,
+        )
+        .unwrap();
+        let p = term_prefs_from(&set);
+        assert_eq!(p.line_height, 1.3);
+        assert_eq!(p.scrollback, 20000);
+        assert_eq!(p.cursor, CursorShape::Beam);
+        assert!(!p.blink && p.copy_on_select);
+        assert_eq!((p.bell, p.volume), (Bell::Sound, 40));
+        // Out of range or unknown: the default.
+        let bad: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(r#"{"termScrollback":123,"termBell":"loud"}"#).unwrap();
+        let p = term_prefs_from(&bad);
+        assert_eq!((p.scrollback, p.bell), (5000, Bell::Off));
+        let c = term_config(&DEFAULT_PREFS);
+        assert_eq!(c.scrolling_history, 5000);
+        assert_eq!(c.default_cursor_style.shape, CursorShape::Block);
+        assert!(c.default_cursor_style.blinking);
+    }
 }
