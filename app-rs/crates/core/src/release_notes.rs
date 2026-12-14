@@ -1,4 +1,5 @@
-//! Release notes for About (`src/shared/whats-new.ts`, `src/main/release-notes.ts`):
+//! Release notes for About (ported from the React app's `src/shared/whats-new.ts` and
+//! `src/main/release-notes.ts`, tag `react-reference-2.16`):
 //! docs/WHATS-NEW.md split per version (bundled, so the installed version's notes read
 //! offline), the notes of every release a check found kept in userData/release-notes.json
 //! (capped) for after the update, and the version that ran last ("updated from").
@@ -80,6 +81,22 @@ pub fn parse_whats_new(md: &str) -> Vec<ReleaseNote> {
             }
         })
         .collect()
+}
+
+/// A version's GitHub release body (the `release-notes` bin): `## Title` (capitalized), a
+/// blank line, its notes and a newline. `tag` may start with `v`. None when the file has no
+/// section for it. About reads the body back with [`note_parts`]: its tables become the cards.
+pub fn release_body(md: &str, tag: &str) -> Option<String> {
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    let note = parse_whats_new(md)
+        .into_iter()
+        .find(|n| n.version == version)?;
+    let mut chars = note.title.chars();
+    let title: String = match chars.next() {
+        Some(c) => c.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    };
+    Some(format!("## {title}\n\n{}\n", note.notes))
 }
 
 /// One row of a `| New | … |` or `| Fix | … |` table: the change's name and its sentence.
@@ -447,6 +464,27 @@ mod tests {
     }
 
     #[test]
+    fn release_body_is_the_section_with_a_title() {
+        assert_eq!(
+            release_body(MD, "v1.1.0").as_deref(),
+            Some("## Small\n\n| Other | x |\n|---|---|\n| a | b |\n")
+        );
+        let body = release_body(MD, "1.2.0").unwrap();
+        assert!(body.starts_with("## Big one\n\nIntro **bold**.\n\n| New |"));
+        assert!(body.ends_with("| Bug | Gone |\n"));
+        assert_eq!(release_body(MD, "v9.9.9"), None);
+        // About reads the body back into the same cards as the bundled section.
+        let p = note_parts(&body);
+        assert_eq!(p.title.as_deref(), Some("Big one"));
+        assert_eq!((p.added.len(), p.fixed.len()), (1, 1));
+        // Every version in the real file has a body.
+        let md = include_str!("../../../../docs/WHATS-NEW.md");
+        for n in parse_whats_new(md) {
+            assert!(release_body(md, &format!("v{}", n.version)).is_some());
+        }
+    }
+
+    #[test]
     fn headline_is_the_title_or_the_first_line() {
         assert_eq!(
             headline("## Live update alerts, and more\n\nIntro.").as_deref(),
@@ -468,9 +506,10 @@ mod tests {
         let long = headline(&"word ".repeat(60)).unwrap();
         assert_eq!(long.chars().count(), HEADLINE_MAX);
         assert!(long.ends_with('…'));
-        // The release body as scripts/release-notes.ts prints it for the real file.
-        let real = parse_whats_new(include_str!("../../../../docs/WHATS-NEW.md"));
-        let body = format!("## {}\n\n{}", real[0].title, real[0].notes);
+        // The release body as the release-notes bin prints it for the real file.
+        let md = include_str!("../../../../docs/WHATS-NEW.md");
+        let real = parse_whats_new(md);
+        let body = release_body(md, &real[0].version).unwrap();
         assert!(headline(&body).is_some_and(|h| !h.is_empty()));
     }
 
