@@ -74,6 +74,20 @@ impl Shell {
         };
         let cloud = self.cloud.clone();
         let dialog = cx.new(|cx| ProfileDialog::new(cloud, user, window, cx));
+        // Debug builds: `WRAITHGRID_PROFILE_PHOTO=<path>` takes that file as a dropped photo
+        // (the crop step, or why it can't be one) once the dialog is up.
+        if let Some(path) =
+            std::env::var_os("WRAITHGRID_PROFILE_PHOTO").filter(|_| cfg!(debug_assertions))
+        {
+            let d = dialog.clone();
+            cx.spawn(async move |_, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(1500))
+                    .await;
+                d.update(cx, |d, cx| d.take_photo_for_test(path.into(), cx));
+            })
+            .detach();
+        }
         cx.subscribe_in(&dialog, window, |this, _, _: &ProfileEvent, window, cx| {
             this.close_modal(window, cx)
         })
