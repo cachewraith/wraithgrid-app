@@ -116,6 +116,7 @@ str_enum!(
         Voice = "voice",
         Reply = "reply",
         Drawer = "drawer",
+        DrawerAlt = "drawerAlt",
         FocusNext = "focusNext",
         FocusPrev = "focusPrev",
         NewChat = "newChat",

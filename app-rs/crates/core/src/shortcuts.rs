@@ -1,7 +1,8 @@
 //! The keymap (`src/renderer/app/shortcuts.ts`): every command a key can run, its chord and
 //! where it works (`when`), the defaults, the rules for a new chord, and which keys belong to
 //! the terminal. On macOS `mod` is ⌘ where Linux and Windows use Ctrl; Ctrl then belongs to
-//! the terminal (Ctrl+C, Ctrl+R, Ctrl+_ in claude) except the drawer's Ctrl+`. Keys arrive as
+//! the terminal (Ctrl+C, Ctrl+R, Ctrl+_ in claude) except the drawer's Ctrl+` (and its second
+//! chord, Ctrl+J / ⌘J, #207). Keys arrive as
 //! GPUI-style names ("n", "/", "up", "f6"), chords are saved as DOM key codes
 //! (`mod+shift+KeyN`, `ctrl+Backquote`, `shift+F6`).
 
@@ -75,6 +76,7 @@ fn default_spec(id: ShortcutId) -> (Option<&'static str>, ShortcutWhen) {
         I::Voice => (Some("mod+shift+KeyM"), W::Chat),
         I::Reply => (Some("mod+shift+KeyR"), W::NotTerminal),
         I::Drawer => (Some("ctrl+Backquote"), W::Always),
+        I::DrawerAlt => (Some("mod+KeyJ"), W::Always),
         I::FocusNext => (Some("F6"), W::Always),
         I::FocusPrev => (Some("shift+F6"), W::Always),
         I::NewChat | I::ToggleSidebar | I::PinChat | I::SettleChat => (None, W::Always),
@@ -114,6 +116,7 @@ pub fn label(id: ShortcutId) -> &'static str {
         I::Voice => "Voice typing: start / done",
         I::Reply => "Reply to the selected chat text",
         I::Drawer => "Show / hide the chat’s terminal",
+        I::DrawerAlt => "Show / hide the chat’s terminal (second key)",
         I::FocusNext => "Focus the next area",
         I::FocusPrev => "Focus the previous area",
         I::NewChat => "New chat like the focused one",
@@ -239,10 +242,13 @@ pub fn binding_problem(
         return Some(format!("Add {modname}: a key alone is for typing."));
     }
     let in_terminal = matches!(when, ShortcutWhen::Always | ShortcutWhen::Terminal);
+    // The drawer's keys hide it from inside its own terminal too, so they may be plain chords.
+    let drawer = matches!(id, ShortcutId::Drawer | ShortcutId::DrawerAlt);
     if b.modifier.is_some()
         && !b.shift
         && !b.alt
         && in_terminal
+        && !drawer
         && b.code != "Backquote"
         && !is_f_key(&b.code)
     {
@@ -637,6 +643,13 @@ mod tests {
             m(press("`", false, false), Context::Terminal),
             Some(Action::Shortcut(ShortcutId::Drawer))
         );
+        // Ctrl+J toggles the drawer from the terminal and the chat alike (#207).
+        for ctx in [Context::Terminal, Context::Chat, Context::Other] {
+            assert_eq!(
+                m(press("j", false, false), ctx),
+                Some(Action::Shortcut(ShortcutId::DrawerAlt))
+            );
+        }
         let f6 = Press {
             key: "f6",
             ..Press::default()
@@ -696,6 +709,20 @@ mod tests {
             ..Press::default()
         };
         assert_eq!(match_shortcut(cmd_tick, Context::Other, true, &k), None);
+        // ⌘J is the drawer's second chord; Ctrl+J stays the terminal's there.
+        let cmd_j = Press {
+            key: "j",
+            meta: true,
+            ..Press::default()
+        };
+        assert_eq!(
+            match_shortcut(cmd_j, Context::Terminal, true, &k),
+            Some(Action::Shortcut(ShortcutId::DrawerAlt))
+        );
+        assert_eq!(
+            match_shortcut(press("j", false, false), Context::Terminal, true, &k),
+            None
+        );
         assert_eq!(binding_hint(&b("ctrl+Backquote"), true), "⌃`");
     }
 

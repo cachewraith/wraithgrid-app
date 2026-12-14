@@ -55,6 +55,7 @@ mod account;
 mod alerts;
 mod auto_switch;
 mod bench;
+mod drawer;
 mod empty;
 mod first;
 mod fork;
@@ -232,6 +233,10 @@ pub struct Shell {
     alerts: update_bar::UpdateBar,
     /// Web access: the relay socket and paired browsers (#194, `web.rs`).
     web: web::Web,
+    /// The job running in each chat drawer's shell (its process group), polled (#207).
+    drawer_jobs: HashMap<String, i32>,
+    /// When Stop (Ctrl+C) was sent to a pty, for Force stop after a while (`drawer.rs`).
+    stop_sent: HashMap<String, std::time::Instant>,
 }
 
 impl Shell {
@@ -339,6 +344,8 @@ impl Shell {
             running: Default::default(),
             alerts: Default::default(),
             web: Default::default(),
+            drawer_jobs: HashMap::new(),
+            stop_sent: HashMap::new(),
         }
     }
 
@@ -397,7 +404,17 @@ impl Shell {
         self._poll = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             let host = host.clone();
-            let panes = cx.background_spawn(async move { host.list() }).await;
+            let (panes, jobs) = cx
+                .background_spawn(async move {
+                    let panes = host.list();
+                    // What runs in each chat drawer's shell, for its Stop button (#207).
+                    let jobs: HashMap<String, i32> = (panes.iter())
+                        .filter(|p| p.pane_id.ends_with("-drawer") && p.exit.is_none())
+                        .filter_map(|p| Some((p.pane_id.clone(), drawer::foreground_job(p.pid)?)))
+                        .collect();
+                    (panes, jobs)
+                })
+                .await;
             let pids: HashMap<String, i64> =
                 panes.iter().map(|p| (p.pane_id.clone(), p.pid)).collect();
             let states: HashMap<String, String> =
@@ -405,6 +422,13 @@ impl Shell {
             if this
                 .update(cx, |this, cx| {
                     this.pids = pids;
+                    if this.drawer_jobs != jobs {
+                        // A stopped job: its Stop is done.
+                        (this.stop_sent)
+                            .retain(|k, _| !k.ends_with("-drawer") || jobs.contains_key(k));
+                        this.drawer_jobs = jobs;
+                        cx.notify();
+                    }
                     if this.states != states {
                         this.state_changes(&states, cx);
                         this.states = states;
@@ -869,6 +893,12 @@ impl Shell {
         let statuses = self.pane_statuses();
         let chat = self.palette_chat();
         let races = self.palette_races();
+        // "Stop running process" for the focused chat's drawer or terminal (#207).
+        let stop = self.stop_target().map(|(pty, name)| {
+            let job = self.job_of(&pty).is_some();
+            let force = self.force_due(&pty, job);
+            (pty, name, force)
+        });
         // A race needs a git folder on this computer (`raceable`).
         let raceable = self.config().active().machine_id.is_none()
             && self
@@ -883,6 +913,9 @@ impl Shell {
                 p.add_chat_commands(chat);
             }
             p.add_races(raceable, races);
+            if let Some((pty, name, force)) = stop {
+                p.add_stop_commands(pty, name, force);
+            }
         });
         self.add_git_commands(&palette, cx);
         cx.subscribe_in(
@@ -976,6 +1009,14 @@ impl Shell {
                     PaletteCommand::Settle(id) => this.settle_pane(&id, cx),
                     PaletteCommand::Wake(id) => this.wake_pane(&id, cx),
                     PaletteCommand::Snooze(id, at) => this.snooze_pane(&id, at, cx),
+                    PaletteCommand::StopProcess(pty) => {
+                        this.stop_process(&pty, cx);
+                        return this.focus_pty(pty, window, cx);
+                    }
+                    PaletteCommand::ForceStop(pty) => {
+                        this.force_stop(&pty, cx);
+                        return this.focus_pty(pty, window, cx);
+                    }
                 }
                 this.close_modal(window, cx);
             },
@@ -3050,6 +3091,8 @@ impl Shell {
         self.host_for(pane_id).kill(pane_id);
         self.router.unregister(pane_id);
         self.terminals.remove(pane_id);
+        // A chat's drawer shell ends with it (`endDrawer`).
+        self.end_drawer_view(pane_id);
         // Dropping the view stops its dev server.
         self.previews.remove(pane_id);
         if let Some(chat) = self.chats.remove(pane_id) {
@@ -3990,9 +4033,15 @@ impl Shell {
             alt: m.alt,
             meta: m.platform,
         };
+        // In a chat's drawer the keys are the terminal's, as in a terminal pane.
+        let context = if self.drawer_has_focus(window, cx) {
+            KeyContext::Terminal
+        } else {
+            self.key_context()
+        };
         let Some(action) = match_shortcut(
             press,
-            self.key_context(),
+            context,
             cfg!(target_os = "macos"),
             &entries(&self.config().settings.shortcuts),
         ) else {
@@ -4010,6 +4059,14 @@ impl Shell {
             )
         );
         if self.modal.is_some() && !toggles {
+            return;
+        }
+        // Ctrl+` / Ctrl+J (⌘J): the focused chat's terminal drawer (#207). With no chat
+        // focused, Ctrl+J stays the terminal's (a line feed).
+        if let Action::Shortcut(id @ (ShortcutId::Drawer | ShortcutId::DrawerAlt)) = action {
+            if self.toggle_drawer(window, cx) || id == ShortcutId::Drawer {
+                cx.stop_propagation();
+            }
             return;
         }
         cx.stop_propagation();
@@ -4199,7 +4256,17 @@ impl Shell {
             {
                 self.focused = Some(pane.id.clone());
             }
-            div().size_full().child(view).into_any_element()
+            // The chat's terminal drawer docks under it while open (#207).
+            match self.drawer(pane, window, cx) {
+                Some(drawer) => div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_1().min_h(px(0.)).child(view))
+                    .child(drawer)
+                    .into_any_element(),
+                None => div().size_full().child(view).into_any_element(),
+            }
         } else {
             let view = self.terminal(pane, cx);
             let ended = view.read(cx).ended();
