@@ -1442,7 +1442,13 @@ impl ChatView {
         let plan = self.plan.rows.get(ix).cloned().unwrap_or_default();
         let head = self.plan.heads.get(&ix).cloned();
         let row = if ix < self.thread.items.len() {
-            let row = (!plan.folded && !plan.skip)
+            let key = format!("{}-step-{ix}", self.pane_id);
+            // A run's rows stay drawn while it folds shut.
+            let drawn = match plan.run {
+                Some(_) => crate::motion::folding(key.clone(), !plan.folded),
+                None => !plan.folded,
+            };
+            let row = (drawn && !plan.skip)
                 .then(|| self.transcript_row(ix, cx))
                 .flatten()
                 .map(|r| self.on_timeline(ix, &plan, r, cx))
@@ -1450,7 +1456,6 @@ impl ChatView {
             // A run's rows come in as it opens (`useFold`, `.cstep-in`).
             let row = match plan.run {
                 Some(_) => {
-                    let key = format!("{}-step-{ix}", self.pane_id);
                     let open = !plan.folded;
                     crate::motion::reveal(key, open && row.is_some(), move || div().children(row))
                 }
@@ -1607,6 +1612,7 @@ impl Render for ChatView {
                     .child(
                         div()
                             .id(SharedString::from(format!("thread-{}", self.pane_id)))
+                            .on_mouse_down(MouseButton::Left, cx.listener(Self::thread_mouse_down))
                             .on_mouse_up(MouseButton::Left, cx.listener(Self::thread_mouse_up))
                             .flex_1()
                             .min_h(px(0.))

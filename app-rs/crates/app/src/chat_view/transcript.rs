@@ -243,21 +243,29 @@ impl ChatView {
                 chip(part, true).into_any_element()
             } else if part.is_empty() {
                 continue;
-            } else if self.has_hits(ix, field) {
-                // Marked while find shows its matches; selectable again once it closes.
-                self.marked(ix, field, part, cx)
             } else {
-                SelectableText::new(SharedString::from(format!("utext-{id}-{k}")), part)
+                // A text's min-content is its unwrapped width (GPUI): `min_w_0` lets it shrink
+                // to the bubble and wrap there instead of running past its edge (#205).
+                div()
+                    .min_w_0()
+                    .child(if self.has_hits(ix, field) {
+                        // Marked while find shows its matches; selectable again once it closes.
+                        self.marked(ix, field, part, cx)
+                    } else {
+                        SelectableText::new(SharedString::from(format!("utext-{id}-{k}")), part)
+                            .into_any_element()
+                    })
                     .into_any_element()
             });
         }
+        // Every box below gets the column's width as given (stretched; a quote's row and the
+        // bubble's row push their content to the right), so wrapped text is measured at the
+        // width it's drawn at and never runs past its card or bubble (#205).
         let cards = (!quotes.is_empty()).then(|| {
             div()
                 .flex()
                 .flex_col()
-                .items_end()
                 .gap(px(3.))
-                .max_w_full()
                 .children(
                     quotes
                         .into_iter()
@@ -268,8 +276,9 @@ impl ChatView {
         let bubble = (!parts.is_empty() || tiles.is_some() || count.is_some() || cards.is_none())
             .then(|| {
                 div()
+                    .min_w_0()
                     .max_w_full()
-                    .px_4()
+                    .px(px(14.))
                     .py(px(9.))
                     .rounded(px(18.))
                     .bg(crate::theme::chat_colors(cx).user_bubble)
@@ -321,14 +330,22 @@ impl ChatView {
             .gap_1()
             .child(rewind)
             .child(
+                // `.cmsg-col`: max-width min(85%, 600px).
                 div()
+                    .min_w_0()
                     .max_w(relative(0.85))
                     .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap_1()
-                    .children(cards)
-                    .children(bubble),
+                    .justify_end()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(600.))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .children(cards)
+                            .children(bubble.map(|b| div().flex().justify_end().child(b))),
+                    ),
             )
             .into_any_element()
     }
@@ -839,7 +856,9 @@ impl ChatView {
                 .child(plain_first_line(&r.text))
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&open_key, cx)))
         });
-        let body = open.then(|| {
+        // Kept while the body folds shut (`motion::reveal`).
+        let fold = format!("{}-tool-{}", self.pane_id, t.id);
+        let body = crate::motion::folding(fold.clone(), open).then(|| {
             let preview = t.preview.as_ref().map(|p| self.preview(&t.id, p, cx));
             // A task list's own answer says nothing the list doesn't.
             let output = t
@@ -887,11 +906,9 @@ impl ChatView {
             .flex_col()
             .child(header)
             .children(peek)
-            .children(crate::motion::reveal(
-                format!("{}-tool-{}", self.pane_id, t.id),
-                open,
-                move || div().children(body.map(|b| b.pl(px(30.)))),
-            ))
+            .children(crate::motion::reveal(fold, open, move || {
+                div().children(body.map(|b| b.pl(px(30.))))
+            }))
             .into_any_element()
     }
 

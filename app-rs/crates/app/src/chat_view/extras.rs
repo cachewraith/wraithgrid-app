@@ -20,6 +20,25 @@ use wraithgrid_schedule::SendLater;
 use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
 
+/// The frame the Reply bar is centered in: wider than the bar (~210px).
+const REPLY_FRAME_W: f32 = 260.;
+
+/// The middle of a selection's top edge, from where its drag went down and let go: halfway
+/// across, half a 14px chat line (line height 1.65) above the higher of the two.
+fn reply_anchor(from: Option<Point<Pixels>>, to: Point<Pixels>) -> Point<Pixels> {
+    let from = from.unwrap_or(to);
+    point((from.x + to.x) / 2., from.y.min(to.y) - px(12.))
+}
+
+/// Reply's shortcut (`SHORTCUT_HINT.reply`, `extras_key`).
+fn reply_hint() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "⌘⇧R"
+    } else {
+        "Ctrl+Shift+R"
+    }
+}
+
 /// A queued "send later" message of this chat, as the window describes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Queued {
@@ -42,6 +61,9 @@ pub(super) struct Extras {
     /// Where the Reply button shows (where the selection in the chat was let go), and the
     /// text it quotes: taken then, as pressing the button ends the selection.
     pub reply_at: Option<(Point<Pixels>, String)>,
+    /// Where the press that may make a selection in the chat went down (the Reply bar is
+    /// centered between it and where it let go).
+    pub reply_from: Option<Point<Pixels>>,
     /// The images the viewer steps through (pasted ones, or a sent message's), and which.
     viewer: Option<(Vec<std::sync::Arc<Image>>, usize)>,
     later_menu: bool,
@@ -162,6 +184,12 @@ impl ChatView {
             self.reply_from_selection(window, cx);
             return true;
         }
+        // Esc hides the Reply bar (the selection stays).
+        if k.key == "escape" && self.x.reply_at.is_some() {
+            self.x.reply_at = None;
+            cx.notify();
+            return true;
+        }
         false
     }
 
@@ -225,77 +253,119 @@ impl ChatView {
         } else {
             String::new()
         };
-        self.x.reply_at = (!text.trim().is_empty()).then_some((e.position, text));
+        let at = reply_anchor(self.x.reply_from.take(), e.position);
+        self.x.reply_at = (!text.trim().is_empty()).then_some((at, text));
         cx.notify();
     }
 
+    /// The press that may start a selection in the chat.
+    pub(super) fn thread_mouse_down(
+        &mut self,
+        e: &MouseDownEvent,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        self.x.reply_from = Some(e.position);
+    }
+
+    /// Select → Reply (`.chat-reply`): one bar, Reply and "Ask in side chat" behind a
+    /// hairline, centered over the selection and 6px above it (#216).
     pub(super) fn reply_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let at = self.x.reply_at.as_ref()?.0;
         let theme = cx.theme().clone();
+        let (line2, raise) = (theme.input, theme.muted);
+        let pane = &self.pane_id;
+        let half = |id: String, aria: &'static str, icon: &str, label: &'static str| {
+            crate::motion::hover_fill(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .a11y_button(aria)
+                    .h_full()
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+                id,
+                None,
+                raise,
+            )
+            .child(super::ic::ic(icon, 12., theme.foreground))
+            .child(label)
+        };
+        let reply = half(
+            format!("reply-{pane}"),
+            "Reply to the selected text",
+            "Reply",
+            "Reply",
+        )
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(format!("Reply ({})", reply_hint()))
+                .build(window, cx)
+        })
+        .on_click(cx.listener(|this, _, window, cx| this.reply_from_selection(window, cx)));
+        let side = half(
+            format!("ask-side-{pane}"),
+            "Ask about the selected text in a side chat",
+            "SideChat",
+            "Ask in side chat",
+        )
+        .border_l_1()
+        .border_color(line2)
+        .on_click(cx.listener(|this, _, window, cx| {
+            let text = match this.x.reply_at.take() {
+                Some((_, t)) => t,
+                None => TextSelection::selected_text(window, cx),
+            };
+            TextSelection::clear(window, cx);
+            this.ask_side_about(text, window, cx)
+        }));
+        let bar = div()
+            .flex_none()
+            .h(px(28.))
+            .flex()
+            .items_stretch()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(line2)
+            .bg(theme.popover)
+            .overflow_hidden()
+            .shadow(vec![BoxShadow {
+                color: hsla(0., 0., 0., 0.25),
+                offset: point(px(0.), px(4.)),
+                blur_radius: px(14.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+            .text_size(px(12.5))
+            .text_color(theme.foreground)
+            .whitespace_nowrap()
+            .child(reply)
+            .child(side);
+        // GPUI anchors by a corner, not the middle: a frame wider than the bar, centered on
+        // the selection, with the bar in its middle (still snapped inside the window).
         Some(
             deferred(
                 anchored()
-                    .position(at - point(px(0.), px(34.)))
+                    .anchor(Anchor::BottomLeft)
+                    .position(at - point(px(REPLY_FRAME_W / 2.), px(6.)))
                     .snap_to_window_with_margin(px(4.))
-                    .child(crate::motion::rise(
+                    .child(
                         div()
+                            .w(px(REPLY_FRAME_W))
                             .flex()
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("reply-{}", self.pane_id)))
-                                    .a11y_button("Reply")
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.popover)
-                                    .shadow_md()
-                                    .text_sm()
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(theme.secondary))
-                                    .child("↩ Reply")
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.reply_from_selection(window, cx)
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("ask-side-{}", self.pane_id)))
-                                    .a11y_button("Ask in side chat")
-                                    .ml_1()
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(theme.popover)
-                                    .shadow_md()
-                                    .text_sm()
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(theme.secondary))
-                                    .child("Ask in side chat")
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let text = match this.x.reply_at.take() {
-                                            Some((_, t)) => t,
-                                            None => TextSelection::selected_text(window, cx),
-                                        };
-                                        TextSelection::clear(window, cx);
-                                        this.ask_side_about(text, window, cx)
-                                    })),
-                            ),
-                        // `chat-reply-in` 0.18s.
-                        SharedString::from(format!("reply-in-{}", self.pane_id)),
-                        180,
-                        4.,
-                        crate::motion::ui_ease(),
-                    )),
+                            .justify_center()
+                            // `chat-reply-in` 0.18s on the spring: a fade and 2px of rise
+                            // (GPUI has no scale for elements).
+                            .child(crate::motion::rise(
+                                bar,
+                                SharedString::from(format!("reply-in-{pane}")),
+                                180,
+                                2.,
+                                crate::motion::spring(),
+                            )),
+                    ),
             )
             .with_priority(2)
             .into_any_element(),
@@ -1336,8 +1406,10 @@ impl ChatView {
             )
             .children({
                 let (border, mu) = (theme.border, theme.muted_foreground);
-                let body = open.then(|| self.marked(ix, 0, text.to_string(), cx));
-                crate::motion::reveal(format!("{}-think-{id}", self.pane_id), open, || {
+                let fold = format!("{}-think-{id}", self.pane_id);
+                let body = crate::motion::folding(fold.clone(), open)
+                    .then(|| self.marked(ix, 0, text.to_string(), cx));
+                crate::motion::reveal(fold, open, || {
                     div()
                         .pl_3()
                         .border_l_2()

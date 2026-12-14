@@ -407,7 +407,8 @@ impl ChatView {
                 this.list.remeasure_items(ix..ix + 1);
                 cx.notify();
             }));
-        let list = open.then(|| {
+        let fold = format!("{}-files-{id}", self.pane_id);
+        let list = crate::motion::folding(fold.clone(), open).then(|| {
             div()
                 .ml(px(20.))
                 .mt(px(2.))
@@ -419,6 +420,7 @@ impl ChatView {
                 .children(edits.files.iter().map(|f| {
                     let fkey = format!("file:{id}:{}", f.path);
                     let fopen = self.x.opened.contains(&fkey);
+                    let fold = format!("{}-{fkey}", self.pane_id);
                     let row = div()
                         .id(SharedString::from(format!("cfile-{id}-{}", f.path)))
                         .role(Role::Button)
@@ -444,11 +446,11 @@ impl ChatView {
                             this.toggle_opened(&fkey, cx);
                             this.list.remeasure_items(ix..ix + 1);
                         }));
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(row)
-                        .when(fopen, |d| d.child(self.file_diff(&f.steps, cx)))
+                    div().flex().flex_col().child(row).children({
+                        let diff = crate::motion::folding(fold.clone(), fopen)
+                            .then(|| self.file_diff(&f.steps, cx));
+                        crate::motion::reveal(fold, fopen, move || div().children(diff))
+                    })
                 }))
         });
         Some(
@@ -459,11 +461,9 @@ impl ChatView {
                 .text_size(px(12.))
                 .text_color(theme.muted_foreground)
                 .child(div().flex().items_center().gap_3().child(sum).child(go))
-                .children(crate::motion::reveal(
-                    format!("{}-files-{id}", self.pane_id),
-                    open,
-                    move || div().children(list),
-                ))
+                .children(crate::motion::reveal(fold, open, move || {
+                    div().children(list)
+                }))
                 .into_any_element(),
         )
     }
