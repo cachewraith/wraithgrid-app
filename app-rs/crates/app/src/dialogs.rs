@@ -1484,6 +1484,8 @@ pub enum PaletteCommand {
     Race,
     OpenRace(String),
     Fork(String),
+    /// "Save what this chat learned" to its folder's project memory.
+    Learn(String),
     TogglePin(String),
     Settle(String),
     Wake(String),
@@ -1612,6 +1614,7 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::NewPaneAs { .. } => "Chat",
             PaletteCommand::Race | PaletteCommand::OpenRace(_) => "Race",
             PaletteCommand::Fork(_) => "Fork",
+            PaletteCommand::Learn(_) => "Bookmark",
             PaletteCommand::TogglePin(_) => "Pin",
             PaletteCommand::Settle(_) => "Settle",
             PaletteCommand::Wake(_) => "ArrowUp",
@@ -1701,6 +1704,14 @@ fn chat_items(chat: PaletteChat) -> (Vec<Item>, Vec<Item>) {
                 format!("Fork chat: {}", chat.title),
                 "A new chat that carries this conversation on".into(),
                 Does::Command(PaletteCommand::Fork(id.clone())),
+            ),
+        );
+        rows.insert(
+            1,
+            command(
+                format!("Save what this chat learned: {}", chat.title),
+                "Up to 5 project facts into the folder's memory".into(),
+                Does::Command(PaletteCommand::Learn(id.clone())),
             ),
         );
     }
@@ -3644,7 +3655,8 @@ mod tests {
             "A new chat that carries this conversation on"
         );
         assert!(rows[0].action == Does::Command(PaletteCommand::Fork("p1".into())));
-        assert_eq!(rows.len(), 4);
+        assert!(rows[1].action == Does::Command(PaletteCommand::Learn("p1".into())));
+        assert_eq!(rows.len(), 5);
     }
 
     #[test]

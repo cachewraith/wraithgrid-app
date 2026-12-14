@@ -57,6 +57,7 @@ mod fork;
 mod glide;
 mod ic;
 mod jump;
+mod memory;
 mod pickers;
 mod plan;
 pub mod prefs;
@@ -99,6 +100,9 @@ pub struct ChatSetup {
     pub mode: Option<wraithgrid_chat::ChatMode>,
     /// The pane's workspace id: the attach chooser opens where it last did in it (#206).
     pub workspace: String,
+    /// The folder whose project memory the chat starts with (the project's when the chat runs
+    /// in it or one of its worktrees, `memory::memory_folder_for`).
+    pub memory_folder: String,
 }
 
 pub enum ChatViewEvent {
@@ -160,6 +164,9 @@ pub enum ChatViewEvent {
     Rewound,
     /// "Race this prompt" with what is in the box.
     Race(String),
+    /// "Start fresh with memory": a new chat in this chat's folder and account (after what
+    /// this one learned was saved).
+    StartFresh,
 }
 
 /// The `/`, `$` or `@` menu over the composer (`SlashMenu`): its items, the sigil that opened
@@ -282,6 +289,8 @@ pub struct ChatView {
     turn_files: HashMap<String, Option<std::rc::Rc<files::TurnEdits>>>,
     /// The first screen's git facts for the folder (`first.rs`).
     first: first::FirstState,
+    /// Project memory: Remember notes, the context meter, Start fresh (`memory.rs`).
+    mem: memory::MemoryUi,
     _events: Option<Task<()>>,
     _save: Option<Task<()>>,
     _files: Option<Task<()>>,
@@ -367,6 +376,7 @@ impl ChatView {
             drafts: drafts::Drafts::default(),
             turn_files: HashMap::new(),
             first: first::FirstState::default(),
+            mem: memory::MemoryUi::default(),
             _events: None,
             _save: None,
             _files: None,
@@ -529,7 +539,15 @@ impl ChatView {
             model: s.model.clone(),
             effort: s.effort.clone(),
             mode: s.mode,
+            memory: None,
+            memory_file: None,
         };
+        // Project memory (Settings → Chat): claude takes it on every start (its system prompt
+        // is the process's), codex and agy only for a new conversation (the adapters decide).
+        let (memory, memory_file) =
+            crate::project_memory::for_start(&s.memory_folder, prefs::get().project_memory);
+        launch.options.memory = memory;
+        launch.options.memory_file = memory_file;
         let (session, rx) = ChatSession::start(launch, adapter).map_err(|e| e.to_string())?;
         // The receiver is blocking: a thread hands events to the UI.
         let (tx, mut events) = futures::channel::mpsc::unbounded::<ChatEvent>();
@@ -577,6 +595,7 @@ impl ChatView {
             }
             // A new turn: the last one's error line has had its say.
             ChatEvent::Busy { busy: true } => self.error = None,
+            ChatEvent::Context { tokens, window } => self.mem.context = Some((*tokens, *window)),
             ChatEvent::Text { .. } => self.x.text_at = now_ms(),
             ChatEvent::Exit {
                 code,
@@ -603,6 +622,9 @@ impl ChatView {
         }
         if self.thread.status() != before.1 {
             cx.emit(ChatViewEvent::Status(self.thread.status()));
+        }
+        if let ChatEvent::TurnEnd { error, .. } = e {
+            self.learned(error.as_deref(), cx);
         }
         self.ensure_tick(cx);
         self.schedule_save(cx);
@@ -699,6 +721,18 @@ impl ChatView {
                 description: "Ask a side question in a separate chat beside this one".into(),
                 argument_hint: "<question>".into(),
                 aliases: vec!["btw".into()],
+                group: wraithgrid_chat::slash::SlashGroup::App,
+                source: None,
+                sigil: '/',
+            },
+        );
+        all.insert(
+            at + 1,
+            SlashItem {
+                name: "remember".into(),
+                description: "Save a note to this folder's memory; new chats start with it".into(),
+                argument_hint: "<note>".into(),
+                aliases: Vec::new(),
                 group: wraithgrid_chat::slash::SlashGroup::App,
                 source: None,
                 sigil: '/',
@@ -1211,6 +1245,17 @@ impl ChatView {
             self.voice_cancel(cx);
         }
         let typed = self.composer.read(cx).value().trim().to_string();
+        // `/remember <note>`: a note in the folder's memory; nothing goes to the CLI.
+        if let Some(note) = wraithgrid_core::memory::remember_command(&typed) {
+            if note.is_empty() {
+                self.error = Some("Write the note after /remember.".into());
+                return cx.notify();
+            }
+            self.set_box(String::new(), None, window, cx);
+            self.clear_draft();
+            self.menu = None;
+            return self.remember(&note, cx);
+        }
         // `/side <question>` and `/btw`: asked in the side chat, not here (`sideCommand`).
         if self.images.is_empty() {
             let full = self.x.take_message_preview(&typed);
@@ -1649,6 +1694,7 @@ impl Render for ChatView {
         self.sync_plan();
         self.sync_find(cx);
         self.sync_first_box(cx);
+        self.sync_memory();
         let question = self.question_card(window, cx);
         let viewer = self.image_viewer(window, cx);
         let empty = self.thread.items.is_empty();
@@ -1684,6 +1730,7 @@ impl Render for ChatView {
                     .children(question)
                     .children(self.approval_bar(cx))
                     .children(self.stopped_bar(cx))
+                    .children(self.memory_line(cx))
                     .child(self.composer_box(window, cx)),
             );
         let find = self.find_bar(window, cx);
@@ -2066,6 +2113,7 @@ impl ChatView {
                             .gap_1()
                             .child(self.choices_row(cx))
                             .child(div().flex_1())
+                            .children(self.memory_meter(cx))
                             // `.cc-folder`: 12.5px `--fa`, the whole path as its tooltip.
                             .children(folder.map(|f| {
                                 let tip: SharedString = f.clone().into();

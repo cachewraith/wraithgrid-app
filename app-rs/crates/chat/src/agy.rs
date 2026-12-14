@@ -199,6 +199,9 @@ pub struct AgyAdapter {
     taken: usize,
     /// The model init named, for the usage record.
     model: Option<String>,
+    /// Project memory, put ahead of the first message of a new conversation (agy has no
+    /// system prompt option); taken when sent.
+    memory: Option<String>,
 }
 
 impl Default for AgyAdapter {
@@ -214,6 +217,7 @@ impl AgyAdapter {
             mode: ChatMode::Default,
             taken: 0,
             model: None,
+            memory: None,
         }
     }
 
@@ -338,6 +342,7 @@ impl ChatAdapter for AgyAdapter {
             .mode
             .filter(|m| AGY_MODES.contains(m))
             .unwrap_or(ChatMode::Default);
+        self.memory = o.memory.clone().filter(|_| o.is_new());
         let mut args: Vec<String> = [
             "--print=",
             "--input-format",
@@ -386,7 +391,8 @@ impl ChatAdapter for AgyAdapter {
             })
             .collect::<Vec<_>>()
             .join(" ");
-        let content = [text, refs.as_str()]
+        let memory = self.memory.take().unwrap_or_default();
+        let content = [memory.as_str(), text, refs.as_str()]
             .into_iter()
             .filter(|x| !x.is_empty())
             .collect::<Vec<_>>()

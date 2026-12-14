@@ -1,5 +1,6 @@
 //! Generated from `src/renderer/components/icons.tsx` (the React app's stroke icons):
-//! each icon's SVG body in a 16×16 viewBox. Regenerate rather than edit by hand.
+//! each icon's SVG body in a 16×16 viewBox. Regenerate rather than edit by hand. Icons the
+//! React app never had (after #211) follow `Skip`, in the same stroke style.
 
 /// The body of React's `Icon<name>`.
 pub fn react_icon(name: &str) -> Option<&'static str> {
@@ -158,6 +159,7 @@ pub fn react_icon(name: &str) -> Option<&'static str> {
         "Shield" => r##"<path d="M8 2.3l4.8 1.8v3.6c0 3-2 5-4.8 6-2.8-1-4.8-3-4.8-6V4.1z" />"##,
         "Pencil" => r##"<path d="M3 13l.8-3.2L10.6 3l2.4 2.4-6.8 6.8z-m9.4 4.2l2.4 2.4" />"##,
         "Skip" => r##"<path d="M3.5 4l4 4-4 4M8.5 4l4 4-4 4" />"##,
+        "Bookmark" => r##"<path d="M4.5 2.5h7v11L8 11l-3.5 2.5z" />"##,
         _ => return None,
     })
 }
@@ -243,4 +245,5 @@ pub const NAMES: &[&str] = &[
     "Shield",
     "Pencil",
     "Skip",
+    "Bookmark",
 ];

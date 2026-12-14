@@ -3,8 +3,9 @@
 //! named by `WRAITHGRID_CHAT_SCRIPT_PANE` (every chat when unset). Commands: `find=<text>`,
 //! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
 //! saved as a document, `docx`/`md` too), `quote=<text>`, `files` (the last
-//! turn's files and their diffs open), `approve`, `deny`, `focus` (the box), and `key=<keystroke>` (`ctrl-f`,
-//! `enter`, `escape`: pressed in the window).
+//! turn's files and their diffs open), `approve`, `deny`, `focus` (the box), `learn` ("Save what
+//! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer), and
+//! `key=<keystroke>` (`ctrl-f`, `enter`, `escape`: pressed in the window).
 
 use std::time::Duration;
 
@@ -95,6 +96,17 @@ impl ChatView {
                         self.x.opened.insert(format!("file:{id}:{f}"));
                     }
                     self.list.remeasure_items(ix..ix + 1);
+                }
+            }
+            "learn" => self.save_learned(false, window, cx),
+            "fresh" => self.save_learned(true, window, cx),
+            "remember" => {
+                let last = self.thread.items.iter().rev().find_map(|i| match i {
+                    ChatItem::Assistant { text, .. } => Some(text.clone()),
+                    _ => None,
+                });
+                if let Some(text) = last {
+                    self.remember(&text, cx);
                 }
             }
             "approve" | "deny" => {

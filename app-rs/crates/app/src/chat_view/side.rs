@@ -172,6 +172,8 @@ impl SideChat {
             model: s.model.clone(),
             effort: s.effort.clone(),
             mode: s.mode,
+            // A side chat carries the chat's own conversation; no project memory.
+            ..ArgsOptions::default()
         };
         let (session, rx) = ChatSession::start(launch, adapter).map_err(|e| e.to_string())?;
         let (tx, mut events) = futures::channel::mpsc::unbounded::<ChatEvent>();

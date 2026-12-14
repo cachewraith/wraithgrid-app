@@ -112,6 +112,46 @@ impl Shell {
         Some(id)
     }
 
+    /// "Start fresh with memory": a new chat beside `pane_id`, same folder, account, model,
+    /// effort and mode, with no transcript; it starts with the folder's project memory (what
+    /// the old chat learned was saved to it first). The old chat stays as it is.
+    pub(super) fn start_fresh(&mut self, pane_id: &str, cx: &mut Context<Self>) -> Option<String> {
+        let c = self.config();
+        let (ws, pane) = c
+            .workspaces
+            .iter()
+            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))?;
+        if pane.view != PaneView::Chat {
+            return None;
+        }
+        let (ws_id, account, cwd, args) = (
+            ws.id.clone(),
+            pane.account_id.clone(),
+            pane.cwd.clone(),
+            pane.args.clone(),
+        );
+        let (model, effort, mode) = (pane.model.clone(), pane.effort, pane.chat_mode);
+        if self.config().active_workspace != ws_id {
+            self.select_workspace(ws_id.clone(), cx);
+        }
+        let id = self.add_pane(Some(ws_id), account, cwd, args, false, true, cx);
+        let fid = id.clone();
+        self.update(cx, |c| {
+            if let Some(p) = c
+                .workspaces
+                .iter_mut()
+                .flat_map(|w| w.panes.iter_mut())
+                .find(|p| p.id == fid)
+            {
+                p.model = model;
+                p.effort = effort;
+                p.chat_mode = mode;
+            }
+        });
+        cx.notify();
+        Some(id)
+    }
+
     /// Read aloud for a chat's answer, at Settings' speed.
     pub(super) fn read_aloud(&mut self, key: String, md: &str, cx: &mut Context<Self>) {
         let rate = crate::reader::read_rate(&self.config().settings.prefs);
