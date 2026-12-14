@@ -152,7 +152,7 @@ pub fn mono(cx: &App) -> SharedString {
 }
 
 /// A pane's terminal tells the window when something was sent (Enter), so the pane has a
-/// conversation to continue next time (`hasConversation`).
+/// conversation to continue next time (`hasConversation`), and what its program asked for.
 pub enum TerminalEvent {
     Submitted,
     /// The program asked for a notification (OSC 9 / 777 / 99): the window shows it as a
@@ -162,7 +162,7 @@ pub enum TerminalEvent {
         body: String,
     },
     /// The program rang the bell (BEL). The terminal flashes or sounds it itself (Settings →
-    /// Terminal bell); this lets the window add its own (an OS notification, #259).
+    /// Terminal bell); the window does nothing more with it today.
     Bell,
 }
 /// Fallbacks after the Settings font, until one is bundled (`WRAITHGRID_FONT` overrides).

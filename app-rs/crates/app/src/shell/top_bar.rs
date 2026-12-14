@@ -197,6 +197,7 @@ impl Shell {
                 div()
                     .id("top-back")
                     .a11y_button(format!("Back to {}", ws.name))
+                    .tab_ring(p.acct)
                     .occlude()
                     .h(z(34.))
                     .px(z(8.))
@@ -223,6 +224,7 @@ impl Shell {
                 right.push(
                     super::ui_btn("top-open-chats", super::BtnKind::Plain, &p)
                         .a11y_button(format!("Open chats ({})", ws.panes.len()))
+                        .tab_ring(p.acct)
                         .child("Open chats")
                         .child(
                             div()
@@ -284,6 +286,7 @@ impl Shell {
             right.push(
                 super::ui_btn("top-unzoom", super::BtnKind::Primary, &p)
                     .a11y_button(tip.clone())
+                    .tab_ring(p.acct)
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .child(glyph(
                         Glyph::Unzoom,
@@ -359,6 +362,7 @@ impl Shell {
         div()
             .id("top-project")
             .a11y_button(format!("{name} project page"))
+            .tab_ring(p.acct)
             .occlude()
             .flex_none()
             .h(z(30.))
@@ -402,6 +406,7 @@ impl Shell {
             div()
                 .id("top-hidden")
                 .a11y_button(format!("Show {hidden} hidden panes"))
+                .tab_ring(p.acct)
                 .occlude()
                 .flex_none()
                 .h(z(22.))
@@ -449,6 +454,7 @@ impl Shell {
             let on = current == Some(pr);
             seg(SharedString::from(format!("preset-{}", pr.slots())), on)
                 .a11y_toggle(pr.label(), on)
+                .tab_ring(p.acct)
                 .tooltip(move |window, cx| Tooltip::new(pr.label()).build(window, cx))
                 .child(glyph(
                     preset_glyph(pr),
@@ -475,6 +481,7 @@ impl Shell {
                     .child(
                         seg("top-zoom".into(), false)
                             .a11y_button(tip.clone())
+                            .tab_ring(p.acct)
                             .when(!any, |d| d.opacity(0.4))
                             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                             .child(glyph(Glyph::Zoom, 16., p.mu, p.bg))
@@ -502,6 +509,7 @@ impl Shell {
         div()
             .id(id)
             .a11y_button("More")
+            .tab_ring(p.acct)
             .occlude()
             .flex_none()
             .size(z(30.))
@@ -656,6 +664,7 @@ impl Shell {
         div()
             .id("top-usage")
             .a11y_toggle(label, on)
+            .tab_ring(p.acct)
             .occlude()
             .flex_none()
             .h(z(26.))

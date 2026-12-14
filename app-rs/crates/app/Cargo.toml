@@ -49,6 +49,12 @@ embed-resource = "=3.0.12"
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"
 
+# The tray icon on macOS and Windows (#259): the crate Tauri's tray is built on; the icon is
+# scaled from build/icon.png.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+tray-icon = { version = "=0.24.2", default-features = false }
+png = "=0.17.16"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # The preview's screenshot for Annotate (#195): the system webview wry builds on.
 webkit2gtk = "=2.0.1"

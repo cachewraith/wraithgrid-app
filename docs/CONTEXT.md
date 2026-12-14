@@ -55,7 +55,7 @@ static C runtime).
   `chat_view.rs` + `chat_view/` (transcript, steps, pickers, composer extras, export, voice, web),
   `terminal.rs` (alacritty grid + own element; host output parsed on the reader thread),
   `runtime.rs` (PATH, host connection, pane router), `settings/`, `accounts_view/`, `changes/`,
-  `dialogs/`, `preview_view/` (wry webview, `annotate.rs` + `assets/annotate-picker.js`),
+  `dialogs/`, `chat_view/cards.rs` (tool/approval/question cards shared with the side chat), `terminal/` (osc, links, mouse), `shell/{live_bars,areas,actions_button}.rs`, `preview_view/` (wry webview, `annotate.rs` + `assets/annotate-picker.js`),
   `about_view.rs` (release notes, updates), `cloud.rs` + `auth_gate.rs` (account, sign-in gate),
   `project_memory.rs` + `chat_view/memory.rs` + `project_sections/memory.rs` (project memory),
   `web_access.rs` (relay), `page.rs`/`theme.rs`/`motion.rs`/`icons.rs` (look), `assets/` (fonts,
@@ -157,5 +157,5 @@ static C runtime).
 - #211 done on chore/remove-ts-electron-tauri-20261214 (2026-12-14): repo is Rust only; tag
   `react-reference-2.16` = the last commit with the React app (push it with the branch).
 - GPUI issues #203–#219, #221 on feat/issues-203-218-20261214 (not yet on main); #220 parity pass
-  done for small/medium gaps, larger ones are #222–#259.
+  done for small/medium gaps, larger ones are #222–#259 (20 done on main 2026-12-14; see TODO).
 - v2.17.0 (2026-12-14): the GPUI app ships (bridge release from Tauri 2.16 / Electron, #200).

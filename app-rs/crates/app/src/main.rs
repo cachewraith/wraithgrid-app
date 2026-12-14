@@ -127,6 +127,7 @@ fn main() {
                     shell.updated_to = Some(runtime::APP_VERSION.to_string());
                 }
                 shell.listen_for_commands(cx);
+                shell.listen_for_notice_clicks(cx);
                 shell.check_updates_on_launch(cx);
                 shell.start_usage(cx);
                 if let Some(rx) = second_launches {
@@ -149,8 +150,13 @@ fn main() {
                 }
             })
             .detach();
-            open_main_window(shell, cx);
-            cx.activate(true);
+            // Settings → Start in tray (`startInTray`): only the icon at launch (#259).
+            if shell.read(cx).starts_in_tray() {
+                shell.update(cx, |s, cx| s.start_in_tray(cx));
+            } else {
+                open_main_window(shell, cx);
+                cx.activate(true);
+            }
         });
 }
 

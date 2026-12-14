@@ -54,6 +54,7 @@ use icons::{glyph, small, z, Glyph};
 mod account;
 mod actions_button;
 mod alerts;
+mod areas;
 mod auto_switch;
 mod bench;
 mod drawer;
@@ -65,6 +66,7 @@ mod grid_motion;
 mod handoff;
 mod icons;
 mod later;
+mod live_bars;
 mod machines;
 mod menu;
 mod pane_bars;
@@ -201,6 +203,8 @@ pub struct Shell {
     /// The Actions button's menu, while open (#226).
     actions_menu: actions_button::ActionsMenu,
     sidebar: sidebar::SidebarState,
+    /// F6's areas without a view of their own (#231).
+    areas: areas::Areas,
     /// usage.json, shared with the poll; and the latest limits per account.
     usage: Arc<std::sync::Mutex<wraithgrid_usage::store::UsageStore>>,
     limits: std::collections::BTreeMap<String, wraithgrid_usage::model::AccountLimits>,
@@ -250,6 +254,8 @@ pub struct Shell {
     drawer_grips: HashMap<String, FocusHandle>,
     /// In-app notes in the window's corner (#222, `toasts.rs`).
     toasts: toasts::Toasts,
+    /// Sign-in alerts, notification clicks, the terminal bell, Start in tray (#259).
+    notices: alerts::Notices,
 }
 
 impl Shell {
@@ -327,6 +333,7 @@ impl Shell {
             git_menu: None,
             actions_menu: Default::default(),
             sidebar: Default::default(),
+            areas: Default::default(),
             usage: Arc::new(std::sync::Mutex::new(
                 wraithgrid_usage::store::UsageStore::new(
                     wraithgrid_usage::store::UsageStoreDeps::new(
@@ -366,6 +373,7 @@ impl Shell {
             drawer_drag: None,
             drawer_grips: HashMap::new(),
             toasts: Default::default(),
+            notices: Default::default(),
         }
     }
 
@@ -374,8 +382,12 @@ impl Shell {
         if self.blocked.is_some() {
             return;
         }
-        cx.observe_window_activation(window, |this, window, _| {
-            this.window_active = window.is_window_active()
+        cx.observe_window_activation(window, |this, window, cx| {
+            let was = std::mem::replace(&mut this.window_active, window.is_window_active());
+            // Back to the front: the live checks, if the last ones are old enough (#224).
+            if this.window_active && !was {
+                this.live_round(wraithgrid_core::live::Trigger::Focus, cx);
+            }
         })
         .detach();
         cx.observe_window_appearance(window, |this, window, cx| {
@@ -488,6 +500,7 @@ impl Shell {
                 self.alert(id, crate::sounds::NotifyKind::Finished, cx);
             }
         }
+        self.login_alerts(cx);
     }
 
     /// Is the user looking at this pane right now? Then no notification is needed.
@@ -548,7 +561,8 @@ impl Shell {
         }
     }
 
-    fn notify_pane(&self, pane_id: &str, asks: bool, cx: &mut Context<Self>) {
+    fn notify_pane(&self, pane_id: &str, kind: crate::sounds::NotifyKind, cx: &mut Context<Self>) {
+        use crate::sounds::NotifyKind;
         let c = self.config();
         let Some((ws, pane)) = c
             .workspaces
@@ -568,19 +582,23 @@ impl Shell {
             .spec()
             .bin;
         let place = format!("{} · {}", pane_label(c, pane), ws.name);
-        let (title, body) = if asks {
-            (
+        let (title, body) = match kind {
+            NotifyKind::Approval => (
                 format!("{place} needs approval"),
                 format!("{bin} is waiting for your answer."),
-            )
-        } else {
-            (
+            ),
+            NotifyKind::Login => (
+                format!("{place} needs a login"),
+                format!("{bin} is signed out."),
+            ),
+            _ => (
                 format!("{place} is done"),
                 format!("{bin} finished and is waiting for you."),
-            )
+            ),
         };
+        // A click shows the pane (`alerts::notice_target`).
         cx.show_system_notification(SystemNotification {
-            tag: pane_id.to_string().into(),
+            tag: alerts::pane_tag(pane_id).into(),
             title: title.into(),
             body: body.into(),
             actions: vec![],
@@ -2304,11 +2322,19 @@ impl Shell {
         }
     }
 
-    /// `launch`: a newer release is also announced through the OS, once per version.
-    pub(crate) fn check_updates(&mut self, launch: bool, cx: &mut Context<Self>) {
+    /// `background` (at launch, the live checks): a newer release is also announced through
+    /// the OS, once per version, as Settings → Update alerts, the window and the quiet hours
+    /// allow (`alertPlan`, #259); a check from About never is.
+    pub(crate) fn check_updates(&mut self, background: bool, cx: &mut Context<Self>) {
         self.update = UpdateState::Checking;
         // The beta channel is chosen in Settings (`prefs.channel`).
         let beta = wraithgrid_core::prefs::text(&self.config().settings.prefs, "channel") == "beta";
+        let launch = background
+            && crate::sounds::may_notify_update(
+                &crate::sounds::prefs(&self.config().settings.prefs),
+                crate::sounds::local_minutes(),
+                self.window_active,
+            );
         self._update_task = Some(cx.spawn(async move |this, cx| {
             let (result, notice) = cx
                 .background_spawn(async move {
@@ -3516,7 +3542,7 @@ impl Shell {
                 TerminalEvent::Notice { title, body } => {
                     this.pane_notice(&submitted, title, body, cx)
                 }
-                // The terminal flashes or sounds it itself; an OS notice for it is #259's.
+                // The terminal flashes or sounds it itself (Settings → Terminal bell).
                 TerminalEvent::Bell => {}
             },
         )
@@ -4429,8 +4455,9 @@ impl Shell {
             }
             Action::Shortcut(ShortcutId::NewChat) => self.new_chat_like_focused(window, cx),
             Action::Shortcut(ShortcutId::NextApproval) => self.reveal_next_approval(window, cx),
-            // Commands from the Tauri app's keymap that this app doesn't run yet (F6 / Shift+F6:
-            // focus the next / previous area).
+            Action::Shortcut(ShortcutId::FocusNext) => self.cycle_focus(true, window, cx),
+            Action::Shortcut(ShortcutId::FocusPrev) => self.cycle_focus(false, window, cx),
+            // Commands from the Tauri app's keymap that this app doesn't run yet.
             Action::Shortcut(_) => {}
         }
     }
@@ -5148,12 +5175,63 @@ impl Shell {
                 g
             }
         };
+        // The window can still be moved and closed while signed out (`.auth-top`: a 40px drag
+        // strip with our window buttons); close asks as it does signed in.
+        let controls = self.control_group(window, cx);
+        let quit = match &self.modal {
+            Some(Modal::Quit(q)) => Some(self.modal_overlay(q.clone().into_any_element(), cx)),
+            _ => None,
+        };
         Some(
             div()
+                .id("auth")
                 .size_full()
+                .relative()
+                .flex()
+                .flex_col()
+                .bg(cx.theme().background)
                 .font_family(crate::fonts::UI)
-                .child(gate)
+                .child(
+                    self.drag_area(div().id("auth-top"))
+                        .h(px(40.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .px(px(6.))
+                        .children(controls),
+                )
+                .child(div().flex_1().min_h(px(0.)).child(gate))
+                .children(quit)
                 .into_any_element(),
+        )
+    }
+
+    /// The dimmed layer a dialog rises in on; a click outside closes it.
+    fn modal_overlay(&self, modal: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        crate::motion::animate(
+            div()
+                .id("overlay")
+                .absolute()
+                .inset_0()
+                .flex()
+                .justify_center()
+                .pt(px(64.))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.close_modal(window, cx)),
+                )
+                .child(
+                    div()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        // `pol-pop`: a dialog rises in over 0.22s.
+                        .child(crate::motion::rise_in(modal, "modal", 220, 6.)),
+                ),
+            // `.scrim` fades in over 0.18s.
+            "overlay-in",
+            180,
+            crate::motion::ui_ease(),
+            |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
         )
     }
 }
@@ -5244,7 +5322,7 @@ impl Render for Shell {
         self.sync_preview_visibility(&on_screen, cx);
         let strip = self.frame_strip(window, cx);
         let top_row = self.top_row(window, cx);
-        let update_bar = self.update_bar(cx);
+        let update_bar = self.live_bars(window, cx);
         let grid = self.grid(window, cx);
         // A page (Settings, Usage, Running…) rises in as it opens (`refresh-rise`, 180ms
         // ui-ease, 4px); the panes don't move.
@@ -5265,7 +5343,7 @@ impl Render for Shell {
         let utility_menu = self.utility_menu_layer(window, cx);
         // Off unless Settings turns it on (`statusBar`, off by default as in the Tauri app).
         let status_bar = wraithgrid_core::prefs::flag(&self.config().settings.prefs, "statusBar")
-            .then(|| self.status_bar(cx).into_any_element());
+            .then(|| self.status_bar(window, cx).into_any_element());
         let sidebar = self.sidebar(window, cx).into_any_element();
         let changes = self
             .changes
@@ -5444,32 +5522,7 @@ impl Render for Shell {
             .children(drag_ghost)
             .children(badge)
             .children(toasts)
-            .when_some(modal, |d, modal| {
-                d.child(crate::motion::animate(
-                    div()
-                        .id("overlay")
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .justify_center()
-                        .pt(px(64.))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| this.close_modal(window, cx)),
-                        )
-                        .child(
-                            div()
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                // `pol-pop`: a dialog rises in over 0.22s.
-                                .child(crate::motion::rise_in(modal, "modal", 220, 6.)),
-                        ),
-                    // `.scrim` fades in over 0.18s.
-                    "overlay-in",
-                    180,
-                    crate::motion::ui_ease(),
-                    |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
-                ))
-            })
+            .when_some(modal, |d, modal| d.child(self.modal_overlay(modal, cx)))
             .children(self.web_request_dialog(cx))
             .children(bench::frame_probe())
             .into_any_element()
@@ -5685,8 +5738,10 @@ impl Shell {
         };
         // Inside the sheet, after a hairline inset from its ends (`.work > .dp::before`).
         let hair = theme.foreground.opacity(0.08);
+        let area = self.changes_focus(cx);
         div()
             .id("changes-panel")
+            .track_focus(&area)
             .relative()
             .w(px(width))
             .h_full()

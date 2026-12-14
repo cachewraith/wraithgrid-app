@@ -42,8 +42,8 @@ pub fn record_launch() -> Option<String> {
 }
 
 /// After every check that reached GitHub: keeps the latest release's notes for after the
-/// update; a launch check that found a newer release returns the OS notice to show, once per
-/// version (`update-notify.ts`).
+/// update; a check allowed to alert (`launch`, see `Shell::check_updates`) that found a newer
+/// release returns the OS notice to show, once per version (`update-notify.ts`).
 pub fn after_check(result: &CheckResult, launch: bool) -> Option<(String, String)> {
     let (CheckResult::Available { latest, .. } | CheckResult::Current { latest, .. }) = result
     else {

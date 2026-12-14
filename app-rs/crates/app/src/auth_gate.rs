@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use crate::a11y::A11y as _;
 use crate::cloud::Cloud;
-use gpui_kit::base::{OtpEvent, OtpInput, OtpState};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -73,13 +72,68 @@ pub fn code_complete(code: &str) -> bool {
     code.len() == OTP_LENGTH && code.chars().all(|c| c.is_ascii_digit())
 }
 
-/// What may be pasted into the code: digits only, at most six ("123 456" → "123456").
-pub fn clean_code(input: &str) -> String {
-    input
-        .chars()
-        .filter(char::is_ascii_digit)
-        .take(OTP_LENGTH)
-        .collect()
+/// The emailed code, one slot per box (`Digits` in `auth-forms.ts`).
+pub type Digits = [Option<char>; OTP_LENGTH];
+
+pub fn joined(digits: &Digits) -> String {
+    digits.iter().flatten().collect()
+}
+
+pub fn full(digits: &Digits) -> bool {
+    digits.iter().all(Option::is_some)
+}
+
+/// Typed or pasted text into the boxes from box `at` (`fillDigits`): digits only, typing over
+/// a filled box replaces it; a whole code (six digits or more) always fills every box from
+/// the first. Returns the boxes and the box to focus next.
+pub fn fill_digits(digits: &Digits, at: usize, text: &str) -> (Digits, usize) {
+    let chars: Vec<char> = text.chars().filter(char::is_ascii_digit).collect();
+    let mut next = *digits;
+    let at = at.min(OTP_LENGTH - 1);
+    if chars.is_empty() {
+        return (next, at);
+    }
+    if chars.len() >= OTP_LENGTH {
+        for (slot, c) in next.iter_mut().zip(&chars) {
+            *slot = Some(*c);
+        }
+        return (next, OTP_LENGTH - 1);
+    }
+    let mut i = at;
+    for c in chars {
+        if i >= OTP_LENGTH {
+            break;
+        }
+        next[i] = Some(c);
+        i += 1;
+    }
+    (next, i.min(OTP_LENGTH - 1))
+}
+
+/// Backspace (`eraseDigit`): clears this box, or, when it is already empty, the one before
+/// (and goes there).
+pub fn erase_digit(digits: &Digits, at: usize) -> (Digits, usize) {
+    let mut next = *digits;
+    let at = at.min(OTP_LENGTH - 1);
+    if next[at].is_some() {
+        next[at] = None;
+        return (next, at);
+    }
+    let back = at.saturating_sub(1);
+    next[back] = None;
+    (next, back)
+}
+
+/// `otp-shake` (0.3s): 0 → −4px at 25% → +4px at 75% → 0, at `t` in 0..1.
+pub fn shake_x(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    if t < 0.25 {
+        -16. * t
+    } else if t < 0.75 {
+        -4. + 16. * (t - 0.25)
+    } else {
+        4. - 16. * (t - 0.75)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -157,9 +211,14 @@ pub struct AuthGate {
     email: Entity<InputState>,
     password: Entity<InputState>,
     confirm: Entity<InputState>,
-    otp: Entity<OtpState>,
+    /// The six code boxes (`OtpInput`): their digits, the box with the caret, its focus.
+    digits: Digits,
+    at: usize,
+    otp: FocusHandle,
     show_password: bool,
     code_bad: bool,
+    /// Bumped on every refused code, so the boxes shake once each time.
+    refused: u32,
     /// The reset code that passed step 2, used again by step 3.
     reset_code: String,
     busy: bool,
@@ -187,7 +246,7 @@ impl AuthGate {
         let email = cx.new(|cx| InputState::new(window, cx).placeholder("you@example.com"));
         let password = field(true, window, cx);
         let confirm = field(true, window, cx);
-        let otp = cx.new(|cx| OtpState::new(OTP_LENGTH, window, cx));
+        let otp = cx.focus_handle();
         let enter = |this: &mut Self,
                      _: &Entity<InputState>,
                      e: &InputEvent,
@@ -202,23 +261,10 @@ impl AuthGate {
                 _ => {}
             }
         };
-        let mut subs: Vec<Subscription> = [&name, &email, &password, &confirm]
+        let subs: Vec<Subscription> = [&name, &email, &password, &confirm]
             .into_iter()
             .map(|f| cx.subscribe_in(f, window, enter))
             .collect();
-        subs.push(
-            cx.subscribe_in(&otp, window, |this, _, e: &OtpEvent, window, cx| {
-                match e {
-                    OtpEvent::Change => {
-                        this.code_bad = false;
-                        cx.notify();
-                    }
-                    // The boxes send by themselves once all six digits are in.
-                    OtpEvent::Complete => this.submit(window, cx),
-                    _ => {}
-                }
-            }),
-        );
         window.focus(&email.focus_handle(cx), cx);
         let c = cloud.clone();
         // Google / GitHub show only when the server has them set up (none offline).
@@ -236,9 +282,12 @@ impl AuthGate {
             email,
             password,
             confirm,
+            digits: [None; OTP_LENGTH],
+            at: 0,
             otp,
             show_password: false,
             code_bad: false,
+            refused: 0,
             reset_code: String::new(),
             busy: false,
             error: None,
@@ -261,13 +310,18 @@ impl AuthGate {
         self.text(&self.email, cx).trim().to_string()
     }
 
-    fn code(&self, cx: &App) -> String {
-        self.otp.read(cx).value().to_string()
+    fn code(&self) -> String {
+        joined(&self.digits)
     }
 
-    fn clear_code(&mut self, bad: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.otp.update(cx, |o, cx| o.set_value("", window, cx));
+    /// Fresh boxes, the caret in the first; `bad` draws them red and shakes them once.
+    fn clear_code(&mut self, bad: bool) {
+        self.digits = [None; OTP_LENGTH];
+        self.at = 0;
         self.code_bad = bad;
+        if bad {
+            self.refused += 1;
+        }
     }
 
     /// To another screen: passwords and the code cleared, the first field focused.
@@ -287,10 +341,10 @@ impl AuthGate {
             f.update(cx, |f, cx| f.set_value("", window, cx));
         }
         self.set_shown(false, window, cx);
-        self.clear_code(bad, window, cx);
+        self.clear_code(bad);
         let focus = match next {
             Screen::SignUp => self.name.focus_handle(cx),
-            Screen::Verify | Screen::ResetCode => self.otp.focus_handle(cx),
+            Screen::Verify | Screen::ResetCode => self.otp.clone(),
             Screen::ResetPassword => self.password.focus_handle(cx),
             Screen::SignIn | Screen::Forgot => self.email.focus_handle(cx),
         };
@@ -338,7 +392,7 @@ impl AuthGate {
         let mail = self.mail(cx);
         let password = self.text(&self.password, cx);
         let confirm = self.text(&self.confirm, cx);
-        let code = self.code(cx);
+        let code = self.code();
         let need_code = || format!("Enter the {OTP_LENGTH}-digit code.");
         let (problem, call): (Option<String>, Call) = match self.screen {
             Screen::SignIn => (
@@ -454,7 +508,8 @@ impl AuthGate {
             }
             (Call::Resend { email, .. }, Ok(())) => {
                 self.start_wait(cx);
-                self.clear_code(false, window, cx);
+                self.clear_code(false);
+                window.focus(&self.otp, cx);
                 self.notice = Some(format!("We sent a new code to {email}."));
             }
             (_, Err(e)) if e.code == "email_not_verified" => {
@@ -483,7 +538,8 @@ impl AuthGate {
             }
             (_, Err(e)) => {
                 if CODE_ERRORS.contains(&e.code.as_str()) {
-                    self.clear_code(true, window, cx);
+                    self.clear_code(true);
+                    window.focus(&self.otp, cx);
                 }
                 self.error = Some(e.message);
             }
@@ -524,37 +580,103 @@ impl AuthGate {
         cx.notify();
     }
 
-    /// Ctrl/Cmd+V on the boxes: a pasted code fills them all.
-    fn paste_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
-            return;
-        };
-        let code = clean_code(&text);
-        if code.is_empty() {
-            return;
+    /// New boxes from typing, Backspace or a paste: the caret moves, a red code turns
+    /// normal, and filling the last empty box sends the code (`onComplete`).
+    fn apply_code(
+        &mut self,
+        (digits, at): (Digits, usize),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let was_full = full(&self.digits);
+        if digits != self.digits {
+            self.code_bad = false;
+            self.error = None;
         }
-        self.otp
-            .update(cx, |o, cx| o.set_value(code.clone(), window, cx));
-        self.code_bad = false;
-        if code_complete(&code) {
+        self.digits = digits;
+        self.at = at;
+        cx.notify();
+        if !was_full && full(&self.digits) {
             self.submit(window, cx);
         }
-        cx.notify();
+    }
+
+    /// Keys on the boxes (`OtpInput` `onKey`): digits fill from the caret, Backspace clears
+    /// in place, ←/→ (and Home/End) move, Ctrl/Cmd+V pastes, Enter sends.
+    fn code_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let k = &e.keystroke;
+        let m = &k.modifiers;
+        let last = OTP_LENGTH - 1;
+        let handled = match k.key.as_str() {
+            "v" if m.control || m.platform => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    let next = fill_digits(&self.digits, self.at, &text);
+                    self.apply_code(next, window, cx);
+                }
+                true
+            }
+            _ if m.control || m.platform || m.alt => false,
+            "backspace" => {
+                let next = erase_digit(&self.digits, self.at);
+                self.apply_code(next, window, cx);
+                true
+            }
+            "delete" => {
+                let mut next = self.digits;
+                next[self.at] = None;
+                self.apply_code((next, self.at), window, cx);
+                true
+            }
+            "left" | "right" | "home" | "end" => {
+                self.at = match k.key.as_str() {
+                    "left" => self.at.saturating_sub(1),
+                    "right" => (self.at + 1).min(last),
+                    "home" => 0,
+                    _ => last,
+                };
+                cx.notify();
+                true
+            }
+            "enter" => {
+                self.submit(window, cx);
+                true
+            }
+            key => {
+                let typed = k.key_char.as_deref().unwrap_or(key);
+                let digit = typed.chars().count() == 1 && typed.chars().all(|c| c.is_ascii_digit());
+                if digit {
+                    let next = fill_digits(&self.digits, self.at, typed);
+                    self.apply_code(next, window, cx);
+                }
+                digit
+            }
+        };
+        if handled {
+            window.prevent_default();
+            cx.stop_propagation();
+        }
     }
 }
 
 impl AuthGate {
-    /// The six boxes (`.otp`): filled ones on, the next one focused, all red when refused.
+    /// The six boxes (`.otp`): filled ones on, the caret's box ringed, any box takes a click,
+    /// all red and shaken once when the code is refused, dimmed and still while busy.
     fn code_boxes(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let accent = cx.global::<crate::theme::AccentColor>().0;
-        let value: Vec<char> = self.code(cx).chars().collect();
-        let focused = self.otp.focus_handle(cx).is_focused(window);
+        let focused = self.otp.is_focused(window);
+        let busy = self.busy;
         let mono = crate::terminal::mono(cx);
         let cells = (0..OTP_LENGTH).map(|i| {
-            let ch = value.get(i).copied();
-            let here = focused && i == value.len().min(OTP_LENGTH - 1);
+            let ch = self.digits[i];
+            let here = focused && !busy && i == self.at;
             div()
+                .id(("auth-otp-digit", i))
+                .role(Role::TextInput)
+                .aria_label(format!("Digit {} of {OTP_LENGTH}", i + 1))
                 .flex_1()
                 .max_w(px(54.))
                 .h(px(56.))
@@ -587,32 +709,42 @@ impl AuthGate {
                         inset: false,
                     }])
                 })
+                .when(!busy, |d| {
+                    d.cursor_text().on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            this.at = i;
+                            window.focus(&this.otp, cx);
+                            cx.notify();
+                        }),
+                    )
+                })
                 .when_some(ch, |d, c| d.child(c.to_string()))
                 .into_any_element()
         });
-        div()
+        let row = div()
             .id("auth-otp")
+            .role(Role::Group)
             .aria_label(format!("{OTP_LENGTH}-digit code"))
-            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                let m = &e.keystroke.modifiers;
-                if e.keystroke.key == "v" && (m.control || m.platform) {
-                    this.paste_code(window, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .child(
-                OtpInput::new(&self.otp)
-                    .disabled(self.busy)
-                    .w_full()
-                    .flex()
-                    .justify_between()
-                    .gap(px(8.))
-                    .children(cells),
+            .track_focus(&self.otp)
+            .on_key_down(cx.listener(Self::code_key))
+            .w_full()
+            .flex()
+            .justify_between()
+            .gap(px(8.))
+            .when(busy, |d| d.opacity(0.6))
+            .children(cells);
+        if self.code_bad && self.refused > 0 {
+            crate::motion::animate(
+                row,
+                ("auth-otp-shake", self.refused as usize),
+                300,
+                |t| t,
+                |d, t| d.relative().left(px(shake_x(t))),
             )
-            .on_click(cx.listener(|this, _, window, cx| {
-                window.focus(&this.otp.focus_handle(cx), cx);
-            }))
-            .into_any_element()
+        } else {
+            row.into_any_element()
+        }
     }
 }
 
@@ -750,12 +882,22 @@ impl Render for AuthGate {
         let mut body: Vec<AnyElement> = Vec::new();
         if screen == Screen::SignUp {
             body.push(
-                field("Name", None, Input::new(&self.name).into_any_element()).into_any_element(),
+                field(
+                    "Name",
+                    None,
+                    Input::new(&self.name).h(px(38.)).into_any_element(),
+                )
+                .into_any_element(),
             );
         }
         if matches!(screen, Screen::SignIn | Screen::SignUp | Screen::Forgot) {
             body.push(
-                field("Email", None, Input::new(&self.email).into_any_element()).into_any_element(),
+                field(
+                    "Email",
+                    None,
+                    Input::new(&self.email).h(px(38.)).into_any_element(),
+                )
+                .into_any_element(),
             );
         }
         if screen.code() {
@@ -790,7 +932,7 @@ impl Render for AuthGate {
                 field(
                     "Password",
                     Some(forgot),
-                    Input::new(&self.password).into_any_element(),
+                    Input::new(&self.password).h(px(38.)).into_any_element(),
                 )
                 .into_any_element(),
             );
@@ -809,7 +951,7 @@ impl Render for AuthGate {
                         .flex()
                         .flex_col()
                         .gap(px(6.))
-                        .child(Input::new(&self.password))
+                        .child(Input::new(&self.password).h(px(38.)))
                         .child(help(format!("At least {MIN_PASSWORD} characters.")))
                         .into_any_element(),
                 )
@@ -819,7 +961,7 @@ impl Render for AuthGate {
                 field(
                     "Confirm password",
                     None,
-                    Input::new(&self.confirm).into_any_element(),
+                    Input::new(&self.confirm).h(px(38.)).into_any_element(),
                 )
                 .into_any_element(),
             );
@@ -1026,7 +1168,7 @@ impl AuthGate {
                     .text_color(theme.muted_foreground)
                     .child(sub),
             )
-            .child(div().flex().flex_col().gap(px(14.)).children(body))
+            .child(div().flex().flex_col().gap(px(12.)).children(body))
             .into_any_element()
     }
 
@@ -1058,7 +1200,8 @@ impl AuthGate {
 #[cfg(test)]
 mod tests {
     use super::{
-        clean_code, code_complete, email_problem, name_problem, new_password_problem, Screen,
+        code_complete, email_problem, erase_digit, fill_digits, full, joined, name_problem,
+        new_password_problem, shake_x, Digits, Screen, OTP_LENGTH,
     };
 
     #[test]
@@ -1097,8 +1240,56 @@ mod tests {
         assert!(code_complete("012345"));
         assert!(!code_complete("01234"));
         assert!(!code_complete("01234a"));
-        assert_eq!(clean_code("123 456 7"), "123456");
-        assert_eq!(clean_code("code: 98-76"), "9876");
+    }
+
+    /// "12_4__" → boxes, `_` empty.
+    fn boxes(s: &str) -> Digits {
+        let mut d = [None; OTP_LENGTH];
+        for (i, c) in s.chars().enumerate() {
+            d[i] = (c != '_').then_some(c);
+        }
+        d
+    }
+
+    #[test]
+    fn typing_and_pasting_fill_from_the_caret() {
+        // A digit goes into the caret's box and the caret moves on; over a filled box it
+        // replaces the digit.
+        assert_eq!(fill_digits(&boxes("______"), 0, "4"), (boxes("4_____"), 1));
+        assert_eq!(fill_digits(&boxes("123456"), 2, "9"), (boxes("129456"), 3));
+        // Clicked into the fourth box first: typing starts there.
+        assert_eq!(fill_digits(&boxes("______"), 3, "7"), (boxes("___7__"), 4));
+        // The last box keeps the caret.
+        assert_eq!(fill_digits(&boxes("12345_"), 5, "6"), (boxes("123456"), 5));
+        // Part of a code pastes from the caret; non-digits are dropped.
+        assert_eq!(
+            fill_digits(&boxes("1_____"), 1, "2-3"),
+            (boxes("123___"), 3)
+        );
+        // A whole code fills every box from the first, wherever the caret is.
+        assert_eq!(
+            fill_digits(&boxes("9_____"), 4, "code: 123 456 7"),
+            (boxes("123456"), 5)
+        );
+        // Letters change nothing.
+        assert_eq!(fill_digits(&boxes("1_____"), 1, "x"), (boxes("1_____"), 1));
+        assert_eq!(joined(&boxes("12_4__")), "124");
+        assert!(full(&boxes("123456")) && !full(&boxes("12345_")));
+    }
+
+    #[test]
+    fn backspace_clears_in_place_then_steps_back() {
+        assert_eq!(erase_digit(&boxes("123456"), 2), (boxes("12_456"), 2));
+        assert_eq!(erase_digit(&boxes("12_456"), 2), (boxes("1__456"), 1));
+        assert_eq!(erase_digit(&boxes("______"), 0), (boxes("______"), 0));
+    }
+
+    #[test]
+    fn a_refused_code_shakes_left_right_and_back() {
+        assert_eq!(shake_x(0.), 0.);
+        assert_eq!(shake_x(0.25), -4.);
+        assert_eq!(shake_x(0.75), 4.);
+        assert_eq!(shake_x(1.), 0.);
     }
 
     #[test]

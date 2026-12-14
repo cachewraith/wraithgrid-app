@@ -1,7 +1,8 @@
 //! Keep in tray (`keepInTray`, `refreshTray`, `reopenWindow` in app.ts): "Keep running" closes
 //! the window but not the app, so chats mid-turn (they run in this process) and scheduled jobs
 //! carry on; the tray icon says how many agents run and brings the window back. The shell
-//! outlives its window and is attached again to the next one.
+//! outlives its window and is attached again to the next one. Start in tray (`startInTray`)
+//! opens no window at launch, only the icon (#259).
 
 use std::time::Duration;
 
@@ -11,14 +12,17 @@ use gpui_kit::*;
 use super::Shell;
 use crate::tray::{Tray, TrayCommand};
 
+/// Start in tray: how often, and how far apart, the tray is tried before the window opens.
+const TRAY_TRIES: usize = 20;
+const TRAY_RETRY: Duration = Duration::from_millis(500);
+
 impl Shell {
-    /// "Keep running" from the close button. Without a tray (other systems for now) the app
-    /// quits with agents kept, as before.
+    /// "Keep running" from the close button. Without a tray to come back through (Linux with
+    /// no StatusNotifierWatcher) the window doesn't hide: the app quits with agents kept.
     pub(super) fn keep_in_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (tx, mut rx) = futures::channel::mpsc::unbounded();
-        let Some(tray) = Tray::show(tx) else {
+        if !self.enter_tray(cx) {
             return self.quit(true, cx);
-        };
+        }
         self.flush();
         self.flush_chats(cx);
         // Screens and dialogs belong to the window that goes.
@@ -30,6 +34,15 @@ impl Shell {
         self.scheduled_view = None;
         self.project_view = None;
         self.changes = None;
+        window.remove_window();
+    }
+
+    /// Puts the icon up and listens to it; false when there is no tray.
+    fn enter_tray(&mut self, cx: &mut Context<Self>) -> bool {
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let Some(tray) = Tray::show(tx) else {
+            return false;
+        };
         self.tray = Some(tray);
         let commands = cx.spawn(async move |this, cx| {
             while let Some(c) = rx.next().await {
@@ -48,7 +61,38 @@ impl Shell {
             cx.background_executor().timer(Duration::from_secs(5)).await;
         });
         self._tray_tasks = vec![commands, refresh];
-        window.remove_window();
+        true
+    }
+
+    /// Settings → Start in tray is on (and the app isn't blocked by an Electron Wraithgrid).
+    pub fn starts_in_tray(&self) -> bool {
+        self.blocked.is_none()
+            && wraithgrid_core::prefs::flag(&self.config().settings.prefs, "startInTray")
+    }
+
+    /// Start in tray (2.16 `start_in_tray`): only the icon at launch. At login the desktop's
+    /// tray may come up after the app: it is tried for 10 s, then the window opens after all.
+    pub fn start_in_tray(&mut self, cx: &mut Context<Self>) {
+        self.notices.tray_waiting = true;
+        cx.spawn(async move |this, cx| {
+            for _ in 0..TRAY_TRIES {
+                // Opened meanwhile (a second launch, a notification): nothing to wait for.
+                let done = this.update(cx, |this, cx| {
+                    !this.notices.tray_waiting || this.enter_tray(cx)
+                });
+                if done.unwrap_or(true) {
+                    return;
+                }
+                cx.background_executor().timer(TRAY_RETRY).await;
+            }
+            let _ = this.update(cx, |this, cx| {
+                if std::mem::take(&mut this.notices.tray_waiting) {
+                    let shell = cx.entity();
+                    cx.defer(move |cx| crate::open_main_window(shell, cx));
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn in_tray(&self) -> bool {
@@ -80,7 +124,8 @@ impl Shell {
                 if wraithgrid_schedule::soonest_run(jobs).is_some_and(|t| t <= now + 10_000) {
                     return this.reopen_window(cx);
                 }
-                if live == 0 && !jobs.iter().any(|j| j.enabled) {
+                // Started in the tray and not opened yet: it stays with nothing running.
+                if live == 0 && !jobs.iter().any(|j| j.enabled) && !this.notices.tray_waiting {
                     this.quit(false, cx);
                 }
             });
@@ -88,8 +133,25 @@ impl Shell {
         .detach();
     }
 
+    /// The window to the front: out of the tray, opened when Start in tray is still waiting
+    /// for one, else the open window raised.
+    pub(super) fn bring_window_back(&mut self, cx: &mut Context<Self>) {
+        if self.in_tray() {
+            return self.reopen_window(cx);
+        }
+        if std::mem::take(&mut self.notices.tray_waiting) {
+            let shell = cx.entity();
+            return cx.defer(move |cx| crate::open_main_window(shell, cx));
+        }
+        cx.activate(true);
+        if let Some(w) = cx.windows().first().copied() {
+            let _ = w.update(cx, |_, window, _| window.activate_window());
+        }
+    }
+
     /// `reopenWindow`: the tray goes and the window comes back with this shell in it.
     pub(super) fn reopen_window(&mut self, cx: &mut Context<Self>) {
+        self.notices.tray_waiting = false;
         if self.tray.take().is_none() {
             return;
         }
@@ -105,6 +167,7 @@ impl Shell {
         crate::theme::apply(&resolved, Some(window), cx);
         self.start_polling(window, cx);
         self.start_schedules(window, cx);
+        self.take_reveal(window, cx);
         if !self.opened {
             self.opened = true;
             return self.open_from_env(window, cx);
@@ -152,15 +215,7 @@ impl Shell {
             if !got {
                 break;
             }
-            let shown = this.update(cx, |this, cx| {
-                if this.in_tray() {
-                    return this.reopen_window(cx);
-                }
-                cx.activate(true);
-                if let Some(w) = cx.windows().first().copied() {
-                    let _ = w.update(cx, |_, window, _| window.activate_window());
-                }
-            });
+            let shown = this.update(cx, |this, cx| this.bring_window_back(cx));
             if shown.is_err() {
                 break;
             }
