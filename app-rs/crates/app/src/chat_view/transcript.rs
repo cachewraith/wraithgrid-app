@@ -55,6 +55,7 @@ pub(super) fn code_copy(code: SharedString, lang: Option<SharedString>, cx: &App
         .bg(bg)
         .child(
             div()
+                .font_family(crate::fonts::UI)
                 .text_size(px(11.5))
                 .text_color(fa)
                 .child(lang.filter(|l| !l.is_empty()).unwrap_or("text".into())),
