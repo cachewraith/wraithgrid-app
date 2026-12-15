@@ -255,10 +255,11 @@ impl ChangesPanel {
                 .cursor_default()
                 .child(
                     canvas(
-                        move |b, window, _| {
+                        move |b, window, cx| {
                             if drawn.get() != Some(b) {
                                 drawn.set(Some(b));
-                                window.refresh();
+                                // The thumb is sized from this: draw again.
+                                crate::page::redraw_soon(window, cx);
                             }
                         },
                         |_, _, _, _| {},

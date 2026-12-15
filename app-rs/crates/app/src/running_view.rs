@@ -805,9 +805,9 @@ impl RunningView {
         };
         self.markdown.retain(|k, _| texts.contains(k));
         for t in texts {
-            if !self.markdown.contains_key(&t) {
-                let view = cx.new(|cx| TextViewState::markdown(&t, cx));
-                self.markdown.insert(t, view);
+            if let std::collections::hash_map::Entry::Vacant(e) = self.markdown.entry(t) {
+                let view = cx.new(|cx| TextViewState::markdown(e.key(), cx));
+                e.insert(view);
             }
         }
     }

@@ -299,11 +299,13 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: gpui's own `test` macro would shadow `#[test]`.
+    use super::{diff_ink_of, hex_a, DiffColors};
+    use gpui_kit::Hsla;
 
     #[test]
     fn diff_ink_is_the_theme_s_green_and_red_or_okabe_ito_blue_and_orange() {
-        let (ok, err) = (gpui_kit::green(), gpui_kit::red());
+        let (ok, err): (Hsla, Hsla) = (gpui_kit::green(), gpui_kit::red());
         let bg = DiffColors {
             add: ok.opacity(0.1),
             del: err.opacity(0.1),

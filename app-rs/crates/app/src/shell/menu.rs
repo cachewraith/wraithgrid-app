@@ -300,12 +300,16 @@ impl Shell {
                                         .text_color(if it.sub_warn { p.warn } else { fa })
                                         .child(it.sub.unwrap_or_default()),
                                 )
+                        } else if it.note.is_some() {
+                            // `.cm-note` gives way first (ellipsis); the label keeps its words.
+                            div().flex_none().child(it.label)
                         } else {
                             div().flex_1().min_w(px(0.)).truncate().child(it.label)
                         })
                         .when_some(it.note, |d, n| {
                             d.child(
                                 div()
+                                    .ml_auto()
                                     .min_w(px(0.))
                                     .pl(z(16.))
                                     .truncate()

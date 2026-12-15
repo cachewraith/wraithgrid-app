@@ -764,7 +764,9 @@ impl Shell {
                     "git-push" => MenuAction::Ask(GitAsk::Push),
                     _ => return,
                 };
-                this.run_git_menu(pane, action, None, window, cx);
+                // Where the Git menu opens, as when its item is clicked.
+                let at = Some(point(px(260.), px(TITLE_BAR + 4.)));
+                this.run_git_menu(pane, action, at, window, cx);
             });
         })
         .detach();

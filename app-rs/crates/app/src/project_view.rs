@@ -622,7 +622,8 @@ impl Render for ProjectView {
                 .child(page::heading(label, None, cx).mb(z(6.)))
                 .child(div().flex().flex_col().children(rows))
         };
-        let (outer, column) = page::page("project-scroll", &self.width, cx);
+        // Worktree setup stacks its fields at 760px: a new frame when crossing it.
+        let (outer, column) = page::page_at("project-scroll", &self.width, &[760.], cx);
         let column = column
             .child(head)
             .child(self.team.clone())
@@ -672,8 +673,6 @@ impl Render for ProjectView {
             .child(
                 outer
                     .track_scroll(&self.scroll)
-                    // Worktree setup stacks its fields at 760px: a new frame when crossing it.
-                    .child(self.width.measure_at(&[760.]))
                     .child(crate::motion::rise_in(column, "pj-rise", 190, 6.)),
             )
             .when_some(self.confirm.as_ref(), |d, c| {
