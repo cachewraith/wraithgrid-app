@@ -23,6 +23,8 @@ mod icons_svg;
 mod keymap;
 mod keys;
 mod login_dialog;
+#[cfg(target_os = "macos")]
+mod mac_window;
 mod machines_row;
 mod mcp_view;
 mod mods_glue;
@@ -199,8 +201,10 @@ pub fn open_main_window(shell: Entity<Shell>, cx: &mut App) {
         window_decorations: Some(WindowDecorations::Client),
         // macOS (#217): the title strip moves the window and answers its double-click itself
         // (`Shell::drag_area`); without this AppKit acts on the same double-click too, so a
-        // zoom undid ours. The native lights stay: gpui gives any window with a titlebar
-        // Titled|Closable|Miniaturizable|Resizable (`window_decorations` is X11/Wayland only).
+        // zoom undid ours. gpui gives any window with a titlebar Titled|Closable|
+        // Miniaturizable|Resizable (`window_decorations` is X11/Wayland only); AppKit's lights
+        // are hidden behind our own dots unless `WRAITHGRID_MAC_LIGHTS=native`
+        // (`shell/mac_lights.rs`), and stay at `traffic_light_position` for that and full screen.
         app_owns_titlebar_drag: cfg!(target_os = "macos"),
         ..Default::default()
     };
