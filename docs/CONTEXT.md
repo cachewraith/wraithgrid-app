@@ -56,13 +56,13 @@ static C runtime).
   `terminal.rs` (alacritty grid + own element; host output parsed on the reader thread),
   `runtime.rs` (PATH, host connection, pane router), `settings/`, `accounts_view/`, `changes/`,
   `dialogs/`, `chat_view/cards.rs` (tool/approval/question cards shared with the side chat), `terminal/` (osc, links, mouse), `shell/{live_bars,areas,actions_button}.rs`, `preview_view/` (wry webview, `annotate.rs` + `assets/annotate-picker.js`),
-  `about_view.rs` (release notes, updates; `sticky.rs` = GPUI stand-in for `position: sticky`), `cloud.rs` + `auth_gate.rs` (account, sign-in gate),
+  `shell/links.rs` (opens clone links), `about_view.rs` (release notes, updates; `sticky.rs` = GPUI stand-in for `position: sticky`), `cloud.rs` + `auth_gate.rs` (account, sign-in gate),
   `project_memory.rs` + `chat_view/memory.rs` + `project_sections/memory.rs` (project memory),
   `web_access.rs` (relay), `page.rs`/`theme.rs`/`motion.rs`/`icons.rs` (look), `assets/` (fonts,
   icon JSON, picker JS)
 - `app-rs/crates/core`: config + store (`config.json`, atomic writes), paths, platform, pane env,
   spawn, host client (`host/`), layout tree, shortcuts, prefs, preview, login, folders, updater
-  (`update.rs`, `update_mac.rs`), profile photo crop/encode (`photo.rs`), release notes (+ bin `release-notes`), live alerts, procfs, project memory
+  (`update.rs`, `update_mac.rs`), profile photo crop/encode (`photo.rs`), `wraithgrid://clone` parser (`deep_link.rs`) + clone-URL/branch rules (`git_url.rs`), account names from email (`add_account.rs`), release notes (+ bin `release-notes`), live alerts, procfs, project memory
   (`memory.rs`: store, `/remember` and learned-bullets parsers)
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
   app-server, agy), sessions, thread reducer, slash/@ menus, attachments, transcripts, CLI sessions,
@@ -79,7 +79,7 @@ static C runtime).
 - `scripts/`: host builds, `install.sh` (one-line installer), `update-packaging.sh <ver>` (fills
   `packaging/`: Homebrew cask, winget, AUR; publish steps in its README), `gen-icons.py`
 - `tests/fixtures/*.sh`: fake CLIs for manual/headless runs (fake-claude → fake-claude-chat for
-  stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, raw-keys)
+  stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, fake-codex (device sign-in), raw-keys)
 - `build/`: app icon (`icon.png`, used by tray.rs and the packages). `docs/`: `WHATS-NEW.md` (user notes; bundled in the app; release body), `THEMES.md`,
   `PROVIDER-LOGOS.md`, `REQUIREMENTS.md`, `adr/` (0001 host, 0002 chat, 0003 preview, 0004 Rust
   host, 0005 GPUI), `TODO.md`, `DECISIONS.md`
@@ -157,5 +157,5 @@ static C runtime).
 - #211 done on chore/remove-ts-electron-tauri-20261214 (2026-12-14): repo is Rust only; tag
   `react-reference-2.16` = the last commit with the React app (push it with the branch).
 - GPUI issues #203–#219, #221 on feat/issues-203-218-20261214 (not yet on main); #220 parity pass
-  done for small/medium gaps, larger ones are #222–#259 (25 done on main 2026-12-14; see TODO).
+  done for small/medium gaps, larger ones are #222–#259 (30 done on main by 2026-12-15; see TODO).
 - v2.18.0 (2026-12-14): project memory, project actions, #222–#259 parity batches. v2.17.0: the GPUI app ships (bridge release from Tauri 2.16 / Electron, #200).
