@@ -60,7 +60,8 @@ impl Shell {
                 .absolute()
                 .left(z(10.))
                 .right(z(10.))
-                .top(z(10.))
+                // `.pbanner { top: 46px }`: from the pane's top, not its body's (#232).
+                .top(z(46.))
                 .p(z(12.))
                 .flex()
                 .flex_wrap()

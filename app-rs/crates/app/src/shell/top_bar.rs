@@ -22,7 +22,7 @@ use super::{bounds_probe, Shell, TOP_ROW};
 use crate::a11y::A11y as _;
 
 /// A preset's icon: a small drawing of its cells.
-fn preset_glyph(p: Preset) -> Glyph {
+pub(super) fn preset_glyph(p: Preset) -> Glyph {
     match p {
         Preset::One => Glyph::Preset1,
         Preset::Two => Glyph::Preset2,
@@ -310,8 +310,10 @@ impl Shell {
             left.push(self.project_link(&ws.id, &ws.name, cx));
             let empty = shown_tree.is_none();
             let n = ws.panes.len();
+            // Narrow (#232): the count goes at 640px, the presets at 520px.
+            let (chip, presets) = super::layout_menu::top_parts(self.main_width(window));
             // `.top-chip` (refresh.css): quiet text in the UI font.
-            left.push(
+            left.extend(chip.then(|| {
                 div()
                     .flex_none()
                     .text_size(z(12.5))
@@ -321,14 +323,14 @@ impl Shell {
                     } else {
                         format!("{n} {}", if n == 1 { "chat" } else { "chats" })
                     })
-                    .into_any_element(),
-            );
+                    .into_any_element()
+            }));
             let hidden = n.saturating_sub(pane_ids(shown_tree.as_ref()).len());
             left.extend(self.hidden_chip(hidden, cx));
             left.extend(self.git_button(window, cx));
             left.extend(self.actions_button(false, window, cx));
             if !empty {
-                right.push(self.layout_presets(true, cx));
+                right.push(self.layout_presets(true, presets, cx));
             }
         }
         right.extend(self.utility_buttons(window, cx));
@@ -428,8 +430,14 @@ impl Shell {
         )
     }
 
-    /// `LayoutPresets`: the preset buttons, and with `zoom` the zoom button after them.
-    pub(super) fn layout_presets(&mut self, zoom: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// `LayoutPresets`: the preset buttons, and with `zoom` the zoom button after them;
+    /// without `presets` (a narrow top row) the zoom button alone.
+    pub(super) fn layout_presets(
+        &mut self,
+        zoom: bool,
+        presets: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let p = pal(cx);
         let ws = self.config().active();
         let ids: Vec<String> = ws.panes.iter().map(|p| p.id.clone()).collect();
@@ -450,6 +458,7 @@ impl Shell {
                 .when(on, |d| d.bg(p.tx.opacity(0.1)))
                 .when(!on, |d| d.hover(|s| s.bg(p.tx.opacity(0.06))))
         };
+        let shown = presets;
         let presets = Preset::ALL.map(|pr| {
             let on = current == Some(pr);
             seg(SharedString::from(format!("preset-{}", pr.slots())), on)
@@ -475,18 +484,20 @@ impl Shell {
             .p(z(3.))
             .rounded(z(7.))
             .bg(p.tx.opacity(0.06))
-            .children(presets)
+            .when(shown, |d| d.children(presets))
             .when(zoom, |d| {
-                d.child(div().w(px(1.)).h(z(16.)).mx(z(3.)).bg(p.tx.opacity(0.13)))
-                    .child(
-                        seg("top-zoom".into(), false)
-                            .a11y_button(tip.clone())
-                            .tab_ring(p.acct)
-                            .when(!any, |d| d.opacity(0.4))
-                            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                            .child(glyph(Glyph::Zoom, 16., p.mu, p.bg))
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_zoom(None, cx))),
-                    )
+                d.when(shown, |d| {
+                    d.child(div().w(px(1.)).h(z(16.)).mx(z(3.)).bg(p.tx.opacity(0.13)))
+                })
+                .child(
+                    seg("top-zoom".into(), false)
+                        .a11y_button(tip.clone())
+                        .tab_ring(p.acct)
+                        .when(!any, |d| d.opacity(0.4))
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                        .child(glyph(Glyph::Zoom, 16., p.mu, p.bg))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_zoom(None, cx))),
+                )
             })
             .into_any_element()
     }
@@ -494,7 +505,7 @@ impl Shell {
     /// Usage, ⋯ and the window buttons, at the row's end.
     fn utility_buttons(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = vec![
-            self.usage_pill(cx).into_any_element(),
+            self.usage_pill(true, cx).into_any_element(),
             self.more_button("top-more", cx),
         ];
         out.extend(self.window_controls(window, cx));
@@ -616,7 +627,8 @@ impl Shell {
     }
 
     /// `UsageButton`: the gauge and the session limit ("42%", "work · 42%"), else "Usage".
-    pub(super) fn usage_pill(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// Without `words` (a narrow lone chat, #232) the account's name is left to the tooltip.
+    pub(super) fn usage_pill(&self, words: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = pal(cx);
         let c = self.config();
         let limit = self.limit_account();
@@ -687,6 +699,8 @@ impl Shell {
                 p.bg,
             ))
             .map(|d| match (named, account) {
+                // Narrow: the name and its dot go (`.u-pill-who` and the span after it).
+                (true, Some(_)) if !words => d.child(pct.map_or("–".into(), |p| format!("{p}%"))),
                 (true, Some(a)) => d
                     .child(
                         div()

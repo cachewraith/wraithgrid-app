@@ -308,14 +308,7 @@ impl Shell {
         self.ensure_update_checks(cx);
         self.fake_update();
         // The main area's width: the window less the sidebar (or its rail) and the gaps.
-        let zoom = self.config().settings.ui_zoom as f32;
-        let width = f32::from(window.viewport_size().width) / zoom;
-        let side = if width < 900. || self.config().settings.sidebar_collapsed {
-            52.
-        } else {
-            self.config().settings.sidebar_width as f32
-        };
-        let narrow = width - side - 3. * super::PANEL_GAP <= NARROW_MAIN;
+        let narrow = self.main_width(window) <= NARROW_MAIN;
         let first = if self.alerts.live.unsupported.is_some() {
             self.unsupported_row(narrow, cx)
         } else {

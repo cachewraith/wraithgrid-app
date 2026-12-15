@@ -213,6 +213,7 @@ impl Shell {
             || self.sidebar_popup_open()
             || self.git_menu.is_some()
             || self.actions_menu_open()
+            || self.layout_menu_open()
             || self.pane_menu.is_some()
             || self.utility_menu.is_some()
             || self.closing.is_some();
