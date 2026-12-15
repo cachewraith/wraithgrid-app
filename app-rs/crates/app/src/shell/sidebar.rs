@@ -30,6 +30,7 @@ use crate::a11y::A11y as _;
 use crate::team_section::team_pane_ids;
 
 mod chats;
+pub(super) use chats::UNDO_MS;
 mod reorder;
 
 /// Below this window width (CSS px, so zoom counts) the sidebar folds to its rail.
@@ -188,6 +189,16 @@ pub(super) struct Pal {
     pub acc_fill: Hsla,
     pub acc_fill_hover: Hsla,
     pub on_acc: Hsla,
+}
+
+/// A sidebar row's hover and current fills, as alphas of the text colour: 5.5% / 9%, or in
+/// the lane layout 8% / 11% (`lane.css`).
+pub(super) fn row_fills(lane: bool) -> (f32, f32) {
+    if lane {
+        (0.08, 0.11)
+    } else {
+        (0.055, 0.09)
+    }
 }
 
 pub(super) fn pal(cx: &App) -> Pal {
@@ -504,7 +515,7 @@ fn avatar(cli: &str, name: &str, size: f32, p: &Pal) -> Div {
 // ---- Shortcut hints ---------------------------------------------------------------------
 
 /// `chord`: `Ctrl+Shift+N`, or `⌘⇧N` on a Mac.
-fn chord(parts: &[&str]) -> String {
+pub(super) fn chord(parts: &[&str]) -> String {
     let mac = cfg!(target_os = "macos");
     let parts: Vec<&str> = parts
         .iter()
@@ -781,6 +792,13 @@ impl Shell {
         }
     }
 
+    /// The lane layout (`lane.css`, Carbon's own; or Appearance → Chat layout): sidebar rows
+    /// are 32px with 7px corners, the hover fill 8% and the current row 11% of the text.
+    pub(super) fn side_lane(&self, cx: &App) -> bool {
+        let prefs = &self.config().settings.prefs;
+        crate::theme::lane_layout(wraithgrid_core::prefs::text(prefs, "chatLayout"), cx)
+    }
+
     /// Back to the panes (`setView('grid')`).
     pub(super) fn side_show_grid(&mut self) {
         self.settings_view = None;
@@ -996,7 +1014,7 @@ impl Shell {
             .then(|| self.side_panel(false, width, narrow, 1., window, cx));
         let menu = self.side_menu_layer(viewport, window, cx);
         let chat_menu = self.chat_menu_layer(viewport, window, cx);
-        let undo = self.undo_layer(viewport, cx);
+        let undo = self.undo_layer(viewport, window, cx);
         let picker = self.icon_picker_layer(viewport, window, cx);
         let reorder = self.reorder_frame(window, cx);
         let holding = self.sidebar.reorder.dragging();
@@ -1236,6 +1254,8 @@ impl Shell {
         let scheduled = self.side_view() == "scheduled";
         let running_on = self.side_view() == "running";
         let running = self.running_count(cx);
+        let lane = self.side_lane(cx);
+        let (hover_a, on_a) = row_fills(lane);
         let row = |id: &'static str,
                    g: Glyph,
                    label: &'static str,
@@ -1244,29 +1264,30 @@ impl Shell {
                    on: bool,
                    first: bool| {
             let group = SharedString::from(id);
-            // `.side-nav .nav-row`: 30px, muted until hovered or current; New chat is bright.
+            // `.side-nav .nav-row`: 30px (32px in the lane layout), muted until hovered or
+            // current; New chat is bright.
             let color = if on || first { p.tx } else { p.mu };
             div()
                 .id(id)
                 .tab_ring(p.acct)
                 .a11y_toggle(label, on)
                 .group(group.clone())
-                .h(z(30.))
+                .h(z(if lane { 32. } else { 30. }))
                 .px(z(10.))
                 .flex()
                 .items_center()
                 .gap(z(10.))
-                .rounded(z(6.))
+                .rounded(z(if lane { 7. } else { 6. }))
                 .text_size(z(13.))
                 .text_color(color)
                 .cursor_pointer()
-                .when(on, |d| d.bg(p.tx.opacity(0.09)))
+                .when(on, |d| d.bg(p.tx.opacity(on_a)))
                 .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
                 .map(|d| {
                     if on {
                         d
                     } else {
-                        crate::motion::hover_fill(d, id, None, p.tx.opacity(0.055))
+                        crate::motion::hover_fill(d, id, None, p.tx.opacity(hover_a))
                     }
                 })
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -1348,19 +1369,38 @@ impl Shell {
             )
     }
 
-    /// The Usage block (`SidebarUsage`): who new chats use, a line per window with its reset,
-    /// and where auto-switch (#61) would go. Opens the Usage screen.
+    /// The Usage block (`SidebarUsage`): the account of the chat under the pointer, else of
+    /// the focused one, else the one new chats use; a line per window with its reset, and
+    /// where auto-switch (#61) would go. Follows Usage shows and Switch order. Opens Usage.
     fn side_usage(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
+        use wraithgrid_usage::format::{
+            session_limit_label, shown_pct, side_account, SessionLimit,
+        };
         let p = pal(cx);
         let c = self.config();
         let on = self.side_view() == "usage";
-        let account = c
+        // A chat's account, when the pane exists, runs an account (not a shell) and it is known.
+        let of = |pane: Option<&str>| -> Option<&str> {
+            let pane = c
+                .workspaces
+                .iter()
+                .flat_map(|w| &w.panes)
+                .find(|x| Some(x.id.as_str()) == pane)?;
+            let id = pane.account_id.as_deref().filter(|_| !pane.shell)?;
+            c.account(id).map(|a| a.id.as_str())
+        };
+        let default = c
             .settings
             .default_account_id
-            .as_ref()
-            .and_then(|id| c.account(id))
-            .or(c.accounts.first())
-            .cloned();
+            .as_deref()
+            .or(c.accounts.first().map(|a| a.id.as_str()));
+        let (id, from) = side_account(
+            of(self.hover_pane.as_deref()),
+            of(self.focused.as_deref()),
+            default,
+        );
+        let account = id.and_then(|id| c.account(id)).cloned();
+        let left = wraithgrid_core::prefs::text(&c.settings.prefs, "usageShows") == "left";
         let now = wraithgrid_usage::now_ms();
         let lim = account
             .as_ref()
@@ -1369,45 +1409,36 @@ impl Shell {
         let five = wraithgrid_usage::model::live_window(lim.and_then(|l| l.five_hour), now);
         let week = wraithgrid_usage::model::live_window(lim.and_then(|l| l.seven_day), now);
         let at = c.settings.auto_switch_at;
+        let order = self.switch_order();
         let next = account
             .as_ref()
             .filter(|_| c.settings.auto_switch_mode != AutoSwitchMode::Off)
             .and_then(|a| {
                 let accounts = self.usage_accounts();
                 let from = accounts.iter().find(|u| u.id == a.id)?.clone();
-                wraithgrid_usage::auto_switch::next_account(&accounts, &from, &self.limits, now, at)
+                wraithgrid_usage::next_account_in(&accounts, &from, &self.limits, now, at, order)
                     .map(|n| n.name.clone())
             });
-        // `sessionLimitLabel` for the account new chats use.
+        let reports = account
+            .as_ref()
+            .is_some_and(|a| a.cli.spec().reports_limits);
         let named = c
             .accounts
             .iter()
             .filter(|a| a.cli.spec().reports_limits)
             .count()
             > 1;
-        let tip = match (&account, five) {
-            (Some(a), Some(w)) => {
-                let who = if named {
-                    format!("{}: ", a.name)
-                } else {
-                    String::new()
-                };
-                let whose = if named {
-                    " (the account new chats use)"
-                } else {
-                    ""
-                };
-                format!(
-                    "Usage: {who}{}% of the current session limit{whose}",
-                    (w.utilization * 100.0).round() as i64
-                )
-            }
-            (Some(a), None) if named => format!(
-                "Usage: no limits from {} yet (they show after its first chat turn)",
-                a.name
-            ),
-            _ => "Usage".into(),
-        };
+        let shown = five.or(week);
+        let tip = session_limit_label(
+            &SessionLimit {
+                account: account.as_ref().map(|a| a.name.as_str()),
+                named,
+                from,
+                week: five.is_none() && week.is_some(),
+                pct: shown.map(|w| (w.utilization * 100.0).round() as i64),
+            },
+            left,
+        );
         let line = |name: &'static str, w: wraithgrid_usage::model::UsageWindow| {
             let pct = (w.utilization * 100.0).round() as i64;
             let (bar, text) = if pct >= 95 {
@@ -1417,6 +1448,10 @@ impl Shell {
             } else {
                 (p.mu, p.tx)
             };
+            // Settings → Usage shows: the bar and number are what is left, the mark where that
+            // runs low.
+            let shown = shown_pct(pct, left);
+            let mark = shown_pct(at, left);
             // `.su-win` (refresh.css): the UI font at 12px, the numbers tabular.
             div()
                 .h(z(20.))
@@ -1439,7 +1474,7 @@ impl Shell {
                                 .top_0()
                                 .bottom_0()
                                 .left_0()
-                                .w(relative(pct.clamp(0, 100) as f32 / 100.0))
+                                .w(relative(shown.clamp(0, 100) as f32 / 100.0))
                                 .rounded(z(2.))
                                 .bg(bar),
                         )
@@ -1447,7 +1482,7 @@ impl Shell {
                             div()
                                 .absolute()
                                 .top(z(-2.))
-                                .left(relative(at.clamp(0, 100) as f32 / 100.0))
+                                .left(relative(mark.clamp(0, 100) as f32 / 100.0))
                                 .w(px(1.))
                                 .h(z(7.))
                                 .bg(p.fa)
@@ -1460,7 +1495,7 @@ impl Shell {
                         .flex_none()
                         .text_right()
                         .text_color(text)
-                        .child(format!("{pct}%")),
+                        .child(format!("{shown}%")),
                 )
                 .child(
                     div()
@@ -1518,7 +1553,11 @@ impl Shell {
             .when_some(five, |d, w| d.child(line("5h", w)))
             .when_some(week, |d, w| d.child(line("week", w)))
             .when(five.is_none() && week.is_none(), |d| {
-                d.child(foot(div()).child("no limits yet"))
+                d.child(foot(div()).child(if account.is_some() && !reports {
+                    "no limits from this agent"
+                } else {
+                    "no limits yet"
+                }))
             })
             .when_some(
                 next.filter(|_| five.is_some() || week.is_some()),
@@ -1527,7 +1566,11 @@ impl Shell {
                         foot(div())
                             .flex()
                             .gap(z(4.))
-                            .child(format!("at {at}% switches to"))
+                            .child(format!(
+                                "at {}%{} switches to",
+                                shown_pct(at, left),
+                                if left { " left" } else { "" }
+                            ))
                             .child(
                                 div()
                                     .font_weight(FontWeight::MEDIUM)
@@ -1542,6 +1585,7 @@ impl Shell {
     /// The Projects list: the only part that scrolls (#67).
     fn side_projects(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = pal(cx);
+        let lane = self.side_lane(cx);
         let workspaces = self.ordered_projects();
         let rows: Vec<AnyElement> = workspaces
             .iter()
@@ -1570,10 +1614,10 @@ impl Shell {
                     .justify_between()
                     .pl(z(8.))
                     .pr(z(4.))
-                    // `.sec-hd`: 12px, 500, faint.
+                    // `.sec-hd`: 12px, 500, faint (muted in the lane layout).
                     .text_size(z(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.fa)
+                    .text_color(if lane { p.mu } else { p.fa })
                     .child("Projects")
                     .child(
                         div()
@@ -1688,14 +1732,21 @@ impl Shell {
             .filter(|r| r.ws == w.id)
             .map(|r| r.input.clone());
 
+        // Renaming (`Sidebar.tsx`): the whole block is one `.ws-row.on` with the name field,
+        // its chats hidden until the name is saved or Esc.
+        let renaming_now = renaming.is_some();
+        // `.ws-row`: 33px, 32px in the lane layout (where the current one is 11%).
+        let lane = self.side_lane(cx);
+        let ws_h = if lane { 32. } else { 33. };
+        let on_a = row_fills(lane).1;
         let head = match renaming {
             Some(input) => div()
                 .id(SharedString::from(format!("ws-rename-{}", w.id)))
-                .h(z(30.))
-                .pl(z(20.))
+                .h(z(ws_h))
+                .px(z(8.))
                 .flex()
                 .items_center()
-                .rounded(z(8.))
+                .rounded(z(7.))
                 .bg(p.sel)
                 .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                     if e.keystroke.key == "escape" {
@@ -1719,13 +1770,13 @@ impl Shell {
                     .id(SharedString::from(format!("ws-wrap-{}", w.id)))
                     .group(group.clone())
                     .relative()
-                    .h(z(33.))
+                    .h(z(ws_h))
                     .pl(z(4.))
                     .flex()
                     .items_center()
                     .gap(z(6.))
                     .rounded(z(7.))
-                    .when(on, |d| d.bg(p.tx.opacity(0.09)))
+                    .when(on, |d| d.bg(p.tx.opacity(on_a)))
                     .map(|d| {
                         if on || menu_open {
                             d.when(!on, |d| d.bg(p.tx.opacity(0.055)))
@@ -1945,12 +1996,14 @@ impl Shell {
             .when(i > 0, |d| d.mt(px(1.)))
             .when(held, |d| lifted(d, &p))
             .child(head)
-            .children({
-                // `sch-in`: the project's chats come in as it opens.
-                let fold = format!("ws-list-{}", w.id);
-                let list = crate::motion::folding(fold.clone(), open)
-                    .then(|| self.project_chat_list(w, cx));
-                crate::motion::reveal(fold, open, move || div().children(list))
+            .when(!renaming_now, |d| {
+                d.children({
+                    // `sch-in`: the project's chats come in as it opens.
+                    let fold = format!("ws-list-{}", w.id);
+                    let list = crate::motion::folding(fold.clone(), open)
+                        .then(|| self.project_chat_list(w, cx));
+                    crate::motion::reveal(fold, open, move || div().children(list))
+                })
             })
             .child(self.sidebar.reorder.measure(false, &w.id, dy));
         if held {
@@ -1968,6 +2021,7 @@ impl Shell {
         let running = self.running_count(cx);
         let running_on = self.side_view() == "running";
         let c = self.config().clone();
+        let (rail_hover, rail_on) = row_fills(self.side_lane(cx));
         let manual = self.manual_order();
         let projects: Vec<AnyElement> = self
             .ordered_projects()
@@ -2001,7 +2055,7 @@ impl Shell {
                     .rounded(z(9.))
                     .cursor_pointer()
                     .when(manual, |d| d.cursor(CursorStyle::OpenHand))
-                    .when(on, |d| d.bg(p.tx.opacity(0.09)))
+                    .when(on, |d| d.bg(p.tx.opacity(rail_on)))
                     .when(held, |d| lifted(d, &p))
                     .map(|d| {
                         if on || held {
@@ -2011,7 +2065,7 @@ impl Shell {
                                 d,
                                 format!("rail-row-{}", w.id),
                                 None,
-                                p.tx.opacity(0.055),
+                                p.tx.opacity(rail_hover),
                             )
                         }
                     })

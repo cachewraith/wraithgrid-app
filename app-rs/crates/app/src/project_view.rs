@@ -94,6 +94,9 @@ pub struct ProjectView {
     worktrees: Entity<WorktreeSection>,
     cli: Entity<CliSessionsSection>,
     width: PageWidth,
+    scroll: ScrollHandle,
+    /// Opened from "Import a session…": scrolled to CLI sessions until they have loaded.
+    anchor_cli: bool,
 }
 
 impl ProjectView {
@@ -115,12 +118,15 @@ impl ProjectView {
             }
         })
         .detach();
+        let width = PageWidth::default();
         let team = cx.new(|_| TeamSection::new(config.clone(), ws_id.clone(), statuses.clone()));
         let actions = cx.new(|_| ActionsSection::new(config.clone(), ws_id.clone()));
         let mcp = cx.new(|cx| McpSection::new(config.clone(), ws_id.clone(), cx));
         let memory = cx.new(|_| MemorySection::new(config.clone(), ws_id.clone()));
-        let worktrees =
-            cx.new(|cx| WorktreeSection::new(config.clone(), ws_id.clone(), window, cx));
+        let worktrees = cx.new(|cx| {
+            WorktreeSection::new(config.clone(), ws_id.clone(), window, cx)
+                .with_width(width.clone())
+        });
         let cli = cx.new(|cx| CliSessionsSection::new(config.clone(), ws_id.clone(), cx));
         ProjectView {
             focus: cx.focus_handle(),
@@ -136,8 +142,17 @@ impl ProjectView {
             memory,
             worktrees,
             cli,
-            width: PageWidth::default(),
+            width,
+            scroll: ScrollHandle::new(),
+            anchor_cli: false,
         }
+    }
+
+    /// The palette's "Import a session from claude/codex…" (`openCliSessions`): CLI sessions
+    /// open, scrolled into view (the page's last section).
+    pub fn show_cli_sessions(&mut self, cx: &mut Context<Self>) {
+        self.anchor_cli = true;
+        cx.notify();
     }
 
     pub fn team(&self) -> Entity<TeamSection> {
@@ -397,6 +412,17 @@ impl Render for ProjectView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let now = wraithgrid_usage::now_ms();
+        if self.anchor_cli {
+            // CLI sessions is the last section: open it and keep the page at its end until
+            // the CLIs answered (the list grows when they do).
+            let done = self.cli.update(cx, |s, cx| s.reveal(cx));
+            self.scroll.scroll_to_bottom();
+            if done {
+                self.anchor_cli = false;
+            } else {
+                cx.on_next_frame(window, |_, _, cx| cx.notify());
+            }
+        }
         let row_menu = self.row_menu(window, cx);
         let Some(ws) = self
             .config
@@ -596,7 +622,8 @@ impl Render for ProjectView {
                 .child(page::heading(label, None, cx).mb(z(6.)))
                 .child(div().flex().flex_col().children(rows))
         };
-        let (outer, column) = page::page("project-scroll", &self.width, cx);
+        // Worktree setup stacks its fields at 760px: a new frame when crossing it.
+        let (outer, column) = page::page_at("project-scroll", &self.width, &[760.], cx);
         let column = column
             .child(head)
             .child(self.team.clone())
@@ -643,7 +670,11 @@ impl Render for ProjectView {
                     }
                 }
             }))
-            .child(outer.child(crate::motion::rise_in(column, "pj-rise", 190, 6.)))
+            .child(
+                outer
+                    .track_scroll(&self.scroll)
+                    .child(crate::motion::rise_in(column, "pj-rise", 190, 6.)),
+            )
             .when_some(self.confirm.as_ref(), |d, c| {
                 let (ws_id, pane) = (ws.id.clone(), c.pane.clone());
                 let body = if c.open {

@@ -131,22 +131,18 @@ impl PageWidth {
         self.0.get()
     }
 
-    /// An invisible layer that keeps the width of the box it fills.
-    pub fn measure(&self) -> impl IntoElement {
-        self.measure_at(&[])
-    }
-
-    /// `measure`, and a new frame when the width crosses one of `breaks` (CSS px), so a
-    /// layout chosen by width (`@container … (max-width: …)`) doesn't wait for the next one.
+    /// An invisible layer that keeps the width of the box it fills, and a new frame when the
+    /// width crosses one of `breaks` (CSS px), so a layout chosen by width (`@container …
+    /// (max-width: …)`) doesn't wait for the next one.
     pub fn measure_at(&self, breaks: &'static [f32]) -> impl IntoElement {
         let cell = self.0.clone();
         canvas(
-            move |b, window, _| {
+            move |b, window, cx| {
                 let zoom = f32::from(window.rem_size()) / 16.;
                 let now = f32::from(b.size.width) / zoom.max(0.1);
                 let was = cell.replace(now);
                 if breaks.iter().any(|&w| (was <= w) != (now <= w)) {
-                    window.refresh();
+                    redraw_soon(window, cx);
                 }
             },
             |_, _, _, _| {},
@@ -156,8 +152,30 @@ impl PageWidth {
     }
 }
 
+/// Another frame right after this one, for a layout read from what this frame measured.
+/// `window.refresh()` (and a notify) does nothing while a frame is being drawn, and a
+/// next-frame callback may wait for the next input event (seen on X11), so this asks from a
+/// task, once the frame is done.
+pub fn redraw_soon(window: &Window, cx: &App) {
+    window
+        .spawn(cx, async move |cx| {
+            let _ = cx.update(|window, _| window.refresh());
+        })
+        .detach();
+}
+
 /// `.page` with its `.pj` column: scrolls, left-aligned, 760px wide at most.
 pub fn page(id: impl Into<ElementId>, width: &PageWidth, cx: &App) -> (Stateful<Div>, Div) {
+    page_at(id, width, &[], cx)
+}
+
+/// `page`, drawn again when its width crosses one of `breaks` (CSS px; see `measure_at`).
+pub fn page_at(
+    id: impl Into<ElementId>,
+    width: &PageWidth,
+    breaks: &'static [f32],
+    cx: &App,
+) -> (Stateful<Div>, Div) {
     let pad = side_pad(width.get());
     let outer = div()
         .id(id)
@@ -170,7 +188,7 @@ pub fn page(id: impl Into<ElementId>, width: &PageWidth, cx: &App) -> (Stateful<
         .pt(z(30.))
         .px(z(pad))
         .pb(z(64.))
-        .child(width.measure());
+        .child(width.measure_at(breaks));
     let column = div()
         .w_full()
         .max_w(z(PAGE_WIDTH))

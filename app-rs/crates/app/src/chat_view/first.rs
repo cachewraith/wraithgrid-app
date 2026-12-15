@@ -1244,7 +1244,7 @@ impl ChatView {
 
     /// `+12 −4` in the diff colors.
     fn fs_lines(&self, added: i64, removed: i64, cx: &App) -> AnyElement {
-        let theme = cx.theme();
+        let ink = crate::theme::diff_ink(cx);
         let (add, del) = plus_minus(added, removed);
         let mono = crate::terminal::mono(cx);
         div()
@@ -1253,10 +1253,10 @@ impl ChatView {
             .font_family(mono)
             .text_size(px(12.))
             .when(!add.is_empty(), |d| {
-                d.child(div().text_color(theme.success).child(add))
+                d.child(div().text_color(ink.add).child(add))
             })
             .when(!del.is_empty(), |d| {
-                d.child(div().text_color(theme.danger).child(del))
+                d.child(div().text_color(ink.del).child(del))
             })
             .into_any_element()
     }

@@ -13,6 +13,7 @@
 
 pub(crate) mod diff;
 mod footer;
+pub(crate) use footer::known_pr_number;
 mod history;
 mod review;
 pub(crate) mod rows;
@@ -255,6 +256,8 @@ pub struct ChangesPanel {
 
     rows: Vec<Row>,
     list: ListState,
+    /// A unified body's scrollbar thumb being dragged.
+    hdrag: Option<rows::HDrag>,
     /// `gen` moves with every change the rows draw from; `built` is the one they were built at.
     gen: u64,
     built: u64,
@@ -309,6 +312,7 @@ impl ChangesPanel {
             src: None,
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(600.)),
+            hdrag: None,
             gen: 1,
             built: 0,
             hist: history::History::new(),
@@ -937,6 +941,27 @@ impl Render for ChangesPanel {
             .flex_col()
             .text_color(p.tx)
             .text_size(z(13.))
+            // A held diff scrollbar follows the pointer anywhere over the panel.
+            .when(self.hdrag.is_some(), |d| {
+                d.on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                    let pressed = e.pressed_button == Some(MouseButton::Left);
+                    this.hbar_drag(f32::from(e.position.x), pressed, window, cx)
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.hdrag = None;
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.hdrag = None;
+                        cx.notify();
+                    }),
+                )
+            })
             .child(header)
             .children(sub)
             .children(src_bar)
@@ -983,10 +1008,12 @@ impl ChangesPanel {
             .map(|b| {
                 let (raise, tx) = (p.raise, p.tx);
                 let pane = self.pane.as_ref().map(|p| p.id.clone()).unwrap_or_default();
+                let drawn = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>));
                 div()
                     .id("dp-branch")
                     .role(Role::Button)
                     .aria_label(format!("Branch {b}. Switch branch"))
+                    .relative()
                     .flex()
                     .items_center()
                     .gap(z(5.))
@@ -1001,10 +1028,20 @@ impl ChangesPanel {
                     .hover(move |s| s.bg(raise).text_color(tx))
                     .child(ui::icon("Branch", true, p.mu))
                     .child(div().min_w(px(0.)).truncate().child(b))
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                    .child({
+                        let drawn = drawn.clone();
+                        canvas(move |b, _, _| drawn.set(Some(b)), |_, _, _, _| {})
+                            .absolute()
+                            .size_full()
+                    })
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                         let pane = pane.clone();
+                        // The picker opens under the button (`DiffPanel.tsx`: r.left, r.bottom + 4).
+                        let at = drawn
+                            .get()
+                            .map_or(e.position(), |b| b.bottom_left() + point(px(0.), px(4.)));
                         this.with_shell_window(window, cx, move |s, window, cx| {
-                            s.changes_branches(pane, window, cx)
+                            s.changes_branches(pane, Some(at), window, cx)
                         });
                     }))
             });

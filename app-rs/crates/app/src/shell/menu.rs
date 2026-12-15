@@ -200,6 +200,11 @@ impl Shell {
             .or_else(|| acts.iter().position(Option::is_some));
         self.menu_nav.lit = lit;
         let show_lit = self.menu_nav.keys;
+        // `.acct-menu` (polish.css): one-line rows sit at 11px with a 15px gap, and the menu
+        // scrolls past min(520px, the window less 80px).
+        let acct = label == "Accounts";
+        let max_h =
+            (window.viewport_size().height - px(80.)).min(z(520.).to_pixels(window.rem_size()));
         let rows = items.into_iter().enumerate().map(|(i, it)| {
             let act = it.act.clone();
             let color = if it.disabled {
@@ -238,9 +243,15 @@ impl Shell {
                         .min_h(z(if two { 44. } else { 34. }))
                         .flex()
                         .items_center()
-                        .gap(z(10.))
+                        .gap(z(if acct && !two { 15. } else { 10. }))
                         .py(z(if two { 6. } else { 4. }))
-                        .pl(z(if two { 6. } else { 10. }))
+                        .pl(z(if two {
+                            6.
+                        } else if acct {
+                            11.
+                        } else {
+                            10.
+                        }))
                         .pr(z(if two { 10. } else { 12. }))
                         .rounded(z(7.))
                         .text_size(z(13.5))
@@ -290,12 +301,16 @@ impl Shell {
                                         .text_color(if it.sub_warn { p.warn } else { fa })
                                         .child(it.sub.unwrap_or_default()),
                                 )
+                        } else if it.note.is_some() {
+                            // `.cm-note` gives way first (ellipsis); the label keeps its words.
+                            div().flex_none().child(it.label)
                         } else {
                             div().flex_1().min_w(px(0.)).truncate().child(it.label)
                         })
                         .when_some(it.note, |d, n| {
                             d.child(
                                 div()
+                                    .ml_auto()
                                     .min_w(px(0.))
                                     .pl(z(16.))
                                     .truncate()
@@ -326,6 +341,7 @@ impl Shell {
             .occlude()
             .min_w(z(210.))
             .when_some(width, |d, w| d.w(z(w)))
+            .when(acct, |d| d.max_h(max_h).overflow_y_scroll())
             .p(z(6.))
             .flex()
             .flex_col()

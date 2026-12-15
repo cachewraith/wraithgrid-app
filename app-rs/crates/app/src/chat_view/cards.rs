@@ -232,6 +232,7 @@ pub(super) fn answer_tool(
 /// past a height.
 pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
     let theme = cx.theme().clone();
+    let ink = crate::theme::diff_ink(cx);
     let mono = crate::terminal::mono(cx);
     let boxed = |id: String| {
         div()
@@ -264,11 +265,7 @@ pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
                         .px_2()
                         .flex()
                         .gap_1()
-                        .bg(if add {
-                            theme.success.opacity(0.12)
-                        } else {
-                            theme.danger.opacity(0.12)
-                        })
+                        .bg(if add { ink.add_bg } else { ink.del_bg })
                         .child(
                             div()
                                 .flex_none()
@@ -339,7 +336,7 @@ pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
 }
 
 /// A step's first word as its row says it (`stepVerb`): "Failed", "Run", "Running", "Ran".
-fn step_verb(kind: ToolKind, state: ToolState) -> &'static str {
+pub(crate) fn step_verb(kind: ToolKind, state: ToolState) -> &'static str {
     use ToolKind as K;
     if state == ToolState::Error {
         return "Failed";
@@ -378,6 +375,7 @@ pub(super) fn tool_card<V: CardHost>(
 ) -> AnyElement {
     use super::find::{TOOL_OUTPUT, TOOL_SUBTITLE, TOOL_VERB};
     let theme = cx.theme().clone();
+    let ink = crate::theme::diff_ink(cx);
     let state = tool_state(t, live);
     // Claude's questions (#127): one quiet line; the questions are in the card below.
     if let Some(asked) = t
@@ -604,10 +602,10 @@ pub(super) fn tool_card<V: CardHost>(
                             .text_size(px(12.))
                             .line_height(px(20.))
                             .when(add > 0, |d| {
-                                d.child(div().text_color(theme.success).child(format!("+{add}")))
+                                d.child(div().text_color(ink.add).child(format!("+{add}")))
                             })
                             .when(del > 0, |d| {
-                                d.child(div().text_color(theme.danger).child(format!("−{del}")))
+                                d.child(div().text_color(ink.del).child(format!("−{del}")))
                             }),
                     )
                 }),

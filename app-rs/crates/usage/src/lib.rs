@@ -14,8 +14,8 @@ pub mod store;
 use std::path::PathBuf;
 
 pub use auto_switch::{
-    decide_switch, is_limit_error, next_account, peak_use, LimitWindow, PeakUse, SwitchDecision,
-    CONTINUE_AS_CLIS,
+    decide_switch, decide_switch_in, is_limit_error, next_account, next_account_in, peak_use,
+    LimitWindow, PeakUse, SwitchDecision, SwitchOrder, CONTINUE_AS_CLIS,
 };
 pub use model::{
     add_turn, day_key, day_key_before, has_cost, live_window, parse_usage_data, prune_usage,

@@ -120,7 +120,7 @@ pub(super) fn md(
 }
 
 /// A tool call's icon by kind (`ToolCard.tsx` `KIND_ICON`).
-pub(super) fn tool_icon(kind: ToolKind) -> &'static str {
+pub(crate) fn tool_icon(kind: ToolKind) -> &'static str {
     match kind {
         ToolKind::Shell => "Terminal",
         ToolKind::Edit => "Rename",

@@ -132,8 +132,10 @@ impl Shell {
                 items,
                 Some(MENU_W),
                 |this, (pane, action), window, cx| {
+                    // The picker opens where the menu did (`GitButton.tsx`).
+                    let at = this.git_menu.as_ref().map(|m| m.at);
                     this.close_menus(cx);
-                    this.run_git_menu(pane, action, window, cx);
+                    this.run_git_menu(pane, action, at, window, cx);
                 },
                 window,
                 cx,
@@ -333,6 +335,7 @@ impl Shell {
         &mut self,
         pane: String,
         action: MenuAction,
+        at: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -346,8 +349,8 @@ impl Shell {
                     panel.update(cx, |p, cx| p.ask(what, window, cx));
                 }
             }
-            MenuAction::Switch => self.open_branches(pane, PickerMode::Switch, window, cx),
-            MenuAction::OpenBranch => self.open_branches(pane, PickerMode::Open, window, cx),
+            MenuAction::Switch => self.open_branches(pane, PickerMode::Switch, at, window, cx),
+            MenuAction::OpenBranch => self.open_branches(pane, PickerMode::Open, at, window, cx),
             MenuAction::NewBranchPane => self.open_new_pane_on_branch(pane, window, cx),
         }
         cx.notify();
@@ -388,11 +391,13 @@ impl Shell {
         cx.notify();
     }
 
-    /// The branch picker for a pane's folder: switch it, or open a branch in a new pane.
+    /// The branch picker for a pane's folder: switch it, or open a branch in a new pane. A
+    /// popover at `at` (the button or menu it came from), else near the top (the palette).
     pub(super) fn open_branches(
         &mut self,
         pane_id: String,
         mode: PickerMode,
+        at: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -431,7 +436,7 @@ impl Shell {
             },
         )
         .detach();
-        self.modal = Some(Modal::Branches(picker));
+        self.modal = Some(Modal::Branches(picker, at));
         cx.notify();
     }
 
@@ -484,8 +489,9 @@ impl Shell {
         self.focused = Some(id);
     }
 
-    /// Every pane on a switched folder shows its new branch now, not at the next poll.
-    fn refresh_git(&mut self, cx: &mut Context<Self>) {
+    /// Every pane on a switched folder shows its new branch now, not at the next poll; also
+    /// right after Commit / Push / Pull in Changes, so the Git button's count is current.
+    pub(crate) fn refresh_git(&mut self, cx: &mut Context<Self>) {
         let mut folders: Vec<String> = self
             .config()
             .active()
@@ -537,8 +543,10 @@ impl Shell {
         };
         match action {
             PaletteAction::BranchPane => self.open_new_pane_on_branch(pane, window, cx),
-            PaletteAction::OpenBranch => self.open_branches(pane, PickerMode::Open, window, cx),
-            _ => self.open_branches(pane, PickerMode::Switch, window, cx),
+            PaletteAction::OpenBranch => {
+                self.open_branches(pane, PickerMode::Open, None, window, cx)
+            }
+            _ => self.open_branches(pane, PickerMode::Switch, None, window, cx),
         }
     }
 
@@ -614,10 +622,11 @@ impl Shell {
                 }))
                 .on_mouse_down(
                     MouseButton::Right,
-                    cx.listener(move |this, _, window, cx| {
+                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         // Not also the pane's menu, which the header opens on right-click.
                         cx.stop_propagation();
-                        this.open_branches(switch.clone(), PickerMode::Switch, window, cx)
+                        let at = Some(e.position);
+                        this.open_branches(switch.clone(), PickerMode::Switch, at, window, cx)
                     }),
                 )
                 .into_any_element(),
@@ -630,48 +639,93 @@ impl Shell {
             .map(|(_, p)| (p.cwd.clone(), p.title.clone()))
     }
 
-    /// The last pane on a Wraithgrid worktree closed: offer to remove its folder.
+    /// The last pane on a Wraithgrid worktree closed (`closePane`): Settings → "When the last
+    /// chat on a worktree closes" (`worktreeOnDelete`) keeps the folder, asks, or removes it
+    /// when everything in it is committed (else it asks; git is never forced). A removed one
+    /// is forgotten. True when the folder may go, so closing offers no Undo.
     pub(super) fn offer_remove_worktree(
         &mut self,
         closed: Option<(String, String)>,
         cx: &mut Context<Self>,
-    ) {
-        let Some((cwd, title)) = closed else { return };
-        let used = self
-            .config()
+    ) -> bool {
+        let Some((cwd, title)) = closed else {
+            return false;
+        };
+        let c = self.config();
+        let used = c
             .workspaces
             .iter()
             .any(|w| w.panes.iter().any(|p| p.cwd == cwd));
-        if used || self.modal.is_some() {
-            return;
-        }
-        if is_worktree_cwd(&cwd) {
-            return self.ask_remove_worktree(cwd, title, cx);
-        }
-        // One in the folder chosen in Settings may be the user's own: only ours is offered.
+        let known = is_worktree_cwd(&cwd)
+            || c.workspaces
+                .iter()
+                .any(|w| w.worktree_ports.iter().any(|p| p.dir == cwd));
+        // One in the folder chosen in Settings may be the user's own: git says whether it is ours.
         let home = home_dir().to_string_lossy().into_owned();
-        if !maybe_worktree_cwd(&cwd, &self.worktree_folder(), &home) {
-            return;
+        let maybe = known || maybe_worktree_cwd(&cwd, &self.worktree_folder(), &home);
+        let on_delete = wraithgrid_core::prefs::text(&c.settings.prefs, "worktreeOnDelete");
+        let ask = on_delete != "remove";
+        if used || !maybe || on_delete == "keep" {
+            return false;
+        }
+        if self.modal.is_some() {
+            return true;
+        }
+        if ask && known {
+            self.ask_remove_worktree(cwd, title, cx);
+            return true;
         }
         cx.spawn(async move |this, cx| {
             let folder = cwd.clone();
-            let ours = cx
-                .background_spawn(async move { own_worktree(&folder).is_some() })
+            let found = cx
+                .background_spawn(async move {
+                    let dir = own_worktree(&folder)?;
+                    let check = check_worktree(&GitCli::default(), &dir);
+                    Some((dir, check))
+                })
                 .await;
-            if ours {
-                let _ = this.update(cx, |this, cx| {
-                    if this.modal.is_none() {
-                        this.ask_remove_worktree(cwd, title, cx);
-                    }
-                });
+            let Some((dir, check)) = found else { return };
+            if check.is_err() && !known {
+                return;
             }
+            let ask_now = |this: &mut Shell, cx: &mut Context<Shell>| {
+                if this.modal.is_none() {
+                    this.ask_remove_worktree(cwd.clone(), title.clone(), cx);
+                }
+            };
+            if ask || !matches!(&check, Ok(c) if c.changed == 0) {
+                let _ = this.update(cx, |this, cx| ask_now(this, cx));
+                return;
+            }
+            let removed = cx
+                .background_spawn(async move { remove_worktree(&GitCli::default(), &dir, false) })
+                .await;
+            let _ = this.update(cx, |this, cx| match removed {
+                Ok(_) => this.forget_worktree(&cwd, cx),
+                Err(_) => ask_now(this, cx),
+            });
         })
         .detach();
+        true
+    }
+
+    /// `forgetWorktree`: a removed worktree's port and setup go from its project.
+    fn forget_worktree(&mut self, dir: &str, cx: &mut Context<Self>) {
+        let dir = dir.to_string();
+        self.update(cx, |c| {
+            for w in &mut c.workspaces {
+                w.worktree_ports.retain(|p| p.dir != dir);
+            }
+        });
     }
 
     fn ask_remove_worktree(&mut self, cwd: String, title: String, cx: &mut Context<Self>) {
+        let dir = cwd.clone();
         let dialog = cx.new(|cx| RemoveWorktreeDialog::new(cwd, title, cx));
-        cx.subscribe(&dialog, |this, _, _: &RemoveWorktreeEvent, cx| {
+        cx.subscribe(&dialog, move |this, _, e: &RemoveWorktreeEvent, cx| {
+            if matches!(e, RemoveWorktreeEvent::Removed) {
+                this.forget_worktree(&dir, cx);
+            }
             this.modal = None;
             cx.notify();
         })
@@ -710,7 +764,9 @@ impl Shell {
                     "git-push" => MenuAction::Ask(GitAsk::Push),
                     _ => return,
                 };
-                this.run_git_menu(pane, action, window, cx);
+                // Where the Git menu opens, as when its item is clicked.
+                let at = Some(point(px(260.), px(TITLE_BAR + 4.)));
+                this.run_git_menu(pane, action, at, window, cx);
             });
         })
         .detach();
@@ -721,6 +777,8 @@ impl Shell {
 
 pub(super) enum RemoveWorktreeEvent {
     Close,
+    /// Its folder is gone: forget it (`forgetWorktree`).
+    Removed,
 }
 
 /// Asked after closing the last pane on a Wraithgrid worktree (`RemoveWorktreeDialog.tsx`):
@@ -788,7 +846,7 @@ impl RemoveWorktreeDialog {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match removed {
-                    Ok(_) => cx.emit(RemoveWorktreeEvent::Close),
+                    Ok(_) => cx.emit(RemoveWorktreeEvent::Removed),
                     Err(e) => {
                         this.error = Some(e);
                         cx.notify();

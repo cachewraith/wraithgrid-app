@@ -1485,6 +1485,14 @@ pub enum PaletteCommand {
         workspace: String,
         action: String,
     },
+    /// "Running processes…": the Running screen.
+    Running,
+    /// "Sidebar style: Cards" (`sidebarStyle`: list, cards or compact).
+    SidebarStyle(&'static str),
+    /// "Import a session from claude/codex…": the project page at its CLI sessions.
+    CliSessions,
+    /// "MCP servers": Settings → MCP servers.
+    Mcp,
 }
 
 /// A preset's icon in `icons.tsx` (`PRESET_ICON`).
@@ -1610,6 +1618,10 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::Layout(p) => preset_icon(*p),
             PaletteCommand::SwitchProject => "Sidebar",
             PaletteCommand::RunAction { .. } => "Terminal",
+            PaletteCommand::Running => "Activity",
+            PaletteCommand::SidebarStyle(_) => "Sidebar",
+            PaletteCommand::CliSessions => "Import",
+            PaletteCommand::Mcp => "Server",
         },
         Does::SnoozeMenu => "Snooze",
     };
@@ -1836,11 +1848,31 @@ impl Palette {
             Does::Command(PaletteCommand::NewScheduledJob),
         ));
         items.push(cmd("Scheduled", Does::Run(PaletteAction::Scheduled)));
+        items.push(Item {
+            detail: "Chats, terminals and dev servers in the background, with Stop".into(),
+            ..cmd("Running processes…", Does::Command(PaletteCommand::Running))
+        });
+        // Settings → Appearance → Sidebar, without opening Settings.
+        let style = wraithgrid_core::prefs::text(&config.settings.prefs, "sidebarStyle");
+        for (value, name) in [("list", "List"), ("cards", "Cards"), ("compact", "Compact")] {
+            if value != style {
+                items.push(cmd(
+                    &format!("Sidebar style: {name}"),
+                    Does::Command(PaletteCommand::SidebarStyle(value)),
+                ));
+            }
+        }
         let active = config.active();
         if active.machine_id.is_none() {
             items.push(cmd(
                 &format!("Preview: open for {}", active.name),
                 Does::Run(PaletteAction::Preview(active.id.clone())),
+            ));
+        }
+        if config.workspaces.iter().any(|w| w.id == active.id) {
+            items.push(cmd(
+                "Import a session from claude/codex…",
+                Does::Command(PaletteCommand::CliSessions),
             ));
         }
         items.push(cmd(
@@ -1882,12 +1914,20 @@ impl Palette {
             ("Settings", PaletteAction::Settings),
             ("Keyboard shortcuts", PaletteAction::Shortcuts),
         ] {
+            if action == PaletteAction::Settings {
+                items.push(cmd("MCP servers", Does::Command(PaletteCommand::Mcp)));
+            }
             items.push(cmd(label, Does::Run(action)));
         }
-        for w in &config.workspaces {
+        for (i, w) in config.workspaces.iter().enumerate() {
             items.push(Item {
                 mark: Mark::Project(w.icon.clone()),
-                hint: String::new(),
+                // Ctrl+Shift+1…9 (`SHORTCUT_HINT.workspaceN`), as the sidebar's tooltips.
+                hint: if i < 9 {
+                    crate::shell::project_key_hint(i + 1)
+                } else {
+                    String::new()
+                },
                 group: Group::Projects,
                 label: w.name.clone(),
                 detail: format!(
@@ -1922,7 +1962,10 @@ impl Palette {
             .map(|(id, b)| (id, binding_hint(&b, crate::keymap::MAC)))
             .collect();
         for item in &mut items {
-            item.hint = hint_for(&item.action, &keys);
+            let hint = hint_for(&item.action, &keys);
+            if !hint.is_empty() {
+                item.hint = hint;
+            }
         }
         let query = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Search panes, projects, accounts and commands")
@@ -1942,6 +1985,18 @@ impl Palette {
             scroll: ScrollHandle::new(),
             focus: ModalFocus::child_first(),
             _subscription: sub,
+        }
+    }
+
+    /// Each pane row's branch after its account and project (`s.git[p.id]?.branch`); before
+    /// `add_statuses`, so the status word stays last.
+    pub fn add_branches(&mut self, branches: &std::collections::HashMap<String, String>) {
+        for item in &mut self.items {
+            if let Does::Run(PaletteAction::FocusPane { pane, .. }) = &item.action {
+                if let Some(b) = branches.get(pane).filter(|b| !b.is_empty()) {
+                    item.detail = format!("{} · {b}", item.detail);
+                }
+            }
         }
     }
 

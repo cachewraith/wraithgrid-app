@@ -97,10 +97,140 @@ pub fn local_hhmm(ms: i64) -> String {
         .map_or_else(String::new, |t| t.format("%H:%M").to_string())
 }
 
+/// Settings → Usage shows (`usageShows`): a used percentage as the bars and labels show it,
+/// or how much of the limit is left (`shownPct`).
+pub fn shown_pct(used: i64, left: bool) -> i64 {
+    if left {
+        (100 - used).max(0)
+    } else {
+        used
+    }
+}
+
+/// Whose limit is shown: the chat under the pointer, the focused one, or the account new
+/// chats use (`SessionLimit['focused']`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitFrom {
+    Hover,
+    Focus,
+    New,
+}
+
+/// `sideAccount`: the sidebar's account is the hovered chat's, else the focused chat's, else
+/// the one new chats use. Each argument is that chat's account when it runs one (not a shell).
+pub fn side_account<'a>(
+    hover: Option<&'a str>,
+    focus: Option<&'a str>,
+    default: Option<&'a str>,
+) -> (Option<&'a str>, LimitFrom) {
+    match (hover, focus) {
+        (Some(h), _) => (Some(h), LimitFrom::Hover),
+        (None, Some(f)) => (Some(f), LimitFrom::Focus),
+        (None, None) => (default, LimitFrom::New),
+    }
+}
+
+/// A limit as a label speaks of it (`SessionLimit`).
+pub struct SessionLimit<'a> {
+    /// The account's name, when there is one.
+    pub account: Option<&'a str>,
+    /// More than one account reports limits: say whose it is.
+    pub named: bool,
+    pub from: LimitFrom,
+    /// The weekly limit (the account has no live session one).
+    pub week: bool,
+    /// Used, in percent; None before the CLI reported any.
+    pub pct: Option<i64>,
+}
+
+/// `sessionLimitLabel`: "Usage: work: 42% of the current session limit (the focused chat’s
+/// account)", "… 58% of … left …" when Usage shows Left, or why there is no number.
+pub fn session_limit_label(l: &SessionLimit, left: bool) -> String {
+    let name = l.account.filter(|_| l.named);
+    let who = name.map_or(String::new(), |n| format!("{n}: "));
+    let whose = match (name, l.from) {
+        (None, _) => "",
+        (Some(_), LimitFrom::Hover) => " (the pointed-at chat’s account)",
+        (Some(_), LimitFrom::Focus) => " (the focused chat’s account)",
+        (Some(_), LimitFrom::New) => " (the account new chats use)",
+    };
+    let limit = if l.week {
+        "the weekly limit"
+    } else {
+        "the current session limit"
+    };
+    match (l.pct, name) {
+        (Some(pct), _) if left => {
+            format!(
+                "Usage: {who}{}% of {limit} left{whose}",
+                shown_pct(pct, true)
+            )
+        }
+        (Some(pct), _) => format!("Usage: {who}{pct}% of {limit}{whose}"),
+        (None, Some(n)) => {
+            format!("Usage: no limits from {n} yet (they show after its first chat turn)")
+        }
+        (None, None) => "Usage".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     const NOW: i64 = 1_800_000_000_000;
+
+    #[test]
+    fn sidebar_follows_the_hovered_then_focused_chat_then_new_chats() {
+        assert_eq!(
+            side_account(Some("h"), Some("f"), Some("d")),
+            (Some("h"), LimitFrom::Hover)
+        );
+        assert_eq!(
+            side_account(None, Some("f"), Some("d")),
+            (Some("f"), LimitFrom::Focus)
+        );
+        assert_eq!(
+            side_account(None, None, Some("d")),
+            (Some("d"), LimitFrom::New)
+        );
+        assert_eq!(side_account(None, None, None), (None, LimitFrom::New));
+    }
+
+    #[test]
+    fn limit_label_says_used_or_left_and_whose() {
+        let mut l = SessionLimit {
+            account: Some("work"),
+            named: true,
+            from: LimitFrom::Hover,
+            week: false,
+            pct: Some(42),
+        };
+        assert_eq!(
+            session_limit_label(&l, false),
+            "Usage: work: 42% of the current session limit (the pointed-at chat’s account)"
+        );
+        l.from = LimitFrom::New;
+        l.week = true;
+        assert_eq!(
+            session_limit_label(&l, true),
+            "Usage: work: 58% of the weekly limit left (the account new chats use)"
+        );
+        l.named = false;
+        assert_eq!(
+            session_limit_label(&l, false),
+            "Usage: 42% of the weekly limit"
+        );
+        l.pct = None;
+        assert_eq!(session_limit_label(&l, false), "Usage");
+        l.named = true;
+        assert_eq!(
+            session_limit_label(&l, false),
+            "Usage: no limits from work yet (they show after its first chat turn)"
+        );
+        assert_eq!(shown_pct(30, true), 70);
+        assert_eq!(shown_pct(130, true), 0);
+        assert_eq!(shown_pct(30, false), 30);
+    }
 
     #[test]
     fn reads_compactly() {

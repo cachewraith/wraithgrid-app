@@ -17,8 +17,10 @@ use crate::chat_places::{
 };
 use wraithgrid_core::config::Workspace;
 
-/// Settle and snooze offer Undo for this long (paused while the pointer is on it).
-const UNDO_MS: u64 = 5000;
+/// Settle and snooze offer Undo for this long (`HIDE_UNDO_MS`); the rest for `UNDO_MS`. Paused
+/// while the pointer or the keyboard is on it.
+pub(in crate::shell) const HIDE_UNDO_MS: u64 = 5000;
+pub(in crate::shell) const UNDO_MS: u64 = 6000;
 /// Snoozes are checked this often while any is set.
 const SNOOZE_TICK: Duration = Duration::from_secs(15);
 
@@ -50,12 +52,17 @@ struct ChatMenu {
     opened_at: i64,
 }
 
+/// What Undo puts back, exactly (`offerUndo`'s `run`).
+pub(in crate::shell) type UndoRun = Box<dyn FnOnce(&mut Shell, &mut Context<Shell>)>;
+
 struct Undo {
     id: u64,
     text: String,
-    pane: String,
-    before: (bool, Option<String>),
+    run: Option<UndoRun>,
     hover: bool,
+    /// The Undo button, a Tab stop: while it has the keyboard the notice stays.
+    focus: FocusHandle,
+    focused: bool,
 }
 
 #[derive(Clone)]
@@ -205,26 +212,50 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(p) = self.find_pane(id) else { return };
-        let before = (p.settled, p.snooze_until.clone());
+        let (was_settled, was_snoozed) = (p.settled, p.snooze_until.clone());
         self.patch_pane(id, cx, move |p| {
             p.settled = settled;
             p.snooze_until = snooze;
         });
+        let pane = id.to_string();
+        self.offer_undo(
+            text,
+            HIDE_UNDO_MS,
+            Box::new(move |this, cx| {
+                this.patch_pane(&pane, cx, move |p| {
+                    p.settled = was_settled;
+                    p.snooze_until = was_snoozed;
+                })
+            }),
+            cx,
+        );
+    }
+
+    /// `offerUndo`: only for what can truly be put back; `run` restores it exactly. The
+    /// notice goes after `ms`, never while the pointer or the keyboard is on it.
+    pub(in crate::shell) fn offer_undo(
+        &mut self,
+        text: String,
+        ms: u64,
+        run: UndoRun,
+        cx: &mut Context<Self>,
+    ) {
         let places = &mut self.sidebar.places;
         places.undo_seq += 1;
         let seq = places.undo_seq;
         places.undo = Some(Undo {
             id: seq,
             text,
-            pane: id.to_string(),
-            before,
+            run: Some(run),
             hover: false,
+            focus: cx.focus_handle().tab_stop(true),
+            focused: false,
         });
         places._undo_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Duration::from_millis(UNDO_MS))
+                .timer(Duration::from_millis(ms))
                 .await;
-            // Never while the pointer is on it.
+            // Never while the pointer or the keyboard is on it.
             loop {
                 let held = this
                     .update(cx, |this, _| {
@@ -232,7 +263,7 @@ impl Shell {
                             .places
                             .undo
                             .as_ref()
-                            .is_some_and(|u| u.id == seq && u.hover)
+                            .is_some_and(|u| u.id == seq && (u.hover || u.focused))
                     })
                     .unwrap_or(false);
                 if !held {
@@ -263,12 +294,8 @@ impl Shell {
         let Some(u) = self.sidebar.places.undo.take() else {
             return;
         };
-        if put_back {
-            let (settled, snooze) = u.before;
-            self.patch_pane(&u.pane, cx, move |p| {
-                p.settled = settled;
-                p.snooze_until = snooze;
-            });
+        if let Some(run) = u.run.filter(|_| put_back) {
+            run(self, cx);
         }
         cx.notify();
     }
@@ -366,7 +393,7 @@ impl Shell {
     }
 
     /// `.sec-hd` above the projects: "Pinned", "Working (2)".
-    fn places_heading(&self, label: String, p: &Pal) -> Div {
+    fn places_heading(&self, label: String, color: Hsla) -> Div {
         div()
             .h(z(26.))
             .mb(px(1.))
@@ -374,10 +401,10 @@ impl Shell {
             .items_center()
             .pl(z(8.))
             .pr(z(4.))
-            // `.sec-hd`: 12px, 500, faint.
+            // `.sec-hd`: 12px, 500, faint (muted in the lane layout).
             .text_size(z(12.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(p.fa)
+            .text_color(color)
             .child(label)
     }
 
@@ -386,6 +413,8 @@ impl Shell {
     /// project's groups instead.
     pub(super) fn side_pins(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = pal(cx);
+        let lane = self.side_lane(cx);
+        let sec = if lane { p.mu } else { p.fa };
         let now = wraithgrid_usage::now_ms();
         let c = self.config().clone();
         let mut out = vec![];
@@ -412,7 +441,7 @@ impl Shell {
                 .iter()
                 .map(|(pane, w)| self.chat_row(pane, w, true, ChatPlace::Main, cx))
                 .collect();
-            out.push(self.places_heading("Pinned".into(), &p).into_any_element());
+            out.push(self.places_heading("Pinned".into(), sec).into_any_element());
             out.push(section(rows).into_any_element());
         }
         if wraithgrid_core::prefs::flag(&c.settings.prefs, "workingSection") {
@@ -428,7 +457,7 @@ impl Shell {
                     .map(|(pane, w)| self.chat_row(pane, w, true, ChatPlace::Main, cx))
                     .collect();
                 out.push(
-                    self.places_heading(format!("Working ({})", busy.len()), &p)
+                    self.places_heading(format!("Working ({})", busy.len()), sec)
                         .into_any_element(),
                 );
                 out.push(section(rows).into_any_element());
@@ -603,6 +632,9 @@ impl Shell {
         let p = pal(cx);
         let now = wraithgrid_usage::now_ms();
         let style = self.sidebar_style();
+        // The lane layout (`lane.css`): list rows at 13px, fills 8% / 11%.
+        let lane = self.side_lane(cx);
+        let (hover_a, on_a) = row_fills(lane);
         // From the keyboard (#231): the row and its buttons are Tab stops; focus anywhere in
         // the row shows the buttons, Shift+F10 or the Menu key opens its menu under it.
         let (wrap_focus, row_focus) = self
@@ -801,12 +833,12 @@ impl Shell {
                     .items_center()
                     .gap(z(9.))
                     .rounded(z(7.))
-                    .text_size(z(13.5))
+                    .text_size(z(if lane { 13. } else { 13.5 }))
                     .text_color(if on { p.tx } else { p.mu })
                     .when(on, |d| {
-                        d.font_weight(FontWeight::MEDIUM).bg(p.tx.opacity(0.09))
+                        d.font_weight(FontWeight::MEDIUM).bg(p.tx.opacity(on_a))
                     })
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(0.055)))
+                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(hover_a)))
                     .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
                     .map(|d| {
                         if on || menu_open {
@@ -816,7 +848,7 @@ impl Shell {
                                 d,
                                 format!("side-row-{}", pane.id),
                                 None,
-                                p.tx.opacity(0.055),
+                                p.tx.opacity(hover_a),
                             )
                         }
                     })
@@ -857,9 +889,9 @@ impl Shell {
                     .text_size(z(13.))
                     .text_color(if on { p.tx } else { p.mu })
                     .when(on, |d| {
-                        d.font_weight(FontWeight::SEMIBOLD).bg(p.tx.opacity(0.09))
+                        d.font_weight(FontWeight::SEMIBOLD).bg(p.tx.opacity(on_a))
                     })
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(0.055)))
+                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(hover_a)))
                     .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
                     .map(|d| {
                         if on || menu_open {
@@ -869,7 +901,7 @@ impl Shell {
                                 d,
                                 format!("side-row-{}", pane.id),
                                 None,
-                                p.tx.opacity(0.055),
+                                p.tx.opacity(hover_a),
                             )
                         }
                     })
@@ -948,7 +980,12 @@ impl Shell {
                             .spread_radius(px(-4.)),
                     ]
                 };
-                let detail = card_detail(status, exit, branch.as_deref(), changed, None);
+                // A pull request made in Changes this session (`knownPrNumber`).
+                let pr = crate::changes::known_pr_number(
+                    &resolve_user_path(&pane.cwd, &home_dir()),
+                    branch.as_deref(),
+                );
+                let detail = card_detail(status, exit, branch.as_deref(), changed, pr);
                 let hover_pad = shown as f32 * 25. - 4.;
                 let line3 = div()
                     .h(z(16.))
@@ -1398,18 +1435,24 @@ impl Shell {
         ]
     }
 
-    /// What was just settled or snoozed, in one line with Undo (`UndoNotice`), at the top
-    /// right of the window. It goes after a few seconds, never while the pointer is on it.
+    /// What was just settled, snoozed, closed or deleted, in one line with Undo (`UndoNotice`),
+    /// at the top right of the window. It goes after a few seconds, never while the pointer or
+    /// the keyboard is on it.
     pub(super) fn undo_layer(
         &mut self,
         viewport: Size<Pixels>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let zoom = self.config().settings.ui_zoom as f32;
+        let u = self.sidebar.places.undo.as_mut()?;
+        // `onFocus` / `onBlur`: the keyboard on its button holds it.
+        u.focused = u.focus.is_focused(window);
         let u = self.sidebar.places.undo.as_ref()?;
         let p = pal(cx);
-        let zoom = self.config().settings.ui_zoom as f32;
         let w = (420. * zoom).min(f32::from(viewport.width) - 28.);
         let x = f32::from(viewport.width) - 18. * zoom - w;
+        let tip = u.text.clone();
         Some(
             deferred(
                 anchored()
@@ -1445,11 +1488,25 @@ impl Shell {
                                             u.hover = *h;
                                         }
                                     }))
-                                    .child(div().min_w(px(0.)).truncate().child(u.text.clone()))
+                                    // `.undo-t`: cut to one line, the whole text as its title.
+                                    .child(
+                                        div()
+                                            .id("undo-t")
+                                            .min_w(px(0.))
+                                            .truncate()
+                                            .tooltip(move |window, cx| {
+                                                Tooltip::new(tip.clone()).build(window, cx)
+                                            })
+                                            .child(u.text.clone()),
+                                    )
                                     .child(
                                         div()
                                             .id("undo-btn")
                                             .a11y_button("Undo")
+                                            .track_focus(&u.focus)
+                                            .focus_visible(move |s| {
+                                                s.shadow(crate::a11y::ring_shadow(p.acct))
+                                            })
                                             .flex_none()
                                             .h(z(26.))
                                             .px(z(10.))
@@ -1466,10 +1523,10 @@ impl Shell {
                                             })),
                                     ),
                             ),
-                        // `undo-in`: it rises in.
+                        // `undo-in` over `--ui-time`: it drops in from 4px up.
                         SharedString::from(format!("undo-in-{}", u.id)),
-                        200,
-                        6.,
+                        190,
+                        -4.,
                         crate::motion::ui_ease(),
                     )),
             )

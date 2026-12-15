@@ -543,14 +543,14 @@ fn stat(name: &'static str, value: impl IntoElement, p: &page::Pal) -> Div {
 }
 
 /// `3 files +12 −4`, the counts in the diff's colours.
-fn totals(files: usize, add: i64, del: i64, p: &page::Pal) -> Div {
+fn totals(files: usize, add: i64, del: i64, ink: &crate::theme::DiffInk) -> Div {
     div()
         .flex()
         .gap(z(6.))
         .whitespace_nowrap()
         .child(files_word(files))
-        .child(div().text_color(p.ok).child(format!("+{add}")))
-        .child(div().text_color(p.err).child(format!("\u{2212}{del}")))
+        .child(div().text_color(ink.add).child(format!("+{add}")))
+        .child(div().text_color(ink.del).child(format!("\u{2212}{del}")))
 }
 
 impl RaceView {
@@ -585,6 +585,8 @@ impl RaceView {
 
     fn card(&self, r: &RunnerRow, selected: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
+        // Settings → Diff colors (#233).
+        let ink = crate::theme::diff_ink(cx);
         let theme = cx.theme().clone();
         let diff = self.diffs.get(&r.id);
         let kept = self.race.kept_id.as_deref() == Some(r.id.as_str());
@@ -611,7 +613,7 @@ impl RaceView {
                 .into_any_element(),
             Some(Ok(d)) => {
                 let (n, add, del) = diff_totals(&d.files);
-                totals(n, add, del, &p).into_any_element()
+                totals(n, add, del, &ink).into_any_element()
             }
         };
         let files: AnyElement = match diff {
@@ -639,10 +641,10 @@ impl RaceView {
                                 .text_ellipsis_start()
                                 .child(f.path.clone()),
                         )
-                        .child(div().text_color(p.ok).child(format!("+{}", f.added.max(0))))
+                        .child(div().text_color(ink.add).child(format!("+{}", f.added.max(0))))
                         .child(
                             div()
-                                .text_color(p.err)
+                                .text_color(ink.del)
                                 .child(format!("\u{2212}{}", f.removed.max(0))),
                         )
                 }))

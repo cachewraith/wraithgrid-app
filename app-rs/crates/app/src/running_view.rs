@@ -12,6 +12,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -565,9 +566,20 @@ where
 pub enum PeekLine {
     User(String),
     Agent(String),
-    /// A tool step: its text, and "Needs approval" when it waits.
+    /// A tool step (`rp-step`): the kind's icon (`KIND_ICON`), the verb for its state
+    /// (`stepVerb`), what it did and all of it for the tooltip; "Needs approval" when it
+    /// waits, "denied" / "stopped" when it ended so.
     Step {
+        icon: &'static str,
+        verb: &'static str,
         text: String,
+        full: String,
+        waiting: bool,
+        ended: Option<&'static str>,
+    },
+    /// Claude's questions: "Asks 2 questions", "waiting for you" while unanswered.
+    Asks {
+        n: usize,
         waiting: bool,
     },
     Note {
@@ -634,6 +646,11 @@ pub struct RunningView {
     /// The page's width last frame (CSS px), for where the viewer goes.
     width: Rc<Cell<f32>>,
     peek_scroll: ScrollHandle,
+    /// Each row is a Tab stop (`.run-row` `tabIndex=0`): Enter / Space shows it, Delete stops
+    /// it, ↑/↓ go to the row above or below.
+    row_focus: HashMap<String, FocusHandle>,
+    /// The viewer's answers as Markdown (`.rp-agent`), kept per text while shown.
+    markdown: HashMap<String, Entity<TextViewState>>,
 }
 
 impl EventEmitter<RunningEvent> for RunningView {}
@@ -769,6 +786,29 @@ impl RunningView {
             said: String::new(),
             width: Rc::new(Cell::new(1200.)),
             peek_scroll: ScrollHandle::new(),
+            row_focus: HashMap::new(),
+            markdown: HashMap::new(),
+        }
+    }
+
+    /// Markdown views for the answers the viewer shows now; the rest let go.
+    fn sync_markdown(&mut self, cx: &mut Context<Self>) {
+        let texts: Vec<String> = match &self.peek {
+            Peek::Chat { lines, .. } => lines
+                .iter()
+                .filter_map(|l| match l {
+                    PeekLine::Agent(t) => Some(t.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => vec![],
+        };
+        self.markdown.retain(|k, _| texts.contains(k));
+        for t in texts {
+            if let std::collections::hash_map::Entry::Vacant(e) = self.markdown.entry(t) {
+                let view = cx.new(|cx| TextViewState::markdown(e.key(), cx));
+                e.insert(view);
+            }
         }
     }
 
@@ -882,8 +922,49 @@ impl RunningView {
         }
     }
 
-    fn row(&self, r: &RunRow, now: i64, p: Pal, cx: &mut Context<Self>) -> AnyElement {
+    /// A row's own keys (`RunningView.tsx` `onKeyDown`), while it has the keyboard.
+    fn row_key(
+        &mut self,
+        row: &RunRow,
+        e: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match e.keystroke.key.as_str() {
+            "delete" | "backspace" => self.stop_one(row.clone(), cx),
+            "enter" | "space" => self.pick(Some(row.clone()), cx),
+            dir @ ("down" | "up") => {
+                let rows = self.groups.all();
+                let Some(at) = rows.iter().position(|r| r.key() == row.key()) else {
+                    return;
+                };
+                let next = if dir == "down" {
+                    rows.get(at + 1)
+                } else {
+                    at.checked_sub(1).and_then(|i| rows.get(i))
+                };
+                if let Some(next) = next.cloned() {
+                    if let Some(h) = self.row_focus.get(&next.key()) {
+                        window.focus(h, cx);
+                    }
+                    // Moving the keyboard moves the viewer, if one is open (`onArrow`).
+                    if self.picked.is_some() {
+                        self.pick(Some(next), cx);
+                    }
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    fn row(&mut self, r: &RunRow, now: i64, p: Pal, cx: &mut Context<Self>) -> AnyElement {
         let on = self.picked.as_ref().is_some_and(|x| x.key() == r.key());
+        let focus = self
+            .row_focus
+            .entry(r.key())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone();
         let since = since_label(&chrono::Local, r.since, now);
         let sub = [r.note.as_str(), r.place.as_str(), since.as_str()]
             .into_iter()
@@ -911,10 +992,17 @@ impl RunningView {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(", ");
-        let (pick, stop) = (r.clone(), r.clone());
+        let (pick, stop, keyed) = (r.clone(), r.clone(), r.clone());
+        // `--acct`: the keyboard ring.
+        let ring = cx.theme().link;
         div()
             .id(SharedString::from(format!("run-row-{}", r.key())))
             .a11y_toggle(label, on)
+            .track_focus(&focus)
+            .focus_visible(move |s| s.shadow(crate::a11y::ring_shadow(ring)))
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                this.row_key(&keyed, e, window, cx)
+            }))
             .flex()
             .items_center()
             .gap(z(12.))
@@ -991,7 +1079,11 @@ impl RunningView {
                 })),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                window.focus(&this.focus, cx);
+                // The row keeps the keyboard, so Delete and ↑/↓ work after a click too.
+                match this.row_focus.get(&pick.key()) {
+                    Some(h) => window.focus(h, cx),
+                    None => window.focus(&this.focus, cx),
+                }
                 this.pick(Some(pick.clone()), cx);
             }))
             .into_any_element()
@@ -1069,6 +1161,12 @@ impl RunningView {
                     total,
                     waiting,
                 } => {
+                    let md = |text: &str| -> AnyElement {
+                        match self.markdown.get(text) {
+                            Some(state) => TextView::new(state).selectable(true).into_any_element(),
+                            None => div().child(text.to_string()).into_any_element(),
+                        }
+                    };
                     let items: Vec<AnyElement> = lines
                         .iter()
                         .enumerate()
@@ -1088,26 +1186,71 @@ impl RunningView {
                                 )
                                 .child(div().text_color(p.tx).line_clamp(6).child(text.clone()))
                                 .into_any_element(),
+                            // `.rp-agent`: the answer as Markdown.
                             PeekLine::Agent(text) => div()
                                 .text_size(z(13.))
                                 .text_color(p.tx)
-                                .child(text.clone())
+                                .child(md(text))
                                 .into_any_element(),
-                            PeekLine::Step { text, waiting } => div()
+                            PeekLine::Step {
+                                icon,
+                                verb,
+                                text,
+                                full,
+                                waiting,
+                                ended,
+                            } => {
+                                let tip = SharedString::from(full.clone());
+                                div()
+                                    .id(("rp-step", i))
+                                    .flex()
+                                    .items_center()
+                                    .gap(z(6.))
+                                    .min_w(px(0.))
+                                    .text_size(z(12.5))
+                                    .text_color(if *waiting { p.warn } else { p.fa })
+                                    .tooltip(move |window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                            .build(window, cx)
+                                    })
+                                    .children(crate::icons::react(
+                                        icon,
+                                        z(14.),
+                                        if *waiting { p.warn } else { p.fa },
+                                    ))
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(if *waiting { p.warn } else { p.mu })
+                                            .child(*verb),
+                                    )
+                                    .child(
+                                        div().flex_1().min_w(px(0.)).truncate().child(text.clone()),
+                                    )
+                                    .when(*waiting, |d| {
+                                        d.child(
+                                            div()
+                                                .flex_none()
+                                                .text_color(p.warn)
+                                                .child("Needs approval"),
+                                        )
+                                    })
+                                    .children(ended.map(|w| div().flex_none().child(w)))
+                                    .into_any_element()
+                            }
+                            PeekLine::Asks { n, waiting } => div()
                                 .flex()
                                 .items_center()
                                 .gap(z(6.))
-                                .min_w(px(0.))
                                 .text_size(z(12.5))
-                                .text_color(p.fa)
-                                .child(div().flex_1().min_w(px(0.)).truncate().child(text.clone()))
+                                .text_color(if *waiting { p.warn } else { p.fa })
+                                .child(format!(
+                                    "Asks {n} {}",
+                                    if *n == 1 { "question" } else { "questions" }
+                                ))
                                 .when(*waiting, |d| {
-                                    d.child(
-                                        div()
-                                            .flex_none()
-                                            .text_color(p.warn)
-                                            .child("Needs approval"),
-                                    )
+                                    d.child(div().flex_none().child("waiting for you"))
                                 })
                                 .into_any_element(),
                             PeekLine::Note { text, error } => div()
@@ -1484,6 +1627,7 @@ const SECTIONS: [(&str, &str); 4] = [
 
 impl Render for RunningView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_markdown(cx);
         let p = pal(cx);
         let now = wraithgrid_usage::now_ms();
         let rows = self.groups.all();

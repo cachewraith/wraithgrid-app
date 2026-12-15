@@ -82,6 +82,25 @@ fn known_key(cwd: &std::path::Path, branch: &str) -> String {
     format!("{}\n{branch}", cwd.display())
 }
 
+/// The number at the end of a pull request's link (`…/pull/42`), or None (`prNumberOf`).
+fn pr_number_of(url: &str) -> Option<u64> {
+    let (_, rest) = url.rsplit_once("/pull/")?;
+    let digits = rest.split(['/', '?', '#']).next()?;
+    (!digits.is_empty() && digits.len() <= 9 && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| digits.parse().ok())
+        .flatten()
+}
+
+/// The pull request made here for that folder and branch, for a sidebar card (`knownPrNumber`).
+pub(crate) fn known_pr_number(cwd: &std::path::Path, branch: Option<&str>) -> Option<u64> {
+    let url = known()
+        .lock()
+        .ok()?
+        .get(&known_key(cwd, branch?))
+        .cloned()?;
+    pr_number_of(&url)
+}
+
 #[derive(Clone)]
 struct Base(SharedString, SharedString);
 
@@ -236,6 +255,10 @@ impl ChangesPanel {
                     Err(e) => (false, e),
                 });
                 this.refresh(cx);
+                // The top bar's Git button (branch · changed · ahead) at once, not next poll.
+                if what != Act::Pr {
+                    this.with_shell(cx, |s, cx| s.refresh_git(cx));
+                }
                 cx.notify();
             });
         })
@@ -364,6 +387,8 @@ impl ChangesPanel {
                         this.foot.pr = None;
                         this.foot.copied = false;
                         this.foot.made = Some((c.url, c.existed));
+                        // The branch may have been pushed, and a sidebar card shows the number.
+                        this.with_shell(cx, |s, cx| s.refresh_git(cx));
                     }
                 }
                 this.refresh(cx);
@@ -760,8 +785,21 @@ impl ChangesPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{commit_label, confirm_text, gh_note, Act};
+    use super::{commit_label, confirm_text, gh_note, pr_number_of, Act};
     use wraithgrid_git::GhState;
+
+    #[test]
+    fn reads_the_number_off_a_pull_request_link() {
+        let n = pr_number_of;
+        assert_eq!(n("https://github.com/o/r/pull/42"), Some(42));
+        assert_eq!(n("https://github.com/o/r/pull/42/files"), Some(42));
+        assert_eq!(n("https://github.com/o/r/pull/7?x=1"), Some(7));
+        assert_eq!(n("https://github.com/o/r/pull/7#c"), Some(7));
+        assert_eq!(n("https://github.com/o/r/pull/"), None);
+        assert_eq!(n("https://github.com/o/r/pull/x1"), None);
+        assert_eq!(n("https://github.com/o/r/pull/1234567890"), None);
+        assert_eq!(n("https://github.com/o/r/issues/3"), None);
+    }
 
     #[test]
     fn the_buttons_and_confirms_say_what_happens() {

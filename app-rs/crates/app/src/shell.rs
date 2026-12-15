@@ -172,6 +172,8 @@ pub struct Shell {
     /// Web preview panes' views (#74), made when first shown.
     previews: HashMap<String, Entity<crate::preview_view::PreviewView>>,
     focused: Option<String>,
+    /// The pane under the pointer (`hoverPaneId`): the sidebar's Usage block follows it.
+    hover_pane: Option<String>,
     /// The pane shown alone (Zoom pane), until toggled back to the grid.
     zoomed: Option<String>,
     /// Where each split and pane was drawn last frame, for divider drags and focus moves.
@@ -328,6 +330,7 @@ impl Shell {
             close_focus_pending: false,
             previews: HashMap::new(),
             focused: None,
+            hover_pane: None,
             zoomed: None,
             split_bounds: Rc::default(),
             pane_bounds: Rc::default(),
@@ -856,10 +859,7 @@ impl Shell {
                 ChatViewEvent::Queue { text, when } => {
                     this.queue_message(&pane_id, text, *when, cx)
                 }
-                ChatViewEvent::CancelQueued(id) => {
-                    let id = id.clone();
-                    this.update(cx, |c| c.schedules.retain(|j| j.id != id));
-                }
+                ChatViewEvent::CancelQueued(id) => this.delete_job(&id.clone(), cx),
                 ChatViewEvent::SendQueuedNow(id) => this.run_job_now(&id.clone(), window, cx),
                 ChatViewEvent::ContinueAs(to) => {
                     let to = to.clone();
@@ -1038,8 +1038,19 @@ impl Shell {
                 .and_then(|f| self.config().active().panes.iter().find(|p| &p.id == f))
                 .and_then(|p| self.git_heads.get(&p.cwd))
                 .is_some_and(|g| g.repo);
+        // Each pane row names its branch, when its folder is a repo.
+        let branches: HashMap<String, String> = config
+            .workspaces
+            .iter()
+            .flat_map(|w| &w.panes)
+            .filter_map(|p| {
+                let g = self.git_heads.get(&p.cwd).filter(|g| g.repo)?;
+                Some((p.id.clone(), g.branch.clone()?))
+            })
+            .collect();
         palette.update(cx, |p, _| {
             p.set_diff_open(diff_open);
+            p.add_branches(&branches);
             p.add_statuses(&statuses);
             if let Some(chat) = chat {
                 p.add_chat_commands(chat);
@@ -1158,6 +1169,25 @@ impl Shell {
                     PaletteCommand::SwitchProject => return this.open_switcher(window, cx),
                     PaletteCommand::RunAction { workspace, action } => {
                         this.run_project_action(&workspace, &action, window, cx)
+                    }
+                    PaletteCommand::Running => return this.open_running(window, cx),
+                    PaletteCommand::SidebarStyle(style) => this.update(cx, |c| {
+                        c.settings.prefs.insert("sidebarStyle".into(), style.into());
+                    }),
+                    PaletteCommand::CliSessions => {
+                        let id = this.config().active().id.clone();
+                        this.open_project_page(id, window, cx);
+                        if let Some(view) = this.project_view.clone() {
+                            view.update(cx, |v, cx| v.show_cli_sessions(cx));
+                        }
+                        return cx.notify();
+                    }
+                    PaletteCommand::Mcp => {
+                        this.open_settings(window, cx);
+                        if let Some(view) = this.settings_view.clone() {
+                            view.update(cx, |v, cx| v.show_mcp(cx));
+                        }
+                        return cx.notify();
                     }
                 }
                 this.close_modal(window, cx);
@@ -2151,10 +2181,7 @@ impl Shell {
                             this.replace_job(job, cx);
                         }
                     }
-                    ScheduledEvent::Delete(id) => {
-                        let id = id.clone();
-                        this.update(cx, |c| c.schedules.retain(|j| j.id != id));
-                    }
+                    ScheduledEvent::Delete(id) => this.delete_job(&id.clone(), cx),
                     ScheduledEvent::RunNow(id) => this.run_job_now(&id.clone(), window, cx),
                 }
             },
@@ -3329,6 +3356,10 @@ impl Shell {
     /// `closePane`: a conversation is kept in the project's History; an unused pane or a
     /// shell is not.
     fn close_pane(&mut self, pane_id: String, cx: &mut Context<Self>) {
+        let found = self.config().workspaces.iter().find_map(|w| {
+            let p = w.panes.iter().find(|p| p.id == pane_id)?;
+            Some((w.id.clone(), w.layout.clone(), p.title.clone()))
+        });
         let archive = self
             .config()
             .workspaces
@@ -3338,8 +3369,39 @@ impl Shell {
             .is_some_and(|p| !p.shell && p.has_conversation);
         let closed = self.closing_pane(&pane_id);
         self.drop_pane(&pane_id, archive, cx);
-        // The last pane on a Wraithgrid worktree: offer to remove its folder.
-        self.offer_remove_worktree(closed, cx);
+        // The last pane on a Wraithgrid worktree: keep, ask or remove its folder.
+        let folder_goes = self.offer_remove_worktree(closed, cx);
+        // A kept conversation can come back from History: Undo, in its old place when nothing
+        // moved meanwhile.
+        let Some((ws, before, title)) = found.filter(|_| archive && !folder_goes) else {
+            return;
+        };
+        let ws_id = ws.clone();
+        let layout_of = move |this: &Self| {
+            this.config()
+                .workspaces
+                .iter()
+                .find(|w| w.id == ws)
+                .map(|w| w.layout.clone())
+        };
+        let after = layout_of(self);
+        self.offer_undo(
+            format!("Closed “{title}”"),
+            sidebar::UNDO_MS,
+            Box::new(move |this, cx| {
+                let same = layout_of(this) == after
+                    && wraithgrid_core::layout::pane_ids(before.as_ref()).contains(&pane_id);
+                if this.reopen_chat(&ws_id, &pane_id, true, cx) && same {
+                    this.update(cx, |c| {
+                        if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws_id) {
+                            w.layout = before;
+                        }
+                    });
+                }
+                cx.notify();
+            }),
+            cx,
+        );
     }
 
     /// `dropPane`: ends the pane's process (terminal or chat CLI) and removes it; `archive`
@@ -4822,6 +4884,16 @@ impl Shell {
                     },
                 ])
             })
+            .on_hover(cx.listener({
+                let id = pane.id.clone();
+                move |this, on: &bool, _, cx| {
+                    let now = this.hover_pane.as_deref() == Some(id.as_str());
+                    if *on != now {
+                        this.hover_pane = on.then(|| id.clone());
+                        cx.notify();
+                    }
+                }
+            }))
             // A click anywhere in the pane focuses it (`onMouseDownCapture`).
             .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
                 if this.focused.as_deref() != Some(focus_id.as_str()) {
@@ -5382,6 +5454,68 @@ impl Shell {
             |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
         )
     }
+
+    /// The branch picker as a popover (`.cm.bp`, `BranchPicker.tsx`): over a clear scrim, at
+    /// the button or menu it came from and kept 8px inside the window; from the palette,
+    /// centred 80px from the top.
+    fn branch_popover(
+        &self,
+        picker: AnyElement,
+        at: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let size = window.viewport_size();
+        // `.cm.bp` is 360px; the list keeps 360px of height free below `at`.
+        let w = px(360.);
+        let edge = px(8.);
+        let pos = match at {
+            Some(at) => point(
+                at.x.min(size.width - w - edge).max(edge),
+                at.y.min(size.height - px(360.) - edge).max(edge),
+            ),
+            None => point(((size.width - w) / 2.).max(edge), px(80.)),
+        };
+        div()
+            .child(
+                deferred(
+                    anchored().position(point(px(0.), px(0.))).child(
+                        div()
+                            .id("branch-scrim")
+                            .occlude()
+                            .w(size.width)
+                            .h(size.height)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| this.close_modal(window, cx)),
+                            ),
+                    ),
+                )
+                .with_priority(2),
+            )
+            .child(
+                deferred(
+                    anchored()
+                        .position(pos)
+                        .snap_to_window_with_margin(edge)
+                        .child(
+                            div()
+                                .occlude()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                // `refresh-pop`: menus fade in and rise 4px over 130ms.
+                                .child(crate::motion::rise(
+                                    div().child(picker),
+                                    "branch-pop",
+                                    130,
+                                    4.,
+                                    crate::motion::glide_ease(),
+                                )),
+                        ),
+                )
+                .with_priority(3),
+            )
+            .into_any_element()
+    }
 }
 
 impl Render for Shell {
@@ -5409,6 +5543,14 @@ impl Render for Shell {
         };
         if cx.try_global::<TerminalStyle>() != Some(&style) {
             cx.set_global(style);
+        }
+        // Settings → Diff colors, read by every diff (`--dadd` / `--ddel`).
+        let blue = crate::theme::DiffBlueOrange(
+            wraithgrid_core::prefs::text(&self.config().settings.prefs, "diffColors")
+                == "blue-orange",
+        );
+        if cx.try_global::<crate::theme::DiffBlueOrange>() != Some(&blue) {
+            cx.set_global(blue);
         }
         // Voice typing's settings, read by the chat boxes when they record.
         let voice = {
@@ -5499,6 +5641,11 @@ impl Render for Shell {
             .filter(|_| self.side_view() == "grid")
             .map(|panel| self.changes_panel(panel, cx));
         let cards = self.cards_on(cx);
+        // The branch picker is a popover, not a dialog over a dimmed window.
+        let branch_at = match &self.modal {
+            Some(Modal::Branches(_, at)) => Some(*at),
+            _ => None,
+        };
         let modal: Option<AnyElement> = self.modal.as_ref().map(|m| match m {
             Modal::NewPane(d) => d.clone().into_any_element(),
             Modal::Palette(p) => p.clone().into_any_element(),
@@ -5509,7 +5656,7 @@ impl Render for Shell {
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
             Modal::Choice(d) => d.clone().into_any_element(),
-            Modal::Branches(d) => d.clone().into_any_element(),
+            Modal::Branches(d, _) => d.clone().into_any_element(),
             Modal::RemoveWorktree(d) => d.clone().into_any_element(),
             Modal::Shortcuts(s) => s.clone().into_any_element(),
             Modal::Login(d) => d.clone().into_any_element(),
@@ -5679,7 +5826,12 @@ impl Render for Shell {
             .children(drag_ghost)
             .children(badge)
             .children(toasts)
-            .when_some(modal, |d, modal| d.child(self.modal_overlay(modal, cx)))
+            .when_some(modal, |d, modal| {
+                d.child(match branch_at {
+                    Some(at) => self.branch_popover(modal, at, window, cx),
+                    None => self.modal_overlay(modal, cx),
+                })
+            })
             .children(self.web_request_dialog(cx))
             .children(mac_lights)
             .children(bench::frame_probe())
@@ -5826,10 +5978,17 @@ impl Shell {
     pub(crate) fn changes_branches(
         &mut self,
         pane: String,
+        at: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_branches(pane, crate::branch_picker::PickerMode::Switch, window, cx);
+        self.open_branches(
+            pane,
+            crate::branch_picker::PickerMode::Switch,
+            at,
+            window,
+            cx,
+        );
     }
 
     /// Start a chat (Issues): a new chat in the pane's project, the prompt in its box, not
@@ -5998,6 +6157,11 @@ impl Shell {
     }
 }
 
+/// Ctrl+Shift+N (⌘⇧N): the key that switches to the Nth project (`SHORTCUT_HINT.workspaceN`).
+pub(crate) fn project_key_hint(n: usize) -> String {
+    sidebar::chord(&["mod", "shift", &n.to_string()])
+}
+
 /// A CLI's mark (`ProviderLogo`), else the name's letter; for views outside the shell.
 pub(crate) fn provider_mark(cli: &str, name: &str, size: f32, cx: &App) -> AnyElement {
     sidebar::provider_logo(cli, name, size, &sidebar::pal(cx))
@@ -6060,7 +6224,11 @@ enum Modal {
     NewProject(Entity<NewProjectDialog>),
     Project(Entity<ProjectDialog>),
     Choice(Entity<ChoiceDialog>),
-    Branches(Entity<crate::branch_picker::BranchPicker>),
+    /// The branch picker, a popover at a point (or near the top, from the palette).
+    Branches(
+        Entity<crate::branch_picker::BranchPicker>,
+        Option<Point<Pixels>>,
+    ),
     RemoveWorktree(Entity<git_button::RemoveWorktreeDialog>),
     Shortcuts(Entity<ShortcutsSheet>),
     Login(Entity<crate::login_dialog::LoginDialog>),
@@ -6192,6 +6360,35 @@ impl Shell {
         });
     }
 
+    /// `deleteJob`: a scheduled job or a queued message goes, with Undo putting it back in its
+    /// place (unless it came back meanwhile).
+    fn delete_job(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(at) = self.config().schedules.iter().position(|j| j.id == id) else {
+            return;
+        };
+        let job = self.config().schedules[at].clone();
+        let id = id.to_string();
+        self.update(cx, |c| c.schedules.retain(|j| j.id != id));
+        let text = if job.one_shot {
+            "Queued message canceled"
+        } else {
+            "Scheduled chat deleted"
+        };
+        self.offer_undo(
+            text.into(),
+            sidebar::UNDO_MS,
+            Box::new(move |this, cx| {
+                this.update(cx, |c| {
+                    if !c.schedules.iter().any(|j| j.id == job.id) {
+                        let at = at.min(c.schedules.len());
+                        c.schedules.insert(at, job);
+                    }
+                })
+            }),
+            cx,
+        );
+    }
+
     fn apply_job_change(
         &mut self,
         id: &str,
@@ -6220,8 +6417,9 @@ impl Shell {
         let accounts = self.usage_accounts();
         let from = accounts.iter().find(|a| a.id == job.account_id);
         let threshold = c.settings.auto_switch_at;
+        let order = self.switch_order();
         let switch_to = from.and_then(|f| {
-            wraithgrid_usage::auto_switch::next_account(&accounts, f, &self.limits, now, threshold)
+            wraithgrid_usage::next_account_in(&accounts, f, &self.limits, now, threshold, order)
         });
         let at_limit =
             wraithgrid_usage::auto_switch::peak_use(self.limits.get(&job.account_id), now)

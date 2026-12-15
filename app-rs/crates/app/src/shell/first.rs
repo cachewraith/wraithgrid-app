@@ -374,12 +374,13 @@ impl Shell {
         .max_by_key(|(_, w)| w.resets_at)?;
         let accounts = self.usage_accounts();
         let from = accounts.iter().find(|u| u.id == a.id)?;
-        let to = wraithgrid_usage::auto_switch::next_account(
+        let to = wraithgrid_usage::auto_switch::next_account_in(
             &accounts,
             from,
             &self.limits,
             now,
             c.settings.auto_switch_at,
+            self.switch_order(),
         )
         .map(|t| {
             let used = wraithgrid_usage::auto_switch::peak_use(self.limits.get(&t.id), now)

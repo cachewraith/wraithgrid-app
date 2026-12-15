@@ -36,14 +36,16 @@ pub struct Pal {
     pub acct: Hsla,
     pub solid: Hsla,
     pub on_solid: Hsla,
-    /// `--dadd-bg`, `--ddel-bg`.
+    /// `--dadd-bg`, `--ddel-bg`, and `--dadd`, `--ddel` (Settings → Diff colors).
     pub add_bg: Hsla,
     pub del_bg: Hsla,
+    pub dadd: Hsla,
+    pub ddel: Hsla,
 }
 
 pub fn pal(cx: &App) -> Pal {
     let t = cx.theme();
-    let diff = crate::theme::diff_colors(cx);
+    let diff = crate::theme::diff_ink(cx);
     Pal {
         tx: t.foreground,
         mu: t.muted_foreground,
@@ -64,8 +66,10 @@ pub fn pal(cx: &App) -> Pal {
         acct: t.link,
         solid: t.primary,
         on_solid: t.primary_foreground,
-        add_bg: diff.add,
-        del_bg: diff.del,
+        add_bg: diff.add_bg,
+        del_bg: diff.del_bg,
+        dadd: diff.add,
+        ddel: diff.del,
     }
 }
 
@@ -262,8 +266,8 @@ pub fn counts(added: usize, removed: usize, p: &Pal) -> Div {
         .gap(z(4.))
         .text_size(z(13.))
         .whitespace_nowrap()
-        .child(div().text_color(p.ok).child(format!("+{added}")))
-        .child(div().text_color(p.err).child(format!("\u{2212}{removed}")))
+        .child(div().text_color(p.dadd).child(format!("+{added}")))
+        .child(div().text_color(p.ddel).child(format!("\u{2212}{removed}")))
 }
 
 /// `.dp-empty`: a centred, faint line.

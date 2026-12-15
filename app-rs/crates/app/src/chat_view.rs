@@ -49,6 +49,8 @@ mod accounts;
 mod announce;
 mod attachments;
 mod cards;
+pub(crate) use cards::step_verb;
+pub(crate) use ic::tool_icon;
 mod drafts;
 mod export;
 mod extras;
@@ -1513,6 +1515,11 @@ impl ChatView {
     /// The conversation as it stands, read-only (the Running page's viewer).
     pub fn thread(&self) -> &ChatThread {
         &self.thread
+    }
+
+    /// The chat's folder, as its tool steps leave it out (the Running page's viewer).
+    pub fn folder(&self) -> String {
+        self.setup.cwd.to_string_lossy().into_owned()
     }
 
     pub fn session_id(&self) -> Option<String> {

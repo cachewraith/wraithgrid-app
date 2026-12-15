@@ -76,6 +76,11 @@ pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
     }
 }
 
+/// Settings → Clock: `locale`, `12h` or `24h`.
+pub(crate) fn clock() -> String {
+    get().clock
+}
+
 pub(super) fn get() -> ChatPrefs {
     PREFS.read().map(|p| p.clone()).unwrap_or(DEFAULTS)
 }
