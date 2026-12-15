@@ -173,6 +173,8 @@ pub(super) struct Notices {
     login: HashSet<String>,
     /// A notification clicked while there was no window: the pane to show once it opens.
     reveal: Option<String>,
+    /// A `wraithgrid://` link a launch brought while there was no window (links.rs).
+    pub(super) link: Option<String>,
     /// Started in the tray (`startInTray`) and not opened yet: it stays with nothing running.
     pub(super) tray_waiting: bool,
 }

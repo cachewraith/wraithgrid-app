@@ -2,8 +2,7 @@
 //! their next and last run, and the dialog that makes or edits one. When a job runs, and what a
 //! run does, is the `wraithgrid-schedule` crate's; the window runs them.
 
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -93,9 +92,16 @@ fn first_line(s: &str) -> String {
 pub struct ScheduledView {
     focus: FocusHandle,
     config: Config,
-    /// The job whose menu is open, and where.
+    /// The job whose menu is open, and where; the item the arrow keys are on.
     menu: Option<(String, Point<Pixels>)>,
+    menu_at: usize,
+    menu_focus: FocusHandle,
+    /// Where the pointer last was over the menu: only a real move takes the arrow keys' place.
+    menu_mouse: Option<Point<Pixels>>,
     width: PageWidth,
+    /// Whether the list was last drawn in two columns: the width is measured as it paints, so
+    /// a change draws again on the next frame.
+    two_columns: bool,
     dialog: Option<Entity<JobDialog>>,
 }
 
@@ -115,8 +121,12 @@ impl ScheduledView {
             focus: cx.focus_handle(),
             config,
             menu: None,
+            menu_at: 0,
+            menu_focus: cx.focus_handle(),
+            menu_mouse: None,
             dialog: None,
             width: PageWidth::default(),
+            two_columns: true,
         }
     }
 
@@ -128,6 +138,7 @@ impl ScheduledView {
 
     pub fn open_job(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.dialog = None;
         let existing = id.and_then(|id| self.config.schedules.iter().find(|j| j.id == id).cloned());
         let config = self.config.clone();
         let dialog = cx.new(|cx| JobDialog::new(&config, existing, window, cx));
@@ -154,94 +165,192 @@ impl Focusable for ScheduledView {
     }
 }
 
+/// A job menu's items (`ContextMenu` in `ScheduledView.tsx`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MenuAct {
+    Run,
+    Edit,
+    Duplicate,
+    LastChat,
+    Delete,
+}
+
 impl ScheduledView {
-    /// The job's menu (`ContextMenu`): Run now, Edit, Duplicate, Open last chat, Delete.
+    /// The job's menu, opened at `at` with its first item ready for the arrow keys.
+    fn open_menu(
+        &mut self,
+        id: String,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu = Some((id, at));
+        self.menu_at = 0;
+        self.menu_mouse = Some(at);
+        window.focus(&self.menu_focus, cx);
+        // Again once it is drawn: a click that opened it may move focus after this.
+        cx.on_next_frame(window, |this, window, cx| {
+            if this.menu.is_some() {
+                window.focus(&this.menu_focus, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// What the open menu holds for its job: Open last chat only after a run made one.
+    fn menu_items(&self) -> Vec<(MenuAct, &'static str)> {
+        let Some(job) = self
+            .menu
+            .as_ref()
+            .and_then(|(id, _)| self.config.schedules.iter().find(|j| &j.id == id))
+        else {
+            return vec![];
+        };
+        let mut items = vec![
+            (MenuAct::Run, "Run now"),
+            (MenuAct::Edit, "Edit"),
+            (MenuAct::Duplicate, "Duplicate"),
+        ];
+        if job.runs.iter().any(|r| r.pane_id.is_some()) {
+            items.push((MenuAct::LastChat, "Open last chat"));
+        }
+        items.push((MenuAct::Delete, "Delete"));
+        items
+    }
+
+    fn menu_pick(&mut self, act: MenuAct, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(job) = self
+            .menu
+            .as_ref()
+            .and_then(|(id, _)| self.config.schedules.iter().find(|j| &j.id == id))
+            .cloned()
+        else {
+            return;
+        };
+        self.close_menu(window, cx);
+        match act {
+            MenuAct::Run => cx.emit(ScheduledEvent::RunNow(job.id)),
+            MenuAct::Edit => self.open_job(Some(job.id), window, cx),
+            MenuAct::Duplicate => {
+                let mut copy = job;
+                copy.id = new_id("j");
+                copy.runs.clear();
+                copy.next_at = None;
+                cx.emit(ScheduledEvent::Save(Box::new(copy), None));
+            }
+            MenuAct::LastChat => {
+                if let Some(pane) = job.runs.iter().find_map(|r| r.pane_id.clone()) {
+                    cx.emit(ScheduledEvent::OpenChat(job.ws_id, pane));
+                }
+            }
+            MenuAct::Delete => cx.emit(ScheduledEvent::Delete(job.id)),
+        }
+    }
+
+    /// The job's menu (`ContextMenu`): Run now, Edit, Duplicate, Open last chat, Delete. Items
+    /// are `.cm-it` (34px, 13.5px); ↑/↓ move between them, Enter picks, Esc or Tab closes.
     fn job_menu(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (id, at) = self.menu.clone()?;
-        let job = self.config.schedules.iter().find(|j| j.id == id)?.clone();
+        let (_, at) = self.menu.clone()?;
+        let items = self.menu_items();
+        if items.is_empty() {
+            return None;
+        }
         let p = pal(cx);
         let size = window.viewport_size();
-        let item = |key: &'static str, label: &'static str, danger: bool| {
-            let color = if danger { p.err } else { p.tx };
-            div()
-                .id(key)
-                .role(Role::MenuItem)
-                .aria_label(label)
-                .h(z(30.))
-                .px(z(8.))
-                .flex()
-                .items_center()
-                .rounded(z(6.))
-                .cursor_pointer()
-                .text_color(color)
-                .hover(move |d| d.bg(p.fill2))
-                .child(label)
-        };
-        let close = |this: &mut Self, cx: &mut Context<Self>| {
-            this.menu = None;
-            cx.notify();
-        };
-        let last_chat = job
-            .runs
-            .iter()
-            .find_map(|r| r.pane_id.clone())
-            .map(|pane| (job.ws_id.clone(), pane));
-        let (run, edit, del) = (job.id.clone(), job.id.clone(), job.id.clone());
-        let dup = job.clone();
+        let count = items.len();
+        let height = px(12. + 34. * count as f32 + 9.);
+        let list: Vec<AnyElement> = items
+            .into_iter()
+            .enumerate()
+            .flat_map(|(i, (act, label))| {
+                let danger = act == MenuAct::Delete;
+                let color = if danger { p.err } else { p.tx };
+                // `.cm-sep` above Delete.
+                let sep = danger.then(|| {
+                    div()
+                        .h(px(1.))
+                        .my(z(4.))
+                        .mx(z(4.))
+                        .bg(p.hair)
+                        .into_any_element()
+                });
+                let item = div()
+                    .id(SharedString::from(format!("sch-m-{i}")))
+                    .role(Role::MenuItem)
+                    .aria_label(label)
+                    .min_h(z(34.))
+                    .pt(z(4.))
+                    .pb(z(4.))
+                    .pl(z(10.))
+                    .pr(z(12.))
+                    .flex()
+                    .items_center()
+                    .rounded(z(7.))
+                    .cursor_pointer()
+                    .text_color(color)
+                    .when(self.menu_at == i, |d| d.bg(p.fill2))
+                    .hover(move |d| d.bg(p.fill2))
+                    .child(label)
+                    .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                        if this.menu_mouse.replace(e.position) == Some(e.position) {
+                            return;
+                        }
+                        if this.menu_at != i {
+                            this.menu_at = i;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.menu_pick(act, window, cx)),
+                    )
+                    .into_any_element();
+                sep.into_iter().chain(std::iter::once(item))
+            })
+            .collect();
         let menu = div()
             .id("sch-menu")
             .role(Role::Menu)
             .aria_label("Job")
+            .track_focus(&self.menu_focus)
             .absolute()
-            .left(at.x.min(size.width - px(210.)))
-            .top(at.y.min(size.height - px(170.)))
-            .w(px(200.))
-            .p(z(4.))
+            .left(at.x.min(size.width - px(214.)).max(px(4.)))
+            .top(at.y.min(size.height - height - px(4.)).max(px(4.)))
+            .min_w(px(210.))
+            .p(z(6.))
             .flex()
             .flex_col()
-            .rounded(z(9.))
-            .border_1()
-            .border_color(p.line)
+            // `.cm`: `--pop-r`, no border but the edge ring and the soft shadows.
+            .rounded(z(12.))
             .bg(p.panel)
-            .shadow_lg()
-            .text_size(z(13.))
+            .shadow(crate::page::pop_shadow(cx))
+            .text_size(z(13.5))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(item("sch-m-run", "Run now", false).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    close(this, cx);
-                    cx.emit(ScheduledEvent::RunNow(run.clone()));
-                },
-            )))
-            .child(item("sch-m-edit", "Edit", false).on_click(cx.listener(
-                move |this, _, window, cx| this.open_job(Some(edit.clone()), window, cx),
-            )))
-            .child(item("sch-m-dup", "Duplicate", false).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    close(this, cx);
-                    let mut copy = dup.clone();
-                    copy.id = new_id("j");
-                    copy.runs.clear();
-                    copy.next_at = None;
-                    cx.emit(ScheduledEvent::Save(Box::new(copy), None));
-                },
-            )))
-            .when_some(last_chat, |d, (ws, pane)| {
-                d.child(
-                    item("sch-m-last", "Open last chat", false).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            close(this, cx);
-                            cx.emit(ScheduledEvent::OpenChat(ws.clone(), pane.clone()));
-                        },
-                    )),
-                )
-            })
-            .child(div().h(px(1.)).my(z(4.)).bg(p.hair))
-            .child(item("sch-m-del", "Delete", true).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    close(this, cx);
-                    cx.emit(ScheduledEvent::Delete(del.clone()));
-                },
-            )));
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                cx.stop_propagation();
+                match e.keystroke.key.as_str() {
+                    "down" => this.menu_at = (this.menu_at + 1) % count,
+                    "up" => this.menu_at = (this.menu_at + count - 1) % count,
+                    "home" => this.menu_at = 0,
+                    "end" => this.menu_at = count - 1,
+                    "enter" | "space" => {
+                        if let Some((act, _)) = this.menu_items().get(this.menu_at).copied() {
+                            this.menu_pick(act, window, cx);
+                        }
+                        return;
+                    }
+                    "escape" | "tab" => return this.close_menu(window, cx),
+                    _ => return,
+                }
+                cx.notify();
+            }))
+            .children(list);
         Some(
             deferred(
                 anchored().position(point(px(0.), px(0.))).child(
@@ -252,11 +361,11 @@ impl ScheduledView {
                         .h(size.height)
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| close(this, cx)),
+                            cx.listener(|this, _, window, cx| this.close_menu(window, cx)),
                         )
                         .on_mouse_down(
                             MouseButton::Right,
-                            cx.listener(move |this, _, _, cx| close(this, cx)),
+                            cx.listener(|this, _, window, cx| this.close_menu(window, cx)),
                         )
                         .child(crate::motion::fade_in(menu, "sch-menu-in", 110)),
                 ),
@@ -407,6 +516,14 @@ impl Render for ScheduledView {
             })
             .collect();
 
+        // `@container main (max-width: 760px)`.
+        let two_columns = self.width.get() > 760.;
+        self.two_columns = two_columns;
+        cx.on_next_frame(window, |this, _, cx| {
+            if (this.width.get() > 760.) != this.two_columns {
+                cx.notify();
+            }
+        });
         let cards: Vec<AnyElement> = jobs
             .iter()
             .map(|j| {
@@ -419,7 +536,6 @@ impl Render for ScheduledView {
                 let tone = |r: &str| match r {
                     "done" => p.ok,
                     "failed" | "missed" => p.err,
-                    "running" => p.ok,
                     _ => p.warn,
                 };
                 // `.sw`: the accent when on, a knob that slides.
@@ -495,7 +611,22 @@ impl Render for ScheduledView {
                         .whitespace_nowrap()
                         .text_size(z(11.))
                         .text_color(quiet)
-                        .child(div().text_color(tone(&r.result)).child(r.result.clone()))
+                        .child(if r.result == "running" {
+                            // `.sch-r.working`: the sidebar's sweep on the word, in `--ok`.
+                            crate::motion::sweep(
+                                div(),
+                                SharedString::from(format!("sch-run-{}", j.id)),
+                                r.result.clone(),
+                                p.ok,
+                                p.ok,
+                                p.mu,
+                            )
+                        } else {
+                            div()
+                                .text_color(tone(&r.result))
+                                .child(r.result.clone())
+                                .into_any_element()
+                        })
                         .child(" · ")
                         .child(div().truncate().child(
                             if !r.note.is_empty() && r.result != "done" {
@@ -523,8 +654,8 @@ impl Render for ScheduledView {
                     .pl(z(16.))
                     .flex()
                     .flex_col()
-                    .rounded(z(12.))
-                    .bg(p.fill)
+                    .rounded(z(10.))
+                    .bg(p.tx.opacity(0.04))
                     .cursor_pointer()
                     .hover(move |d| d.bg(p.tx.opacity(0.07)))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -532,9 +663,9 @@ impl Render for ScheduledView {
                     }))
                     .on_mouse_down(
                         MouseButton::Right,
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            this.menu = Some((right.clone(), e.position));
-                            cx.notify();
+                        cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_menu(right.clone(), e.position, window, cx)
                         }),
                     )
                     .child(
@@ -546,15 +677,23 @@ impl Render for ScheduledView {
                             .child(where_line(ws, who, quiet).flex_1())
                             .child(switch),
                     )
-                    .child(
+                    .child({
+                        let full = SharedString::from(j.prompt.clone());
                         div()
+                            .id(SharedString::from(format!("sch-p-{}", j.id)))
                             .text_size(z(14.))
                             .font_weight(FontWeight::MEDIUM)
                             .line_height(relative(1.4))
+                            .when(two_columns, |d| d.min_h(z(14. * 1.4 * 2.)))
                             .text_color(if enabled { p.tx } else { p.fa })
                             .line_clamp(2)
-                            .child(first_line(&j.prompt)),
-                    )
+                            .text_ellipsis()
+                            .child(first_line(&j.prompt))
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(full.clone())
+                                    .build(window, cx)
+                            })
+                    })
                     .child(
                         div()
                             .mt(z(4.))
@@ -590,10 +729,9 @@ impl Render for ScheduledView {
                                     cx,
                                 )
                                 .on_click(cx.listener(
-                                    move |this, e: &ClickEvent, _, cx| {
+                                    move |this, e: &ClickEvent, window, cx| {
                                         cx.stop_propagation();
-                                        this.menu = Some((more.clone(), e.position()));
-                                        cx.notify();
+                                        this.open_menu(more.clone(), e.position(), window, cx);
                                     },
                                 )),
                             ),
@@ -601,10 +739,14 @@ impl Render for ScheduledView {
                     .into_any_element()
             })
             .collect();
-        // `.sch-list`: two columns.
+        // `.sch-list`: two columns, one when the main area is 760px or less.
         let mut grid_rows: Vec<AnyElement> = vec![];
         let mut cards = cards.into_iter();
         while let Some(a) = cards.next() {
+            if !two_columns {
+                grid_rows.push(a);
+                continue;
+            }
             let b = cards.next();
             grid_rows.push(
                 div()
@@ -673,28 +815,17 @@ impl Render for ScheduledView {
             .relative()
             .size_full()
             .bg(p.bg)
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.dialog.is_none() {
-                    if this.menu.take().is_some() {
-                        cx.notify();
+                    if this.menu.is_some() {
+                        this.close_menu(window, cx);
                     } else {
                         cx.emit(ScheduledEvent::Close);
                     }
                 }
             }))
             .child(outer.child(crate::motion::rise_in(column, "sch-rise", 190, 6.)))
-            .when_some(self.dialog.clone(), |d, dialog| {
-                d.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .bg(gpui_kit::black().opacity(0.4))
-                        .flex()
-                        .justify_center()
-                        .items_center()
-                        .child(dialog),
-                )
-            })
+            .children(self.dialog.clone())
             .children(menu)
     }
 }
@@ -727,6 +858,9 @@ pub struct JobDialog {
     every: Entity<InputState>,
     from: Entity<InputState>,
     model: Entity<InputState>,
+    /// The select whose list is open.
+    open_pick: Option<&'static str>,
+    focus: FocusHandle,
 }
 
 impl JobDialog {
@@ -823,6 +957,8 @@ impl JobDialog {
             every,
             from,
             model,
+            open_pick: None,
+            focus: cx.focus_handle(),
         }
     }
 
@@ -1023,57 +1159,336 @@ impl JobDialog {
 
 impl EventEmitter<JobEvent> for JobDialog {}
 
-impl Render for JobDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let tz = chrono::Local;
-        let chip = |id: String, label: String, on: bool| {
-            div()
-                .id(SharedString::from(id))
-                .a11y_toggle(label.clone(), on)
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .text_sm()
-                .cursor_pointer()
-                .border_color(if on { theme.ring } else { theme.border })
-                .when(on, |d| d.bg(theme.secondary))
-                .child(label)
-        };
-        let label = |t: &str| {
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(t.to_string())
-        };
-        let row = || div().flex().flex_wrap().gap_2();
+/// One place in `.job-grid`: one column, or both (`.job-wide`).
+enum Cell {
+    One(AnyElement),
+    Wide(AnyElement),
+}
 
-        let projects = self.config.workspaces.iter().map(|w| {
-            let id = w.id.clone();
-            chip(
-                format!("job-ws-{}", w.id),
-                w.name.clone(),
-                self.job.ws_id == w.id,
-            )
+/// `.job-grid`: two columns 14px apart, filled in order; a wide field starts its own row.
+fn job_grid(cells: Vec<Cell>) -> Div {
+    let mut rows: Vec<AnyElement> = vec![];
+    let mut half: Option<AnyElement> = None;
+    let pair = |a: AnyElement, b: Option<AnyElement>| {
+        div()
+            .flex()
+            .gap(z(14.))
+            .child(div().flex_1().min_w(px(0.)).child(a))
+            .child(div().flex_1().min_w(px(0.)).children(b))
+            .into_any_element()
+    };
+    for c in cells {
+        match c {
+            Cell::One(e) => match half.take() {
+                Some(a) => rows.push(pair(a, Some(e))),
+                None => half = Some(e),
+            },
+            Cell::Wide(e) => {
+                if let Some(a) = half.take() {
+                    rows.push(pair(a, None));
+                }
+                rows.push(e);
+            }
+        }
+    }
+    if let Some(a) = half {
+        rows.push(pair(a, None));
+    }
+    div().flex().flex_col().gap(z(14.)).children(rows)
+}
+
+/// `.team-f`: the field's small name (11.5px, `--fa`) over its control, 6px apart.
+fn team_f(name: &'static str, control: impl IntoElement, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(z(6.))
+        .min_w(px(0.))
+        .child(div().text_size(z(11.5)).text_color(pal(cx).fa).child(name))
+        .child(control)
+}
+
+/// A share of a row (`grid-template-columns: 1fr 0.8fr 1.5fr`).
+fn grow(mut d: Div, share: f32) -> Div {
+    d.style().flex_grow = Some(share);
+    d.style().flex_shrink = Some(1.);
+    d.style().flex_basis = Some(relative(0.).into());
+    d
+}
+
+/// `.job-note`: 11px, `--fa` (or `--warn`).
+fn job_note(text: impl Into<SharedString>, color: Hsla) -> Div {
+    div()
+        .text_size(z(11.))
+        .line_height(relative(1.5))
+        .text_color(color)
+        .child(text.into())
+}
+
+impl JobDialog {
+    /// A `select.inpt`: the choice on a soft fill with its chevron; the list under it once
+    /// clicked (the system's `<select>` popup in 2.16).
+    #[allow(clippy::too_many_arguments)]
+    fn select(
+        &self,
+        id: &'static str,
+        aria: &'static str,
+        options: Vec<String>,
+        current: Option<usize>,
+        on_pick: impl Fn(&mut Self, usize, &mut Context<Self>) + 'static,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = pal(cx);
+        let open = self.open_pick == Some(id);
+        let shown = current
+            .and_then(|i| options.get(i).cloned())
+            .unwrap_or_default();
+        let button = div()
+            .id(id)
+            .role(Role::ComboBox)
+            .aria_label(aria)
+            .aria_expanded(open)
+            .w_full()
+            .h(z(34.))
+            .pl(z(10.))
+            .pr(z(10.))
+            .flex()
+            .items_center()
+            .gap(z(8.))
+            .rounded(z(8.))
+            .bg(if open { p.fill2 } else { p.fill })
+            .text_size(z(13.5))
+            .cursor_pointer()
+            .hover(move |d| d.bg(p.fill2))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.job.ws_id = id.clone();
-                this.job.target = ScheduleTarget::New;
+                this.open_pick = if this.open_pick == Some(id) {
+                    None
+                } else {
+                    Some(id)
+                };
                 cx.notify();
             }))
+            .child(div().flex_1().min_w(px(0.)).truncate().child(shown))
+            .children(crate::icons::react("Chevron", z(12.), p.mu).map(|i| {
+                // Pointing down, as `select.inpt`'s arrow.
+                i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
+            }));
+        let on_pick = std::rc::Rc::new(on_pick);
+        let list = open.then(|| {
+            let size = window.viewport_size();
+            let items = options.into_iter().enumerate().map(|(i, label)| {
+                let on = current == Some(i);
+                let on_pick = on_pick.clone();
+                div()
+                    .id(SharedString::from(format!("{id}-opt-{i}")))
+                    .role(Role::ListBoxOption)
+                    .aria_label(label.clone())
+                    .aria_selected(on)
+                    .min_h(z(30.))
+                    .px(z(8.))
+                    .flex()
+                    .items_center()
+                    .gap(z(8.))
+                    .rounded(z(7.))
+                    .cursor_pointer()
+                    .text_size(z(13.))
+                    .when(on, |d| d.bg(p.fill))
+                    .hover(move |d| d.bg(p.fill2))
+                    .child(div().flex_1().min_w(px(0.)).truncate().child(label))
+                    .child(div().w(z(14.)).flex_none().when(on, |d| {
+                        d.children(crate::icons::react("Check", z(13.), p.tx))
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_pick = None;
+                        on_pick(this, i, cx);
+                        cx.notify();
+                    }))
+            });
+            let list = div()
+                .id(SharedString::from(format!("{id}-list")))
+                .role(Role::ListBox)
+                .occlude()
+                .min_w(z(200.))
+                .max_h(z(280.))
+                .overflow_y_scroll()
+                .mt(z(4.))
+                .p(z(4.))
+                .flex()
+                .flex_col()
+                .rounded(z(10.))
+                .bg(p.panel)
+                .shadow(crate::page::pop_shadow(cx))
+                .children(items);
+            div()
+                .absolute()
+                .left_0()
+                .bottom_0()
+                .child(
+                    deferred(
+                        anchored().position(point(px(0.), px(0.))).child(
+                            div()
+                                .id(SharedString::from(format!("{id}-scrim")))
+                                .occlude()
+                                .w(size.width)
+                                .h(size.height)
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.open_pick = None;
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }),
+                                ),
+                        ),
+                    )
+                    .with_priority(3),
+                )
+                .child(
+                    deferred(
+                        anchored()
+                            .snap_to_window_with_margin(px(8.))
+                            // `refresh-pop` 130ms.
+                            .child(crate::motion::rise_in(list, "job-pick-in", 130, 4.)),
+                    )
+                    .with_priority(4),
+                )
         });
-        let accounts = self.config.accounts.iter().map(|a| {
-            let id = a.id.clone();
-            chip(
-                format!("job-acct-{}", a.id),
-                format!("{} · {}", a.name, a.cli.spec().label),
-                self.job.account_id == a.id,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.job.account_id = id.clone();
+        div()
+            .relative()
+            .w_full()
+            .child(button)
+            .children(list)
+            .into_any_element()
+    }
+
+    /// `.inpt.sans`: a 34px field on a soft fill; `bad` rings it in the error colour.
+    fn input(input: &Entity<InputState>, bad: bool, cx: &App) -> Div {
+        crate::settings::screen::field(input, None, 34., cx)
+            .when(bad, |d| d.border_1().border_color(pal(cx).err))
+    }
+}
+
+impl Render for JobDialog {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
+        let tz = chrono::Local;
+        let ready = self.ready(cx).is_some();
+        let needs_folder = self.needs_folder();
+        let problems = self.problems(cx);
+        let problem = |field: &str| {
+            problems
+                .iter()
+                .find(|(f, _)| *f == field)
+                .map(|(_, e)| job_note(e.clone(), p.err))
+        };
+        let bad = |field: &str| problems.iter().any(|(f, _)| *f == field);
+        let title = if self.editing {
+            "Edit scheduled job"
+        } else {
+            "New scheduled job"
+        };
+        let mut cells: Vec<Cell> = vec![];
+
+        // Project | Account.
+        let ws_at = self
+            .config
+            .workspaces
+            .iter()
+            .position(|w| w.id == self.job.ws_id);
+        let projects = self.select(
+            "job-ws",
+            "Project",
+            self.config
+                .workspaces
+                .iter()
+                .map(|w| w.name.clone())
+                .collect(),
+            ws_at,
+            |this, i, cx| {
+                if let Some(w) = this.config.workspaces.get(i) {
+                    this.job.ws_id = w.id.clone();
+                    this.job.target = ScheduleTarget::New;
+                }
                 cx.notify();
-            }))
-        });
+            },
+            window,
+            cx,
+        );
+        cells.push(Cell::One(
+            team_f("Project", projects, cx).into_any_element(),
+        ));
+        let acct_at = self
+            .config
+            .accounts
+            .iter()
+            .position(|a| a.id == self.job.account_id);
+        let accounts = self.select(
+            "job-acct",
+            "Account",
+            self.config
+                .accounts
+                .iter()
+                .map(|a| format!("{} · {}", a.name, a.cli.spec().label))
+                .collect(),
+            acct_at,
+            |this, i, cx| {
+                if let Some(a) = this.config.accounts.get(i) {
+                    this.job.account_id = a.id.clone();
+                }
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+        cells.push(Cell::One(
+            team_f("Account", accounts, cx).into_any_element(),
+        ));
+
+        if needs_folder {
+            let row = div()
+                .flex()
+                .gap(z(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(Self::input(&self.folder, false, cx)),
+                )
+                .child(
+                    btn(
+                        "job-folder-choose",
+                        "Choose…",
+                        None,
+                        Btn::Ghost,
+                        false,
+                        true,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.choose_folder(window, cx))),
+                );
+            cells.push(Cell::Wide(
+                team_f("Folder", row, cx)
+                    .child(job_note(
+                        "This project has no folder. Pick one: the job's chats start there, and it's saved on the project.",
+                        p.warn,
+                    ))
+                    .into_any_element(),
+            ));
+        }
+
+        // `.job-grid textarea`: 70px at least on the field fill; the box pads its own text.
+        let prompt = div()
+            .min_h(z(70.))
+            .px(z(2.))
+            .py(z(2.))
+            .rounded(z(8.))
+            .bg(p.fill)
+            .text_size(z(13.5))
+            .child(Textarea::new(&self.prompt).appearance(false));
+        cells.push(Cell::Wide(team_f("Prompt", prompt, cx).into_any_element()));
+
+        // `.seg.job-seg`: the five kinds share the width, 12px words.
         let kinds = [
             (Kind::Once, "Once"),
             (Kind::Daily, "Daily"),
@@ -1082,41 +1497,122 @@ impl Render for JobDialog {
             (Kind::Reset, "Limit resets"),
         ]
         .map(|(k, l)| {
-            chip(format!("job-kind-{l}"), l.into(), self.kind == k)
+            crate::settings::screen::seg_item(format!("job-kind-{l}"), l, self.kind == k, cx)
+                .flex_1()
+                .px(z(8.))
+                .text_size(z(12.))
+                .whitespace_nowrap()
                 .on_click(cx.listener(move |this, _, window, cx| this.set_kind(k, window, cx)))
         });
-        let days = self.days();
-        let day_chips = DAYS.iter().enumerate().map(|(i, d)| {
-            let i = i as i64;
-            chip(format!("job-day-{d}"), d.to_string(), days.contains(&i)).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let mut days = this.days();
-                    if let Some(at) = days.iter().position(|x| *x == i) {
-                        days.remove(at);
-                    } else {
-                        days.push(i);
-                        days.sort();
-                    }
-                    this.job.when = ScheduleWhen::Weekly {
-                        days,
-                        time: "09:00".into(),
+        let seg = crate::settings::screen::seg_track(cx)
+            .w_full()
+            .id("job-when")
+            .role(Role::RadioGroup)
+            .aria_label("When")
+            .children(kinds);
+        cells.push(Cell::Wide(team_f("When", seg, cx).into_any_element()));
+
+        match self.kind {
+            Kind::Once => cells.push(Cell::One(
+                team_f("Date and time", Self::input(&self.at, bad("at"), cx), cx)
+                    .children(problem("at"))
+                    .into_any_element(),
+            )),
+            Kind::Weekly => {
+                let days = self.days();
+                // `.job-days`: 34×30 buttons, 4 apart, on `--bg`; the chosen ones on `--sel`.
+                let buttons = DAYS.iter().enumerate().map(|(i, d)| {
+                    let i = i as i64;
+                    let on = days.contains(&i);
+                    div()
+                        .id(SharedString::from(format!("job-day-{d}")))
+                        .a11y_toggle(d.to_string(), on)
+                        .w(z(34.))
+                        .h(z(30.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(z(6.))
+                        .bg(if on { p.fill2 } else { p.bg })
+                        .text_color(if on { p.tx } else { p.fa })
+                        .text_size(z(12.))
+                        .cursor_pointer()
+                        .child(*d)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let mut days = this.days();
+                            if let Some(at) = days.iter().position(|x| *x == i) {
+                                days.remove(at);
+                            } else {
+                                days.push(i);
+                                days.sort();
+                            }
+                            let time = match &this.job.when {
+                                ScheduleWhen::Weekly { time, .. } => time.clone(),
+                                _ => "09:00".into(),
+                            };
+                            this.job.when = ScheduleWhen::Weekly { days, time };
+                            cx.notify();
+                        }))
+                });
+                let row = div()
+                    .id("job-days")
+                    .role(Role::Group)
+                    .aria_label("Days")
+                    .flex()
+                    .gap(z(4.))
+                    .children(buttons);
+                cells.push(Cell::One(team_f("Days", row, cx).into_any_element()));
+            }
+            _ => {}
+        }
+        if matches!(self.kind, Kind::Weekly | Kind::Daily) {
+            cells.push(Cell::One(
+                team_f("Time", Self::input(&self.time, bad("time"), cx), cx)
+                    .children(problem("time"))
+                    .into_any_element(),
+            ));
+        }
+        if self.kind == Kind::Hours {
+            cells.push(Cell::One(
+                team_f(
+                    "Every (hours)",
+                    Self::input(&self.every, bad("every"), cx),
+                    cx,
+                )
+                .children(problem("every"))
+                .into_any_element(),
+            ));
+            cells.push(Cell::One(
+                team_f("Starting at", Self::input(&self.from, bad("from"), cx), cx)
+                    .children(problem("from"))
+                    .into_any_element(),
+            ));
+        }
+        if self.kind == Kind::Reset {
+            let at = match &self.job.when {
+                ScheduleWhen::Reset { window } if window == "sevenDay" => 1,
+                _ => 0,
+            };
+            let limit = self.select(
+                "job-win",
+                "Which limit",
+                vec!["5-hour".into(), "Weekly".into()],
+                Some(at),
+                |this, i, cx| {
+                    this.job.when = ScheduleWhen::Reset {
+                        window: if i == 1 { "sevenDay" } else { "fiveHour" }.into(),
                     };
                     cx.notify();
                 },
-            ))
-        });
-        let reset_window = match &self.job.when {
-            ScheduleWhen::Reset { window } => window.clone(),
-            _ => "fiveHour".into(),
-        };
-        let windows = [("fiveHour", "5-hour"), ("sevenDay", "Weekly")].map(|(w, l)| {
-            chip(format!("job-win-{w}"), l.into(), reset_window == w).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.job.when = ScheduleWhen::Reset { window: w.into() };
-                    cx.notify();
-                },
-            ))
-        });
+                window,
+                cx,
+            );
+            cells.push(Cell::One(
+                team_f("Which limit", limit, cx).into_any_element(),
+            ));
+        }
+
+        // Where: a new chat, or one of the project's chats to continue.
         let chats: Vec<(String, String)> = self
             .workspace()
             .map(|w| {
@@ -1128,52 +1624,90 @@ impl Render for JobDialog {
                     .collect()
             })
             .unwrap_or_default();
-        let target = match &self.job.target {
-            ScheduleTarget::New => None,
-            ScheduleTarget::Chat { pane_id } => Some(pane_id.clone()),
+        let target_at = match &self.job.target {
+            ScheduleTarget::New => Some(0),
+            ScheduleTarget::Chat { pane_id } => chats
+                .iter()
+                .position(|(id, _)| id == pane_id)
+                .map(|i| i + 1),
         };
-        let wheres = std::iter::once((None, "New chat in the project".to_string()))
-            .chain(
-                chats
-                    .into_iter()
-                    .map(|(id, t)| (Some(id), format!("Continue “{t}”"))),
-            )
-            .enumerate()
-            .map(|(n, (id, l))| {
-                let on = target == id;
-                chip(format!("job-where-{n}"), l, on).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.job.target = match &id {
-                            None => ScheduleTarget::New,
-                            Some(p) => ScheduleTarget::Chat { pane_id: p.clone() },
-                        };
-                        cx.notify();
-                    },
-                ))
-            });
-        let efforts = std::iter::once(None)
-            .chain(ChatEffort::ALL.iter().copied().map(Some))
-            .map(|e| {
-                let name = e.map_or("default", |e| e.as_str());
-                chip(
-                    format!("job-effort-{name}"),
-                    name.into(),
-                    self.job.effort == e,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.job.effort = e;
-                    cx.notify();
-                }))
-            });
-        let modes = ChatMode::ALL.iter().copied().map(|m| {
-            let on = self.job.chat_mode.unwrap_or(ChatMode::Default) == m;
-            chip(format!("job-mode-{}", m.as_str()), mode_label(m).into(), on).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.job.chat_mode = (m != ChatMode::Default).then_some(m);
-                    cx.notify();
-                }),
-            )
-        });
+        let ids: Vec<String> = chats.iter().map(|(id, _)| id.clone()).collect();
+        let wheres = self.select(
+            "job-where",
+            "Where",
+            std::iter::once("New chat in the project".to_string())
+                .chain(chats.iter().map(|(_, t)| format!("Continue “{t}”")))
+                .collect(),
+            target_at,
+            move |this, i, cx| {
+                this.job.target = match i.checked_sub(1).and_then(|i| ids.get(i)) {
+                    None => ScheduleTarget::New,
+                    Some(p) => ScheduleTarget::Chat { pane_id: p.clone() },
+                };
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+        cells.push(Cell::One(team_f("Where", wheres, cx).into_any_element()));
+
+        // `.team-3`: Model, Effort and Mode, 1 : 0.8 : 1.5.
+        let model = Self::value(&self.model, cx);
+        let model_bad = !model.is_empty() && !is_chat_model(&model);
+        let effort_at = match self.job.effort {
+            None => Some(0),
+            Some(e) => ChatEffort::ALL.iter().position(|x| *x == e).map(|i| i + 1),
+        };
+        let efforts = self.select(
+            "job-effort",
+            "Effort",
+            std::iter::once("default".to_string())
+                .chain(ChatEffort::ALL.iter().map(|e| e.as_str().to_string()))
+                .collect(),
+            effort_at,
+            |this, i, cx| {
+                this.job.effort = i
+                    .checked_sub(1)
+                    .and_then(|i| ChatEffort::ALL.get(i).copied());
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+        let mode = self.job.chat_mode.unwrap_or(ChatMode::Default);
+        let modes = self.select(
+            "job-mode",
+            "Mode",
+            ChatMode::ALL
+                .iter()
+                .map(|m| mode_label(*m).to_string())
+                .collect(),
+            ChatMode::ALL.iter().position(|m| *m == mode),
+            |this, i, cx| {
+                let m = ChatMode::ALL.get(i).copied().unwrap_or(ChatMode::Default);
+                this.job.chat_mode = (m != ChatMode::Default).then_some(m);
+                cx.notify();
+            },
+            window,
+            cx,
+        );
+        let three = div()
+            .flex()
+            .gap(z(10.))
+            .child(grow(
+                team_f("Model", Self::input(&self.model, model_bad, cx), cx),
+                1.,
+            ))
+            .child(grow(team_f("Effort", efforts, cx), 0.8))
+            .child(grow(team_f("Mode", modes, cx), 1.5));
+        cells.push(Cell::Wide(three.into_any_element()));
+        if self.job.chat_mode == Some(ChatMode::BypassPermissions) {
+            cells.push(Cell::Wide(
+                job_note("Runs every tool without asking, unattended.", p.warn).into_any_element(),
+            ));
+        }
+
+        // `.team-folder`: the limit choice as two radios.
         let limit = |value: &'static str, text: &'static str, note: Option<&'static str>| {
             let on = self.job.at_limit == value;
             div()
@@ -1181,225 +1715,113 @@ impl Render for JobDialog {
                 .role(Role::RadioButton)
                 .aria_label(text)
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .mt(z(4.))
                 .flex()
-                .gap_2()
+                .items_start()
+                .gap(z(8.))
+                .text_color(p.mu)
                 .cursor_pointer()
                 .child(
                     div()
-                        .mt(px(3.))
-                        .size(px(12.))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(if on { theme.primary } else { theme.border })
-                        .when(on, |d| d.bg(theme.primary)),
-                )
-                .child(
-                    div()
+                        .mt(z(3.))
+                        .size(z(13.))
+                        .flex_none()
                         .flex()
-                        .flex_col()
-                        .child(div().text_sm().child(text))
-                        .when_some(note, |d, n| {
-                            d.child(div().text_xs().text_color(theme.muted_foreground).child(n))
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .when(on, |d| d.bg(p.tx))
+                        .when(!on, |d| d.border_1().border_color(p.fa))
+                        .when(on, |d| {
+                            d.child(div().size(z(5.)).rounded_full().bg(p.panel))
                         }),
                 )
+                .child(div().flex().flex_col().child(text).when_some(note, |d, n| {
+                    d.child(div().text_size(z(11.5)).text_color(p.fa).child(n))
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.job.at_limit = value.into();
                     cx.notify();
                 }))
         };
+        cells.push(Cell::Wide(
+            div()
+                .id("job-limit")
+                .role(Role::RadioGroup)
+                .aria_label("If the account is at its limit")
+                .flex()
+                .flex_col()
+                .gap(z(6.))
+                .child(
+                    div()
+                        .text_size(z(11.5))
+                        .text_color(p.fa)
+                        .child("If the account is at its limit"),
+                )
+                .child(limit("wait", "Wait for the reset", None))
+                .child(limit(
+                    "switch",
+                    "Let “Switch account at limit” carry it to another account",
+                    Some("Only when that setting is on; never another account otherwise."),
+                ))
+                .into_any_element(),
+        ));
         let next: Vec<String> = upcoming(&tz, &self.when(cx), self.now, 3)
             .into_iter()
             .map(|t| fmt_when(&tz, t, self.now))
             .collect();
-        let ready = self.ready(cx).is_some();
-        let needs_folder = self.needs_folder();
-        let problems = self.problems(cx);
-        let problem = |field: &str| {
-            problems
-                .iter()
-                .find(|(f, _)| *f == field)
-                .map(|(_, e)| div().text_xs().text_color(theme.danger).child(e.clone()))
-        };
+        if !next.is_empty() {
+            cells.push(Cell::Wide(
+                job_note(format!("Next runs: {}", next.join(" · ")), p.fa).into_any_element(),
+            ));
+        }
 
-        div()
-            .id("job-dialog")
-            .a11y_dialog(if self.editing { "Edit job" } else { "New job" })
-            .w(px(640.))
-            .max_h(relative(0.94))
-            .overflow_y_scroll()
-            .p_4()
+        let save = btn("job-save", "Save job", None, Btn::Primary, false, ready, cx)
+            .when(ready, |d| {
+                d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
+            });
+        let cancel = btn("job-cancel", "Cancel", None, Btn::Ghost, false, true, cx)
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(JobEvent::Cancel)));
+        let form = div()
+            .id("job-form")
+            .track_focus(&self.focus)
             .flex()
             .flex_col()
-            .gap_2()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
-            .shadow_lg()
-            .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    cx.emit(JobEvent::Cancel);
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                match e.keystroke.key.as_str() {
+                    "escape" => {
+                        if this.open_pick.take().is_none() {
+                            cx.emit(JobEvent::Cancel);
+                        }
+                        cx.notify();
+                    }
+                    // Enter submits (`<form onSubmit>`); in the prompt it is a new line.
+                    "enter"
+                        if !e.keystroke.modifiers.shift
+                            && !this.prompt.focus_handle(cx).is_focused(window) =>
+                    {
+                        this.open_pick = None;
+                        this.save(cx);
+                    }
+                    _ => return,
                 }
+                cx.stop_propagation();
             }))
+            .child(crate::settings::screen::dialog_head(None, title))
+            .child(crate::settings::screen::dialog_body().child(job_grid(cells)))
             .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(if self.editing {
-                        "Edit scheduled job"
-                    } else {
-                        "New scheduled job"
-                    }),
-            )
-            .child(label("Project"))
-            .child(row().children(projects))
-            .child(label("Account"))
-            .child(row().children(accounts))
-            .when(needs_folder, |d| {
-                d.child(label("Folder"))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().flex_1().child(Input::new(&self.folder)))
-                            .child(
-                                div()
-                                    .id("job-folder-choose")
-                                    .a11y_button("Choose a folder")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .text_sm()
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(theme.secondary))
-                                    .child("Choose…")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.choose_folder(window, cx)
-                                    })),
-                            ),
-                    )
-                    .child(div().text_xs().text_color(theme.warning).child(
-                        "This project has no folder. Pick one: the job's chats start there, and it's saved on the project.",
-                    ))
-            })
-            .child(label("Prompt"))
-            .child(Textarea::new(&self.prompt))
-            .child(label("When"))
-            .child(row().children(kinds))
-            .when(self.kind == Kind::Once, |d| {
-                d.child(label("Date and time"))
-                    .child(div().w(px(220.)).child(Input::new(&self.at)))
-                    .children(problem("at"))
-            })
-            .when(self.kind == Kind::Weekly, |d| {
-                d.child(label("Days")).child(row().children(day_chips))
-            })
-            .when(matches!(self.kind, Kind::Weekly | Kind::Daily), |d| {
-                d.child(label("Time"))
-                    .child(div().w(px(120.)).child(Input::new(&self.time)))
-                    .children(problem("time"))
-            })
-            .when(self.kind == Kind::Hours, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .gap_4()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(label("Every (hours, 1–24)"))
-                                .child(div().w(px(80.)).child(Input::new(&self.every)))
-                                .children(problem("every")),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(label("Starting at"))
-                                .child(div().w(px(120.)).child(Input::new(&self.from)))
-                                .children(problem("from")),
-                        ),
-                )
-            })
-            .when(self.kind == Kind::Reset, |d| {
-                d.child(label("Which limit")).child(row().children(windows))
-            })
-            .child(label("Where"))
-            .child(row().children(wheres))
-            .child(label("Model"))
-            .child(div().w(px(240.)).child(Input::new(&self.model)))
-            .child(label("Effort"))
-            .child(row().children(efforts))
-            .child(label("Mode"))
-            .child(row().children(modes))
-            .when(
-                self.job.chat_mode == Some(ChatMode::BypassPermissions),
-                |d| {
-                    d.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.warning)
-                            .child("Runs every tool without asking, unattended."),
-                    )
-                },
-            )
-            .child(label("If the account is at its limit"))
-            .child(limit("wait", "Wait for the reset", None))
-            .child(limit(
-                "switch",
-                "Let “Switch account at limit” carry it to another account",
-                Some("Only when that setting is on; never another account otherwise."),
-            ))
-            .when(!next.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("Next runs: {}", next.join(" · "))),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .pt_2()
-                    .child(
-                        div()
-                            .id("job-cancel")
-                            .a11y_button("Cancel")
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.secondary))
-                            .child("Cancel")
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(JobEvent::Cancel))),
-                    )
-                    .child(
-                        div()
-                            .id("job-save")
-                            .a11y_button("Save job")
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(theme.primary)
-                            .text_color(theme.primary_foreground)
-                            .when(!ready, |d| d.opacity(0.5))
-                            .when(ready, |d| {
-                                d.cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
-                            })
-                            .child("Save job"),
-                    ),
-            )
+                crate::settings::screen::dialog_foot()
+                    .child(cancel)
+                    .child(save),
+            );
+        crate::settings::screen::dialog_layer(
+            "job-dlg",
+            title,
+            640.,
+            vec![form.into_any_element()],
+            cx.listener(|_, _, _, cx| cx.emit(JobEvent::Cancel)),
+            window,
+            cx,
+        )
     }
 }

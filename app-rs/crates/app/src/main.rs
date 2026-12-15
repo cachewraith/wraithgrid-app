@@ -86,15 +86,23 @@ fn main() {
             user_data.display()
         )
     });
-    let mut second_launches = None;
+    // Launches for the window: a second launch (unix socket), a `wraithgrid://` link this one
+    // was started with, macOS's open-URL events. Each shows the window; a link opens New
+    // project filled in from it (deep_link.rs).
+    let (launches, launched) = std::sync::mpsc::channel::<runtime::Launch>();
+    let link = wraithgrid_core::deep_link::link_in_args(std::env::args());
     let mut updated = false;
     if blocked.is_none() {
-        match runtime::single_instance(&user_data) {
-            runtime::Instance::Second => return,
-            runtime::Instance::First(rx) => second_launches = rx,
+        if let runtime::Instance::Second =
+            runtime::single_instance(&user_data, link.as_deref(), launches.clone())
+        {
+            return;
         }
         resolve_path_in_background();
         updated = about_view::record_launch().is_some();
+        if link.is_some() {
+            let _ = launches.send(link);
+        }
     }
     let mut store = ConfigStore::new(config_file_path(&user_data));
     // Beside a running Electron app nothing is read: a corrupt file would be moved aside.
@@ -113,52 +121,63 @@ fn main() {
         });
     }
 
-    gpui_kit::application()
-        .with_assets(icons::AppAssets::new())
-        .run(move |cx| {
-            gpui_kit::init(cx);
-            fonts::load(cx);
-            cx.set_app_identity("dev.cachewraith.wraithgrid", "Wraithgrid");
-            Theme::change(ThemeMode::Dark, None, cx);
-            let mono = terminal::resolve_mono(store.get().settings.font_family.as_str(), cx);
-            cx.set_global(terminal::MonoFont(mono));
-            let shell = cx.new(|cx| {
-                let mut shell = Shell::new(store, host, router, blocked);
-                if updated {
-                    shell.updated_to = Some(runtime::APP_VERSION.to_string());
+    let listen = blocked.is_none();
+    let app = gpui_kit::application().with_assets(icons::AppAssets::new());
+    // macOS hands `wraithgrid://` links (Info.plist CFBundleURLTypes) over as an event.
+    if blocked.is_none() {
+        let launches = launches.clone();
+        app.on_open_urls(move |urls| {
+            for url in urls {
+                if wraithgrid_core::deep_link::is_link(&url) {
+                    let _ = launches.send(Some(url));
                 }
-                shell.listen_for_commands(cx);
-                shell.listen_for_notice_clicks(cx);
-                shell.check_updates_on_launch(cx);
-                shell.start_usage(cx);
-                if let Some(rx) = second_launches {
-                    shell.listen_for_second_launch(rx, cx);
-                }
-                shell
-            });
-            // The window may close while the app keeps running in the tray (`keepInTray`).
-            cx.set_quit_mode(QuitMode::Explicit);
-            cx.on_window_closed({
-                let shell = shell.clone();
-                move |cx, _| {
-                    if !shell.read(cx).in_tray() {
-                        shell.update(cx, |s, cx| {
-                            s.flush();
-                            s.flush_chats(cx);
-                        });
-                        cx.quit();
-                    }
-                }
-            })
-            .detach();
-            // Settings → Start in tray (`startInTray`): only the icon at launch (#259).
-            if shell.read(cx).starts_in_tray() {
-                shell.update(cx, |s, cx| s.start_in_tray(cx));
-            } else {
-                open_main_window(shell, cx);
-                cx.activate(true);
             }
         });
+    }
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        fonts::load(cx);
+        cx.set_app_identity("dev.cachewraith.wraithgrid", "Wraithgrid");
+        Theme::change(ThemeMode::Dark, None, cx);
+        let mono = terminal::resolve_mono(store.get().settings.font_family.as_str(), cx);
+        cx.set_global(terminal::MonoFont(mono));
+        let shell = cx.new(|cx| {
+            let mut shell = Shell::new(store, host, router, blocked);
+            if updated {
+                shell.updated_to = Some(runtime::APP_VERSION.to_string());
+            }
+            shell.listen_for_commands(cx);
+            shell.listen_for_notice_clicks(cx);
+            shell.check_updates_on_launch(cx);
+            shell.start_usage(cx);
+            if listen {
+                shell.listen_for_second_launch(launched, cx);
+            }
+            shell
+        });
+        // The window may close while the app keeps running in the tray (`keepInTray`).
+        cx.set_quit_mode(QuitMode::Explicit);
+        cx.on_window_closed({
+            let shell = shell.clone();
+            move |cx, _| {
+                if !shell.read(cx).in_tray() {
+                    shell.update(cx, |s, cx| {
+                        s.flush();
+                        s.flush_chats(cx);
+                    });
+                    cx.quit();
+                }
+            }
+        })
+        .detach();
+        // Settings → Start in tray (`startInTray`): only the icon at launch (#259).
+        if shell.read(cx).starts_in_tray() {
+            shell.update(cx, |s, cx| s.start_in_tray(cx));
+        } else {
+            open_main_window(shell, cx);
+            cx.activate(true);
+        }
+    });
 }
 
 /// The window, around the shell: at launch, and again when the tray opens it.

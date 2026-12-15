@@ -4,40 +4,15 @@
 //! option; it reaches git after `--`.
 
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::Serialize;
+use wraithgrid_core::git_url::valid_branch_name;
 
-use crate::git::valid_branch_name;
 use crate::runner::{GitError, GitRunner};
 
-pub const CLONE_URL_MAX: usize = 2000;
-
-/// `https://[user[:token]@]host[:port]/path`, `ssh://[user@]host[:port]/path`, or scp-like
-/// `user@host:path` (git's own short ssh form).
-static HTTPS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"^https://(?:[^@/\s]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?/[A-Za-z0-9._~%/+-]+$",
-    )
-    .unwrap()
-});
-static SSH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^ssh://(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?/[A-Za-z0-9._~%/+-]+$")
-        .unwrap()
-});
-static SCP: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[A-Za-z0-9._-]+@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9._~/+][A-Za-z0-9._~%/+-]*$")
-        .unwrap()
-});
-
-/// Whether `url` is a remote repository URL Wraithgrid will clone.
-pub fn valid_clone_url(url: &str) -> bool {
-    (1..=CLONE_URL_MAX).contains(&url.len())
-        && !url.starts_with('-')
-        && (HTTPS.is_match(url) || SSH.is_match(url) || SCP.is_match(url))
-        && !url.contains("::")
-}
+// The rules live in core: a `wraithgrid://clone` link is checked with them before it opens
+// New project (`wraithgrid_core::deep_link`).
+pub use wraithgrid_core::git_url::{valid_clone_url, CLONE_URL_MAX};
 
 /// The folder a clone gets: the URL's last path part without `.git` (what `git clone` picks),
 /// kept to `[A-Za-z0-9._-]`; `repo` when nothing usable is left.
