@@ -46,6 +46,7 @@ fn image_type(f: ImageFormat) -> Option<ChatImageType> {
 }
 
 mod accounts;
+mod announce;
 mod attachments;
 mod cards;
 mod drafts;
@@ -67,6 +68,7 @@ mod rewind;
 mod script;
 mod side;
 mod steps;
+mod stream;
 mod timeline;
 mod transcript;
 mod voice;
@@ -300,6 +302,10 @@ pub struct ChatView {
     first: first::FirstState,
     /// Project memory: Remember notes, the context meter, Start fresh (`memory.rs`).
     mem: memory::MemoryUi,
+    /// Screen readers: what the chat's live region says (`announce.rs`, #240).
+    ann: announce::Announcer,
+    /// The answer being written, a word at a time (`stream.rs`, #240).
+    pacer: stream::Pacer,
     _events: Option<Task<()>>,
     _save: Option<Task<()>>,
     _files: Option<Task<()>>,
@@ -332,6 +338,8 @@ impl ChatView {
             let _ = weak.update(cx, |this, cx| {
                 this.x.unstuck = !following;
                 this.x.reply_at = None;
+                // Scrolled by hand: the answer being written shows all that came (#240).
+                this.pacer.catch_up();
                 if !following {
                     this.cancel_jump();
                 }
@@ -388,6 +396,8 @@ impl ChatView {
             turn_files: HashMap::new(),
             first: first::FirstState::default(),
             mem: memory::MemoryUi::default(),
+            ann: Default::default(),
+            pacer: Default::default(),
             _events: None,
             _save: None,
             _files: None,
@@ -1726,6 +1736,7 @@ impl Render for ChatView {
         self.sync_find(cx);
         self.sync_first_box(cx);
         self.sync_memory();
+        self.sync_announce();
         let question = cards::question_card(self, window, cx);
         let viewer = self.image_viewer(window, cx);
         let empty = self.thread.items.is_empty();
@@ -1809,7 +1820,8 @@ impl Render for ChatView {
             .children(self.rewind_dialog(cx))
             .children(self.popover_scrim(window, cx))
             .children(self.reply_button(cx))
-            .children(viewer);
+            .children(viewer)
+            .child(self.announcer());
         match &self.side {
             // The side chat docks on the right of the whole chat (`.sc-panel`).
             Some((side, _)) => div()

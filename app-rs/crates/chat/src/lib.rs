@@ -11,6 +11,7 @@
 
 pub mod adapter;
 pub mod agy;
+pub mod announce;
 pub mod attach;
 pub mod claude;
 pub mod cli_sessions;
@@ -20,6 +21,7 @@ pub mod context;
 pub mod extra_args;
 pub mod files;
 mod json;
+pub mod pace;
 pub mod present;
 pub mod session;
 pub mod slash;
