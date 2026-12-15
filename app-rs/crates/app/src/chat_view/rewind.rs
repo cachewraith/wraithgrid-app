@@ -119,6 +119,32 @@ fn unavailable(e: Unavailable) -> String {
 
 type Job = Box<dyn FnOnce(&GitCli) + Send>;
 
+/// A file's path in the code font, and (`.out`) " · changed outside the agent" running on
+/// after it in the UI font and `--warn`, wrapping with it (`::after`).
+fn path_line(path: &str, out: bool, color: Hsla, warn: Hsla, cx: &App) -> StyledText {
+    const OUT: &str = " · changed outside the agent";
+    let mono = font(crate::terminal::mono(cx));
+    let ui = font(crate::fonts::UI);
+    let run = |len: usize, font: Font, color: Hsla| TextRun {
+        len,
+        font,
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let mut runs = vec![run(path.len(), mono, color)];
+    if out {
+        runs.push(run(OUT.len(), ui, warn));
+    }
+    StyledText::new(if out {
+        format!("{path}{OUT}")
+    } else {
+        path.to_string()
+    })
+    .with_runs(runs)
+}
+
 /// One thread for all checkpoint work, so a message's checkpoint is taken before the next one's
 /// and a rewind never races a snapshot.
 fn worker() -> &'static Mutex<mpsc::Sender<Job>> {
@@ -386,7 +412,13 @@ impl ChatView {
         let head_moved = matches!(&rw.preview, Some(Ok(p)) if p.head_moved);
         let no_files = matches!(&rw.preview, Some(Err(_)));
         let (acc, fa) = (crate::theme::accent(cx), crate::theme::faint(cx));
-        let fill = theme.foreground.opacity(0.06);
+        // `--fill` / `--fill2`.
+        let (fill, fill2) = (
+            theme.foreground.opacity(0.06),
+            theme.foreground.opacity(0.105),
+        );
+        // `--dadd` / `--ddel` (Settings → Diff colors) for what a file does.
+        let ink = crate::theme::diff_ink(cx);
         let modes = Mode::ALL.map(|m| {
             let on = rw.mode == m;
             let off = m.files() && no_files;
@@ -402,9 +434,9 @@ impl ChatView {
                 .items_center()
                 .justify_center()
                 .when(on, |d| d.child(div().size(px(6.)).rounded_full().bg(acc)));
-            // `.rw-mode`: 7px 12px, radius 10, a `--line` edge (`--acc` when picked), the
-            // radio then the label (13px 600 `--tx`) over its hint (12px `--fa`), 10px apart;
-            // hover `--fill`; one that can't be used at half strength.
+            // `.rw-mode` (parts.css): 7px 12px, radius 10, no edge; hover `--fill`, picked
+            // `--fill2`; the radio then the label (13px 600 `--tx`) over its hint (12px `--fa`),
+            // 10px apart; one that can't be used at half strength.
             div()
                 .id(SharedString::from(format!("rw-mode-{}", m.label())))
                 .role(Role::RadioButton)
@@ -413,14 +445,13 @@ impl ChatView {
                 .px(px(12.))
                 .py(px(7.))
                 .rounded(px(10.))
-                .border_1()
-                .border_color(if on { acc } else { theme.border })
+                .when(on, |d| d.bg(fill2))
                 .flex()
                 .gap(px(10.))
                 .when(off, |d| d.opacity(0.5))
                 .when(!off, |d| {
                     d.cursor_pointer()
-                        .hover(move |d| d.bg(fill))
+                        .when(!on, |d| d.hover(move |d| d.bg(fill)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(rw) = this.rw.as_mut() {
                                 rw.mode = m;
@@ -463,7 +494,14 @@ impl ChatView {
                     chrono::Local
                         .timestamp_opt(plan.at, 0)
                         .single()
-                        .map(|t| t.format("%H:%M").to_string())
+                        .map(|t| {
+                            t.format(if super::prefs::get().clock == "12h" {
+                                "%-I:%M:%S %p"
+                            } else {
+                                "%H:%M:%S"
+                            })
+                            .to_string()
+                        })
                         .unwrap_or_default()
                 };
                 div()
@@ -502,9 +540,9 @@ impl ChatView {
                                 .children(files.iter().map(|f| {
                                     let out = outside.contains(&f.path);
                                     let (word, color) = match f.change {
-                                        FileChange::Add => ("restored", theme.success),
+                                        FileChange::Add => ("restored", ink.add),
                                         FileChange::Modify => ("reverted", fa),
-                                        FileChange::Delete => ("deleted", theme.danger),
+                                        FileChange::Delete => ("deleted", ink.del),
                                     };
                                     div()
                                         .flex()
@@ -522,24 +560,13 @@ impl ChatView {
                                                 .text_color(color)
                                                 .child(word),
                                         )
-                                        .child(
-                                            div()
-                                                .min_w_0()
-                                                .flex()
-                                                .flex_wrap()
-                                                .child(
-                                                    div()
-                                                        .font_family(crate::terminal::mono(cx))
-                                                        .child(f.path.clone()),
-                                                )
-                                                .when(out, |d| {
-                                                    d.child(
-                                                        div()
-                                                            .text_color(theme.warning)
-                                                            .child(" · changed outside the agent"),
-                                                    )
-                                                }),
-                                        )
+                                        .child(div().min_w_0().child(path_line(
+                                            &f.path,
+                                            out,
+                                            mu,
+                                            theme.warning,
+                                            cx,
+                                        )))
                                 })),
                         )
                     })
@@ -679,14 +706,8 @@ impl ChatView {
                     .gap(px(6.))
                     .children(modes),
             )
-            .children(file_area.map(|f| {
-                div()
-                    .border_1()
-                    .border_color(theme.border)
-                    .rounded(px(10.))
-                    .overflow_hidden()
-                    .child(f)
-            }))
+            // `.rw-files` (parts.css): no edge, radius 10, on `--fill`.
+            .children(file_area.map(|f| div().rounded(px(10.)).bg(fill).overflow_hidden().child(f)))
             .children(outside_warn)
             .children(head_warn)
             .children(chat_note)
@@ -716,6 +737,14 @@ impl ChatView {
                     .child(
                         button("rw-go", if rw.busy { "Rewinding…" } else { "Rewind" }, true)
                             .when(!can, |d| d.opacity(0.45).cursor_default())
+                            // `title={blocked}`: why it can't go now.
+                            .when_some(blocked.clone(), |d, why| {
+                                let why = SharedString::from(why);
+                                d.tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(why.clone())
+                                        .build(window, cx)
+                                })
+                            })
                             .when(can, |d| {
                                 d.on_click(
                                     cx.listener(|this, _, window, cx| this.do_rewind(window, cx)),
