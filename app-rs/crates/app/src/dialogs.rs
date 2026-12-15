@@ -19,12 +19,12 @@ use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::args::{format_args, parse_args};
 use wraithgrid_core::config::Config;
 use wraithgrid_core::config::Pane;
+use wraithgrid_core::git_url::{normalize_clone_url, repo_label};
 use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
 use wraithgrid_core::shortcuts::binding_hint;
 use wraithgrid_core::types::ShortcutId;
 use wraithgrid_git::{
-    add_worktree, clone_repo, repo_dir_name, valid_branch_name, valid_clone_url, GitCli,
-    WorktreeFrom,
+    add_worktree, clone_repo, repo_dir_name, valid_branch_name, GitCli, WorktreeFrom,
 };
 
 use crate::a11y::A11y as _;
@@ -101,7 +101,8 @@ pub(crate) fn hold_backdrop(content: AnyElement, window: &Window) -> AnyElement 
                 .flex()
                 .flex_col()
                 .items_center()
-                .pt(px(90.))
+                // The overlay's own top gap (shell.rs `overlay`), so holding it doesn't move it.
+                .pt(px(64.))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(content),
         ),
@@ -430,17 +431,46 @@ fn folder_button(
     on_change: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme();
-    let (bg, bg_hover) = (fill(theme), fill2(theme));
     let shown = if folder.trim().is_empty() {
         "~"
     } else {
         folder.trim()
     };
     let (name, parent) = wraithgrid_core::folders::split_folder(shown);
+    np_folder(
+        "np-folder",
+        format!("Folder {shown}. Change"),
+        name,
+        wraithgrid_core::folders::middle_truncate(&parent, 48),
+        branch,
+        bad,
+        true,
+        true,
+        cx,
+    )
+    .on_click(on_change)
+}
+
+/// `.np-folder`: the folder icon, a name (`.np-fn`) and a quieter line after it (`.np-fp`),
+/// a branch, "Change"; dimmed while it can't be used (the caller adds the click then).
+#[allow(clippy::too_many_arguments)]
+fn np_folder(
+    id: &'static str,
+    aria: String,
+    name: String,
+    detail: String,
+    branch: Option<String>,
+    bad: bool,
+    change: bool,
+    enabled: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let (bg, bg_hover) = (fill(theme), fill2(theme));
     div()
-        .id("np-folder")
-        .a11y_button(format!("Folder {shown}. Change"))
+        .id(id)
+        .a11y_button(aria)
+        .flex_none()
         .h(px(44.))
         .px(px(12.))
         .flex()
@@ -452,8 +482,10 @@ fn folder_button(
         .when(bad, |d| {
             d.border_1().border_color(theme.danger.opacity(0.55))
         })
-        .cursor_pointer()
-        .hover(move |d| d.bg(bg_hover))
+        .when(enabled, |d| {
+            d.cursor_pointer().hover(move |d| d.bg(bg_hover))
+        })
+        .when(!enabled, |d| d.opacity(0.6))
         .child(ic("Folder", 16., theme.foreground))
         .child(
             div()
@@ -471,26 +503,27 @@ fn folder_button(
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(name),
                 )
-                .when(!parent.is_empty(), |d| {
+                .when(!detail.is_empty(), |d| {
                     d.child(
                         div()
                             .min_w_0()
                             .truncate()
                             .text_size(px(12.))
                             .text_color(theme.muted_foreground)
-                            .child(wraithgrid_core::folders::middle_truncate(&parent, 48)),
+                            .child(detail),
                     )
                 }),
         )
         .children(branch.map(|b| branch_badge(&b, cx)))
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(12.))
-                .text_color(theme.muted_foreground)
-                .child("Change"),
-        )
-        .on_click(on_change)
+        .when(change, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_size(px(12.))
+                    .text_color(theme.muted_foreground)
+                    .child("Change"),
+            )
+        })
 }
 
 /// The chosen folder, checked off the UI thread: it exists, and its git branch.
@@ -2497,6 +2530,8 @@ pub enum NewProjectEvent {
         folder: String,
         account: Option<String>,
         start_chat: bool,
+        /// A `wraithgrid://clone` link's question, for the first chat's box (never sent).
+        prompt: Option<String>,
     },
     /// The folder picker's pins changed: save them (`settings.pinnedFolders`).
     PinFolders(Vec<String>),
@@ -2514,9 +2549,12 @@ pub struct CreateRemoteProject {
 }
 
 /// New project (`NewProjectDialog.tsx`): a folder, a name (the folder's by default), the
-/// account its chats use, the machine it runs on, and whether to start a chat right away.
+/// account its chats use, the machine it runs on, and whether to start a chat right away; or a
+/// Git repository to clone, filled in by a `wraithgrid://clone` link (#252).
 pub struct NewProjectDialog {
+    /// The chosen folder, set by the picker (`np-folder`); `last_folder` what was last seen.
     folder: Entity<InputState>,
+    last_folder: String,
     name: Entity<InputState>,
     /// The last name filled in from the folder: typing your own stops the suggesting.
     suggested: String,
@@ -2537,55 +2575,18 @@ pub struct NewProjectDialog {
     parent: Entity<InputState>,
     parent_picking: Picking,
     cloning: Option<Task<()>>,
+    /// A clone link's question: shown, then put in the first chat's box.
+    prompt: String,
     /// The projects' names, lowercased: checked before a clone that could take minutes.
     taken: Vec<String>,
     focus: ModalFocus,
     _subscriptions: Vec<Subscription>,
 }
 
-/// What was typed, as the URL to clone (`normalizeCloneUrl`): trimmed, GitHub's `owner/repo`
-/// as its https URL; None when it is not one Wraithgrid clones.
-pub fn normalize_clone_url(input: &str) -> Option<String> {
-    let url = input.trim();
-    if let Some((owner, name)) = url.split_once('/') {
-        let owner_ok = (1..=39).contains(&owner.len())
-            && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-        let name_ok = (1..=100).contains(&name.len())
-            && name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-            && name != "."
-            && name != "..";
-        if owner_ok && name_ok {
-            let name = name.strip_suffix(".git").unwrap_or(name);
-            return Some(format!("https://github.com/{owner}/{name}.git"));
-        }
-    }
-    valid_clone_url(url).then(|| url.to_string())
-}
-
 impl NewProjectDialog {
     pub fn new(config: &Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let folder = cx.new(|cx| InputState::new(window, cx).placeholder("~/code/my-project"));
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. wraithgrid"));
-        let subs = vec![
-            cx.subscribe_in(
-                &folder,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if let InputEvent::Change = event {
-                        this.error = None;
-                        this.folder_changed(window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(&name, window, |this, _, event: &InputEvent, _, cx| {
-                if let InputEvent::Change = event {
-                    this.error = None;
-                    cx.notify();
-                }
-            }),
-        ];
         let repo = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("https://github.com/owner/repo.git or owner/repo")
@@ -2598,16 +2599,25 @@ impl NewProjectDialog {
             config.settings.default_cwd.clone()
         };
         let parent = cx.new(|cx| InputState::new(window, cx).default_value(start));
-        let mut subs = subs;
-        subs.push(
+        let mut subs = vec![
+            // The picker sets the folder without a change event: watch its value.
+            cx.observe_in(&folder, window, |this, _, window, cx| {
+                let now = this.folder_text(cx);
+                if now != this.last_folder {
+                    this.last_folder = now;
+                    this.error = None;
+                    this.folder_changed(window, cx);
+                }
+            }),
+            cx.observe(&parent, |_, _, cx| cx.notify()),
             cx.subscribe_in(&repo, window, |this, _, event: &InputEvent, window, cx| {
                 if let InputEvent::Change = event {
                     this.error = None;
                     this.repo_changed(window, cx);
                 }
             }),
-        );
-        for field in [&branch, &parent] {
+        ];
+        for field in [&name, &branch] {
             subs.push(
                 cx.subscribe_in(field, window, |this, _, e: &InputEvent, _, cx| {
                     if let InputEvent::Change = e {
@@ -2617,7 +2627,7 @@ impl NewProjectDialog {
                 }),
             );
         }
-        window.focus(&folder.focus_handle(cx), cx);
+        window.focus(&name.focus_handle(cx), cx);
         let account = config
             .settings
             .default_account_id
@@ -2631,12 +2641,14 @@ impl NewProjectDialog {
             parent,
             parent_picking: Picking::new(config),
             cloning: None,
+            prompt: String::new(),
             taken: config
                 .workspaces
                 .iter()
                 .map(|w| w.name.to_lowercase())
                 .collect(),
             folder,
+            last_folder: String::new(),
             name,
             suggested: String::new(),
             accounts: account_choices(config),
@@ -2667,6 +2679,31 @@ impl NewProjectDialog {
         self.error = None;
         window.focus(&self.repo.focus_handle(cx), cx);
         cx.notify();
+    }
+
+    /// Filled in from a `wraithgrid://clone` link: the repository, its branch and question.
+    /// Nothing is cloned until Clone and create.
+    pub fn fill_from_link(
+        &mut self,
+        link: &wraithgrid_core::deep_link::CloneLink,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.git = true;
+        self.error = None;
+        self.prompt = link.prompt.clone();
+        self.repo
+            .update(cx, |r, cx| r.set_value(link.repo.clone(), window, cx));
+        let branch = link.branch.clone().unwrap_or_default();
+        self.branch
+            .update(cx, |b, cx| b.set_value(branch, window, cx));
+        self.repo_changed(window, cx);
+        window.focus(&self.name.focus_handle(cx), cx);
+    }
+
+    /// A clone runs: the dialog stays until it is done.
+    pub fn cloning(&self) -> bool {
+        self.cloning.is_some()
     }
 
     fn repo_url(&self, cx: &App) -> Option<String> {
@@ -2700,6 +2737,13 @@ impl NewProjectDialog {
         cx.notify();
     }
 
+    /// The fields a clone must not change while it runs (`disabled={cloning}`).
+    fn lock_fields(&self, locked: bool, cx: &mut Context<Self>) {
+        for f in [&self.repo, &self.branch, &self.name] {
+            f.update(cx, |f, cx| f.set_disabled(locked, cx));
+        }
+    }
+
     /// Clones into the chosen folder off the UI thread, then makes the project there.
     fn clone_and_create(&mut self, name: String, cx: &mut Context<Self>) {
         let Some(url) = self.repo_url(cx) else {
@@ -2717,9 +2761,11 @@ impl NewProjectDialog {
             self.account.clone(),
             self.start_chat && self.account.is_some(),
         );
+        let prompt = Some(self.prompt.clone()).filter(|p| !p.is_empty());
         let home = home_dir();
         let dir = resolve_user_path(&parent, &home);
         self.error = None;
+        self.lock_fields(true, cx);
         self.cloning = Some(cx.spawn(async move |this, cx| {
             let made = cx
                 .background_executor()
@@ -2734,12 +2780,14 @@ impl NewProjectDialog {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.cloning = None;
+                this.lock_fields(false, cx);
                 match made {
                     Ok(c) => cx.emit(NewProjectEvent::Create {
                         name,
                         folder: contract_home(&c.dir.to_string_lossy(), &home.to_string_lossy()),
                         account,
                         start_chat,
+                        prompt,
                     }),
                     Err(e) => this.fail(e, cx),
                 }
@@ -2835,6 +2883,7 @@ impl NewProjectDialog {
                 folder,
                 account,
                 start_chat,
+                prompt: None,
             }),
             Some(machine) => cx.emit(CreateRemoteProject {
                 name,
@@ -2852,71 +2901,135 @@ impl NewProjectDialog {
     }
 }
 
+/// `.fld`: a label over its control, 8 apart.
+fn fld(label: impl IntoElement) -> Div {
+    div().flex().flex_col().gap(px(8.)).child(label)
+}
+
+/// `.inpt` in New project: a soft fill, no border, 34px; dimmed while a clone runs.
+fn np_input(input: &Entity<InputState>, bad: bool, locked: bool, cx: &App) -> Div {
+    crate::settings::screen::field(input, None, 34., cx)
+        .when(bad, |d| d.border_1().border_color(cx.theme().danger))
+        .when(locked, |d| d.opacity(0.6))
+}
+
+/// `.note`: a quiet line beside its icon (12.5px, `--mu`).
+fn note(icon: Option<&str>, cx: &App) -> Div {
+    let mu = cx.theme().muted_foreground;
+    div()
+        .flex()
+        .items_start()
+        .gap(px(10.))
+        .text_size(px(12.5))
+        .line_height(relative(1.5))
+        .text_color(mu)
+        .when_some(icon, |d, i| d.child(div().pt(px(2.)).child(ic(i, 15., mu))))
+}
+
 impl NewProjectDialog {
-    /// Repository, Branch (optional) and Clone into (`NewProjectDialog.tsx`, git source).
-    fn git_fields(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// Repository, Branch (optional), Clone into and a link's question (git source).
+    fn git_fields(&self, cloning: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = cx.theme().clone();
         let bad = self.repo_bad(cx);
         let dir = self
             .repo_url(cx)
             .map_or("repository".to_string(), |u| repo_dir_name(&u));
         let parent = self.parent.read(cx).value().trim().to_string();
-        let mut out = vec![
-            label("Repository", cx).into_any_element(),
-            Input::new(&self.repo).into_any_element(),
-        ];
-        out.push(if bad {
-            error_line(
-                "npj-repo-error",
-                "Use an https:// or SSH address (git@host:owner/repo), or GitHub’s owner/repo."
-                    .into(),
-                cx,
-            )
-            .into_any_element()
-        } else {
-            hint(
-                "Private repositories use your git credential helper or SSH key.",
-                cx,
-            )
-            .into_any_element()
+        let mut out = vec![fld(label("Repository", cx))
+            .child(np_input(&self.repo, bad, cloning, cx))
+            .child(if bad {
+                error_line(
+                    "npj-repo-error",
+                    "Use an https:// or SSH address (git@host:owner/repo), or GitHub’s owner/repo."
+                        .into(),
+                    cx,
+                )
+                .into_any_element()
+            } else {
+                hint(
+                    "Private repositories use your git credential helper or SSH key.",
+                    cx,
+                )
+                .into_any_element()
+            })
+            .into_any_element()];
+        let branch_bad = self.branch_bad(cx);
+        out.push(
+            fld(div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(label("Branch", cx))
+                // `.np-opt`.
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(theme.muted_foreground.opacity(0.78))
+                        .child("(optional)"),
+                ))
+            .child(np_input(&self.branch, branch_bad, cloning, cx))
+            .when(branch_bad, |d| {
+                d.child(error_line(
+                    "npj-branch-error",
+                    "Not a valid branch name.".into(),
+                    cx,
+                ))
+            })
+            .into_any_element(),
+        );
+        let into = np_folder(
+            "npj-into",
+            format!("Clone into {dir} in {parent}"),
+            dir,
+            format!(
+                "in {}",
+                wraithgrid_core::folders::middle_truncate(&parent, 48)
+            ),
+            None,
+            false,
+            true,
+            !cloning,
+            cx,
+        )
+        .when(!cloning, |d| {
+            d.on_click(cx.listener(|this, _, window, cx| {
+                let parent = this.parent.clone();
+                Picking::open(
+                    &parent,
+                    |d: &mut Self| &mut d.parent_picking,
+                    |pins, cx| cx.emit(NewProjectEvent::PinFolders(pins)),
+                    this,
+                    window,
+                    cx,
+                )
+            }))
         });
-        out.push(label("Branch (optional)", cx).into_any_element());
-        out.push(Input::new(&self.branch).into_any_element());
-        if self.branch_bad(cx) {
+        out.push(fld(label("Clone into", cx)).child(into).into_any_element());
+        if !self.prompt.is_empty() {
+            let mut q: String = self.prompt.chars().take(240).collect();
+            if self.prompt.chars().count() > 240 {
+                q.push('…');
+            }
             out.push(
-                error_line("npj-branch-error", "Not a valid branch name.".into(), cx)
+                note(None, cx)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                "The first chat opens with this question in its message box, ready for you to send:",
+                            )
+                            // `.np-ask q`: its own block, the text colour, line breaks kept.
+                            .child(
+                                div()
+                                    .mt(px(6.))
+                                    .text_color(theme.foreground)
+                                    .child(format!("“{q}”")),
+                            ),
+                    )
                     .into_any_element(),
             );
         }
-        out.push(label("Clone into", cx).into_any_element());
-        out.push(
-            folder_row(
-                &self.parent,
-                None,
-                cx.listener(|this, _, window, cx| {
-                    let parent = this.parent.clone();
-                    Picking::open(
-                        &parent,
-                        |d: &mut Self| &mut d.parent_picking,
-                        |pins, cx| cx.emit(NewProjectEvent::PinFolders(pins)),
-                        this,
-                        window,
-                        cx,
-                    )
-                }),
-                cx,
-            )
-            .into_any_element(),
-        );
-        out.push(
-            hint(
-                format!(
-                    "{dir} in {}",
-                    wraithgrid_core::folders::middle_truncate(&parent, 48)
-                ),
-                cx,
-            )
-            .into_any_element(),
-        );
         out
     }
 }
@@ -2940,68 +3053,296 @@ impl Render for NewProjectDialog {
         let theme = cx.theme().clone();
         let cloning = self.cloning.is_some();
         let git_fields = if self.git {
-            self.git_fields(cx)
+            self.git_fields(cloning, cx)
         } else {
             Vec::new()
         };
-        let seg = |id: SharedString, text: String, on: bool, enabled: bool| {
-            div()
-                .id(id)
-                .role(Role::RadioButton)
-                .aria_label(text.clone())
-                .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .text_sm()
-                .border_1()
-                .border_color(if on { theme.ring } else { theme.border })
-                .when(on, |d| d.bg(theme.secondary))
-                .when(enabled, |d| {
-                    d.cursor_pointer().hover(|d| d.bg(theme.secondary))
-                })
-                .when(!enabled, |d| d.opacity(0.45))
-                .child(text)
+        // `.seg` / `.seg-btn`: one track; a disabled choice is dimmed and takes no clicks.
+        let seg = |id: SharedString, text: &str, on: bool, enabled: bool, cx: &App| {
+            crate::settings::screen::seg_item(id, text.to_string(), on, cx)
+                .when(!enabled, |d| d.opacity(0.45).cursor_default())
         };
-        let accounts = self.accounts.iter().map(|a| {
-            let pick = a.id.clone();
-            account_chip(a, self.account.as_ref() == Some(&a.id), true, cx).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.account = Some(pick.clone());
-                    cx.notify();
-                },
-            ))
-        });
-        let check = self.folder_check(cx).cloned();
+        let track = |cx: &App| crate::settings::screen::seg_track(cx).w(relative(1.));
         let can_create = self.can_create(cx);
         let has_account = self.account.is_some();
         let start_on = self.start_chat && has_account;
-        let mut machines = vec![seg(
-            "npj-local".into(),
-            "This computer".into(),
-            self.machine.is_none(),
-            true,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.machine = None;
-            this.recheck(cx);
-        }))];
-        for (id, name) in &self.machines {
-            let pick = id.clone();
-            machines.push(
-                seg(
-                    SharedString::from(format!("npj-m-{id}")),
-                    name.clone(),
-                    self.machine.as_ref() == Some(id),
-                    true,
+
+        let source = fld(label("Start from", cx)).child(
+            track(cx)
+                .id("npj-src")
+                .role(Role::RadioGroup)
+                .aria_label("Start from")
+                .child(
+                    seg(
+                        "npj-src-folder".into(),
+                        "A folder on this computer",
+                        !self.git,
+                        !cloning,
+                        cx,
+                    )
+                    .flex_1()
+                    .when(!cloning, |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| {
+                            this.git = false;
+                            this.error = None;
+                            cx.notify();
+                        }))
+                    }),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.machine = Some(pick.clone());
-                    this.recheck(cx);
-                })),
+                .child(
+                    seg(
+                        "npj-src-git".into(),
+                        "A Git repository",
+                        self.git,
+                        !cloning,
+                        cx,
+                    )
+                    .flex_1()
+                    .when(!cloning, |d| {
+                        d.on_click(cx.listener(|this, _, window, cx| this.use_git(window, cx)))
+                    }),
+                ),
+        );
+
+        let folder = self.folder_text(cx);
+        let check = self.folder_check(cx).cloned();
+        let folder_field = (!self.git).then(|| {
+            let open = cx.listener(|this, _, window, cx| {
+                let folder = this.folder.clone();
+                Picking::open(
+                    &folder,
+                    |d: &mut Self| &mut d.picking,
+                    |pins, cx| cx.emit(NewProjectEvent::PinFolders(pins)),
+                    this,
+                    window,
+                    cx,
+                )
+            });
+            let button = if folder.is_empty() {
+                // "Choose a folder…" until there is one.
+                np_folder(
+                    "np-folder",
+                    "Choose a folder".to_string(),
+                    "Choose a folder…".to_string(),
+                    "New chats in the project start there".to_string(),
+                    None,
+                    false,
+                    false,
+                    true,
+                    cx,
+                )
+                .on_click(open)
+            } else {
+                folder_button(
+                    &folder,
+                    check.as_ref().and_then(|c| c.branch.clone()),
+                    check.as_ref().is_some_and(|c| c.error.is_some()),
+                    open,
+                    cx,
+                )
+            };
+            fld(label("Folder", cx))
+                .child(button)
+                .when_some(check.as_ref().and_then(|c| c.error.clone()), |d, e| {
+                    d.child(error_line("npj-folder-error", e, cx))
+                })
+        });
+
+        let name_field = fld(label("Name", cx)).child(np_input(&self.name, false, cloning, cx));
+
+        let accounts: AnyElement = if self.accounts.is_empty() {
+            note(None, cx)
+                .items_center()
+                .child("No accounts yet; the project can still be made.")
+                .child(
+                    button("npj-add-account", "Add account", false, true, cx).on_click(
+                        cx.listener(|_, _, _, cx| cx.emit(OpenAccounts { import: false })),
+                    ),
+                )
+                .into_any_element()
+        } else {
+            fld(label("Account", cx))
+                .child(
+                    // `.np-accts`: no frame, the rows only, scrolling past 168px.
+                    div()
+                        .id("npj-accts")
+                        .role(Role::RadioGroup)
+                        .aria_label("Account")
+                        .max_h(px(168.))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .children(self.accounts.iter().map(|a| {
+                            let pick = a.id.clone();
+                            account_row(a, self.account.as_ref() == Some(&a.id), true, cx).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.account = Some(pick.clone());
+                                    cx.notify();
+                                }),
+                            )
+                        })),
+                )
+                .child(hint("The default account for the project’s chats.", cx))
+                .into_any_element()
+        };
+
+        let runs_on = (!self.machines.is_empty() && !self.git).then(|| {
+            let mut t = track(cx)
+                .id("npj-run")
+                .role(Role::RadioGroup)
+                .aria_label("Runs on")
+                .flex_wrap()
+                .child(
+                    seg(
+                        "npj-local".into(),
+                        "This computer",
+                        self.machine.is_none(),
+                        true,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.machine = None;
+                        this.recheck(cx);
+                    })),
+                );
+            for (id, name) in &self.machines {
+                let pick = id.clone();
+                t = t.child(
+                    seg(
+                        SharedString::from(format!("npj-m-{id}")),
+                        name,
+                        self.machine.as_ref() == Some(id),
+                        true,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.machine = Some(pick.clone());
+                        this.recheck(cx);
+                    })),
+                );
+            }
+            fld(label("Runs on", cx)).child(t)
+        });
+
+        let start_with = fld(label("Start with", cx)).child(
+            track(cx)
+                .id("npj-start-with")
+                .role(Role::RadioGroup)
+                .aria_label("Start with")
+                .child(
+                    seg(
+                        "npj-start".into(),
+                        "The first chat open",
+                        start_on,
+                        has_account,
+                        cx,
+                    )
+                    .flex_1()
+                    .when(!has_account, |d| {
+                        d.tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new("Needs an account")
+                                .build(window, cx)
+                        })
+                    })
+                    .when(has_account, |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| {
+                            this.start_chat = true;
+                            cx.notify();
+                        }))
+                    }),
+                )
+                .child(
+                    seg("npj-empty".into(), "An empty project", !start_on, true, cx)
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.start_chat = false;
+                            cx.notify();
+                        })),
+                ),
+        );
+
+        let url = self.repo_url(cx);
+        let body = div()
+            .id("npj-bd")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(24.))
+            .pt(px(16.))
+            .pb(px(24.))
+            .flex()
+            .flex_col()
+            // `.dlg.np .dlg-bd`: 16 between its parts.
+            .gap(px(16.))
+            .child(source)
+            .children(git_fields)
+            .children(folder_field)
+            .child(name_field)
+            .child(accounts)
+            .children(runs_on)
+            .child(start_with)
+            .when_some(self.error.clone(), |d, e| {
+                d.child(error_line("npj-error", e, cx))
+            })
+            .when(cloning, |d| {
+                d.child(
+                    note(Some("Globe"), cx)
+                        .id("npj-cloning")
+                        .role(Role::Status)
+                        .child(format!(
+                            "Cloning {}… a big repository can take a few minutes.",
+                            url.as_deref()
+                                .map_or("the repository".to_string(), repo_label)
+                        )),
+                )
+            });
+        // `.dlg.pinned .dlg-ft`: a hairline over it, 12 over and 14 under.
+        let footer = div()
+            .flex_none()
+            .px(px(24.))
+            .pt(px(12.))
+            .pb(px(14.))
+            .border_t_1()
+            .border_color(hair(&theme))
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(12.5))
+                    .text_color(theme.muted_foreground)
+                    .child("Enter to create · Esc to cancel"),
+            )
+            .child(
+                button("npj-cancel", "Cancel", false, !cloning, cx).when(!cloning, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
+                }),
+            )
+            .child(
+                button(
+                    "npj-create",
+                    if cloning {
+                        "Cloning…"
+                    } else if self.git {
+                        "Clone and create"
+                    } else {
+                        "Create project"
+                    },
+                    true,
+                    can_create,
+                    cx,
+                )
+                .when(can_create, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.create(cx)))
+                }),
             );
-        }
-        frame("new-project-dialog", "New project", 540., window, cx)
+        // `.dlg.np.pinned`: 560 wide; the header and footer stay, the body scrolls.
+        let dialog = frame("new-project-dialog", "New project", 560., window, cx)
+            .p_0()
+            .gap_0()
+            .overflow_hidden()
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 match e.keystroke.key.as_str() {
@@ -3011,177 +3352,27 @@ impl Render for NewProjectDialog {
                 }
                 cx.stop_propagation();
             }))
-            .child(header(
-                "New project",
-                cx.listener(|this, _, _, cx| this.cancel(cx)),
-                cx,
-            ))
-            .child(label("Start from", cx))
             .child(
                 div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        seg(
-                            "npj-src-folder".into(),
-                            "A folder on this computer".into(),
-                            !self.git,
-                            !cloning,
-                        )
-                        .when(!cloning, |d| {
-                            d.on_click(cx.listener(|this, _, window, cx| {
-                                this.git = false;
-                                this.error = None;
-                                window.focus(&this.folder.focus_handle(cx), cx);
-                                cx.notify();
-                            }))
-                        }),
-                    )
-                    .child(
-                        seg(
-                            "npj-src-git".into(),
-                            "A Git repository".into(),
-                            self.git,
-                            !cloning,
-                        )
-                        .when(!cloning, |d| {
-                            d.on_click(cx.listener(|this, _, window, cx| this.use_git(window, cx)))
-                        }),
-                    ),
+                    .flex_none()
+                    .px(px(24.))
+                    .pt(px(24.))
+                    .pb(px(8.))
+                    .child(header(
+                        "New project",
+                        cx.listener(|this, _, _, cx| this.cancel(cx)),
+                        cx,
+                    )),
             )
-            .children(git_fields)
-            .when(!self.git, |d| d.child(label("Folder", cx)))
-            .when(!self.git, |d| {
-                d.child(folder_row(
-                    &self.folder,
-                    check.as_ref().and_then(|c| c.branch.clone()),
-                    cx.listener(|this, _, window, cx| {
-                        let folder = this.folder.clone();
-                        Picking::open(
-                            &folder,
-                            |d: &mut Self| &mut d.picking,
-                            |pins, cx| cx.emit(NewProjectEvent::PinFolders(pins)),
-                            this,
-                            window,
-                            cx,
-                        )
-                    }),
-                    cx,
-                ))
-            })
-            .when_some(check.and_then(|c| c.error).filter(|_| !self.git), |d, e| {
-                d.child(error_line("npj-folder-error", e, cx))
-            })
-            .when(!self.git && self.folder_text(cx).is_empty(), |d| {
-                d.child(hint("New chats in the project start there.", cx))
-            })
-            .child(label("Name", cx))
-            .child(Input::new(&self.name))
-            .map(|d| {
-                if self.accounts.is_empty() {
-                    d.child(
-                        div()
-                            .p_2()
-                            .rounded_md()
-                            .bg(theme.secondary)
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .text_sm()
-                            .child("No accounts yet; the project can still be made.")
-                            .child(
-                                button("npj-add-account", "Add account", false, true, cx).on_click(
-                                    cx.listener(|_, _, _, cx| {
-                                        cx.emit(OpenAccounts { import: false })
-                                    }),
-                                ),
-                            ),
-                    )
-                } else {
-                    d.child(label("Account", cx))
-                        .child(div().flex().flex_wrap().gap_2().children(accounts))
-                        .child(hint("The default account for the project’s chats.", cx))
-                }
-            })
-            .when(!self.machines.is_empty() && !self.git, |d| {
-                d.child(label("Runs on", cx))
-                    .child(div().flex().flex_wrap().gap_2().children(machines))
-            })
-            .child(label("Start with", cx))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        seg(
-                            "npj-start".into(),
-                            "The first chat open".into(),
-                            start_on,
-                            has_account,
-                        )
-                        .when(!has_account, |d| {
-                            d.tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new("Needs an account")
-                                    .build(window, cx)
-                            })
-                        })
-                        .when(has_account, |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| {
-                                this.start_chat = true;
-                                cx.notify();
-                            }))
-                        }),
-                    )
-                    .child(
-                        seg(
-                            "npj-empty".into(),
-                            "An empty project".into(),
-                            !start_on,
-                            true,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.start_chat = false;
-                            cx.notify();
-                        })),
-                    ),
-            )
-            .when_some(self.error.clone(), |d, e| {
-                d.child(error_line("npj-error", e, cx))
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(hint("Enter to create · Esc to cancel", cx)),
-                    )
-                    .child(
-                        button("npj-cancel", "Cancel", false, !cloning, cx)
-                            .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
-                    )
-                    .child(
-                        button(
-                            "npj-create",
-                            if cloning {
-                                "Cloning…"
-                            } else if self.git {
-                                "Clone and create"
-                            } else {
-                                "Create project"
-                            },
-                            true,
-                            can_create,
-                            cx,
-                        )
-                        .when(can_create, |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| this.create(cx)))
-                        }),
-                    ),
-            )
-            .into_any_element()
+            .child(body)
+            .child(footer)
+            .into_any_element();
+        // A clone running must not be lost to a click beside the dialog.
+        if cloning {
+            hold_backdrop(dialog, window)
+        } else {
+            dialog
+        }
     }
 }
 
@@ -3645,28 +3836,6 @@ mod tests {
                     action: "x1".into(),
                 })
         );
-    }
-
-    #[test]
-    fn clone_urls_as_typed() {
-        use super::normalize_clone_url as n;
-        assert_eq!(
-            n(" owner/repo "),
-            Some("https://github.com/owner/repo.git".into())
-        );
-        assert_eq!(n("o/r.git"), Some("https://github.com/o/r.git".into()));
-        assert_eq!(
-            n("git@github.com:o/r.git"),
-            Some("git@github.com:o/r.git".into())
-        );
-        assert_eq!(
-            n("https://gitlab.com/g/p"),
-            Some("https://gitlab.com/g/p".into())
-        );
-        assert_eq!(n("file:///etc"), None);
-        assert_eq!(n("o/.."), None);
-        assert_eq!(n("-x/y z"), None);
-        assert_eq!(n(""), None);
     }
 
     #[test]

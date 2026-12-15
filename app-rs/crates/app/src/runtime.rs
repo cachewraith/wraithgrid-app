@@ -215,47 +215,109 @@ pub fn electron_running(user_data: &Path) -> Option<u32> {
 }
 
 /// Who this launch is (`requestSingleInstanceLock`): the app for this user-data dir, or a
-/// second launch that asked the running one to show its window and should exit.
+/// second launch that asked the running one to show its window (and take its link) and
+/// should exit.
 pub enum Instance {
-    First(Option<std::sync::mpsc::Receiver<()>>),
+    First,
     /// Only unix has the socket so far; elsewhere every launch is the first.
     #[cfg_attr(not(unix), allow(dead_code))]
     Second,
 }
 
+/// What a launch asks of the running app: its window, with a `wraithgrid://` link or not.
+pub type Launch = Option<String>;
+
 /// One app per user-data dir: a second launch connects to the first one's socket and asks it
-/// to show its window (`second-instance`); the first gets a message per such launch.
+/// to show its window (`second-instance`), handing over the `wraithgrid://` link it was
+/// started with (`link <url>`, one line); the first sends each such launch to `launches`.
 #[cfg(unix)]
-pub fn single_instance(user_data: &Path) -> Instance {
-    use std::io::{BufRead, BufReader, Write};
+pub fn single_instance(
+    user_data: &Path,
+    link: Option<&str>,
+    launches: std::sync::mpsc::Sender<Launch>,
+) -> Instance {
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     let path = user_data.join("wraithgrid-window.sock");
     if let Ok(mut s) = UnixStream::connect(&path) {
-        if s.write_all(b"open\n").is_ok() {
+        if s.write_all(launch_line(link).as_bytes()).is_ok() {
             return Instance::Second;
         }
     }
     // Left by an app that ended without cleaning up.
     let _ = std::fs::remove_file(&path);
     let Ok(listener) = UnixListener::bind(&path) else {
-        return Instance::First(None);
+        return Instance::First;
     };
-    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            // One line, bounded: the longest link and its `link ` word.
+            let limit = wraithgrid_core::deep_link::LINK_MAX as u64 + 8;
             let mut line = String::new();
-            if BufReader::new(stream).read_line(&mut line).is_ok()
-                && line.trim() == "open"
-                && tx.send(()).is_err()
+            if BufReader::new(stream.take(limit))
+                .read_line(&mut line)
+                .is_err()
             {
+                continue;
+            }
+            let Some(launch) = read_launch(&line) else {
+                continue;
+            };
+            if launches.send(launch).is_err() {
                 break;
             }
         }
     });
-    Instance::First(Some(rx))
+    Instance::First
 }
 
 #[cfg(not(unix))]
-pub fn single_instance(_user_data: &Path) -> Instance {
-    Instance::First(None)
+pub fn single_instance(
+    _user_data: &Path,
+    _link: Option<&str>,
+    _launches: std::sync::mpsc::Sender<Launch>,
+) -> Instance {
+    Instance::First
+}
+
+/// What a second launch writes: `link <url>` for a link worth keeping, else `open`.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn launch_line(link: Option<&str>) -> String {
+    match link.filter(|l| wraithgrid_core::deep_link::is_link(l)) {
+        Some(l) => format!("link {l}\n"),
+        None => "open\n".to_string(),
+    }
+}
+
+/// A second launch's line, read back: None for anything else.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn read_launch(line: &str) -> Option<Launch> {
+    let line = line.strip_suffix('\n').unwrap_or(line);
+    if line == "open" {
+        return Some(None);
+    }
+    let link = line.strip_prefix("link ")?;
+    wraithgrid_core::deep_link::is_link(link).then(|| Some(link.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_launch_hands_over_its_link_on_one_line() {
+        let link = "wraithgrid://clone?repo=o%2Fr";
+        assert_eq!(launch_line(Some(link)), format!("link {link}\n"));
+        assert_eq!(
+            read_launch(&launch_line(Some(link))),
+            Some(Some(link.into()))
+        );
+        assert_eq!(launch_line(None), "open\n");
+        assert_eq!(read_launch("open\n"), Some(None));
+        // Not ours, or more than a line: only the window is asked for, or nothing at all.
+        assert_eq!(launch_line(Some("https://example.com")), "open\n");
+        assert_eq!(read_launch("link https://example.com\n"), None);
+        assert_eq!(read_launch("link wraithgrid://clone\rx\n"), None);
+        assert_eq!(read_launch("quit\n"), None);
+    }
 }

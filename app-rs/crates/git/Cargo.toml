@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+wraithgrid-core = { path = "../core" }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

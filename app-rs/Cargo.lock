@@ -9925,6 +9925,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "wraithgrid-core",
 ]
 
 [[package]]

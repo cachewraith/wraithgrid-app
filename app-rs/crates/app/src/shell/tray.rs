@@ -168,6 +168,7 @@ impl Shell {
         self.start_polling(window, cx);
         self.start_schedules(window, cx);
         self.take_reveal(window, cx);
+        self.take_link(window, cx);
         if !self.opened {
             self.opened = true;
             return self.open_from_env(window, cx);
@@ -200,22 +201,29 @@ impl Shell {
         cx.notify();
     }
 
-    /// Wraithgrid launched again (`second-instance`): show this window, from the tray too.
+    /// Wraithgrid launched again (`second-instance`), or with a `wraithgrid://` link: show this
+    /// window, from the tray too; a link opens New project from it (links.rs).
     pub fn listen_for_second_launch(
         &mut self,
-        rx: std::sync::mpsc::Receiver<()>,
+        rx: std::sync::mpsc::Receiver<crate::runtime::Launch>,
         cx: &mut Context<Self>,
     ) {
         let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
         self._second_launch = Some(cx.spawn(async move |this, cx| loop {
             let rx = rx.clone();
             let got = cx
-                .background_spawn(async move { rx.lock().unwrap().recv().is_ok() })
+                .background_spawn(async move { rx.lock().unwrap().recv().ok() })
                 .await;
-            if !got {
+            let Some(link) = got else {
                 break;
-            }
-            let shown = this.update(cx, |this, cx| this.bring_window_back(cx));
+            };
+            let shown = this.update(cx, |this, cx| {
+                let had_window = !this.in_tray() && !this.notices.tray_waiting;
+                this.bring_window_back(cx);
+                if let Some(link) = link {
+                    this.launched_with_link(link, had_window, cx);
+                }
+            });
             if shown.is_err() {
                 break;
             }

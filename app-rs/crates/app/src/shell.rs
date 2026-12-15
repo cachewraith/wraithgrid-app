@@ -66,6 +66,7 @@ mod grid_motion;
 mod handoff;
 mod icons;
 mod later;
+mod links;
 mod live_bars;
 mod machines;
 mod menu;
@@ -1425,8 +1426,15 @@ impl Shell {
                     folder,
                     account,
                     start_chat,
+                    prompt,
                 } => match this.create_project(name, folder, account.clone(), *start_chat, cx) {
-                    Ok(()) => this.close_modal(window, cx),
+                    Ok(first) => {
+                        this.close_modal(window, cx);
+                        // A clone link's question, in the first chat's box (links.rs).
+                        if let (Some(pane), Some(text)) = (first, prompt.clone()) {
+                            this.draft_first_message(pane, text, window, cx);
+                        }
+                    }
                     Err(e) => dialog.update(cx, |d, cx| {
                         d.error = Some(e);
                         cx.notify();
@@ -1446,7 +1454,7 @@ impl Shell {
             |this, dialog, e: &CreateRemoteProject, window, cx| {
                 // Made here, its machine set, then its first chat opens there.
                 match this.create_project(&e.name, &e.folder, e.account.clone(), false, cx) {
-                    Ok(()) => {
+                    Ok(_) => {
                         let (id, machine) =
                             (this.config().active_workspace.clone(), e.machine.clone());
                         this.update(cx, |c| {
@@ -1476,7 +1484,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// `createProject`: a unique name, then the project, switched to; a first chat on request.
+    /// `createProject`: a unique name, then the project, switched to; a first chat on request
+    /// (its pane is returned).
     fn create_project(
         &mut self,
         name: &str,
@@ -1484,7 +1493,7 @@ impl Shell {
         account: Option<String>,
         start_chat: bool,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<String>, String> {
         let name: String = name.trim().chars().take(64).collect();
         if name.is_empty() {
             return Err("Give the project a name.".into());
@@ -1521,10 +1530,13 @@ impl Shell {
             c.workspaces.push(ws);
             c.active_workspace = id;
         });
-        if let (true, false, Some(account)) = (start_chat, folder.is_empty(), account) {
-            self.add_pane(None, Some(account), folder, vec![], false, true, cx);
-        }
-        Ok(())
+        let first = match (start_chat, folder.is_empty(), account) {
+            (true, false, Some(account)) => {
+                Some(self.add_pane(None, Some(account), folder, vec![], false, true, cx))
+            }
+            _ => None,
+        };
+        Ok(first)
     }
 
     /// Settings, open (made when it is not): Accounts, MCP servers and Mods are its pages.

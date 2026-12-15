@@ -134,17 +134,8 @@ pub struct WorktreeCheck {
 
 /// Branch names we create: git's own rules are checked too, this keeps them simple and safe
 /// (`[A-Za-z0-9._/-]{1,100}`, no leading `-`, no `..` or `//`, no `.lock`, `.` or `/` at the end).
-pub fn valid_branch_name(name: &str) -> bool {
-    (1..=100).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
-        && !name.starts_with('-')
-        && !name.contains("..")
-        && !name.contains("//")
-        && !name.ends_with(".lock")
-        && !name.ends_with(['.', '/'])
-}
+/// In core, so a `wraithgrid://clone` link's branch is checked the same way.
+pub use wraithgrid_core::git_url::valid_branch_name;
 
 static AHEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"ahead ([0-9]+)").unwrap());
 static BEHIND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"behind ([0-9]+)").unwrap());

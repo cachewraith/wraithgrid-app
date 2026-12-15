@@ -1223,6 +1223,14 @@ impl ChatView {
         cx.notify();
     }
 
+    /// A `wraithgrid://clone` link's question in the box, ready to send (`draft` in 2.16's
+    /// first chat): never sent by itself, the link came from a web page.
+    pub fn put_in_box(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_box(text.to_string(), None, window, cx);
+        self.composer.update(cx, |c, cx| c.focus(window, cx));
+        cx.notify();
+    }
+
     /// Debug builds only: types `text` without sending, so the menus can be looked at.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if cfg!(debug_assertions) {
