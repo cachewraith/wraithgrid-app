@@ -52,6 +52,10 @@ pub enum AccountsEvent {
     Login {
         id: String,
     },
+    /// Add account's own sign-in finished: the account reads as signed in (`markSignedIn`).
+    SignedIn {
+        id: String,
+    },
     /// New pane, with this account picked.
     OpenPane {
         id: String,
@@ -104,6 +108,13 @@ pub fn apply(
             }
             Ok(true)
         }
+        AccountsEvent::SignedIn { id } => match next.accounts.iter_mut().find(|a| &a.id == id) {
+            Some(a) if !a.signed_in => {
+                a.signed_in = true;
+                Ok(true)
+            }
+            _ => Ok(false),
+        },
         AccountsEvent::Color { id, color } => {
             let valid = ACCOUNT_COLORS
                 .iter()
@@ -262,7 +273,7 @@ impl AccountsView {
         if let Some(id) = added.first() {
             self.on_added(id.clone(), window, cx);
         }
-        self.add_synced(window, cx);
+        self.add_synced(cx);
         if self
             .selected
             .as_ref()
@@ -1422,6 +1433,9 @@ impl Render for AccountsView {
                 return cx.notify();
             }
             if this.removing.take().is_some() {
+                return cx.notify();
+            }
+            if this.add.as_mut().is_some_and(|d| d.close_folder_pick()) {
                 return cx.notify();
             }
             if this.add.is_some() {

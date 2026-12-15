@@ -48,6 +48,15 @@ pub fn login_flow(cli: AgentCli) -> Option<LoginFlow> {
     }
 }
 
+/// The CLI's service as its sign-in page names it (`loginService`).
+pub fn login_service(cli: AgentCli) -> &'static str {
+    if cli == AgentCli::Codex {
+        "ChatGPT (Codex)"
+    } else {
+        "Claude"
+    }
+}
+
 impl LoginFlow {
     pub fn device_code(&self, text: &str) -> Option<String> {
         if self.device {
@@ -222,6 +231,12 @@ mod tests {
             Some("API key")
         );
         assert!(!parse_codex_status("Not logged in").logged_in);
+    }
+
+    #[test]
+    fn names_the_sign_in_service() {
+        assert_eq!(login_service(AgentCli::Codex), "ChatGPT (Codex)");
+        assert_eq!(login_service(AgentCli::Claude), "Claude");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! talk to the same background pane host.
 
 pub mod accounts;
+pub mod add_account;
 pub mod agent_cli;
 pub mod args;
 pub mod cli;

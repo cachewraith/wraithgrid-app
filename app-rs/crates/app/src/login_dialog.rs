@@ -1,7 +1,8 @@
 //! Sign in without a terminal (`LoginDialog.tsx` + `Logins` in login.ts): the CLI's own login
 //! runs over pipes in the account's folder; this shows its link, takes the code the page may
 //! show (claude) or shows the one-time code to type there (codex), and says who is signed in
-//! at the end. Tokens never pass through Wraithgrid.
+//! at the end. Tokens never pass through Wraithgrid. Add account embeds the same body in its
+//! own dialog (`LoginBody` in 2.16), so who signed in (email, plan) is reported with the event.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -18,7 +19,10 @@ use gpui_kit::*;
 use crate::a11y::A11y as _;
 use crate::dialogs::{hold_backdrop, ModalFocus};
 use crate::page::{z, Btn};
-use wraithgrid_core::login::{last_line, login_url, AuthStatus, LoginFlow};
+use wraithgrid_core::agent_cli::AgentCli;
+use wraithgrid_core::config::{Account, Config};
+use wraithgrid_core::login::{last_line, login_service, login_url, AuthStatus, LoginFlow};
+use wraithgrid_core::pane_env::Os;
 
 const OUTPUT_MAX: usize = 64_000;
 
@@ -26,9 +30,62 @@ const OUTPUT_MAX: usize = 64_000;
 type Running = Arc<Mutex<Option<(Child, Option<ChildStdin>)>>>;
 
 pub enum LoginEvent {
-    SignedIn,
+    /// The status command says it worked, and as whom (what the CLI reports; nothing is read
+    /// from the account's folder).
+    SignedIn(AuthStatus),
     UseTerminal,
+    /// Cancel / Done, or Back when embedded: leave the sign-in.
     Close,
+}
+
+/// How to run one account's sign-in: its CLI, the binary, its pane environment and where.
+pub struct LoginSpawn {
+    pub cli: AgentCli,
+    pub flow: LoginFlow,
+    pub program: PathBuf,
+    pub env: BTreeMap<String, String>,
+    pub cwd: PathBuf,
+}
+
+/// The sign-in for `account`, when its CLI signs in over pipes and its binary is found
+/// (`settings.cliPaths`, else PATH; claude as the mods pick it). None: sign in in a terminal.
+pub fn login_spawn(config: &Config, account: &Account) -> Option<LoginSpawn> {
+    let flow = wraithgrid_core::login::login_flow(account.cli)?;
+    let env = crate::runtime::spawn_env();
+    let home = wraithgrid_core::paths::home_dir();
+    let program = if account.cli == AgentCli::Claude {
+        crate::mods_glue::claude_binary(config, &env)
+    } else {
+        config
+            .settings
+            .cli_paths
+            .iter()
+            .find(|(cli, p)| *cli == account.cli && !p.trim().is_empty())
+            .map(|(_, p)| wraithgrid_core::paths::resolve_user_path(p.trim(), &home))
+            .or_else(|| {
+                wraithgrid_core::platform::find_on_path(
+                    account.cli.spec().bin,
+                    |k| env.get(k).cloned(),
+                    Os::current(),
+                )
+            })
+    }?;
+    let env = wraithgrid_core::pane_env::build_pane_env(wraithgrid_core::pane_env::PaneEnvInput {
+        base: &env,
+        shell: false,
+        cli: account.cli,
+        config_dir: Some(account.config_dir.as_str()),
+        home: &home,
+        mod_dirs: &config.settings.mod_dirs,
+        os: Os::current(),
+    });
+    Some(LoginSpawn {
+        cli: account.cli,
+        flow,
+        program,
+        env,
+        cwd: home,
+    })
 }
 
 enum Step {
@@ -55,6 +112,8 @@ pub struct LoginDialog {
     cwd: PathBuf,
     name: String,
     service: &'static str,
+    /// Drawn inside Add account: the body and its buttons, no frame or title.
+    embedded: bool,
     step: Step,
     out: String,
     code: Entity<InputState>,
@@ -66,17 +125,21 @@ pub struct LoginDialog {
 }
 
 impl LoginDialog {
-    #[allow(clippy::too_many_arguments)]
+    /// Starts the sign-in at once; `embedded` draws it inside Add account.
     pub fn new(
-        flow: LoginFlow,
-        program: PathBuf,
-        env: BTreeMap<String, String>,
-        cwd: PathBuf,
+        spawn: LoginSpawn,
         name: String,
-        codex: bool,
+        embedded: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let LoginSpawn {
+            cli,
+            flow,
+            program,
+            env,
+            cwd,
+        } = spawn;
         let code = cx.new(|cx| InputState::new(window, cx).placeholder("Code"));
         cx.subscribe(&code, |this, _, e: &InputEvent, cx| match e {
             InputEvent::PressEnter { .. } => this.submit(cx),
@@ -90,7 +153,8 @@ impl LoginDialog {
             env,
             cwd,
             name,
-            service: if codex { "ChatGPT (Codex)" } else { "Claude" },
+            service: login_service(cli),
+            embedded,
             step: Step::Starting,
             out: String::new(),
             code,
@@ -245,8 +309,8 @@ impl LoginDialog {
             let _ = this.update(cx, |this, cx| {
                 let s = this.flow.parse_status(&text);
                 if s.logged_in {
-                    this.step = Step::Done(s);
-                    cx.emit(LoginEvent::SignedIn);
+                    this.step = Step::Done(s.clone());
+                    cx.emit(LoginEvent::SignedIn(s));
                 } else {
                     this.step = Step::Error(error.unwrap_or_else(|| {
                         if last.is_empty() {
@@ -289,7 +353,14 @@ impl LoginDialog {
         cx.notify();
     }
 
-    fn cancel(&mut self) {
+    /// "Try again": a fresh sign-in, with the code field cleared.
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.code.update(cx, |i, cx| i.set_value("", window, cx));
+        self.start(cx);
+    }
+
+    /// Ends a login still running.
+    pub(crate) fn cancel(&mut self) {
         if let Some((mut child, _)) = self.child.lock().unwrap().take() {
             let _ = child.kill();
             let _ = child.wait();
@@ -307,7 +378,8 @@ impl EventEmitter<LoginEvent> for LoginDialog {}
 
 impl Render for LoginDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focus = self.focus.keep(window, cx);
+        // Before the code field takes focus below; embedded, Add account keeps its own.
+        let focus = (!self.embedded).then(|| self.focus.keep(window, cx));
         // The code field, once there is one to type into.
         if let (
             false,
@@ -445,10 +517,16 @@ impl Render for LoginDialog {
                         .into_any_element(),
                     );
                     body.push(link.into_any_element());
+                    // `.login-code`: the hint over its field, 6 apart.
                     body.push(
-                        hint("If the page shows a code, paste it here.".into()).into_any_element(),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(z(6.))
+                            .child(hint("If the page shows a code, paste it here.".into()))
+                            .child(Input::new(&self.code))
+                            .into_any_element(),
                     );
-                    body.push(Input::new(&self.code).into_any_element());
                     if *sent {
                         body.push(hint("Checking the code…".into()).into_any_element());
                     }
@@ -505,18 +583,58 @@ impl Render for LoginDialog {
                 );
                 actions.push(
                     button("login-retry", "Try again", Btn::Primary)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.code.update(cx, |i, cx| i.set_value("", window, cx));
-                            this.start(cx);
-                        }))
+                        .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx)))
                         .into_any_element(),
                 );
             }
         }
+        // `.login-bd`: 12 between its parts.
+        let body = crate::settings::screen::dialog_body()
+            .gap(z(12.))
+            .children(body);
+        if self.embedded {
+            // Add account's sign-in step (`SignInStep`): Back at the left; Try again, Continue
+            // for a pasted code, or a note that it moves on by itself.
+            let back = button("login-back", "Back", Btn::Ghost)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(LoginEvent::Close)));
+            let next = match &self.step {
+                Step::Error(_) => button("login-retry", "Try again", Btn::Primary)
+                    .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx)))
+                    .into_any_element(),
+                Step::Url {
+                    sent,
+                    device_code: None,
+                    ..
+                } => {
+                    let can = !*sent && !self.code.read(cx).value().trim().is_empty();
+                    button("login-continue", "Continue", Btn::Primary)
+                        .when(!can, |d| d.opacity(0.5).cursor_default())
+                        .when(can, |d| {
+                            d.on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+                        })
+                        .into_any_element()
+                }
+                // `.dlg-ft > .hint`: 12px.
+                _ => hint("Moves on by itself".into())
+                    .text_size(z(12.))
+                    .into_any_element(),
+            };
+            return div()
+                .flex()
+                .flex_col()
+                .child(body)
+                .child(
+                    crate::settings::screen::dialog_foot()
+                        .child(back)
+                        .child(div().flex_1())
+                        .child(next),
+                )
+                .into_any_element();
+        }
         let dialog = div()
             .id("login-dialog")
             .a11y_dialog(title.clone())
-            .track_focus(&focus)
+            .when_some(focus, |d, f| d.track_focus(&f))
             // `.dlg.w4`: 440 wide, radius 12, the 10% edge.
             .w(z(440.))
             .flex()
@@ -533,7 +651,7 @@ impl Render for LoginDialog {
                 }
             }))
             .child(crate::settings::screen::dialog_head(None, title))
-            .child(crate::settings::screen::dialog_body().children(body))
+            .child(body)
             .child(crate::settings::screen::dialog_foot().children(actions))
             .into_any_element();
         // Signing in must not be lost to a stray click beside the dialog.
