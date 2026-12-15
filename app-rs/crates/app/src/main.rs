@@ -40,6 +40,7 @@ mod reader;
 mod running_view;
 mod runtime;
 mod scheduled_view;
+mod select;
 mod settings;
 mod shell;
 mod shortcuts_sheet;

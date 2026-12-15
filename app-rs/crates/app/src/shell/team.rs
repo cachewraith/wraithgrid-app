@@ -13,8 +13,8 @@ use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolv
 use wraithgrid_core::types::{PaneView, TEAM_MAX};
 use wraithgrid_git::{add_worktree, GitCli, WorktreeFrom};
 
+use super::team_dialog::{TeamAnswer, TeamAsk, TeamDialog, WarnRow};
 use super::{Modal, Shell};
-use crate::dialogs::{ChoiceDialog, ChoiceEvent};
 use crate::project_view::ProjectView;
 use crate::team_section::{
     plan_team, team_branch, team_pane_ids, team_warnings, TeamEvent, TeamStep,
@@ -143,38 +143,32 @@ impl Shell {
         let steps = plan_team(&team, &c.accounts, &ws.panes);
         let warnings = team_warnings(&steps, &self.limits, wraithgrid_usage::now_ms());
         if !force && !warnings.is_empty() {
-            let lines: Vec<String> = warnings
+            // A row per agent that may not run (`StartTeamDialog`).
+            let rows: Vec<WarnRow> = warnings
                 .iter()
                 .map(|(a, text)| {
-                    let account = a
-                        .account_id
-                        .as_deref()
-                        .and_then(|id| c.account(id))
-                        .map_or(String::new(), |x| format!(" · {}", x.name));
-                    format!("{}{account}: {text}", a.role)
+                    let account = a.account_id.as_deref().and_then(|id| c.account(id));
+                    WarnRow {
+                        cli: account.map(|x| x.cli.as_str().to_string()),
+                        account: account.map(|x| x.name.clone()),
+                        role: a.role.clone(),
+                        text: text.clone(),
+                    }
                 })
                 .collect();
-            let message = format!("Some agents may not run:\n{}", lines.join("\n"));
-            let dialog = cx.new(|_| {
-                ChoiceDialog::new(
-                    "Start the team?",
-                    message,
-                    vec![("start".into(), "Start anyway".into(), String::new())],
-                    "Cancel",
-                )
-            });
+            let dialog = cx.new(|_| TeamDialog::new(TeamAsk::Start(rows)));
             cx.subscribe_in(
                 &dialog,
                 window,
-                move |this, _, e: &ChoiceEvent, window, cx| {
+                move |this, _, e: &TeamAnswer, window, cx| {
                     this.close_modal(window, cx);
-                    if let ChoiceEvent::Pick(_) = e {
+                    if let TeamAnswer::Go = e {
                         this.start_team(ws_id.clone(), only.clone(), true, window, cx);
                     }
                 },
             )
             .detach();
-            self.modal = Some(Modal::Choice(dialog));
+            self.modal = Some(Modal::Account(dialog.into()));
             return cx.notify();
         }
         let starts: Vec<TeamAgent> = steps
@@ -338,26 +332,19 @@ impl Shell {
             )
         });
         if !force && busy {
-            let dialog = cx.new(|_| {
-                ChoiceDialog::new(
-                    "Stop the team?",
-                    "An agent is still working and will be stopped. Its chat goes to History.",
-                    vec![("stop".into(), "Stop team".into(), String::new())],
-                    "Keep running",
-                )
-            });
+            let dialog = cx.new(|_| TeamDialog::new(TeamAsk::Stop));
             cx.subscribe_in(
                 &dialog,
                 window,
-                move |this, _, e: &ChoiceEvent, window, cx| {
+                move |this, _, e: &TeamAnswer, window, cx| {
                     this.close_modal(window, cx);
-                    if let ChoiceEvent::Pick(_) = e {
+                    if let TeamAnswer::Go = e {
                         this.stop_team(ws_id.clone(), true, window, cx);
                     }
                 },
             )
             .detach();
-            self.modal = Some(Modal::Choice(dialog));
+            self.modal = Some(Modal::Account(dialog.into()));
             return cx.notify();
         }
         for id in ids {

@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -173,6 +174,7 @@ impl ActionsSection {
         let p = pal(cx);
         let ok = self.ready(cx).is_some();
         let (ws, id) = (self.ws_id.clone(), f.id.clone());
+        // `.pa-edit`: on `--sel`, as the row it edits.
         div()
             .id(SharedString::from(format!("pa-edit-{}", f.id)))
             .role(Role::Group)
@@ -180,6 +182,7 @@ impl ActionsSection {
             .px(z(10.))
             .pt(z(16.))
             .pb(z(18.))
+            .bg(cx.theme().list_active)
             .border_b_1()
             .border_color(p.hair)
             .flex()
@@ -278,10 +281,13 @@ impl Render for ActionsSection {
         };
         let n = ws.actions.len();
         let editing = self.form.as_ref().map(|f| f.id.clone());
+        // `.pa-row:hover` in `--hover`, `.pa-row.sel` in `--sel`.
+        let (hover, sel_bg) = (cx.theme().secondary, cx.theme().list_active);
         let mut rows: Vec<AnyElement> = vec![];
         for a in &ws.actions {
             let sel = editing.as_deref() == Some(a.id.as_str());
             let (run_ws, run_id, edit) = (ws.id.clone(), a.id.clone(), a.clone());
+            let command_tip = a.command.clone();
             rows.push(
                 div()
                     .id(SharedString::from(format!("pa-row-{}", a.id)))
@@ -293,8 +299,8 @@ impl Render for ActionsSection {
                     .gap(z(12.))
                     .border_b_1()
                     .border_color(p.hair)
-                    .when(sel, |d| d.bg(p.fill))
-                    .hover(move |s| s.bg(p.fill))
+                    .when(sel, |d| d.bg(sel_bg))
+                    .when(!sel, |d| d.hover(move |s| s.bg(hover)))
                     .child(
                         grow(0.6)
                             .min_w(z(90.))
@@ -304,11 +310,17 @@ impl Render for ActionsSection {
                             .child(a.name.clone()),
                     )
                     .child(
+                        // `.pa-cmd`: the whole command in its tooltip.
                         grow(1.4)
+                            .id(SharedString::from(format!("pa-cmd-{}", a.id)))
                             .truncate()
                             .font_family(crate::fonts::MONO)
                             .text_size(z(11.5))
                             .text_color(p.mu)
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(command_tip.clone())
+                                    .build(window, cx)
+                            })
                             .child(a.command.clone()),
                     )
                     .child(
@@ -333,6 +345,9 @@ impl Render for ActionsSection {
                             "Rename",
                             cx,
                         )
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new("Edit").build(window, cx)
+                        })
                         .on_click(cx.listener(
                             move |this, _, window, cx| this.edit(edit.clone(), false, window, cx),
                         )),
@@ -1191,6 +1206,8 @@ pub struct CliSessionsSection {
     open: bool,
     res: Option<Result<Vec<CliSession>, String>>,
     opening: Option<String>,
+    /// Why the last Open didn't open, shown in the note (`setError`).
+    error: Option<String>,
 }
 
 impl EventEmitter<SectionEvent> for CliSessionsSection {}
@@ -1203,6 +1220,7 @@ impl CliSessionsSection {
             open: false,
             res: None,
             opening: None,
+            error: None,
         };
         s.load(cx);
         s
@@ -1211,6 +1229,13 @@ impl CliSessionsSection {
     pub fn set_data(&mut self, config: Config, cx: &mut Context<Self>) {
         self.config = config;
         self.opening = None;
+        cx.notify();
+    }
+
+    /// The window couldn't open a session: why, in the note.
+    pub fn open_failed(&mut self, error: String, cx: &mut Context<Self>) {
+        self.opening = None;
+        self.error = Some(error);
         cx.notify();
     }
 
@@ -1276,6 +1301,7 @@ impl Render for CliSessionsSection {
             match &self.res {
                 None => Some("Looking…".into()),
                 Some(Err(e)) => Some(e.clone()),
+                Some(Ok(_)) if self.error.is_some() => self.error.clone(),
                 Some(Ok(_)) if self.open && rows.is_empty() => {
                     Some("Nothing new for this project’s folders".into())
                 }
@@ -1318,7 +1344,7 @@ impl Render for CliSessionsSection {
                     cx.notify();
                 }))
             });
-        let list = rows.iter().map(|r| {
+        let list = rows.iter().enumerate().map(|(i, r)| {
             let account = self
                 .config
                 .account(&r.account_id)
@@ -1328,7 +1354,8 @@ impl Render for CliSessionsSection {
                 SessionCli::Codex => "codex",
             };
             let busy = self.opening.as_deref() == Some(r.session_id.as_str());
-            let (ws, row) = (self.ws_id.clone(), r.clone());
+            let (ws, row, tip) = (self.ws_id.clone(), r.clone(), r.title.clone());
+            // `.pj-hrow + .pj-hrow`: a hairline between rows only.
             div()
                 .id(SharedString::from(format!("cli-row-{}", r.session_id)))
                 .min_h(z(44.))
@@ -1336,8 +1363,7 @@ impl Render for CliSessionsSection {
                 .flex()
                 .items_center()
                 .gap(z(16.))
-                .border_b_1()
-                .border_color(p.hair)
+                .when(i > 0, |d| d.border_t_1().border_color(p.hair))
                 .child(
                     div()
                         .w(z(150.))
@@ -1357,11 +1383,16 @@ impl Render for CliSessionsSection {
                 )
                 .child(
                     div()
+                        .id(SharedString::from(format!("cli-t-{}", r.session_id)))
                         .flex_1()
                         .min_w(px(0.))
                         .truncate()
                         .text_size(z(14.))
                         .font_weight(FontWeight::MEDIUM)
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        })
                         .child(r.title.clone()),
                 )
                 .child(
@@ -1385,6 +1416,7 @@ impl Render for CliSessionsSection {
                     .when(!busy, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             this.opening = Some(row.session_id.clone());
+                            this.error = None;
                             cx.emit(SectionEvent::OpenCliSession(ws.clone(), row.clone()));
                             cx.notify();
                         }))
@@ -1395,7 +1427,8 @@ impl Render for CliSessionsSection {
             .id("cli-ses")
             .role(Role::Group)
             .aria_label("Sessions from claude and codex")
-            .mt(z(4.))
+            // `.cli-ses { margin-top: 22px }` over `.team`'s 22 under.
+            .mt(z(22.))
             .mb(z(22.))
             .flex()
             .flex_col()

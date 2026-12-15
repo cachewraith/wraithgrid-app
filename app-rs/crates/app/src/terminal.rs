@@ -549,6 +549,11 @@ impl TerminalView {
         self.core.ended()
     }
 
+    /// Its width in columns as last laid out (0 before its first layout).
+    pub fn cols(&self) -> usize {
+        self.size.0
+    }
+
     fn write(&mut self, bytes: &[u8]) {
         // A key shows the cursor at once; it blinks again from here.
         self.blink_from = Instant::now();

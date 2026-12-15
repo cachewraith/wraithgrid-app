@@ -195,6 +195,8 @@ pub struct TeamSection {
     form: Option<AgentForm>,
     /// The agent whose menu is open, at a point of the window.
     menu: Option<(String, Point<Pixels>)>,
+    /// The form's select whose list is open (Account, Effort or Mode).
+    open_pick: Option<&'static str>,
 }
 
 impl TeamSection {
@@ -206,6 +208,7 @@ impl TeamSection {
             limits: BTreeMap::new(),
             form: None,
             menu: None,
+            open_pick: None,
         }
     }
 
@@ -238,6 +241,7 @@ impl TeamSection {
 
     fn edit(&mut self, agent: TeamAgent, new: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.open_pick = None;
         let role = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Reviewer")
@@ -395,7 +399,7 @@ impl TeamSection {
             .into_any_element()
     }
 
-    fn form_view(&self, f: &AgentForm, cx: &mut Context<Self>) -> AnyElement {
+    fn form_view(&self, f: &AgentForm, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let a = &f.agent;
         let p = crate::page::pal(cx);
@@ -405,78 +409,86 @@ impl TeamSection {
                 .text_color(p.fa)
                 .child(t)
         };
-        // A choice: the quiet fill, stronger when picked (`.rchip`).
-        let chip = |id: String, text: String, on: bool| {
-            div()
-                .id(SharedString::from(id))
-                .a11y_toggle(text.clone(), on)
-                .h(crate::page::z(28.))
-                .px(crate::page::z(10.))
-                .flex()
-                .items_center()
-                .rounded(crate::page::z(8.))
-                .text_size(crate::page::z(12.5))
-                .cursor_pointer()
-                .bg(if on { p.fill2 } else { p.fill })
-                .text_color(if on { p.tx } else { p.mu })
-                .hover(move |d| d.bg(p.fill2))
-                .child(text)
+        // `select.inpt` (2.16's `<select>`): Account, Effort and Mode.
+        let open = self.open_pick;
+        let set_open = |id: &'static str| {
+            move |this: &mut Self, on: bool, _: &mut Context<Self>| {
+                this.open_pick = on.then_some(id);
+            }
         };
-        let row = || div().flex().flex_wrap().gap_2();
-        let mut accounts: Vec<AnyElement> = vec![];
+        let mut account_ids: Vec<String> = vec![];
+        let mut account_names: Vec<String> = vec![];
         if let Some(id) = a
             .account_id
             .as_ref()
             .filter(|id| self.config.account(id).is_none())
         {
-            accounts.push(
-                chip(format!("team-acct-{id}"), "Account missing".into(), true)
-                    .text_color(theme.warning)
-                    .into_any_element(),
-            );
+            account_ids.push(id.clone());
+            account_names.push("Account missing".into());
         }
-        accounts.extend(self.config.accounts.iter().map(|x| {
-            let id = x.id.clone();
-            chip(
-                format!("team-acct-{}", x.id),
-                format!("{} · {}", x.name, x.cli.spec().label),
-                a.account_id.as_ref() == Some(&x.id),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
+        for x in &self.config.accounts {
+            account_ids.push(x.id.clone());
+            account_names.push(format!("{} · {}", x.name, x.cli.spec().label));
+        }
+        let account_at = a
+            .account_id
+            .as_ref()
+            .and_then(|id| account_ids.iter().position(|x| x == id));
+        let accounts = crate::select::select(
+            "team-acct",
+            "Account",
+            account_names,
+            account_at,
+            open == Some("team-acct"),
+            set_open("team-acct"),
+            move |this, i, _| {
                 if let Some(f) = &mut this.form {
-                    f.agent.account_id = Some(id.clone());
+                    f.agent.account_id = account_ids.get(i).cloned();
                 }
-                cx.notify();
-            }))
-            .into_any_element()
-        }));
-        let efforts = std::iter::once(None)
+            },
+            window,
+            cx,
+        );
+        let efforts: Vec<Option<ChatEffort>> = std::iter::once(None)
             .chain(ChatEffort::ALL.iter().copied().map(Some))
-            .map(|e| {
-                let name = e.map_or("default", |e| e.as_str());
-                chip(format!("team-effort-{name}"), name.into(), a.effort == e).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        if let Some(f) = &mut this.form {
-                            f.agent.effort = e;
-                        }
-                        cx.notify();
-                    }),
-                )
-            });
-        let modes = ChatMode::ALL.iter().copied().map(|m| {
-            let on = a.chat_mode.unwrap_or(ChatMode::Default) == m;
-            chip(
-                format!("team-mode-{}", m.as_str()),
-                mode_label(m).into(),
-                on,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .collect();
+        let effort = crate::select::select(
+            "team-effort",
+            "Effort",
+            efforts
+                .iter()
+                .map(|e| e.map_or("default", |e| e.as_str()).to_string())
+                .collect(),
+            efforts.iter().position(|e| *e == a.effort),
+            open == Some("team-effort"),
+            set_open("team-effort"),
+            move |this, i, _| {
                 if let Some(f) = &mut this.form {
+                    f.agent.effort = efforts.get(i).copied().flatten();
+                }
+            },
+            window,
+            cx,
+        );
+        let modes: Vec<ChatMode> = ChatMode::ALL.to_vec();
+        let mode = crate::select::select(
+            "team-mode",
+            "Mode",
+            modes.iter().map(|m| mode_label(*m).to_string()).collect(),
+            modes
+                .iter()
+                .position(|m| *m == a.chat_mode.unwrap_or(ChatMode::Default)),
+            open == Some("team-mode"),
+            set_open("team-mode"),
+            move |this, i, _| {
+                if let Some(f) = &mut this.form {
+                    let m = modes.get(i).copied().unwrap_or(ChatMode::Default);
                     f.agent.chat_mode = (m != ChatMode::Default).then_some(m);
                 }
-                cx.notify();
-            }))
-        });
+            },
+            window,
+            cx,
+        );
         let role_now = f.role.read(cx).value().to_string();
         let model_now = f.model.read(cx).value().trim().to_string();
         let model_ok = model_now.is_empty() || is_chat_model(&model_now);
@@ -537,62 +549,36 @@ impl TeamSection {
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     cx.stop_propagation();
+                    // An open list closes first.
+                    if this.open_pick.take().is_some() {
+                        return cx.notify();
+                    }
                     this.cancel(cx);
                 }
             }))
+            // `.team-edit`: Role 160px | Account 1fr | Model, Effort, Mode 1.4fr (those three
+            // `1fr 0.8fr 1.5fr`, 10 apart), 16 between the columns.
             .child(
                 div()
                     .flex()
-                    .gap_4()
-                    .child(
-                        div()
-                            .w(px(160.))
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(label("Role"))
-                            .child(crate::page::field(&f.role, false, false, cx)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(label("Account"))
-                            .child(row().children(accounts)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_4()
-                    .child(
-                        div()
-                            .w(px(160.))
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(label("Model"))
-                            .child(crate::page::field(&f.model, false, !model_ok, cx)),
-                    )
-                    .child(
+                    .gap(crate::page::z(16.))
+                    .child(field_col(label("Role"), crate::page::field(&f.role, false, false, cx)).w(crate::page::z(160.)).flex_none())
+                    .child(share(field_col(label("Account"), accounts), 1.))
+                    .child(share(
                         div()
                             .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(label("Effort"))
-                            .child(row().children(efforts)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(label("Mode"))
-                    .child(row().children(modes)),
+                            .gap(crate::page::z(10.))
+                            .child(share(
+                                field_col(
+                                    label("Model"),
+                                    crate::page::field(&f.model, false, !model_ok, cx),
+                                ),
+                                1.,
+                            ))
+                            .child(share(field_col(label("Effort"), effort), 0.8))
+                            .child(share(field_col(label("Mode"), mode), 1.5)),
+                        1.4,
+                    )),
             )
             .child(
                 div()
@@ -603,11 +589,15 @@ impl TeamSection {
                         div()
                             .flex()
                             .gap_1()
+                            .items_baseline()
                             .child(label("First message"))
+                            // `.team-f em`: mono 11px, 4px after the name.
                             .child(
                                 div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
+                                    .ml(crate::page::z(4.))
+                                    .font_family(crate::terminal::mono(cx))
+                                    .text_size(crate::page::z(11.))
+                                    .text_color(p.fa)
                                     .child("optional, sent when it starts"),
                             ),
                     )
@@ -674,6 +664,25 @@ impl TeamSection {
             )
             .into_any_element()
     }
+}
+
+/// `.team-f`: a field's small name over its control, 6 apart.
+fn field_col(name: impl IntoElement, control: impl IntoElement) -> Div {
+    div()
+        .min_w(px(0.))
+        .flex()
+        .flex_col()
+        .gap(crate::page::z(6.))
+        .child(name)
+        .child(control)
+}
+
+/// `n` shares of a row (`minmax(0, n fr)`).
+fn share(mut d: Div, n: f32) -> Div {
+    d.style().flex_grow = Some(n);
+    d.style().flex_shrink = Some(1.);
+    d.style().flex_basis = Some(relative(0.).into());
+    d.min_w(px(0.))
 }
 
 impl EventEmitter<TeamEvent> for TeamSection {}
@@ -895,7 +904,7 @@ impl Render for TeamSection {
                     .into_any_element(),
             );
             if let Some(f) = self.form.as_ref().filter(|f| f.agent.id == a.id) {
-                rows.push(self.form_view(f, cx));
+                rows.push(self.form_view(f, window, cx));
             }
         }
         let shares = shared_accounts(team).into_iter().map(|(id, roles)| {
@@ -916,7 +925,7 @@ impl Render for TeamSection {
             .form
             .as_ref()
             .filter(|f| f.new && !team.iter().any(|a| a.id == f.agent.id))
-            .map(|f| self.form_view(f, cx));
+            .map(|f| self.form_view(f, window, cx));
         let default_account = ws
             .account_id
             .clone()

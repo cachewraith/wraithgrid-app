@@ -12,7 +12,10 @@ use wraithgrid_core::config::{AccountFolder, Config};
 
 use super::{AccountsEvent, AccountsView};
 use crate::a11y::A11y as _;
-use crate::settings::screen::{self as ui, fa, field, hair, ic, menu_layer, mu, z, MenuItem};
+use crate::settings::screen::{
+    self as ui, fa, field, hair, ic, initial, menu_layer, mu, z, MenuItem,
+};
+use wraithgrid_core::agent_cli::AgentCli;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FolderOp {
@@ -49,27 +52,110 @@ impl Folders {
     }
 }
 
-/// An account being dragged; drawn under the pointer.
+/// An account being dragged: the whole row, lifted, follows the pointer (`.acc-tr.dragging`,
+/// `ui.css` 2366) while its place in the table stays empty.
 #[derive(Clone)]
 pub(super) struct AccountDrag {
     pub id: String,
     pub name: String,
+    pub line: Option<String>,
+    pub cli: AgentCli,
+    pub signed_in: bool,
+    pub panes: usize,
+    /// The row's width as last drawn.
+    pub width: Pixels,
 }
 
 impl Render for AccountDrag {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
+        let theme = cx.theme().clone();
+        let name = div()
+            .flex()
+            .items_center()
+            .gap(z(10.))
+            .min_w(px(0.))
+            .child(initial(&self.name, 26., cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w(px(0.))
+                    .line_height(relative(1.35))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(self.name.clone()),
+                    )
+                    .when_some(self.line.clone(), |d, l| {
+                        d.child(
+                            div()
+                                .text_size(z(12.))
+                                .text_color(fa(cx))
+                                .truncate()
+                                .child(l),
+                        )
+                    }),
+            )
+            .into_any_element();
+        let status = if self.signed_in {
+            div()
+                .flex()
+                .items_center()
+                .gap(z(6.))
+                .text_color(mu(cx))
+                .child(div().size(z(6.)).rounded_full().bg(theme.success))
+                .child("Signed in")
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap(z(6.))
+                .text_color(theme.warning)
+                .child(ic("Warn", 13., theme.warning))
+                .child("Not signed in")
+        };
+        let num = div()
+            .font_family(crate::terminal::mono(cx))
+            .text_size(z(12.))
+            .text_color(mu(cx))
+            .child(self.panes.to_string())
+            .into_any_element();
+        let more = div()
+            .size(z(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(ic("More", 16., mu(cx)))
+            .into_any_element();
         div()
-            .px(z(12.))
-            .py(z(6.))
+            .w(self.width)
+            .min_h(z(52.))
+            .px(z(8.))
+            .py(z(8.))
+            .flex()
+            .items_center()
+            .gap(z(12.))
             .rounded(z(8.))
-            .border_1()
-            .border_color(theme.foreground.opacity(0.14))
             .bg(theme.popover)
-            .shadow_md()
+            .shadow(vec![BoxShadow {
+                color: hsla(0., 0., 0., 0.25),
+                offset: point(px(0.), px(6.)),
+                blur_radius: px(18.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
             .text_size(z(13.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(self.name.clone())
+            .text_color(theme.foreground)
+            .children(super::columns(
+                [
+                    name,
+                    AccountsView::provider_cell(self.cli, &self.name, cx),
+                    status.into_any_element(),
+                    num,
+                ],
+                Some(more),
+            ))
     }
 }
 
@@ -89,7 +175,11 @@ impl AccountsView {
         let Some(f) = self.config.account_folders.iter().find(|f| f.id == id) else {
             return;
         };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(f.name.clone()));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(f.name.clone())
+                .validate(|t, _| super::within_name_max(t))
+        });
         let fid = id.to_string();
         let sub = cx.subscribe_in(
             &input,
@@ -197,8 +287,16 @@ impl AccountsView {
                             })),
                     )
                     .child(match renaming {
+                        // Esc leaves the name as it was (`:338`).
                         Some(input) => div()
                             .w(z(180.))
+                            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                                if e.keystroke.key == "escape" {
+                                    cx.stop_propagation();
+                                    this.folders.renaming = None;
+                                    cx.notify();
+                                }
+                            }))
                             .child(field(&input, None, 24., cx).text_size(z(12.)))
                             .into_any_element(),
                         None => div()

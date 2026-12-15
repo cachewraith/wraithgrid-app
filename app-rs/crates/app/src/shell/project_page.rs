@@ -149,6 +149,15 @@ impl Shell {
 
     /// `openCliSession`: the session as a chat in the project (shown if it already is one),
     /// in the folder it ran in, resuming it.
+    /// Why a CLI session didn't open, in the section's note (not only the log).
+    fn cli_session_failed(&mut self, error: String, cx: &mut Context<Self>) {
+        eprintln!("wraithgrid: couldn't open the session: {error}");
+        if let Some(view) = self.project_view.clone() {
+            let (_, _, cli) = view.read(cx).sections();
+            cli.update(cx, |s, cx| s.open_failed(error, cx));
+        }
+    }
+
     fn open_cli_session(
         &mut self,
         ws_id: String,
@@ -169,14 +178,20 @@ impl Shell {
         }
         let config = self.config().clone();
         let Some(ws) = config.workspaces.iter().find(|w| w.id == ws_id).cloned() else {
-            return;
+            return self.cli_session_failed("That project is gone.".into(), cx);
         };
+        if ws.machine_id.is_some() {
+            return self.cli_session_failed("Only on this computer for now".into(), cx);
+        }
         let Some(account) = config.account(&row.account_id).cloned() else {
-            return;
+            return self.cli_session_failed("That account is gone.".into(), cx);
         };
         let home = home_dir();
         let Some(cli) = cli_account(&account, &home) else {
-            return;
+            return self.cli_session_failed(
+                "Only claude and codex sessions can be opened here.".into(),
+                cx,
+            );
         };
         let folders = project_folders(&ws, &home);
         let session = row.session_id.clone();
@@ -190,11 +205,13 @@ impl Shell {
                 let cwd = match found {
                     Ok((_, cwd)) => cwd,
                     Err(e) => {
-                        eprintln!("wraithgrid: couldn't open the session: {e}");
                         this.refresh_project_view(cx);
-                        return;
+                        return this.cli_session_failed(e.to_string(), cx);
                     }
                 };
+                if !this.config().workspaces.iter().any(|w| w.id == ws_id) {
+                    return this.cli_session_failed("That project is gone.".into(), cx);
+                }
                 if this.config().active_workspace != ws_id {
                     this.select_workspace(ws_id.clone(), cx);
                 }

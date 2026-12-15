@@ -80,6 +80,7 @@ mod running;
 mod sidebar;
 mod status_bar;
 mod team;
+mod team_dialog;
 mod toasts;
 mod top_bar;
 mod tray;
@@ -633,7 +634,11 @@ impl Shell {
         }
         if let Some(view) = self.mods_view.clone() {
             let config = self.store.get().clone();
-            view.update(cx, |v, cx| v.set_config(config, cx));
+            let (cols, hint) = (self.claude_pane_cols(cx), self.hint(ShortcutId::ToggleZoom));
+            view.update(cx, |v, cx| {
+                v.set_config(config, cx);
+                v.set_panes(cols, hint, cx);
+            });
         }
         self.refresh_project_view(cx);
         self.refresh_chat_later(cx);
@@ -1996,6 +2001,26 @@ impl Shell {
         cx.notify();
     }
 
+    /// Mods' "Room for mod panes": the running claude terminals' widths in columns.
+    fn claude_pane_cols(&self, cx: &App) -> Vec<usize> {
+        let c = self.config();
+        c.workspaces
+            .iter()
+            .flat_map(|w| &w.panes)
+            .filter(|p| {
+                !p.shell
+                    && p.account_id
+                        .as_deref()
+                        .and_then(|a| c.account(a))
+                        .is_some_and(|a| a.cli == AgentCli::Claude)
+            })
+            .filter_map(|p| self.terminals.get(&p.id))
+            .map(|t| t.read(cx))
+            .filter(|t| t.ended().is_none() && t.cols() > 0)
+            .map(|t| t.cols())
+            .collect()
+    }
+
     fn open_mods(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return;
@@ -2009,6 +2034,8 @@ impl Shell {
         };
         let config = self.config().clone();
         let view = cx.new(|cx| ModsView::new(config, cx));
+        let (cols, hint) = (self.claude_pane_cols(cx), self.hint(ShortcutId::ToggleZoom));
+        view.update(cx, |v, cx| v.set_panes(cols, hint, cx));
         cx.subscribe_in(
             &view,
             window,
@@ -5997,7 +6024,8 @@ enum Modal {
     Shortcuts(Entity<ShortcutsSheet>),
     Login(Entity<crate::login_dialog::LoginDialog>),
     Switch(Entity<auto_switch::AutoSwitchDialog>),
-    /// Edit profile, Send feedback (`account.rs`).
+    /// Edit profile, Send feedback (`account.rs`); the team's start/stop asks
+    /// (`team_dialog.rs`).
     Account(AnyView),
     /// "Choose another folder…" on a new chat's first screen (`first.rs`).
     Folder(Entity<crate::folder_picker::FolderPicker>),
