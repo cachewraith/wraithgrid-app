@@ -55,6 +55,12 @@ libc = "=0.2.191"
 tray-icon = { version = "=0.24.2", default-features = false }
 png = "=0.17.16"
 
+# AppKit's window buttons hidden behind our own dots (#217, `mac_window.rs`); both already in
+# the lock file through GPUI's macOS platform.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+raw-window-handle = "=0.6.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # The preview's screenshot for Annotate (#195): the system webview wry builds on.
 webkit2gtk = "=2.0.1"

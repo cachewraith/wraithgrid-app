@@ -160,6 +160,14 @@ pub fn react_icon(name: &str) -> Option<&'static str> {
         "Pencil" => r##"<path d="M3 13l.8-3.2L10.6 3l2.4 2.4-6.8 6.8z-m9.4 4.2l2.4 2.4" />"##,
         "Skip" => r##"<path d="M3.5 4l4 4-4 4M8.5 4l4 4-4 4" />"##,
         "Bookmark" => r##"<path d="M4.5 2.5h7v11L8 11l-3.5 2.5z" />"##,
+        // The macOS window dots' symbols (#217), drawn over a 12px dot: ×, −, the full
+        // screen arrows (two solid corners) and + (zoom, with ⌥).
+        "MacClose" => r##"<path d="M5 5l6 6M11 5l-6 6" />"##,
+        "MacMinimize" => r##"<path d="M4.2 8h7.6" />"##,
+        "MacFullScreen" => {
+            r##"<path d="M4.8 4.8h4.6L4.8 9.4zM11.2 11.2H6.6l4.6-4.6z" fill="#000" stroke="none" />"##
+        }
+        "MacZoom" => r##"<path d="M8 4.2v7.6M4.2 8h7.6" />"##,
         _ => return None,
     })
 }
@@ -246,4 +254,8 @@ pub const NAMES: &[&str] = &[
     "Pencil",
     "Skip",
     "Bookmark",
+    "MacClose",
+    "MacMinimize",
+    "MacFullScreen",
+    "MacZoom",
 ];

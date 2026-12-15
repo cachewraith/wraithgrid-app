@@ -68,6 +68,7 @@ mod icons;
 mod later;
 mod links;
 mod live_bars;
+mod mac_lights;
 mod machines;
 mod menu;
 mod pane_bars;
@@ -117,6 +118,8 @@ pub struct Shell {
     host: Arc<PaneHost>,
     router: Arc<Router>,
     chrome: Chrome,
+    /// macOS: our three dots or AppKit's traffic lights (`WRAITHGRID_MAC_LIGHTS`, #217).
+    mac_lights: wraithgrid_core::window_buttons::MacLights,
     terminals: HashMap<String, Entity<TerminalView>>,
     chats: HashMap<String, Entity<ChatView>>,
     /// Each chat's status, for its header dot.
@@ -266,7 +269,18 @@ impl Shell {
         router: Arc<Router>,
         blocked: Option<String>,
     ) -> Self {
-        let chrome = detect_desktop(Os::current(), |k| std::env::var(k).ok()).chrome;
+        #[allow(unused_mut)]
+        let mut chrome = detect_desktop(Os::current(), |k| std::env::var(k).ok()).chrome;
+        // Debug builds: the macOS title strip and dots, to look at them headless (#217).
+        #[cfg(debug_assertions)]
+        if std::env::var("WRAITHGRID_CHROME").as_deref() == Ok("mac") {
+            chrome = Chrome::Mac;
+        }
+        let mac_lights = wraithgrid_core::window_buttons::MacLights::from_env(
+            std::env::var(wraithgrid_core::window_buttons::MAC_LIGHTS_ENV)
+                .ok()
+                .as_deref(),
+        );
         let owners: Arc<std::sync::Mutex<HashMap<String, wraithgrid_usage::store::PaneOwner>>> =
             Arc::new(std::sync::Mutex::new(pane_owners(store.get())));
         crate::motion::sync(&store.get().settings.prefs);
@@ -280,6 +294,7 @@ impl Shell {
             host,
             router,
             chrome,
+            mac_lights,
             terminals: HashMap::new(),
             chats: HashMap::new(),
             chat_states: HashMap::new(),
@@ -3585,22 +3600,28 @@ impl Shell {
         matches!(self.chrome, Chrome::Mac | Chrome::Overlay)
     }
 
+    /// Which window buttons to draw (`window_buttons::buttons`): ours, the macOS dots, or
+    /// none where the OS draws its own.
+    fn window_buttons(&self, window: &Window) -> wraithgrid_core::window_buttons::Buttons {
+        let (server, tiled_edge) = match window.window_decorations() {
+            Decorations::Client { tiling } => (
+                false,
+                tiling.top || tiling.left || tiling.right || tiling.bottom,
+            ),
+            Decorations::Server => (true, false),
+        };
+        let frame = wraithgrid_core::window_buttons::Frame {
+            server,
+            tiled_edge,
+            fullscreen: window.is_fullscreen(),
+        };
+        wraithgrid_core::window_buttons::buttons(self.chrome, frame, self.mac_lights)
+    }
+
     /// Which window buttons to draw: close, and minimize/maximize.
     fn controls_shown(&self, window: &Window) -> (bool, bool) {
-        let tiled_edge = match window.window_decorations() {
-            Decorations::Client { tiling } => {
-                tiling.top || tiling.left || tiling.right || tiling.bottom
-            }
-            Decorations::Server => false,
-        };
-        let native_frame = matches!(window.window_decorations(), Decorations::Server)
-            && self.chrome == Chrome::Custom;
-        match self.chrome {
-            Chrome::Mac => (false, false),
-            Chrome::Tiling => (true, false),
-            Chrome::Overlay => (true, true),
-            Chrome::Custom => (!native_frame, !native_frame && !tiled_edge),
-        }
+        let b = self.window_buttons(window);
+        (b.close, b.min_max)
     }
 
     /// Empty space that moves the window; a double-click maximizes, as a title bar does (on
@@ -3769,10 +3790,10 @@ impl Shell {
             .flex()
             .items_center()
             .gap(z(8.))
-            // The native traffic lights' room (12px in, three 14px buttons); full screen
+            // The traffic lights' room (ours or AppKit's, `mac_lights.rs`); full screen
             // hides them, so the name moves back to the edge (#217).
-            .pl(if mac && !window.is_fullscreen() {
-                DefiniteLength::from(px(80.))
+            .pl(if self.window_buttons(window).lights_gap {
+                DefiniteLength::from(px(wraithgrid_core::window_buttons::MAC_LIGHTS_GAP))
             } else {
                 DefiniteLength::from(z(12.))
             })
@@ -5177,6 +5198,7 @@ impl Shell {
         // The window can still be moved and closed while signed out (`.auth-top`: a 40px drag
         // strip with our window buttons); close asks as it does signed in.
         let controls = self.control_group(window, cx);
+        let mac_lights = self.mac_lights_layer(40., window, cx);
         let quit = match &self.modal {
             Some(Modal::Quit(q)) => Some(self.modal_overlay(q.clone().into_any_element(), cx)),
             _ => None,
@@ -5202,6 +5224,7 @@ impl Shell {
                 )
                 .child(div().flex_1().min_h(px(0.)).child(gate))
                 .children(quit)
+                .children(mac_lights)
                 .into_any_element(),
         )
     }
@@ -5429,6 +5452,11 @@ impl Render for Shell {
             )
             .with_priority(6)
         });
+        let mac_lights = self.mac_lights_layer(
+            TITLE_BAR * self.config().settings.ui_zoom as f32,
+            window,
+            cx,
+        );
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         self.menu_focus_back(window, cx);
         if window.focused(cx).is_none() {
@@ -5523,6 +5551,7 @@ impl Render for Shell {
             .children(toasts)
             .when_some(modal, |d, modal| d.child(self.modal_overlay(modal, cx)))
             .children(self.web_request_dialog(cx))
+            .children(mac_lights)
             .children(bench::frame_probe())
             .into_any_element()
     }
