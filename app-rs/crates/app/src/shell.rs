@@ -828,10 +828,7 @@ impl Shell {
                 ChatViewEvent::Queue { text, when } => {
                     this.queue_message(&pane_id, text, *when, cx)
                 }
-                ChatViewEvent::CancelQueued(id) => {
-                    let id = id.clone();
-                    this.update(cx, |c| c.schedules.retain(|j| j.id != id));
-                }
+                ChatViewEvent::CancelQueued(id) => this.delete_job(&id.clone(), cx),
                 ChatViewEvent::SendQueuedNow(id) => this.run_job_now(&id.clone(), window, cx),
                 ChatViewEvent::ContinueAs(to) => {
                     let to = to.clone();
@@ -2129,10 +2126,7 @@ impl Shell {
                             this.replace_job(job, cx);
                         }
                     }
-                    ScheduledEvent::Delete(id) => {
-                        let id = id.clone();
-                        this.update(cx, |c| c.schedules.retain(|j| j.id != id));
-                    }
+                    ScheduledEvent::Delete(id) => this.delete_job(&id.clone(), cx),
                     ScheduledEvent::RunNow(id) => this.run_job_now(&id.clone(), window, cx),
                 }
             },
@@ -3307,6 +3301,10 @@ impl Shell {
     /// `closePane`: a conversation is kept in the project's History; an unused pane or a
     /// shell is not.
     fn close_pane(&mut self, pane_id: String, cx: &mut Context<Self>) {
+        let found = self.config().workspaces.iter().find_map(|w| {
+            let p = w.panes.iter().find(|p| p.id == pane_id)?;
+            Some((w.id.clone(), w.layout.clone(), p.title.clone()))
+        });
         let archive = self
             .config()
             .workspaces
@@ -3316,8 +3314,39 @@ impl Shell {
             .is_some_and(|p| !p.shell && p.has_conversation);
         let closed = self.closing_pane(&pane_id);
         self.drop_pane(&pane_id, archive, cx);
-        // The last pane on a Wraithgrid worktree: offer to remove its folder.
-        self.offer_remove_worktree(closed, cx);
+        // The last pane on a Wraithgrid worktree: keep, ask or remove its folder.
+        let folder_goes = self.offer_remove_worktree(closed, cx);
+        // A kept conversation can come back from History: Undo, in its old place when nothing
+        // moved meanwhile.
+        let Some((ws, before, title)) = found.filter(|_| archive && !folder_goes) else {
+            return;
+        };
+        let ws_id = ws.clone();
+        let layout_of = move |this: &Self| {
+            this.config()
+                .workspaces
+                .iter()
+                .find(|w| w.id == ws)
+                .map(|w| w.layout.clone())
+        };
+        let after = layout_of(self);
+        self.offer_undo(
+            format!("Closed “{title}”"),
+            sidebar::UNDO_MS,
+            Box::new(move |this, cx| {
+                let same = layout_of(this) == after
+                    && wraithgrid_core::layout::pane_ids(before.as_ref()).contains(&pane_id);
+                if this.reopen_chat(&ws_id, &pane_id, true, cx) && same {
+                    this.update(cx, |c| {
+                        if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws_id) {
+                            w.layout = before;
+                        }
+                    });
+                }
+                cx.notify();
+            }),
+            cx,
+        );
     }
 
     /// `dropPane`: ends the pane's process (terminal or chat CLI) and removes it; `archive`
@@ -6137,6 +6166,35 @@ impl Shell {
                 *j = job;
             }
         });
+    }
+
+    /// `deleteJob`: a scheduled job or a queued message goes, with Undo putting it back in its
+    /// place (unless it came back meanwhile).
+    fn delete_job(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(at) = self.config().schedules.iter().position(|j| j.id == id) else {
+            return;
+        };
+        let job = self.config().schedules[at].clone();
+        let id = id.to_string();
+        self.update(cx, |c| c.schedules.retain(|j| j.id != id));
+        let text = if job.one_shot {
+            "Queued message canceled"
+        } else {
+            "Scheduled chat deleted"
+        };
+        self.offer_undo(
+            text.into(),
+            sidebar::UNDO_MS,
+            Box::new(move |this, cx| {
+                this.update(cx, |c| {
+                    if !c.schedules.iter().any(|j| j.id == job.id) {
+                        let at = at.min(c.schedules.len());
+                        c.schedules.insert(at, job);
+                    }
+                })
+            }),
+            cx,
+        );
     }
 
     fn apply_job_change(

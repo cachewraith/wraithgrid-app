@@ -30,6 +30,7 @@ use crate::a11y::A11y as _;
 use crate::team_section::team_pane_ids;
 
 mod chats;
+pub(super) use chats::UNDO_MS;
 mod reorder;
 
 /// Below this window width (CSS px, so zoom counts) the sidebar folds to its rail.
@@ -1013,7 +1014,7 @@ impl Shell {
             .then(|| self.side_panel(false, width, narrow, 1., window, cx));
         let menu = self.side_menu_layer(viewport, window, cx);
         let chat_menu = self.chat_menu_layer(viewport, window, cx);
-        let undo = self.undo_layer(viewport, cx);
+        let undo = self.undo_layer(viewport, window, cx);
         let picker = self.icon_picker_layer(viewport, window, cx);
         let reorder = self.reorder_frame(window, cx);
         let holding = self.sidebar.reorder.dragging();

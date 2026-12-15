@@ -17,8 +17,10 @@ use crate::chat_places::{
 };
 use wraithgrid_core::config::Workspace;
 
-/// Settle and snooze offer Undo for this long (paused while the pointer is on it).
-const UNDO_MS: u64 = 5000;
+/// Settle and snooze offer Undo for this long (`HIDE_UNDO_MS`); the rest for `UNDO_MS`. Paused
+/// while the pointer or the keyboard is on it.
+pub(in crate::shell) const HIDE_UNDO_MS: u64 = 5000;
+pub(in crate::shell) const UNDO_MS: u64 = 6000;
 /// Snoozes are checked this often while any is set.
 const SNOOZE_TICK: Duration = Duration::from_secs(15);
 
@@ -50,12 +52,17 @@ struct ChatMenu {
     opened_at: i64,
 }
 
+/// What Undo puts back, exactly (`offerUndo`'s `run`).
+pub(in crate::shell) type UndoRun = Box<dyn FnOnce(&mut Shell, &mut Context<Shell>)>;
+
 struct Undo {
     id: u64,
     text: String,
-    pane: String,
-    before: (bool, Option<String>),
+    run: Option<UndoRun>,
     hover: bool,
+    /// The Undo button, a Tab stop: while it has the keyboard the notice stays.
+    focus: FocusHandle,
+    focused: bool,
 }
 
 #[derive(Clone)]
@@ -205,26 +212,50 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(p) = self.find_pane(id) else { return };
-        let before = (p.settled, p.snooze_until.clone());
+        let (was_settled, was_snoozed) = (p.settled, p.snooze_until.clone());
         self.patch_pane(id, cx, move |p| {
             p.settled = settled;
             p.snooze_until = snooze;
         });
+        let pane = id.to_string();
+        self.offer_undo(
+            text,
+            HIDE_UNDO_MS,
+            Box::new(move |this, cx| {
+                this.patch_pane(&pane, cx, move |p| {
+                    p.settled = was_settled;
+                    p.snooze_until = was_snoozed;
+                })
+            }),
+            cx,
+        );
+    }
+
+    /// `offerUndo`: only for what can truly be put back; `run` restores it exactly. The
+    /// notice goes after `ms`, never while the pointer or the keyboard is on it.
+    pub(in crate::shell) fn offer_undo(
+        &mut self,
+        text: String,
+        ms: u64,
+        run: UndoRun,
+        cx: &mut Context<Self>,
+    ) {
         let places = &mut self.sidebar.places;
         places.undo_seq += 1;
         let seq = places.undo_seq;
         places.undo = Some(Undo {
             id: seq,
             text,
-            pane: id.to_string(),
-            before,
+            run: Some(run),
             hover: false,
+            focus: cx.focus_handle().tab_stop(true),
+            focused: false,
         });
         places._undo_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Duration::from_millis(UNDO_MS))
+                .timer(Duration::from_millis(ms))
                 .await;
-            // Never while the pointer is on it.
+            // Never while the pointer or the keyboard is on it.
             loop {
                 let held = this
                     .update(cx, |this, _| {
@@ -232,7 +263,7 @@ impl Shell {
                             .places
                             .undo
                             .as_ref()
-                            .is_some_and(|u| u.id == seq && u.hover)
+                            .is_some_and(|u| u.id == seq && (u.hover || u.focused))
                     })
                     .unwrap_or(false);
                 if !held {
@@ -263,12 +294,8 @@ impl Shell {
         let Some(u) = self.sidebar.places.undo.take() else {
             return;
         };
-        if put_back {
-            let (settled, snooze) = u.before;
-            self.patch_pane(&u.pane, cx, move |p| {
-                p.settled = settled;
-                p.snooze_until = snooze;
-            });
+        if let Some(run) = u.run.filter(|_| put_back) {
+            run(self, cx);
         }
         cx.notify();
     }
@@ -1408,18 +1435,24 @@ impl Shell {
         ]
     }
 
-    /// What was just settled or snoozed, in one line with Undo (`UndoNotice`), at the top
-    /// right of the window. It goes after a few seconds, never while the pointer is on it.
+    /// What was just settled, snoozed, closed or deleted, in one line with Undo (`UndoNotice`),
+    /// at the top right of the window. It goes after a few seconds, never while the pointer or
+    /// the keyboard is on it.
     pub(super) fn undo_layer(
         &mut self,
         viewport: Size<Pixels>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let zoom = self.config().settings.ui_zoom as f32;
+        let u = self.sidebar.places.undo.as_mut()?;
+        // `onFocus` / `onBlur`: the keyboard on its button holds it.
+        u.focused = u.focus.is_focused(window);
         let u = self.sidebar.places.undo.as_ref()?;
         let p = pal(cx);
-        let zoom = self.config().settings.ui_zoom as f32;
         let w = (420. * zoom).min(f32::from(viewport.width) - 28.);
         let x = f32::from(viewport.width) - 18. * zoom - w;
+        let tip = u.text.clone();
         Some(
             deferred(
                 anchored()
@@ -1455,11 +1488,25 @@ impl Shell {
                                             u.hover = *h;
                                         }
                                     }))
-                                    .child(div().min_w(px(0.)).truncate().child(u.text.clone()))
+                                    // `.undo-t`: cut to one line, the whole text as its title.
+                                    .child(
+                                        div()
+                                            .id("undo-t")
+                                            .min_w(px(0.))
+                                            .truncate()
+                                            .tooltip(move |window, cx| {
+                                                Tooltip::new(tip.clone()).build(window, cx)
+                                            })
+                                            .child(u.text.clone()),
+                                    )
                                     .child(
                                         div()
                                             .id("undo-btn")
                                             .a11y_button("Undo")
+                                            .track_focus(&u.focus)
+                                            .focus_visible(move |s| {
+                                                s.shadow(crate::a11y::ring_shadow(p.acct))
+                                            })
                                             .flex_none()
                                             .h(z(26.))
                                             .px(z(10.))
@@ -1476,10 +1523,10 @@ impl Shell {
                                             })),
                                     ),
                             ),
-                        // `undo-in`: it rises in.
+                        // `undo-in` over `--ui-time`: it drops in from 4px up.
                         SharedString::from(format!("undo-in-{}", u.id)),
-                        200,
-                        6.,
+                        190,
+                        -4.,
                         crate::motion::ui_ease(),
                     )),
             )
