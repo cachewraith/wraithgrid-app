@@ -152,10 +152,14 @@ impl Shell {
         Some(id)
     }
 
-    /// Read aloud for a chat's answer, at Settings' speed.
+    /// Read aloud for a chat's answer, at Settings' speed and in its voice.
     pub(super) fn read_aloud(&mut self, key: String, md: &str, cx: &mut Context<Self>) {
-        let rate = crate::reader::read_rate(&self.config().settings.prefs);
-        crate::reader::Reader::toggle(key, md, rate, cx);
+        let prefs = &self.config().settings.prefs;
+        let (rate, voice) = (
+            crate::reader::read_rate(prefs),
+            crate::reader::read_voice(prefs),
+        );
+        crate::reader::Reader::toggle(key, md, rate, voice, cx);
     }
 
     /// The Read aloud shortcut: the focused chat's last finished answer, or Stop.

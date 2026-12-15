@@ -634,6 +634,9 @@ impl ChatView {
         if let ChatEvent::TurnEnd { error, .. } = e {
             self.learned(error.as_deref(), cx);
         }
+        if matches!(e, ChatEvent::Capabilities { .. }) {
+            self.report_models(cx);
+        }
         self.ensure_tick(cx);
         self.schedule_save(cx);
         cx.notify();

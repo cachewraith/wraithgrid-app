@@ -1,6 +1,7 @@
 //! What the settings rows decide, apart from drawing: the keymap's groups and what a changed
 //! key saves (`app/shortcuts.ts`), settings as a file (`lib/settings-backup.ts`), the snooze
-//! menu's entries (`lib/snooze.ts`) and the values of a `prefs` option.
+//! menu's entries (`lib/snooze.ts`), the values of a `prefs` option, the dropdown's keys
+//! (`Select.tsx`), the Model row's choices and auto-fill grid columns.
 
 use serde_json::{json, Map, Value};
 use wraithgrid_core::config::{parse_settings, Settings, ShortcutSetting};
@@ -346,6 +347,226 @@ pub(crate) fn snooze_ignored(text: &str) -> Vec<String> {
         }
     }
     ignored
+}
+
+// ---- The dropdown's keys (`Select.tsx`) ---------------------------------------------------
+
+/// What a key does to a dropdown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PickStep {
+    /// Open it (if shut) with this option lit.
+    Show(usize),
+    /// Choose this option and shut it.
+    Choose(usize),
+    /// Shut it, choosing nothing.
+    Close,
+}
+
+/// A key pressed on a dropdown (`Select.tsx` onKeyDown): ↑/↓ open it on the chosen option,
+/// then move round the list; Home/End go to the ends; Enter or Space opens it, then chooses
+/// the lit one; Esc and Tab shut it; a letter lights the next option starting with it after
+/// the lit one (the chosen one while shut), round the list. `key` is GPUI's key name, `typed`
+/// what it types (`key_char`), `plain` no Ctrl/Alt/Cmd held. None: the key is not the
+/// dropdown's (Esc while shut closes the page; Tab still moves on).
+pub(crate) fn pick_key(
+    key: &str,
+    typed: Option<&str>,
+    plain: bool,
+    open: bool,
+    active: usize,
+    chosen: Option<usize>,
+    labels: &[String],
+) -> Option<PickStep> {
+    let n = labels.len();
+    if n == 0 {
+        return (open && matches!(key, "escape" | "tab")).then_some(PickStep::Close);
+    }
+    let start = chosen.unwrap_or(0).min(n - 1);
+    let active = active.min(n - 1);
+    match key {
+        "escape" | "tab" => open.then_some(PickStep::Close),
+        "down" | "up" if !open => Some(PickStep::Show(start)),
+        "down" => Some(PickStep::Show((active + 1) % n)),
+        "up" => Some(PickStep::Show((active + n - 1) % n)),
+        "home" => Some(PickStep::Show(0)),
+        "end" => Some(PickStep::Show(n - 1)),
+        "enter" | "space" if !plain => None,
+        "enter" | "space" if open => Some(PickStep::Choose(active)),
+        "enter" | "space" => Some(PickStep::Show(start)),
+        _ => {
+            let mut chars = typed?.chars();
+            let (Some(c), None) = (chars.next(), chars.next()) else {
+                return None;
+            };
+            if !plain || c.is_control() || c.is_whitespace() {
+                return None;
+            }
+            let from = if open {
+                active + 1
+            } else {
+                chosen.map_or(0, |c| c + 1)
+            };
+            let want: String = c.to_lowercase().collect();
+            (0..n)
+                .map(|i| (from + i) % n)
+                .find(|&i| labels[i].to_lowercase().starts_with(&want))
+                .map(PickStep::Show)
+        }
+    }
+}
+
+/// The Model row's choices (`ModelRow`): Account default, then the account's own models as its
+/// CLI reported them (else claude's aliases), never its `default` entry; a model saved that
+/// is not among them stays at the end. (value, label) pairs; None is the account default.
+pub(crate) fn model_options(
+    reported: Option<&[(String, String)]>,
+    saved: Option<&str>,
+) -> Vec<(Option<String>, String)> {
+    const FALLBACK: [(&str, &str); 3] =
+        [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")];
+    let models: Vec<(String, String)> = match reported {
+        Some(r) if !r.is_empty() => r.to_vec(),
+        _ => FALLBACK
+            .iter()
+            .map(|(v, l)| (v.to_string(), l.to_string()))
+            .collect(),
+    };
+    let mut out = vec![(None, "Account default".to_string())];
+    for (v, l) in models {
+        if v != "default" && !out.iter().any(|(x, _)| x.as_deref() == Some(v.as_str())) {
+            out.push((Some(v), l));
+        }
+    }
+    if let Some(m) = saved.filter(|m| !out.iter().any(|(x, _)| x.as_deref() == Some(*m))) {
+        out.push((Some(m.to_string()), m.to_string()));
+    }
+    out
+}
+
+/// Columns of a CSS grid `repeat(auto-fill, minmax(min, 1fr))` with `gap` in `width`; with
+/// `items` (auto-fit) no more than there are items, so a few stretch across.
+pub(crate) fn grid_cols(width: f32, min: f32, gap: f32, items: Option<usize>) -> u16 {
+    let fit = ((width + gap) / (min + gap)).floor().max(1.) as usize;
+    let fit = items.map_or(fit, |n| fit.min(n.max(1)));
+    fit.min(u16::MAX as usize) as u16
+}
+
+#[cfg(test)]
+mod pick_tests {
+    use super::*;
+
+    #[test]
+    fn dropdown_keys_move_choose_and_type_ahead_as_select_tsx() {
+        let l: Vec<String> = [
+            "Ask each time",
+            "Keep agents running",
+            "Stop agents and quit",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let k = |key: &str, open: bool, active: usize, chosen: Option<usize>| {
+            pick_key(key, None, true, open, active, chosen, &l)
+        };
+        // Shut: arrows and Enter open it on the chosen option; Esc and Tab are not its own.
+        assert_eq!(k("down", false, 0, Some(1)), Some(PickStep::Show(1)));
+        assert_eq!(k("up", false, 0, None), Some(PickStep::Show(0)));
+        assert_eq!(k("enter", false, 0, Some(2)), Some(PickStep::Show(2)));
+        assert_eq!(k("escape", false, 0, Some(2)), None);
+        assert_eq!(k("tab", false, 0, Some(2)), None);
+        // Open: round the list, the ends, choose, shut.
+        assert_eq!(k("down", true, 2, None), Some(PickStep::Show(0)));
+        assert_eq!(k("up", true, 0, None), Some(PickStep::Show(2)));
+        assert_eq!(k("home", true, 2, None), Some(PickStep::Show(0)));
+        assert_eq!(k("end", false, 0, None), Some(PickStep::Show(2)));
+        assert_eq!(k("enter", true, 1, Some(0)), Some(PickStep::Choose(1)));
+        assert_eq!(k("space", true, 2, Some(0)), Some(PickStep::Choose(2)));
+        assert_eq!(k("escape", true, 1, None), Some(PickStep::Close));
+        assert_eq!(k("tab", true, 1, None), Some(PickStep::Close));
+        assert_eq!(k("left", true, 1, None), None);
+        // Ctrl+Enter is not a pick.
+        assert_eq!(pick_key("enter", None, false, true, 1, None, &l), None);
+    }
+
+    #[test]
+    fn type_ahead_finds_the_next_option_with_that_letter() {
+        let l: Vec<String> = ["Default", "Sonnet", "Opus", "Sonnet 1M", "Haiku"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let t = |c: &str, open: bool, active: usize, chosen: Option<usize>| {
+            pick_key(c, Some(c), true, open, active, chosen, &l)
+        };
+        // Shut: after the chosen one, round the list; any case.
+        assert_eq!(t("s", false, 0, Some(0)), Some(PickStep::Show(1)));
+        assert_eq!(t("S", false, 0, Some(1)), Some(PickStep::Show(3)));
+        assert_eq!(t("s", false, 0, Some(3)), Some(PickStep::Show(1)));
+        assert_eq!(t("d", false, 0, None), Some(PickStep::Show(0)));
+        // Open: after the lit one.
+        assert_eq!(t("s", true, 1, Some(0)), Some(PickStep::Show(3)));
+        assert_eq!(t("h", true, 4, None), Some(PickStep::Show(4)));
+        // No option with it, more than one character, or a modifier held: not taken.
+        assert_eq!(t("z", true, 0, None), None);
+        assert_eq!(pick_key("a", Some("ab"), true, true, 0, None, &l), None);
+        assert_eq!(pick_key("s", Some("s"), false, true, 0, None, &l), None);
+        // An empty list takes nothing but closing.
+        assert_eq!(pick_key("down", None, true, false, 0, None, &[]), None);
+        assert_eq!(
+            pick_key("escape", None, true, true, 0, None, &[]),
+            Some(PickStep::Close)
+        );
+        // Out-of-range positions stay in the list.
+        assert_eq!(
+            pick_key("down", None, true, true, 9, Some(9), &l),
+            Some(PickStep::Show(0))
+        );
+    }
+
+    #[test]
+    fn models_are_the_accounts_own_else_claudes_aliases() {
+        let fallback = model_options(None, None);
+        let values: Vec<_> = fallback.iter().map(|(v, _)| v.as_deref()).collect();
+        assert_eq!(
+            values,
+            vec![None, Some("opus"), Some("sonnet"), Some("haiku")]
+        );
+        assert_eq!(fallback[0].1, "Account default");
+        assert_eq!(model_options(Some(&[]), None), fallback);
+        let reported = vec![
+            ("default".to_string(), "Default (recommended)".to_string()),
+            ("opus".to_string(), "Opus 4.5".to_string()),
+            ("sonnet[1m]".to_string(), "Sonnet (1M context)".to_string()),
+            ("opus".to_string(), "Opus again".to_string()),
+        ];
+        let got = model_options(Some(&reported), Some("my-model"));
+        assert_eq!(
+            got,
+            vec![
+                (None, "Account default".to_string()),
+                (Some("opus".to_string()), "Opus 4.5".to_string()),
+                (
+                    Some("sonnet[1m]".to_string()),
+                    "Sonnet (1M context)".to_string()
+                ),
+                (Some("my-model".to_string()), "my-model".to_string()),
+            ]
+        );
+        // A saved model that is listed is not added twice.
+        assert_eq!(model_options(Some(&reported), Some("opus")).len(), 3);
+    }
+
+    #[test]
+    fn grid_columns_follow_auto_fill_and_auto_fit() {
+        // `minmax(150px, 1fr)`, gap 14, in a 720px column: 4 (4×150 + 3×14 = 642 ≤ 720).
+        assert_eq!(grid_cols(720., 150., 14., None), 4);
+        assert_eq!(grid_cols(600., 150., 14., None), 3);
+        assert_eq!(grid_cols(100., 150., 14., None), 1);
+        assert_eq!(grid_cols(0., 220., 12., None), 1);
+        // auto-fit: never more columns than items.
+        assert_eq!(grid_cols(720., 128., 6., Some(3)), 3);
+        assert_eq!(grid_cols(720., 128., 6., Some(9)), 5);
+        assert_eq!(grid_cols(720., 128., 6., Some(0)), 1);
+    }
 }
 
 #[cfg(test)]

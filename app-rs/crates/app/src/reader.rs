@@ -53,8 +53,9 @@ impl Reader {
         }
     }
 
-    /// Reads `markdown` for `key`, or stops it when it is the one being read.
-    pub fn toggle(key: String, markdown: &str, rate: u32, cx: &mut App) {
+    /// Reads `markdown` for `key` (in `voice` when one is chosen), or stops it when it is the
+    /// one being read.
+    pub fn toggle(key: String, markdown: &str, rate: u32, voice: Option<String>, cx: &mut App) {
         if !cx.has_global::<Reader>() {
             cx.set_global(Reader::default());
         }
@@ -73,7 +74,9 @@ impl Reader {
         });
         cx.spawn(async move |cx| {
             let said = cx
-                .background_spawn(async move { speaker.speak(Os::current(), &text, rate) })
+                .background_spawn(async move {
+                    speaker.speak(Os::current(), &text, rate, voice.as_deref())
+                })
                 .await;
             cx.update(|cx| {
                 let mine = cx.global::<Reader>().gen == gen;
@@ -109,6 +112,12 @@ impl Reader {
         })
         .detach();
     }
+}
+
+/// Settings → Read aloud voice (`readVoice`; empty: the speech command's own).
+pub fn read_voice(prefs: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    let v = wraithgrid_core::prefs::text(prefs, "readVoice").trim();
+    (!v.is_empty()).then(|| v.to_string())
 }
 
 /// Settings → Read aloud speed, percent (`readSpeed`, 50–200, 100 when unset).

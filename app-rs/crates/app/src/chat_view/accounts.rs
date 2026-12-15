@@ -160,7 +160,30 @@ impl ChatView {
         if self.current_account != current || self.account_choices != choices {
             self.current_account = current;
             self.account_choices = choices;
+            self.report_models(cx);
             cx.notify();
+        }
+    }
+
+    /// Settings → Chat → Model lists what this chat's CLI reported for its account (#251).
+    pub(super) fn report_models(&self, cx: &mut App) {
+        let (Some(id), false) = (self.current_account.clone(), self.thread.models.is_empty())
+        else {
+            return;
+        };
+        let models: Vec<(String, String)> = self
+            .thread
+            .models
+            .iter()
+            .map(|m| (m.value.clone(), m.label.clone()))
+            .collect();
+        let known = cx
+            .try_global::<crate::settings::AccountModels>()
+            .and_then(|m| m.0.get(&id));
+        if known != Some(&models) {
+            cx.default_global::<crate::settings::AccountModels>()
+                .0
+                .insert(id, models);
         }
     }
 

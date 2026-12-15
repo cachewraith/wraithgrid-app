@@ -4,6 +4,8 @@
 //! live config, so a change made elsewhere meanwhile (zoom, pins, the sidebar's width) is never
 //! put back. The view keeps a copy to draw from; the window refreshes it.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -133,6 +135,28 @@ enum ThemeMenu {
     Card(String),
 }
 
+/// A dropdown's size: a settings row's (`.set-c .ui-select`: 132–240px × 30px, 13.5px), or
+/// the full width of its column at a height and text size (`.km-row`, the page picker).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum PickSize {
+    Row,
+    Fill { h: f32, text: f32 },
+}
+
+/// What a dropdown does with the option chosen.
+type OnPick = dyn Fn(&mut SettingsView, usize, &mut Window, &mut Context<SettingsView>);
+
+/// Below this width (CSS px) a page picker stands in for the page list (`refresh.css` 974).
+const NARROW: f32 = 760.;
+
+/// The models each account's CLI reported once one of its chats started (2.16's
+/// `accountInfo[id].models`), by account id, as (value, label): the Model row lists the default
+/// account's. Kept by the chat views (`chat_view/accounts.rs`).
+#[derive(Default)]
+pub struct AccountModels(pub std::collections::HashMap<String, Vec<(String, String)>>);
+
+impl Global for AccountModels {}
+
 /// How long typing pauses before a text field is saved (the Electron app's 400 ms).
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(400);
 
@@ -201,8 +225,18 @@ pub struct SettingsView {
     shortcut_error: Option<(ShortcutId, String)>,
     key_search: Entity<InputState>,
     about: Option<Entity<AboutView>>,
-    /// The open dropdown, by its id.
+    /// The open dropdown, by its id; its lit option, its list's scroll, and each dropdown's
+    /// width as last drawn (its list is as wide).
     open_pick: Option<SharedString>,
+    pick_active: usize,
+    pick_scroll: ScrollHandle,
+    pick_widths: Rc<RefCell<HashMap<SharedString, Pixels>>>,
+    /// The view's width as last laid out (CSS px): the narrow layout, the side padding and
+    /// the grids' columns.
+    width: Rc<Cell<f32>>,
+    /// Read aloud's voices (None: not listed yet).
+    voices: Option<Vec<crate::speech::Voice>>,
+    voices_task: Option<Task<()>>,
     volume: Entity<SliderState>,
     contrast: Entity<SliderState>,
     /// Data and storage: what Export/Import last said, Reset asking, details copied.
@@ -351,6 +385,8 @@ impl SettingsView {
                 this.set_pref("contrast", Value::from(v), cx);
             }
         }));
+        // The Model row lists what a chat's CLI reports meanwhile.
+        subs.push(cx.observe_global::<AccountModels>(|_, cx| cx.notify()));
         let (themes, theme_problems) = wraithgrid_themes::all_themes(&themes_root(&home_dir()));
         let installed_fonts = cx
             .text_system()
@@ -392,6 +428,12 @@ impl SettingsView {
             key_search,
             about: None,
             open_pick: None,
+            pick_active: 0,
+            pick_scroll: ScrollHandle::new(),
+            pick_widths: Rc::default(),
+            width: Rc::new(Cell::new(1100.)),
+            voices: None,
+            voices_task: None,
             volume,
             contrast,
             export_note: None,
@@ -790,7 +832,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.input(field))))
+                    .child(div().flex_1().child(field_input(&self.input(field), field)))
                     .when_some(browse, |d, folder| {
                         d.child(
                             small_button(
@@ -810,7 +852,7 @@ impl SettingsView {
 
     // ---- Rows ------------------------------------------------------------------------------
 
-    /// A dropdown (`Select`): the current choice, and the list once clicked.
+    /// A dropdown (`Select`) as a settings row has it: 132–240px wide, 30px tall.
     #[allow(clippy::too_many_arguments)]
     fn select(
         &self,
@@ -823,93 +865,236 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.select_sized(
+            id,
+            aria,
+            options,
+            current,
+            enabled,
+            PickSize::Row,
+            on_pick,
+            window,
+            cx,
+        )
+    }
+
+    /// A dropdown (`Select.tsx`): the current choice, and the list once clicked or once a key
+    /// opens it. It is a Tab stop; ↑/↓, Home/End, Enter/Space, Esc and type-ahead work as in
+    /// 2.16 (`logic::pick_key`). The list is as wide as the button, under it (`.ui-select-list`).
+    #[allow(clippy::too_many_arguments)]
+    fn select_sized(
+        &self,
+        id: impl Into<SharedString>,
+        aria: impl Into<SharedString>,
+        options: Vec<String>,
+        current: Option<usize>,
+        enabled: bool,
+        size: PickSize,
+        on_pick: impl Fn(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id: SharedString = id.into();
+        let aria: SharedString = aria.into();
         let open = enabled && self.open_pick.as_ref() == Some(&id);
+        let active = self.pick_active;
         let label = current
             .and_then(|i| options.get(i).cloned())
             .unwrap_or_default();
         let (fill, fill2, theme) = (fill(cx), fill2(cx), cx.theme().clone());
-        let button_id = id.clone();
+        let on_pick: Rc<OnPick> = Rc::new(on_pick);
+        let widths = self.pick_widths.clone();
+        let (button_id, key_id) = (id.clone(), id.clone());
+        let (key_labels, key_pick) = (options.clone(), on_pick.clone());
+        let (h, text) = match size {
+            PickSize::Row => (30., 13.5),
+            PickSize::Fill { h, text } => (h, text),
+        };
+        // `.inpt:focus` in parts.css: a 1px ring of the text at 50%, inside the fill.
+        let ring = theme.foreground.opacity(0.5);
         let button = div()
             .id(id.clone())
             .role(Role::ComboBox)
-            .aria_label(aria)
+            .aria_label(aria.clone())
             .aria_expanded(open)
-            .w(z(220.))
-            .h(z(34.))
-            .pl(z(10.))
-            .pr(z(10.))
+            .map(|d| match size {
+                PickSize::Row => d.min_w(z(132.)).max_w(z(240.)),
+                PickSize::Fill { .. } => d.w_full(),
+            })
+            .h(z(h))
+            .px(z(10.))
             .flex()
             .items_center()
+            .justify_between()
             .gap(z(12.))
             .rounded(z(8.))
             .bg(if open { fill2 } else { fill })
-            .text_size(z(13.5))
+            .text_size(z(text))
             .when(enabled, |d| {
-                d.cursor_pointer()
+                d.tab_index(0)
+                    .focus_visible(move |s| {
+                        s.shadow(vec![BoxShadow {
+                            color: ring,
+                            offset: point(px(0.), px(0.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(1.),
+                            inset: true,
+                        }])
+                    })
+                    .cursor_pointer()
                     .hover(move |d| d.bg(fill2))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_pick = if this.open_pick.as_ref() == Some(&button_id) {
-                            None
+                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                        // Enter and Space are the keys' own (`pick_key`).
+                        if matches!(e, ClickEvent::Keyboard(_)) {
+                            return;
+                        }
+                        if this.open_pick.as_ref() == Some(&button_id) {
+                            this.open_pick = None;
                         } else {
-                            Some(button_id.clone())
+                            this.open_pick = Some(button_id.clone());
+                            this.pick_active = current.unwrap_or(0);
+                            this.pick_scroll.scroll_to_item(this.pick_active);
+                        }
+                        cx.notify();
+                    }))
+                    .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                        let open = this.open_pick.as_ref() == Some(&key_id);
+                        let k = &e.keystroke;
+                        let plain = !(k.modifiers.control
+                            || k.modifiers.alt
+                            || k.modifiers.platform
+                            || k.modifiers.function);
+                        let step = logic::pick_key(
+                            k.key.as_str(),
+                            k.key_char.as_deref(),
+                            plain,
+                            open,
+                            this.pick_active,
+                            current,
+                            &key_labels,
+                        );
+                        let Some(step) = step else {
+                            return;
                         };
+                        // Tab closes the list and still moves on.
+                        if k.key != "tab" {
+                            cx.stop_propagation();
+                            window.prevent_default();
+                        }
+                        match step {
+                            logic::PickStep::Show(i) => {
+                                this.open_pick = Some(key_id.clone());
+                                this.pick_active = i;
+                                this.pick_scroll.scroll_to_item(i);
+                            }
+                            logic::PickStep::Choose(i) => {
+                                this.open_pick = None;
+                                key_pick(this, i, window, cx);
+                            }
+                            logic::PickStep::Close => this.open_pick = None,
+                        }
                         cx.notify();
                     }))
             })
-            .child(div().flex_1().min_w(px(0.)).truncate().child(label))
-            .child(icon(
+            .child(
+                div()
+                    .min_w(px(0.))
+                    .flex_shrink(1.)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(label),
+            )
+            .child(div().flex_none().child(icon(
                 PageIcon::Chevron,
                 12.,
                 theme.foreground,
                 theme.background,
-            ));
-        let on_pick = Rc::new(on_pick);
+            )))
+            // The button's width as drawn, so its list matches it.
+            .child({
+                let id = id.clone();
+                canvas(
+                    move |b, _, _| {
+                        widths.borrow_mut().insert(id, b.size.width);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full()
+            });
         let menu = open.then(|| {
             let size = window.viewport_size();
+            let count = options.len();
             let items = options.into_iter().enumerate().map(|(i, label)| {
                 let on = current == Some(i);
                 let on_pick = on_pick.clone();
+                // `.ui-select-option`: 36px, 6px 10px, 13px, radius 7; the lit one and the
+                // chosen one `--fill2`.
                 div()
                     .id(SharedString::from(format!("{id}-opt-{i}")))
                     .role(Role::ListBoxOption)
                     .aria_label(label.clone())
                     .aria_selected(on)
-                    .h(z(28.))
-                    .px(z(8.))
+                    .flex_none()
+                    .min_h(z(36.))
+                    .py(z(6.))
+                    .px(z(10.))
                     .flex()
                     .items_center()
-                    .gap(z(8.))
-                    .rounded(z(5.))
+                    .justify_between()
+                    .gap(z(12.))
+                    .rounded(z(7.))
                     .cursor_pointer()
                     .text_size(z(13.))
-                    .hover(move |d| d.bg(fill2))
-                    .child(div().flex_1().truncate().child(label))
-                    .child(div().w(z(14.)).when(on, |d| {
-                        d.child(icon(PageIcon::Check, 13., theme.foreground, theme.popover))
+                    .when(on || i == active, |d| d.bg(fill2))
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if this.pick_active != i {
+                            this.pick_active = i;
+                            cx.notify();
+                        }
                     }))
+                    .child(div().flex_1().min_w(px(0.)).truncate().child(label))
+                    .when(on, |d| {
+                        d.child(div().flex_none().child(icon(
+                            PageIcon::Check,
+                            13.,
+                            theme.foreground,
+                            theme.popover,
+                        )))
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_pick = None;
                         on_pick(this, i, window, cx);
                         cx.notify();
                     }))
             });
+            let width = self.pick_widths.borrow().get(&id).copied();
+            // `min(240, n × 36 + 12)`.
+            let max_h = (count as f32 * 36. + 12.).min(240.);
+            // `.ui-select-list` (parts.css): no border, radius 12, the popover's hairline and
+            // shadow, 6px inside.
             let list = div()
                 .id("pick-list")
                 .role(Role::ListBox)
+                .aria_label(aria)
                 .occlude()
-                .min_w(z(220.))
-                .max_h(z(320.))
+                // At least the button's width; a longer option widens it rather than being cut.
+                .map(|d| match width {
+                    Some(w) => d.min_w(w),
+                    None => d.min_w(z(132.)),
+                })
+                .max_w(z(360.))
+                .max_h(z(max_h))
                 .overflow_y_scroll()
-                .p(z(4.))
-                .mt(z(4.))
+                .track_scroll(&self.pick_scroll)
+                .p(z(6.))
+                .mt(z(6.))
                 .flex()
                 .flex_col()
-                .rounded(z(8.))
-                .border_1()
-                .border_color(theme.border)
+                .rounded(z(12.))
                 .bg(theme.popover)
-                .shadow_md()
+                .shadow(crate::page::pop_shadow(cx))
                 .children(items);
             div()
                 .absolute()
@@ -949,6 +1134,7 @@ impl SettingsView {
         div()
             .relative()
             .flex_none()
+            .when(size != PickSize::Row, |d| d.w_full())
             .when(!enabled, |d| d.opacity(0.45))
             .child(button)
             .children(menu)
@@ -1127,9 +1313,56 @@ impl SettingsView {
         (page.label.into(), out)
     }
 
-    fn nav(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// Narrow (`@container main (max-width: 760px)`): the search and a page picker in a row
+    /// above the page instead of the list beside it.
+    fn narrow(&self) -> bool {
+        self.width.get() < NARROW
+    }
+
+    /// The page column's width (CSS px): the panel beside (or under) the nav less its padding,
+    /// 720 at most (`.set > *`); for grids that fill it (`grid_cols`).
+    fn content_width(&self) -> f32 {
+        let w = self.width.get();
+        let panel = if self.narrow() { w } else { w - 220. };
+        let pad = (w * 0.034).clamp(20., 44.);
+        (panel - 2. * pad).clamp(0., 720.)
+    }
+
+    /// `.set-pick`: a dropdown of the pages, 46% of the row.
+    fn page_picker(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let pages = self.pages();
+        let ids: Vec<PageId> = pages.iter().map(|p| p.id).collect();
+        let pick = self.select_sized(
+            "settings-pick",
+            "Settings section",
+            pages.iter().map(|p| p.label.to_string()).collect(),
+            ids.iter().position(|id| *id == self.page),
+            true,
+            // `.inpt`: 34px × density.
+            PickSize::Fill {
+                h: 34. * crate::theme::density(cx),
+                text: 13.5,
+            },
+            move |this, i, window, cx| {
+                if let Some(id) = ids.get(i).copied() {
+                    this.search.update(cx, |s, cx| s.set_value("", window, cx));
+                    this.open_page(id, cx);
+                }
+            },
+            window,
+            cx,
+        );
+        div()
+            .flex_none()
+            .w(relative(0.46))
+            .child(pick)
+            .into_any_element()
+    }
+
+    fn nav(&mut self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme().clone();
         let searching = !self.query(cx).is_empty();
+        let narrow = self.narrow();
         let pages = self.pages();
         let mut list: Vec<AnyElement> = vec![];
         let mut group = "";
@@ -1197,24 +1430,43 @@ impl SettingsView {
                     .into_any_element(),
             );
         }
+        let picker = narrow.then(|| self.page_picker(window, cx));
         div()
             .id("settings-nav")
-            .w(z(220.))
             .flex_none()
-            .h_full()
-            .overflow_y_scroll()
-            .pt(z(16.))
-            .px(z(10.))
-            .pb(z(20.))
-            .flex()
-            .flex_col()
-            .border_r_1()
             .border_color(hair(cx))
+            .flex()
+            .map(|d| {
+                if narrow {
+                    // `.set-nav` narrow: one row, 10px 14px, a hairline under it.
+                    d.w_full()
+                        .flex_row()
+                        .items_center()
+                        .gap(z(8.))
+                        .py(z(10.))
+                        .px(z(14.))
+                        .border_b_1()
+                } else {
+                    d.w(z(220.))
+                        .h_full()
+                        .overflow_y_scroll()
+                        .pt(z(16.))
+                        .px(z(10.))
+                        .pb(z(20.))
+                        .flex_col()
+                        .border_r_1()
+                }
+            })
             .child(
                 div()
                     .id("settings-find")
-                    .mx(z(2.))
-                    .mb(z(8.))
+                    .map(|d| {
+                        if narrow {
+                            d.flex_1()
+                        } else {
+                            d.mx(z(2.)).mb(z(8.))
+                        }
+                    })
                     .h(z(32.))
                     .pl(z(10.))
                     .flex()
@@ -1240,21 +1492,22 @@ impl SettingsView {
                         ),
                     ),
             )
-            .child(
-                div()
-                    .id("settings-tabs")
-                    .track_focus(&self.nav_focus)
-                    .role(Role::TabList)
-                    .aria_label("Settings sections")
-                    .flex()
-                    .flex_col()
-                    .on_key_down(
-                        cx.listener(|this, e: &KeyDownEvent, window, cx| {
+            .children(picker)
+            .when(!narrow, |d| {
+                d.child(
+                    div()
+                        .id("settings-tabs")
+                        .track_focus(&self.nav_focus)
+                        .role(Role::TabList)
+                        .aria_label("Settings sections")
+                        .flex()
+                        .flex_col()
+                        .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                             this.nav_key(e, window, cx)
-                        }),
-                    )
-                    .children(list),
-            )
+                        }))
+                        .children(list),
+                )
+            })
     }
 }
 
@@ -1338,6 +1591,29 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
     })
 }
 
+/// What a screen reader calls a text field (the 2.16 inputs' `aria-label`s).
+fn field_label(field: Field) -> String {
+    match field {
+        Field::DefaultCwd => "Default working directory".into(),
+        Field::ChatModel => "Model".into(),
+        Field::ClaudePath => "claude binary path".into(),
+        Field::ShellPath => "Shell path".into(),
+        Field::ShellArgs => "Shell arguments".into(),
+        Field::CliPath(c) => format!("{} binary path", c.spec().label),
+        Field::BranchPrefix => "Branch prefix".into(),
+        Field::WorktreeFolder => "Worktree folder".into(),
+        Field::Snooze => "Snooze menu".into(),
+        Field::CliArgs(c) => format!("{} extra arguments", c.spec().label),
+        Field::QuietFrom => "Quiet hours from".into(),
+        Field::QuietTo => "Quiet hours to".into(),
+    }
+}
+
+/// A setting's text field, named for screen readers.
+fn field_input(input: &Entity<InputState>, field: Field) -> Input {
+    Input::new(input).aria_label(field_label(field))
+}
+
 fn field_key(field: Field) -> String {
     match field {
         Field::DefaultCwd => "cwd".into(),
@@ -1370,7 +1646,8 @@ impl Render for SettingsView {
         if pages::page(self.page).cloud && !self.signed_in() {
             self.page = PageId::General;
         }
-        let nav = self.nav(cx);
+        let nav = self.nav(window, cx);
+        let narrow = self.narrow();
         let searching = !self.query(cx).is_empty();
         // A page of its own fills the panel with its view (`.set-view`), unless searching.
         let screen = self
@@ -1384,7 +1661,8 @@ impl Render for SettingsView {
                     .aria_label(pages::page(self.page).label)
                     .flex_1()
                     .min_w(px(0.))
-                    .h_full()
+                    .min_h(px(0.))
+                    .when(!narrow, |d| d.h_full())
                     .child(s.element())
             });
         let (title, rows) = if screen.is_some() {
@@ -1395,11 +1673,37 @@ impl Render for SettingsView {
         let about = self.page == PageId::About && !searching;
         let menu = self.theme_menu_layer(window, cx);
         let showing_screen = screen.is_some();
+        // `.set-page .set`: `clamp(20px, 3.4cqw, 44px)` at the sides, and it rises in
+        // (`refresh-rise`, 180ms) each time its page (or the search) changes.
+        let pad = (self.width.get() * 0.034).clamp(20., 44.);
+        let rise_key = if searching {
+            SharedString::from("settings-rise-search")
+        } else {
+            SharedString::from(format!("settings-rise-{}", self.page.as_str()))
+        };
+        let width = self.width.clone();
+        let measure = canvas(
+            move |b, window, _| {
+                let zoom = f32::from(window.rem_size()) / 16.;
+                let w = f32::from(b.size.width) / zoom.max(0.1);
+                let was = width.replace(w);
+                // Another layout (narrow, grid columns) once the width moved: draw again.
+                if (was - w).abs() >= 1. {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         div()
             .track_focus(&self.focus)
+            .relative()
             .size_full()
             .flex()
+            .when(narrow, |d| d.flex_col())
             .bg(theme.background)
+            .child(measure)
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if this.recording.is_some() {
                     cx.stop_propagation();
@@ -1440,14 +1744,15 @@ impl Render for SettingsView {
                         })
                         .flex_1()
                         .min_w(px(0.))
-                        .h_full()
+                        .min_h(px(0.))
+                        .when(!narrow, |d| d.h_full())
                         .overflow_y_scroll()
-                        .child(
+                        .child(crate::motion::rise(
                             div()
                                 .w_full()
-                                .max_w(z(if about { 1080. } else { 720. }) + z(88.))
+                                .max_w(z(if about { 1080. } else { 720. }) + z(2. * pad))
                                 .pt(z(26.))
-                                .px(z(44.))
+                                .px(z(pad))
                                 .pb(z(60.))
                                 .flex()
                                 .flex_col()
@@ -1459,7 +1764,11 @@ impl Render for SettingsView {
                                         .child(title),
                                 )
                                 .children(rows),
-                        ),
+                            rise_key,
+                            180,
+                            4.,
+                            crate::motion::ui_ease(),
+                        )),
                 )
             })
             .children(menu)
@@ -1668,8 +1977,11 @@ fn stepper_el(
     on_step: impl Fn(&mut SettingsView, i64, &mut Context<SettingsView>) + 'static,
     cx: &mut Context<SettingsView>,
 ) -> Stateful<Div> {
+    // `.step` (base.css + parts.css): one `--fill` pill 32px tall, its − and + 34px wide in
+    // `--mu` 16px (the text colour and `--raise` under the pointer), the value 64px wide.
     let on_step = Rc::new(on_step);
     let fill2 = fill2(cx);
+    let (mu, tx) = (cx.theme().muted_foreground, cx.theme().foreground);
     let side = |d: i64, glyph: &'static str, off: bool, cx: &mut Context<SettingsView>| {
         let on_step = on_step.clone();
         div()
@@ -1678,16 +1990,18 @@ fn stepper_el(
                 if d < 0 { "less" } else { "more" }
             )))
             .a11y_button(format!("{label}: {}", if d < 0 { "less" } else { "more" }))
-            .w(z(30.))
+            .w(z(34.))
             .h_full()
             .flex()
             .items_center()
             .justify_center()
             .rounded(z(8.))
+            .text_size(z(16.))
+            .text_color(mu)
             .when(off, |d| d.opacity(0.35))
             .when(!off, |el| {
                 el.cursor_pointer()
-                    .hover(move |s| s.bg(fill2))
+                    .hover(move |s| s.bg(fill2).text_color(tx))
                     .on_click(cx.listener(move |this, _, _, cx| on_step(this, d, cx)))
             })
             .child(glyph)
@@ -1696,14 +2010,14 @@ fn stepper_el(
         .id(SharedString::from(format!("step-{key}")))
         .role(Role::Group)
         .aria_label(label)
-        .h(z(30.))
+        .h(z(32.))
         .flex()
         .items_center()
         .rounded(z(8.))
         .bg(fill(cx))
         .text_size(z(13.))
         .child(side(-1, "−", min, cx))
-        .child(div().min_w(z(60.)).text_center().child(value))
+        .child(div().min_w(z(64.)).text_center().child(value))
         .child(side(1, "+", max, cx))
 }
 
