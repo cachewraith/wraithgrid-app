@@ -641,7 +641,11 @@ impl RaceView {
                                 .text_ellipsis_start()
                                 .child(f.path.clone()),
                         )
-                        .child(div().text_color(ink.add).child(format!("+{}", f.added.max(0))))
+                        .child(
+                            div()
+                                .text_color(ink.add)
+                                .child(format!("+{}", f.added.max(0))),
+                        )
                         .child(
                             div()
                                 .text_color(ink.del)
