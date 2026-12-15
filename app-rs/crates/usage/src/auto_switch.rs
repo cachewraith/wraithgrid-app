@@ -89,6 +89,26 @@ fn can_continue_as(cli: &str) -> bool {
     CONTINUE_AS_CLIS.contains(&cli)
 }
 
+/// Settings → Switch order (`switchOrder`): the next account in the Accounts list, or the one
+/// with the most room left (ties keep the list's order).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SwitchOrder {
+    #[default]
+    List,
+    Room,
+}
+
+impl SwitchOrder {
+    /// The pref's value (`"list"` or `"room"`); anything else is the list order.
+    pub fn from_pref(value: &str) -> Self {
+        if value == "room" {
+            Self::Room
+        } else {
+            Self::List
+        }
+    }
+}
+
 /// The account to carry on as: the first account after `from` in the list (wrapping) of the
 /// same CLI that is signed in and below `threshold` (percent). Accounts with no known limits
 /// yet count as having room.
@@ -99,6 +119,19 @@ pub fn next_account<'a>(
     now: i64,
     threshold: i64,
 ) -> Option<&'a UsageAccount> {
+    next_account_in(accounts, from, limits, now, threshold, SwitchOrder::List)
+}
+
+/// `next_account` in a given order: `Room` picks the least used of those with room (stable,
+/// so equal ones keep the list's order).
+pub fn next_account_in<'a>(
+    accounts: &'a [UsageAccount],
+    from: &UsageAccount,
+    limits: &BTreeMap<String, AccountLimits>,
+    now: i64,
+    threshold: i64,
+    order: SwitchOrder,
+) -> Option<&'a UsageAccount> {
     if !can_continue_as(&from.cli) {
         return None;
     }
@@ -106,12 +139,16 @@ pub fn next_account<'a>(
         Some(at) => (&accounts[at + 1..], &accounts[..at]),
         None => (accounts, &accounts[..0]),
     };
-    after.iter().chain(before).find(|a| {
-        a.id != from.id
-            && a.cli == from.cli
-            && a.signed_in
-            && peak_use(limits.get(&a.id), now).map_or(0, |p| p.pct) < threshold
-    })
+    let used = |a: &UsageAccount| peak_use(limits.get(&a.id), now).map_or(0, |p| p.pct);
+    let mut room = after
+        .iter()
+        .chain(before)
+        .filter(|a| a.id != from.id && a.cli == from.cli && a.signed_in && used(a) < threshold);
+    match order {
+        SwitchOrder::List => room.next(),
+        // `min_by_key` keeps the first of equal ones.
+        SwitchOrder::Room => room.min_by_key(|a| used(a)),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -137,6 +174,27 @@ pub fn decide_switch<'a>(
     threshold: i64,
     error: Option<&str>,
 ) -> SwitchDecision<'a> {
+    decide_switch_in(
+        accounts,
+        from,
+        limits,
+        now,
+        threshold,
+        error,
+        SwitchOrder::List,
+    )
+}
+
+/// `decide_switch` with Settings → Switch order.
+pub fn decide_switch_in<'a>(
+    accounts: &'a [UsageAccount],
+    from: &UsageAccount,
+    limits: &BTreeMap<String, AccountLimits>,
+    now: i64,
+    threshold: i64,
+    error: Option<&str>,
+    order: SwitchOrder,
+) -> SwitchDecision<'a> {
     if !can_continue_as(&from.cli) {
         return SwitchDecision::Stay;
     }
@@ -152,7 +210,7 @@ pub fn decide_switch<'a>(
         ),
         _ => return SwitchDecision::Stay,
     };
-    match next_account(accounts, from, limits, now, threshold) {
+    match next_account_in(accounts, from, limits, now, threshold, order) {
         Some(to) => SwitchDecision::Switch {
             to,
             reason,

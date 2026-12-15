@@ -132,8 +132,10 @@ impl Shell {
                 items,
                 Some(MENU_W),
                 |this, (pane, action), window, cx| {
+                    // The picker opens where the menu did (`GitButton.tsx`).
+                    let at = this.git_menu.as_ref().map(|m| m.at);
                     this.close_menus(cx);
-                    this.run_git_menu(pane, action, window, cx);
+                    this.run_git_menu(pane, action, at, window, cx);
                 },
                 window,
                 cx,
@@ -333,6 +335,7 @@ impl Shell {
         &mut self,
         pane: String,
         action: MenuAction,
+        at: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -346,8 +349,8 @@ impl Shell {
                     panel.update(cx, |p, cx| p.ask(what, window, cx));
                 }
             }
-            MenuAction::Switch => self.open_branches(pane, PickerMode::Switch, window, cx),
-            MenuAction::OpenBranch => self.open_branches(pane, PickerMode::Open, window, cx),
+            MenuAction::Switch => self.open_branches(pane, PickerMode::Switch, at, window, cx),
+            MenuAction::OpenBranch => self.open_branches(pane, PickerMode::Open, at, window, cx),
             MenuAction::NewBranchPane => self.open_new_pane_on_branch(pane, window, cx),
         }
         cx.notify();
@@ -388,11 +391,13 @@ impl Shell {
         cx.notify();
     }
 
-    /// The branch picker for a pane's folder: switch it, or open a branch in a new pane.
+    /// The branch picker for a pane's folder: switch it, or open a branch in a new pane. A
+    /// popover at `at` (the button or menu it came from), else near the top (the palette).
     pub(super) fn open_branches(
         &mut self,
         pane_id: String,
         mode: PickerMode,
+        at: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -431,7 +436,7 @@ impl Shell {
             },
         )
         .detach();
-        self.modal = Some(Modal::Branches(picker));
+        self.modal = Some(Modal::Branches(picker, at));
         cx.notify();
     }
 
@@ -537,8 +542,10 @@ impl Shell {
         };
         match action {
             PaletteAction::BranchPane => self.open_new_pane_on_branch(pane, window, cx),
-            PaletteAction::OpenBranch => self.open_branches(pane, PickerMode::Open, window, cx),
-            _ => self.open_branches(pane, PickerMode::Switch, window, cx),
+            PaletteAction::OpenBranch => {
+                self.open_branches(pane, PickerMode::Open, None, window, cx)
+            }
+            _ => self.open_branches(pane, PickerMode::Switch, None, window, cx),
         }
     }
 
@@ -614,10 +621,11 @@ impl Shell {
                 }))
                 .on_mouse_down(
                     MouseButton::Right,
-                    cx.listener(move |this, _, window, cx| {
+                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         // Not also the pane's menu, which the header opens on right-click.
                         cx.stop_propagation();
-                        this.open_branches(switch.clone(), PickerMode::Switch, window, cx)
+                        let at = Some(e.position);
+                        this.open_branches(switch.clone(), PickerMode::Switch, at, window, cx)
                     }),
                 )
                 .into_any_element(),
@@ -710,7 +718,7 @@ impl Shell {
                     "git-push" => MenuAction::Ask(GitAsk::Push),
                     _ => return,
                 };
-                this.run_git_menu(pane, action, window, cx);
+                this.run_git_menu(pane, action, None, window, cx);
             });
         })
         .detach();

@@ -12,7 +12,9 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::types::AutoSwitchMode;
-use wraithgrid_usage::auto_switch::{decide_switch, next_account, peak_use, SwitchDecision};
+use wraithgrid_usage::auto_switch::{
+    decide_switch_in, next_account_in, peak_use, SwitchDecision, SwitchOrder,
+};
 use wraithgrid_usage::format::reset_label;
 
 use super::{Modal, Shell};
@@ -80,6 +82,14 @@ pub(super) struct AutoSwitchDialog {
 impl EventEmitter<SwitchAnswer> for AutoSwitchDialog {}
 
 impl Shell {
+    /// Settings → Switch order (`switchOrder`): the Accounts list, or most room left.
+    pub(super) fn switch_order(&self) -> SwitchOrder {
+        SwitchOrder::from_pref(wraithgrid_core::prefs::text(
+            &self.config().settings.prefs,
+            "switchOrder",
+        ))
+    }
+
     /// After a turn: at the account's limit, switch, ask, or say no account has room.
     pub(super) fn maybe_switch(
         &mut self,
@@ -100,13 +110,14 @@ impl Shell {
         let Some(from) = accounts.iter().find(|a| a.id == from_id) else {
             return;
         };
-        let decision = decide_switch(
+        let decision = decide_switch_in(
             &accounts,
             from,
             &self.limits,
             wraithgrid_usage::now_ms(),
             at,
             error.as_deref(),
+            self.switch_order(),
         );
         let ask = mode == AutoSwitchMode::Ask;
         let pane = pane_id.to_string();
@@ -343,7 +354,10 @@ impl Shell {
             _ => accounts
                 .iter()
                 .find(|a| a.id == ask.from_id)
-                .and_then(|from| next_account(&accounts, from, &self.limits, now, threshold))
+                .and_then(|from| {
+                    let order = self.switch_order();
+                    next_account_in(&accounts, from, &self.limits, now, threshold, order)
+                })
                 .map(|a| a.id.clone()),
         };
         match to {

@@ -13,6 +13,7 @@
 
 mod diff;
 mod footer;
+pub(crate) use footer::known_pr_number;
 mod history;
 mod review;
 mod rows;
@@ -983,10 +984,12 @@ impl ChangesPanel {
             .map(|b| {
                 let (raise, tx) = (p.raise, p.tx);
                 let pane = self.pane.as_ref().map(|p| p.id.clone()).unwrap_or_default();
+                let drawn = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>));
                 div()
                     .id("dp-branch")
                     .role(Role::Button)
                     .aria_label(format!("Branch {b}. Switch branch"))
+                    .relative()
                     .flex()
                     .items_center()
                     .gap(z(5.))
@@ -1001,10 +1004,20 @@ impl ChangesPanel {
                     .hover(move |s| s.bg(raise).text_color(tx))
                     .child(ui::icon("Branch", true, p.mu))
                     .child(div().min_w(px(0.)).truncate().child(b))
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                    .child({
+                        let drawn = drawn.clone();
+                        canvas(move |b, _, _| drawn.set(Some(b)), |_, _, _, _| {})
+                            .absolute()
+                            .size_full()
+                    })
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                         let pane = pane.clone();
+                        // The picker opens under the button (`DiffPanel.tsx`: r.left, r.bottom + 4).
+                        let at = drawn
+                            .get()
+                            .map_or(e.position(), |b| b.bottom_left() + point(px(0.), px(4.)));
                         this.with_shell_window(window, cx, move |s, window, cx| {
-                            s.changes_branches(pane, window, cx)
+                            s.changes_branches(pane, Some(at), window, cx)
                         });
                     }))
             });

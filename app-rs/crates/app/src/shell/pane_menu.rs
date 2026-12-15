@@ -11,7 +11,7 @@ use super::sidebar::pal;
 use super::top_bar::UtilAct;
 use super::{BtnKind, Shell};
 use crate::a11y::A11y as _;
-use crate::dialogs::PaletteAction;
+use crate::branch_picker::PickerMode;
 
 #[derive(Clone, Copy)]
 enum Act {
@@ -128,6 +128,8 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Switch branch… opens the picker where this menu was (`Pane.tsx`).
+        let menu_at = self.pane_menu.as_ref().map(|m| m.1);
         self.close_menus(cx);
         match act {
             Act::NewConversation => {
@@ -150,13 +152,13 @@ impl Shell {
                 self.show_changes(&pane_id, window, cx);
             }
             Act::SwitchBranch | Act::OpenBranch => {
-                self.focused = Some(pane_id);
-                let a = if matches!(act, Act::OpenBranch) {
-                    PaletteAction::OpenBranch
+                self.focused = Some(pane_id.clone());
+                let mode = if matches!(act, Act::OpenBranch) {
+                    PickerMode::Open
                 } else {
-                    PaletteAction::SwitchBranch
+                    PickerMode::Switch
                 };
-                self.palette_git(a, window, cx);
+                self.open_branches(pane_id, mode, menu_at, window, cx);
             }
             Act::Restart => self.restart_pane(pane_id, cx),
             Act::Close => self.request_close_pane(pane_id, cx),

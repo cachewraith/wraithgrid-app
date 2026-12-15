@@ -46,6 +46,24 @@ fn limits<const N: usize>(entries: [(&str, AccountLimits); N]) -> BTreeMap<Strin
 }
 
 #[test]
+fn switch_order_room_picks_the_least_used_with_room_and_keeps_the_list_order_on_ties() {
+    let accounts = [claude("a"), claude("b"), claude("c"), claude("d")];
+    let l = limits([("b", lim(0.6)), ("c", lim(0.1)), ("d", lim(0.1))]);
+    let id = |a: Option<&UsageAccount>| a.map(|a| a.id.clone());
+    let pick = |l: &BTreeMap<String, AccountLimits>, order| {
+        id(next_account_in(&accounts, &accounts[0], l, NOW, 95, order))
+    };
+    assert_eq!(pick(&l, SwitchOrder::List), Some("b".into()));
+    assert_eq!(pick(&l, SwitchOrder::Room), Some("c".into()));
+    // Past the threshold is never picked, whatever the order.
+    let full = limits([("b", lim(0.97)), ("c", lim(0.96)), ("d", lim(0.99))]);
+    assert_eq!(pick(&full, SwitchOrder::Room), None);
+    assert_eq!(SwitchOrder::from_pref("room"), SwitchOrder::Room);
+    assert_eq!(SwitchOrder::from_pref("list"), SwitchOrder::List);
+    assert_eq!(SwitchOrder::from_pref(""), SwitchOrder::List);
+}
+
+#[test]
 fn reads_the_fullest_live_window_a_window_past_its_reset_counts_0() {
     let pk = |pct, window| Some(PeakUse { pct, window });
     let later = NOW + 3_600_000;

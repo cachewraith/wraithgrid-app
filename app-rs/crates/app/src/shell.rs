@@ -165,6 +165,8 @@ pub struct Shell {
     /// Web preview panes' views (#74), made when first shown.
     previews: HashMap<String, Entity<crate::preview_view::PreviewView>>,
     focused: Option<String>,
+    /// The pane under the pointer (`hoverPaneId`): the sidebar's Usage block follows it.
+    hover_pane: Option<String>,
     /// The pane shown alone (Zoom pane), until toggled back to the grid.
     zoomed: Option<String>,
     /// Where each split and pane was drawn last frame, for divider drags and focus moves.
@@ -308,6 +310,7 @@ impl Shell {
             close_focus_pending: false,
             previews: HashMap::new(),
             focused: None,
+            hover_pane: None,
             zoomed: None,
             split_bounds: Rc::default(),
             pane_bounds: Rc::default(),
@@ -4691,6 +4694,16 @@ impl Shell {
             .overflow_hidden()
             .bg(p.bg)
             .when(dragging, |d| d.opacity(0.6))
+            .on_hover(cx.listener({
+                let id = pane.id.clone();
+                move |this, on: &bool, _, cx| {
+                    let now = this.hover_pane.as_deref() == Some(id.as_str());
+                    if *on != now {
+                        this.hover_pane = on.then(|| id.clone());
+                        cx.notify();
+                    }
+                }
+            }))
             // A click anywhere in the pane focuses it (`onMouseDownCapture`).
             .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
                 if this.focused.as_deref() != Some(focus_id.as_str()) {
@@ -5233,6 +5246,68 @@ impl Shell {
             |d, t| d.bg(hsla(0., 0., 0., 0.45 * t)),
         )
     }
+
+    /// The branch picker as a popover (`.cm.bp`, `BranchPicker.tsx`): over a clear scrim, at
+    /// the button or menu it came from and kept 8px inside the window; from the palette,
+    /// centred 80px from the top.
+    fn branch_popover(
+        &self,
+        picker: AnyElement,
+        at: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let size = window.viewport_size();
+        // `.cm.bp` is 360px; the list keeps 360px of height free below `at`.
+        let w = px(360.);
+        let edge = px(8.);
+        let pos = match at {
+            Some(at) => point(
+                at.x.min(size.width - w - edge).max(edge),
+                at.y.min(size.height - px(360.) - edge).max(edge),
+            ),
+            None => point(((size.width - w) / 2.).max(edge), px(80.)),
+        };
+        div()
+            .child(
+                deferred(
+                    anchored().position(point(px(0.), px(0.))).child(
+                        div()
+                            .id("branch-scrim")
+                            .occlude()
+                            .w(size.width)
+                            .h(size.height)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| this.close_modal(window, cx)),
+                            ),
+                    ),
+                )
+                .with_priority(2),
+            )
+            .child(
+                deferred(
+                    anchored()
+                        .position(pos)
+                        .snap_to_window_with_margin(edge)
+                        .child(
+                            div()
+                                .occlude()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                // `refresh-pop`: menus fade in and rise 4px over 130ms.
+                                .child(crate::motion::rise(
+                                    div().child(picker),
+                                    "branch-pop",
+                                    130,
+                                    4.,
+                                    crate::motion::glide_ease(),
+                                )),
+                        ),
+                )
+                .with_priority(3),
+            )
+            .into_any_element()
+    }
 }
 
 impl Render for Shell {
@@ -5349,6 +5424,11 @@ impl Render for Shell {
             .clone()
             .filter(|_| self.side_view() == "grid")
             .map(|panel| self.changes_panel(panel, cx));
+        // The branch picker is a popover, not a dialog over a dimmed window.
+        let branch_at = match &self.modal {
+            Some(Modal::Branches(_, at)) => Some(*at),
+            _ => None,
+        };
         let modal: Option<AnyElement> = self.modal.as_ref().map(|m| match m {
             Modal::NewPane(d) => d.clone().into_any_element(),
             Modal::Palette(p) => p.clone().into_any_element(),
@@ -5359,7 +5439,7 @@ impl Render for Shell {
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
             Modal::Choice(d) => d.clone().into_any_element(),
-            Modal::Branches(d) => d.clone().into_any_element(),
+            Modal::Branches(d, _) => d.clone().into_any_element(),
             Modal::RemoveWorktree(d) => d.clone().into_any_element(),
             Modal::Shortcuts(s) => s.clone().into_any_element(),
             Modal::Login(d) => d.clone().into_any_element(),
@@ -5521,7 +5601,12 @@ impl Render for Shell {
             .children(drag_ghost)
             .children(badge)
             .children(toasts)
-            .when_some(modal, |d, modal| d.child(self.modal_overlay(modal, cx)))
+            .when_some(modal, |d, modal| {
+                d.child(match branch_at {
+                    Some(at) => self.branch_popover(modal, at, window, cx),
+                    None => self.modal_overlay(modal, cx),
+                })
+            })
             .children(self.web_request_dialog(cx))
             .children(bench::frame_probe())
             .into_any_element()
@@ -5667,10 +5752,17 @@ impl Shell {
     pub(crate) fn changes_branches(
         &mut self,
         pane: String,
+        at: Option<Point<Pixels>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_branches(pane, crate::branch_picker::PickerMode::Switch, window, cx);
+        self.open_branches(
+            pane,
+            crate::branch_picker::PickerMode::Switch,
+            at,
+            window,
+            cx,
+        );
     }
 
     /// Start a chat (Issues): a new chat in the pane's project, the prompt in its box, not
@@ -5877,7 +5969,11 @@ enum Modal {
     NewProject(Entity<NewProjectDialog>),
     Project(Entity<ProjectDialog>),
     Choice(Entity<ChoiceDialog>),
-    Branches(Entity<crate::branch_picker::BranchPicker>),
+    /// The branch picker, a popover at a point (or near the top, from the palette).
+    Branches(
+        Entity<crate::branch_picker::BranchPicker>,
+        Option<Point<Pixels>>,
+    ),
     RemoveWorktree(Entity<git_button::RemoveWorktreeDialog>),
     Shortcuts(Entity<ShortcutsSheet>),
     Login(Entity<crate::login_dialog::LoginDialog>),
@@ -6036,8 +6132,9 @@ impl Shell {
         let accounts = self.usage_accounts();
         let from = accounts.iter().find(|a| a.id == job.account_id);
         let threshold = c.settings.auto_switch_at;
+        let order = self.switch_order();
         let switch_to = from.and_then(|f| {
-            wraithgrid_usage::auto_switch::next_account(&accounts, f, &self.limits, now, threshold)
+            wraithgrid_usage::next_account_in(&accounts, f, &self.limits, now, threshold, order)
         });
         let at_limit =
             wraithgrid_usage::auto_switch::peak_use(self.limits.get(&job.account_id), now)

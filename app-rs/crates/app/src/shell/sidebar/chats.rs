@@ -366,7 +366,7 @@ impl Shell {
     }
 
     /// `.sec-hd` above the projects: "Pinned", "Working (2)".
-    fn places_heading(&self, label: String, p: &Pal) -> Div {
+    fn places_heading(&self, label: String, color: Hsla) -> Div {
         div()
             .h(z(26.))
             .mb(px(1.))
@@ -374,10 +374,10 @@ impl Shell {
             .items_center()
             .pl(z(8.))
             .pr(z(4.))
-            // `.sec-hd`: 12px, 500, faint.
+            // `.sec-hd`: 12px, 500, faint (muted in the lane layout).
             .text_size(z(12.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(p.fa)
+            .text_color(color)
             .child(label)
     }
 
@@ -386,6 +386,8 @@ impl Shell {
     /// project's groups instead.
     pub(super) fn side_pins(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = pal(cx);
+        let lane = self.side_lane(cx);
+        let sec = if lane { p.mu } else { p.fa };
         let now = wraithgrid_usage::now_ms();
         let c = self.config().clone();
         let mut out = vec![];
@@ -412,7 +414,7 @@ impl Shell {
                 .iter()
                 .map(|(pane, w)| self.chat_row(pane, w, true, ChatPlace::Main, cx))
                 .collect();
-            out.push(self.places_heading("Pinned".into(), &p).into_any_element());
+            out.push(self.places_heading("Pinned".into(), sec).into_any_element());
             out.push(section(rows).into_any_element());
         }
         if wraithgrid_core::prefs::flag(&c.settings.prefs, "workingSection") {
@@ -428,7 +430,7 @@ impl Shell {
                     .map(|(pane, w)| self.chat_row(pane, w, true, ChatPlace::Main, cx))
                     .collect();
                 out.push(
-                    self.places_heading(format!("Working ({})", busy.len()), &p)
+                    self.places_heading(format!("Working ({})", busy.len()), sec)
                         .into_any_element(),
                 );
                 out.push(section(rows).into_any_element());
@@ -603,6 +605,9 @@ impl Shell {
         let p = pal(cx);
         let now = wraithgrid_usage::now_ms();
         let style = self.sidebar_style();
+        // The lane layout (`lane.css`): list rows at 13px, fills 8% / 11%.
+        let lane = self.side_lane(cx);
+        let (hover_a, on_a) = row_fills(lane);
         // From the keyboard (#231): the row and its buttons are Tab stops; focus anywhere in
         // the row shows the buttons, Shift+F10 or the Menu key opens its menu under it.
         let (wrap_focus, row_focus) = self
@@ -801,12 +806,12 @@ impl Shell {
                     .items_center()
                     .gap(z(9.))
                     .rounded(z(7.))
-                    .text_size(z(13.5))
+                    .text_size(z(if lane { 13. } else { 13.5 }))
                     .text_color(if on { p.tx } else { p.mu })
                     .when(on, |d| {
-                        d.font_weight(FontWeight::MEDIUM).bg(p.tx.opacity(0.09))
+                        d.font_weight(FontWeight::MEDIUM).bg(p.tx.opacity(on_a))
                     })
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(0.055)))
+                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(hover_a)))
                     .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
                     .map(|d| {
                         if on || menu_open {
@@ -816,7 +821,7 @@ impl Shell {
                                 d,
                                 format!("side-row-{}", pane.id),
                                 None,
-                                p.tx.opacity(0.055),
+                                p.tx.opacity(hover_a),
                             )
                         }
                     })
@@ -857,9 +862,9 @@ impl Shell {
                     .text_size(z(13.))
                     .text_color(if on { p.tx } else { p.mu })
                     .when(on, |d| {
-                        d.font_weight(FontWeight::SEMIBOLD).bg(p.tx.opacity(0.09))
+                        d.font_weight(FontWeight::SEMIBOLD).bg(p.tx.opacity(on_a))
                     })
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(0.055)))
+                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(hover_a)))
                     .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
                     .map(|d| {
                         if on || menu_open {
@@ -869,7 +874,7 @@ impl Shell {
                                 d,
                                 format!("side-row-{}", pane.id),
                                 None,
-                                p.tx.opacity(0.055),
+                                p.tx.opacity(hover_a),
                             )
                         }
                     })
@@ -948,7 +953,12 @@ impl Shell {
                             .spread_radius(px(-4.)),
                     ]
                 };
-                let detail = card_detail(status, exit, branch.as_deref(), changed, None);
+                // A pull request made in Changes this session (`knownPrNumber`).
+                let pr = crate::changes::known_pr_number(
+                    &resolve_user_path(&pane.cwd, &home_dir()),
+                    branch.as_deref(),
+                );
+                let detail = card_detail(status, exit, branch.as_deref(), changed, pr);
                 let hover_pad = shown as f32 * 25. - 4.;
                 let line3 = div()
                     .h(z(16.))

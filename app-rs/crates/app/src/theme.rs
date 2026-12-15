@@ -114,6 +114,21 @@ pub fn density(cx: &App) -> f32 {
     cx.try_global::<Density>().map_or(1., |d| d.0)
 }
 
+/// The drawn theme's own chat layout is the lane one (`style.layout: 'lane'`: Carbon).
+#[derive(Clone, Copy)]
+pub struct ThemeLane(pub bool);
+
+impl Global for ThemeLane {}
+
+/// `data-layout='lane'` (`App.tsx`): Appearance → Chat layout, "From theme" taking the theme's.
+pub fn lane_layout(chat_layout: &str, cx: &App) -> bool {
+    match chat_layout {
+        "lane" => true,
+        "classic" => false,
+        _ => cx.try_global::<ThemeLane>().is_some_and(|l| l.0),
+    }
+}
+
 /// `--fa`: the faint text (times, labels, quiet icons) under `--mu`.
 pub fn faint(cx: &App) -> Hsla {
     chat_colors(cx).faint
@@ -204,6 +219,9 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
     });
     cx.set_global(AccentColor(hsla(c.accent_fill)));
     cx.set_global(Density(r.style.density_scale));
+    cx.set_global(ThemeLane(
+        r.drawn.style.as_ref().and_then(|s| s.layout) == Some(wraithgrid_themes::ThemeLayout::Lane),
+    ));
     crate::motion::set_theme_motion(r.style.motion);
     cx.set_global(ChatColors {
         user_bubble: hsla(c.user_bubble),
