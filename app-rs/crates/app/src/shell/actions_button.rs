@@ -83,6 +83,9 @@ impl Shell {
         });
         let bounds = self.actions_menu.bounds.clone();
         let tip = "Run a project action in a new terminal";
+        // A lone chat's header at 1040px or less keeps the icon; its name is in the tooltip
+        // (refresh.css `.ph.solo .top-act .top-git-b`, #232).
+        let words = !(solo && super::layout_menu::solo_parts(self.solo_width(window)).0);
         Some(
             // `.top-git.top-act` (parts.css): as the Git button, the Terminal icon and "Actions".
             div()
@@ -108,12 +111,14 @@ impl Shell {
                 .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
                 .child(bounds_probe(self.actions_menu.bounds.clone()))
                 .child(small(Glyph::Terminal, p.mu, p.bg))
-                .child(
-                    div()
-                        .font_family(crate::fonts::UI)
-                        .text_size(z(13.))
-                        .child("Actions"),
-                )
+                .when(words, |d| {
+                    d.child(
+                        div()
+                            .font_family(crate::fonts::UI)
+                            .text_size(z(13.))
+                            .child("Actions"),
+                    )
+                })
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     if open {
                         this.close_menus(cx);

@@ -4,7 +4,9 @@
 //! dialog (`add.rs`). The view says what the user asked for; the window changes the config,
 //! reports errors back and hands the saved config in again (`sync`).
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -13,6 +15,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::a11y::A11y as _;
 use crate::settings::screen::{
     self as ui, button, dialog_body, dialog_foot, dialog_head, dialog_layer, fa, field, hair, ic,
     icon_button, initial, menu_layer, mu, provider_logo, z, Btn, MenuItem,
@@ -24,6 +27,18 @@ use wraithgrid_core::types::ACCOUNT_COLORS;
 mod add;
 mod folders;
 pub use folders::FolderOp;
+
+/// An account's and a folder's longest name (`maxLength={64}`, UTF-16 units as the field
+/// counts them).
+const NAME_MAX: usize = 64;
+
+/// Whether a name typed so far fits `NAME_MAX`.
+fn within_name_max(text: &str) -> bool {
+    text.encode_utf16().count() <= NAME_MAX
+}
+
+/// How long Copy shows its tick (`CopyButton`).
+const COPIED_MS: u64 = 1200;
 
 pub enum AccountsEvent {
     Add {
@@ -227,6 +242,13 @@ pub struct AccountsView {
     pub error: Option<String>,
     folders: folders::Folders,
     add_from_env: bool,
+    /// The details' Copy shows a tick until this ends.
+    copied: Option<Task<()>>,
+    /// The details' Folder select's list is open.
+    folder_open: bool,
+    /// The row being dragged (its place stays empty) and the rows' width as last drawn.
+    drag_id: Rc<RefCell<Option<String>>>,
+    row_w: Rc<Cell<Pixels>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -249,6 +271,10 @@ impl AccountsView {
             error: None,
             folders: folders::Folders::default(),
             add_from_env: false,
+            copied: None,
+            folder_open: false,
+            drag_id: Rc::new(RefCell::new(None)),
+            row_w: Rc::new(Cell::new(px(0.))),
             _subscriptions: vec![],
         }
     }
@@ -347,6 +373,8 @@ impl AccountsView {
     fn select(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = id.clone();
         self.name_error = None;
+        self.folder_open = false;
+        self.copied = None;
         self.name =
             id.and_then(|id| {
                 let a = self.config.account(&id)?;
@@ -354,6 +382,7 @@ impl AccountsView {
                     InputState::new(window, cx)
                         .placeholder("Name")
                         .default_value(a.name.clone())
+                        .validate(|t, _| within_name_max(t))
                 });
                 let aid = id.clone();
                 let sub =
@@ -710,12 +739,34 @@ impl AccountsView {
         let drag = folders::AccountDrag {
             id: a.id.clone(),
             name: a.name.clone(),
+            line: login_line(self.info.get(&a.id)),
+            cli: a.cli,
+            signed_in: a.signed_in,
+            panes: panes_of(&self.config, &a.id),
+            width: self.row_w.get(),
         };
+        // While it is carried the row itself moves (the drag view); its place stays empty.
+        let carried =
+            cx.has_active_drag() && self.drag_id.borrow().as_deref() == Some(a.id.as_str());
+        let slot = self.drag_id.clone();
+        let ring = theme.ring;
         div()
             .id(SharedString::from(format!("acc-row-{}", a.id)))
             .role(Role::Row)
             .aria_label(a.name.clone())
             .aria_selected(selected)
+            // A Tab stop; Enter selects it (`tabIndex={0}`, `.acc-tr:focus-visible`).
+            .tab_index(0)
+            .focus_visible(move |s| {
+                s.shadow(vec![BoxShadow {
+                    color: ring,
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(1.),
+                    inset: true,
+                }])
+            })
+            .when(carried, |d| d.opacity(0.))
             .min_h(z(52.))
             .px(z(8.))
             .py(z(8.))
@@ -736,8 +787,9 @@ impl AccountsView {
                 ],
                 Some(acts),
             ))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                let next = (this.selected.as_ref() != Some(&sel_id)).then(|| sel_id.clone());
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                let next = (e.is_keyboard() || this.selected.as_ref() != Some(&sel_id))
+                    .then(|| sel_id.clone());
                 this.select(next, window, cx)
             }))
             .on_mouse_down(
@@ -747,7 +799,10 @@ impl AccountsView {
                     cx.notify();
                 }),
             )
-            .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
+            .on_drag(drag, move |d, _, _, cx| {
+                *slot.borrow_mut() = Some(d.id.clone());
+                cx.new(|_| d.clone())
+            })
             .text_color(theme.foreground)
             .into_any_element()
     }
@@ -819,12 +874,19 @@ impl AccountsView {
                 .collect();
             groups.push(self.group(None, rows, head, first_group, cx));
         }
+        let row_w = self.row_w.clone();
         div()
             .id("acc-tbl")
             .role(Role::Table)
             .aria_label("Accounts")
+            .relative()
             .flex()
             .flex_col()
+            .child(
+                canvas(move |b, _, _| row_w.set(b.size.width), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
             .child(head)
             .children(groups)
             .when(filtering && shown.is_empty(), |d| {
@@ -911,7 +973,7 @@ impl AccountsView {
     }
 
     /// The selected account's details (`Details`).
-    fn details(&self, a: &Account, cx: &mut Context<Self>) -> AnyElement {
+    fn details(&self, a: &Account, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let info = self.info.get(&a.id).cloned().unwrap_or_default();
         let faint = fa(cx);
@@ -927,69 +989,69 @@ impl AccountsView {
         let sep = || div().h(px(1.)).bg(line);
         let status = self.status_cell(a, true, cx);
         let (pane_id, login_id, rm_id) = (a.id.clone(), a.id.clone(), a.id.clone());
-        let colors = ACCOUNT_COLORS.iter().map(|(name, value)| {
-            let on = a.color.eq_ignore_ascii_case(value);
-            let (id, value) = (a.id.clone(), value.to_string());
-            let c = crate::shell::parse_hex(&value).unwrap_or(theme.primary);
-            div()
-                .id(SharedString::from(format!("acc-color-{name}")))
-                .role(Role::RadioButton)
-                .aria_label(*name)
-                .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .size(z(24.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .border_2()
-                .border_color(if on {
-                    theme.foreground.opacity(0.6)
-                } else {
-                    transparent_black()
-                })
-                .child(
-                    div()
-                        .size(z(18.))
-                        .rounded_full()
-                        .bg(c)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(on, |d| d.child(ic("Check", 12., white()))),
-                )
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.emit(AccountsEvent::Color {
-                        id: id.clone(),
-                        color: value.clone(),
+        let colors = ACCOUNT_COLORS
+            .iter()
+            .map(|(name, value)| {
+                let on = a.color.eq_ignore_ascii_case(value);
+                let (id, value) = (a.id.clone(), value.to_string());
+                let c = crate::shell::parse_hex(&value).unwrap_or(theme.primary);
+                // `.cpick .c`: a 24px square, radius 6, ringed in `--tx` when picked, a dark tick.
+                div()
+                    .id(SharedString::from(format!("acc-color-{name}")))
+                    .role(Role::RadioButton)
+                    .aria_label(*name)
+                    .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                    .size(z(24.))
+                    .rounded(z(6.))
+                    .bg(c)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .border_2()
+                    .border_color(if on {
+                        theme.foreground
+                    } else {
+                        transparent_black()
                     })
-                }))
-        });
+                    .when(on, |d| d.child(ic("Check", 14., rgb(0x0a0a12).into())))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(AccountsEvent::Color {
+                            id: id.clone(),
+                            color: value.clone(),
+                        })
+                    }))
+            })
+            .collect::<Vec<_>>();
         let folders = &self.config.account_folders;
+        // `select.inpt`: "No folder" first, then the folders.
         let folder_pick = (!folders.is_empty()).then(|| {
-            let mut opts: Vec<(Option<String>, String)> = vec![(None, "No folder".into())];
-            opts.extend(folders.iter().map(|f| (Some(f.id.clone()), f.name.clone())));
+            let mut ids: Vec<Option<String>> = vec![None];
+            ids.extend(folders.iter().map(|f| Some(f.id.clone())));
+            let mut names = vec!["No folder".to_string()];
+            names.extend(folders.iter().map(|f| f.name.clone()));
+            let current = ids.iter().position(|f| *f == a.folder_id);
+            let id = a.id.clone();
             div()
                 .flex()
                 .flex_col()
                 .gap(z(6.))
                 .child(ui::label("Folder", cx))
-                .child(div().flex().flex_wrap().gap(z(4.)).children(
-                    opts.into_iter().enumerate().map(|(i, (fid, name))| {
-                        let id = a.id.clone();
-                        ui::seg_button(
-                            SharedString::from(format!("acc-det-f-{i}")),
-                            name,
-                            fid == a.folder_id,
-                            cx,
-                        )
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(AccountsEvent::Folder(FolderOp::Move(
-                                id.clone(),
-                                fid.clone(),
-                            )))
-                        }))
-                    }),
+                .child(crate::select::select(
+                    "acc-det-folder",
+                    "Folder",
+                    names,
+                    current,
+                    self.folder_open,
+                    |this: &mut Self, open, _| this.folder_open = open,
+                    move |_, i, cx| {
+                        cx.emit(AccountsEvent::Folder(FolderOp::Move(
+                            id.clone(),
+                            ids.get(i).cloned().flatten(),
+                        )))
+                    },
+                    window,
+                    cx,
                 ))
         });
         let dir = a.config_dir.clone();
@@ -1111,7 +1173,25 @@ impl AccountsView {
                         .flex_col()
                         .gap(z(6.))
                         .child(ui::label("Name", cx))
-                        .child(field(&input, None, 34., cx))
+                        // Esc puts the name back (`:501`), and leaves the page open.
+                        .child(
+                            div()
+                                .capture_key_down(cx.listener({
+                                    let input = input.clone();
+                                    let name = a.name.clone();
+                                    move |this, e: &KeyDownEvent, window, cx| {
+                                        if e.keystroke.key != "escape" {
+                                            return;
+                                        }
+                                        cx.stop_propagation();
+                                        this.name_error = None;
+                                        let name = name.clone();
+                                        input.update(cx, |i, cx| i.set_value(name, window, cx));
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(field(&input, None, 34., cx)),
+                        )
                         .when_some(self.name_error.clone(), |d, e| {
                             d.child(ui::err_line("acc-det-name-err", e, cx))
                         }),
@@ -1123,7 +1203,15 @@ impl AccountsView {
                     .flex_col()
                     .gap(z(6.))
                     .child(ui::label("Color", cx))
-                    .child(div().flex().flex_wrap().gap(z(6.)).children(colors)),
+                    .child(
+                        div()
+                            .min_h(z(34.))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(z(8.))
+                            .children(colors),
+                    ),
             )
             .children(folder_pick)
             .child(sep())
@@ -1143,13 +1231,41 @@ impl AccountsView {
                             .text_color(mu(cx))
                             .child(dir),
                     )
-                    .child(
-                        icon_button("acc-det-copy", "Copy", "Copy path", 24., cx)
+                    .child({
+                        // `CopyButton`: a tick in `--ok` for a moment once copied.
+                        let copied = self.copied.is_some();
+                        let f2 = ui::fill2(cx);
+                        div()
+                            .id("acc-det-copy")
+                            .a11y_button("Copy path")
+                            .flex_none()
+                            .size(z(24.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(z(8.))
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(f2))
+                            .child(if copied {
+                                ic("Check", 13., theme.success)
+                            } else {
+                                ic("Copy", 13., mu(cx))
+                            })
                             .tooltip(|window, cx| Tooltip::new("Copy path").build(window, cx))
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copy_dir.clone()))
-                            })),
-                    )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_dir.clone()));
+                                this.copied = Some(cx.spawn(async move |this, cx| {
+                                    cx.background_executor()
+                                        .timer(std::time::Duration::from_millis(COPIED_MS))
+                                        .await;
+                                    let _ = this.update(cx, |this, cx| {
+                                        this.copied = None;
+                                        cx.notify();
+                                    });
+                                }));
+                                cx.notify();
+                            }))
+                    })
                     .child(
                         icon_button("acc-det-reveal", "Folder", "Show in file manager", 24., cx)
                             .tooltip(|window, cx| {
@@ -1406,7 +1522,7 @@ impl Render for AccountsView {
             .as_ref()
             .and_then(|id| self.config.account(id))
             .cloned();
-        let details = current.map(|a| self.details(&a, cx));
+        let details = current.map(|a| self.details(&a, window, cx));
         let with_det = details.is_some();
         let menu = self.row_menu_layer(window, cx);
         let folder_menu = self.folder_menu_layer(window, cx);
@@ -1415,12 +1531,18 @@ impl Render for AccountsView {
         ui::page(
             "accounts",
             if with_det { 1120. } else { 760. },
+            // The details stay in view while the table scrolls (`.acc-det { position:
+            // sticky; top: 0 }`).
             div()
                 .flex()
-                .items_start()
                 .gap(z(28.))
-                .child(main)
-                .children(details),
+                .child(main.self_start())
+                .children(details.map(|d| {
+                    crate::sticky::sticky(z(0.), d)
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                })),
         )
         .track_focus(&self.focus)
         .text_color(cx.theme().foreground)
@@ -1430,6 +1552,9 @@ impl Render for AccountsView {
             }
             cx.stop_propagation();
             if this.menu.take().is_some() || this.folders.close_menu() {
+                return cx.notify();
+            }
+            if std::mem::take(&mut this.folder_open) {
                 return cx.notify();
             }
             if this.removing.take().is_some() {
@@ -1498,6 +1623,16 @@ mod tests {
         assert_eq!(ids("example", None), vec!["b"]);
         assert_eq!(ids("", Some(AgentCli::Claude)), vec!["a"]);
         assert!(ids("nothing", None).is_empty());
+    }
+
+    #[test]
+    fn names_stop_at_64_utf16_units() {
+        assert!(within_name_max(""));
+        assert!(within_name_max(&"a".repeat(64)));
+        assert!(!within_name_max(&"a".repeat(65)));
+        // An emoji is two units, as the 2.16 field counts it.
+        assert!(within_name_max(&"😀".repeat(32)));
+        assert!(!within_name_max(&format!("{}a", "😀".repeat(32))));
     }
 
     #[test]

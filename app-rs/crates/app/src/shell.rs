@@ -66,6 +66,7 @@ mod grid_motion;
 mod handoff;
 mod icons;
 mod later;
+mod layout_menu;
 mod links;
 mod live_bars;
 mod mac_lights;
@@ -80,6 +81,7 @@ mod running;
 mod sidebar;
 mod status_bar;
 mod team;
+mod team_dialog;
 mod toasts;
 mod top_bar;
 mod tray;
@@ -98,6 +100,8 @@ const SOLO_ROW: f32 = 46.0;
 /// corner (`--sheet-r`).
 const PANEL_GAP: f32 = 6.0;
 const PANEL_R: f32 = 12.0;
+/// An edge resizer's hit area (`.side-resize::before`: the 6px gap and 4px each side).
+const RESIZE_HIT: f32 = 14.0;
 /// Split panes keep at least this much room when a divider is dragged.
 const MIN_COL_PX: f32 = 180.0;
 const MIN_ROW_PX: f32 = 110.0;
@@ -206,6 +210,7 @@ pub struct Shell {
     git_menu: Option<git_button::GitMenu>,
     /// The Actions button's menu, while open (#226).
     actions_menu: actions_button::ActionsMenu,
+    layout_menu: layout_menu::LayoutMenu,
     sidebar: sidebar::SidebarState,
     /// F6's areas without a view of their own (#231).
     areas: areas::Areas,
@@ -348,6 +353,7 @@ impl Shell {
             git_heads: HashMap::new(),
             git_menu: None,
             actions_menu: Default::default(),
+            layout_menu: Default::default(),
             sidebar: Default::default(),
             areas: Default::default(),
             usage: Arc::new(std::sync::Mutex::new(
@@ -643,7 +649,11 @@ impl Shell {
         }
         if let Some(view) = self.mods_view.clone() {
             let config = self.store.get().clone();
-            view.update(cx, |v, cx| v.set_config(config, cx));
+            let (cols, hint) = (self.claude_pane_cols(cx), self.hint(ShortcutId::ToggleZoom));
+            view.update(cx, |v, cx| {
+                v.set_config(config, cx);
+                v.set_panes(cols, hint, cx);
+            });
         }
         self.refresh_project_view(cx);
         self.refresh_chat_later(cx);
@@ -2012,6 +2022,26 @@ impl Shell {
         cx.notify();
     }
 
+    /// Mods' "Room for mod panes": the running claude terminals' widths in columns.
+    fn claude_pane_cols(&self, cx: &App) -> Vec<usize> {
+        let c = self.config();
+        c.workspaces
+            .iter()
+            .flat_map(|w| &w.panes)
+            .filter(|p| {
+                !p.shell
+                    && p.account_id
+                        .as_deref()
+                        .and_then(|a| c.account(a))
+                        .is_some_and(|a| a.cli == AgentCli::Claude)
+            })
+            .filter_map(|p| self.terminals.get(&p.id))
+            .map(|t| t.read(cx))
+            .filter(|t| t.ended().is_none() && t.cols() > 0)
+            .map(|t| t.cols())
+            .collect()
+    }
+
     fn open_mods(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return;
@@ -2025,6 +2055,8 @@ impl Shell {
         };
         let config = self.config().clone();
         let view = cx.new(|cx| ModsView::new(config, cx));
+        let (cols, hint) = (self.claude_pane_cols(cx), self.hint(ShortcutId::ToggleZoom));
+        view.update(cx, |v, cx| v.set_panes(cols, hint, cx));
         cx.subscribe_in(
             &view,
             window,
@@ -3866,6 +3898,27 @@ impl Shell {
             .unwrap_or_default()
     }
 
+    /// `:root[data-panes='cards']` with a pane on screen and no page over the grid: the panes
+    /// (and Changes) lift off the window as cards instead of sharing one sheet (#232).
+    fn cards_on(&self, _cx: &App) -> bool {
+        let c = self.config();
+        if wraithgrid_core::prefs::text(&c.settings.prefs, "paneStyle") != "cards" {
+            return false;
+        }
+        let page = self.settings_view.is_some()
+            || self.accounts_view.is_some()
+            || self.usage_view.is_some()
+            || self.mods_view.is_some()
+            || self.scheduled_view.is_some()
+            || self.project_view.is_some()
+            || self.running.view.is_some()
+            || self.race_view.is_some()
+            || self.blocked.is_some();
+        let ws = c.active();
+        let ids: Vec<String> = ws.panes.iter().map(|p| p.id.clone()).collect();
+        !page && !pane_ids(shown_layout(ws.layout.as_ref(), &ids).as_ref()).is_empty()
+    }
+
     fn grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // React keeps the grid mounted under a page: its chats start (and run) behind it.
         self.start_hidden_chats(window, cx);
@@ -4058,6 +4111,7 @@ impl Shell {
             } => {
                 let p = sidebar::pal(cx);
                 let row = *dir == SplitDir::Row;
+                let cards = self.cards_on(cx);
                 let mut container = div().size_full().flex().relative();
                 container = if row {
                     container.flex_row()
@@ -4084,11 +4138,20 @@ impl Shell {
                             .as_ref()
                             .is_some_and(|d| d.path == path && d.index == i - 1);
                         let hair = p.tx.opacity(0.08);
+                        // Cards: an 8px gap between the cards, no hairline.
+                        let (gap, hair) = if cards {
+                            (
+                                z(8.).to_pixels(window.rem_size()),
+                                gpui_kit::transparent_black(),
+                            )
+                        } else {
+                            (px(1.), hair)
+                        };
                         let handle = div()
                             .relative()
                             .flex_shrink_0()
-                            .when(row, |d| d.w(px(1.)).h_full())
-                            .when(!row, |d| d.h(px(1.)).w_full())
+                            .when(row, |d| d.w(gap).h_full())
+                            .when(!row, |d| d.h(gap).w_full())
                             .child(
                                 div()
                                     .absolute()
@@ -4106,14 +4169,14 @@ impl Shell {
                                         d.top_0()
                                             .bottom_0()
                                             .left(px(-1.))
-                                            .w(px(3.))
+                                            .w(gap + px(2.))
                                             .cursor_col_resize()
                                     })
                                     .when(!row, |d| {
                                         d.left_0()
                                             .right_0()
                                             .top(px(-1.))
-                                            .h(px(3.))
+                                            .h(gap + px(2.))
                                             .cursor_row_resize()
                                     })
                                     .group(SharedString::from(format!("sep-{path:?}-{i}")))
@@ -4695,9 +4758,12 @@ impl Shell {
             if ended.is_none() {
                 self.ended_at.remove(&pane.id);
             }
+            // `.term-host.dim`: an ended terminal fades back behind its bar.
+            let dim = ended.is_some();
             ended_text = ended;
             div()
                 .size_full()
+                .when(dim, |d| d.opacity(0.4))
                 .child(body_of(view.into()))
                 .into_any_element()
         };
@@ -4713,6 +4779,11 @@ impl Shell {
             .as_ref()
             .is_some_and(|d| d.active && d.pane_id == pane.id);
         let focus_id = pane.id.clone();
+        // `paneStyle: cards` (refresh.css): each pane its own rounded card on a 1px edge,
+        // the focused one's edge in `--fa`.
+        let card = self.cards_on(cx);
+        let solo = self.solo_pane().as_deref() == Some(pane.id.as_str());
+        let focused = self.focused.as_deref() == Some(pane.id.as_str());
         div()
             .id(SharedString::from(format!("pane-{}", pane.id)))
             .relative()
@@ -4721,7 +4792,34 @@ impl Shell {
             .flex_col()
             .overflow_hidden()
             .bg(p.bg)
-            .when(dragging, |d| d.opacity(0.6))
+            .when(card, |d| {
+                d.rounded(z(PANEL_R))
+                    .border_1()
+                    .border_color(if focused && !solo {
+                        p.fa
+                    } else {
+                        p.tx.opacity(0.1)
+                    })
+            })
+            // `.pane.dragging`: lifted while it is carried onto another pane.
+            .when(dragging, |d| {
+                d.opacity(0.92).rounded(z(PANEL_R)).shadow(vec![
+                    BoxShadow {
+                        color: p.tx.opacity(0.1),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(1.),
+                        inset: false,
+                    },
+                    BoxShadow {
+                        color: hsla(0., 0., 0., 0.45),
+                        offset: point(px(0.), px(20.)),
+                        blur_radius: px(46.),
+                        spread_radius: px(-18.),
+                        inset: false,
+                    },
+                ])
+            })
             // A click anywhere in the pane focuses it (`onMouseDownCapture`).
             .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
                 if this.focused.as_deref() != Some(focus_id.as_str()) {
@@ -4745,13 +4843,21 @@ impl Shell {
                     .min_h(px(0.))
                     .overflow_hidden()
                     .child(body)
-                    .children(banner)
                     .children(exited_bar)
                     .children(confirm),
             )
-            // The drop target while another pane is dragged over it: an inset accent line.
+            // `.pbanner`: 46px from the pane's top, over its header's bottom edge.
+            .children(banner)
+            // `.pane.drop-target`: an inset 1.5px `--fa` line on the sheet's radius.
             .when(drop_here, |d| {
-                d.child(div().absolute().inset_0().border_2().border_color(p.acc))
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(z(PANEL_R))
+                        .border(px(1.5))
+                        .border_color(p.fa),
+                )
             })
             .into_any_element()
     }
@@ -4859,9 +4965,17 @@ impl Shell {
             .when(!solo && !menu_open, |d| {
                 d.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.))
             })
+            // Narrow (#232): the presets fold into the Layout menu, then words go.
             .when(solo, |d| {
-                d.child(self.layout_presets(false, cx))
-                    .child(self.usage_pill(cx))
+                let (menu, words) = layout_menu::solo_parts(self.solo_width(window));
+                d.map(|d| {
+                    if menu {
+                        d.child(self.layout_menu_button(words, window, cx))
+                    } else {
+                        d.child(self.layout_presets(false, true, cx))
+                    }
+                })
+                .child(self.usage_pill(words, cx))
             })
             // A chat's terminal drawer (#207): shown or not.
             .when(chat, |d| {
@@ -5382,6 +5496,7 @@ impl Render for Shell {
             .clone()
             .filter(|_| self.side_view() == "grid")
             .map(|panel| self.changes_panel(panel, cx));
+        let cards = self.cards_on(cx);
         let modal: Option<AnyElement> = self.modal.as_ref().map(|m| match m {
             Modal::NewPane(d) => d.clone().into_any_element(),
             Modal::Palette(p) => p.clone().into_any_element(),
@@ -5543,11 +5658,14 @@ impl Render for Shell {
                                     .flex_1()
                                     .min_h(px(0.))
                                     .flex()
-                                    .rounded(z(PANEL_R))
-                                    .border_1()
-                                    .border_color(p.tx.opacity(0.1))
-                                    .overflow_hidden()
-                                    .bg(p.bg)
+                                    // Cards (#232): no sheet; the panes and Changes are cards.
+                                    .when(!cards, |d| {
+                                        d.rounded(z(PANEL_R))
+                                            .border_1()
+                                            .border_color(p.tx.opacity(0.1))
+                                            .overflow_hidden()
+                                            .bg(p.bg)
+                                    })
                                     .child(div().flex_1().min_w(px(0.)).h_full().child(grid))
                                     .children(changes),
                             )
@@ -5774,7 +5892,9 @@ impl Shell {
                 this.update(cx, |c| c.settings.diff_width = w as i64);
             }
         };
-        // Inside the sheet, after a hairline inset from its ends (`.work > .dp::before`).
+        // Inside the sheet, after a hairline inset from its ends (`.work > .dp::before`); as a
+        // card of its own 8px off the panes when they are cards (#232).
+        let cards = self.cards_on(cx);
         let hair = theme.foreground.opacity(0.08);
         let area = self.changes_focus(cx);
         div()
@@ -5784,6 +5904,13 @@ impl Shell {
             .w(px(width))
             .h_full()
             .flex_shrink_0()
+            .when(cards, |d| {
+                d.ml(z(8.))
+                    .bg(theme.background)
+                    .rounded(z(PANEL_R))
+                    .border_1()
+                    .border_color(theme.foreground.opacity(0.1))
+            })
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DiffResize>, _, cx| {
                 let w = f32::from(e.bounds.right() - e.event.position.x);
                 this.diff_drag = Some(
@@ -5792,17 +5919,26 @@ impl Shell {
                 );
                 cx.notify();
             }))
-            .child(div().size_full().overflow_hidden().child(panel))
             .child(
                 div()
-                    .absolute()
-                    .left_0()
-                    .top(z(14.))
-                    .bottom(z(14.))
-                    .w(px(1.))
-                    .bg(hair),
+                    .size_full()
+                    .overflow_hidden()
+                    .when(cards, |d| d.rounded(z(PANEL_R)))
+                    .child(panel),
             )
+            .when(!cards, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(z(14.))
+                        .bottom(z(14.))
+                        .w(px(1.))
+                        .bg(hair),
+                )
+            })
             .child(
+                // `EdgeResizer`: a 14px hit area over the edge (the gap and 4px each side).
                 div()
                     .id("changes-resize")
                     .group("changes-resize")
@@ -5811,15 +5947,21 @@ impl Shell {
                     .absolute()
                     .top_0()
                     .bottom_0()
-                    .left(z(-PANEL_GAP / 2.))
-                    .w(z(PANEL_GAP))
+                    .left(z(-RESIZE_HIT / 2.))
+                    .w(z(RESIZE_HIT))
                     .cursor(CursorStyle::ResizeLeftRight)
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(
+                            "Drag to resize, double-click to reset",
+                        )
+                        .build(window, cx)
+                    })
                     .child(
                         div()
                             .absolute()
                             .top(px(18.))
                             .bottom(px(18.))
-                            .left(z(PANEL_GAP / 2. - 1.))
+                            .left(z(RESIZE_HIT / 2. - 1.))
                             .w(px(2.))
                             .rounded(px(1.))
                             .bg(theme.ring)
@@ -5921,7 +6063,8 @@ enum Modal {
     Shortcuts(Entity<ShortcutsSheet>),
     Login(Entity<crate::login_dialog::LoginDialog>),
     Switch(Entity<auto_switch::AutoSwitchDialog>),
-    /// Edit profile, Send feedback (`account.rs`).
+    /// Edit profile, Send feedback (`account.rs`); the team's start/stop asks
+    /// (`team_dialog.rs`).
     Account(AnyView),
     /// "Choose another folder…" on a new chat's first screen (`first.rs`).
     Folder(Entity<crate::folder_picker::FolderPicker>),

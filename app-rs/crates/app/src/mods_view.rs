@@ -31,6 +31,27 @@ use wraithgrid_mods::{
 const CATALOG_PAGE: usize = 20;
 /// `MOD_DIRS_MAX`.
 const MOD_DIRS_MAX: usize = 16;
+/// `MOD_PANE_MIN_COLS`: claude seats a mod's own side pane from this many columns.
+const MOD_PANE_MIN_COLS: usize = 110;
+
+/// "Room for mod panes" (`DisplayRows`): how the running claude panes' widths (in columns)
+/// compare with what a mod's side pane needs, and what to do about it.
+fn room_line(cols: &[usize], zoom_hint: &str) -> String {
+    let narrow = cols.iter().filter(|c| **c < MOD_PANE_MIN_COLS).count();
+    let state = if cols.is_empty() {
+        "No claude pane is running.".to_string()
+    } else if narrow == 0 {
+        "Every running claude pane is wide enough.".to_string()
+    } else {
+        format!(
+            "{narrow} of {} running claude panes are narrower than {MOD_PANE_MIN_COLS} columns.",
+            cols.len()
+        )
+    };
+    format!(
+        "{state} Zoom a pane ({zoom_hint}) or make the terminal text smaller to give a mod room."
+    )
+}
 
 pub enum ModsViewEvent {
     Close,
@@ -78,6 +99,11 @@ pub struct ModsView {
     restarted: Option<usize>,
     /// Per downloaded mod: None while its update runs, else what it said.
     pulled: HashMap<String, Option<String>>,
+    /// The running claude terminals' widths in columns, and the zoom shortcut, from the window.
+    pane_cols: Vec<usize>,
+    zoom_hint: String,
+    /// What the search and marketplace fields were last set to (disabled or not).
+    fields_off: Option<(bool, bool)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -147,6 +173,9 @@ impl ModsView {
             changed: false,
             restarted: None,
             pulled: HashMap::new(),
+            pane_cols: vec![],
+            zoom_hint: String::new(),
+            fields_off: None,
             _subscriptions: vec![],
         };
         view.refresh(cx);
@@ -191,6 +220,46 @@ impl ModsView {
     pub fn set_config(&mut self, config: Config, cx: &mut Context<Self>) {
         self.config = config;
         cx.notify();
+    }
+
+    /// The running claude panes' widths (columns) and the zoom shortcut, for "Room for mod
+    /// panes".
+    pub fn set_panes(&mut self, cols: Vec<usize>, zoom_hint: String, cx: &mut Context<Self>) {
+        if self.pane_cols != cols || self.zoom_hint != zoom_hint {
+            self.pane_cols = cols;
+            self.zoom_hint = zoom_hint;
+            cx.notify();
+        }
+    }
+
+    /// The search field waits for the catalog; the marketplace field for the row at work
+    /// (`disabled={!catalog}`, `disabled={busy}`).
+    fn sync_fields(&mut self, cx: &mut Context<Self>) {
+        let catalog = match self.source {
+            Source::Marketplaces => &self.market,
+            Source::Claudemod => &self.community,
+        };
+        let want = (
+            !matches!(catalog, Some(Ok(_))),
+            self.busy.as_deref() == Some("market-add"),
+        );
+        if self.fields_off == Some(want) {
+            return;
+        }
+        self.fields_off = Some(want);
+        if let Some(q) = &self.query {
+            q.update(cx, |i, cx| i.set_disabled(want.0, cx));
+        }
+        if let Some(m) = &self.market_source {
+            m.update(cx, |i, cx| i.set_disabled(want.1, cx));
+        }
+    }
+
+    /// A click anywhere but on the asking button takes back "Click to remove" (`onBlur`).
+    fn drop_confirms(&mut self, cx: &mut Context<Self>) {
+        if self.confirm_market.take().is_some() | self.confirm_uninstall.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// How many panes "Restart claude panes" restarted.
@@ -483,6 +552,69 @@ fn err_text(t: impl Into<SharedString>, cx: &App) -> Div {
         .child(t.into())
 }
 
+/// `.mod-row`: 9px over and under, its parts 12 apart, a hairline above every row but a
+/// list's first (`.mod-row:first-child`, which has no top padding either).
+fn mod_row(first: bool, cx: &App) -> Div {
+    div()
+        .pb(z(9.))
+        .when(!first, |d| d.pt(z(9.)).border_t_1().border_color(hair(cx)))
+        .flex()
+        .items_center()
+        .gap(z(12.))
+}
+
+/// `ModName`: a mod's name, which opens its repository when it has one (`.mod-link.name`:
+/// the name's own colour and a quiet ↗, underlined when pointed at, the address as its
+/// tooltip).
+fn mod_name(id: String, name: &str, url: Option<String>, cx: &App) -> AnyElement {
+    let Some(url) = url else {
+        return div()
+            .min_w(px(0.))
+            .child(name.to_string())
+            .into_any_element();
+    };
+    let tip = url.clone();
+    div()
+        .id(SharedString::from(id))
+        .role(Role::Link)
+        .aria_label(format!("Open the repository of {name}"))
+        .min_w(px(0.))
+        .flex()
+        .cursor_pointer()
+        .hover(|s| s.underline())
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .child(name.to_string())
+        .child(
+            div()
+                .font_weight(FontWeight::NORMAL)
+                .text_color(ui::mu(cx))
+                .child("\u{a0}↗"),
+        )
+        .on_click(move |_, _, cx| cx.open_url(&url))
+        .into_any_element()
+}
+
+/// `.cli-tag`: a mod's version, 11px `--fa` in the UI font.
+fn version_tag(version: String, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .text_size(z(11.))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(ui::fa(cx))
+        .child(version)
+}
+
+/// `.badge`: 12.5px `--mu`, no box.
+fn badge(text: &'static str, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .text_size(z(12.5))
+        .text_color(ui::mu(cx))
+        .child(text)
+}
+
 impl ModsView {
     fn installed_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
@@ -509,8 +641,8 @@ impl ModsView {
                             .into_any_element(),
                     );
                 }
-                for row in rows {
-                    body.push(self.mod_row(row, accounts.len(), cx));
+                for (i, row) in rows.into_iter().enumerate() {
+                    body.push(self.mod_row(row, accounts.len(), i == 0, cx));
                 }
             }
         }
@@ -532,7 +664,13 @@ impl ModsView {
         .into_any_element()
     }
 
-    fn mod_row(&self, row: MergedMod, total: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn mod_row(
+        &self,
+        row: MergedMod,
+        total: usize,
+        first: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme().clone();
         let key = row_key(&row);
         let busy = self.busy.as_deref() == Some(key.as_str());
@@ -590,44 +728,23 @@ impl ModsView {
             row.info.id.clone(),
         );
         let toggle_row = row.clone();
-        div()
-            .py(z(10.))
-            .flex()
-            .items_center()
-            .gap(z(10.))
-            .border_t_1()
-            .border_color(hair(cx))
+        mod_row(first, cx)
             .child(
                 div()
                     .flex_1()
                     .min_w(px(0.))
                     .flex()
                     .flex_col()
+                    .gap(z(2.))
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("mod-name-{key}")))
-                                    .text_size(z(13.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .when_some(url, |d, url| {
-                                        d.role(Role::Link)
-                                            .aria_label(format!("Open the repository of {name}"))
-                                            .cursor_pointer()
-                                            .text_color(theme.link)
-                                            .on_click(move |_, _, cx| cx.open_url(&url))
-                                    })
-                                    .child(name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(z(12.))
-                                    .text_color(theme.muted_foreground)
-                                    .child(row.info.version.clone()),
-                            ),
+                            .items_baseline()
+                            .gap(z(8.))
+                            .text_size(z(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(mod_name(format!("mod-name-{key}"), &name, url, cx))
+                            .child(version_tag(row.info.version.clone(), cx)),
                     )
                     .child(
                         div()
@@ -680,12 +797,12 @@ impl ModsView {
                     idle,
                     cx,
                 )
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new("Update to the newest version")
+                        .build(window, cx)
+                })
                 .when(idle, |d| {
-                    d.tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Update to the newest version")
-                            .build(window, cx)
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
                         let id = id_update.clone();
                         this.run(
                             k_update.clone(),
@@ -714,9 +831,12 @@ impl ModsView {
                     idle,
                     cx,
                 )
+                // Its own press doesn't count as a click elsewhere.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .when(idle, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
                         if this.confirm_uninstall.as_deref() != Some(k_remove.as_str()) {
+                            this.confirm_market = None;
                             this.confirm_uninstall = Some(k_remove.clone());
                             return cx.notify();
                         }
@@ -731,13 +851,18 @@ impl ModsView {
                 }),
             )
             .child(
-                Switch::new(SharedString::from(format!("enabled-{k_toggle}")))
-                    .color(crate::theme::accent(cx))
-                    .checked(row.info.enabled)
-                    .accessibility_label(format!("{name} enabled"))
-                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                        this.toggle(toggle_row.clone(), cx)
-                    })),
+                // `disabled={busy}`: dimmed and still while any row works.
+                div().when(!idle, |d| d.opacity(0.45)).child(
+                    Switch::new(SharedString::from(format!("enabled-{k_toggle}")))
+                        .color(crate::theme::accent(cx))
+                        .checked(row.info.enabled)
+                        .accessibility_label(format!("{name} enabled"))
+                        .when(idle, |s| {
+                            s.on_click(cx.listener(move |this, _: &bool, _, cx| {
+                                this.toggle(toggle_row.clone(), cx)
+                            }))
+                        }),
+                ),
             )
             .into_any_element()
     }
@@ -810,8 +935,8 @@ impl ModsView {
                         .into_any_element(),
                     );
                     let more = found.len() > self.limit;
-                    for m in found.into_iter().take(self.limit) {
-                        body.push(self.catalog_row(m, cx));
+                    for (i, m) in found.into_iter().take(self.limit).enumerate() {
+                        body.push(self.catalog_row(m, i == 0, cx));
                     }
                     if more {
                         body.push(
@@ -866,7 +991,7 @@ impl ModsView {
         .into_any_element()
     }
 
-    fn catalog_row(&self, m: CatalogMod, cx: &mut Context<Self>) -> AnyElement {
+    fn catalog_row(&self, m: CatalogMod, first: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let busy = self.busy.as_deref() == Some(m.id.as_str());
         let idle = self.busy.is_none();
@@ -910,54 +1035,32 @@ impl ModsView {
         };
         let url = m.url.clone();
         let pick = m.clone();
-        div()
-            .py(z(10.))
-            .flex()
-            .items_center()
-            .gap(z(10.))
-            .border_t_1()
-            .border_color(hair(cx))
+        mod_row(first, cx)
             .child(
                 div()
                     .flex_1()
                     .min_w(px(0.))
                     .flex()
                     .flex_col()
+                    .gap(z(2.))
                     .child(
                         div()
                             .flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("cat-name-{}", m.id)))
-                                    .text_size(z(13.))
-                                    .when_some(url, |d, url| {
-                                        d.role(Role::Link)
-                                            .aria_label(format!(
-                                                "Open the repository of {}",
-                                                m.name
-                                            ))
-                                            .cursor_pointer()
-                                            .text_color(theme.link)
-                                            .on_click(move |_, _, cx| cx.open_url(&url))
-                                    })
-                                    .child(m.name.clone()),
-                            )
-                            .when_some(m.version.clone(), |d, v| {
-                                d.child(
-                                    div()
-                                        .text_size(z(12.))
-                                        .text_color(theme.muted_foreground)
-                                        .child(v),
-                                )
-                            }),
+                            .items_baseline()
+                            .gap(z(8.))
+                            .text_size(z(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(mod_name(format!("cat-name-{}", m.id), &m.name, url, cx))
+                            .when_some(m.version.clone(), |d, v| d.child(version_tag(v, cx))),
                     )
+                    // `.mod-desc`: 12.5px `--mu`, two lines at most.
                     .when(!m.description.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(z(12.))
-                                .truncate()
+                                .text_size(z(12.5))
+                                .line_height(relative(1.45))
+                                .text_color(ui::mu(cx))
+                                .line_clamp(2)
                                 .child(m.description.clone()),
                         )
                     })
@@ -973,18 +1076,14 @@ impl ModsView {
             )
             .map(|d| {
                 if state == 2 {
-                    d.child(
-                        div()
-                            .px_2()
-                            .text_size(z(12.))
-                            .rounded_md()
-                            .bg(theme.secondary)
-                            .child(if m.clone.is_some() {
-                                "In mod folders"
-                            } else {
-                                "Installed"
-                            }),
-                    )
+                    d.child(badge(
+                        if m.clone.is_some() {
+                            "In mod folders"
+                        } else {
+                            "Installed"
+                        },
+                        cx,
+                    ))
                 } else {
                     d.child(
                         button(format!("install-{}", m.id), label, idle, cx)
@@ -1025,29 +1124,24 @@ impl ModsView {
                 body.push(hint("No marketplace yet.".into()).into_any_element())
             }
             Some(Ok(list)) => {
-                for m in &list.marketplaces {
+                for (i, m) in list.marketplaces.iter().enumerate() {
                     let confirming = self.confirm_market.as_deref() == Some(m.name.as_str());
                     let (name, url) = (m.name.clone(), m.url.clone());
                     body.push(
-                        div()
-                            .py(z(10.))
-                            .flex()
-                            .items_center()
-                            .gap(z(10.))
-                            .border_t_1()
-                            .border_color(hair(cx))
+                        mod_row(i == 0, cx)
                             .child(
                                 div()
-                                    .id(SharedString::from(format!("market-{}", m.name)))
                                     .flex_1()
+                                    .min_w(px(0.))
+                                    .flex()
                                     .text_size(z(13.))
-                                    .when_some(url, |d, url| {
-                                        d.role(Role::Link)
-                                            .cursor_pointer()
-                                            .text_color(theme.link)
-                                            .on_click(move |_, _, cx| cx.open_url(&url))
-                                    })
-                                    .child(m.name.clone()),
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(mod_name(
+                                        format!("market-{}", m.name),
+                                        &m.name,
+                                        url,
+                                        cx,
+                                    )),
                             )
                             .when(list.total > 1, |d| {
                                 d.child(
@@ -1062,20 +1156,30 @@ impl ModsView {
                                 )
                             })
                             .child(
-                                button(
+                                // `.btn.sm.gh`, `.btn.sm.dng` while it asks.
+                                ui::button(
                                     format!("market-remove-{}", m.name),
                                     if confirming {
                                         "Click to remove"
                                     } else {
                                         "Remove"
                                     },
+                                    None,
+                                    if confirming { Btn::Danger } else { Btn::Ghost },
+                                    true,
                                     idle,
                                     cx,
                                 )
-                                .when(confirming, |d| d.text_color(theme.danger))
+                                .aria_label(if confirming {
+                                    format!("Confirm remove {}", m.name)
+                                } else {
+                                    format!("Remove marketplace {}", m.name)
+                                })
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .when(idle, |d| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
                                         if this.confirm_market.as_deref() != Some(name.as_str()) {
+                                            this.confirm_uninstall = None;
                                             this.confirm_market = Some(name.clone());
                                             return cx.notify();
                                         }
@@ -1139,23 +1243,24 @@ impl ModsView {
         let theme = cx.theme().clone();
         let dirs = self.config.settings.mod_dirs.clone();
         let full = dirs.len() >= MOD_DIRS_MAX;
-        let rows = dirs.iter().map(|d| {
+        let rows = dirs.iter().enumerate().map(|(i, d)| {
             let name = downloaded_mod_name(d).map(str::to_string);
             let said = name.as_ref().and_then(|n| self.pulled.get(n).cloned());
-            let (gone, pull_name) = (d.clone(), name.clone());
-            div()
-                .py(z(10.))
-                .flex()
-                .items_center()
-                .gap(z(10.))
-                .border_t_1()
-                .border_color(hair(cx))
+            let (gone, pull_name, tip) = (d.clone(), name.clone(), d.clone());
+            mod_row(i == 0, cx)
                 .child(
+                    // `.mod-dir`: the path in mono, cut short; whole in its tooltip.
                     div()
+                        .id(SharedString::from(format!("dir-{d}")))
                         .flex_1()
+                        .min_w(px(0.))
                         .truncate()
                         .text_size(z(13.))
                         .font_family(crate::terminal::mono(cx))
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        })
                         .child(d.clone()),
                 )
                 .when_some(said.clone().flatten(), |r, s| {
@@ -1175,6 +1280,13 @@ impl ModsView {
                             !running,
                             cx,
                         )
+                        .aria_label(format!("Update {n}"))
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(
+                                "Get the newest version from its repository",
+                            )
+                            .build(window, cx)
+                        })
                         .when(!running, |b| {
                             b.on_click(cx.listener(move |this, _, _, cx| this.pull(n.clone(), cx)))
                         }),
@@ -1188,6 +1300,9 @@ impl ModsView {
                         28.,
                         cx,
                     )
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new("Remove").build(window, cx)
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next: Vec<String> = this
                             .config
@@ -1209,7 +1324,10 @@ impl ModsView {
         .children(rows)
         .child(
             div().flex().child(
-                button("dir-add", "Add folder…", !full, cx).when(!full, |d| {
+                ui::button("dir-add", "Add folder…", Some("Folder"), Btn::Plain, false, !full, cx)
+                    .h(z(30.))
+                    .font_weight(FontWeight::NORMAL)
+                    .when(!full, |d| {
                     d.on_click(cx.listener(|this, _, window, cx| this.pick_dir(window, cx)))
                 }),
             ),
@@ -1227,7 +1345,9 @@ impl ModsView {
 impl Render for ModsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.sync_fields(cx);
         let theme = cx.theme().clone();
+        let gpu = self.config.settings.gpu_terminal;
         let has_claude = !self.claude_accounts().is_empty();
         let notify = self.config.settings.notify_panes;
         let loading = self.loading;
@@ -1314,6 +1434,43 @@ impl Render for ModsView {
             .child(group("In the panes", cx))
             .child(
                 section(
+                    "Room for mod panes",
+                    format!("A side pane a mod opens by itself is seated from {MOD_PANE_MIN_COLS} columns; below that claude holds it back."),
+                    cx,
+                )
+                .child(
+                    hint_line(room_line(&self.pane_cols, &self.zoom_hint), cx)
+                        .id("mods-room")
+                        .role(Role::Status),
+                ),
+            )
+            .child(
+                section(
+                    "Animation",
+                    "Mods can redraw many times a second. Drawing panes with the GPU keeps that smooth, also with several panes animating at once.".into(),
+                    cx,
+                )
+                .child(
+                    Switch::new("mods-gpu")
+                        .color(crate::theme::accent(cx))
+                        .checked(gpu)
+                        .label("Draw panes with the GPU")
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            let on = *on;
+                            this.config.settings.gpu_terminal = on;
+                            cx.emit(ModsRequest::Config(Arc::new(move |c| {
+                                c.settings.gpu_terminal = on
+                            })));
+                            cx.notify();
+                        })),
+                )
+                .child(hint_line(
+                    "Applies at once. A pane that cannot get a GPU context keeps the standard renderer.",
+                    cx,
+                )),
+            )
+            .child(
+                section(
                     "Copy and notifications",
                     "What a mod asks the terminal for, Wraithgrid carries out.".into(),
                     cx,
@@ -1329,10 +1486,44 @@ impl Render for ModsView {
         ui::page("mods", 760., column)
             .track_focus(&self.focus)
             .text_color(theme.foreground)
-            .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
+            // A press anywhere else takes back an asking Remove (`onBlur`).
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.drop_confirms(cx)),
+            )
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     cx.emit(ModsViewEvent::Close);
                 }
+                // Tab moves on from an asking Remove, as its blur did.
+                if e.keystroke.key == "tab" {
+                    this.drop_confirms(cx);
+                }
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::room_line;
+    // `gpui_kit::*` brings gpui's `test` attribute; these are plain tests.
+    use core::prelude::v1::test;
+
+    #[test]
+    fn room_counts_the_panes_too_narrow_for_a_mod_pane() {
+        let tail =
+            " Zoom a pane (Ctrl+Shift+Z) or make the terminal text smaller to give a mod room.";
+        assert_eq!(
+            room_line(&[], "Ctrl+Shift+Z"),
+            format!("No claude pane is running.{tail}")
+        );
+        assert_eq!(
+            room_line(&[110, 200], "Ctrl+Shift+Z"),
+            format!("Every running claude pane is wide enough.{tail}")
+        );
+        assert_eq!(
+            room_line(&[109, 80, 140], "Ctrl+Shift+Z"),
+            format!("2 of 3 running claude panes are narrower than 110 columns.{tail}")
+        );
     }
 }

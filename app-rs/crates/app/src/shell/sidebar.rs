@@ -1029,12 +1029,17 @@ impl Shell {
                     div()
                         .id("side-resize")
                         .group("side-resize")
-                        // The gap between the sidebar and main cards is the handle (#88).
+                        .role(Role::Splitter)
+                        .aria_label("Resize sidebar")
+                        // The gap between the sidebar and main cards is the handle (#88), with
+                        // 4px more on each side: a 14px hit area (`.side-resize::before`, #232).
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .right(z(-super::PANEL_GAP))
-                        .w(z(super::PANEL_GAP))
+                        .right(z(
+                            -super::PANEL_GAP - (super::RESIZE_HIT - super::PANEL_GAP) / 2.
+                        ))
+                        .w(z(super::RESIZE_HIT))
                         .cursor(CursorStyle::ResizeLeftRight)
                         .tooltip(|window, cx| {
                             Tooltip::new("Drag to resize, double-click to reset").build(window, cx)
@@ -1044,7 +1049,7 @@ impl Shell {
                                 .absolute()
                                 .top(px(18.))
                                 .bottom(px(18.))
-                                .left(z(super::PANEL_GAP / 2. - 1.))
+                                .left(z(super::RESIZE_HIT / 2. - 1.))
                                 .w(px(2.))
                                 .rounded(px(1.))
                                 .bg(p.acc)
