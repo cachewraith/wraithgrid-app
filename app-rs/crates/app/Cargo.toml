@@ -55,11 +55,22 @@ libc = "=0.2.191"
 tray-icon = { version = "=0.24.2", default-features = false }
 png = "=0.17.16"
 
-# AppKit's window buttons hidden behind our own dots (#217, `mac_window.rs`); both already in
-# the lock file through GPUI's macOS platform.
+# macOS: AppKit's window buttons hidden behind our own dots (#217, `mac_window.rs`), and the
+# preview's screenshot (#230): WKWebView's takeSnapshot, through the objc2 crates (and versions)
+# GPUI and wry already use.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"
 raw-window-handle = "=0.6.2"
+block2 = "=0.6.2"
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "objc2-app-kit", "block2", "WKWebView", "WKSnapshotConfiguration"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError"] }
+
+# The preview's screenshot (#230): WebView2's CapturePreview into an in-memory stream, through
+# the crates (and versions) wry itself uses.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "=0.38.2"
+windows = { version = "=0.61.3", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The preview's screenshot for Annotate (#195): the system webview wry builds on.

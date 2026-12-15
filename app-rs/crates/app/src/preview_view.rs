@@ -18,6 +18,7 @@ use gpui_kit::*;
 use crate::a11y::A11y as _;
 
 mod annotate;
+mod shot;
 use gpui_webview::WebView;
 use wraithgrid_core::preview::{
     detect_dev_command, is_local_url, preview_report, read_project_files, shell_launch, DevServer,
@@ -61,8 +62,12 @@ const CAPTURE: &str = r#"(() => {
 pub enum PreviewViewEvent {
     /// Start was pressed in the form: the project's command and address.
     Save { command: String, url: String },
-    /// "Attach to chat": the report for the agent.
-    Attach { report: String },
+    /// "Attach to chat": the report for the agent, and the page's screenshot when the
+    /// platform could take one (`shot.rs`).
+    Attach {
+        report: String,
+        png: Option<Vec<u8>>,
+    },
     /// Annotate's "Send to chat": the chip's label, the notes as text and the screenshot.
     Annotated {
         label: String,
@@ -429,7 +434,7 @@ impl PreviewView {
             PageMsg::Ipc(body) => {
                 let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
                 if v.get("wgAnnotate").is_some() {
-                    return self.annotate_msg(&v["wgAnnotate"], window, cx);
+                    return self.annotate_msg(&v["wgAnnotate"], cx);
                 }
                 let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
                 match v["kind"].as_str() {
@@ -510,21 +515,25 @@ impl PreviewView {
         self.start(cx);
     }
 
-    fn attach(&mut self, cx: &mut Context<Self>) {
-        let url = if self.at.is_empty() {
-            self.url.clone().unwrap_or_default()
-        } else {
-            self.at.clone()
-        };
-        let size = self.webview.as_ref().map(|w| {
-            let b = w.read(cx).bounds();
-            (
-                f32::from(b.size.width) as u32,
-                f32::from(b.size.height) as u32,
-            )
+    /// "Attach to chat": the page's screenshot (with Annotate's pins when it is on) and the
+    /// report; the report alone where the platform can't take one.
+    fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.capture_page(window, cx, |this, png, cx| {
+            let url = if this.at.is_empty() {
+                this.url.clone().unwrap_or_default()
+            } else {
+                this.at.clone()
+            };
+            let size = this.webview.as_ref().map(|w| {
+                let b = w.read(cx).bounds();
+                (
+                    f32::from(b.size.width) as u32,
+                    f32::from(b.size.height) as u32,
+                )
+            });
+            let (_, report) = preview_report(&url, size, &this.errors, &this.failed);
+            cx.emit(PreviewViewEvent::Attach { report, png });
         });
-        let (_, report) = preview_report(&url, size, &self.errors, &self.failed);
-        cx.emit(PreviewViewEvent::Attach { report });
     }
 
     /// What the window answered to "Attach to chat": an error to show, or None.
@@ -996,7 +1005,7 @@ impl Render for PreviewView {
                                 gpui_kit::component::tooltip::Tooltip::new(tip_text.clone())
                                     .build(window, cx)
                             })
-                            .on_click(cx.listener(|this, _, _, cx| this.attach(cx)))
+                            .on_click(cx.listener(|this, _, window, cx| this.attach(window, cx)))
                         }),
                 )
             })

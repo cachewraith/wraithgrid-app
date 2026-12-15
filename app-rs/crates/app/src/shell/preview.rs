@@ -53,8 +53,8 @@ impl Shell {
                         }
                     });
                 }
-                PreviewViewEvent::Attach { report, .. } => {
-                    let error = this.attach_to_chat(&id, None, report, None, window, cx);
+                PreviewViewEvent::Attach { report, png } => {
+                    let error = this.attach_to_chat(&id, None, report, png.clone(), window, cx);
                     view.update(cx, |v, cx| v.set_attach_error(error, cx));
                 }
                 PreviewViewEvent::Annotated { label, text, png } => {

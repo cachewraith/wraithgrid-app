@@ -1240,6 +1240,7 @@ impl Shell {
             Ok("usage") => self.open_usage(window, cx),
             Ok("mods") => self.open_mods(window, cx),
             Ok("scheduled") => self.open_scheduled(window, cx),
+            Ok(what @ ("race" | "race-page")) => self.open_race_from_env(what, window, cx),
             Ok("running") => self.open_running_from_env(window, cx),
             Ok("projectpage") => {
                 let ws = self.config().active_workspace.clone();

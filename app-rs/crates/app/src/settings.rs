@@ -2021,27 +2021,6 @@ fn stepper_el(
         .child(side(1, "+", max, cx))
 }
 
-/// The letter avatar used for accounts (`Initial`).
-pub(crate) fn initial(name: &str, color: Hsla, size: f32) -> Div {
-    let letter = name
-        .chars()
-        .find(|c| c.is_alphanumeric())
-        .map(|c| c.to_uppercase().to_string())
-        .unwrap_or_else(|| "?".into());
-    div()
-        .size(px(size))
-        .flex_shrink_0()
-        .rounded_full()
-        .bg(color)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(size * 0.6))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(white())
-        .child(letter)
-}
-
 fn effort_label(e: ChatEffort) -> &'static str {
     match e {
         ChatEffort::Low => "Low",
