@@ -181,6 +181,33 @@ impl ChatView {
         .detach();
     }
 
+    /// `.chat.filed::after`: while files are dragged over the chat, "Drop to attach" on a veil
+    /// 8px in (radius 12, `--bg` at 92%, a 1.5px `--fa` ring, weight 500). It is always there
+    /// but clear, and lets the pointer through; only a file drag over it shows it.
+    pub(super) fn drop_veil(&self, cx: &App) -> AnyElement {
+        let theme = cx.theme();
+        div()
+            .id(SharedString::from(format!("drop-veil-{}", self.pane_id)))
+            .absolute()
+            .top(px(8.))
+            .left(px(8.))
+            .right(px(8.))
+            .bottom(px(8.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(12.))
+            .bg(theme.background.opacity(0.92))
+            .border(px(1.5))
+            .border_color(crate::theme::faint(cx))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme.foreground)
+            .child("Drop to attach")
+            .opacity(0.)
+            .drag_over::<ExternalPaths>(|d, _, _, _| d.opacity(1.))
+            .into_any_element()
+    }
+
     /// Picked or dropped files: images go as images (scaled down when large), like a paste;
     /// the rest as paths listed after the message (`withAttachments`). Past the room left, a
     /// note says how many were left out.

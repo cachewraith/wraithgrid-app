@@ -5,9 +5,12 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_chat::composer::{model_tabs, tab_of, ModelTab, PopupPlace};
 use wraithgrid_chat::{cycle_modes, effort_label, ChatMode, CHAT_MODES};
 
 use super::{ChatView, Picker};
+use crate::a11y::A11y as _;
+use wraithgrid_chat::ChatModel;
 
 /// What each effort level does (`EFFORT_HINT`).
 fn effort_hint(effort: &str) -> &'static str {
@@ -21,9 +24,20 @@ fn effort_hint(effort: &str) -> &'static str {
     }
 }
 
-/// A list above the element it is a child of (`ChipMenu`): its bottom edge at the parent's
-/// top, at the parent's left (or right) edge, kept on screen.
-pub(super) fn above(menu: impl IntoElement, right: bool) -> AnyElement {
+/// A list at the chip it is a child of (`ChipMenu`), at the chip's left (or right) edge,
+/// kept on screen: its bottom 6px over the chip's top, or, when `place` drops it (#260), its
+/// top `dy` px under the chip's top (6px under the box).
+pub(super) fn pop_at(
+    menu: impl IntoElement,
+    right: bool,
+    (place, dy): (PopupPlace, f32),
+) -> AnyElement {
+    let anchor = match (place.below, right) {
+        (false, false) => Anchor::BottomLeft,
+        (false, true) => Anchor::BottomRight,
+        (true, false) => Anchor::TopLeft,
+        (true, true) => Anchor::TopRight,
+    };
     div()
         .absolute()
         .top_0()
@@ -32,19 +46,29 @@ pub(super) fn above(menu: impl IntoElement, right: bool) -> AnyElement {
         .child(
             deferred(
                 anchored()
-                    .anchor(if right {
-                        Anchor::BottomRight
-                    } else {
-                        Anchor::BottomLeft
-                    })
-                    .offset(point(px(0.), px(-6.)))
+                    .anchor(anchor)
+                    .offset(point(
+                        px(0.),
+                        px(if place.below { dy } else { -super::place::GAP }),
+                    ))
                     .snap_to_window_with_margin(px(8.))
-                    // `pol-up`: a picker rises in over 0.2s.
-                    .child(crate::motion::rise_in(menu, "pop", 200, 6.)),
+                    // `pol-up`: a picker rises in over 0.2s (a dropped one comes down).
+                    .child(crate::motion::rise_in(
+                        menu,
+                        "pop",
+                        200,
+                        if place.below { -6. } else { 6. },
+                    )),
             )
             .with_priority(2),
         )
         .into_any_element()
+}
+
+/// About how tall a list of `rows` options (`.mp-opt`, two lines: 49px) wants to be, with its
+/// 6px padding and `extra` (a foot line, a heading).
+pub(super) fn list_want(rows: usize, extra: f32) -> f32 {
+    12. + 49. * rows as f32 + extra
 }
 
 /// A list's frame: a popover that scrolls past its height and keeps clicks to itself. It
@@ -245,11 +269,43 @@ impl ChatView {
         )
     }
 
-    /// The model list (`ModelPicker`).
-    fn model_list(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// About how tall the model list wants to be: its rows (the open tab's, or the rail's
+    /// when that is longer) and "Send to several models…".
+    fn model_want(&self) -> f32 {
+        let models = self.models();
+        let several = if self.meta.get(1).is_some() { 56. } else { 0. };
+        let rows = match model_tabs(&models) {
+            Some(tabs) => {
+                let tab = self.open_model_tab(&tabs);
+                let shown = tabs
+                    .iter()
+                    .find(|t| t.id == tab)
+                    .map_or(0, |t| t.models.len());
+                // A tab is 30px; the rail lists every tab.
+                shown.max((tabs.len() * 30).div_ceil(49))
+            }
+            None => models.len().max(1),
+        };
+        list_want(rows, several)
+    }
+
+    /// The model picker's tab: the one picked, else the chosen model's (`tabOf`).
+    fn open_model_tab(&self, tabs: &[ModelTab]) -> String {
+        let want = self.setup.model.clone().unwrap_or_else(|| "default".into());
+        self.model_tab
+            .clone()
+            .filter(|t| tabs.iter().any(|x| &x.id == t))
+            .unwrap_or_else(|| tab_of(tabs, &want))
+    }
+
+    /// The model list (`ModelPicker`): one list, or a long one as Latest + a tab per family
+    /// (`ModelTabs`, #160); "Send to several models…" under it in a git folder.
+    fn model_list(&self, max_h: f32, cx: &mut Context<Self>) -> AnyElement {
         let models = self.models();
         let want = self.setup.model.clone().unwrap_or_else(|| "default".into());
-        let frame = pop_frame("model-pop", 320., cx)
+        let tabs = model_tabs(&models);
+        let frame = pop_frame("model-pop", if tabs.is_some() { 440. } else { 320. }, cx)
+            .max_h(px(max_h))
             .role(Role::Dialog)
             .aria_label("Model");
         if models.is_empty() {
@@ -260,28 +316,199 @@ impl ChatView {
                 ))
                 .into_any_element();
         }
+        let option_of = |m: &ChatModel, cx: &mut Context<Self>| {
+            let value = m.value.clone();
+            option(
+                format!("model-{}", m.value),
+                m.label.clone(),
+                m.description.clone(),
+                m.value == want,
+                false,
+                false,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.model_tab = None;
+                this.choose_model(value.clone(), cx)
+            }))
+            .into_any_element()
+        };
+        let body = match &tabs {
+            None => div()
+                .id("model-list")
+                .flex()
+                .flex_col()
+                .role(Role::ListBox)
+                .aria_label("Models")
+                .children(models.iter().map(|m| option_of(m, cx)).collect::<Vec<_>>())
+                .into_any_element(),
+            Some(tabs) => {
+                let open = self.open_model_tab(tabs);
+                let list: Vec<AnyElement> = tabs
+                    .iter()
+                    .find(|t| t.id == open)
+                    .map(|t| t.models.iter().map(|m| option_of(m, cx)).collect())
+                    .unwrap_or_default();
+                let rail: Vec<AnyElement> = tabs
+                    .iter()
+                    .map(|t| self.model_tab_button(t, t.id == open, cx))
+                    .collect();
+                // `.account-body`: the rail (128px, 6px 6px 6px 0, a `--line` edge on its
+                // right) and the list (4px 0 4px 4px).
+                div()
+                    .flex()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("model-rail")
+                            .role(Role::TabList)
+                            .aria_label("Model families")
+                            .flex_none()
+                            .w(px(128.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .pt(px(6.))
+                            .pb(px(6.))
+                            .pr(px(6.))
+                            .border_r_1()
+                            .border_color(crate::page::pal(cx).line)
+                            .children(rail),
+                    )
+                    .child(
+                        div()
+                            .id("model-list")
+                            .role(Role::ListBox)
+                            .aria_label("Models")
+                            .flex_1()
+                            .min_w_0()
+                            .pt(px(4.))
+                            .pb(px(4.))
+                            .pl(px(4.))
+                            .flex()
+                            .flex_col()
+                            .children(list),
+                    )
+                    .into_any_element()
+            }
+        };
         frame
-            .children(models.into_iter().map(|m| {
-                let value = m.value.clone();
-                option(
-                    format!("model-{}", m.value),
-                    m.label.clone(),
-                    m.description.clone(),
-                    m.value == want,
-                    false,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.choose_model(value.clone(), cx)))
+            .child(body)
+            .children(self.several_models(cx))
+            .into_any_element()
+    }
+
+    /// A family's tab on the model list's rail (`.account-tab`): 6px 8px, radius 8, 12.5px
+    /// `--fa` with its count in 10.5px mono; hover `--hover` / `--mu`; the open one on `--selr`
+    /// in `--tx` with a 2px `--acc` bar at its left.
+    fn model_tab_button(&self, t: &ModelTab, on: bool, cx: &mut Context<Self>) -> AnyElement {
+        let p = crate::page::pal(cx);
+        let theme = cx.theme();
+        let id = t.id.clone();
+        let el = div()
+            .id(SharedString::from(format!("model-tab-{}", t.id)))
+            .role(Role::Tab)
+            .aria_label(format!("{}, {} models", t.label, t.models.len()))
+            .aria_selected(on)
+            .relative()
+            .flex_none()
+            .px(px(8.))
+            .py(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .text_size(px(12.5))
+            .text_color(if on { p.tx } else { p.fa });
+        let el = if on {
+            el.bg(theme.selection).child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(8.))
+                    .bottom(px(8.))
+                    .w(px(2.))
+                    .rounded(px(2.))
+                    .bg(theme.caret),
+            )
+        } else {
+            el.hover(move |d| d.bg(p.fill).text_color(p.mu))
+        };
+        el.child(div().flex_1().min_w_0().truncate().child(t.label.clone()))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(10.5))
+                    .text_color(p.fa)
+                    .font_family(crate::terminal::mono(cx))
+                    .child(t.models.len().to_string()),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.model_tab = Some(id.clone());
+                cx.notify();
             }))
             .into_any_element()
     }
 
+    /// "Send to several models…" (`.mp-several`): the Race dialog with the box's text, in a git
+    /// folder (as Race this prompt). A hairline over it, 7px apart; the Race icon in `--fa`.
+    fn several_models(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.meta.get(1)?;
+        let p = crate::page::pal(cx);
+        let fa = crate::theme::faint(cx);
+        Some(
+            div()
+                .mt(px(7.))
+                .pt(px(3.))
+                .border_t_1()
+                .border_color(p.hair)
+                .child(
+                    div()
+                        .id("model-several")
+                        .a11y_button("Send to several models…")
+                        .py(px(8.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .rounded(px(9.))
+                        .cursor_pointer()
+                        .hover(move |d| d.bg(p.fill))
+                        .child(super::ic::ic("Race", 14., fa))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(1.))
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child("Send to several models…"),
+                                )
+                                .child(div().text_size(px(11.5)).text_color(fa).child(
+                                    "The same message to 2–4 agents, each on its own branch",
+                                )),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let text = this.composer.read(cx).value().trim().to_string();
+                            this.close_popovers(cx);
+                            cx.emit(super::ChatViewEvent::Race(text));
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The effort list (`EffortPicker`): it restarts the process, so not while a turn runs.
-    fn effort_list(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn effort_list(&self, max_h: f32, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.thread.busy;
         let levels = self.efforts();
         pop_frame("effort-pop", 280., cx)
+            .max_h(px(max_h))
             .role(Role::Dialog)
             .aria_label("Effort")
             .children(
@@ -322,7 +549,7 @@ impl ChatView {
     }
 
     /// The mode list (`ModeList`): Full access takes a second click.
-    fn mode_list(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn mode_list(&self, max_h: f32, cx: &mut Context<Self>) -> AnyElement {
         let current = self.current_mode();
         let asks = self.thread.controls.as_ref().is_none_or(|c| c.approvals);
         let modes = self.modes();
@@ -331,6 +558,7 @@ impl ChatView {
             .filter(|m| !matches!(m, ChatMode::DontAsk | ChatMode::BypassPermissions))
             .count();
         pop_frame("mode-pop", 320., cx)
+            .max_h(px(max_h))
             .role(Role::Dialog)
             .aria_label("Mode")
             .children(modes.into_iter().map(|m| {
@@ -391,6 +619,8 @@ impl ChatView {
         // A narrow box (a split pane, the Changes panel open): the chips go short, as
         // `.mp-short` under `@container ccrow (max-width: 640px)`; tooltips keep the words.
         let narrow = self.box_w.get() > 0. && self.box_w.get() <= 640.;
+        // Settings → Effort in the message box: Bars shows the bars alone, at any width.
+        let bars = super::prefs::get().effort_bars;
         let mut chip = |id: &'static str,
                         label: String,
                         short: Option<AnyElement>,
@@ -398,16 +628,29 @@ impl ChatView {
                         which: Picker,
                         danger: bool| {
             let open = self.picker == Some(which);
-            let list = open.then(|| match which {
-                Picker::Model => self.model_list(cx),
-                Picker::Effort => self.effort_list(cx),
-                Picker::Mode => self.mode_list(cx),
+            let list = open.then(|| {
+                let want = match which {
+                    Picker::Model => self.model_want(),
+                    Picker::Effort => list_want(self.efforts().len() + 1, 24.),
+                    Picker::Mode => list_want(self.modes().len(), 24.),
+                };
+                let at = self.chip_place(want, 420.);
+                let list = match which {
+                    Picker::Model => self.model_list(at.0.max_h, cx),
+                    Picker::Effort => self.effort_list(at.0.max_h, cx),
+                    Picker::Mode => self.mode_list(at.0.max_h, cx),
+                };
+                (list, at)
             });
+            let tip: SharedString = aria.clone().into();
             div()
                 .id(id)
                 .relative()
                 .role(Role::Button)
                 .aria_label(aria)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
                 .aria_expanded(open)
                 .flex_none()
                 .px_2()
@@ -426,7 +669,7 @@ impl ChatView {
                 .hover(|d| d.bg(theme.secondary))
                 .when(open, |d| d.bg(theme.secondary))
                 .map(|d| match short {
-                    Some(s) if narrow => d.px(px(7.)).child(s),
+                    Some(s) if narrow || (bars && which == Picker::Effort) => d.px(px(7.)).child(s),
                     _ => d.child(label),
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -437,7 +680,10 @@ impl ChatView {
                     }
                     cx.notify();
                 }))
-                .children(list.map(|l| above(l, false)))
+                .when(open, |d| {
+                    d.child(self.geo.measure(super::place::Part::Chip))
+                })
+                .children(list.map(|(l, at)| pop_at(l, false, at)))
         };
         let model = self.model_label();
         let model_chip = chip(
@@ -566,7 +812,8 @@ fn effort_bars(lit: usize, color: Hsla) -> AnyElement {
                 .w(px(2.))
                 .h(px(2. + i as f32 * 2.))
                 .rounded(px(0.5))
-                .bg(color.opacity(if i < lit { 1. } else { 0.45 }))
+                // The unlit bars still read at 3:1: with Auto (none lit) they are the button.
+                .bg(color.opacity(if i < lit { 1. } else { 0.65 }))
         }))
         .into_any_element()
 }

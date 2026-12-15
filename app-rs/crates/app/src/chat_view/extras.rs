@@ -671,8 +671,51 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The clock beside Send: "Send later", with its list above it. Nothing to queue while
-    /// the box is empty.
+    /// `.cc-folder` on the box's row: the folder, then the branch, 12.5px `--fa`, each with its
+    /// whole text as a tooltip; at 760px or less only the branch, at 640px or less neither.
+    pub(super) fn folder_meta(&self, cx: &App) -> Option<AnyElement> {
+        let folder = self.meta.first()?.clone();
+        let branch = self.meta.get(1).cloned();
+        let (show_folder, show_branch) =
+            wraithgrid_chat::composer::folder_parts(self.box_w.get(), branch.is_some());
+        if !show_folder && !show_branch {
+            return None;
+        }
+        let part = |id: &str, text: String, shrink: f32| {
+            let tip: SharedString = text.clone().into();
+            div()
+                .id(SharedString::from(format!("{id}-{}", self.pane_id)))
+                .flex_shrink(shrink)
+                .min_w_0()
+                .truncate()
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .child(text)
+        };
+        // `span:first-child:not(:only-child)` shrinks twice as fast as the branch.
+        let both = show_folder && show_branch;
+        Some(
+            div()
+                .flex_shrink(1.)
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .pl(px(4.))
+                .pr(px(8.))
+                .text_size(px(12.5))
+                .text_color(crate::theme::faint(cx))
+                .when(show_folder, |d| {
+                    d.child(part("folder", folder, if both { 2. } else { 1. }))
+                })
+                .when_some(branch.filter(|_| show_branch), |d, b| {
+                    d.child(part("branch", b, 1.))
+                })
+                .into_any_element(),
+        )
+    }
+
     /// "Race this prompt" (`Composer.tsx`): only in a git folder (its branch is known).
     pub(super) fn race_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.meta.get(1)?;
@@ -704,10 +747,13 @@ impl ChatView {
         )
     }
 
+    /// The clock beside Send: "Send later", with its list above it. Nothing to queue while
+    /// the box is empty.
     pub(super) fn later_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let on = self.x.later_open();
         let enabled = on || !self.composer.read(cx).value().trim().is_empty();
+        let at = self.chip_place(260., 420.);
         let list = self.later_panel(cx);
         let fa = crate::theme::faint(cx);
         // `.cc-btn.later.on`: `--sel` while its list is open.
@@ -737,7 +783,11 @@ impl ChatView {
             this.x.later_menu = !was;
             cx.notify();
         }))
-        .children(list.map(|l| super::pickers::above(l, true)))
+        .when(on, |d| d.child(self.geo.measure(super::place::Part::Chip)))
+        .children(list.map(|l| {
+            let l = div().max_h(px(at.0.max_h)).flex().flex_col().child(l);
+            super::pickers::pop_at(l, true, at)
+        }))
         .into_any_element()
     }
 
@@ -922,61 +972,49 @@ impl ChatView {
 
     /// This chat's queued messages above the box: Cancel or Send now.
     pub(super) fn queued_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = cx.theme().clone();
+        use crate::page::{btn, Btn};
         self.x
             .queued
             .iter()
             .map(|j| {
                 let (cancel, send) = (j.id.clone(), j.id.clone());
-                let small = |id: String, label: &'static str| {
-                    div()
-                        .id(SharedString::from(id))
-                        .a11y_button(label)
-                        .px_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(theme.border)
-                        .text_xs()
-                        .cursor_pointer()
-                        .hover(|d| d.bg(theme.secondary))
-                        .child(label)
-                };
-                div()
-                    .mx_2()
-                    .mt_1()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(theme.secondary)
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_sm()
-                    .child(super::ic::ic("Clock", 14., theme.muted_foreground))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .truncate()
-                            .child(j.prompt.clone()),
+                let buttons = vec![
+                    btn(
+                        SharedString::from(format!("qc-{}", j.id)),
+                        "Cancel",
+                        None,
+                        Btn::Ghost,
+                        true,
+                        true,
+                        cx,
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(j.when.clone()),
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(ChatViewEvent::CancelQueued(cancel.clone()))
+                    }))
+                    .into_any_element(),
+                    btn(
+                        SharedString::from(format!("qs-{}", j.id)),
+                        "Send now",
+                        None,
+                        Btn::Plain,
+                        true,
+                        true,
+                        cx,
                     )
-                    .child(
-                        small(format!("qc-{}", j.id), "Cancel").on_click(cx.listener(
-                            move |_, _, _, cx| cx.emit(ChatViewEvent::CancelQueued(cancel.clone())),
-                        )),
-                    )
-                    .child(
-                        small(format!("qs-{}", j.id), "Send now").on_click(cx.listener(
-                            move |_, _, _, cx| cx.emit(ChatViewEvent::SendQueuedNow(send.clone())),
-                        )),
-                    )
-                    .into_any_element()
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(ChatViewEvent::SendQueuedNow(send.clone()))
+                    }))
+                    .into_any_element(),
+                ];
+                super::waiting::cqueue_row(
+                    SharedString::from(format!("queued-{}", j.id)),
+                    "Queued message",
+                    j.prompt.clone(),
+                    j.when.clone(),
+                    buttons,
+                    cx,
+                )
+                .into_any_element()
             })
             .collect()
     }

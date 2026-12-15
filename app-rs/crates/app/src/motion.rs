@@ -583,9 +583,82 @@ where
     )
 }
 
+// ---- The microphone's orbit (`.cc-btn.mic.on::before`, `cc-mic-orbit`) ---------------------
+
+/// How strong the orbit's arc is at `a` (0..1 of a turn from the top, clockwise): the conic
+/// gradient's stops, clear to 50%, 35% at 70%, full at 92%, clear again at 100%.
+pub fn orbit_alpha(a: f32) -> f32 {
+    let lerp = |a0: f32, a1: f32, v0: f32, v1: f32| v0 + (v1 - v0) * (a - a0) / (a1 - a0);
+    match a {
+        a if !(0.5..1.).contains(&a) => 0.,
+        a if a < 0.7 => lerp(0.5, 0.7, 0., 0.35),
+        a if a < 0.92 => lerp(0.7, 0.92, 0.35, 1.),
+        _ => lerp(0.92, 1., 1., 0.),
+    }
+}
+
+/// An arc of light going round a `size` px ring `width` px thick (`cc-mic-orbit`, a turn every
+/// `ms`): GPUI has no conic gradient, so the arc is drawn as short segments, each at the
+/// gradient's strength in its middle, turning together. It fades in over 0.3s (`cc-mic-in`);
+/// with motion off it stands still.
+pub fn orbit(id: &str, size: f32, width: f32, color: Hsla, ms: u64) -> AnyElement {
+    const SEGMENTS: usize = 14;
+    // In the icons' 16-unit box: the ring's middle and its width.
+    let unit = 16. / size;
+    let r = (size / 2. - width / 2.) * unit;
+    let w = width * unit;
+    let at = |a: f32| {
+        let th = a * std::f32::consts::TAU;
+        (8. + r * th.sin(), 8. - r * th.cos())
+    };
+    let layers = (0..SEGMENTS).filter_map(|i| {
+        // The lit half of the turn, 0.5..1, in equal steps (a hair of overlap hides seams).
+        let (a0, a1) = (
+            0.5 + 0.5 * i as f32 / SEGMENTS as f32,
+            0.5 + 0.5 * (i + 1) as f32 / SEGMENTS as f32,
+        );
+        let alpha = orbit_alpha((a0 + a1) / 2.);
+        if alpha <= 0.01 {
+            return None;
+        }
+        let ((x0, y0), (x1, y1)) = (at(a0), at((a1 + 0.004).min(1.)));
+        let body = format!(
+            r#"<path d="M{x0:.3} {y0:.3}A{r:.3} {r:.3} 0 0 1 {x1:.3} {y1:.3}" stroke-width="{w:.3}" stroke-linecap="butt" />"#
+        );
+        let seg = crate::icons::stroke(&body, px(size), color.opacity(color.a * alpha))
+            .absolute()
+            .top_0()
+            .left_0();
+        Some(looping(
+            seg,
+            SharedString::from(format!("{id}-{i}")),
+            ms,
+            0.,
+            |t| t,
+            |svg, t| svg.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU))),
+        ))
+    });
+    fade_in(
+        div().relative().size(px(size)).children(layers),
+        SharedString::from(format!("{id}-in")),
+        300,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ease_out, ui_ease};
+
+    #[test]
+    fn the_orbit_is_lit_like_the_conic_gradient() {
+        use super::orbit_alpha;
+        assert_eq!(orbit_alpha(0.2), 0.);
+        assert_eq!(orbit_alpha(0.5), 0.);
+        assert!((orbit_alpha(0.7) - 0.35).abs() < 1e-4);
+        assert!((orbit_alpha(0.92) - 1.).abs() < 1e-4);
+        assert!(orbit_alpha(0.99) < 0.2);
+        assert!(orbit_alpha(0.6) > 0.1 && orbit_alpha(0.6) < 0.35);
+    }
 
     #[test]
     fn motion_follows_the_option_and_the_theme() {

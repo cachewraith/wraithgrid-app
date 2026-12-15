@@ -7,7 +7,9 @@
 //! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer),
 //! `thread` (the transcript takes the keys), `side=<text>` (the side chat asks it),
 //! `side-approve` (Allow in the side chat), and `key=<keystroke>` (`ctrl-f`, `enter`,
-//! `escape`, `pageup`: pressed in the window).
+//! `escape`, `pageup`: pressed in the window), `drag=<x>,<y>,<path>` / `drop=<x>,<y>` (a file
+//! dragged over the window, then dropped), and `voice=<rec|transcribing|offer|downloading|error:…>`
+//! (the voice typing look, with a made-up waveform).
 
 use std::time::Duration;
 
@@ -43,6 +45,10 @@ impl ChatView {
                         .timer(Duration::from_secs_f64(at - now))
                         .await;
                     now = at;
+                }
+                if let Some(e) = file_drop(&cmd) {
+                    let _ = cx.update(move |window, cx| window.dispatch_event(e, cx));
+                    continue;
                 }
                 if let Some(key) = cmd.strip_prefix("key=").map(str::to_string) {
                     // A key pressed in the window, as the keyboard would (the shell's
@@ -108,6 +114,7 @@ impl ChatView {
             }
             // The last turn's View diff: the Changes panel on Last turn.
             "viewdiff" => cx.emit(super::ChatViewEvent::ShowTurnChanges),
+            "voice" => self.debug_voice(arg, cx),
             "learn" => self.save_learned(false, window, cx),
             "fresh" => self.save_learned(true, window, cx),
             "remember" => {
@@ -137,5 +144,25 @@ impl ChatView {
             _ => eprintln!("[wraithgrid] chat script: unknown step {cmd}"),
         }
         cx.notify();
+    }
+}
+
+/// `drag=<x>,<y>,<path>` (the file enters the window and moves there) or `drop=<x>,<y>`.
+fn file_drop(cmd: &str) -> Option<PlatformInput> {
+    let (name, arg) = cmd.split_once('=')?;
+    let mut parts = arg.splitn(3, ',');
+    let x: f32 = parts.next()?.trim().parse().ok()?;
+    let y: f32 = parts.next()?.trim().parse().ok()?;
+    let position = point(px(x), px(y));
+    match name {
+        "drag" => {
+            let path = std::path::PathBuf::from(parts.next()?);
+            Some(PlatformInput::FileDrop(FileDropEvent::Entered {
+                position,
+                paths: ExternalPaths(vec![path].into()),
+            }))
+        }
+        "drop" => Some(PlatformInput::FileDrop(FileDropEvent::Submit { position })),
+        _ => None,
     }
 }
