@@ -7,7 +7,6 @@
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::text::{TextView, TextViewState};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -314,7 +313,7 @@ impl ChangesPanel {
         let tip = SharedString::from(url.clone());
         Some(
             ui::btn(id, "Open on GitHub", Btn::Plain, true, p)
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .on_click(move |_, _, cx| cx.open_url(&url)),
         )
     }
@@ -356,7 +355,9 @@ impl ChangesPanel {
                             .flex_1()
                             .min_w(px(0.))
                             .truncate()
-                            .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+                            .tooltip(move |window, cx| {
+                                crate::tooltip::tip(name.clone()).build(window, cx)
+                            })
                             .child(c.name.clone())
                     })
                     .child(
@@ -383,7 +384,7 @@ impl ChangesPanel {
                             )
                             .tooltip({
                                 let tip = SharedString::from(url.clone());
-                                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                                move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx)
                             })
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                         )
@@ -471,7 +472,7 @@ impl ChangesPanel {
                     .text_color(p.mu)
                     .tooltip({
                         let tip = SharedString::from(format!("{} into {}", pr.head, pr.base));
-                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                        move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx)
                     })
                     .child(format!("{} \u{2190} {}", pr.base, pr.head))
                     .when(pr.mergeable.as_deref() == Some("conflicting"), |d| {
@@ -741,7 +742,7 @@ impl ChangesPanel {
                         d.child(
                             ui::btn("gr-start", "Start a chat", Btn::Pri, true, p)
                                 .tooltip(|window, cx| {
-                                    Tooltip::new(
+                                    crate::tooltip::tip(
                                         "A new chat in this project with the issue in its box, not sent",
                                     )
                                     .build(window, cx)
@@ -851,7 +852,7 @@ fn meta_line(
             d.child(
                 div()
                     .id(SharedString::from(id))
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child(format!("\u{b7} {}", super::history::ago(at, now))),
             )
         })

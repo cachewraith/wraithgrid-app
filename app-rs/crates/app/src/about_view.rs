@@ -741,9 +741,7 @@ impl AboutView {
                     )
                 })
                 .when(!tip.is_empty() && !narrow, |d| {
-                    d.tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
+                    d.tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.picked = Some(version.clone());

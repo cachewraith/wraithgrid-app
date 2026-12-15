@@ -10,7 +10,6 @@ use std::rc::Rc;
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -724,7 +723,7 @@ impl AccountsView {
                     28.,
                     cx,
                 )
-                .tooltip(|window, cx| Tooltip::new("Actions").build(window, cx))
+                .tooltip(|window, cx| crate::tooltip::tip("Actions").build(window, cx))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -1251,7 +1250,9 @@ impl AccountsView {
                             } else {
                                 ic("Copy", 13., mu(cx))
                             })
-                            .tooltip(|window, cx| Tooltip::new("Copy path").build(window, cx))
+                            .tooltip(|window, cx| {
+                                crate::tooltip::tip("Copy path").build(window, cx)
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy_dir.clone()));
                                 this.copied = Some(cx.spawn(async move |this, cx| {
@@ -1269,7 +1270,7 @@ impl AccountsView {
                     .child(
                         icon_button("acc-det-reveal", "Folder", "Show in file manager", 24., cx)
                             .tooltip(|window, cx| {
-                                Tooltip::new("Show in file manager").build(window, cx)
+                                crate::tooltip::tip("Show in file manager").build(window, cx)
                             })
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.reveal(&reveal_dir, cx)),

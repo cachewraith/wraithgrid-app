@@ -663,8 +663,7 @@ impl McpView {
                             .child(text)
                             .when_some(o.detail.clone(), |d, detail| {
                                 d.tooltip(move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(detail.clone())
-                                        .build(window, cx)
+                                    crate::tooltip::tip(detail.clone()).build(window, cx)
                                 })
                             }),
                     )

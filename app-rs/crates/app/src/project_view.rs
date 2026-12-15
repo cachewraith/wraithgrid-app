@@ -380,9 +380,7 @@ impl ProjectView {
         let trash = div()
             .id(SharedString::from(trash_id))
             .a11y_button(del_label)
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Delete chat").build(window, cx)
-            })
+            .tooltip(|window, cx| crate::tooltip::tip("Delete chat").build(window, cx))
             .absolute()
             .right(z(10.))
             .top(relative(0.5))
@@ -552,10 +550,8 @@ impl Render for ProjectView {
                     .when(i > 0, |d| d.border_t_1().border_color(p.hair))
                     .child(
                         row.tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(
-                                "Reopen and carry on this conversation",
-                            )
-                            .build(window, cx)
+                            crate::tooltip::tip("Reopen and carry on this conversation")
+                                .build(window, cx)
                         })
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(ProjectPageEvent::Reopen(ws_id.clone(), reopen.clone()))

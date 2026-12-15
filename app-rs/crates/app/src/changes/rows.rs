@@ -447,9 +447,7 @@ impl ChangesPanel {
                 )
             })
             .child(ui::counts(added, removed, p))
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::tooltip::tip(title.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_file(src, i, cx)));
         let on = !self.left_out.contains(&path);
         div()
@@ -510,9 +508,7 @@ impl ChangesPanel {
             .opacity(0.)
             .group_hover(group.clone(), |s| s.opacity(1.))
             .hover(move |s| s.bg(fill2))
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
             .child(ui::icon(icon, true, p.mu))
             .on_click(cx.listener(move |this, _, _, cx| this.ask_discard(&path, cx)))
             .into_any_element()

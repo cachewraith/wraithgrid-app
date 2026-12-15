@@ -405,8 +405,7 @@ impl ChatView {
                         .hover(|d| d.text_color(theme.foreground))
                         // The whole path as its title (a long one is cut short in the row).
                         .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
+                            crate::tooltip::tip(tip.clone()).build(window, cx)
                         })
                         .child(
                             div()

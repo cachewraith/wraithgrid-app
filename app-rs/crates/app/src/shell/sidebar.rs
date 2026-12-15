@@ -12,7 +12,6 @@ use std::sync::OnceLock;
 
 use crate::keymap::bindings;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -1060,7 +1059,8 @@ impl Shell {
                         .w(z(super::RESIZE_HIT))
                         .cursor(CursorStyle::ResizeLeftRight)
                         .tooltip(|window, cx| {
-                            Tooltip::new("Drag to resize, double-click to reset").build(window, cx)
+                            crate::tooltip::tip("Drag to resize, double-click to reset")
+                                .build(window, cx)
                         })
                         .child(
                             div()
@@ -1290,7 +1290,7 @@ impl Shell {
                         crate::motion::hover_fill(d, id, None, p.tx.opacity(hover_a))
                     }
                 })
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(glyph(g, 16., color, p.side))
                 .child(div().flex_1().whitespace_nowrap().child(label))
                 .when_some(kbd, |d, k| {
@@ -1523,7 +1523,7 @@ impl Shell {
             .cursor_pointer()
             .when(on, |d| d.bg(p.tx.opacity(0.055)))
             .hover(|s| s.bg(p.tx.opacity(0.055)))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             .on_click(cx.listener(|this, _, window, cx| this.open_usage(window, cx)))
             .child(
                 div()
@@ -1631,7 +1631,9 @@ impl Shell {
                             .rounded(z(6.))
                             .cursor_pointer()
                             .hover(|s| s.bg(p.tx.opacity(0.055)))
-                            .tooltip(|window, cx| Tooltip::new("New project").build(window, cx))
+                            .tooltip(|window, cx| {
+                                crate::tooltip::tip("New project").build(window, cx)
+                            })
                             .child(glyph(Glyph::Plus, 14., p.fa, p.side))
                             .on_click(
                                 cx.listener(|this, _, window, cx| {
@@ -1801,7 +1803,7 @@ impl Shell {
                             .justify_center()
                             .cursor_pointer()
                             .tooltip(move |window, cx| {
-                                Tooltip::new(tg_tip.clone()).build(window, cx)
+                                crate::tooltip::tip(tg_tip.clone()).build(window, cx)
                             })
                             .children(crate::icons::react("Chevron", z(12.), p.fa).map(|svg| {
                                 crate::motion::chevron(format!("ws-chev-{}", w.id), open, svg)
@@ -1823,7 +1825,9 @@ impl Shell {
                             .gap(z(8.))
                             .text_size(z(13.5))
                             .cursor_pointer()
-                            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                            .tooltip(move |window, cx| {
+                                crate::tooltip::tip(tip.clone()).build(window, cx)
+                            })
                             // A closed working project's icon turns (`.proj.working`); open,
                             // its chats' logos do.
                             .child(if !open && (running || background) {
@@ -1854,7 +1858,7 @@ impl Shell {
                                         .text_size(z(10.5))
                                         .text_color(p.mu)
                                         .tooltip(move |window, cx| {
-                                            Tooltip::new(mtip.clone()).build(window, cx)
+                                            crate::tooltip::tip(mtip.clone()).build(window, cx)
                                         })
                                         .child(m),
                                 )
@@ -1976,7 +1980,7 @@ impl Shell {
                                 s.opacity(1.).shadow(crate::a11y::ring_shadow(p.acct))
                             })
                             .tooltip(move |window, cx| {
-                                Tooltip::new(add_tip.clone()).build(window, cx)
+                                crate::tooltip::tip(add_tip.clone()).build(window, cx)
                             })
                             .child(glyph(Glyph::Plus, 14., p.fa, p.side))
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -2069,7 +2073,7 @@ impl Shell {
                             )
                         }
                     })
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     // Working, the icon pops and turns (#121) rather than carrying a dot.
                     .child(if working {
                         turning_project_icon(&w.icon, 20., p.mu, cx)
@@ -2222,7 +2226,7 @@ impl Shell {
             .when(open, |d| d.bg(p.tx.opacity(0.055)))
             .hover(|s| s.bg(p.tx.opacity(0.055)))
             .when(compact, |d| {
-                d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                d.tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 if open {
@@ -2964,7 +2968,7 @@ impl Shell {
                 .when(on, |d| d.bg(sel))
                 .when(at == Some(ix) && !on, |d| d.bg(hover))
                 .hover(|s| s.bg(hover))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(project_icon(&id, 20., p.mu))
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_icon(pick.clone(), cx)))
                 .into_any_element()
@@ -3227,7 +3231,7 @@ fn icon_btn(id: &'static str, g: Glyph, tip: String, on: bool, p: &Pal) -> State
         .map(|d| {
             crate::motion::hover_fill(d, id, on.then(|| p.tx.opacity(0.105)), p.tx.opacity(0.105))
         })
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
         .child(glyph(g, 16., p.mu, p.side))
 }
 

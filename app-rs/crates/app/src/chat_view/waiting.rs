@@ -93,9 +93,7 @@ pub(super) fn cqueue_row(
                 .min_w_0()
                 .truncate()
                 .text_color(p.mu)
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(text),
         )
         .child(

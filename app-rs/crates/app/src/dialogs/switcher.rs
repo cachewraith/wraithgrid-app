@@ -369,7 +369,7 @@ impl Render for WorkspaceSwitcher {
                         .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(fill2(&theme))))
                         .when(!enabled, |d| d.opacity(0.4))
                         .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                            crate::tooltip::tip(tip).build(window, cx)
                         })
                         .child(ic(icon, 16., mu))
                 };

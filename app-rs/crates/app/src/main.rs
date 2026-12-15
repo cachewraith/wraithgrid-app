@@ -55,6 +55,7 @@ mod terminal;
 mod theme;
 mod theme_editor;
 mod themes_gallery;
+mod tooltip;
 mod tray;
 mod usage_view;
 mod voice;

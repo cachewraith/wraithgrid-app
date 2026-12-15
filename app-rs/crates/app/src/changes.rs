@@ -1105,9 +1105,7 @@ impl ChangesPanel {
                         p,
                     )
                     .role(Role::Button)
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_source(s, cx))),
                 )
             },
@@ -1132,9 +1130,7 @@ impl ChangesPanel {
                         p,
                     )
                     .role(Role::Button)
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::tooltip::tip(title).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_layout(split, cx))),
                 )
             },

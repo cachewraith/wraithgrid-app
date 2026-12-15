@@ -727,9 +727,7 @@ fn account_use(
                 theme.muted_foreground
             })
             .child(format!("{}%", peak.pct))
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             .into_any_element(),
     )
 }

@@ -690,8 +690,7 @@ impl Render for ScheduledView {
                             .text_ellipsis()
                             .child(first_line(&j.prompt))
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(full.clone())
-                                    .build(window, cx)
+                                crate::tooltip::tip(full.clone()).build(window, cx)
                             })
                     })
                     .child(

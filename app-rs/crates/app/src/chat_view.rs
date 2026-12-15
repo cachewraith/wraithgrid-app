@@ -2295,8 +2295,7 @@ impl ChatView {
                                         .cursor_pointer()
                                         .hover(|d| d.bg(theme.selection))
                                         .tooltip(|window, cx| {
-                                            gpui_kit::component::tooltip::Tooltip::new("Stop (Esc)")
-                                                .build(window, cx)
+                                            crate::tooltip::tip("Stop (Esc)").build(window, cx)
                                         })
                                         .child(
                                             div()
@@ -2335,7 +2334,7 @@ impl ChatView {
                                         d.cursor_pointer().hover(move |d| d.bg(pal.solid_hover))
                                     })
                                     .tooltip(move |window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(if waits {
+                                        crate::tooltip::tip(if waits {
                                             "Queue message (Enter)"
                                         } else {
                                             "Send (Enter)"

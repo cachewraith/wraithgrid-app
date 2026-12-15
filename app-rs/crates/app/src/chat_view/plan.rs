@@ -217,9 +217,7 @@ impl ChatView {
             .child(div().flex_1())
             .child(
                 small(format!("plan-copy-{}", t.id), "Copy plan")
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Copy plan").build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::tooltip::tip("Copy plan").build(window, cx))
                     // `.md-copy.done`: `IconCheck` in `--ok`, popping in.
                     .child(if copied {
                         crate::motion::pop_in(
@@ -242,8 +240,7 @@ impl ChatView {
                     &save_text,
                     small(format!("plan-save-{}", t.id), "Save plan")
                         .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new("Save as PDF, Word or .md")
-                                .build(window, cx)
+                            crate::tooltip::tip("Save as PDF, Word or .md").build(window, cx)
                         })
                         .child(super::ic::ic("Import", 14., fa)),
                     cx,

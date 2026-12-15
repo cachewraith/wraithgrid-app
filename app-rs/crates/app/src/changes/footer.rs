@@ -584,7 +584,7 @@ impl ChangesPanel {
             let tip = |text: String| {
                 let text = SharedString::from(text);
                 move |window: &mut Window, cx: &mut App| {
-                    gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
+                    crate::tooltip::tip(text.clone()).build(window, cx)
                 }
             };
             let commit_tip = if files.is_some() {

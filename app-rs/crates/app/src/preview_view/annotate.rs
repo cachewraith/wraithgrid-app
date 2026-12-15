@@ -612,7 +612,7 @@ impl PreviewView {
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .when(on, |d| d.bg(theme.list_active).text_color(theme.foreground))
         .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(
+            crate::tooltip::tip(
                 "Click elements of the page to comment on them, then send the notes to the chat",
             )
             .build(window, cx)

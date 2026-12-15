@@ -6,7 +6,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -108,7 +107,7 @@ impl Shell {
                 .cursor_pointer()
                 .when(open, |d| d.bg(p.tx.opacity(0.06)))
                 .hover(|s| s.bg(p.tx.opacity(0.06)).text_color(p.tx))
-                .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                 .child(bounds_probe(self.actions_menu.bounds.clone()))
                 .child(small(Glyph::Terminal, p.mu, p.bg))
                 .when(words, |d| {

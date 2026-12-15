@@ -350,9 +350,7 @@ impl Shell {
                 .rounded(z(6.))
                 .cursor_pointer()
                 .hover(|s| s.bg(p.raise))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(small(g, p.mu, p.bg))
         };
@@ -371,9 +369,7 @@ impl Shell {
                 .text_color(color)
                 .cursor_pointer()
                 .hover(|s| s.bg(p.raise))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(small(Glyph::Stop, color, p.bg))
                 .child(label)
@@ -467,10 +463,7 @@ impl Shell {
                 .h(px(6.))
                 .cursor_row_resize()
                 .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(
-                        "Drag to resize, double-click to reset",
-                    )
-                    .build(window, cx)
+                    crate::tooltip::tip("Drag to resize, double-click to reset").build(window, cx)
                 })
                 .child(
                     div()

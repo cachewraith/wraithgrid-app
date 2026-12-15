@@ -509,8 +509,7 @@ impl UsageView {
                             div()
                                 .id(SharedString::from(format!("{key}-tok")))
                                 .tooltip(move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                        .build(window, cx)
+                                    crate::tooltip::tip(tip.clone()).build(window, cx)
                                 })
                                 .child(fmt_tokens(r.tokens))
                                 .into_any_element(),
@@ -585,9 +584,7 @@ impl Render for UsageView {
                     d.text_color(theme.muted_foreground)
                         .hover(|s| s.text_color(theme.foreground))
                 })
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(title).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(title).build(window, cx))
                 .child(*label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.range = r;
@@ -866,9 +863,7 @@ impl Render for UsageView {
                     .items_end()
                     .justify_center()
                     .rounded_t(z(4.))
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                         if *over {
                             this.hover = Some(i);

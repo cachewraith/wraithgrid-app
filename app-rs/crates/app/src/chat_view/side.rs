@@ -442,9 +442,7 @@ impl SideChat {
                 .bg(pal.fill2)
                 .cursor_pointer()
                 .hover(|d| d.bg(theme.selection))
-                .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new("Stop (Esc)").build(window, cx)
-                })
+                .tooltip(|window, cx| crate::tooltip::tip("Stop (Esc)").build(window, cx))
                 .child(div().size(px(10.)).rounded(px(2.)).bg(theme.foreground))
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 .into_any_element();
@@ -646,7 +644,7 @@ impl Render for SideChat {
                                                 .cursor_pointer()
                                                 .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
                                                 .tooltip(|window, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(
+                                                    crate::tooltip::tip(
                                                         "Put this answer in the main chat's message box as a quote",
                                                     )
                                                     .build(window, cx)
@@ -732,10 +730,8 @@ impl Render for SideChat {
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.secondary))
                     .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(
-                            "Close the side chat (ends its session)",
-                        )
-                        .build(window, cx)
+                        crate::tooltip::tip("Close the side chat (ends its session)")
+                            .build(window, cx)
                     })
                     .child(super::ic::ic("Close", 14., fa))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SideEvent::Close))),

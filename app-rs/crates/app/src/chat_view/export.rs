@@ -515,8 +515,7 @@ impl ChatView {
                     .hover(|d| d.bg(theme.secondary))
                     .when(open, |d| d.bg(theme.secondary))
                     .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Save as PDF, Word or Markdown")
-                            .build(window, cx)
+                        crate::tooltip::tip("Save as PDF, Word or Markdown").build(window, cx)
                     })
                     .child(super::ic::ic("Export", 14., crate::theme::faint(cx)))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_export(&k, cx))),

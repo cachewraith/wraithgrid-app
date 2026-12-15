@@ -467,9 +467,7 @@ impl SettingsView {
                             d.children(crate::icons::react("Check", z(13.), white()))
                         }),
                 )
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(label.clone()).build(window, cx))
                 .on_click(cx.listener(move |this, _, _, cx| this.update(cx, move |s| s.accent = a)))
         };
         // `.accents`: 10 apart; `.accents-sep` 1 × 20 of `--line2`.
@@ -556,9 +554,7 @@ impl SettingsView {
                     .flex_col()
                     .gap(z(2.))
                     .cursor_pointer()
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::tooltip::tip(title.clone()).build(window, cx))
                     .child(theme_preview(&t.theme, on, edge).when(!on, |d| {
                         d.group_hover(group.clone(), move |d| d.border_color(hover_edge))
                     }))

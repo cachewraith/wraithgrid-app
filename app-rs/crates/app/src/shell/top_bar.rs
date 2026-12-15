@@ -5,7 +5,6 @@
 //! and the window buttons. With one pane on screen the pane's own header is the top row instead
 //! (#89). Its empty space moves the window; its buttons never do.
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -287,7 +286,7 @@ impl Shell {
                 super::ui_btn("top-unzoom", super::BtnKind::Primary, &p)
                     .a11y_button(tip.clone())
                     .tab_ring(p.acct)
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child(glyph(
                         Glyph::Unzoom,
                         16.,
@@ -378,7 +377,7 @@ impl Shell {
             .cursor_pointer()
             .hover(|s| s.bg(p.hover))
             .tooltip(|window, cx| {
-                Tooltip::new("Project overview: open chats and history").build(window, cx)
+                crate::tooltip::tip("Project overview: open chats and history").build(window, cx)
             })
             .child(glyph(Glyph::Back, 16., p.fa, p.bg))
             .child(
@@ -423,7 +422,9 @@ impl Shell {
                 .text_color(p.mu)
                 .cursor_pointer()
                 .hover(|s| s.text_color(p.tx).border_color(p.acc))
-                .tooltip(|window, cx| Tooltip::new("Show all panes in the grid").build(window, cx))
+                .tooltip(|window, cx| {
+                    crate::tooltip::tip("Show all panes in the grid").build(window, cx)
+                })
                 .child(format!("+{hidden} hidden"))
                 .on_click(cx.listener(|this, _, _, cx| this.show_all_panes(cx)))
                 .into_any_element(),
@@ -464,7 +465,7 @@ impl Shell {
             seg(SharedString::from(format!("preset-{}", pr.slots())), on)
                 .a11y_toggle(pr.label(), on)
                 .tab_ring(p.acct)
-                .tooltip(move |window, cx| Tooltip::new(pr.label()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::tip(pr.label()).build(window, cx))
                 .child(glyph(
                     preset_glyph(pr),
                     16.,
@@ -494,7 +495,9 @@ impl Shell {
                         .a11y_button(tip.clone())
                         .tab_ring(p.acct)
                         .when(!any, |d| d.opacity(0.4))
-                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                        .tooltip(move |window, cx| {
+                            crate::tooltip::tip(tip.clone()).build(window, cx)
+                        })
                         .child(glyph(Glyph::Zoom, 16., p.mu, p.bg))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_zoom(None, cx))),
                 )
@@ -531,7 +534,7 @@ impl Shell {
             .cursor_pointer()
             .when(open, |d| d.bg(p.tx.opacity(0.105)))
             .hover(|s| s.bg(p.tx.opacity(0.105)))
-            .tooltip(|window, cx| Tooltip::new("More").build(window, cx))
+            .tooltip(|window, cx| crate::tooltip::tip("More").build(window, cx))
             .child(bounds_probe(self.more_bounds.clone()))
             .child(glyph(Glyph::More, 16., p.mu, p.bg))
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
@@ -692,7 +695,7 @@ impl Shell {
             .text_color(if sev > 0 { color } else { p.mu })
             .when(on, |d| d.bg(p.hover).text_color(p.tx))
             .hover(|s| s.bg(p.hover))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             .child(small(
                 Glyph::Gauge,
                 if sev > 0 { color } else { p.mu },
