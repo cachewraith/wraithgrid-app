@@ -3193,54 +3193,19 @@ impl Shell {
         let Some(account) = c.account(&account_id).cloned() else {
             return self.close_modal(window, cx);
         };
-        let Some(flow) = wraithgrid_core::login::login_flow(account.cli) else {
+        let Some(spawn) = crate::login_dialog::login_spawn(&c, &account) else {
             return self.login_in_terminal(account_id, window, cx);
         };
-        let env = crate::runtime::spawn_env();
-        let home = home_dir();
-        let program = if account.cli == AgentCli::Claude {
-            crate::mods_glue::claude_binary(&c, &env)
-        } else {
-            c.settings
-                .cli_paths
-                .iter()
-                .find(|(cli, p)| *cli == account.cli && !p.trim().is_empty())
-                .map(|(_, p)| wraithgrid_core::paths::resolve_user_path(p.trim(), &home))
-                .or_else(|| {
-                    wraithgrid_core::platform::find_on_path(
-                        account.cli.spec().bin,
-                        |k| env.get(k).cloned(),
-                        Os::current(),
-                    )
-                })
-        };
-        let Some(program) = program else {
-            return self.login_in_terminal(account_id, window, cx);
-        };
-        let pane_env =
-            wraithgrid_core::pane_env::build_pane_env(wraithgrid_core::pane_env::PaneEnvInput {
-                base: &env,
-                shell: false,
-                cli: account.cli,
-                config_dir: Some(account.config_dir.as_str()),
-                home: &home,
-                mod_dirs: &c.settings.mod_dirs,
-                os: Os::current(),
-            });
-        let codex = account.cli == AgentCli::Codex;
         let name = account.name.clone();
-        let dialog = cx.new(|cx| {
-            crate::login_dialog::LoginDialog::new(
-                flow, program, pane_env, home, name, codex, window, cx,
-            )
-        });
+        let dialog =
+            cx.new(|cx| crate::login_dialog::LoginDialog::new(spawn, name, false, window, cx));
         cx.subscribe_in(
             &dialog,
             window,
             move |this, _, e: &crate::login_dialog::LoginEvent, window, cx| {
                 use crate::login_dialog::LoginEvent;
                 match e {
-                    LoginEvent::SignedIn => {
+                    LoginEvent::SignedIn(_) => {
                         let id = account_id.clone();
                         this.update(cx, |c| {
                             if let Some(a) = c.accounts.iter_mut().find(|a| a.id == id) {

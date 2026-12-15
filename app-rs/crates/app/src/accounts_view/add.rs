@@ -1,8 +1,8 @@
 //! Add account (`AddAccountDialog.tsx`) in three steps: provider, sign-in (a new login, or one
 //! already on this machine), then a name. The account is only kept once the last step is
 //! confirmed: leaving earlier removes it, and deletes its config dir only if this dialog made
-//! it (an imported folder is never touched). Signing in runs the window's login dialog over
-//! this one; the step moves on once the account reads as signed in.
+//! it (an imported folder is never touched). Signing in runs inside this dialog (the login
+//! dialog's body, embedded); the name then comes from the email the CLI reports.
 
 use std::collections::HashSet;
 
@@ -10,11 +10,14 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_core::add_account::{free_name, login_twin, name_from_email, same_name};
 use wraithgrid_core::agent_cli::{AgentCli, SignIn};
-use wraithgrid_core::config::{Account, Config};
+use wraithgrid_core::config::Config;
+use wraithgrid_core::login::{login_service, AuthStatus};
 
-use super::{AccountsEvent, AccountsView, FolderOp};
+use super::{AccountsEvent, AccountsView, FolderOp, LoginInfo};
 use crate::a11y::A11y as _;
+use crate::login_dialog::{LoginDialog, LoginEvent};
 use crate::settings::screen::{
     self as ui, button, dialog_body, dialog_foot, dialog_head, dialog_layer, fa, field, mu,
     provider_logo, z, Btn,
@@ -57,8 +60,28 @@ pub(super) struct AddDialog {
     waiting: Option<Waiting>,
     name: Option<Entity<InputState>>,
     folder: Option<String>,
+    /// The Folder select's list is open.
+    folder_open: bool,
+    /// The sign-in, running inside this dialog while on its step.
+    login: Option<(Entity<LoginDialog>, Subscription)>,
+    /// Who signed in, as the CLI's status command said.
+    who: Option<AuthStatus>,
     error: Option<String>,
     _sub: Option<Subscription>,
+}
+
+impl AddDialog {
+    /// Closes the Folder select's list; false when it was not open.
+    pub(super) fn close_folder_pick(&mut self) -> bool {
+        std::mem::take(&mut self.folder_open)
+    }
+
+    /// Stops a sign-in still running (before its folder may go).
+    fn stop_login(&mut self, cx: &mut App) {
+        if let Some((login, _)) = self.login.take() {
+            login.update(cx, |l, _| l.cancel());
+        }
+    }
 }
 
 /// The CLIs whose sign-in runs in Wraithgrid's own dialog (`DIALOG_LOGIN_CLIS`).
@@ -83,26 +106,6 @@ fn sign_in_note(cli: AgentCli) -> &'static str {
     } else {
         "Signs in when its first pane starts"
     }
-}
-
-fn same_name(a: &str, b: &str) -> bool {
-    a.trim().to_lowercase() == b.trim().to_lowercase()
-}
-
-/// A name no other account has: `base`, else `base-2`, `base-3`… (`freeName`).
-fn free_name(base: &str, accounts: &[Account], this: Option<&str>) -> String {
-    let taken = |n: &str| {
-        accounts
-            .iter()
-            .any(|a| Some(a.id.as_str()) != this && same_name(&a.name, n))
-    };
-    if !taken(base) {
-        return base.to_string();
-    }
-    (2..)
-        .map(|i| format!("{base}-{i}"))
-        .find(|n| !taken(n))
-        .expect("some name is free")
 }
 
 /// Whether `dir` is already an account's config dir.
@@ -148,6 +151,9 @@ impl AccountsView {
             waiting: None,
             name: None,
             folder: None,
+            folder_open: false,
+            login: None,
+            who: None,
             error: None,
             _sub: None,
         });
@@ -158,7 +164,9 @@ impl AccountsView {
 
     /// Leaves the dialog; an account it added and did not finish goes again.
     pub(super) fn close_add(&mut self, cx: &mut Context<Self>) {
-        if let Some(d) = self.add.take() {
+        if let Some(mut d) = self.add.take() {
+            // A sign-in still running there stops before its folder goes.
+            d.stop_login(cx);
             if let Some(draft) = d.draft {
                 cx.emit(AccountsEvent::Remove {
                     id: draft.id,
@@ -170,7 +178,10 @@ impl AccountsView {
     }
 
     fn discard_draft(&mut self, cx: &mut Context<Self>) {
-        if let Some(draft) = self.add.as_mut().and_then(|d| d.draft.take()) {
+        let Some(d) = self.add.as_mut() else { return };
+        d.stop_login(cx);
+        d.who = None;
+        if let Some(draft) = d.draft.take() {
             cx.emit(AccountsEvent::Remove {
                 id: draft.id,
                 delete_dir: draft.made_dir,
@@ -348,7 +359,7 @@ impl AccountsView {
                     });
                     d.step = Step::SignIn;
                 }
-                cx.emit(AccountsEvent::Login { id });
+                self.start_login(id, window, cx);
             }
             Waiting::Name => {
                 if let Some(d) = &mut self.add {
@@ -374,27 +385,103 @@ impl AccountsView {
         }
     }
 
-    /// After every saved config: a draft signed in moves on to its name; an error the window
-    /// reported shows in the dialog.
-    pub(super) fn add_synced(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = &self.add else { return };
+    /// After every saved config: a draft that went while signing in takes the dialog back to
+    /// the sign-in choice.
+    pub(super) fn add_synced(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = &mut self.add else { return };
         if d.step != Step::SignIn {
             return;
         }
         let Some(draft) = &d.draft else { return };
-        match self.config.account(&draft.id) {
-            Some(a) if a.signed_in => {
-                let name = a.name.clone();
-                self.go_name(name, window, cx);
-            }
-            Some(_) => {}
-            None => {
-                if let Some(d) = &mut self.add {
-                    d.draft = None;
-                    d.step = Step::Method;
-                }
-            }
+        if self.config.account(&draft.id).is_none() {
+            d.stop_login(cx);
+            d.draft = None;
+            d.step = Step::Method;
         }
+    }
+
+    /// Step 2 for claude/codex (`SignInStep`): the CLI's own login, run inside this dialog.
+    fn start_login(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let spawn = self
+            .config
+            .account(&id)
+            .and_then(|a| crate::login_dialog::login_spawn(&self.config, a).map(|s| (s, a)));
+        let Some(d) = &mut self.add else { return };
+        d.stop_login(cx);
+        let Some((spawn, account)) = spawn else {
+            d.error = Some(format!(
+                "Could not find {}. Install it, or set its path in Settings.",
+                d.cli.spec().bin
+            ));
+            return cx.notify();
+        };
+        let name = account.name.clone();
+        let login = cx.new(|cx| LoginDialog::new(spawn, name, true, window, cx));
+        let sub = cx.subscribe_in(&login, window, |this, _, e: &LoginEvent, window, cx| {
+            match e {
+                LoginEvent::SignedIn(s) => this.signed_in(s.clone(), window, cx),
+                // Back: the half-made account goes, and the choice shows again.
+                LoginEvent::Close => {
+                    this.discard_draft(cx);
+                    if let Some(d) = &mut this.add {
+                        d.error = None;
+                        d.step = Step::Method;
+                    }
+                    cx.notify();
+                }
+                LoginEvent::UseTerminal => {}
+            }
+        });
+        d.error = None;
+        d.login = Some((login, sub));
+        cx.notify();
+    }
+
+    /// The sign-in worked: the account reads as signed in, and its name comes from the email
+    /// (`signedIn`); with no email (codex), the name it has.
+    fn signed_in(&mut self, who: AuthStatus, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = &mut self.add else { return };
+        let Some(id) = d.draft.as_ref().map(|x| x.id.clone()) else {
+            return;
+        };
+        d.login = None;
+        let email = who.email.clone().filter(|e| !e.trim().is_empty());
+        // What the CLI said, for the twin check and the accounts list.
+        let info = self.info.entry(id.clone()).or_default();
+        info.email = email.clone().or(info.email.take());
+        info.plan = who.plan.clone().or(info.plan.take());
+        if let Some(d) = &mut self.add {
+            d.who = Some(AuthStatus { email, ..who });
+        }
+        let name = match self
+            .add
+            .as_ref()
+            .and_then(|d| d.who.as_ref()?.email.clone())
+        {
+            Some(email) => name_from_email(&email, &self.config.accounts, Some(&id)),
+            None => self
+                .config
+                .account(&id)
+                .map(|a| a.name.clone())
+                .unwrap_or_default(),
+        };
+        cx.emit(AccountsEvent::SignedIn { id });
+        self.go_name(name, window, cx);
+    }
+
+    /// Another account already on the login just signed in to (`twin`).
+    fn twin(&self) -> Option<(String, String)> {
+        let d = self.add.as_ref()?;
+        let email = d.who.as_ref()?.email.as_deref()?;
+        let this = d.draft.as_ref()?.id.as_str();
+        login_twin(
+            &self.config.accounts,
+            |id| self.info.get(id).and_then(|i: &LoginInfo| i.email.clone()),
+            d.cli,
+            email,
+            Some(this),
+        )
+        .map(|a| (email.to_string(), a.name.clone()))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -469,6 +556,143 @@ impl AccountsView {
             }))
     }
 
+    /// The Folder select (`select.inpt` with "No folder" first): the choice on `--fill` with
+    /// a down chevron, and the list under it once clicked.
+    fn folder_select(
+        &self,
+        folders: &[wraithgrid_core::config::AccountFolder],
+        current: Option<String>,
+        open: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let (f, f2) = (ui::fill(cx), ui::fill2(cx));
+        let mut opts: Vec<(Option<String>, String)> = vec![(None, "No folder".into())];
+        opts.extend(folders.iter().map(|f| (Some(f.id.clone()), f.name.clone())));
+        let label = opts
+            .iter()
+            .find(|(id, _)| *id == current)
+            .map_or("No folder".to_string(), |(_, n)| n.clone());
+        let chevron = crate::icons::react("Chevron", z(12.), fa(cx)).map(|s| {
+            s.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
+        });
+        let button = div()
+            .id("add-folder")
+            .role(Role::ComboBox)
+            .aria_label("Folder")
+            .aria_expanded(open)
+            .w_full()
+            .h(z(34. * crate::theme::density(cx)))
+            .pl(z(12.))
+            .pr(z(10.))
+            .flex()
+            .items_center()
+            .gap(z(8.))
+            .rounded(z(8.))
+            .bg(if open { f2 } else { f })
+            .text_size(z(13.))
+            .cursor_pointer()
+            .hover(move |d| d.bg(f2))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(d) = &mut this.add {
+                    d.folder_open = !d.folder_open;
+                }
+                cx.notify();
+            }))
+            .child(div().flex_1().min_w(px(0.)).truncate().child(label))
+            .children(chevron);
+        let menu = open.then(|| {
+            let items = opts.into_iter().enumerate().map(|(i, (fid, name))| {
+                let on = fid == current;
+                div()
+                    .id(SharedString::from(format!("add-folder-{i}")))
+                    .role(Role::ListBoxOption)
+                    .aria_label(name.clone())
+                    .aria_selected(on)
+                    .h(z(28.))
+                    .px(z(8.))
+                    .flex()
+                    .items_center()
+                    .gap(z(8.))
+                    .rounded(z(5.))
+                    .cursor_pointer()
+                    .text_size(z(13.))
+                    .when(on, |d| d.bg(f2))
+                    .hover(move |d| d.bg(f2))
+                    .child(div().flex_1().min_w(px(0.)).truncate().child(name))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(d) = &mut this.add {
+                            d.folder = fid.clone();
+                            d.folder_open = false;
+                        }
+                        cx.notify();
+                    }))
+            });
+            let list = div()
+                .id("add-folder-list")
+                .role(Role::ListBox)
+                .occlude()
+                .w(z(190.))
+                .max_h(z(240.))
+                .overflow_y_scroll()
+                .p(z(4.))
+                .mt(z(4.))
+                .flex()
+                .flex_col()
+                .rounded(z(8.))
+                .border_1()
+                .border_color(theme.foreground.opacity(0.1))
+                .bg(theme.popover)
+                .shadow_md()
+                .children(items);
+            let size = window.viewport_size();
+            div()
+                .absolute()
+                .left_0()
+                .bottom_0()
+                .child(
+                    // A click beside the list closes it, and nothing under it.
+                    deferred(
+                        anchored().position(point(px(0.), px(0.))).child(
+                            div()
+                                .id("add-folder-scrim")
+                                .w(size.width)
+                                .h(size.height)
+                                .occlude()
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        if let Some(d) = &mut this.add {
+                                            d.folder_open = false;
+                                        }
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }),
+                                ),
+                        ),
+                    )
+                    .with_priority(3),
+                )
+                .child(
+                    deferred(
+                        anchored()
+                            .anchor(Anchor::TopLeft)
+                            .snap_to_window_with_margin(px(8.))
+                            // `refresh-pop` 130ms.
+                            .child(crate::motion::rise_in(list, "add-folder-in", 130, 4.)),
+                    )
+                    .with_priority(4),
+                )
+        });
+        div()
+            .relative()
+            .w_full()
+            .child(button)
+            .children(menu)
+            .into_any_element()
+    }
+
     pub(super) fn add_dialog(
         &mut self,
         window: &mut Window,
@@ -529,8 +753,11 @@ impl AccountsView {
         let title = match d.step {
             Step::Provider => "Add account".to_string(),
             Step::Method => format!("{label} login"),
-            Step::SignIn => format!("Sign in to {}", cli.spec().provider_label),
-            Step::Name => "Name this account".to_string(),
+            Step::SignIn => format!("Sign in to {}", login_service(cli)),
+            Step::Name => match d.who.as_ref().and_then(|w| w.email.as_ref()) {
+                Some(email) => format!("Signed in as {email}"),
+                None => "Name this account".to_string(),
+            },
         };
         let busy = d.waiting.is_some();
         let error = d.error.clone().or(self.error.clone());
@@ -706,57 +933,47 @@ impl AccountsView {
                         .into_any_element(),
                 );
             }
-            Step::SignIn => {
-                let id = d.draft.as_ref().map(|x| x.id.clone()).unwrap_or_default();
-                parts.push(
-                    dialog_body()
-                        .child(ui::hint(
-                            format!(
-                                "Sign in to {} in the window that opened. This step moves on by itself once the login is done.",
-                                cli.spec().provider_label
-                            ),
-                            cx,
-                        ))
-                        .when_some(error.clone(), |d, e| d.child(ui::err_line("add-err", e, cx)))
-                        .into_any_element(),
-                );
-                parts.push(
-                    dialog_foot()
-                        .child(
-                            button("add-back", "Back", None, Btn::Ghost, false, true, cx).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.discard_draft(cx);
-                                    if let Some(d) = &mut this.add {
-                                        d.step = Step::Method;
-                                    }
-                                    cx.notify();
-                                }),
-                            ),
-                        )
-                        .child(div().flex_1())
-                        .child(
-                            button(
-                                "add-login",
-                                "Open sign-in again",
-                                None,
-                                Btn::Plain,
-                                false,
-                                true,
-                                cx,
+            Step::SignIn => match d.login.as_ref() {
+                // The login's own body and buttons (`LoginBody` + `SignInStep`'s footer).
+                Some((login, _)) => parts.push(login.clone().into_any_element()),
+                // Its CLI could not be found: say so, and only Back.
+                None => {
+                    parts.push(
+                        dialog_body()
+                            .gap(z(12.))
+                            .when_some(error.clone(), |d, e| {
+                                d.child(ui::err_line("add-err", e, cx))
+                            })
+                            .into_any_element(),
+                    );
+                    parts.push(
+                        dialog_foot()
+                            .child(
+                                button("add-back", "Back", None, Btn::Ghost, false, true, cx)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.discard_draft(cx);
+                                        if let Some(d) = &mut this.add {
+                                            d.error = None;
+                                            d.step = Step::Method;
+                                        }
+                                        cx.notify();
+                                    })),
                             )
-                            .on_click(cx.listener(
-                                move |_, _, _, cx| cx.emit(AccountsEvent::Login { id: id.clone() }),
-                            )),
-                        )
-                        .into_any_element(),
-                );
-            }
+                            .child(div().flex_1())
+                            .into_any_element(),
+                    );
+                }
+            },
             Step::Name => {
+                let draft_id = d.draft.as_ref().map_or("", |x| x.id.as_str());
+                let plan = d
+                    .who
+                    .as_ref()
+                    .and_then(|w| w.plan.clone())
+                    .or_else(|| self.info.get(draft_id).and_then(|i| i.plan.clone()));
                 let lead: Vec<String> = [
                     Some(label.to_string()),
-                    self.info
-                        .get(d.draft.as_ref().map_or("", |x| x.id.as_str()))
-                        .and_then(|i| i.plan.clone()),
+                    plan,
                     d.picks_reuse(config)
                         .then(|| d.chosen_reuse(config))
                         .flatten(),
@@ -764,50 +981,76 @@ impl AccountsView {
                 .into_iter()
                 .flatten()
                 .collect();
-                let folders = config.account_folders.clone();
-                let folder = d.folder.clone();
-                let folder_pick = (!folders.is_empty()).then(|| {
-                    let mut opts: Vec<(Option<String>, String)> = vec![(None, "No folder".into())];
-                    opts.extend(folders.iter().map(|f| (Some(f.id.clone()), f.name.clone())));
+                let from_email = d.who.as_ref().is_some_and(|w| w.email.is_some());
+                // `.add-msg.warn`: 12.5px, 9 12, radius 10 on `--fill`, the text `--warn`.
+                let twin = self.twin().map(|(email, name)| {
+                    let text = format!(
+                        "{email} is already added as “{name}”. Two accounts on one login share the same usage limits."
+                    );
                     div()
+                        .id("add-twin")
+                        .role(Role::Status)
+                        .aria_label(text.clone())
+                        .py(z(9.))
+                        .px(z(12.))
+                        .rounded(z(10.))
+                        .bg(ui::fill(cx))
+                        .text_size(z(12.5))
+                        .line_height(relative(1.5))
+                        .text_color(theme.warning)
+                        .child(text)
+                });
+                let folders = config.account_folders.clone();
+                let folder_pick = (!folders.is_empty()).then(|| {
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
                         .flex()
                         .flex_col()
                         .gap(z(6.))
                         .child(ui::label("Folder", cx))
-                        .child(div().flex().flex_wrap().gap(z(4.)).children(
-                            opts.into_iter().enumerate().map(|(i, (fid, name))| {
-                                ui::seg_button(
-                                    SharedString::from(format!("add-folder-{i}")),
-                                    name,
-                                    fid == folder,
-                                    cx,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        if let Some(d) = &mut this.add {
-                                            d.folder = fid.clone();
-                                        }
-                                        cx.notify();
-                                    },
-                                ))
-                            }),
+                        .child(self.folder_select(
+                            &folders,
+                            d.folder.clone(),
+                            d.folder_open,
+                            window,
+                            cx,
                         ))
                 });
                 let name_field = d.name.clone().map(|input| {
                     div()
+                        .flex_1()
+                        .min_w(px(0.))
                         .flex()
                         .flex_col()
                         .gap(z(6.))
                         .child(ui::label("Name", cx))
-                        .child(field(&input, None, 36., cx))
-                        .child(ui::hint("Shown in pickers and pane headers.", cx).text_size(z(12.)))
+                        .child(field(&input, None, 34. * crate::theme::density(cx), cx))
+                        .child(
+                            ui::hint(
+                                if from_email {
+                                    "From the email. Change it if you like."
+                                } else {
+                                    "Shown in pickers and pane headers."
+                                },
+                                cx,
+                            )
+                            .text_size(z(12.)),
+                        )
                 });
+                // `.add-row2`: Name and Folder in two columns, 12 apart.
+                let row = div()
+                    .flex()
+                    .items_start()
+                    .gap(z(12.))
+                    .children(name_field)
+                    .children(folder_pick);
                 parts.push(
                     dialog_body()
                         .gap(z(14.))
                         .child(ui::hint(lead.join(" · "), cx))
-                        .children(name_field)
-                        .children(folder_pick)
+                        .children(twin)
+                        .child(row)
                         .when_some(error.clone(), |d, e| {
                             d.child(ui::err_line("add-err", e, cx))
                         })
@@ -866,30 +1109,6 @@ impl AccountsView {
 mod tests {
     use super::*;
     use core::prelude::v1::test;
-
-    fn account(id: &str, name: &str) -> Account {
-        Account {
-            id: id.into(),
-            name: name.into(),
-            cli: AgentCli::Claude,
-            config_dir: format!("~/.wraithgrid/accounts/{name}"),
-            color: "#7c5cff".into(),
-            signed_in: true,
-            imported: false,
-            icon: String::new(),
-            folder_id: None,
-            extra: wraithgrid_core::config::Extra::new(),
-        }
-    }
-
-    #[test]
-    fn free_name_counts_up_past_taken_ones() {
-        let list = vec![account("a", "Claude"), account("b", "claude-2")];
-        assert_eq!(free_name("Codex", &list, None), "Codex");
-        assert_eq!(free_name("Claude", &list, None), "Claude-3");
-        // An account's own name is free for itself.
-        assert_eq!(free_name("Claude", &list, Some("a")), "Claude");
-    }
 
     #[test]
     fn notes_say_how_each_cli_signs_in() {
