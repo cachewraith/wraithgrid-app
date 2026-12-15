@@ -6,7 +6,7 @@
 use gpui_kit::*;
 use wraithgrid_core::config::WorktreePort;
 use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
-use wraithgrid_core::types::PaneView;
+use wraithgrid_core::types::{ChatMode, PaneView};
 use wraithgrid_git::{
     add_worktree_from, discard_runner, head_commit, keep_runner, GitCli, KeepHow, WorktreeFrom,
 };
@@ -43,17 +43,23 @@ impl Shell {
             .unwrap_or_else(|| c.settings.default_cwd.clone());
         let from = pane.and_then(|p| p.account_id.clone());
         let (ws_id, remote) = (ws.id.clone(), ws.machine_id.is_some());
-        let dialog =
-            cx.new(|cx| RaceDialog::new(&c, cwd.clone(), from, prompt, remote, window, cx));
+        let worktree = ws.worktree_port(&cwd, &home_dir()).is_some();
+        let dialog = cx
+            .new(|cx| RaceDialog::new(&c, cwd.clone(), worktree, from, prompt, remote, window, cx));
         cx.subscribe_in(
             &dialog,
             window,
             move |this, d, e: &RaceDialogEvent, window, cx| match e {
                 RaceDialogEvent::Cancel => this.close_modal(window, cx),
-                RaceDialogEvent::Start { prompt, targets } => this.start_race(
+                RaceDialogEvent::Start {
+                    prompt,
+                    targets,
+                    mode,
+                } => this.start_race(
                     ws_id.clone(),
                     cwd.clone(),
                     prompt.clone(),
+                    *mode,
                     targets
                         .iter()
                         .map(|t| RaceTarget {
@@ -72,6 +78,36 @@ impl Shell {
         cx.notify();
     }
 
+    /// Debug builds (`WRAITHGRID_OPEN=race|race-page`): the dialog with
+    /// `WRAITHGRID_RACE_PROMPT` typed, or the page of the project's newest race, once the
+    /// chats are up.
+    pub(super) fn open_race_from_env(
+        &mut self,
+        what: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let page = what == "race-page";
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(1500))
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if page {
+                    let ws = this.config().active_workspace.clone();
+                    if let Some(r) = this.races_in(&ws).last() {
+                        let id = r.id.clone();
+                        this.open_race(&id, window, cx);
+                    }
+                } else {
+                    let prompt = std::env::var("WRAITHGRID_RACE_PROMPT").unwrap_or_default();
+                    this.open_race_dialog(prompt, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// `startRace`: the commit to start from, a `race/<slug>-<n>` worktree per runner from it
     /// (all undone when one fails), then a chat each, set up and sent the prompt.
     #[allow(clippy::too_many_arguments)]
@@ -80,6 +116,7 @@ impl Shell {
         ws_id: String,
         cwd: String,
         prompt: String,
+        mode: Option<ChatMode>,
         targets: Vec<RaceTarget>,
         dialog: Entity<RaceDialog>,
         window: &mut Window,
@@ -150,7 +187,9 @@ impl Shell {
                 Err(e) => dialog.update(cx, |d, cx| d.failed(e, cx)),
                 Ok((branch, sha, made)) => {
                     this.close_modal(window, cx);
-                    this.add_runners(ws_id, cwd, prompt, branch, sha, targets, made, window, cx);
+                    this.add_runners(
+                        ws_id, cwd, prompt, mode, branch, sha, targets, made, window, cx,
+                    );
                 }
             });
         })
@@ -164,6 +203,7 @@ impl Shell {
         ws_id: String,
         cwd: String,
         prompt: String,
+        mode: Option<ChatMode>,
         branch: Option<String>,
         sha: String,
         targets: Vec<RaceTarget>,
@@ -224,6 +264,8 @@ impl Shell {
                     if model.is_some() {
                         p.model = model.clone();
                     }
+                    // `chatMode: mode ?? settings.chatMode`.
+                    p.chat_mode = mode.or(c.settings.chat_mode);
                 }
                 if let (Some(port), Some(w)) = (port, c.workspaces.iter_mut().find(|w| w.id == wid))
                 {
@@ -368,9 +410,7 @@ impl Shell {
                     .any(|p| p.id == r.pane_id);
                 let chat = self.chats.get(&r.pane_id).map(|v| v.read(cx));
                 let items = chat.map(|v| v.items().to_vec()).unwrap_or_default();
-                let live = chat
-                    .and_then(|v| v.thread().turn_started_at)
-                    .map(|t| (wraithgrid_usage::now_ms() - t) as f64);
+                let started = chat.and_then(|v| v.thread().turn_started_at);
                 let turns = items
                     .iter()
                     .any(|it| matches!(it, wraithgrid_chat::ChatItem::Turn { .. }));
@@ -399,11 +439,13 @@ impl Shell {
                     dir: r.dir.clone(),
                     port: ws.and_then(|w| w.worktree_port(&r.dir, &home)),
                     status,
+                    // The running turn's time is added by the page as its clock ticks.
                     stats: if items.is_empty() {
                         RunnerStats::default()
                     } else {
-                        crate::race::runner_stats(&items, live)
+                        crate::race::runner_stats(&items, None)
                     },
+                    started,
                 }
             })
             .collect()

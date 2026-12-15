@@ -307,7 +307,6 @@ struct AccountChoice {
     name: String,
     cli: AgentCli,
     config_dir: String,
-    color: Hsla,
     signed_in: bool,
 }
 
@@ -320,54 +319,9 @@ fn account_choices(config: &Config) -> Vec<AccountChoice> {
             name: a.name.clone(),
             cli: a.cli,
             config_dir: a.config_dir.clone(),
-            color: crate::shell::parse_hex(&a.color).unwrap_or(rgb(0x7c5cff).into()),
             signed_in: a.signed_in,
         })
         .collect()
-}
-
-fn account_chip(a: &AccountChoice, on: bool, enabled: bool, cx: &App) -> Stateful<Div> {
-    let theme = cx.theme().clone();
-    div()
-        .id(SharedString::from(format!("acct-{}", a.id)))
-        .role(Role::RadioButton)
-        .aria_label(format!(
-            "{} {}{}",
-            a.name,
-            a.cli.spec().provider_label,
-            if a.signed_in { "" } else { ", not signed in" }
-        ))
-        .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .flex()
-        .items_center()
-        .gap_2()
-        .border_1()
-        .border_color(if on { theme.ring } else { theme.border })
-        .when(on, |d| d.bg(theme.secondary))
-        .when(enabled, |d| {
-            d.cursor_pointer().hover(|d| d.bg(theme.secondary))
-        })
-        .when(!enabled, |d| d.opacity(0.45))
-        .child(crate::settings::initial(&a.name, a.color, 20.))
-        .child(a.name.clone())
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(a.cli.as_str()),
-        )
-        .when(!a.signed_in, |d| {
-            d.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.warning)
-                    .child("not signed in"),
-            )
-        })
-        .when(on, |d| d.child(ic("Check", 14., theme.foreground)))
 }
 
 /// An account in New chat's list (`np-acct`): its initial, name and CLI, a check when picked.

@@ -1,19 +1,25 @@
 //! The Race page (`RaceView.tsx`, `RaceKeepDialog.tsx`): one column per runner (its account,
-//! status, branch and PORT, time, cost and files changed, read every few seconds), a diff of one
-//! runner against the base or another, and keeping one: merge, cherry-pick or keep as a pane,
-//! then cleaning up the others' worktrees and branches.
+//! status, branch and PORT, time, cost and files changed, read every few seconds), the compare
+//! panel under them (one runner against the base or another, as collapsible file diffs), and
+//! keeping one: merge, cherry-pick or keep as a pane, then cleaning up the others' worktrees
+//! and branches.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::paths::{home_dir, resolve_user_path};
-use wraithgrid_git::{check_worktree, compare_trees, GitCli, RaceDiff};
+use wraithgrid_git::{check_worktree, compare_trees, parse_patch, GitCli, RaceDiff};
 
-use crate::a11y::A11y as _;
-use crate::race::{cost_line, diff_totals, snapshot, time_line, Race, RunnerStats, STATS_POLL};
+use crate::changes::diff::FileView;
+use crate::page::{self, pal, z, Btn};
+use crate::race::{
+    cleanup_rows, cost_line, diff_totals, files_word, snapshot, time_line, Race, RunnerStats,
+    STATS_POLL,
+};
 
 /// A runner as the page shows it.
 #[derive(Clone)]
@@ -29,7 +35,10 @@ pub struct RunnerRow {
     pub port: Option<u16>,
     /// `stateOf`: starting, working, needs approval, sign in, exited, closed, done, kept.
     pub status: &'static str,
+    /// Its finished turns; the one running now is added from `started` as the clock ticks.
     pub stats: RunnerStats,
+    /// When its running turn began (ms), if one is running.
+    pub started: Option<i64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,26 +66,46 @@ enum Step {
         error: Option<String>,
     },
     Clean {
-        ticked: HashSet<String>,
+        /// The runner kept, and how (opened again later: as a pane, as 2.16 doesn't save it).
+        kept: String,
+        as_pane: bool,
+        /// What the keep did ("Merged race/x-1 into main"), when it was done just now.
+        done: Option<String>,
+        /// Ticks changed by hand; the rest follow `cleanupRows`.
+        ticked: HashMap<String, bool>,
         changed: HashMap<String, Option<usize>>,
         busy: bool,
         error: Option<String>,
     },
 }
 
-/// A runner, what it is compared against (None: the base), and the diff once read.
-type Compare = (String, Option<String>, Option<Result<RaceDiff, String>>);
+/// The compare panel's diff once read: its files, ready to draw, and whether it was cut.
+struct Shown {
+    files: Vec<FileView>,
+    truncated: bool,
+}
+
+/// Lines drawn per open file; a bigger one ends with a note.
+const FILE_LINES_MAX: usize = 2000;
 
 pub struct RaceView {
     race: Race,
     rows: Vec<RunnerRow>,
     /// Each runner's files against the base, as last read.
     diffs: HashMap<String, Result<RaceDiff, String>>,
-    /// The compare panel: which runner, against which (None: the base), and its patch.
-    compare: Option<Compare>,
+    /// The compare panel: which runner (None: the first), against which (None: the base),
+    /// and its diff once read.
+    cmp_a: Option<String>,
+    cmp_b: Option<String>,
+    cmp: Option<Result<Shown, String>>,
+    /// Bumped on every new read, so a late answer to an old one is dropped.
+    cmp_gen: u64,
+    /// The select whose list is open.
+    open_pick: Option<SharedString>,
     step: Option<Step>,
     focus: FocusHandle,
     _poll: Task<()>,
+    _tick: Task<()>,
 }
 
 impl EventEmitter<RaceViewEvent> for RaceView {}
@@ -100,6 +129,156 @@ fn compare(dir: &str, base: &str, against: Option<&str>, patch: bool) -> Result<
         Some(other) => snapshot(&dir_of(other))?,
     };
     compare_trees(&GitCli::default(), &dir, &from, &to, patch)
+}
+
+/// `Its 2 uncommitted files are` / `Its 1 uncommitted file is`.
+fn uncommitted_phrase(n: usize) -> String {
+    if n == 1 {
+        "1 uncommitted file is".into()
+    } else {
+        format!("{n} uncommitted files are")
+    }
+}
+
+/// The 2.16 status words start with a capital (`.sch-st::first-letter`).
+fn cap(word: &str) -> String {
+    let mut c = word.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// A `select.inpt`: the choice on a soft fill with its chevron; the list under it once clicked
+/// (the system's `<select>` popup in 2.16). `open`: its list shows; `toggle` opens or closes it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn select<V: 'static>(
+    id: SharedString,
+    aria: String,
+    options: Vec<String>,
+    current: Option<usize>,
+    open: bool,
+    toggle: impl Fn(&mut V, Option<SharedString>) + 'static,
+    on_pick: impl Fn(&mut V, usize, &mut Window, &mut Context<V>) + 'static,
+    window: &Window,
+    cx: &mut Context<V>,
+) -> AnyElement {
+    let p = pal(cx);
+    let shown = current
+        .and_then(|i| options.get(i).cloned())
+        .unwrap_or_default();
+    let toggle = std::rc::Rc::new(toggle);
+    let (t1, t2, t3, id2) = (toggle.clone(), toggle.clone(), toggle, id.clone());
+    let button = div()
+        .id(id.clone())
+        .role(Role::ComboBox)
+        .aria_label(aria)
+        .aria_expanded(open)
+        .w_full()
+        .h(z(34.))
+        .px(z(10.))
+        .flex()
+        .items_center()
+        .gap(z(8.))
+        .rounded(z(8.))
+        .bg(if open { p.fill2 } else { p.fill })
+        .text_size(z(13.5))
+        .cursor_pointer()
+        .hover(move |d| d.bg(p.fill2))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            t1(this, (!open).then(|| id2.clone()));
+            cx.notify();
+        }))
+        .child(div().flex_1().min_w(px(0.)).truncate().child(shown))
+        .children(crate::icons::react("Chevron", z(12.), p.mu).map(|i| {
+            // Pointing down, as `select.inpt`'s arrow.
+            i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
+        }));
+    let on_pick = std::rc::Rc::new(on_pick);
+    let list = open.then(|| {
+        let size = window.viewport_size();
+        let items = options.into_iter().enumerate().map(|(i, label)| {
+            let on = current == Some(i);
+            let (on_pick, t) = (on_pick.clone(), t2.clone());
+            div()
+                .id(SharedString::from(format!("{id}-opt-{i}")))
+                .role(Role::ListBoxOption)
+                .aria_label(label.clone())
+                .aria_selected(on)
+                .min_h(z(30.))
+                .px(z(8.))
+                .flex()
+                .items_center()
+                .gap(z(8.))
+                .rounded(z(7.))
+                .cursor_pointer()
+                .text_size(z(13.))
+                .when(on, |d| d.bg(p.fill))
+                .hover(move |d| d.bg(p.fill2))
+                .child(div().flex_1().min_w(px(0.)).truncate().child(label))
+                .child(div().w(z(14.)).flex_none().when(on, |d| {
+                    d.children(crate::icons::react("Check", z(13.), p.tx))
+                }))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    t(this, None);
+                    on_pick(this, i, window, cx);
+                    cx.notify();
+                }))
+        });
+        let list = div()
+            .id(SharedString::from(format!("{id}-list")))
+            .role(Role::ListBox)
+            .occlude()
+            .min_w(z(200.))
+            .max_h(z(280.))
+            .overflow_y_scroll()
+            .mt(z(4.))
+            .p(z(4.))
+            .flex()
+            .flex_col()
+            .rounded(z(10.))
+            .bg(p.panel)
+            .shadow(page::pop_shadow(cx))
+            .children(items);
+        div()
+            .absolute()
+            .left_0()
+            .bottom_0()
+            .child(
+                deferred(
+                    anchored().position(point(px(0.), px(0.))).child(
+                        div()
+                            .id(SharedString::from(format!("{id}-scrim")))
+                            .occlude()
+                            .w(size.width)
+                            .h(size.height)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    t3(this, None);
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
+                )
+                .with_priority(3),
+            )
+            .child(
+                deferred(
+                    anchored()
+                        .snap_to_window_with_margin(px(8.))
+                        // `refresh-pop` 130ms.
+                        .child(crate::motion::rise_in(list, "race-pick-in", 130, 4.)),
+                )
+                .with_priority(4),
+            )
+    });
+    div()
+        .relative()
+        .w_full()
+        .child(button)
+        .children(list)
+        .into_any_element()
 }
 
 impl RaceView {
@@ -136,15 +315,33 @@ impl RaceView {
             }
             cx.background_executor().timer(STATS_POLL).await;
         });
-        RaceView {
+        // `useNow`: the clocks of runners at work move every second.
+        let tick = cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let Ok(()) = this.update(cx, |this, cx| {
+                if this.rows.iter().any(|r| r.started.is_some()) {
+                    cx.notify();
+                }
+            }) else {
+                break;
+            };
+        });
+        let mut view = RaceView {
             race,
             rows,
             diffs: HashMap::new(),
-            compare: None,
+            cmp_a: None,
+            cmp_b: None,
+            cmp: None,
+            cmp_gen: 0,
+            open_pick: None,
             step: None,
             focus: cx.focus_handle(),
             _poll: poll,
-        }
+            _tick: tick,
+        };
+        view.read_compare(cx);
+        view
     }
 
     pub fn set_data(&mut self, race: Race, rows: Vec<RunnerRow>, cx: &mut Context<Self>) {
@@ -166,7 +363,18 @@ impl RaceView {
                     *error = Some(e);
                 }
             }
-            Ok(_) => self.open_clean(cx),
+            Ok(done) => {
+                let (runner, as_pane) = match &self.step {
+                    Some(Step::Keep { runner, how, .. }) => {
+                        (runner.clone(), *how == KeepPick::Pane)
+                    }
+                    _ => match self.race.kept_id.clone() {
+                        Some(k) => (k, true),
+                        None => return,
+                    },
+                };
+                self.open_clean(runner, as_pane, Some(done), cx);
+            }
         }
         cx.notify();
     }
@@ -222,12 +430,21 @@ impl RaceView {
         cx.notify();
     }
 
-    /// "Clean up the race": every runner but the kept one (when kept as a pane) ticked when it
-    /// has nothing uncommitted (`cleanupRows`).
-    fn open_clean(&mut self, cx: &mut Context<Self>) {
+    /// "Clean up the race" (`cleanupRows`): the others, and the kept one when it was merged;
+    /// each checked again for uncommitted work (the winner's was committed by the keep).
+    fn open_clean(
+        &mut self,
+        kept: String,
+        as_pane: bool,
+        done: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let rows: Vec<RunnerRow> = self.rows.clone();
         self.step = Some(Step::Clean {
-            ticked: HashSet::new(),
+            kept,
+            as_pane,
+            done,
+            ticked: HashMap::new(),
             changed: rows.iter().map(|r| (r.id.clone(), None)).collect(),
             busy: false,
             error: None,
@@ -246,46 +463,8 @@ impl RaceView {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                let kept = this.race.kept_id.clone();
-                if let Some(Step::Clean {
-                    ticked, changed, ..
-                }) = this.step.as_mut()
-                {
-                    for (id, n) in read {
-                        if n == Some(0) && Some(&id) != kept.as_ref() {
-                            ticked.insert(id.clone());
-                        }
-                        changed.insert(id, n);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn open_compare(&mut self, runner: String, against: Option<String>, cx: &mut Context<Self>) {
-        self.compare = Some((runner.clone(), against.clone(), None));
-        let dir = self
-            .rows
-            .iter()
-            .find(|r| r.id == runner)
-            .map(|r| r.dir.clone());
-        let other = against
-            .as_ref()
-            .and_then(|a| self.rows.iter().find(|r| &r.id == a))
-            .map(|r| r.dir.clone());
-        let base = self.race.base.sha.clone();
-        cx.spawn(async move |this, cx| {
-            let Some(dir) = dir else { return };
-            let d = cx
-                .background_spawn(async move { compare(&dir, &base, other.as_deref(), true) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some((r, a, slot)) = this.compare.as_mut() {
-                    if *r == runner && *a == against {
-                        *slot = Some(d);
-                    }
+                if let Some(Step::Clean { changed, .. }) = this.step.as_mut() {
+                    changed.extend(read);
                 }
                 cx.notify();
             });
@@ -293,366 +472,665 @@ impl RaceView {
         .detach();
         cx.notify();
     }
+
+    /// The runner the compare panel shows, and what it is against (None: the base): the first
+    /// runner when none was picked or it is gone, the base when the other is the same or gone.
+    fn compare_pair(&self) -> Option<(RunnerRow, Option<RunnerRow>)> {
+        let a = self
+            .cmp_a
+            .as_ref()
+            .and_then(|a| self.rows.iter().find(|r| &r.id == a))
+            .or(self.rows.first())?
+            .clone();
+        let b = self
+            .cmp_b
+            .as_ref()
+            .filter(|b| **b != a.id)
+            .and_then(|b| self.rows.iter().find(|r| &r.id == b))
+            .cloned();
+        Some((a, b))
+    }
+
+    /// Reads the compare panel's diff again (`raceCompare` with the patch).
+    fn read_compare(&mut self, cx: &mut Context<Self>) {
+        self.cmp_gen += 1;
+        self.cmp = None;
+        let Some((a, b)) = self.compare_pair() else {
+            return;
+        };
+        let (gen, base) = (self.cmp_gen, self.race.base.sha.clone());
+        cx.spawn(async move |this, cx| {
+            let d = cx
+                .background_spawn(async move {
+                    compare(&a.dir, &base, b.as_ref().map(|b| b.dir.as_str()), true).map(|d| {
+                        let files = parse_patch(d.patch.as_deref().unwrap_or_default());
+                        // Open when there are few (`initiallyOpen={files.length <= 8}`).
+                        let open = files.len() <= 8;
+                        Shown {
+                            files: files.into_iter().map(|f| FileView::new(f, open)).collect(),
+                            truncated: d.truncated,
+                        }
+                    })
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.cmp_gen == gen {
+                    this.cmp = Some(d);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
 }
 
-fn small_button(id: SharedString, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
-    let theme = cx.theme();
-    let (fill, fg) = (theme.secondary, theme.foreground);
-    let label = label.into();
+/// `.race-stats dd`: 13px mono, tabular.
+fn stat(name: &'static str, value: impl IntoElement, p: &page::Pal) -> Div {
     div()
-        .id(id)
-        .a11y_button(label.clone())
-        .h(px(28.))
-        .px(px(10.))
+        .min_w(px(0.))
         .flex()
-        .items_center()
-        .rounded(px(7.))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme.muted_foreground)
-        .cursor_pointer()
-        .hover(move |d| d.bg(fill).text_color(fg))
-        .child(label)
+        .flex_col()
+        .child(div().text_size(z(11.)).text_color(p.fa).child(name))
+        .child(
+            div()
+                .mt(z(2.))
+                .font_family(crate::fonts::MONO)
+                .text_size(z(13.))
+                .text_color(p.tx)
+                .child(value),
+        )
 }
 
-/// The step's main button (`btn pri`, `dng` when files would be lost): solid, its own hover.
-fn solid_button(
-    id: SharedString,
-    label: impl Into<SharedString>,
-    danger: bool,
-    cx: &App,
-) -> Stateful<Div> {
-    let theme = cx.theme();
-    let (bg, fg) = if danger {
-        (theme.danger, white())
-    } else {
-        (theme.primary, theme.primary_foreground)
-    };
-    let hover = if danger {
-        theme.danger.opacity(0.85)
-    } else {
-        theme.primary_hover
-    };
-    let label = label.into();
+/// `3 files +12 −4`, the counts in the diff's colours.
+fn totals(files: usize, add: i64, del: i64, p: &page::Pal) -> Div {
     div()
-        .id(id)
-        .a11y_button(label.clone())
-        .h(px(28.))
-        .px(px(12.))
         .flex()
-        .items_center()
-        .rounded(px(7.))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .bg(bg)
-        .text_color(fg)
-        .cursor_pointer()
-        .hover(move |d| d.bg(hover))
-        .child(label)
+        .gap(z(6.))
+        .whitespace_nowrap()
+        .child(files_word(files))
+        .child(div().text_color(p.ok).child(format!("+{add}")))
+        .child(div().text_color(p.err).child(format!("\u{2212}{del}")))
 }
 
 impl RaceView {
-    fn card(&self, r: &RunnerRow, cx: &mut Context<Self>) -> AnyElement {
+    /// `.race-st.sch-st`: the status word, sweeping while the runner works.
+    fn status(&self, r: &RunnerRow, kept: bool, cx: &App) -> AnyElement {
+        let p = pal(cx);
+        let word = if kept { "kept" } else { r.status };
+        let el = div()
+            .id(SharedString::from(format!("race-st-el-{}", r.id)))
+            .flex_none()
+            .text_size(z(12.))
+            .aria_label(format!("Runner #{} status", r.n));
+        match word {
+            "starting" | "working" => crate::motion::sweep(
+                el,
+                SharedString::from(format!("race-st-{}", r.id)),
+                cap(word),
+                p.ok,
+                p.fa,
+                p.mu,
+            ),
+            "needs approval" | "sign in" | "exited" => {
+                el.text_color(p.warn).child(cap(word)).into_any_element()
+            }
+            "closed" => el.text_color(p.mu).child(cap(word)).into_any_element(),
+            _ => el
+                .text_color(crate::motion::mix(p.fa, p.ok, 0.7))
+                .child(cap(word))
+                .into_any_element(),
+        }
+    }
+
+    fn card(&self, r: &RunnerRow, selected: bool, cx: &mut Context<Self>) -> AnyElement {
+        let p = pal(cx);
         let theme = cx.theme().clone();
-        let mu = theme.muted_foreground;
         let diff = self.diffs.get(&r.id);
-        let changes = match diff {
-            None => "…".to_string(),
-            Some(Err(_)) => "can\u{2019}t read".to_string(),
+        let kept = self.race.kept_id.as_deref() == Some(r.id.as_str());
+        let gone = r.status == "closed";
+        let live = r
+            .started
+            .map(|t| (wraithgrid_usage::now_ms() - t).max(0) as f64);
+        let ms = match (r.stats.ms, live) {
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(0.) + b.unwrap_or(0.)),
+        };
+        let changes: AnyElement = match diff {
+            None => div().child("…").into_any_element(),
+            Some(Err(e)) => div()
+                .id(SharedString::from(format!("race-cant-{}", r.id)))
+                .text_color(p.warn)
+                .child("can\u{2019}t read")
+                .tooltip({
+                    let e = e.clone();
+                    move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(e.clone()).build(window, cx)
+                    }
+                })
+                .into_any_element(),
             Some(Ok(d)) => {
                 let (n, add, del) = diff_totals(&d.files);
-                if n == 0 {
-                    "–".into()
-                } else {
-                    format!(
-                        "{n} {} +{add} −{del}",
-                        if n == 1 { "file" } else { "files" }
-                    )
-                }
+                totals(n, add, del, &p).into_any_element()
             }
         };
-        let files: Vec<AnyElement> = match diff {
-            Some(Ok(d)) if !d.files.is_empty() => {
-                let mut v: Vec<AnyElement> = d
-                    .files
-                    .iter()
-                    .take(6)
-                    .map(|f| {
-                        div()
-                            .flex()
-                            .gap_2()
-                            .text_size(px(12.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(crate::terminal::mono(cx))
-                                    .child(f.path.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_color(theme.success)
-                                    .child(format!("+{}", f.added.max(0))),
-                            )
-                            .child(
-                                div()
-                                    .text_color(theme.danger)
-                                    .child(format!("−{}", f.removed.max(0))),
-                            )
-                            .into_any_element()
-                    })
-                    .collect();
-                if d.files.len() > 6 {
-                    v.push(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(mu)
-                            .child(format!("and {} more", d.files.len() - 6))
-                            .into_any_element(),
-                    );
-                }
-                v
-            }
-            _ => vec![div()
-                .text_size(px(12.))
-                .text_color(mu)
-                .child("No changes yet")
-                .into_any_element()],
-        };
-        let kept = self.race.kept_id.as_deref() == Some(r.id.as_str());
-        let stat = |k: &'static str, v: String| {
-            div()
+        let files: AnyElement = match diff {
+            Some(Ok(d)) if !d.files.is_empty() => div()
+                .id(SharedString::from(format!("race-files-{}", r.id)))
+                .min_h(z(40.))
                 .flex()
                 .flex_col()
-                .child(div().text_size(px(11.5)).text_color(mu).child(k))
-                .child(div().text_size(px(13.)).child(v))
+                .gap(z(3.))
+                .aria_label(format!("Runner #{} files", r.n))
+                .children(d.files.iter().take(6).map(|f| {
+                    div()
+                        .flex()
+                        .gap(z(6.))
+                        .font_family(crate::fonts::MONO)
+                        .text_size(z(11.))
+                        .text_color(p.mu)
+                        .child(
+                            // `direction: rtl`: the file's name is what matters.
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis_start()
+                                .child(f.path.clone()),
+                        )
+                        .child(div().text_color(p.ok).child(format!("+{}", f.added.max(0))))
+                        .child(
+                            div()
+                                .text_color(p.err)
+                                .child(format!("\u{2212}{}", f.removed.max(0))),
+                        )
+                }))
+                .when(d.files.len() > 6, |d2| {
+                    d2.child(
+                        div()
+                            .font_family(crate::fonts::MONO)
+                            .text_size(z(11.))
+                            .text_color(p.fa)
+                            .child(format!("and {} more", d.files.len() - 6)),
+                    )
+                })
+                .into_any_element(),
+            _ => div()
+                .min_h(z(40.))
+                .text_size(z(12.))
+                .text_color(p.fa)
+                .child(if matches!(diff, Some(Ok(_))) {
+                    "No changes yet"
+                } else {
+                    "\u{a0}"
+                })
+                .into_any_element(),
         };
+        let cli_label = wraithgrid_core::agent_cli::AgentCli::parse(&r.cli)
+            .map_or_else(|| r.cli.clone(), |c| c.spec().label.to_string());
         let (id1, id2, id3, id4) = (r.id.clone(), r.pane.clone(), r.id.clone(), r.id.clone());
+        let panel = theme.popover;
+        let port_tip: SharedString = match r.port {
+            Some(port) => format!("Its dev server on PORT {port}").into(),
+            None => "Its dev server".into(),
+        };
         div()
             .id(SharedString::from(format!("runner-{}", r.id)))
+            .aria_label(format!("Runner #{}", r.n))
             .flex_1()
-            .min_w(px(220.))
-            .p(px(14.))
-            .rounded(px(10.))
+            .min_w(px(0.))
+            .pt(z(14.))
+            .px(z(14.))
+            .pb(z(12.))
+            .rounded(z(12.))
             .border_1()
-            .border_color(if kept { theme.success } else { theme.border })
+            .border_color(if kept {
+                crate::motion::mix(p.line, p.ok, 0.55)
+            } else if selected {
+                theme.foreground.opacity(0.16)
+            } else {
+                p.line
+            })
+            .bg(if selected {
+                crate::motion::mix(panel, p.tx, 0.08)
+            } else {
+                panel
+            })
             .flex()
             .flex_col()
-            .gap(px(10.))
+            .gap(z(10.))
+            // `.race-col-hd`: #n, the logo, who, the status.
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(z(8.))
+                    .min_w(px(0.))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .flex_none()
+                            .font_family(crate::fonts::MONO)
+                            .text_size(z(11.5))
+                            .text_color(p.fa)
                             .child(format!("#{}", r.n)),
                     )
-                    .child(crate::shell::provider_mark(&r.cli, &r.account, 15., cx))
-                    .child(div().flex_1().min_w_0().truncate().child(r.account.clone()))
+                    .child(crate::shell::provider_mark(&r.cli, &r.account, 16., cx))
                     .child(
                         div()
-                            .text_size(px(12.))
-                            .text_color(match r.status {
-                                "working" => theme.success,
-                                "needs approval" | "sign in" => theme.warning,
-                                "exited" | "closed" => theme.danger,
-                                _ => mu,
-                            })
-                            .child(r.status),
-                    ),
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .line_height(relative(1.25))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(r.account.clone()),
+                            )
+                            .child(div().truncate().text_size(z(11.5)).text_color(p.fa).child(
+                                format!(
+                                        "{cli_label}{}",
+                                        r.model
+                                            .as_ref()
+                                            .map(|m| format!(" · {m}"))
+                                            .unwrap_or_default()
+                                    ),
+                            )),
+                    )
+                    .child(self.status(r, kept, cx)),
             )
-            .child(div().text_size(px(12.)).text_color(mu).child(format!(
-                "{} · {}",
-                r.cli,
-                r.model.clone().unwrap_or_else(|| "default model".into())
-            )))
+            // `.race-br-row`: the branch, the PORT.
             .child(
                 div()
-                    .text_size(px(12.))
-                    .font_family(crate::terminal::mono(cx))
-                    .truncate()
-                    .child(match r.port {
-                        Some(p) => format!("{} :{p}", r.branch),
-                        None => r.branch.clone(),
+                    .flex()
+                    .items_center()
+                    .gap(z(6.))
+                    .min_w(px(0.))
+                    .text_color(p.fa)
+                    .children(crate::icons::react("Branch", z(14.), p.fa))
+                    .child(
+                        div()
+                            .min_w(px(0.))
+                            .truncate()
+                            .font_family(crate::fonts::MONO)
+                            .text_size(z(11.5))
+                            .child(r.branch.clone()),
+                    )
+                    .when_some(r.port, |d, port| {
+                        d.child(
+                            div()
+                                .ml_auto()
+                                .flex_none()
+                                .px(z(6.))
+                                .py(z(1.))
+                                .rounded_full()
+                                .bg(theme.muted)
+                                .font_family(crate::fonts::MONO)
+                                .text_size(z(11.))
+                                .text_color(p.mu)
+                                .child(format!(":{port}")),
+                        )
                     }),
             )
+            // `.race-stats`: Time | Cost, then Changes across.
             .child(
                 div()
+                    .py(z(10.))
+                    .border_t_1()
+                    .border_b_1()
+                    .border_color(p.line)
                     .flex()
-                    .gap(px(16.))
-                    .child(stat("Time", time_line(r.stats.ms)))
-                    .child(stat("Cost", cost_line(r.stats.cost)))
-                    .child(stat("Changes", changes)),
+                    .flex_col()
+                    .gap(z(8.))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(z(12.))
+                            .child(stat("Time", time_line(ms), &p).flex_1())
+                            .child(stat("Cost", cost_line(r.stats.cost), &p).flex_1()),
+                    )
+                    .child(stat("Changes", changes, &p)),
             )
-            .child(div().flex().flex_col().gap(px(2.)).children(files))
+            .child(files)
+            // `.race-col-ft`.
             .child(
                 div()
+                    .mt_auto()
                     .flex()
                     .flex_wrap()
-                    .gap_1()
+                    .gap(z(6.))
                     .child(
-                        small_button(format!("diff-{}", r.id).into(), "Diff", cx).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.open_compare(id1.clone(), None, cx)
-                            }),
-                        ),
+                        page::btn(
+                            SharedString::from(format!("diff-{}", r.id)),
+                            "Diff",
+                            Some("Diff"),
+                            Btn::Ghost,
+                            false,
+                            true,
+                            cx,
+                        )
+                        .aria_toggled(if selected {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
+                        .when(selected, |d| d.bg(p.fill2).text_color(p.tx))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.cmp_a = Some(id1.clone());
+                            this.cmp_b = None;
+                            this.read_compare(cx);
+                        })),
                     )
                     .child(
-                        small_button(format!("prev-{}", r.id).into(), "Preview", cx).on_click(
-                            cx.listener(move |_, _, _, cx| {
-                                cx.emit(RaceViewEvent::Preview(id3.clone()))
-                            }),
-                        ),
+                        page::btn(
+                            SharedString::from(format!("prev-{}", r.id)),
+                            "Preview",
+                            Some("Globe"),
+                            Btn::Ghost,
+                            false,
+                            true,
+                            cx,
+                        )
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(port_tip.clone())
+                                .build(window, cx)
+                        })
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(RaceViewEvent::Preview(id3.clone()))
+                        })),
                     )
-                    .child(
-                        small_button(format!("chat-{}", r.id).into(), "Chat", cx).on_click(
-                            cx.listener(move |_, _, _, cx| {
-                                cx.emit(RaceViewEvent::OpenChat(id2.clone()))
-                            }),
-                        ),
-                    )
+                    .when(!gone, |d| {
+                        d.child(
+                            page::btn(
+                                SharedString::from(format!("chat-{}", r.id)),
+                                "Chat",
+                                None,
+                                Btn::Ghost,
+                                false,
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(
+                                move |_, _, _, cx| cx.emit(RaceViewEvent::OpenChat(id2.clone())),
+                            )),
+                        )
+                    })
                     .when(self.race.kept_id.is_none(), |d| {
                         d.child(
-                            small_button(format!("keep-{}", r.id).into(), "Keep this one", cx)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.open_keep(id4.clone(), cx)
-                                })),
+                            page::btn(
+                                SharedString::from(format!("keep-{}", r.id)),
+                                "Keep this one",
+                                Some("Check"),
+                                Btn::Plain,
+                                false,
+                                true,
+                                cx,
+                            )
+                            .w_full()
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.open_keep(id4.clone(), cx)),
+                            ),
                         )
                     }),
             )
             .into_any_element()
     }
 
-    fn compare_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (runner, against, diff) = self.compare.as_ref()?;
-        let theme = cx.theme().clone();
-        let mu = theme.muted_foreground;
-        let name = |id: &str| {
-            self.rows
-                .iter()
-                .find(|r| r.id == id)
-                .map_or(id.to_string(), |r| format!("#{} {}", r.n, r.account))
+    /// One file of the compare panel (`FileDiff`): its header opens and closes it.
+    fn file_diff(&self, i: usize, f: &FileView, cx: &mut Context<Self>) -> AnyElement {
+        let p = crate::changes::ui::pal(cx);
+        let open = f.open;
+        let title = match &f.file.old_path {
+            Some(old) => format!("{old} \u{2192} {}", f.file.path),
+            None => f.file.path.clone(),
         };
-        let sha7: String = self.race.base.sha.chars().take(7).collect();
-        let choices: Vec<AnyElement> = std::iter::once(None)
-            .chain(
-                self.rows
-                    .iter()
-                    .filter(|r| &r.id != runner)
-                    .map(|r| Some(r.id.clone())),
-            )
-            .map(|a| {
-                let on = &a == against;
-                let label = match &a {
-                    None => format!("the base ({sha7})"),
-                    Some(id) => name(id),
-                };
-                let (r, a2) = (runner.clone(), a.clone());
-                small_button(
-                    format!("cmp-{}", a.clone().unwrap_or_else(|| "base".into())).into(),
-                    label,
-                    cx,
-                )
-                .when(on, |d| d.bg(theme.secondary).text_color(theme.foreground))
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.open_compare(r.clone(), a2.clone(), cx)),
-                )
-                .into_any_element()
-            })
-            .collect();
-        let body: AnyElement = match diff {
-            None => div()
-                .text_color(mu)
-                .child("Reading the diff…")
-                .into_any_element(),
-            Some(Err(e)) => div()
-                .text_color(theme.danger)
-                .child(e.clone())
-                .into_any_element(),
-            Some(Ok(d)) if d.files.is_empty() => div()
-                .text_color(mu)
-                .child(if against.is_some() {
-                    "These two runners have the same files."
-                } else {
-                    "No changes against the base yet."
-                })
-                .into_any_element(),
-            Some(Ok(d)) => {
-                let patch = d.patch.clone().unwrap_or_default();
-                let lines: Vec<AnyElement> = patch
-                    .lines()
-                    .take(4000)
-                    .map(|l| {
-                        let color = if l.starts_with('+') && !l.starts_with("+++") {
-                            theme.success
-                        } else if l.starts_with('-') && !l.starts_with("---") {
-                            theme.danger
-                        } else if l.starts_with("@@") || l.starts_with("diff ") {
-                            mu
-                        } else {
-                            theme.foreground
-                        };
-                        div()
-                            .text_color(color)
-                            .whitespace_nowrap()
-                            .child(l.to_string())
-                            .into_any_element()
-                    })
-                    .collect();
+        let tag = match f.file.status {
+            wraithgrid_git::DiffStatus::Modified => None,
+            wraithgrid_git::DiffStatus::Added => Some("added"),
+            wraithgrid_git::DiffStatus::Deleted => Some("deleted"),
+            wraithgrid_git::DiffStatus::Renamed => Some("renamed"),
+        };
+        let name_text = format!("{}{}", f.dir, f.name);
+        let dir_len = f.dir.len();
+        let chev = crate::icons::react("Chevron", z(14.), p.fa).map(|s| {
+            s.with_transformation(Transformation::rotate(radians(if open {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.
+            })))
+        });
+        let head = div()
+            .id(SharedString::from(format!("race-df-{i}")))
+            .role(Role::Button)
+            .aria_label(title.clone())
+            .aria_expanded(open)
+            .w_full()
+            .h(z(36.))
+            .pl(z(6.))
+            .pr(z(10.))
+            .flex()
+            .items_center()
+            .gap(z(6.))
+            .cursor_pointer()
+            .hover(move |d| d.bg(p.fill))
+            .children(chev)
+            .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .font_family(crate::terminal::mono(cx))
-                    .text_size(px(12.))
-                    .children(lines)
-                    .when(d.truncated, |d| {
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_size(z(13.))
+                    .child(StyledText::new(name_text).with_highlights([(
+                        0..dir_len,
+                        HighlightStyle {
+                            color: Some(p.fa),
+                            ..Default::default()
+                        },
+                    )])),
+            )
+            .when_some(tag, |d, t| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px(z(6.))
+                        .rounded(z(4.))
+                        .bg(p.raise)
+                        .text_size(z(10.5))
+                        .text_color(p.mu)
+                        .child(t),
+                )
+            })
+            .child(crate::changes::ui::counts(f.file.added, f.file.removed, &p))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(Ok(s)) = this.cmp.as_mut() {
+                    if let Some(f) = s.files.get_mut(i) {
+                        f.open = !f.open;
+                    }
+                }
+                cx.notify();
+            }));
+        let body =
+            open.then(|| {
+                if f.file.binary {
+                    return div()
+                        .px(z(12.))
+                        .py(z(10.))
+                        .text_size(z(12.))
+                        .text_color(p.fa)
+                        .child("Binary file")
+                        .into_any_element();
+                }
+                let shown = f.file.lines.len().min(FILE_LINES_MAX);
+                // As wide as its longest line, so the lines scroll sideways together.
+                let ch = 11.5 * 0.6;
+                let wide = (f.cols + 2 * f.digits) as f32 * ch + 60.;
+                div()
+                    .id(SharedString::from(format!("race-df-body-{i}")))
+                    .w_full()
+                    .overflow_x_scroll()
+                    .pb(z(4.))
+                    .child(
+                        div().min_w(z(wide)).flex().flex_col().children(
+                            (0..shown).map(|l| crate::changes::rows::unified_line(f, l, &p)),
+                        ),
+                    )
+                    .when(f.file.lines.len() > shown, |d| {
                         d.child(
                             div()
-                                .text_color(mu)
-                                .child("The diff was cut: it is very big."),
+                                .px(z(12.))
+                                .py(z(6.))
+                                .text_size(z(12.))
+                                .text_color(p.fa)
+                                .child(format!(
+                                    "{} more lines not shown.",
+                                    f.file.lines.len() - shown
+                                )),
                         )
                     })
                     .into_any_element()
-            }
+            });
+        div()
+            .w_full()
+            .when(i > 0, |d| d.border_t_1().border_color(p.line))
+            .child(head)
+            .children(body)
+            .into_any_element()
+    }
+
+    /// `.race-cmp`: Diff, the runner, "against", the base or another runner, Refresh; then the
+    /// files.
+    fn compare_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (a, b) = self.compare_pair()?;
+        let p = pal(cx);
+        let name = |r: &RunnerRow| format!("#{} {}", r.n, r.branch);
+        let sha7: String = self.race.base.sha.chars().take(7).collect();
+        let open_a = self.open_pick.as_deref() == Some("race-cmp-a");
+        let open_b = self.open_pick.as_deref() == Some("race-cmp-b");
+        let set_open = |this: &mut Self, v: Option<SharedString>| this.open_pick = v;
+        let ids: Vec<String> = self.rows.iter().map(|r| r.id.clone()).collect();
+        let runner = select(
+            "race-cmp-a".into(),
+            "Runner to show".into(),
+            self.rows.iter().map(name).collect(),
+            self.rows.iter().position(|r| r.id == a.id),
+            open_a,
+            set_open,
+            move |this: &mut Self, k, _, cx| {
+                this.cmp_a = ids.get(k).cloned();
+                this.read_compare(cx);
+            },
+            window,
+            cx,
+        );
+        let others: Vec<&RunnerRow> = self.rows.iter().filter(|r| r.id != a.id).collect();
+        let other_ids: Vec<Option<String>> = std::iter::once(None)
+            .chain(others.iter().map(|r| Some(r.id.clone())))
+            .collect();
+        let against_at = b
+            .as_ref()
+            .and_then(|b| others.iter().position(|r| r.id == b.id))
+            .map_or(0, |k| k + 1);
+        let against = select(
+            "race-cmp-b".into(),
+            "Compare against".into(),
+            std::iter::once(format!("the base ({sha7})"))
+                .chain(others.iter().map(|r| name(r)))
+                .collect(),
+            Some(against_at),
+            open_b,
+            set_open,
+            move |this: &mut Self, k, _, cx| {
+                this.cmp_b = other_ids.get(k).cloned().flatten();
+                this.read_compare(cx);
+            },
+            window,
+            cx,
+        );
+        let none = |t: String| {
+            div()
+                .p(z(14.))
+                .text_size(z(12.))
+                .text_color(p.fa)
+                .child(t)
+                .into_any_element()
+        };
+        let body: AnyElement = match &self.cmp {
+            None => none("Reading the diff\u{2026}".into()),
+            Some(Err(e)) => div()
+                .p(z(14.))
+                .text_size(z(13.))
+                .text_color(p.err)
+                .child(e.clone())
+                .into_any_element(),
+            Some(Ok(s)) if s.files.is_empty() => none(
+                if b.is_some() {
+                    "These two runners have the same files."
+                } else {
+                    "No changes against the base yet."
+                }
+                .into(),
+            ),
+            Some(Ok(s)) => div()
+                .flex()
+                .flex_col()
+                .children(
+                    s.files
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f)| self.file_diff(i, f, cx))
+                        .collect::<Vec<_>>(),
+                )
+                .when(s.truncated, |d| {
+                    d.child(none("The diff was cut: it is very big.".into()))
+                })
+                .into_any_element(),
         };
         Some(
             div()
-                .p(px(14.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(theme.border)
+                .id("race-cmp")
                 .flex()
                 .flex_col()
-                .gap(px(10.))
+                .gap(z(10.))
+                .aria_label("Compare")
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
                         .items_center()
-                        .gap_2()
+                        .gap(z(8.))
+                        .child(page::heading("Diff", None, cx).mr(z(6.)))
+                        .child(div().w(z(240.)).child(runner))
+                        .child(div().text_size(z(12.5)).text_color(p.fa).child("against"))
+                        .child(div().w(z(240.)).child(against))
                         .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("Diff {}", name(runner))),
-                        )
-                        .child(div().text_color(mu).child("against"))
-                        .children(choices)
-                        .child(div().flex_1())
-                        .child(small_button("cmp-close".into(), "Close", cx).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.compare = None;
-                                cx.notify();
-                            }),
-                        )),
+                            div().ml_auto().child(
+                                page::btn(
+                                    "race-refresh",
+                                    "Refresh",
+                                    None,
+                                    Btn::Ghost,
+                                    false,
+                                    true,
+                                    cx,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.read_compare(cx))),
+                            ),
+                        ),
                 )
                 .child(
                     div()
                         .id("race-diff")
-                        .max_h(px(420.))
-                        .overflow_scroll()
+                        .aria_label("Race diff")
+                        .rounded(z(10.))
+                        .border_1()
+                        .border_color(p.line)
+                        .overflow_hidden()
+                        .bg(crate::theme::chat_colors(cx).code_block)
                         .child(body),
                 )
                 .into_any_element(),
@@ -662,6 +1140,7 @@ impl RaceView {
     fn keep_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let step = self.step.as_ref()?;
         let theme = cx.theme().clone();
+        let p = pal(cx);
         let mu = theme.muted_foreground;
         let card = match step {
             Step::Keep {
@@ -674,12 +1153,15 @@ impl RaceView {
                 let r = self.rows.iter().find(|r| &r.id == runner)?.clone();
                 let target = self.race.base.branch.clone();
                 let detached = target.is_none();
-                let t = target.clone().unwrap_or_default();
+                let t = target.clone().unwrap_or_else(|| "its branch".into());
                 let opts = [
                     (
                         KeepPick::Merge,
                         format!("Merge into {t}"),
-                        format!("One merge commit on {t}, its history kept."),
+                        format!(
+                            "One merge commit on {}, its history kept.",
+                            target.as_deref().unwrap_or("the source branch")
+                        ),
                     ),
                     (
                         KeepPick::CherryPick,
@@ -733,22 +1215,26 @@ impl RaceView {
                 let note = if *how == KeepPick::Pane {
                     "Nothing is merged.".to_string()
                 } else {
-                    match uncommitted {
+                    let first = match uncommitted {
                         None => "Checking it for uncommitted work…".into(),
                         Some(0) => "Everything in it is committed.".into(),
                         Some(n) => format!(
-                            "Its {n} uncommitted files are committed on {} first, as “{}”.",
+                            "Its {} committed on {} first, as “{}”.",
+                            uncommitted_phrase(*n),
                             r.branch,
                             crate::race::keep_message(&self.race.prompt)
                         ),
-                    }
+                    };
+                    format!("{first} Into {}.", self.race.base.cwd)
                 };
                 let (rid, h, b) = (r.id.clone(), *how, *busy);
+                // `disabled={busy || (how !== 'pane' && dirty === null)}`.
+                let can = !b && (h == KeepPick::Pane || uncommitted.is_some());
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(format!("Keep #{}, {}?", r.n, r.branch)))
+                    .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(format!("Keep #{}, {}?", r.n, r.branch)))
                     .children(radios)
                     .child(div().text_size(px(12.5)).text_color(mu).child(note))
                     .when(detached, |d| {
@@ -762,20 +1248,23 @@ impl RaceView {
                             .flex()
                             .justify_end()
                             .gap_2()
-                            .child(small_button("keep-cancel".into(), "Cancel", cx).on_click(
+                            .child(page::btn("keep-cancel", "Cancel", None, Btn::Ghost, false, true, cx).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.step = None;
                                     cx.notify();
                                 }),
                             ))
                             .child(
-                                solid_button(
-                                    "keep-go".into(),
+                                page::btn(
+                                    "keep-go",
                                     if b { "Keeping…".to_string() } else { format!("Keep #{}", r.n) },
+                                    None,
+                                    Btn::Primary,
                                     false,
+                                    can,
                                     cx,
                                 )
-                                .when(!b, |d| {
+                                .when(can, |d| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(Step::Keep { busy, error, .. }) = this.step.as_mut() {
                                             *busy = true;
@@ -790,113 +1279,162 @@ impl RaceView {
                     .into_any_element()
             }
             Step::Clean {
+                kept,
+                as_pane,
+                done,
                 ticked,
                 changed,
                 busy,
                 error,
             } => {
-                let kept = self.race.kept_id.clone();
-                let rows: Vec<AnyElement> = self
-                    .rows
+                let ids: Vec<String> = self.rows.iter().map(|r| r.id.clone()).collect();
+                let offered = cleanup_rows(&ids, kept, *as_pane, changed);
+                let is_ticked =
+                    |id: &str, by_default: bool| ticked.get(id).copied().unwrap_or(by_default);
+                let picked: Vec<&crate::race::CleanupRow> = offered
                     .iter()
-                    .map(|r| {
-                        let on = ticked.contains(&r.id);
-                        let n = changed.get(&r.id).copied().flatten();
-                        let what = match changed.get(&r.id) {
-                            None | Some(None) => "checking…".to_string(),
-                            Some(Some(0)) => "nothing uncommitted".into(),
-                            Some(Some(n)) => format!("{n} uncommitted files: lost if deleted"),
+                    .filter(|c| is_ticked(&c.runner, c.checked))
+                    .collect();
+                let lose: usize = picked.iter().map(|c| c.changed.unwrap_or(0)).sum();
+                let rows: Vec<AnyElement> = offered
+                    .iter()
+                    .filter_map(|c| {
+                        let r = self.rows.iter().find(|r| r.id == c.runner)?;
+                        let on = is_ticked(&c.runner, c.checked);
+                        let checking = c.changed.is_none();
+                        let what = match c.changed {
+                            None => "checking…".to_string(),
+                            Some(0) => "nothing uncommitted".into(),
+                            Some(n) => format!(
+                                "{n} uncommitted {}: lost if deleted",
+                                if n == 1 { "file" } else { "files" }
+                            ),
                         };
-                        let id = r.id.clone();
-                        div()
-                            .id(SharedString::from(format!("clean-{}", r.id)))
-                            .role(Role::CheckBox)
-                            .aria_label(format!("#{} {}", r.n, r.branch))
-                            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .p(px(6.))
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.secondary))
-                            .child(
-                                div()
-                                    .size(px(14.))
-                                    .rounded(px(3.))
-                                    .border_1()
-                                    .border_color(theme.input)
-                                    .when(on, |d| d.bg(theme.primary)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(crate::terminal::mono(cx))
-                                    .text_size(px(12.5))
-                                    .child(format!(
-                                        "#{} {}{}",
-                                        r.n,
-                                        r.branch,
-                                        if kept.as_deref() == Some(r.id.as_str()) {
-                                            " (kept, merged)"
-                                        } else {
-                                            ""
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(if n.unwrap_or(0) > 0 {
-                                        theme.warning
-                                    } else {
-                                        mu
-                                    })
-                                    .child(what),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(Step::Clean { ticked, .. }) = this.step.as_mut() {
-                                    if !ticked.remove(&id) {
-                                        ticked.insert(id.clone());
-                                    }
-                                }
-                                cx.notify();
-                            }))
-                            .into_any_element()
+                        let (id, default) = (c.runner.clone(), c.checked);
+                        Some(
+                            div()
+                                .id(SharedString::from(format!("clean-{}", r.id)))
+                                .role(Role::CheckBox)
+                                .aria_label(format!("#{} {}", r.n, r.branch))
+                                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                                .flex()
+                                .items_start()
+                                .gap(px(10.))
+                                .py(px(10.))
+                                .px(px(2.))
+                                .border_b_1()
+                                .border_color(p.line)
+                                .when(checking, |d| d.opacity(0.6))
+                                .when(!checking, |d| {
+                                    d.cursor_pointer().on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            if let Some(Step::Clean { ticked, .. }) =
+                                                this.step.as_mut()
+                                            {
+                                                let now =
+                                                    ticked.get(&id).copied().unwrap_or(default);
+                                                ticked.insert(id.clone(), !now);
+                                            }
+                                            cx.notify();
+                                        },
+                                    ))
+                                })
+                                .child(
+                                    div()
+                                        .mt(px(3.))
+                                        .size(px(14.))
+                                        .flex_none()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded(px(3.))
+                                        .border_1()
+                                        .border_color(if on { p.tx } else { theme.input })
+                                        .when(on, |d| {
+                                            d.bg(p.tx).children(crate::icons::react(
+                                                "Check",
+                                                px(11.),
+                                                theme.background,
+                                            ))
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_baseline()
+                                                .gap(px(6.))
+                                                .text_size(px(13.5))
+                                                .child(format!("#{}", r.n))
+                                                .child(
+                                                    div()
+                                                        .font_family(crate::fonts::MONO)
+                                                        .text_size(px(11.5))
+                                                        .text_color(p.mu)
+                                                        .child(r.branch.clone()),
+                                                )
+                                                .when(c.kept, |d| d.child("(kept, merged)")),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(if c.changed.unwrap_or(0) > 0 {
+                                                    p.warn
+                                                } else {
+                                                    p.fa
+                                                })
+                                                .child(what),
+                                        ),
+                                )
+                                .into_any_element(),
+                        )
                     })
                     .collect();
-                let lose: usize = ticked
-                    .iter()
-                    .filter_map(|id| changed.get(id).copied().flatten())
-                    .sum();
-                let k = ticked.len();
+                let k = picked.len();
                 let label = if *busy {
                     "Deleting…".to_string()
                 } else if lose > 0 {
-                    format!("Delete {k} and lose {lose} files")
+                    format!("Delete {k} and lose {}", files_word(lose))
                 } else {
                     format!("Delete {k}")
                 };
-                let ids: Vec<String> = ticked.iter().cloned().collect();
-                let b = *busy;
+                let ids: Vec<String> = picked.iter().map(|c| c.runner.clone()).collect();
+                let can = !*busy && k > 0;
+                let addbg = crate::theme::diff_colors(cx).add;
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(10.))
-                    .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("Clean up the race"))
-                    .child(div().text_size(px(12.5)).text_color(mu).child(
+                    .gap(px(12.))
+                    .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child("Clean up the race"))
+                    .when_some(done.clone(), |d, done| {
+                        d.child(
+                            div()
+                                .id("race-done")
+                                .role(Role::Status)
+                                .px(px(12.))
+                                .py(px(10.))
+                                .rounded(px(8.))
+                                .bg(addbg)
+                                .text_size(px(13.))
+                                .child(done),
+                        )
+                    })
+                    .child(div().text_size(px(13.)).text_color(p.fa).child(
                         "Delete these worktrees and their race/… branches? Unticked ones stay as normal worktree panes.",
                     ))
-                    .children(rows)
+                    .child(div().id("race-clean-list").flex().flex_col().border_t_1().border_color(p.line).aria_label("Runners to delete").children(rows))
                     .children(error.clone().map(|e| div().text_size(px(12.5)).text_color(theme.danger).child(e)))
                     .child(
                         div()
                             .flex()
                             .justify_end()
                             .gap_2()
-                            .child(small_button("clean-keep".into(), "Keep them all", cx).on_click(
+                            .child(page::btn("clean-keep", "Keep them all", None, Btn::Ghost, false, true, cx).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.step = None;
                                     cx.emit(RaceViewEvent::Finish);
@@ -904,17 +1442,25 @@ impl RaceView {
                                 }),
                             ))
                             .child(
-                                solid_button("clean-go".into(), label, lose > 0, cx)
-                                    .when(!b && k > 0, |d| {
-                                        d.on_click(cx.listener(move |this, _, _, cx| {
-                                            if let Some(Step::Clean { busy, error, .. }) = this.step.as_mut() {
-                                                *busy = true;
-                                                *error = None;
-                                            }
-                                            cx.emit(RaceViewEvent::Discard { runners: ids.clone() });
-                                            cx.notify();
-                                        }))
-                                    }),
+                                page::btn(
+                                    "clean-go",
+                                    label,
+                                    None,
+                                    if lose > 0 { Btn::Danger } else { Btn::Primary },
+                                    false,
+                                    can,
+                                    cx,
+                                )
+                                .when(can, |d| {
+                                    d.on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(Step::Clean { busy, error, .. }) = this.step.as_mut() {
+                                            *busy = true;
+                                            *error = None;
+                                        }
+                                        cx.emit(RaceViewEvent::Discard { runners: ids.clone() });
+                                        cx.notify();
+                                    }))
+                                }),
                             ),
                     )
                     .into_any_element()
@@ -925,6 +1471,7 @@ impl RaceView {
                 .absolute()
                 .inset_0()
                 .flex()
+                .items_start()
                 .justify_center()
                 .pt(px(64.))
                 .child(
@@ -936,7 +1483,7 @@ impl RaceView {
                         .p(px(20.))
                         .rounded(px(12.))
                         .bg(theme.popover)
-                        .shadow(crate::page::pop_shadow(cx))
+                        .shadow(page::pop_shadow(cx))
                         .child(card),
                 ),
             "race-keep-in",
@@ -948,25 +1495,33 @@ impl RaceView {
 }
 
 impl Render for RaceView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let mu = theme.muted_foreground;
+        let p = pal(cx);
         let sha7: String = self.race.base.sha.chars().take(7).collect();
         let ago = {
             let s = ((wraithgrid_usage::now_ms() - self.race.created_at) / 1000).max(0);
             match s {
                 0..=59 => "just now".to_string(),
                 60..=3599 => format!("{}m ago", s / 60),
-                _ => format!("{}h ago", s / 3600),
+                3600..=86_399 => format!("{}h ago", s / 3600),
+                _ => format!("{}d ago", s / 86_400),
             }
         };
-        let cards: Vec<AnyElement> = self.rows.clone().iter().map(|r| self.card(r, cx)).collect();
+        let shown = self.compare_pair().map(|(a, _)| a.id);
+        let cards: Vec<AnyElement> = self
+            .rows
+            .clone()
+            .iter()
+            .map(|r| self.card(r, shown.as_ref() == Some(&r.id), cx))
+            .collect();
         let kept = self
             .race
             .kept_id
             .as_ref()
             .and_then(|k| self.rows.iter().find(|r| &r.id == k))
             .cloned();
+        let compare = self.compare_panel(window, cx);
         div()
             .id("race-view")
             .track_focus(&self.focus)
@@ -974,82 +1529,190 @@ impl Render for RaceView {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .line_height(relative(1.5))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                // Esc closes an open list, else the keep / clean-up dialog.
+                if e.keystroke.key == "escape"
+                    && (this.open_pick.take().is_some() || this.step.take().is_some())
+                {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .child(
                 div()
                     .id("race-scroll")
                     .size_full()
                     .overflow_y_scroll()
-                    .p(px(24.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.))
                     .child(
+                        // `.race-page > .race`: 1320px at most, centred.
                         div()
+                            .w_full()
+                            .max_w(z(1320.))
+                            .mx_auto()
+                            .pt(z(32.))
+                            .px(z(page::side_pad(1100.)))
+                            .pb(z(64.))
                             .flex()
-                            .items_start()
-                            .gap_2()
+                            .flex_col()
+                            .gap(z(18.))
+                            // `.race-hd`.
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
                                     .flex()
-                                    .flex_col()
-                                    .gap_1()
+                                    .items_start()
+                                    .gap(z(16.))
                                     .child(
                                         div()
-                                            .text_size(px(20.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child("Race"),
+                                            .flex_1()
+                                            .min_w(px(0.))
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(z(10.))
+                                                    .text_size(z(22.))
+                                                    .line_height(relative(1.25))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .children(crate::icons::react(
+                                                        "Race",
+                                                        z(18.),
+                                                        p.tx,
+                                                    ))
+                                                    .child("Race"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id("race-prompt")
+                                                    .mt(z(8.))
+                                                    .text_size(z(15.))
+                                                    .line_clamp(3)
+                                                    .child(self.race.prompt.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .mt(z(6.))
+                                                    .flex()
+                                                    .flex_wrap()
+                                                    .items_baseline()
+                                                    .text_size(z(12.5))
+                                                    .text_color(p.fa)
+                                                    .child("From\u{a0}")
+                                                    .child(
+                                                        div()
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .child(
+                                                                self.race
+                                                                    .base
+                                                                    .branch
+                                                                    .clone()
+                                                                    .unwrap_or_else(|| {
+                                                                        "detached HEAD".into()
+                                                                    }),
+                                                            ),
+                                                    )
+                                                    .child("\u{a0}at\u{a0}")
+                                                    .child(
+                                                        div()
+                                                            .font_family(crate::fonts::MONO)
+                                                            .text_size(z(11.5))
+                                                            .text_color(p.mu)
+                                                            .child(sha7),
+                                                    )
+                                                    .child(format!(
+                                                        "\u{a0}· {} runners · started {ago}",
+                                                        self.rows.len()
+                                                    )),
+                                            ),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(14.))
-                                            .line_clamp(3)
-                                            .child(self.race.prompt.clone()),
-                                    )
-                                    .child(div().text_size(px(12.5)).text_color(mu).child(
-                                        format!(
-                                            "From {} at {sha7} · {} runners · started {ago}",
-                                            self.race
-                                                .base
-                                                .branch
-                                                .clone()
-                                                .unwrap_or_else(|| "detached HEAD".into()),
-                                            self.rows.len()
-                                        ),
-                                    )),
+                                            .flex_none()
+                                            .flex()
+                                            .gap(z(8.))
+                                            .child(
+                                                page::btn(
+                                                    "race-chats",
+                                                    "Chats",
+                                                    Some("Back"),
+                                                    Btn::Ghost,
+                                                    false,
+                                                    true,
+                                                    cx,
+                                                )
+                                                .on_click(cx.listener(|_, _, _, cx| {
+                                                    cx.emit(RaceViewEvent::Close)
+                                                })),
+                                            )
+                                            .when(self.race.kept_id.is_some(), |d| {
+                                                d.child(
+                                                    page::btn(
+                                                        "race-end",
+                                                        "End race",
+                                                        None,
+                                                        Btn::Plain,
+                                                        false,
+                                                        true,
+                                                        cx,
+                                                    )
+                                                    .on_click(cx.listener(|_, _, _, cx| {
+                                                        cx.emit(RaceViewEvent::Finish)
+                                                    })),
+                                                )
+                                            }),
+                                    ),
                             )
-                            .child(
-                                small_button("race-chats".into(), "Chats", cx).on_click(
-                                    cx.listener(|_, _, _, cx| cx.emit(RaceViewEvent::Close)),
-                                ),
-                            )
-                            .when(self.race.kept_id.is_some(), |d| {
-                                d.child(small_button("race-end".into(), "End race", cx).on_click(
-                                    cx.listener(|_, _, _, cx| cx.emit(RaceViewEvent::Finish)),
-                                ))
-                            }),
-                    )
-                    .when_some(kept, |d, k| {
-                        d.child(
-                            div()
-                                .p(px(10.))
-                                .rounded(px(8.))
-                                .bg(theme.success.opacity(0.1))
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(div().flex_1().child(format!("Kept #{} {}", k.n, k.branch)))
-                                .child(
-                                    small_button("race-clean".into(), "Clean up the others…", cx)
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.open_clean(cx)),
+                            // `.race-kept-bar`.
+                            .when_some(kept, |d, k| {
+                                let kid = k.id.clone();
+                                d.child(
+                                    div()
+                                        .id("race-kept-bar")
+                                        .role(Role::Status)
+                                        .px(z(12.))
+                                        .py(z(10.))
+                                        .rounded(z(10.))
+                                        .border_1()
+                                        .border_color(p.line)
+                                        .bg(crate::theme::diff_colors(cx).add)
+                                        .flex()
+                                        .items_center()
+                                        .gap(z(8.))
+                                        .text_size(z(13.))
+                                        .children(crate::icons::react("Check", z(14.), p.tx))
+                                        .child(format!("Kept #{}", k.n))
+                                        .child(
+                                            div()
+                                                .min_w(px(0.))
+                                                .truncate()
+                                                .font_family(crate::fonts::MONO)
+                                                .text_size(z(11.5))
+                                                .text_color(p.mu)
+                                                .child(k.branch.clone()),
+                                        )
+                                        .child(
+                                            div().ml_auto().child(
+                                                page::btn(
+                                                    "race-clean",
+                                                    "Clean up the others…",
+                                                    None,
+                                                    Btn::Ghost,
+                                                    false,
+                                                    true,
+                                                    cx,
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.open_clean(kid.clone(), true, None, cx)
+                                                })),
+                                            ),
                                         ),
-                                ),
-                        )
-                    })
-                    .child(div().flex().flex_wrap().gap(px(12.)).children(cards))
-                    .children(self.compare_panel(cx)),
+                                )
+                            })
+                            .child(div().flex().gap(z(12.)).children(cards))
+                            .children(compare),
+                    ),
             )
             .children(self.keep_dialog(cx))
     }

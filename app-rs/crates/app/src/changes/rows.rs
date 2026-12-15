@@ -519,7 +519,7 @@ fn full_line(kind: DiffLineKind, text: &str, shift: f32, p: &Pal) -> AnyElement 
 }
 
 /// A unified line: old and new numbers, the sign, the code.
-fn unified_line(f: &FileView, l: usize, p: &Pal) -> AnyElement {
+pub(crate) fn unified_line(f: &FileView, l: usize, p: &Pal) -> AnyElement {
     let Some(line) = f.file.lines.get(l) else {
         return div().into_any_element();
     };

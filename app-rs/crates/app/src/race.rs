@@ -111,11 +111,11 @@ pub fn assign_port(base: i64, taken: &[u16]) -> Option<u16> {
         .find(|p| !taken.contains(p))
 }
 
-/// What a runner's turns cost and took (`runnerStats`): dollars, ms.
+/// What a runner's turns cost and took (`runnerStats`): dollars, ms (None: nothing reported).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RunnerStats {
     pub cost: Option<f64>,
-    pub ms: f64,
+    pub ms: Option<f64>,
 }
 
 pub fn runner_stats(items: &[ChatItem], live_ms: Option<f64>) -> RunnerStats {
@@ -130,32 +130,78 @@ pub fn runner_stats(items: &[ChatItem], live_ms: Option<f64>) -> RunnerStats {
             if let Some(c) = cost_usd {
                 s.cost = Some(s.cost.unwrap_or(0.) + c);
             }
-            s.ms += duration_ms.unwrap_or(0.);
+            if let Some(d) = duration_ms {
+                s.ms = Some(s.ms.unwrap_or(0.) + d);
+            }
         }
     }
-    s.ms += live_ms.unwrap_or(0.);
+    if let Some(live) = live_ms {
+        s.ms = Some(s.ms.unwrap_or(0.) + live.max(0.));
+    }
     s
 }
 
-/// `$0.42`, `<$0.01`, `–`.
+/// `costLine`: `$0.42`, `$<0.01`, `–`.
 pub fn cost_line(cost: Option<f64>) -> String {
     match cost {
         None => "–".into(),
-        Some(c) if c > 0. && c < 0.01 => "<$0.01".into(),
+        Some(c) if c > 0. && c < 0.01 => "$<0.01".into(),
         Some(c) => format!("${c:.2}"),
     }
 }
 
-/// "3m 20s", "42s".
-pub fn time_line(ms: f64) -> String {
-    let s = (ms / 1000.).round() as i64;
-    if s <= 0 {
-        "–".into()
-    } else if s < 60 {
-        format!("{s}s")
+/// `clockTime`: `0:42`, `12:05`, `1:02:09`; `–` when nothing was reported.
+pub fn time_line(ms: Option<f64>) -> String {
+    let Some(ms) = ms else {
+        return "–".into();
+    };
+    let s = (ms.max(0.) / 1000.).floor() as i64;
+    let (h, m) = (s / 3600, (s % 3600) / 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{:02}", s % 60)
     } else {
-        format!("{}m {}s", s / 60, s % 60)
+        format!("{m}:{:02}", s % 60)
     }
+}
+
+/// What the cleanup after a keep offers for one runner (`CleanupRow`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CleanupRow {
+    pub runner: String,
+    /// The kept one: merged already, so its folder can go too.
+    pub kept: bool,
+    /// Uncommitted files; None while checking (or it is gone).
+    pub changed: Option<usize>,
+    /// Ticked at first: only when nothing would be lost.
+    pub checked: bool,
+}
+
+/// `cleanupRows`: the others always, and the kept one when its branch was merged or
+/// cherry-picked (kept as a pane, it stays). Uncommitted work is never ticked by default.
+pub fn cleanup_rows(
+    runners: &[String],
+    kept: &str,
+    as_pane: bool,
+    changed: &std::collections::HashMap<String, Option<usize>>,
+) -> Vec<CleanupRow> {
+    runners
+        .iter()
+        .filter(|r| r.as_str() != kept || !as_pane)
+        .map(|r| {
+            let n = changed.get(r).copied().flatten();
+            CleanupRow {
+                runner: r.clone(),
+                kept: r == kept,
+                changed: n,
+                checked: n == Some(0),
+            }
+        })
+        .collect()
+}
+
+/// `1 file`, `3 files`.
+pub fn files_word(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "file" } else { "files" })
 }
 
 /// Files, lines added and removed (`diffTotals`; binary files count as files only).
@@ -314,12 +360,46 @@ mod tests {
             Some(500.),
         );
         assert_eq!(s.cost, Some(0.75));
-        assert_eq!(s.ms, 3500.);
-        assert_eq!(cost_line(Some(0.004)), "<$0.01");
+        assert_eq!(s.ms, Some(3500.));
+        assert_eq!(runner_stats(&[], None).ms, None);
+        assert_eq!(runner_stats(&[], Some(1200.)).ms, Some(1200.));
+        assert_eq!(cost_line(Some(0.004)), "$<0.01");
         assert_eq!(cost_line(Some(0.42)), "$0.42");
         assert_eq!(cost_line(None), "–");
-        assert_eq!(time_line(125_000.), "2m 5s");
-        assert_eq!(time_line(42_000.), "42s");
+        // `clockTime`.
+        assert_eq!(time_line(Some(42_000.)), "0:42");
+        assert_eq!(time_line(Some(725_900.)), "12:05");
+        assert_eq!(time_line(Some(3_729_000.)), "1:02:09");
+        assert_eq!(time_line(Some(0.)), "0:00");
+        assert_eq!(time_line(None), "–");
+        assert_eq!(files_word(1), "1 file");
+        assert_eq!(files_word(0), "0 files");
+    }
+
+    #[test]
+    fn cleanup_follows_how_it_was_kept() {
+        let ids: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+        let changed: std::collections::HashMap<String, Option<usize>> = [
+            ("a".to_string(), Some(0)),
+            ("b".to_string(), Some(2)),
+            ("c".to_string(), None),
+        ]
+        .into_iter()
+        .collect();
+        // Kept as a pane: the kept one isn't offered.
+        let rows = cleanup_rows(&ids, "a", true, &changed);
+        assert_eq!(
+            rows.iter().map(|r| r.runner.as_str()).collect::<Vec<_>>(),
+            ["b", "c"]
+        );
+        // Uncommitted work and still-checking ones are never ticked by default.
+        assert!(rows.iter().all(|r| !r.checked));
+        // Merged: the kept one is offered too, ticked when clean.
+        let rows = cleanup_rows(&ids, "a", false, &changed);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].kept && rows[0].checked);
+        assert_eq!(rows[1].changed, Some(2));
+        assert!(!rows[1].kept && !rows[1].checked);
     }
 
     #[test]
