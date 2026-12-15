@@ -336,7 +336,7 @@ pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
 }
 
 /// A step's first word as its row says it (`stepVerb`): "Failed", "Run", "Running", "Ran".
-fn step_verb(kind: ToolKind, state: ToolState) -> &'static str {
+pub(crate) fn step_verb(kind: ToolKind, state: ToolState) -> &'static str {
     use ToolKind as K;
     if state == ToolState::Error {
         return "Failed";

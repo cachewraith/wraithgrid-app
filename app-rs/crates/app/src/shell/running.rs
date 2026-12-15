@@ -387,6 +387,10 @@ impl Shell {
 /// A chat's last items, read-only: thinking hidden, a turn's end only when it failed.
 fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
     let thread = c.thread();
+    let (live, cwd) = (thread.busy, c.folder());
+    let home = wraithgrid_core::paths::home_dir()
+        .to_string_lossy()
+        .into_owned();
     let items: Vec<PeekLine> = thread
         .items
         .iter()
@@ -400,14 +404,34 @@ fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
                 text.clone()
             })),
             ChatItem::Assistant { text, .. } => Some(PeekLine::Agent(text.clone())),
-            ChatItem::Tool(t) => Some(PeekLine::Step {
-                text: [t.name.as_str(), t.subtitle.as_str()]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" "),
-                waiting: t.approval.as_ref().is_some_and(|a| a.decided.is_none()),
-            }),
+            ChatItem::Tool(t) => {
+                use wraithgrid_chat::present::{step_text, tool_state, ToolState};
+                let state = tool_state(t, live);
+                let asked = t
+                    .approval
+                    .as_ref()
+                    .and_then(|a| a.questions.as_ref())
+                    .map_or(0, Vec::len);
+                if asked > 0 {
+                    return Some(PeekLine::Asks {
+                        n: asked,
+                        waiting: state == ToolState::Waiting,
+                    });
+                }
+                let words = step_text(t, &cwd, &home);
+                Some(PeekLine::Step {
+                    icon: crate::chat_view::tool_icon(t.tool_kind),
+                    verb: crate::chat_view::step_verb(t.tool_kind, state),
+                    text: words.text,
+                    full: words.full,
+                    waiting: state == ToolState::Waiting,
+                    ended: match state {
+                        ToolState::Denied => Some("denied"),
+                        ToolState::Stopped => Some("stopped"),
+                        _ => None,
+                    },
+                })
+            }
             ChatItem::Notice { text, level, .. } => Some(PeekLine::Note {
                 text: text.clone(),
                 error: *level == wraithgrid_chat::ItemLevel::Error,
