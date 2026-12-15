@@ -610,6 +610,11 @@ impl SettingsView {
         pages::pages(self.signed_in())
     }
 
+    /// The palette's "MCP servers" (`setView('mcp')`).
+    pub fn show_mcp(&mut self, cx: &mut Context<Self>) {
+        self.open_page(PageId::Mcp, cx);
+    }
+
     /// A page of its own: Accounts and Mods are made by the window (`show_*`), MCP servers
     /// here; any other page is drawn from its rows.
     fn open_page(&mut self, id: PageId, cx: &mut Context<Self>) {

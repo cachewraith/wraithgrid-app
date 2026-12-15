@@ -1214,6 +1214,16 @@ impl CliSessionsSection {
         cx.notify();
     }
 
+    /// The palette's "Import a session…" (`projectAnchor: 'cliSessions'`): opened. True once
+    /// the CLIs answered (or there is nothing to ask), so the page can stop scrolling to it.
+    pub fn reveal(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.open {
+            self.open = true;
+            cx.notify();
+        }
+        self.res.is_some() || !self.has_cli() || self.remote()
+    }
+
     fn has_cli(&self) -> bool {
         self.config
             .accounts

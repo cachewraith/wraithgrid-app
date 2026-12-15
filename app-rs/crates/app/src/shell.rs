@@ -1009,8 +1009,19 @@ impl Shell {
                 .and_then(|f| self.config().active().panes.iter().find(|p| &p.id == f))
                 .and_then(|p| self.git_heads.get(&p.cwd))
                 .is_some_and(|g| g.repo);
+        // Each pane row names its branch, when its folder is a repo.
+        let branches: HashMap<String, String> = config
+            .workspaces
+            .iter()
+            .flat_map(|w| &w.panes)
+            .filter_map(|p| {
+                let g = self.git_heads.get(&p.cwd).filter(|g| g.repo)?;
+                Some((p.id.clone(), g.branch.clone()?))
+            })
+            .collect();
         palette.update(cx, |p, _| {
             p.set_diff_open(diff_open);
+            p.add_branches(&branches);
             p.add_statuses(&statuses);
             if let Some(chat) = chat {
                 p.add_chat_commands(chat);
@@ -1129,6 +1140,25 @@ impl Shell {
                     PaletteCommand::SwitchProject => return this.open_switcher(window, cx),
                     PaletteCommand::RunAction { workspace, action } => {
                         this.run_project_action(&workspace, &action, window, cx)
+                    }
+                    PaletteCommand::Running => return this.open_running(window, cx),
+                    PaletteCommand::SidebarStyle(style) => this.update(cx, |c| {
+                        c.settings.prefs.insert("sidebarStyle".into(), style.into());
+                    }),
+                    PaletteCommand::CliSessions => {
+                        let id = this.config().active().id.clone();
+                        this.open_project_page(id, window, cx);
+                        if let Some(view) = this.project_view.clone() {
+                            view.update(cx, |v, cx| v.show_cli_sessions(cx));
+                        }
+                        return cx.notify();
+                    }
+                    PaletteCommand::Mcp => {
+                        this.open_settings(window, cx);
+                        if let Some(view) = this.settings_view.clone() {
+                            view.update(cx, |v, cx| v.show_mcp(cx));
+                        }
+                        return cx.notify();
                     }
                 }
                 this.close_modal(window, cx);
@@ -5905,6 +5935,11 @@ impl Shell {
                 })
             })
     }
+}
+
+/// Ctrl+Shift+N (⌘⇧N): the key that switches to the Nth project (`SHORTCUT_HINT.workspaceN`).
+pub(crate) fn project_key_hint(n: usize) -> String {
+    sidebar::chord(&["mod", "shift", &n.to_string()])
 }
 
 /// A CLI's mark (`ProviderLogo`), else the name's letter; for views outside the shell.

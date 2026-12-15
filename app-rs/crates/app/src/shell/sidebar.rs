@@ -514,7 +514,7 @@ fn avatar(cli: &str, name: &str, size: f32, p: &Pal) -> Div {
 // ---- Shortcut hints ---------------------------------------------------------------------
 
 /// `chord`: `Ctrl+Shift+N`, or `⌘⇧N` on a Mac.
-fn chord(parts: &[&str]) -> String {
+pub(super) fn chord(parts: &[&str]) -> String {
     let mac = cfg!(target_os = "macos");
     let parts: Vec<&str> = parts
         .iter()
