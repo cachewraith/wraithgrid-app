@@ -2,7 +2,6 @@
 //! `prefs`, and options that need more than a switch or a pick.
 
 use crate::switch::Switch;
-use gpui_kit::component::input::Input;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,14 +18,26 @@ use crate::a11y::A11y as _;
 use wraithgrid_core::paths::{config_file_path, contract_home, current_user_data_dir, home_dir};
 use wraithgrid_core::types::*;
 
-/// claude's own aliases (from its model list); any other model name goes in the field.
-const FALLBACK_MODELS: &[(&str, &str)] =
-    &[("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")];
-
 const PINS_MAX: usize = 20;
 const BACKUP_MAX: u64 = 256 * 1024;
 
 impl SettingsView {
+    /// Asks the speech command for its voices once, the first time Read aloud voice shows.
+    fn list_voices(&mut self, cx: &mut Context<Self>) {
+        if self.voices.is_some() || self.voices_task.is_some() {
+            return;
+        }
+        let list =
+            cx.background_spawn(async { crate::speech::list_voices(crate::speech::Os::current()) });
+        self.voices_task = Some(cx.spawn(async move |this, cx| {
+            let voices = list.await;
+            let _ = this.update(cx, |this, cx| {
+                this.voices = Some(voices);
+                cx.notify();
+            });
+        }));
+    }
+
     pub(super) fn hand_row(
         &mut self,
         h: Hand,
@@ -180,7 +191,7 @@ impl SettingsView {
                 let time = |field: Field, this: &Self| {
                     div()
                         .w(z(104.))
-                        .child(Input::new(&this.input(field)))
+                        .child(super::field_input(&this.input(field), field))
                 };
                 let errors: Vec<String> = [Field::QuietFrom, Field::QuietTo]
                     .iter()
@@ -210,17 +221,19 @@ impl SettingsView {
                 set_row("Quiet hours", Some(desc.into()), !notify, false, control, cx)
             }
             Hand::Model => {
-                let mut values: Vec<Option<String>> = vec![None];
-                let mut labels = vec!["Account default".to_string()];
-                for (v, l) in FALLBACK_MODELS {
-                    values.push(Some(v.to_string()));
-                    labels.push(l.to_string());
-                }
-                // A model typed in the Tauri app, or set by hand.
-                if let Some(m) = s.chat_model.clone().filter(|m| !values.contains(&Some(m.clone()))) {
-                    labels.push(m.clone());
-                    values.push(Some(m));
-                }
+                // The default account's own list once one of its chats started (else the
+                // first account's); a model typed in the Tauri app, or set by hand, stays.
+                let account = s
+                    .default_account_id
+                    .clone()
+                    .or_else(|| self.config.accounts.first().map(|a| a.id.clone()));
+                let reported = account.and_then(|id| {
+                    cx.try_global::<super::AccountModels>()
+                        .and_then(|m| m.0.get(&id).cloned())
+                });
+                let options = logic::model_options(reported.as_deref(), s.chat_model.as_deref());
+                let (values, labels): (Vec<Option<String>>, Vec<String>) =
+                    options.into_iter().unzip();
                 let at = values.iter().position(|v| *v == s.chat_model);
                 let pick = self.select(
                     "pick-model",
@@ -428,33 +441,49 @@ impl SettingsView {
                 set_row("Snooze menu", Some(desc.into()), false, false, control, cx)
             }
             Hand::ReadVoice => {
+                self.list_voices(cx);
                 let saved = self.pref("readVoice").as_str().unwrap_or("").to_string();
+                let voices = self.voices.clone().unwrap_or_default();
+                // `ReadVoiceRow`: Default, the speech command's voices, and one chosen on
+                // another computer (or not listed) as "(not here)".
+                let mut values = vec![String::new()];
                 let mut labels = vec!["Default".to_string()];
-                if !saved.is_empty() {
-                    labels.push(format!("{saved} (not here)"));
+                for v in &voices {
+                    values.push(v.value.clone());
+                    labels.push(v.label.clone());
                 }
+                if !saved.is_empty() && !values.contains(&saved) {
+                    values.push(saved.clone());
+                    labels.push(if self.voices.is_some() {
+                        format!("{saved} (not here)")
+                    } else {
+                        saved.clone()
+                    });
+                }
+                let at = values.iter().position(|v| *v == saved);
                 let pick = self.select(
                     "pick-readvoice",
                     "Read aloud voice",
                     labels,
-                    Some(if saved.is_empty() { 0 } else { 1 }),
+                    at,
                     true,
-                    |this, i, _, cx| {
-                        if i == 0 {
-                            this.set_pref("readVoice", Value::from(""), cx)
+                    move |this, i, _, cx| {
+                        if let Some(v) = values.get(i) {
+                            this.set_pref("readVoice", Value::from(v.clone()), cx)
                         }
                     },
                     window,
                     cx,
                 );
-                set_row(
-                    "Read aloud voice",
-                    Some("This window has no voices of its own: the computer's speech command reads aloud.".into()),
-                    false,
-                    false,
-                    pick,
-                    cx,
-                )
+                let desc = match &self.voices {
+                    None => Some("Looking for the computer's voices…".into()),
+                    Some(v) if v.is_empty() => Some(
+                        "No voices to pick here: the computer's speech command reads aloud in its own."
+                            .into(),
+                    ),
+                    Some(_) => None,
+                };
+                set_row("Read aloud voice", desc, false, false, pick, cx)
             }
             Hand::Feedback => set_row(
                 "Send feedback",

@@ -4,7 +4,9 @@
 //! thread); this shows the list, installs, updates and removes, and installs a repository
 //! given by its address.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::{Arc, LazyLock, RwLock};
 
 use base64::Engine as _;
@@ -33,6 +35,59 @@ static COMMUNITY: LazyLock<RwLock<CommunityThemes>> = LazyLock::new(|| {
 
 const TEMPLATE: &str = "https://github.com/cachewraith/wraithgrid-theme-template";
 
+/// `.ctg-tools > .inpt` (parts.css): a 34px `--fill` field without a border, growing from
+/// 180px.
+fn field_box(fill: Hsla) -> Div {
+    div()
+        .flex_1()
+        .min_w(px(180.))
+        .h(px(34.))
+        .px(px(2.))
+        .flex()
+        .items_center()
+        .rounded(px(8.))
+        .bg(fill)
+}
+
+/// A card's button (`.btn.sm`): the solid one, a plain fill, or a quiet one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Btn {
+    Primary,
+    Plain,
+    Ghost,
+}
+
+/// `.ctg-shot.skel`: a lighter band (`--hover`) sweeping across the screenshot's place,
+/// 1.4s, linear, for as long as it loads; with motion off a plain `--raise`.
+fn shimmer(id: SharedString, band: Hsla) -> AnyElement {
+    let clear = band.opacity(0.);
+    let half = |from: Hsla, to: Hsla| {
+        div().flex_1().h_full().bg(linear_gradient(
+            90.,
+            linear_color_stop(from, 0.),
+            linear_color_stop(to, 1.),
+        ))
+    };
+    // The band is the screenshot's width (`background-size: 200%`).
+    let el = div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .w(relative(1.))
+        .flex()
+        .child(half(clear, band))
+        .child(half(band, clear));
+    // Right to left, as `background-position` 0 → -200%; at rest off to the side.
+    crate::motion::looping(
+        el,
+        id,
+        1400,
+        1.,
+        |t| t,
+        |el, t| el.left(relative(1. - 2. * t)),
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
     Name,
@@ -58,6 +113,8 @@ pub struct ThemesGallery {
     sort_select: Entity<SelectState<Vec<Choice>>>,
     /// Each repository's screenshot once fetched; None when it has none.
     shots: HashMap<String, Option<Arc<Image>>>,
+    /// Its width as last laid out (CSS px), for the grid's columns.
+    width: Rc<Cell<f32>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -118,6 +175,7 @@ impl ThemesGallery {
             url,
             sort_select,
             shots: HashMap::new(),
+            width: Rc::new(Cell::new(700.)),
             _subscriptions: subs,
         };
         gallery.reload(cx);
@@ -126,6 +184,30 @@ impl ThemesGallery {
 
     /// The list again (installed state from the lock), then any screenshot not yet fetched.
     fn reload(&mut self, cx: &mut Context<Self>) {
+        // Debug builds: `WRAITHGRID_THEMES_DEMO=1` shows made-up cards without the network
+        // (screenshots still loading, one without any) to look at the gallery headless.
+        if cfg!(debug_assertions) && std::env::var_os("WRAITHGRID_THEMES_DEMO").is_some() {
+            let demo = |repo: &str, name: &str, installed: bool, update: bool| CommunityTheme {
+                repo: repo.into(),
+                name: name.into(),
+                author: repo.split('/').next().unwrap_or_default().into(),
+                version: "1.2.0".into(),
+                min_app_version: None,
+                description: "A calm dark theme with warm accents.".into(),
+                modes: vec![ThemeName::Dark, ThemeName::Light],
+                installed_id: installed.then(|| format!("{name}-id")),
+                installed_version: installed.then(|| "1.1.0".into()),
+                update,
+                too_new: false,
+            };
+            self.list = Some(vec![
+                demo("ana/ember", "Ember", false, false),
+                demo("bo/fjord", "Fjord", true, false),
+                demo("cy/moss", "Moss", true, true),
+            ]);
+            self.shots.insert("bo/fjord".into(), None);
+            return cx.notify();
+        }
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_spawn(async move {
@@ -272,46 +354,80 @@ impl ThemesGallery {
 
     fn card(&self, t: &CommunityTheme, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme().clone();
-        let small = |id: String, text: String, primary: bool| {
+        let tx = theme.foreground;
+        let (fill, fill2, fa) = (
+            theme.foreground.opacity(0.06),
+            theme.foreground.opacity(0.105),
+            crate::theme::faint(cx),
+        );
+        // `.btn.sm` in a settings row: 30px, 0 9px, 12px 500; `.gh` no fill and `--mu` until
+        // hovered, `.pri` the solid one.
+        let small = |id: String, text: String, kind: Btn| {
             div()
                 .id(SharedString::from(id))
                 .a11y_button(text.clone())
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .text_xs()
+                .flex_none()
+                .h(px(30.))
+                .px(px(9.))
+                .flex()
+                .items_center()
+                .rounded(px(8.))
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
-                .border_color(if primary { theme.primary } else { theme.border })
-                .when(primary, |d| {
-                    d.bg(theme.primary).text_color(theme.primary_foreground)
+                .map(|d| match kind {
+                    Btn::Primary => d
+                        .bg(theme.primary)
+                        .text_color(theme.primary_foreground)
+                        .hover(|d| d.bg(theme.primary_hover)),
+                    Btn::Plain => d.bg(fill).hover(move |d| d.bg(fill2)),
+                    Btn::Ghost => d
+                        .text_color(theme.muted_foreground)
+                        .hover(move |d| d.bg(fill).text_color(tx)),
                 })
-                .when(!primary, |d| d.hover(|d| d.bg(theme.secondary)))
                 .child(text)
         };
+        // `.ctg-shot`: the card's width at 16:10, `--raise` behind; a loading one shimmers
+        // (`.ctg-shot.skel`, polish.css), one without a picture says so.
+        let frame = || {
+            div()
+                .w_full()
+                .aspect_ratio(16. / 10.)
+                .flex_none()
+                .overflow_hidden()
+                .rounded_t(px(12.))
+                .bg(theme.muted)
+        };
         let shot: AnyElement = match self.shots.get(&t.repo) {
-            None => div().size_full().bg(theme.muted).into_any_element(),
-            Some(None) => div()
-                .size_full()
+            None => frame()
+                .relative()
+                .child(shimmer(
+                    SharedString::from(format!("ctg-skel-{}", t.repo)),
+                    theme.secondary,
+                ))
+                .into_any_element(),
+            Some(None) => frame()
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(theme.muted)
-                .text_xs()
-                .text_color(theme.muted_foreground)
+                .text_size(px(12.))
+                .text_color(fa)
                 .child("No screenshot")
                 .into_any_element(),
-            Some(Some(img_src)) => img(img_src.clone())
-                .size_full()
-                .object_fit(ObjectFit::Cover)
+            Some(Some(img_src)) => frame()
+                .child(
+                    img(img_src.clone())
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
                 .into_any_element(),
         };
         let busy = self.busy.as_deref() == Some(t.repo.as_str());
         let repo = t.repo.clone();
         let action: AnyElement = if t.too_new {
             div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
+                .text_size(px(13.))
+                .text_color(fa)
                 .child(format!(
                     "Needs Wraithgrid {}",
                     t.min_app_version.clone().unwrap_or_default()
@@ -325,17 +441,21 @@ impl ThemesGallery {
             } else {
                 "Install"
             };
-            small(format!("ctg-install-{}", t.repo), text.into(), t.update)
-                .when(busy, |d| d.opacity(0.5))
-                .when(!busy, |d| {
-                    d.on_click(
-                        cx.listener(move |this, _, _, cx| this.install(repo.clone(), cx).detach()),
-                    )
-                })
-                .into_any_element()
+            small(
+                format!("ctg-install-{}", t.repo),
+                text.into(),
+                if t.update { Btn::Primary } else { Btn::Plain },
+            )
+            .when(busy, |d| d.opacity(0.5))
+            .when(!busy, |d| {
+                d.on_click(
+                    cx.listener(move |this, _, _, cx| this.install(repo.clone(), cx).detach()),
+                )
+            })
+            .into_any_element()
         } else {
             let id = t.installed_id.clone().unwrap_or_default();
-            small(format!("ctg-use-{}", t.repo), "Use".into(), false)
+            small(format!("ctg-use-{}", t.repo), "Use".into(), Btn::Plain)
                 .on_click(cx.listener(move |_, _, _, cx| {
                     if let Some(t) = installed(&id) {
                         cx.emit(ThemesGalleryEvent::Use(Box::new(t)));
@@ -343,45 +463,55 @@ impl ThemesGallery {
                 }))
                 .into_any_element()
         };
+        // `.ctg-badge`: 0 7px, a pill, 11px 500: `--ok` on 15% of it; `.up` `--acct` on 16%
+        // of the accent.
+        let accent = crate::theme::accent(cx);
         let badge = |text: String, up: bool| {
-            let c = if up { theme.link } else { theme.success };
             div()
                 .px(px(7.))
                 .rounded_full()
-                .bg(if up { theme.ring } else { theme.success }.opacity(0.15))
-                .text_color(c)
-                .text_xs()
+                .bg(if up {
+                    accent.opacity(0.16)
+                } else {
+                    theme.success.opacity(0.15)
+                })
+                .text_color(if up { theme.link } else { theme.success })
+                .text_size(px(11.))
                 .font_weight(FontWeight::MEDIUM)
                 .child(text)
         };
         let page = format!("https://github.com/{}", t.repo);
+        // `.ctg-card` (parts.css): no border, radius 12, `--fill`; it lifts 1px under the
+        // pointer.
         div()
             .id(SharedString::from(format!("ctg-{}", t.repo)))
             .role(Role::Group)
-            .aria_label(t.repo.clone())
+            .aria_label(t.name.clone())
+            .relative()
+            .min_w(px(0.))
             .flex()
             .flex_col()
-            .w(px(228.))
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
+            .rounded(px(12.))
+            .bg(fill)
             .overflow_hidden()
-            .hover(|d| d.border_color(theme.input))
-            .child(div().w_full().h(px(140.)).child(shot))
+            .hover(|d| d.top(px(-1.)))
+            .child(shot)
             .child(
+                // `.ctg-body`: 10px 12px, 3 apart.
                 div()
                     .flex_1()
                     .flex()
                     .flex_col()
                     .gap(px(3.))
-                    .px_3()
+                    .px(px(12.))
                     .py(px(10.))
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap(px(6.))
+                            .text_size(px(13.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(t.name.clone())
                             .when(t.update, |d| {
@@ -391,68 +521,76 @@ impl ThemesGallery {
                                 d.child(badge("Installed".into(), false))
                             }),
                     )
+                    // `.ctg-by`: 12px `--fa`; `.ctg-ds`: 12.5px `--mu`, 1.45.
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
+                            .text_size(px(12.))
+                            .text_color(fa)
                             .child(format!("by {}", t.author)),
                     )
                     .when(!t.description.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_sm()
+                                .text_size(px(12.5))
+                                .line_height(relative(1.45))
                                 .text_color(theme.muted_foreground)
                                 .child(t.description.clone()),
                         )
                     })
+                    // `.ctg-tags`: 4 apart, 2 down; a tag (parts.css) a `--fill` chip, 11px
+                    // `--mu`; the version 12px `--fa` at the end.
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap_1()
+                            .gap(px(4.))
                             .mt(px(2.))
                             .children(t.modes.iter().map(|m| {
                                 div()
                                     .px(px(6.))
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(theme.input)
-                                    .text_xs()
+                                    .rounded(px(8.))
+                                    .bg(fill)
+                                    .text_size(px(11.))
                                     .text_color(theme.muted_foreground)
                                     .child(m.as_str())
                             }))
-                            .child(
-                                div()
-                                    .ml_auto()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(format!(
-                                        "v{}",
-                                        t.installed_version.as_ref().unwrap_or(&t.version)
-                                    )),
-                            ),
+                            .child(div().ml_auto().text_size(px(12.)).text_color(fa).child(
+                                format!("v{}", t.installed_version.as_ref().unwrap_or(&t.version)),
+                            )),
                     ),
             )
+            // `.ctg-ft`: 8px 10px, 6 apart, a hairline over it, Repository at the left; it
+            // wraps when a narrow card can't hold three buttons.
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
+                    .justify_end()
                     .gap(px(6.))
                     .px(px(10.))
-                    .py_2()
+                    .py(px(8.))
                     .border_t_1()
-                    .border_color(theme.border)
+                    .border_color(theme.foreground.opacity(0.08))
                     .child(
-                        small(format!("ctg-repo-{}", t.repo), "Repository".into(), false)
-                            .on_click(move |_, _, cx| cx.open_url(&page)),
+                        small(
+                            format!("ctg-repo-{}", t.repo),
+                            "Repository".into(),
+                            Btn::Ghost,
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&page)),
                     )
                     .child(div().flex_1())
                     .when_some(t.installed_id.clone(), |d, id| {
                         d.child(
-                            small(format!("ctg-remove-{}", t.repo), "Remove".into(), false)
-                                .on_click(
-                                    cx.listener(move |this, _, _, cx| this.remove(id.clone(), cx)),
-                                ),
+                            small(
+                                format!("ctg-remove-{}", t.repo),
+                                "Remove".into(),
+                                Btn::Ghost,
+                            )
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.remove(id.clone(), cx)),
+                            ),
                         )
                     })
                     .child(action),
@@ -465,6 +603,7 @@ impl EventEmitter<ThemesGalleryEvent> for ThemesGallery {}
 impl Render for ThemesGallery {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let tx = theme.foreground;
         let hint = |text: String| {
             div()
                 .text_xs()
@@ -476,47 +615,62 @@ impl Render for ThemesGallery {
             (Some(ThemeName::Dark), "Dark"),
             (Some(ThemeName::Light), "Light"),
         ];
+        let (fill, fill2) = (
+            theme.foreground.opacity(0.06),
+            theme.foreground.opacity(0.105),
+        );
+        // `.ted-seg` (parts.css): no borders, radius 8, 3px 10px, 12.5px `--mu`; the chosen
+        // one `--fill2`, the others `--fill` under the pointer.
         let seg = div()
+            .id("ctg-show")
+            .role(Role::RadioGroup)
+            .aria_label("Show")
             .flex()
-            .gap_1()
+            .gap(px(4.))
             .children(modes.into_iter().map(|(m, label)| {
                 let on = self.mode == m;
                 div()
                     .id(SharedString::from(format!("ctg-mode-{label}")))
-                    .a11y_toggle(label, on)
+                    .role(Role::RadioButton)
+                    .aria_label(label)
+                    .aria_toggled(if on { Toggled::True } else { Toggled::False })
                     .px(px(10.))
                     .py(px(3.))
-                    .rounded_full()
-                    .border_1()
-                    .text_sm()
+                    .rounded(px(8.))
+                    .text_size(px(12.5))
                     .cursor_pointer()
-                    .border_color(if on { theme.ring } else { theme.input })
                     .text_color(if on {
                         theme.foreground
                     } else {
                         theme.muted_foreground
                     })
-                    .when(on, |d| d.bg(theme.ring.opacity(0.12)))
-                    .hover(|d| d.bg(theme.secondary))
+                    .when(on, |d| d.bg(fill2))
+                    .when(!on, |d| d.hover(move |d| d.bg(fill).text_color(tx)))
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.mode = m;
                         cx.notify();
                     }))
             }));
-        let button = |id: &'static str, text: &'static str, enabled: bool| {
+        // `.btn` (parts.css, in a settings row): 30px, 0 13px, radius 8, 13px 500, `--fill`;
+        // `ghost`: no fill and `--mu` until hovered.
+        let button = |id: &'static str, text: &'static str, enabled: bool, ghost: bool| {
             div()
                 .id(id)
                 .a11y_button(text)
                 .flex_none()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_sm()
+                .h(px(30.))
+                .px(px(13.))
+                .flex()
+                .items_center()
+                .rounded(px(8.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .when(!ghost, |d| d.bg(fill))
+                .when(ghost, |d| d.text_color(theme.muted_foreground))
                 .when(enabled, |d| {
-                    d.cursor_pointer().hover(|d| d.bg(theme.secondary))
+                    d.cursor_pointer()
+                        .hover(move |d| d.bg(if ghost { fill } else { fill2 }).text_color(tx))
                 })
                 .when(!enabled, |d| d.opacity(0.5))
                 .child(text)
@@ -526,12 +680,14 @@ impl Render for ThemesGallery {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_2()
+            .gap(px(8.))
             .child(
-                div()
-                    .flex_1()
-                    .min_w(px(180.))
-                    .child(Input::new(&self.search).small()),
+                field_box(fill).child(
+                    Input::new(&self.search)
+                        .appearance(false)
+                        .small()
+                        .aria_label("Search community themes"),
+                ),
             )
             .child(
                 div()
@@ -540,9 +696,12 @@ impl Render for ThemesGallery {
             )
             .child(seg)
             .child(
-                button("ctg-close", "Close", true)
+                button("ctg-close", "Close", true, true)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ThemesGalleryEvent::Close))),
             );
+        // `.ctg-grid`: `repeat(auto-fill, minmax(220px, 1fr))`, 12 apart, in the gallery's
+        // width less its 14px padding.
+        let cols = crate::settings::logic::grid_cols(self.width.get() - 28., 220., 12., None);
 
         let shown = self.shown(cx);
         let body: AnyElement = match &self.list {
@@ -554,9 +713,9 @@ impl Render for ThemesGallery {
             })
             .into_any_element(),
             Some(_) => div()
-                .flex()
-                .flex_wrap()
-                .gap_3()
+                .grid()
+                .grid_cols(cols)
+                .gap(px(12.))
                 .children(shown.iter().map(|t| self.card(t, cx)))
                 .into_any_element(),
         };
@@ -569,13 +728,15 @@ impl Render for ThemesGallery {
             .items_center()
             .gap_2()
             .child(
-                div()
-                    .flex_1()
-                    .min_w(px(180.))
-                    .child(Input::new(&self.url).small()),
+                field_box(fill).child(
+                    Input::new(&self.url)
+                        .appearance(false)
+                        .small()
+                        .aria_label("Theme repository address"),
+                ),
             )
             .child(
-                button("ctg-url-install", "Install from GitHub", can_install).when(
+                button("ctg-url-install", "Install from GitHub", can_install, false).when(
                     can_install,
                     |d| {
                         d.on_click(cx.listener(move |this, _, window, cx| {
@@ -585,15 +746,33 @@ impl Render for ThemesGallery {
                 ),
             );
 
+        let width = self.width.clone();
+        let measure = canvas(
+            move |b, window, _| {
+                let zoom = f32::from(window.rem_size()) / 16.;
+                let w = f32::from(b.size.width) / zoom.max(0.1);
+                if (width.replace(w) - w).abs() >= 1. {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
+        // `.ctg` (parts.css): no popover frame (border, radius, panel) any more; 14px inside,
+        // 12 apart, 4 above and 8 below.
         div()
+            .id("ctg")
+            .role(Role::Region)
+            .aria_label("Community themes")
+            .relative()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(px(12.))
+            .mt(px(4.))
+            .mb(px(8.))
             .p(px(14.))
-            .rounded_xl()
-            .border_1()
-            .border_color(theme.input)
-            .bg(theme.popover)
+            .child(measure)
             .child(tools)
             .when_some(self.error.clone(), |d, e| {
                 d.child(

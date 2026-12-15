@@ -2,7 +2,6 @@
 //! shell for plain panes (`ClaudeBinaryRow`, `CliPathsRow`, `CliArgsRow`, `SharedRow`,
 //! `ShellRow`).
 
-use gpui_kit::component::input::Input;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -208,26 +207,34 @@ impl SettingsView {
             "Found on your PATH. Set a path to use a binary that is not on it.",
             cx,
         );
+        // `.cli-paths`: 6 apart; `.cli-path`: a 110px column of the binary in mono 12px `--mu`,
+        // 10 from its field.
+        let mu = cx.theme().muted_foreground;
+        let mut list = div().flex().flex_col().gap(z(6.));
         for cli in AgentCli::ALL.iter().filter(|c| **c != AgentCli::Claude) {
-            paths = paths.child(
+            list = list.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(z(10.))
                     .child(
                         div()
-                            .w(px(130.))
-                            .text_sm()
+                            .w(z(110.))
+                            .flex_none()
+                            .truncate()
+                            .text_size(z(12.))
+                            .text_color(mu)
                             .font_family(crate::terminal::mono(cx))
                             .child(cli.spec().bin),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(self.field_row(Field::CliPath(*cli), None, cx)),
-                    ),
+                    .child(div().flex_1().min_w(px(0.)).child(self.field_row(
+                        Field::CliPath(*cli),
+                        None,
+                        cx,
+                    ))),
             );
         }
+        paths = paths.child(list);
         paths.into_any_element()
     }
 
@@ -270,7 +277,7 @@ impl SettingsView {
                             .flex()
                             .flex_col()
                             .gap(z(4.))
-                            .child(Input::new(&self.input(field)))
+                            .child(super::field_input(&self.input(field), field))
                             .when_some(self.error(field), |d, e| d.child(error_text(e, cx)))
                             .when_some(note, |d, n| d.child(hint_owned(n, cx))),
                     )
@@ -406,41 +413,52 @@ impl SettingsView {
         } else {
             Mode::Custom
         };
+        // `.apick.shells`: one row per shell, 4 apart; `.aopt` (ui.css): 12px inside, radius 8,
+        // no border, `--sel` when chosen; its name (13px, 500) and path (12px `--fa`, one line)
+        // side by side, a check at the end.
+        let (fill, fill2, fa) = (super::fill(cx), super::fill2(cx), super::faint(cx));
         let option = |id: String, name: String, sub: String, on: bool| {
             div()
                 .id(SharedString::from(id))
                 .role(Role::RadioButton)
                 .aria_label(name.clone())
+                .aria_description(sub.clone())
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .w(px(220.))
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .border_1()
+                .w_full()
+                .min_w(px(0.))
+                .p(z(12.))
+                .rounded(z(8.))
                 .cursor_pointer()
-                .border_color(if on { theme.ring } else { theme.border })
-                .when(on, |d| d.bg(theme.secondary))
-                .hover(|d| d.bg(theme.secondary))
+                .when(on, |d| d.bg(fill2))
+                .when(!on, |d| d.hover(move |d| d.bg(fill)))
                 .flex()
                 .items_center()
-                .gap_2()
+                .gap(z(10.))
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(0.))
                         .flex()
-                        .flex_col()
-                        .child(div().text_sm().child(name))
+                        .items_baseline()
+                        .gap(z(10.))
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
+                                .flex_none()
+                                .text_size(z(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(name),
+                        )
+                        .child(
+                            div()
+                                .min_w(px(0.))
+                                .text_size(z(12.))
+                                .text_color(fa)
                                 .truncate()
                                 .child(sub),
                         ),
                 )
                 .when(on, |d| {
-                    d.children(crate::icons::react("Check", px(14.), theme.foreground))
+                    d.children(crate::icons::react("Check", z(14.), theme.foreground))
                 })
         };
         let mut options: Vec<AnyElement> = vec![option(
@@ -490,7 +508,7 @@ impl SettingsView {
             "What Open a plain shell runs. claude panes don't use it: claude starts directly and gets a clean terminal environment whichever shell you use.",
             cx,
         )
-        .child(div().flex().flex_wrap().gap_2().children(options))
+        .child(div().flex().flex_col().gap(z(4.)).children(options))
         .when(self.shells.is_none(), |d| d.child(hint("Looking for installed shells…", cx)))
         .when(mode == Mode::Custom, |d| {
             d.child(self.field_row(Field::ShellPath, Some(false), cx))

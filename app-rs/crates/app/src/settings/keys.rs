@@ -12,7 +12,7 @@ use super::logic::{
     fixed_rows, matches, setting_for, shortcut_group, when_label, SHORTCUT_GROUPS, SHORTCUT_ORDER,
     WHENS,
 };
-use super::{faint, fill, ghost_button, hair, z, SettingsView};
+use super::{faint, fill, ghost_button, hair, z, PickSize, SettingsView};
 use crate::keymap::{entries, MAC};
 use wraithgrid_core::shortcuts::{
     binding_from_press, binding_hint, binding_keys, binding_problem, default_entry,
@@ -83,12 +83,14 @@ impl SettingsView {
                     .map(|c| binding_hint(c, MAC))
                     .unwrap_or_else(|| "None".into());
                 let chord = entry.chord.clone();
-                let when_pick = self.select(
+                // `.km-row .ui-select`: the column's width, 28px, 12.5px.
+                let when_pick = self.select_sized(
                     format!("when-{id_s}"),
                     format!("Where {label} works"),
                     WHENS.iter().map(|w| when_label(*w).to_string()).collect(),
                     WHENS.iter().position(|w| *w == entry.when),
                     true,
+                    PickSize::Fill { h: 28., text: 12.5 },
                     move |this, i, _, cx| {
                         let e = Entry {
                             chord: chord.clone(),
@@ -145,7 +147,7 @@ impl SettingsView {
                                             cx.notify();
                                         })),
                                 )
-                                .child(div().w(z(150.)).child(when_pick))
+                                .child(div().w(z(150.)).flex_none().child(when_pick))
                                 .child(
                                     div().w(z(64.)).flex().justify_end().when(changed, |d| {
                                         d.child(
