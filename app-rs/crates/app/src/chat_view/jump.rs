@@ -331,6 +331,12 @@ impl ChatView {
                         .justify_center()
                         .child(pill),
                 )
+                // `<span class="sr-only" role="status">`: "New messages" is said as it comes.
+                .child(crate::a11y::live_region(
+                    SharedString::from(format!("jump-say-{}", self.pane_id)),
+                    Role::Status,
+                    if on && fresh { "New messages" } else { "" },
+                ))
                 .into_any_element(),
         )
     }

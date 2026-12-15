@@ -525,7 +525,9 @@ impl ChatView {
         at: Option<i64>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let state = self.markdown(id, text, cx);
+        // Streaming: a word at a time (#240); the thread keeps all of it.
+        let shown = self.paced(id, text, streaming, cx);
+        let state = self.markdown(id, shown, cx);
         self.mark_markdown(ix, 0, id, &state, cx);
         let size = super::prefs::chat_size(cx);
         let theme = cx.theme().clone();

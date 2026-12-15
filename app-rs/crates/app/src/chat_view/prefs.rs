@@ -29,6 +29,8 @@ pub(super) struct ChatPrefs {
     pub while_working: String,
     /// `effortDisplay`: `bars` shows the effort chip as its bars alone.
     pub effort_bars: bool,
+    /// `announce`: what screen readers hear (`status`, `messages`, `everything`; #240).
+    pub announce: String,
 }
 
 const DEFAULTS: ChatPrefs = ChatPrefs {
@@ -44,6 +46,7 @@ const DEFAULTS: ChatPrefs = ChatPrefs {
     project_memory: true,
     while_working: String::new(),
     effort_bars: false,
+    announce: String::new(),
 };
 
 static PREFS: RwLock<ChatPrefs> = RwLock::new(DEFAULTS);
@@ -66,6 +69,7 @@ pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
         project_memory: flag(prefs, "projectMemory"),
         while_working: text(prefs, "whileWorking").to_string(),
         effort_bars: text(prefs, "effortDisplay") == "bars",
+        announce: text(prefs, "announce").to_string(),
     };
     if let Ok(mut p) = PREFS.write() {
         *p = next;

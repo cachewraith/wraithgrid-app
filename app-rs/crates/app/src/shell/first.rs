@@ -142,6 +142,12 @@ impl Shell {
             ChatViewEvent::SendInWorktree(text) => {
                 self.send_in_worktree(pane_id, text.clone(), window, cx)
             }
+            ChatViewEvent::ChooseCliPath => {
+                self.open_settings(window, cx);
+                if let Some(view) = self.settings_view.clone() {
+                    view.update(cx, |s, cx| s.show_tab("clis", cx));
+                }
+            }
             _ => {}
         }
     }
