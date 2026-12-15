@@ -1,16 +1,15 @@
 //! Preview Annotate (#195; the Tauri app's #171: `shared/annotate.ts`, `lib/annotate-page.ts`,
 //! `PreviewAnnotate.tsx`): click elements of the preview's page to pin notes to them, then send
-//! the notes, the page's problems and (on Linux) a screenshot with numbered markers to the chat.
+//! the notes, the page's problems and a screenshot with the numbered markers to the chat.
 //!
 //! The page runs the picker (`assets/annotate-picker.js`, plain JS kept as the source since #211)
-//! with a small overlay of our own: a native webview covers anything GPUI draws over it, so
-//! the hover box and the numbered pins are drawn in the page (and so they are in the
-//! screenshot); the notes' comments are typed in a bar under the page.
+//! inside an overlay of our own (`assets/annotate-overlay.js`): a native webview covers anything
+//! GPUI draws over it, so the hover highlight, the numbered pins and each note's card (#230) are
+//! drawn in the page, and so the pins are in the screenshot (`shot.rs`).
 
 use std::collections::HashMap;
 use std::time::Duration;
 
-use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -18,7 +17,6 @@ use serde_json::{json, Value};
 use wraithgrid_core::preview::{is_local_url, PreviewFailure};
 
 use super::PreviewView;
-use crate::a11y::A11y as _;
 
 /// How many notes one page keeps.
 pub const ANNOTATE_MAX: usize = 30;
@@ -28,7 +26,11 @@ const COMMENT_MAX: usize = 2000;
 /// How long the page gets to answer `start`.
 const START_WAIT: Duration = Duration::from_secs(3);
 
+/// How long the webview gets to hand over its screenshot.
+const SHOT_WAIT: Duration = Duration::from_secs(5);
+
 const PICKER: &str = include_str!("../../assets/annotate-picker.js");
+const OVERLAY: &str = include_str!("../../assets/annotate-overlay.js");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -61,8 +63,22 @@ pub struct Note {
 pub enum PickerMsg {
     Started,
     Escape,
-    Pick { key: String, el: Box<Picked> },
-    Frame { viewport: (f64, f64) },
+    Pick {
+        key: String,
+        el: Box<Picked>,
+    },
+    Frame {
+        viewport: (f64, f64),
+    },
+    /// What was typed in a note's card.
+    Comment {
+        key: String,
+        text: String,
+    },
+    /// A note's card's Remove.
+    Remove {
+        key: String,
+    },
 }
 
 fn cut(s: &str, n: usize) -> String {
@@ -136,6 +152,13 @@ pub fn parse_msg(v: &Value) -> Option<PickerMsg> {
                 el: Box::new(picked(&v["el"])?),
             })
         }
+        "comment" => Some(PickerMsg::Comment {
+            key: v["key"].as_str().filter(|k| valid_key(k))?.to_string(),
+            text: cut(v["text"].as_str()?, COMMENT_MAX),
+        }),
+        "remove" => Some(PickerMsg::Remove {
+            key: v["key"].as_str().filter(|k| valid_key(k))?.to_string(),
+        }),
         "frame" => {
             let vp = &v["viewport"];
             Some(PickerMsg::Frame {
@@ -296,40 +319,60 @@ pub fn annotation_report(
     (label, lines.join("\n"))
 }
 
-/// The page's side: the picker, our overlay (hover box, numbered pins, capture mode) and the
-/// way messages come back (`window.ipc`); then `cmd`. Set up once per document.
-pub fn injection(cmd: &Value) -> String {
+/// The note's line in its card (`NoteCard`'s `what` and text): `button#save`, `div.card.big`,
+/// and the element's first 40 characters of text.
+pub fn note_label(el: &Picked) -> (String, String) {
+    let mut what = el.tag.clone();
+    if !el.id.is_empty() {
+        what.push('#');
+        what.push_str(&el.id);
+    } else if !el.classes.is_empty() {
+        what.push('.');
+        what.push_str(
+            &el.classes
+                .iter()
+                .take(2)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("."),
+        );
+    }
+    (what, cut(&el.text, 40))
+}
+
+/// A colour as CSS (`rgba(…)`), for the overlay drawn in the page.
+fn css(c: Hsla) -> String {
+    let c = c.to_rgb();
     format!(
-        r#"(function(){{var w=window;if(!w.__wgAnn){{
-var keys=[],cap=false,layer=document.createElement('div');
-layer.setAttribute('data-wg-annotate','');
-layer.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;font:600 13px system-ui,sans-serif';
-function put(){{if(!layer.isConnected)(document.body||document.documentElement).appendChild(layer);}}
-function el(css,text){{var d=document.createElement('div');d.style.cssText='position:fixed;box-sizing:border-box;'+css;if(text)d.textContent=text;layer.appendChild(d);return d;}}
-function draw(m){{if(m.type!=='frame')return;put();layer.textContent='';
-keys.forEach(function(k,i){{var r=m.rects&&m.rects[k];if(!r)return;
-el('left:'+r.x+'px;top:'+r.y+'px;width:'+r.width+'px;height:'+r.height+'px;border:2px solid #f43f5e;background:rgba(244,63,94,.10)');
-el('left:'+Math.max(0,r.x-12)+'px;top:'+Math.max(0,r.y-12)+'px;width:24px;height:24px;border-radius:12px;background:#f43f5e;color:#fff;border:2px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.35)',String(i+1));}});
-if(m.hover&&!cap){{var h=m.hover.rect;el('left:'+h.x+'px;top:'+h.y+'px;width:'+h.width+'px;height:'+h.height+'px;border:1.5px dashed #f43f5e');
-el('left:'+h.x+'px;top:'+Math.max(0,h.y-22)+'px;padding:2px 6px;border-radius:4px;background:#f43f5e;color:#fff;font-size:11px;white-space:nowrap',m.hover.label);}}}}
-var post=function(m){{try{{draw(m)}}catch(e){{}}window.ipc.postMessage(JSON.stringify({{wgAnnotate:m}}));}};
-var go=(function(post){{{PICKER}}})(post);
-w.__wgAnn=function(c){{if(c.type==='track')keys=(c.items||[]).map(function(i){{return i.key}});
-if(c.type==='capture'){{cap=!!c.on;return go({{type:'measure'}});}}
-if(c.type==='stop'){{layer.remove();}}return go(c);}};}}
-w.__wgAnn({cmd});}})();"#,
-        cmd = cmd
+        "rgba({},{},{},{:.3})",
+        (c.r * 255.).round(),
+        (c.g * 255.).round(),
+        (c.b * 255.).round(),
+        c.a
     )
 }
 
-/// The notes and where Annotate is (`useAnnotate`).
+/// The page's side: the overlay (`assets/annotate-overlay.js`: hover highlight, pins, the
+/// note's card, capture mode) around the picker, and the way messages come back
+/// (`window.ipc`); then `cmd`. Set up once per document.
+pub fn injection(cmd: &Value) -> String {
+    format!(
+        "(function(){{var w=window;if(!w.__wgAnn){{\
+var send=function(m){{try{{window.ipc.postMessage(JSON.stringify({{wgAnnotate:m}}))}}catch(e){{}}}};\
+w.__wgAnn=(function(win,makePicker,send){{\n{OVERLAY}\n}})(window,function(post){{\n{PICKER}\n}},send);}}\
+w.__wgAnn({cmd});}})();"
+    )
+}
+
+/// The notes and where Annotate is (`useAnnotate`); the open note's card lives in the page.
 #[derive(Default)]
 pub(super) struct Annotate {
     pub on: bool,
     /// None while the page hasn't answered `start`; Some(false) when it can't be reached.
     pub ready: Option<bool>,
     pub notes: Vec<Note>,
-    pub comments: HashMap<String, Entity<InputState>>,
+    /// What was typed in each note's card, as the page last said.
+    pub comments: HashMap<String, String>,
     pub viewport: Option<(f64, f64)>,
     pub sending: bool,
 }
@@ -341,25 +384,59 @@ impl PreviewView {
         }
     }
 
-    fn picker(&self, cmd: Value, cx: &App) {
+    pub(super) fn picker(&self, cmd: Value, cx: &App) {
         self.page_eval(&injection(&cmd), cx);
     }
 
-    fn track(&self, cx: &App) {
+    /// The notes to the page, with the note whose card opens (`open`).
+    fn track(&self, open: Option<&str>, cx: &App) {
         let items: Vec<Value> = self
             .ann
             .notes
             .iter()
-            .map(|n| json!({ "key": n.key, "selector": n.el.selector }))
+            .map(|n| {
+                let (what, text) = note_label(&n.el);
+                json!({
+                    "key": n.key,
+                    "selector": n.el.selector,
+                    "what": what,
+                    "text": text,
+                    "comment": self.ann.comments.get(&n.key).cloned().unwrap_or_default(),
+                })
+            })
             .collect();
-        self.picker(json!({ "type": "track", "items": items }), cx);
+        self.picker(json!({ "type": "track", "items": items, "open": open }), cx);
+    }
+
+    /// The card's colours (`.pv-ann-card`: `--panel`, `--tx`, `--shadow-pop` …) and its
+    /// Remove icon, from the app's theme.
+    fn theme_cmd(cx: &App) -> Value {
+        let t = cx.theme();
+        let edge = css(t.foreground.opacity(0.1));
+        let shadow = if t.mode.is_dark() {
+            format!("0 0 0 .5px {edge},0 4px 12px rgba(0,0,0,.16),0 24px 60px -14px rgba(0,0,0,.5)")
+        } else {
+            format!("0 0 0 1px {edge},0 3px 10px rgba(0,0,0,.06),0 24px 56px -16px rgba(0,0,0,.22)")
+        };
+        json!({
+            "type": "theme",
+            "panel": css(t.popover),
+            "tx": css(t.foreground),
+            "mu": css(t.muted_foreground),
+            "fa": css(t.muted_foreground.opacity(0.72)),
+            "fill": css(t.foreground.opacity(0.06)),
+            "fill2": css(t.foreground.opacity(0.105)),
+            "shadow": shadow,
+            "trash": crate::icons_svg::react_icon("Trash").unwrap_or_default(),
+        })
     }
 
     /// Annotate on: the picker starts in the page (again on every new document).
     pub(super) fn annotate_begin(&mut self, cx: &mut Context<Self>) {
         self.ann.ready = None;
+        self.picker(Self::theme_cmd(cx), cx);
         self.picker(json!({ "type": "start" }), cx);
-        self.track(cx);
+        self.track(None, cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(START_WAIT).await;
             let _ = this.update(cx, |this, cx| {
@@ -384,7 +461,7 @@ impl PreviewView {
     }
 
     /// A message from the page (`{wgAnnotate: …}`).
-    pub(super) fn annotate_msg(&mut self, v: &Value, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn annotate_msg(&mut self, v: &Value, cx: &mut Context<Self>) {
         let Some(m) = parse_msg(v) else { return };
         match m {
             PickerMsg::Started => self.ann.ready = Some(true),
@@ -399,17 +476,19 @@ impl PreviewView {
                 {
                     return;
                 }
-                let input = cx
-                    .new(|cx| InputState::new(window, cx).placeholder("What should change here?"));
-                // The page had the keyboard (it was clicked): the note's field gets it.
-                if let Some(w) = &self.webview {
-                    let _ = w.read(cx).raw().focus_parent();
-                }
-                window.focus(&input.focus_handle(cx), cx);
-                self.ann.comments.insert(key.clone(), input);
-                self.ann.notes.push(Note { key, el: *el });
-                self.track(cx);
+                self.ann.notes.push(Note {
+                    key: key.clone(),
+                    el: *el,
+                });
+                // Its card opens in the page, its box focused (the page has the keyboard).
+                self.track(Some(&key), cx);
             }
+            PickerMsg::Comment { key, text } => {
+                if self.ann.notes.iter().any(|n| n.key == key) {
+                    self.ann.comments.insert(key, text);
+                }
+            }
+            PickerMsg::Remove { key } => return self.annotate_remove(&key, cx),
         }
         cx.notify();
     }
@@ -417,105 +496,102 @@ impl PreviewView {
     fn annotate_remove(&mut self, key: &str, cx: &mut Context<Self>) {
         self.ann.notes.retain(|n| n.key != key);
         self.ann.comments.remove(key);
-        self.track(cx);
+        self.track(None, cx);
         cx.notify();
     }
 
     fn annotate_clear(&mut self, cx: &mut Context<Self>) {
         self.ann.notes.clear();
         self.ann.comments.clear();
-        self.track(cx);
+        self.track(None, cx);
         cx.notify();
     }
 
-    /// Send to chat: the screenshot with the pins (Linux), the notes and the page's problems.
+    /// The page as shown, as PNG (`api.preview.capture`), with the notes' boxes and pins in it
+    /// but not the pointer's highlight or an open card; None where the platform can't (then
+    /// the report goes as text). `then` gets it on the UI thread.
+    pub(super) fn capture_page(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Option<Vec<u8>>, &mut Context<Self>) + 'static,
+    ) {
+        let marked = self.ann.on;
+        if marked {
+            self.picker(json!({ "type": "capture", "on": true }), cx);
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            // The page draws once without the highlight and the card first.
+            cx.background_executor()
+                .timer(Duration::from_millis(150))
+                .await;
+            let Ok(rx) = this.update(cx, |this, cx| {
+                this.webview
+                    .as_ref()
+                    .and_then(|w| super::shot::capture(w.read(cx).raw()))
+            }) else {
+                return;
+            };
+            let png = match rx {
+                Some(rx) => {
+                    let timer = cx.background_executor().timer(SHOT_WAIT);
+                    match futures::future::select(rx, Box::pin(timer)).await {
+                        futures::future::Either::Left((r, _)) => r.ok().flatten(),
+                        futures::future::Either::Right(_) => None,
+                    }
+                }
+                None => None,
+            };
+            let _ = this.update(cx, |this, cx| {
+                if marked {
+                    this.picker(json!({ "type": "capture", "on": false }), cx);
+                }
+                then(this, png, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Send to chat: the screenshot with the pins, the notes and the page's problems.
     fn annotate_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.ann.sending || self.ann.notes.is_empty() {
             return;
         }
         self.ann.sending = true;
-        // The pins stay, the pointer's box goes for the picture.
-        self.picker(json!({ "type": "capture", "on": true }), cx);
-        let shot = self.snapshot(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(120))
-                .await;
-            let png = match shot {
-                Some(rx) => rx.await.ok().flatten(),
-                None => None,
+        self.capture_page(window, cx, |this, png, cx| {
+            let url = if this.at.is_empty() {
+                this.url.clone().unwrap_or_default()
+            } else {
+                this.at.clone()
             };
-            let _ = this.update(cx, |this, cx| {
-                this.picker(json!({ "type": "capture", "on": false }), cx);
-                let url = if this.at.is_empty() {
-                    this.url.clone().unwrap_or_default()
-                } else {
-                    this.at.clone()
-                };
-                let notes: Vec<(Note, String)> = this
-                    .ann
-                    .notes
-                    .iter()
-                    .map(|n| {
-                        let c = this
-                            .ann
-                            .comments
-                            .get(&n.key)
-                            .map(|i| i.read(cx).value().to_string())
-                            .unwrap_or_default();
-                        (n.clone(), c)
-                    })
-                    .collect();
-                let (label, text) = annotation_report(
-                    &url,
-                    this.ann.viewport,
-                    &notes,
-                    &this.errors,
-                    &this.failed,
-                    png.is_some(),
-                );
-                cx.emit(super::PreviewViewEvent::Annotated { label, text, png });
-                // Sent: the notes go, Annotate stops (`finish`).
-                this.ann.sending = false;
-                this.ann.notes.clear();
-                this.ann.comments.clear();
-                this.ann.on = false;
-                this.picker(json!({ "type": "stop" }), cx);
-                cx.notify();
-            });
-        })
-        .detach();
+            let notes: Vec<(Note, String)> = this
+                .ann
+                .notes
+                .iter()
+                .map(|n| {
+                    let c = this.ann.comments.get(&n.key).cloned().unwrap_or_default();
+                    (n.clone(), c)
+                })
+                .collect();
+            let (label, text) = annotation_report(
+                &url,
+                this.ann.viewport,
+                &notes,
+                &this.errors,
+                &this.failed,
+                png.is_some(),
+            );
+            cx.emit(super::PreviewViewEvent::Annotated { label, text, png });
+            // Sent: the notes go, Annotate stops (`finish`).
+            this.ann.sending = false;
+            this.ann.notes.clear();
+            this.ann.comments.clear();
+            this.ann.on = false;
+            this.track(None, cx);
+            this.picker(json!({ "type": "stop" }), cx);
+            cx.notify();
+        });
         cx.notify();
-    }
-
-    /// The page as shown, as PNG (Linux: webkit2gtk's snapshot; elsewhere the notes go as text).
-    #[cfg(target_os = "linux")]
-    fn snapshot(&self, cx: &App) -> Option<futures::channel::oneshot::Receiver<Option<Vec<u8>>>> {
-        use webkit2gtk::WebViewExt as _;
-        use wry::WebViewExtUnix as _;
-        let w = self.webview.as_ref()?;
-        let view = w.read(cx).raw().webview();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        view.snapshot(
-            webkit2gtk::SnapshotRegion::Visible,
-            webkit2gtk::SnapshotOptions::NONE,
-            None::<&gio::Cancellable>,
-            move |r| {
-                let png = r.ok().and_then(|surface| {
-                    let image = cairo::ImageSurface::try_from(surface).ok()?;
-                    let mut out = Vec::new();
-                    image.write_to_png(&mut out).ok()?;
-                    Some(out)
-                });
-                let _ = tx.send(png);
-            },
-        );
-        Some(rx)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn snapshot(&self, _: &App) -> Option<futures::channel::oneshot::Receiver<Option<Vec<u8>>>> {
-        None
     }
 
     /// The toolbar's "Annotate" toggle, its count when there are notes.
@@ -562,171 +638,89 @@ impl PreviewView {
         .into_any_element()
     }
 
-    /// The bar under the page while Annotate is on or has notes (`AnnotateBar` + the notes).
+    /// `AnnotateBar`: under the toolbar while Annotate is on: what to do, Clear, Send to chat.
     pub(super) fn annotate_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.ann.on && self.ann.notes.is_empty() {
+        if !self.ann.on {
             return None;
         }
         let theme = cx.theme().clone();
-        let mu = theme.muted_foreground;
         let n = self.ann.notes.len();
-        let status = match (self.ann.on, self.ann.ready) {
-            (true, None) => "Starting Annotate…".to_string(),
-            (true, Some(false)) => {
-                "Annotate can\u{2019}t reach this page (it may block injected scripts).".into()
+        let failed = self.ann.ready == Some(false);
+        let status = match self.ann.ready {
+            Some(false) => {
+                "Annotate can\u{2019}t reach this page (it may block injected scripts).".to_string()
             }
-            (_, _) if n == 0 => {
-                "Click an element to annotate it; Esc stops. Links and buttons don\u{2019}t react meanwhile.".into()
-            }
+            None => "Starting Annotate…".into(),
+            _ if n == 0 => "Click an element to annotate it; Esc stops. Links and buttons \
+                            don\u{2019}t react meanwhile."
+                .into(),
             _ => format!(
-                "{n} {}. Click another element to add one; Esc stops.",
-                if n == 1 { "note" } else { "notes" }
+                "{n} note{}. Click another element to add one; Esc stops.",
+                if n == 1 { "" } else { "s" }
             ),
         };
-        let rows: Vec<AnyElement> = self
-            .ann
-            .notes
-            .iter()
-            .enumerate()
-            .map(|(i, note)| {
-                let key = note.key.clone();
-                let label = {
-                    let mut s = note.el.tag.clone();
-                    if !note.el.id.is_empty() {
-                        s.push_str(&format!("#{}", note.el.id));
-                    } else if let Some(c) = note.el.classes.first() {
-                        s.push_str(&format!(".{c}"));
-                    }
-                    if !note.el.text.is_empty() {
-                        s.push_str(&format!(" “{}”", cut(&note.el.text, 40)));
-                    }
-                    s
-                };
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .size(px(20.))
-                            .flex_none()
-                            .rounded_full()
-                            .bg(rgb(0xf43f5e))
-                            .text_color(white())
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child((i + 1).to_string()),
-                    )
-                    .child(
-                        div()
-                            .w(px(180.))
-                            .flex_none()
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(mu)
-                            .font_family(crate::terminal::mono(cx))
-                            .child(label),
-                    )
-                    .children(
-                        self.ann
-                            .comments
-                            .get(&note.key)
-                            .map(|i| div().flex_1().min_w_0().child(Input::new(i))),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("ann-rm-{}", note.key)))
-                            .a11y_button("Remove")
-                            .px(px(8.))
-                            .py(px(3.))
-                            .rounded(px(6.))
-                            .text_size(px(12.))
-                            .text_color(mu)
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.secondary))
-                            .child("Remove")
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.annotate_remove(&key, cx)),
-                            ),
-                    )
-                    .into_any_element()
-            })
-            .collect();
         let sending = self.ann.sending;
+        let can_send = n > 0 && !sending;
         Some(
             div()
+                .id("pv-ann-bar")
+                .role(Role::Status)
                 .flex_none()
-                .max_h(px(220.))
-                .p(px(10.))
-                .border_b_1()
-                .border_color(theme.border)
                 .flex()
-                .flex_col()
+                .items_center()
                 .gap(px(8.))
+                .pl(px(14.))
+                .pr(px(8.))
+                .py(px(6.))
+                .border_b_1()
+                .border_color(theme.foreground.opacity(0.08))
+                .text_size(px(12.))
+                .text_color(theme.muted_foreground)
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(12.5))
-                                .text_color(mu)
-                                .child(status),
-                        )
-                        .when(n > 0, |d| {
-                            d.child(
-                                div()
-                                    .id("ann-clear")
-                                    .a11y_button("Clear")
-                                    .px(px(10.))
-                                    .py(px(4.))
-                                    .rounded(px(6.))
-                                    .text_size(px(12.5))
-                                    .cursor_pointer()
-                                    .hover(|d| d.bg(theme.secondary))
-                                    .child("Clear")
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.annotate_clear(cx)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .id("ann-send")
-                                    .a11y_button("Send to chat")
-                                    .px(px(10.))
-                                    .py(px(4.))
-                                    .rounded(px(6.))
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .bg(theme.primary)
-                                    .text_color(theme.primary_foreground)
-                                    .cursor_pointer()
-                                    .child(if sending {
-                                        "Sending…"
-                                    } else {
-                                        "Send to chat"
-                                    })
-                                    .when(!sending, |d| {
-                                        d.on_click(cx.listener(|this, _, window, cx| {
-                                            this.annotate_send(window, cx)
-                                        }))
-                                    }),
-                            )
-                        }),
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
+                        .when(failed, |d| {
+                            d.font_family(crate::terminal::mono(cx))
+                                .text_size(px(11.))
+                                .text_color(theme.danger)
+                        })
+                        .child(status),
                 )
+                .when(n > 0, |d| {
+                    d.child(
+                        crate::page::btn(
+                            "ann-clear",
+                            "Clear",
+                            None,
+                            crate::page::Btn::Ghost,
+                            false,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.annotate_clear(cx))),
+                    )
+                })
                 .child(
-                    div()
-                        .id("ann-notes")
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .overflow_y_scroll()
-                        .children(rows),
+                    crate::page::btn(
+                        "ann-send",
+                        if sending {
+                            "Sending…"
+                        } else {
+                            "Send to chat"
+                        },
+                        None,
+                        crate::page::Btn::Primary,
+                        false,
+                        can_send,
+                        cx,
+                    )
+                    .when(can_send, |d| {
+                        d.on_click(
+                            cx.listener(|this, _, window, cx| this.annotate_send(window, cx)),
+                        )
+                    }),
                 )
                 .into_any_element(),
         )
@@ -736,10 +730,65 @@ impl PreviewView {
 #[cfg(test)]
 mod tests {
     use super::{
-        annotation_report, element_tag, parse_msg, problem_lines, Note, Picked, PickerMsg, Rect,
+        annotation_report, element_tag, injection, note_label, parse_msg, problem_lines, Note,
+        Picked, PickerMsg, Rect,
     };
     use serde_json::json;
     use wraithgrid_core::preview::PreviewFailure;
+
+    #[test]
+    fn the_cards_line_as_in_note_card() {
+        // `tag#id` when it has an id, else `tag.c1.c2`; the text cut at 40 characters.
+        assert_eq!(
+            note_label(&el()),
+            ("button#save".into(), "Save   now".into())
+        );
+        let mut e = el();
+        e.id.clear();
+        e.classes = vec!["a".into(), "b".into(), "c".into()];
+        e.text = "x".repeat(60);
+        let (what, text) = note_label(&e);
+        assert_eq!(what, "button.a.b");
+        assert_eq!(text.chars().count(), 40);
+        e.classes.clear();
+        assert_eq!(note_label(&e).0, "button");
+    }
+
+    #[test]
+    fn card_messages_are_checked() {
+        assert_eq!(
+            parse_msg(&json!({"type": "comment", "key": "a1-x", "text": "Make it green"})),
+            Some(PickerMsg::Comment {
+                key: "a1-x".into(),
+                text: "Make it green".into()
+            })
+        );
+        // A long comment is cut; a bad key or a missing text is refused.
+        let long = "y".repeat(5000);
+        match parse_msg(&json!({"type": "comment", "key": "k", "text": long})) {
+            Some(PickerMsg::Comment { text, .. }) => assert_eq!(text.chars().count(), 2000),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            parse_msg(&json!({"type": "comment", "key": "bad key", "text": "t"})),
+            None
+        );
+        assert_eq!(parse_msg(&json!({"type": "comment", "key": "k"})), None);
+        assert_eq!(
+            parse_msg(&json!({"type": "remove", "key": "k"})),
+            Some(PickerMsg::Remove { key: "k".into() })
+        );
+        assert_eq!(parse_msg(&json!({"type": "remove", "key": 3})), None);
+    }
+
+    #[test]
+    fn the_overlay_wraps_the_picker_once_per_document() {
+        let js = injection(&json!({"type": "start"}));
+        assert!(js.starts_with("(function(){var w=window;if(!w.__wgAnn){"));
+        assert!(js.contains("attachShadow({ mode: \"closed\" })"));
+        assert!(js.contains("function annPicker(win, post)"));
+        assert!(js.ends_with("w.__wgAnn({\"type\":\"start\"});})();"));
+    }
 
     fn el() -> Picked {
         Picked {

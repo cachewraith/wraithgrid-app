@@ -55,6 +55,20 @@ libc = "=0.2.191"
 tray-icon = { version = "=0.24.2", default-features = false }
 png = "=0.17.16"
 
+# The preview's screenshot (#230): WKWebView's takeSnapshot, through the objc2 crates (and
+# versions) wry itself uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "=0.6.2"
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "objc2-app-kit", "block2", "WKWebView", "WKSnapshotConfiguration"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError"] }
+
+# The preview's screenshot (#230): WebView2's CapturePreview into an in-memory stream, through
+# the crates (and versions) wry itself uses.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "=0.38.2"
+windows = { version = "=0.61.3", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # The preview's screenshot for Annotate (#195): the system webview wry builds on.
 webkit2gtk = "=2.0.1"

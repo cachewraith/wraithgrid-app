@@ -192,6 +192,12 @@ function annDescribe(el) {
     source: annSource(el)
   };
 }
+// Wraithgrid's own overlay (`[data-wg-annotate]`: the pins and the note's card) is not the
+// page: its events are left alone, and it is never picked or highlighted.
+function annOurs(e) {
+  const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+  return path.some((n) => n && n.nodeType === 1 && n.hasAttribute("data-wg-annotate"));
+}
 return (function annPicker(win, post) {
   const doc = win.document;
   let on = !1, hover = null, tracked = {}, style = null, raf = 0, sent = "", count = 0;
@@ -207,6 +213,8 @@ return (function annPicker(win, post) {
     const r = el.getBoundingClientRect();
     return s.slice(0, 80) + "  " + Math.round(r.width) + "\xD7" + Math.round(r.height);
   }, target = (e) => {
+    if (annOurs(e))
+      return null;
     let t = (typeof e.composedPath === "function" ? e.composedPath() : [])[0] ?? e.target;
     while (t && t.nodeType !== 1)
       t = t.parentNode;
@@ -237,6 +245,8 @@ return (function annPicker(win, post) {
     frame(!1);
     raf = win.requestAnimationFrame(loop);
   }, block = (e) => {
+    if (annOurs(e))
+      return;
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
@@ -250,6 +260,8 @@ return (function annPicker(win, post) {
     if (!e.relatedTarget)
       hover = null;
   }, onDown = (e) => {
+    if (annOurs(e))
+      return;
     block(e);
     if (e.button !== 0)
       return;
@@ -260,7 +272,7 @@ return (function annPicker(win, post) {
     tracked[key] = { el, selector: info.selector };
     post({ type: "pick", key, el: info, viewport: viewport() });
   }, onKey = (e) => {
-    if (e.key !== "Escape")
+    if (e.key !== "Escape" || annOurs(e))
       return;
     block(e);
     post({ type: "escape" });
