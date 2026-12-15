@@ -2159,9 +2159,7 @@ pub(super) fn sidebar_style_row(
                     d.bg(tx.opacity(0.09)).font_weight(FontWeight::SEMIBOLD)
                 })
                 .when(!on, |d| d.hover(|s| s.bg(tx.opacity(0.055))))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(desc).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(desc).build(window, cx))
                 .child(drawing(style))
                 .child(*label)
                 .on_click(cx.listener(move |this, _, _, cx| {

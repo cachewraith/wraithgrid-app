@@ -85,9 +85,7 @@ pub(super) fn code_copy(
         .rounded(px(6.))
         .cursor_pointer()
         .hover(|d| d.bg(theme.secondary))
-        .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new("Copy code").build(window, cx)
-        })
+        .tooltip(|window, cx| crate::tooltip::tip("Copy code").build(window, cx))
         .map(|d| {
             if copied {
                 d.child(crate::motion::pop_in(
@@ -213,9 +211,7 @@ fn message_time_el(id: &str, at: Option<i64>, cx: &App) -> Option<AnyElement> {
             .text_color(crate::theme::faint(cx))
             .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
             .aria_label(title.clone())
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::tooltip::tip(title.clone()).build(window, cx))
             .child(label)
             .into_any_element(),
     )
@@ -477,9 +473,7 @@ impl ChatView {
             .opacity(0.)
             .group_hover(group.clone(), |s| s.opacity(1.))
             .hover(|d| d.bg(theme.secondary))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Rewind to here").build(window, cx)
-            })
+            .tooltip(|window, cx| crate::tooltip::tip("Rewind to here").build(window, cx))
             .child(super::ic::ic("Rewind", 14., crate::theme::faint(cx)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_rewind(rw_id.clone(), rw_text.clone(), window, cx)

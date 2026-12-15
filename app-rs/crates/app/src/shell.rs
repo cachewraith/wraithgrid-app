@@ -3796,7 +3796,7 @@ impl Shell {
                     })
                     .window_control_area(area)
                     .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(match area {
+                        crate::tooltip::tip(match area {
                             WindowControlArea::Close => "Close window",
                             WindowControlArea::Max => "Maximize",
                             _ => "Minimize",
@@ -4997,9 +4997,7 @@ impl Shell {
                 .rounded(z(8.))
                 .cursor_pointer()
                 .hover(|s| s.bg(p.tx.opacity(0.105)))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(small(g, p.mu, p.bg))
         };
@@ -5012,9 +5010,7 @@ impl Shell {
         let word_el = {
             let el = div()
                 .id(SharedString::from(format!("ph-st-tip-{id}")))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(word_tip.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(word_tip.clone()).build(window, cx))
                 .flex_none()
                 .text_size(z(12.5));
             match tone {
@@ -5075,8 +5071,7 @@ impl Shell {
                         .when(open, |d| d.bg(p.tx.opacity(0.105)))
                         .hover(|s| s.bg(p.tx.opacity(0.105)))
                         .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
+                            crate::tooltip::tip(tip.clone()).build(window, cx)
                         })
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .children(crate::icons::react(
@@ -5234,8 +5229,7 @@ impl Shell {
                     .text_color(if focused || solo { p.tx } else { p.fa })
                     .cursor_pointer()
                     .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(title_tip.clone())
-                            .build(window, cx)
+                        crate::tooltip::tip(title_tip.clone()).build(window, cx)
                     })
                     .child(label.to_string())
                     .on_click(cx.listener({
@@ -6112,10 +6106,8 @@ impl Shell {
                     .w(z(RESIZE_HIT))
                     .cursor(CursorStyle::ResizeLeftRight)
                     .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(
-                            "Drag to resize, double-click to reset",
-                        )
-                        .build(window, cx)
+                        crate::tooltip::tip("Drag to resize, double-click to reset")
+                            .build(window, cx)
                     })
                     .child(
                         div()

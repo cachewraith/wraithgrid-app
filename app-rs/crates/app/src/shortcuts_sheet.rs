@@ -199,8 +199,7 @@ impl Render for ShortcutsSheet {
                             .cursor_pointer()
                             .hover(move |d| d.bg(p.fill2))
                             .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new("Close (Esc)")
-                                    .build(window, cx)
+                                crate::tooltip::tip("Close (Esc)").build(window, cx)
                             })
                             .children(crate::icons::react(
                                 "Close",

@@ -168,9 +168,7 @@ fn attach_chip(
         .bg(p.fill)
         .text_size(px(12.))
         .text_color(p.mu)
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-        })
+        .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
         .child(super::ic::ic(icon, 11., p.mu))
         .child(
             div()
@@ -377,8 +375,7 @@ impl ChatView {
             "Reply",
         )
         .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(format!("Reply ({})", reply_hint()))
-                .build(window, cx)
+            crate::tooltip::tip(format!("Reply ({})", reply_hint())).build(window, cx)
         })
         .on_click(cx.listener(|this, _, window, cx| this.reply_from_selection(window, cx)));
         let side = half(
@@ -406,10 +403,8 @@ impl ChatView {
         .border_l_1()
         .border_color(line2)
         .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(
-                "Remember for this folder: new chats here start with it",
-            )
-            .build(window, cx)
+            crate::tooltip::tip("Remember for this folder: new chats here start with it")
+                .build(window, cx)
         })
         .on_click(cx.listener(|this, _, window, cx| {
             let text = match this.x.reply_at.take() {
@@ -688,9 +683,7 @@ impl ChatView {
                 .flex_shrink(shrink)
                 .min_w_0()
                 .truncate()
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(text)
         };
         // `span:first-child:not(:only-child)` shrinks twice as fast as the branch.
@@ -730,7 +723,7 @@ impl ChatView {
                 cx,
             )
                 .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(
+                    crate::tooltip::tip(
                         "Race this prompt: send it to several agents, each on its own branch, and keep the best",
                     )
                     .build(window, cx)
@@ -766,9 +759,7 @@ impl ChatView {
         .relative()
         .aria_expanded(on)
         .when(on, |d| d.bg(theme.selection))
-        .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new("Send later").build(window, cx)
-        })
+        .tooltip(|window, cx| crate::tooltip::tip("Send later").build(window, cx))
         .child(super::ic::ic(
             "Clock",
             14.,
@@ -1030,8 +1021,7 @@ impl ChatView {
         )
         .child(super::ic::ic("Paperclip", 14., crate::theme::faint(cx)))
         .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new("Attach files (or drop them here)")
-                .build(window, cx)
+            crate::tooltip::tip("Attach files (or drop them here)").build(window, cx)
         })
         .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
         .into_any_element()
@@ -1332,8 +1322,7 @@ impl ChatView {
                             .truncate()
                             .text_color(p.mu)
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(label.clone())
-                                    .build(window, cx)
+                                crate::tooltip::tip(label.clone()).build(window, cx)
                             })
                             .child(t.label.clone()),
                     )

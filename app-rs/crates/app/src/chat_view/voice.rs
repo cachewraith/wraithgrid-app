@@ -408,7 +408,7 @@ impl ChatView {
                 } else {
                     "Voice typing (Ctrl+Shift+M): speak, then ✓ to write it in the box"
                 };
-                gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                crate::tooltip::tip(tip).build(window, cx)
             })
             .children(glow)
             .children(orbit)
@@ -521,9 +521,7 @@ impl ChatView {
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                 .when(since.is_none(), |d| d.opacity(0.4))
         };
         let raise = theme.muted;

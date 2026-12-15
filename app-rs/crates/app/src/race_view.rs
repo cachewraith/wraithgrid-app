@@ -606,9 +606,7 @@ impl RaceView {
                 .child("can\u{2019}t read")
                 .tooltip({
                     let e = e.clone();
-                    move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(e.clone()).build(window, cx)
-                    }
+                    move |window, cx| crate::tooltip::tip(e.clone()).build(window, cx)
                 })
                 .into_any_element(),
             Some(Ok(d)) => {
@@ -840,8 +838,7 @@ impl RaceView {
                             cx,
                         )
                         .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(port_tip.clone())
-                                .build(window, cx)
+                            crate::tooltip::tip(port_tip.clone()).build(window, cx)
                         })
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(RaceViewEvent::Preview(id3.clone()))
@@ -949,9 +946,7 @@ impl RaceView {
                 )
             })
             .child(crate::changes::ui::counts(f.file.added, f.file.removed, &p))
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::tooltip::tip(title.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(Ok(s)) = this.cmp.as_mut() {
                     if let Some(f) = s.files.get_mut(i) {

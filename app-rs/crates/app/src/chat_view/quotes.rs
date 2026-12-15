@@ -112,12 +112,8 @@ impl ChatView {
                 .text_color(theme.muted_foreground)
                 .cursor_pointer()
                 .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(if open {
-                        "Show less"
-                    } else {
-                        "Show all"
-                    })
-                    .build(window, cx)
+                    crate::tooltip::tip(if open { "Show less" } else { "Show all" })
+                        .build(window, cx)
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.x.quote_open = if this.x.quote_open == Some(i) {
@@ -328,8 +324,7 @@ impl ChatView {
                     .group_hover(group, |d| d.opacity(1.))
                     .hover(|d| d.text_color(theme.foreground).underline())
                     .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Scroll to where this came from")
-                            .build(window, cx)
+                        crate::tooltip::tip("Scroll to where this came from").build(window, cx)
                     })
                     .child("Show in chat")
                     .on_click(cx.listener(move |this, _, _, cx| jump2(this, cx))),

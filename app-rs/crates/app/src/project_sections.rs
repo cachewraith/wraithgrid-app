@@ -318,8 +318,7 @@ impl Render for ActionsSection {
                             .text_size(z(11.5))
                             .text_color(p.mu)
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(command_tip.clone())
-                                    .build(window, cx)
+                                crate::tooltip::tip(command_tip.clone()).build(window, cx)
                             })
                             .child(a.command.clone()),
                     )
@@ -345,9 +344,7 @@ impl Render for ActionsSection {
                             "Rename",
                             cx,
                         )
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new("Edit").build(window, cx)
-                        })
+                        .tooltip(|window, cx| crate::tooltip::tip("Edit").build(window, cx))
                         .on_click(cx.listener(
                             move |this, _, window, cx| this.edit(edit.clone(), false, window, cx),
                         )),
@@ -1430,8 +1427,7 @@ impl Render for CliSessionsSection {
                         .text_size(z(14.))
                         .font_weight(FontWeight::MEDIUM)
                         .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
+                            crate::tooltip::tip(tip.clone()).build(window, cx)
                         })
                         .child(r.title.clone()),
                 )

@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -181,7 +180,7 @@ impl Shell {
                 .cursor_pointer()
                 .when(open, |d| d.bg(p.tx.opacity(0.06)))
                 .hover(|s| s.bg(p.tx.opacity(0.06)).text_color(p.tx))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(bounds_probe(self.git_bounds.clone()))
                 .child(small(Glyph::Branch, p.mu, p.bg))
                 .child(
@@ -597,7 +596,7 @@ impl Shell {
                 .text_size(z(11.5))
                 .text_color(p.mu)
                 .hover(|s| s.bg(p.raise).text_color(p.tx))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(small(Glyph::Branch, p.mu, p.bg))
                 .when(!compact, |d| {
                     d.child(

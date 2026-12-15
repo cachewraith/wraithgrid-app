@@ -139,9 +139,7 @@ impl ChatView {
             })
             .cursor_pointer()
             .hover(move |d| d.bg(fill).text_color(tx))
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             .when(h.down, |d| {
                 d.child(
                     div()

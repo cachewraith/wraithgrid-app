@@ -221,7 +221,7 @@ pub(super) fn answer_tool(
                 }
                 l => l,
             };
-            gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+            crate::tooltip::tip(tip).build(window, cx)
         })
         .when(!icon.is_empty(), |d| {
             d.child(super::ic::ic(icon, 14., color))
@@ -522,9 +522,7 @@ pub(super) fn tool_card<V: CardHost>(
         .items_center()
         .text_size(px(13.))
         .line_height(px(20.))
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
-        })
+        .tooltip(move |window, cx| crate::tooltip::tip(full.clone()).build(window, cx))
         .when(has_body, |d| {
             d.cursor_pointer()
                 .hover(move |d| d.bg(fill))
@@ -917,7 +915,7 @@ pub(super) fn approval_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option
                         d.child(
                             button(format!("always-{}", a.req_id), "Always allow", false)
                                 .tooltip(|window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(
+                                    crate::tooltip::tip(
                                         "Allow, and remember it the way the agent suggests",
                                     )
                                     .build(window, cx)

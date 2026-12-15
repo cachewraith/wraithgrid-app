@@ -741,8 +741,7 @@ impl ChatView {
                             .when_some(blocked.clone(), |d, why| {
                                 let why = SharedString::from(why);
                                 d.tooltip(move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(why.clone())
-                                        .build(window, cx)
+                                    crate::tooltip::tip(why.clone()).build(window, cx)
                                 })
                             })
                             .when(can, |d| {

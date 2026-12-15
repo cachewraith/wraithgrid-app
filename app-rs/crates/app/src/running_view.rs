@@ -1210,8 +1210,7 @@ impl RunningView {
                                     .text_size(z(12.5))
                                     .text_color(if *waiting { p.warn } else { p.fa })
                                     .tooltip(move |window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                            .build(window, cx)
+                                        crate::tooltip::tip(tip.clone()).build(window, cx)
                                     })
                                     .children(crate::icons::react(
                                         icon,
@@ -1467,8 +1466,7 @@ impl RunningView {
                                 .cursor_pointer()
                                 .hover(|s| s.bg(p.tx.opacity(0.105)))
                                 .tooltip(|window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new("Close (Esc)")
-                                        .build(window, cx)
+                                    crate::tooltip::tip("Close (Esc)").build(window, cx)
                                 })
                                 .child(icon(CLOSE, 14., p.mu))
                                 .on_click(cx.listener(|this, _, _, cx| this.pick(None, cx))),
@@ -1763,7 +1761,7 @@ impl Render for RunningView {
                                         let enabled = !idle.is_empty();
                                         btn("run-stop-idle", label, Btn::Plain, false, enabled, p)
                                             .tooltip(|window, cx| {
-                                                gpui_kit::component::tooltip::Tooltip::new(
+                                                crate::tooltip::tip(
                                                     "Idle chats and shells at their prompt",
                                                 )
                                                 .build(window, cx)

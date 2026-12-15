@@ -732,9 +732,7 @@ impl ChatView {
                         .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
                 })
                 .when(!on, |d| d.opacity(0.4))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                 .child(super::ic::ic(glyph, 14., theme.muted_foreground))
         };
         Some(

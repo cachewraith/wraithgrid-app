@@ -1546,9 +1546,7 @@ impl ChatView {
                         let word = status_word(&file.status);
                         let letter = div()
                             .id(SharedString::from(format!("fs-let-{}", file.path)))
-                            .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(word).build(window, cx)
-                            })
+                            .tooltip(move |window, cx| crate::tooltip::tip(word).build(window, cx))
                             .font_family(crate::terminal::mono(cx))
                             .font_weight(FontWeight::MEDIUM)
                             .text_size(px(12.))
@@ -1768,9 +1766,7 @@ impl ChatView {
                             d.bg(theme.foreground.opacity(0.055))
                                 .text_color(theme.foreground)
                         })
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
-                        })
+                        .tooltip(move |window, cx| crate::tooltip::tip(text).build(window, cx))
                         .child(s.label)
                         .on_click(
                             cx.listener(move |this, _, window, cx| this.add_text(text, window, cx)),

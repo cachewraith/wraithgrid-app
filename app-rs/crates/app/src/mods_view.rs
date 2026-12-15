@@ -582,9 +582,7 @@ fn mod_name(id: String, name: &str, url: Option<String>, cx: &App) -> AnyElement
         .flex()
         .cursor_pointer()
         .hover(|s| s.underline())
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-        })
+        .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
         .child(name.to_string())
         .child(
             div()
@@ -798,8 +796,7 @@ impl ModsView {
                     cx,
                 )
                 .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new("Update to the newest version")
-                        .build(window, cx)
+                    crate::tooltip::tip("Update to the newest version").build(window, cx)
                 })
                 .when(idle, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
@@ -1258,8 +1255,7 @@ impl ModsView {
                         .text_size(z(13.))
                         .font_family(crate::terminal::mono(cx))
                         .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
+                            crate::tooltip::tip(tip.clone()).build(window, cx)
                         })
                         .child(d.clone()),
                 )
@@ -1282,10 +1278,8 @@ impl ModsView {
                         )
                         .aria_label(format!("Update {n}"))
                         .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(
-                                "Get the newest version from its repository",
-                            )
-                            .build(window, cx)
+                            crate::tooltip::tip("Get the newest version from its repository")
+                                .build(window, cx)
                         })
                         .when(!running, |b| {
                             b.on_click(cx.listener(move |this, _, _, cx| this.pull(n.clone(), cx)))
@@ -1300,9 +1294,7 @@ impl ModsView {
                         28.,
                         cx,
                     )
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Remove").build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::tooltip::tip("Remove").build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next: Vec<String> = this
                             .config

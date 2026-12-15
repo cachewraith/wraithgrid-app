@@ -7,7 +7,6 @@ use crate::a11y::A11y as _;
 use crate::page::{z, Btn};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -285,7 +284,7 @@ impl Render for FolderPicker {
                     .text_color(p.mu)
                     .children(crate::icons::react("Branch", z(14.), p.mu))
                     .child(branch)
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx)),
             );
         }
 
@@ -530,7 +529,9 @@ impl Render for FolderPicker {
                             .cursor_pointer()
                             .hover(move |d| d.bg(pal.fill2))
                             .children(crate::icons::react("Close", z(16.), pal.mu))
-                            .tooltip(|window, cx| Tooltip::new("Back (Esc)").build(window, cx))
+                            .tooltip(|window, cx| {
+                                crate::tooltip::tip("Back (Esc)").build(window, cx)
+                            })
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(FolderPickerEvent::Close))),
                     ),
             )
@@ -569,7 +570,7 @@ impl Render for FolderPicker {
                         } else {
                             Toggled::False
                         })
-                        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                        .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.emit(FolderPickerEvent::TogglePin(this.here()))
                         }))

@@ -472,9 +472,7 @@ impl ChangesPanel {
                     .cursor_pointer()
                     .when(on, |d| d.bg(hover))
                     .hover(move |s| s.bg(hover))
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child(
                         div()
                             .flex()

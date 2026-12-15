@@ -222,9 +222,7 @@ pub fn icon_btn(
         .rounded(z(8.))
         .when(!enabled, |d| d.opacity(0.55))
         .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(fill2)))
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-        })
+        .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
         .child(icon(name, true, p.mu))
 }
 

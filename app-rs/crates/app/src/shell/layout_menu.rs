@@ -8,7 +8,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::layout::{detect_preset, shown_layout, Preset};
@@ -148,7 +147,7 @@ impl Shell {
             .cursor_pointer()
             .when(open, |d| d.bg(p.tx.opacity(0.06)))
             .hover(|s| s.bg(p.tx.opacity(0.06)).text_color(p.tx))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             .child(bounds_probe(self.layout_menu.bounds.clone()))
             .child(small(
                 current.map_or(Glyph::Preset4, preset_glyph),

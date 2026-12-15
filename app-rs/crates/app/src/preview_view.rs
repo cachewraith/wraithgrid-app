@@ -596,7 +596,7 @@ fn cwd_label(cwd: &std::path::Path) -> String {
 
 /// A tooltip with `text`.
 fn tip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+    move |window, cx| crate::tooltip::tip(text).build(window, cx)
 }
 
 /// `.icon-btn.sm` in the toolbar: a 24px square with its icon; the label is its tooltip and
@@ -1002,7 +1002,7 @@ impl Render for PreviewView {
                                 )
                             })
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(tip_text.clone())
+                                crate::tooltip::tip(tip_text.clone())
                                     .build(window, cx)
                             })
                             .on_click(cx.listener(|this, _, window, cx| this.attach(window, cx)))

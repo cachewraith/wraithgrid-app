@@ -151,9 +151,7 @@ fn header(
                 .rounded(px(8.))
                 .cursor_pointer()
                 .hover(move |d| d.bg(hov))
-                .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new("Close (Esc)").build(window, cx)
-                })
+                .tooltip(|window, cx| crate::tooltip::tip("Close (Esc)").build(window, cx))
                 .child(ic("Close", 16., mu))
                 .on_click(on_close),
         )
@@ -3250,8 +3248,7 @@ impl Render for NewProjectDialog {
                     .flex_1()
                     .when(!has_account, |d| {
                         d.tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new("Needs an account")
-                                .build(window, cx)
+                            crate::tooltip::tip("Needs an account").build(window, cx)
                         })
                     })
                     .when(has_account, |d| {

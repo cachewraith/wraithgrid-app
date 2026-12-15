@@ -134,7 +134,7 @@ impl SettingsView {
                                         .when(rec, |d| d.bg(fill))
                                         .hover(move |d| d.bg(fill))
                                         .tooltip(|window, cx| {
-                                            gpui_kit::component::tooltip::Tooltip::new(
+                                            crate::tooltip::tip(
                                                 "Click, then press the new keys. Esc cancels, Backspace leaves it without a key.",
                                             )
                                             .build(window, cx)

@@ -553,7 +553,7 @@ impl Shell {
                     .text_color(p.fa)
                     .cursor_pointer()
                     .hover(|s| s.bg(p.tx.opacity(0.055)).text_color(p.tx))
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child(glyph(
                         if open {
                             Glyph::ChevronDown
@@ -742,7 +742,7 @@ impl Shell {
             .cursor_pointer()
             .tooltip({
                 let tip = tip.clone();
-                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx)
             })
             .on_click(cx.listener({
                 let (ws, id) = (w.id.clone(), pane.id.clone());
@@ -1133,7 +1133,7 @@ impl Shell {
                 .cursor_pointer()
                 .when(lit, |d| d.bg(p.raise))
                 .hover(|s| s.bg(p.raise))
-                .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                 .child(glyph(g, 14., if lit { p.tx } else { p.fa }, p.side))
         };
         let mut buttons: Vec<AnyElement> = vec![];
@@ -1495,7 +1495,7 @@ impl Shell {
                                             .min_w(px(0.))
                                             .truncate()
                                             .tooltip(move |window, cx| {
-                                                Tooltip::new(tip.clone()).build(window, cx)
+                                                crate::tooltip::tip(tip.clone()).build(window, cx)
                                             })
                                             .child(u.text.clone()),
                                     )

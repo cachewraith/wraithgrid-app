@@ -387,8 +387,7 @@ impl Shell {
                                 .cursor_pointer()
                                 .hover(|s| s.bg(p.hover).text_color(p.tx))
                                 .tooltip(|window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new("Dismiss")
-                                        .build(window, cx)
+                                    crate::tooltip::tip("Dismiss").build(window, cx)
                                 })
                                 .child("×")
                                 .on_click(cx.listener({

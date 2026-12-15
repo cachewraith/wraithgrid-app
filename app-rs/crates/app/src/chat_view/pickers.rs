@@ -648,9 +648,7 @@ impl ChatView {
                 .relative()
                 .role(Role::Button)
                 .aria_label(aria)
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .aria_expanded(open)
                 .flex_none()
                 .px_2()

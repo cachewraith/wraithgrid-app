@@ -152,10 +152,7 @@ impl Shell {
                     .cursor_pointer()
                     .when(i > 0, |d| d.border_t_1().border_color(hair))
                     .hover(|s| s.bg(p.hover))
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Show this chat")
-                            .build(window, cx)
-                    })
+                    .tooltip(|window, cx| crate::tooltip::tip("Show this chat").build(window, cx))
                     .on_hover(
                         cx.listener(move |this, h: &bool, _, cx| this.hover_toast(id, *h, cx)),
                     )

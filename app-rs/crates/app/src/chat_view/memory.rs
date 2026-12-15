@@ -233,9 +233,7 @@ impl ChatView {
                     .role(Role::Status)
                     .aria_label(tip.clone())
                     .text_color(color)
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child(label)
                     .into_any_element(),
             );
@@ -257,9 +255,7 @@ impl ChatView {
                 .text_color(p.fa)
                 .cursor_pointer()
                 .hover(|d| d.text_color(p.mu))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                 .child(super::ic::ic("Bookmark", 12., p.fa))
                 .child(format!("Memory \u{b7} {n}"))
                 .on_click(cx.listener(move |_, _, _, cx| {
@@ -356,9 +352,7 @@ impl ChatView {
                     .bg(p.fill)
                     .cursor_pointer()
                     .hover(move |d| d.bg(p.fill2))
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child("Start fresh")
                     .on_click(
                         cx.listener(|this, _, window, cx| this.save_learned(true, window, cx)),

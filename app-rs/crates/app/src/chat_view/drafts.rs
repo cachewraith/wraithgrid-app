@@ -372,9 +372,7 @@ impl ChatView {
                 .cursor_pointer()
                 .when(on, |d| d.bg(theme.foreground.opacity(0.07)))
                 .hover(|d| d.bg(theme.foreground.opacity(0.07)))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(
                     div()
                         .flex_1()
@@ -409,9 +407,7 @@ impl ChatView {
                         .opacity(0.)
                         .group_hover(group.clone(), |d| d.opacity(1.))
                         .hover(|d| d.bg(theme.muted).text_color(theme.foreground))
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new("Delete").build(window, cx)
-                        })
+                        .tooltip(|window, cx| crate::tooltip::tip("Delete").build(window, cx))
                         .child(super::ic::ic("Close", 12., theme.muted_foreground))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();

@@ -305,10 +305,8 @@ impl AccountsView {
                             .text_color(mu(cx))
                             .child(f.name.clone())
                             .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(
-                                    "Double-click or right-click to rename",
-                                )
-                                .build(window, cx)
+                                crate::tooltip::tip("Double-click or right-click to rename")
+                                    .build(window, cx)
                             })
                             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                                 if e.click_count() == 2 {
@@ -334,10 +332,8 @@ impl AccountsView {
                             .hover(move |d| d.bg(f2).opacity(1.))
                             .child(ic("Close", 12., mu(cx)))
                             .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(
-                                    "Delete folder (its accounts stay)",
-                                )
-                                .build(window, cx)
+                                crate::tooltip::tip("Delete folder (its accounts stay)")
+                                    .build(window, cx)
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.folder_op(FolderOp::Delete(rm.clone()), cx)

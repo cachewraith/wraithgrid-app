@@ -46,8 +46,7 @@ impl Shell {
             cx,
         )
         .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(format!("New chat ({hint})"))
-                .build(window, cx)
+            crate::tooltip::tip(format!("New chat ({hint})")).build(window, cx)
         })
         .children(kbd)
         .on_click(cx.listener(|this, _, window, cx| {
@@ -64,9 +63,7 @@ impl Shell {
                 true,
                 cx,
             )
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(pr.label()).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::tooltip::tip(pr.label()).build(window, cx))
             .on_click(cx.listener(move |this, _, window, cx| this.start_from(pr, window, cx)))
         });
         // `.empty`: bottom-left, 24px in; `.empty-in`: at most 748px wide, centred.
