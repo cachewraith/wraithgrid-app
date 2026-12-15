@@ -1,3 +1,38 @@
+# What's new in 2.19.0: every 2.16 feature back, and Mac window buttons
+
+*v2.19.0 · 2026-12-15*
+
+On a Mac with Wraithgrid 2.12 or older: that version can't update itself. Quit it, delete Wraithgrid from Applications, then download this version below and open it. From then on it updates itself.
+
+This version brings back the last of the 2.16 features the native app was missing, from the message box to Race and Annotate, and fixes menus and tooltips that ran off the window. Your projects, chats, accounts and settings stay as they are.
+
+| New | What it does |
+|---|---|
+| Message box | Drop files anywhere in a chat, a one-line box in panes you aren't typing in, long model lists grouped by family with "Send to several models…", and a message sent while the agent works follows Settings → Chat |
+| First screen | Press ↓ to walk the suggestions with the keyboard; short and narrow panes fit them, and a CLI that won't start offers to choose its path or try again |
+| Screen readers | Screen readers hear when a chat starts, finishes or needs you, and new messages; answers appear smoothly a word at a time |
+| Race | Pick the mode for every runner and a model per runner; the Race page shows each runner's changes as file diffs you can open and close |
+| Annotate | A note card right next to the element you clicked, and Attach or Send to chat include a screenshot with your numbered notes |
+| Add account | Sign in right inside Add account; the account is named from your login's email and you're told when another account already uses that login |
+| Profile photo | Drag, zoom and position your photo in the circle, or drop an image on the photo row |
+| Undo | Undo now also brings back a closed chat, a deleted scheduled job or a canceled queued message |
+| Clone links | "Open in Wraithgrid" links work again: New project opens with the repository, branch and question filled in, and the question waits in the first chat's box for you to send |
+| Settings | Dropdowns work from the keyboard, a narrow window gets a page picker, Model lists your account's own models, and Read aloud lets you pick one of your computer's voices |
+| Usage and About | Usage tables sort by any column and the chart shows each day's cost on hover; About shows the download size as it comes in and keeps the version list in view |
+| Layout | A narrow window makes room like 2.16, a lone chat folds its layout buttons into one Layout menu, and panes can be separate cards (Appearance → Panes) |
+| Sidebar | Usage follows the chat you point at or work in and can show what's left; the branch picker opens right where you clicked |
+
+| Fix | What changed |
+|---|---|
+| Mac window buttons | The red, yellow and green buttons are back at the top left of the window: close, minimize and full screen work as usual |
+| Menus in a new chat | The @ and / menus open below the message box when there's more room there, so nothing runs off the top of the window |
+| Tooltips | Long tooltips, such as a step's whole command, wrap and stay inside the window |
+| View diff | "View diff" under an answer, and any file in its list, opens the Changes panel on that turn again |
+| Diff colors | Blue and orange diffs apply everywhere a diff shows |
+| Looks like 2.16 | The Switch account dialog, Scheduled jobs, New project, Accounts, Mods, Team, Settings rows, community themes, Running and Rewind match 2.16 again |
+
+---
+
 # What's new in 2.18.0: project memory, project actions, and a tray on every computer
 
 *v2.18.0 · 2026-12-14*
