@@ -489,8 +489,9 @@ impl Shell {
         self.focused = Some(id);
     }
 
-    /// Every pane on a switched folder shows its new branch now, not at the next poll.
-    fn refresh_git(&mut self, cx: &mut Context<Self>) {
+    /// Every pane on a switched folder shows its new branch now, not at the next poll; also
+    /// right after Commit / Push / Pull in Changes, so the Git button's count is current.
+    pub(crate) fn refresh_git(&mut self, cx: &mut Context<Self>) {
         let mut folders: Vec<String> = self
             .config()
             .active()

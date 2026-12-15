@@ -43,6 +43,32 @@ pub fn place(row: Row, inner: impl IntoElement) -> Div {
         .child(inner)
 }
 
+/// How far a unified body scrolls sideways (px at `scale`): until the longest line's end is
+/// in view.
+fn hscroll_max(f: &FileView, scale: f32) -> f32 {
+    ((f.cols as f32 + 2. * f.digits as f32) * CH + 26. - 160.).max(0.) * scale
+}
+
+/// The sideways scrollbar's thumb on a `track` px wide track, for a body that scrolls `max` px
+/// and is at `at`: its left edge and width (at least 24 px).
+fn hbar_thumb(track: f32, max: f32, at: f32) -> (f32, f32) {
+    if track <= 0. || max <= 0. {
+        return (0., track.max(0.));
+    }
+    let w = (track * track / (track + max)).clamp(24_f32.min(track), track);
+    ((track - w) * (at / max).clamp(0., 1.), w)
+}
+
+/// A drag of a unified body's scrollbar thumb: where it started and how far one px moves the body.
+#[derive(Clone, Copy)]
+pub(super) struct HDrag {
+    src: Src,
+    file: usize,
+    x0: f32,
+    at0: f32,
+    per_px: f32,
+}
+
 impl ChangesPanel {
     /// The Changes tab's row `ix`.
     pub(super) fn body_row(
@@ -66,7 +92,7 @@ impl ChangesPanel {
         &mut self,
         row: Row,
         p: &Pal,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match row.kind {
@@ -97,6 +123,14 @@ impl ChangesPanel {
                         .child("Binary file"),
                 )
                 .into_any_element(),
+            // Under a unified body that runs past the card, its sideways scrollbar.
+            RowKind::BodyPad(src, i, false) if !self.prefs.split => {
+                let bar = self.hbar(src, i, p, window, cx);
+                card(row, p)
+                    .h(z(if bar.is_some() { 12. } else { 4. }))
+                    .children(bar)
+                    .into_any_element()
+            }
             RowKind::BodyPad(_, _, _) => card(row, p).h(z(4.)).into_any_element(),
             RowKind::Line(src, i, l) => {
                 let inner = self
@@ -166,21 +200,146 @@ impl ChangesPanel {
             return;
         }
         let scale = f32::from(window.rem_size()) / 16.;
-        let f = match src {
+        let Some(f) = self.file_mut(src, i) else {
+            return;
+        };
+        cx.stop_propagation();
+        // Far enough that the longest line's end comes into view.
+        let max = hscroll_max(f, scale);
+        let next = (f.hscroll - dx).clamp(0., max);
+        if next != f.hscroll {
+            f.hscroll = next;
+            cx.notify();
+        }
+    }
+
+    fn file_mut(&mut self, src: Src, i: usize) -> Option<&mut FileView> {
+        match src {
             Src::Work => self.work.get_mut(i),
             Src::Source => match self.src.as_mut().and_then(|l| l.value.as_mut()) {
                 Some(Ok(d)) => d.files.get_mut(i),
                 _ => None,
             },
             Src::Commit => self.hist.file_mut(i),
-        };
-        let Some(f) = f else {
+        }
+    }
+
+    /// A unified body's sideways scrollbar (its lines never wrap, as in a `<pre>`): a thin
+    /// track with a thumb to drag; a click on the track brings the thumb there. None when the
+    /// longest line fits.
+    fn hbar(
+        &self,
+        src: Src,
+        i: usize,
+        p: &Pal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let f = self.files_of(src).get(i)?;
+        let max = hscroll_max(f, f32::from(window.rem_size()) / 16.);
+        if max <= 0. {
+            return None;
+        }
+        let track = f.bar.get().map_or(0., |b| f32::from(b.size.width));
+        let (x, w) = hbar_thumb(track, max, f.hscroll);
+        let held = self.hdrag.is_some_and(|d| d.src == src && d.file == i);
+        let drawn = f.bar.clone();
+        Some(
+            div()
+                .id(SharedString::from(format!("df-hbar-{src:?}-{i}")))
+                .group("df-hbar")
+                .relative()
+                .mx(z(6.))
+                .mt(z(3.))
+                .h(z(6.))
+                .cursor_default()
+                .child(
+                    canvas(
+                        move |b, window, _| {
+                            if drawn.get() != Some(b) {
+                                drawn.set(Some(b));
+                                window.refresh();
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(x))
+                        .w(px(w))
+                        .rounded_full()
+                        .bg(p.tx.opacity(if held { 0.32 } else { 0.18 }))
+                        .group_hover("df-hbar", |s| s.bg(p.tx.opacity(0.28))),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.hbar_down(src, i, f32::from(e.position.x), window, cx);
+                    }),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// Pressed on a scrollbar: on the thumb it starts a drag; elsewhere on the track the thumb
+    /// first centres on the pointer.
+    fn hbar_down(
+        &mut self,
+        src: Src,
+        i: usize,
+        x: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scale = f32::from(window.rem_size()) / 16.;
+        let Some(f) = self.file_mut(src, i) else {
             return;
         };
-        cx.stop_propagation();
-        // Far enough that the longest line's end comes into view.
-        let max = ((f.cols as f32 + 2. * f.digits as f32) * CH + 26. - 160.).max(0.) * scale;
-        let next = (f.hscroll - dx).clamp(0., max);
+        let Some(b) = f.bar.get() else { return };
+        let max = hscroll_max(f, scale);
+        let (left, track) = (f32::from(b.origin.x), f32::from(b.size.width));
+        let (tx, tw) = hbar_thumb(track, max, f.hscroll);
+        let room = (track - tw).max(1.);
+        let at = x - left;
+        if at < tx || at > tx + tw {
+            f.hscroll = ((at - tw / 2.) / room * max).clamp(0., max);
+        }
+        self.hdrag = Some(HDrag {
+            src,
+            file: i,
+            x0: x,
+            at0: f.hscroll,
+            per_px: max / room,
+        });
+        cx.notify();
+    }
+
+    /// The pointer moved while a scrollbar thumb is held (the panel's `on_mouse_move`).
+    pub(super) fn hbar_drag(
+        &mut self,
+        x: f32,
+        pressed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(d) = self.hdrag else { return };
+        if !pressed {
+            self.hdrag = None;
+            return cx.notify();
+        }
+        let scale = f32::from(window.rem_size()) / 16.;
+        let Some(f) = self.file_mut(d.src, d.file) else {
+            return;
+        };
+        let max = hscroll_max(f, scale);
+        let next = (d.at0 + (x - d.x0) * d.per_px).clamp(0., max);
         if next != f.hscroll {
             f.hscroll = next;
             cx.notify();
@@ -527,15 +686,16 @@ fn unified_line(f: &FileView, l: usize, p: &Pal) -> AnyElement {
         DiffLineKind::Hunk | DiffLineKind::Meta => {
             return full_line(line.kind, &line.text, f.hscroll, p)
         }
-        DiffLineKind::Add => (Some(p.add_bg), '+'),
-        DiffLineKind::Del => (Some(p.del_bg), '-'),
+        DiffLineKind::Add => (Some((p.add_bg, p.dadd)), '+'),
+        DiffLineKind::Del => (Some((p.del_bg, p.ddel)), '-'),
         DiffLineKind::Ctx => (None, ' '),
     };
     let no = f.nos.get(l).copied().unwrap_or_default();
     let text = format!("{sign}{}", expand_tabs(&line.text, 1));
+    // `.dl-add` / `.dl-del`: the line on `--dadd-bg` in `--dadd` (Settings → Diff colors).
     code_line()
-        .when_some(bg, |d, bg| d.bg(bg))
         .text_color(p.tx)
+        .when_some(bg, |d, (bg, ink)| d.bg(bg).text_color(ink))
         .child(
             div()
                 .flex()
@@ -561,9 +721,15 @@ fn split_side(f: &FileView, side: Option<SplitSide>, del: bool, p: &Pal) -> Div 
         .get(s.line)
         .map(|l| expand_tabs(&l.text, 0))
         .unwrap_or_default();
-    half.when(s.changed, |d| d.bg(if del { p.del_bg } else { p.add_bg }))
-        .child(line_no(s.n, f.digits, 18., p))
-        .child(div().flex_1().min_w(px(0.)).pr(z(12.)).child(text))
+    half.when(s.changed, |d| {
+        if del {
+            d.bg(p.del_bg).text_color(p.ddel)
+        } else {
+            d.bg(p.add_bg).text_color(p.dadd)
+        }
+    })
+    .child(line_no(s.n, f.digits, 18., p))
+    .child(div().flex_1().min_w(px(0.)).pr(z(12.)).child(text))
 }
 
 fn split_row(f: &FileView, r: usize, p: &Pal) -> AnyElement {
@@ -579,5 +745,24 @@ fn split_row(f: &FileView, r: usize, p: &Pal) -> AnyElement {
             .child(split_side(f, *right, false, p))
             .into_any_element(),
         None => div().into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod hbar_tests {
+    use super::hbar_thumb;
+
+    #[test]
+    fn the_thumb_shows_how_much_is_in_view_and_where() {
+        // Twice as wide as the track: half of it, at the start, the middle and the end.
+        assert_eq!(hbar_thumb(400., 400., 0.), (0., 200.));
+        assert_eq!(hbar_thumb(400., 400., 200.), (100., 200.));
+        assert_eq!(hbar_thumb(400., 400., 400.), (200., 200.));
+        // Never thinner than 24 px, never past the end.
+        assert_eq!(hbar_thumb(100., 100_000., 0.).1, 24.);
+        assert_eq!(hbar_thumb(100., 100_000., 1e9), (76., 24.));
+        // Nothing to scroll, or not drawn yet.
+        assert_eq!(hbar_thumb(300., 0., 0.), (0., 300.));
+        assert_eq!(hbar_thumb(0., 50., 10.), (0., 0.));
     }
 }

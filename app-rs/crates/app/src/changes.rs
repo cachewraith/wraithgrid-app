@@ -256,6 +256,8 @@ pub struct ChangesPanel {
 
     rows: Vec<Row>,
     list: ListState,
+    /// A unified body's scrollbar thumb being dragged.
+    hdrag: Option<rows::HDrag>,
     /// `gen` moves with every change the rows draw from; `built` is the one they were built at.
     gen: u64,
     built: u64,
@@ -310,6 +312,7 @@ impl ChangesPanel {
             src: None,
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(600.)),
+            hdrag: None,
             gen: 1,
             built: 0,
             hist: history::History::new(),
@@ -938,6 +941,27 @@ impl Render for ChangesPanel {
             .flex_col()
             .text_color(p.tx)
             .text_size(z(13.))
+            // A held diff scrollbar follows the pointer anywhere over the panel.
+            .when(self.hdrag.is_some(), |d| {
+                d.on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                    let pressed = e.pressed_button == Some(MouseButton::Left);
+                    this.hbar_drag(f32::from(e.position.x), pressed, window, cx)
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.hdrag = None;
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.hdrag = None;
+                        cx.notify();
+                    }),
+                )
+            })
             .child(header)
             .children(sub)
             .children(src_bar)

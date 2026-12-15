@@ -5395,6 +5395,14 @@ impl Render for Shell {
         if cx.try_global::<TerminalStyle>() != Some(&style) {
             cx.set_global(style);
         }
+        // Settings → Diff colors, read by every diff (`--dadd` / `--ddel`).
+        let blue = crate::theme::DiffBlueOrange(
+            wraithgrid_core::prefs::text(&self.config().settings.prefs, "diffColors")
+                == "blue-orange",
+        );
+        if cx.try_global::<crate::theme::DiffBlueOrange>() != Some(&blue) {
+            cx.set_global(blue);
+        }
         // Voice typing's settings, read by the chat boxes when they record.
         let voice = {
             let p = &self.config().settings.prefs;

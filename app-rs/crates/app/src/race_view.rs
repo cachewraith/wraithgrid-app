@@ -354,6 +354,7 @@ fn solid_button(
 impl RaceView {
     fn card(&self, r: &RunnerRow, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        let ink = crate::theme::diff_ink(cx);
         let mu = theme.muted_foreground;
         let diff = self.diffs.get(&r.id);
         let changes = match diff {
@@ -392,12 +393,12 @@ impl RaceView {
                             )
                             .child(
                                 div()
-                                    .text_color(theme.success)
+                                    .text_color(ink.add)
                                     .child(format!("+{}", f.added.max(0))),
                             )
                             .child(
                                 div()
-                                    .text_color(theme.danger)
+                                    .text_color(ink.del)
                                     .child(format!("−{}", f.removed.max(0))),
                             )
                             .into_any_element()

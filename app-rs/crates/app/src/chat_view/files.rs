@@ -320,6 +320,7 @@ impl ChatView {
     fn turn_edits_card(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let edits = self.turn_edits(ix)?;
         let theme = cx.theme().clone();
+        let ink = crate::theme::diff_ink(cx);
         let mono = crate::terminal::mono(cx);
         let id = self.thread.items[ix].id().to_string();
         let key = format!("files:{id}");
@@ -332,10 +333,10 @@ impl ChatView {
                 .font_family(mono.clone())
                 .text_size(px(12.))
                 .when(add > 0, |d| {
-                    d.child(div().text_color(theme.success).child(format!("+{add}")))
+                    d.child(div().text_color(ink.add).child(format!("+{add}")))
                 })
                 .when(del > 0, |d| {
-                    d.child(div().text_color(theme.danger).child(format!("−{del}")))
+                    d.child(div().text_color(ink.del).child(format!("−{del}")))
                 })
         };
         let toggle = key.clone();

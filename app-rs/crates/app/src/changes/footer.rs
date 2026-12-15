@@ -255,6 +255,10 @@ impl ChangesPanel {
                     Err(e) => (false, e),
                 });
                 this.refresh(cx);
+                // The top bar's Git button (branch · changed · ahead) at once, not next poll.
+                if what != Act::Pr {
+                    this.with_shell(cx, |s, cx| s.refresh_git(cx));
+                }
                 cx.notify();
             });
         })
@@ -383,6 +387,8 @@ impl ChangesPanel {
                         this.foot.pr = None;
                         this.foot.copied = false;
                         this.foot.made = Some((c.url, c.existed));
+                        // The branch may have been pushed, and a sidebar card shows the number.
+                        this.with_shell(cx, |s, cx| s.refresh_git(cx));
                     }
                 }
                 this.refresh(cx);

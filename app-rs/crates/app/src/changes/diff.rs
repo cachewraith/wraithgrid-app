@@ -182,6 +182,23 @@ pub fn expand_tabs(text: &str, col: usize) -> String {
     out
 }
 
+/// Bounds a paint callback writes and the next frame reads (files are parsed off the UI
+/// thread, so `Send`).
+#[derive(Clone, Debug, Default)]
+pub struct BarBounds(std::sync::Arc<std::sync::Mutex<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>);
+
+impl BarBounds {
+    pub fn get(&self) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+        self.0.lock().ok().and_then(|b| *b)
+    }
+
+    pub fn set(&self, b: Option<gpui_kit::Bounds<gpui_kit::Pixels>>) {
+        if let Ok(mut at) = self.0.lock() {
+            *at = b;
+        }
+    }
+}
+
 /// A parsed file as the panel draws it: its numbers, split rows and digit width worked out once.
 #[derive(Clone, Debug)]
 pub struct FileView {
@@ -198,6 +215,8 @@ pub struct FileView {
     /// is scrolled sideways (px): its lines don't wrap, as in a `<pre>`.
     pub cols: usize,
     pub hscroll: f32,
+    /// Where its sideways scrollbar was drawn last frame (the track), for the thumb and drags.
+    pub bar: BarBounds,
 }
 
 impl FileView {
@@ -225,6 +244,7 @@ impl FileView {
         FileView {
             cols,
             hscroll: 0.,
+            bar: Default::default(),
             digits: last.to_string().len(),
             nos,
             split,

@@ -73,8 +73,8 @@ pub struct ChatColors {
 
 impl Global for ChatColors {}
 
-/// `--addbg` / `--delbg`: the Changes panel's added and removed lines (the component theme has
-/// no slot for them).
+/// `--addbg` / `--delbg`: the theme's added and removed line backgrounds (the component theme
+/// has no slot for them).
 #[derive(Clone, Copy)]
 pub struct DiffColors {
     pub add: Hsla,
@@ -82,6 +82,59 @@ pub struct DiffColors {
 }
 
 impl Global for DiffColors {}
+
+/// Settings → Git and worktrees → Diff colors (`diffColors`) is Blue and orange.
+#[derive(Clone, Copy, PartialEq)]
+pub struct DiffBlueOrange(pub bool);
+
+impl Global for DiffBlueOrange {}
+
+/// `--dadd` / `--ddel` and their backgrounds (`lib/diff-colors.ts`): what every diff draws
+/// added and removed lines and counts with.
+#[derive(Clone, Copy)]
+pub struct DiffInk {
+    pub add: Hsla,
+    pub del: Hsla,
+    pub add_bg: Hsla,
+    pub del_bg: Hsla,
+}
+
+fn hex_a(hex: u32, a: f32) -> Hsla {
+    let mut c = gpui_kit::rgba((hex << 8) | 0xff);
+    c.a = a;
+    c.into()
+}
+
+/// The theme's green and red, or (`blue_orange`) Okabe–Ito blue and orange, which stay apart
+/// for red–green colour blindness.
+pub fn diff_ink_of(blue_orange: bool, dark: bool, ok: Hsla, err: Hsla, bg: DiffColors) -> DiffInk {
+    match (blue_orange, dark) {
+        (false, _) => DiffInk {
+            add: ok,
+            del: err,
+            add_bg: bg.add,
+            del_bg: bg.del,
+        },
+        (true, true) => DiffInk {
+            add: hex_a(0x56b4e9, 1.),
+            del: hex_a(0xe69f00, 1.),
+            add_bg: hex_a(0x56b4e9, 0.12),
+            del_bg: hex_a(0xe69f00, 0.12),
+        },
+        (true, false) => DiffInk {
+            add: hex_a(0x0072b2, 1.),
+            del: hex_a(0xb35a00, 1.),
+            add_bg: hex_a(0x0072b2, 0.1),
+            del_bg: hex_a(0xd55e00, 0.1),
+        },
+    }
+}
+
+pub fn diff_ink(cx: &App) -> DiffInk {
+    let t = cx.theme();
+    let blue = cx.try_global::<DiffBlueOrange>().is_some_and(|d| d.0);
+    diff_ink_of(blue, t.mode.is_dark(), t.success, t.danger, diff_colors(cx))
+}
 
 pub fn diff_colors(cx: &App) -> DiffColors {
     cx.try_global::<DiffColors>()
@@ -242,4 +295,27 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
         selection: hsla(term.selection),
     });
     cx.refresh_windows();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diff_ink_is_the_theme_s_green_and_red_or_okabe_ito_blue_and_orange() {
+        let (ok, err) = (gpui_kit::green(), gpui_kit::red());
+        let bg = DiffColors {
+            add: ok.opacity(0.1),
+            del: err.opacity(0.1),
+        };
+        let theme = diff_ink_of(false, true, ok, err, bg);
+        assert_eq!((theme.add, theme.del, theme.add_bg), (ok, err, bg.add));
+        let dark = diff_ink_of(true, true, ok, err, bg);
+        assert_eq!(dark.add, hex_a(0x56b4e9, 1.));
+        assert_eq!(dark.del_bg, hex_a(0xe69f00, 0.12));
+        let light = diff_ink_of(true, false, ok, err, bg);
+        assert_eq!(light.add, hex_a(0x0072b2, 1.));
+        assert_eq!(light.del, hex_a(0xb35a00, 1.));
+        assert!((light.add_bg.a - 0.1).abs() < 1e-6);
+    }
 }

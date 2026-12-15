@@ -7,6 +7,7 @@
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -310,8 +311,10 @@ impl ChangesPanel {
             return None;
         }
         let url = url.to_string();
+        let tip = SharedString::from(url.clone());
         Some(
             ui::btn(id, "Open on GitHub", Btn::Plain, true, p)
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_click(move |_, _, cx| cx.open_url(&url)),
         )
     }
@@ -346,13 +349,16 @@ impl ChangesPanel {
                     .min_h(z(28.))
                     .when(i > 0, |d| d.border_t_1().border_color(p.hair))
                     .child(div().flex_none().size(z(7.)).rounded_full().bg(color))
-                    .child(
+                    .child({
+                        let name = SharedString::from(c.name.clone());
                         div()
+                            .id(SharedString::from(format!("gr-cname-{i}")))
                             .flex_1()
                             .min_w(px(0.))
                             .truncate()
-                            .child(c.name.clone()),
-                    )
+                            .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+                            .child(c.name.clone())
+                    })
                     .child(
                         div()
                             .flex_none()
@@ -375,6 +381,10 @@ impl ChangesPanel {
                                 true,
                                 p,
                             )
+                            .tooltip({
+                                let tip = SharedString::from(url.clone());
+                                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                            })
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                         )
                     })
@@ -404,6 +414,7 @@ impl ChangesPanel {
                     .py(z(6.))
                     .when(i > 0, |d| d.border_t_1().border_color(p.hair))
                     .child(meta_line(
+                        format!("gr-rev-{i}"),
                         &r.author,
                         Some(
                             div()
@@ -451,12 +462,17 @@ impl ChangesPanel {
             )
             .child(
                 div()
+                    .id("gr-refs")
                     .flex()
                     .min_w(px(0.))
                     .truncate()
                     .font_family(crate::fonts::MONO)
                     .text_size(z(11.5))
                     .text_color(p.mu)
+                    .tooltip({
+                        let tip = SharedString::from(format!("{} into {}", pr.head, pr.base));
+                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                    })
                     .child(format!("{} \u{2190} {}", pr.base, pr.head))
                     .when(pr.mergeable.as_deref() == Some("conflicting"), |d| {
                         d.child(div().text_color(p.warn).child(" \u{b7} has conflicts"))
@@ -510,7 +526,14 @@ impl ChangesPanel {
                 div()
                     .py(z(6.))
                     .when(i > 0, |d| d.border_t_1().border_color(p.hair))
-                    .child(meta_line(&c.author, None, gh_time(&c.at), now, p))
+                    .child(meta_line(
+                        format!("gr-com-{i}"),
+                        &c.author,
+                        None,
+                        gh_time(&c.at),
+                        now,
+                        p,
+                    ))
                     .children(body)
                     .into_any_element()
             })
@@ -716,7 +739,14 @@ impl ChangesPanel {
                     .gap(z(6.))
                     .when_some(pane, |d, pane| {
                         d.child(
-                            ui::btn("gr-start", "Start a chat", Btn::Pri, true, p).on_click(
+                            ui::btn("gr-start", "Start a chat", Btn::Pri, true, p)
+                                .tooltip(|window, cx| {
+                                    Tooltip::new(
+                                        "A new chat in this project with the issue in its box, not sent",
+                                    )
+                                    .build(window, cx)
+                                })
+                                .on_click(
                                 cx.listener(move |this, _, window, cx| {
                                     let (pane, prompt) = (pane.clone(), prompt.clone());
                                     let me = cx.entity().downgrade();
@@ -772,8 +802,32 @@ fn section(title: &'static str, n: usize, p: &Pal) -> Div {
         )
 }
 
-/// `.gr-meta`: the author in bold, then how long ago.
-fn meta_line(author: &str, state: Option<Div>, at: Option<i64>, now: i64, p: &Pal) -> Div {
+/// A comment's full date and time, as Settings → Clock has it (its `title`).
+fn full_time(at: i64) -> String {
+    use chrono::TimeZone as _;
+    let h12 = crate::chat_view::prefs::clock() == "12h";
+    chrono::Local
+        .timestamp_millis_opt(at)
+        .single()
+        .map_or_else(String::new, |d| {
+            d.format(if h12 {
+                "%A, %-d %B %Y, %-I:%M:%S %p"
+            } else {
+                "%A, %-d %B %Y, %H:%M:%S"
+            })
+            .to_string()
+        })
+}
+
+/// `.gr-meta`: the author in bold, then how long ago (the full date as its tooltip).
+fn meta_line(
+    id: String,
+    author: &str,
+    state: Option<Div>,
+    at: Option<i64>,
+    now: i64,
+    p: &Pal,
+) -> Div {
     div()
         .flex()
         .flex_wrap()
@@ -793,7 +847,13 @@ fn meta_line(author: &str, state: Option<Div>, at: Option<i64>, now: i64, p: &Pa
         )
         .children(state)
         .when_some(at, |d, at| {
-            d.child(div().child(format!("\u{b7} {}", super::history::ago(at, now))))
+            let tip = SharedString::from(full_time(at));
+            d.child(
+                div()
+                    .id(SharedString::from(id))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(format!("\u{b7} {}", super::history::ago(at, now))),
+            )
         })
 }
 
