@@ -18,7 +18,7 @@ mod memory;
 pub use memory::MemorySection;
 
 use crate::a11y::A11y as _;
-use crate::page::{btn, field, icon_btn, labeled, pal, section_head, z, Btn};
+use crate::page::{btn, field, icon_btn, labeled, pal, section_head, z, Btn, PageWidth};
 use wraithgrid_chat::cli_sessions::{
     merge_sessions, CliAccount, CliSession, ProjectFolder, SessionCache, SessionCli,
 };
@@ -452,6 +452,8 @@ pub struct WorktreeSection {
     command: Entity<InputState>,
     base: Entity<InputState>,
     suggested: Option<String>,
+    /// The page's width (`@container main`): at 760px or less the fields stack.
+    width: PageWidth,
 }
 
 impl EventEmitter<SectionEvent> for WorktreeSection {}
@@ -521,7 +523,14 @@ impl WorktreeSection {
             command,
             base,
             suggested: None,
+            width: PageWidth::default(),
         }
+    }
+
+    /// The page it is drawn on measures its width (`.wts-form` at ≤760px is one column).
+    pub fn with_width(mut self, width: PageWidth) -> Self {
+        self.width = width;
+        self
     }
 
     pub fn set_data(&mut self, config: Config, cx: &mut Context<Self>) {
@@ -572,6 +581,15 @@ impl Render for WorktreeSection {
         let can_save = changed && bad.is_none() && port_ok;
         let hint = worktree_hint(bad.as_deref(), port_ok, next.base_port);
         let ws_id = self.ws_id.clone();
+        // `@container main (max-width: 760px)`: the three fields in one column.
+        let narrow = self.width.get() <= 760.;
+        let col = |d: Div, grow_by: f32| {
+            if narrow {
+                d.w_full()
+            } else {
+                grow(grow_by).child(d)
+            }
+        };
         div()
             .id("wts")
             .role(Role::Group)
@@ -599,25 +617,37 @@ impl Render for WorktreeSection {
                     .child(
                         div()
                             .flex()
-                            .gap(z(14.))
-                            .child(grow(1.).child(labeled(
-                                "Copy from the project",
-                                Some("uncommitted files, e.g. .env*".into()),
-                                field(&self.copy, true, bad.is_some(), cx),
-                                cx,
-                            )))
-                            .child(grow(1.2).child(labeled(
-                                "Then run",
-                                Some(then_note.into()),
-                                field(&self.command, true, false, cx),
-                                cx,
-                            )))
-                            .child(div().w(z(120.)).flex_none().child(labeled(
-                                "PORT base",
-                                Some("+n".into()),
-                                field(&self.base, true, !port_ok, cx),
-                                cx,
-                            ))),
+                            .when(narrow, |d| d.flex_col().gap(z(12.)))
+                            .when(!narrow, |d| d.gap(z(14.)))
+                            .child(col(
+                                div().child(labeled(
+                                    "Copy from the project",
+                                    Some("uncommitted files, e.g. .env*".into()),
+                                    field(&self.copy, true, bad.is_some(), cx),
+                                    cx,
+                                )),
+                                1.,
+                            ))
+                            .child(col(
+                                div().child(labeled(
+                                    "Then run",
+                                    Some(then_note.into()),
+                                    field(&self.command, true, false, cx),
+                                    cx,
+                                )),
+                                1.2,
+                            ))
+                            .child(
+                                div()
+                                    .when(narrow, |d| d.w_full())
+                                    .when(!narrow, |d| d.w(z(120.)).flex_none())
+                                    .child(labeled(
+                                        "PORT base",
+                                        Some("+n".into()),
+                                        field(&self.base, true, !port_ok, cx),
+                                        cx,
+                                    )),
+                            ),
                     )
                     .child(
                         div()

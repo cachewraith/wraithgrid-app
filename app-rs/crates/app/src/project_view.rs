@@ -118,12 +118,15 @@ impl ProjectView {
             }
         })
         .detach();
+        let width = PageWidth::default();
         let team = cx.new(|_| TeamSection::new(config.clone(), ws_id.clone(), statuses.clone()));
         let actions = cx.new(|_| ActionsSection::new(config.clone(), ws_id.clone()));
         let mcp = cx.new(|cx| McpSection::new(config.clone(), ws_id.clone(), cx));
         let memory = cx.new(|_| MemorySection::new(config.clone(), ws_id.clone()));
-        let worktrees =
-            cx.new(|cx| WorktreeSection::new(config.clone(), ws_id.clone(), window, cx));
+        let worktrees = cx.new(|cx| {
+            WorktreeSection::new(config.clone(), ws_id.clone(), window, cx)
+                .with_width(width.clone())
+        });
         let cli = cx.new(|cx| CliSessionsSection::new(config.clone(), ws_id.clone(), cx));
         ProjectView {
             focus: cx.focus_handle(),
@@ -139,7 +142,7 @@ impl ProjectView {
             memory,
             worktrees,
             cli,
-            width: PageWidth::default(),
+            width,
             scroll: ScrollHandle::new(),
             anchor_cli: false,
         }
@@ -669,6 +672,8 @@ impl Render for ProjectView {
             .child(
                 outer
                     .track_scroll(&self.scroll)
+                    // Worktree setup stacks its fields at 760px: a new frame when crossing it.
+                    .child(self.width.measure_at(&[760.]))
                     .child(crate::motion::rise_in(column, "pj-rise", 190, 6.)),
             )
             .when_some(self.confirm.as_ref(), |d, c| {
