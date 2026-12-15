@@ -268,9 +268,10 @@ impl ChatView {
         self.first.reading = Some((self.setup.cwd.clone(), task));
     }
 
-    /// The box's height for the screen: taller on the first one, a line once the chat runs.
-    pub(super) fn sync_first_box(&mut self, cx: &mut Context<Self>) {
-        let first = self.thread.items.is_empty();
+    /// The box's height for the screen: taller on the first one, a line once the chat runs
+    /// (and while it is one row in a pane you aren't using).
+    pub(super) fn sync_first_box(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        let first = self.thread.items.is_empty() && !collapsed;
         if self.first.tall != first {
             self.first.tall = first;
             let min = if first { 3 } else { 1 };

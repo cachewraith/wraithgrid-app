@@ -294,14 +294,46 @@ impl ChatView {
         self.voice.busy() && !shortcut && !action_key
     }
 
-    /// The mic button, beside Send.
+    /// Debug builds' chat script: the voice typing look without a microphone (`voice=rec`,
+    /// `transcribing`, `offer`, `downloading`, `error:<message>`).
+    pub(super) fn debug_voice(&mut self, arg: &str, cx: &mut Context<Self>) {
+        let wave = |n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|i| (0.35 + 0.3 * ((i as f32) * 0.7).sin() * ((i as f32) * 0.13).cos()).abs())
+                .collect()
+        };
+        self.voice.state = match arg.split_once(':').map_or(arg, |(k, _)| k) {
+            "rec" => {
+                self.voice.bars = wave(WAVE_BARS);
+                self.voice.live = "so the menu should open under the box when".into();
+                self.voice.shown = self.voice.live.chars().count() as f32;
+                VoiceState::Recording(Instant::now() - Duration::from_secs(7))
+            }
+            "transcribing" => {
+                self.voice.bars = wave(WAVE_BARS);
+                VoiceState::Transcribing
+            }
+            "offer" => VoiceState::Offer,
+            "downloading" => VoiceState::Downloading,
+            "error" => VoiceState::Error(
+                arg.split_once(':')
+                    .map_or("No microphone was found.", |(_, m)| m)
+                    .to_string(),
+            ),
+            _ => VoiceState::Idle,
+        };
+        cx.notify();
+    }
+
+    /// The mic button, beside Send (`.cc-btn.mic`): click and the mic gives way to a stop
+    /// square; listening, an arc of light orbits it and a glow behind it swells with how loud it
+    /// hears you; writing it down, the arc keeps turning, grey and dimmed.
     pub(super) fn mic_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let listening = matches!(self.voice.state, VoiceState::Recording(_));
-        let off = matches!(
-            self.voice.state,
-            VoiceState::Transcribing | VoiceState::Downloading
-        );
+        let wait = matches!(self.voice.state, VoiceState::Transcribing);
+        let off = wait || matches!(self.voice.state, VoiceState::Downloading);
+        // `--lvl`: the level, lifted (speech sits low), 0–1.
         let level = if listening {
             (hub(cx).level() * 4.).min(1.)
         } else {
@@ -309,6 +341,44 @@ impl ChatView {
         };
         let red = theme.danger;
         let (fa, fill2) = (crate::theme::faint(cx), crate::page::pal(cx).fill2);
+        // `::after`: a radial glow of 40% `--err`, scaled 0.9–1.6 with the level (34px at 1).
+        let glow = listening.then(|| {
+            let s = 34. * (0.9 + 0.7 * level);
+            let core = s * 0.4;
+            div()
+                .absolute()
+                .left(px((30. - core) / 2.))
+                .top(px((30. - core) / 2.))
+                .size(px(core))
+                .rounded_full()
+                .shadow(vec![BoxShadow {
+                    color: red.opacity(0.4),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(s * 0.3),
+                    spread_radius: px(s * 0.1),
+                    inset: false,
+                }])
+        });
+        // `::before`: the orbit, 3px outside the button, 1.75px thick; 1.3s a turn, or 0.8s
+        // grey at 70% while it writes it down.
+        let orbit = (listening || wait).then(|| {
+            let (color, ms) = if wait {
+                (theme.muted_foreground.opacity(0.7), 800)
+            } else {
+                (red, 1300)
+            };
+            div()
+                .absolute()
+                .left(px(-3.))
+                .top(px(-3.))
+                .child(crate::motion::orbit(
+                    &format!("mic-orbit-{}-{wait}", self.pane_id),
+                    36.,
+                    1.75,
+                    color,
+                    ms,
+                ))
+        });
         div()
             .id(SharedString::from(format!("mic-{}", self.pane_id)))
             .a11y_toggle(
@@ -319,20 +389,17 @@ impl ChatView {
                 },
                 listening,
             )
-            // `.cc-btn.mic`: 30px, radius 8, `--fa`; hover `--fill2`.
+            // `.cc-btn.mic`: 30px, radius 8, `--fa`; hover `--fill2`; on: 16% `--err` in `--err`.
+            .relative()
             .flex_none()
             .size(px(30.))
             .flex()
             .items_center()
             .justify_center()
             .rounded(px(8.))
-            // How loud it hears you: a ring that swells with the level.
-            .when(listening, |d| {
-                d.bg(red.opacity(0.12 + 0.2 * level))
-                    .border_1()
-                    .border_color(red.opacity(0.35 + 0.5 * level))
-            })
-            .when(!off, |d| d.cursor_pointer().hover(move |d| d.bg(fill2)))
+            .when(listening, |d| d.bg(red.opacity(0.16)))
+            .when(!off && !listening, |d| d.hover(move |d| d.bg(fill2)))
+            .when(!off, |d| d.cursor_pointer())
             .when(off, |d| d.opacity(0.4))
             .tooltip(|window, cx| {
                 // `SHORTCUT_HINT.voice`: ⌘⇧M on a Mac.
@@ -343,12 +410,16 @@ impl ChatView {
                 };
                 gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
             })
+            .children(glow)
+            .children(orbit)
             .child(if listening {
-                div()
-                    .size(px(9.))
-                    .rounded(px(2.))
-                    .bg(red)
-                    .into_any_element()
+                // `.mic-stop`: 10px, radius 3, scaled 1–1.3 with the level; it pops in.
+                let s = 10. * (1. + 0.3 * level);
+                crate::motion::pop_in(
+                    div().size(px(s)).rounded(px(3.)).bg(red),
+                    SharedString::from(format!("mic-stop-{}", self.pane_id)),
+                    320,
+                )
             } else {
                 super::ic::ic("Mic", 14., fa)
             })
@@ -358,7 +429,10 @@ impl ChatView {
             .into_any_element()
     }
 
-    /// Over the input row while recording or writing it down (`VoiceRecorder`).
+    /// Over the input row while recording or writing it down (`VoiceRecorder`, `.cc-rec`):
+    /// the words heard so far, faint, over a 28px waveform in `--mu` (newest on the right), the
+    /// time or an 11px spinner with "Transcribing…", then ✕ and ✓. Writing it down, the
+    /// waveform settles flat over 0.4s.
     pub(super) fn voice_recorder(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let since = match self.voice.state {
             VoiceState::Recording(t) => Some(t),
@@ -366,7 +440,8 @@ impl ChatView {
             _ => return None,
         };
         let theme = cx.theme().clone();
-        let muted = theme.muted_foreground;
+        let p = crate::page::pal(cx);
+        let line2 = theme.foreground.opacity(0.13);
         let shown: String = self
             .voice
             .live
@@ -374,93 +449,129 @@ impl ChatView {
             .take(self.voice.shown.floor() as usize)
             .collect();
         let tail = live_tail(&shown, 90);
-        let bars = self.voice.bars.iter().enumerate().map(|(i, b)| {
+        let mu = p.mu;
+        let bar = move |h: f32| {
             div()
-                .id(i)
                 .flex_none()
                 .w(px(2.))
-                .h(relative(b.max(0.08)))
+                .h(relative(h))
                 .rounded(px(1.))
-                .bg(theme
-                    .foreground
-                    .opacity(if since.is_some() { 0.6 } else { 0.25 }))
-        });
-        let status = match since {
-            Some(t) => div()
-                .text_xs()
-                .text_color(muted)
-                .child(clock(t.elapsed().as_millis() as u64)),
-            None => div()
+                .bg(mu)
+        };
+        let wave = div()
+            .h(px(28.))
+            .w_full()
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(2.));
+        let wave = if since.is_some() {
+            wave.children(self.voice.bars.iter().map(|b| bar(b.max(0.08))))
+                .into_any_element()
+        } else {
+            // `.cc-rec.settling`: every bar to 8% over 0.4s on the UI ease.
+            let bars = self.voice.bars.clone();
+            crate::motion::animate(
+                wave,
+                SharedString::from(format!("rec-settle-{}", self.pane_id)),
+                400,
+                crate::motion::ui_ease(),
+                move |el, t| {
+                    el.children(
+                        bars.iter()
+                            .map(|b| bar(b.max(0.08) + (0.08 - b.max(0.08)) * t)),
+                    )
+                },
+            )
+        };
+        // `.cc-rec-status`: 12px `--fa`, tabular figures, 6px apart.
+        let status = div()
+            .id(SharedString::from(format!("rec-status-{}", self.pane_id)))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(p.fa)
+            .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+            .role(Role::Status)
+            .map(|d| match since {
+                Some(t) => d.child(clock(t.elapsed().as_millis() as u64)),
+                // `.cc-rec-spin`: 11px, a 1.5px `--line2` ring with its top in `--mu`, 0.8s.
+                None => d
+                    .child(crate::page::ring(
+                        SharedString::from(format!("rec-spin-{}", self.pane_id)),
+                        11.,
+                        line2,
+                        p.mu,
+                        800,
+                    ))
+                    .child("Transcribing…"),
+            });
+        // `.cc-rec-btn`: 30px round, a 1px `--line2` ring, a 12px icon in `--mu`; hover
+        // `--raise` with `--tx`; `.done` on `--tx` in `--bg` (hover at 85%); disabled at 40%.
+        let rec_btn = |id: &str, label: &'static str, tip: &'static str| {
+            div()
+                .id(SharedString::from(format!("{id}-{}", self.pane_id)))
+                .a11y_button(label)
+                .flex_none()
+                .size(px(30.))
                 .flex()
                 .items_center()
-                .gap_1()
-                .text_xs()
-                .text_color(muted)
-                .child(crate::motion::looping(
-                    div().size(px(6.)).rounded_full().bg(muted),
-                    SharedString::from(format!("rec-spin-{}", self.pane_id)),
-                    900,
-                    0.7,
-                    |t| t,
-                    |d, t| d.opacity(0.3 + 0.7 * (1. - (t * 2. - 1.).abs())),
-                ))
-                .child("Transcribing…"),
+                .justify_center()
+                .rounded_full()
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                })
+                .when(since.is_none(), |d| d.opacity(0.4))
         };
-        let cancel = div()
-            .id(SharedString::from(format!("rec-x-{}", self.pane_id)))
-            .a11y_button("Cancel voice typing (Esc)")
-            // `.cc-rec-btn`: 30px round, a 1px `--line2` ring, `--mu`; hover `--raise`.
-            .flex_none()
-            .size(px(30.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
+        let raise = theme.muted;
+        let cancel = rec_btn("rec-x", "Cancel voice typing (Esc)", "Cancel (Esc)")
             .border_1()
-            .border_color(theme.input)
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Cancel (Esc)").build(window, cx)
-            })
+            .border_color(line2)
             .when(since.is_some(), |d| {
                 d.cursor_pointer()
-                    .hover(|d| d.bg(theme.muted))
+                    .hover(move |d| d.bg(raise))
                     .on_click(cx.listener(|this, _, _, cx| this.voice_cancel(cx)))
             })
-            .when(since.is_none(), |d| d.opacity(0.4))
-            .child(super::ic::ic("Close", 12., theme.muted_foreground));
-        let done = div()
-            .id(SharedString::from(format!("rec-ok-{}", self.pane_id)))
-            .a11y_button("Done: write it down (Enter)")
-            .flex_none()
-            .size(px(30.))
-            .tooltip(|window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new("Done (Enter)").build(window, cx)
-            })
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(theme.foreground)
+            .child(super::ic::ic("Close", 12., p.mu));
+        let done = rec_btn("rec-ok", "Done: write it down (Enter)", "Done (Enter)")
+            .bg(p.tx)
             .when(since.is_some(), |d| {
                 d.cursor_pointer()
                     .hover(|d| d.opacity(0.85))
                     .on_click(cx.listener(|this, _, window, cx| this.voice_finish(window, cx)))
             })
-            .when(since.is_none(), |d| d.opacity(0.4))
-            .child(super::ic::ic("Check", 12., theme.background));
-        Some(
+            .child(super::ic::ic("Check", 12., p.bg));
+        // From the text row's top to the box's bottom (`--rec-top`), so the box keeps its
+        // height; the whole box before the text row is measured.
+        let r = self.geo.get();
+        let top = if r.text.size.height > px(0.) && r.boxed.size.height > px(0.) {
+            (f32::from(r.text.top()) - f32::from(r.boxed.top()) - 1.).max(0.)
+        } else {
+            0.
+        };
+        Some(crate::motion::animate(
             div()
                 .id(SharedString::from(format!("rec-{}", self.pane_id)))
                 .role(Role::Group)
                 .aria_label("Voice typing")
                 .absolute()
-                .inset_0()
+                .top(px(top))
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .min_h(px(44.))
                 .occlude()
+                .rounded(px(15.))
                 .bg(theme.popover)
                 .flex()
                 .items_center()
-                .gap_2()
-                .px_1()
+                .gap(px(10.))
+                .pl(px(14.))
+                .pr(px(8.))
+                .py(px(6.))
                 .child(
                     div()
                         .flex_1()
@@ -469,110 +580,120 @@ impl ChatView {
                         .flex()
                         .flex_col()
                         .justify_center()
+                        .gap(px(4.))
                         .when(!tail.is_empty(), |d| {
-                            d.child(div().text_xs().text_color(muted).truncate().child(tail))
+                            d.child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(p.fa)
+                                    .truncate()
+                                    .child(tail),
+                            )
                         })
-                        .child(
-                            div()
-                                .h(px(22.))
-                                .w_full()
-                                .overflow_hidden()
-                                .flex()
-                                .items_center()
-                                .justify_end()
-                                .gap(px(2.))
-                                .children(bars),
-                        ),
+                        .child(wave),
                 )
                 .child(status)
                 .child(cancel)
-                .child(done)
-                .into_any_element(),
-        )
+                .child(done),
+            SharedString::from(format!("rec-in-{}", self.pane_id)),
+            150,
+            crate::motion::ease_out(),
+            |el, t| el.opacity(t),
+        ))
     }
 
-    /// The bar above the box: the model's download offer, its progress, or an error.
+    /// The bar over the text (`.cc-voice`): the model's download offer, its progress, or an
+    /// error; 6px 10px on `--raise`, radius 8, 12px `--fa`. A microphone error has Settings
+    /// (Settings → Chat, where the microphone is chosen) beside Dismiss.
     pub(super) fn voice_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::page::{btn, Btn};
         let theme = cx.theme().clone();
-        let small = |id: &str, label: &'static str, primary: bool| {
-            div()
-                .id(SharedString::from(format!("{id}-{}", self.pane_id)))
-                .a11y_button(label)
-                .flex_none()
-                .h(px(24.))
-                .px_2()
-                .flex()
-                .items_center()
-                .rounded_md()
-                .text_xs()
-                .cursor_pointer()
-                .when(primary, |d| {
-                    d.bg(theme.foreground)
-                        .text_color(theme.background)
-                        .hover(|d| d.opacity(0.85))
-                })
-                .when(!primary, |d| {
-                    d.text_color(theme.muted_foreground)
-                        .hover(|d| d.bg(theme.secondary))
-                })
-                .child(label)
+        let p = crate::page::pal(cx);
+        let small = |id: &str, label: &'static str, kind: Btn, cx: &App| {
+            btn(
+                SharedString::from(format!("{id}-{}", self.pane_id)),
+                label,
+                None,
+                kind,
+                true,
+                true,
+                cx,
+            )
         };
         let row = div()
             .id(SharedString::from(format!("voice-bar-{}", self.pane_id)))
             .role(Role::Status)
+            .mb(px(6.))
+            .px(px(10.))
+            .py(px(6.))
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap_2()
-            .px_1()
-            .text_xs();
+            .gap(px(8.))
+            .rounded(px(8.))
+            .bg(theme.muted)
+            .text_size(px(12.))
+            .line_height(relative(1.4))
+            .text_color(p.fa);
+        // `.cc-voice > span:first-child`: flex 1 1 200px.
+        let lead = |d: Div| d.flex_1().min_w(px(200.));
         let el = match &self.voice.state {
             VoiceState::Offer => row
-                .child(div().flex_1().child(format!(
+                .child(lead(div()).child(format!(
                     "Voice typing runs on this computer and needs a speech model, downloaded once ({}).",
                     megabytes(VoiceHub::model_bytes())
                 )))
-                .child(small("voice-dl", "Download", true).on_click(
+                .child(small("voice-dl", "Download", Btn::Primary, cx).on_click(
                     cx.listener(|this, _, window, cx| this.voice_toggle(window, cx)),
                 ))
-                .child(small("voice-later", "Not now", false).on_click(
+                .child(small("voice-later", "Not now", Btn::Ghost, cx).on_click(
                     cx.listener(|this, _, _, cx| this.voice_cancel(cx)),
                 )),
             VoiceState::Downloading => {
                 let (done, total) = hub(cx).progress();
                 let pct = percent(done, total);
-                row.child(format!("Downloading the speech model… {pct}%"))
+                row.child(lead(div()).child(format!("Downloading the speech model… {pct}%")))
+                    // `.cc-voice-bar`: 120×4, radius 2, `--sel` with an `--acc` fill.
                     .child(
                         div()
-                            .flex_1()
-                            .h(px(3.))
-                            .rounded_full()
-                            .bg(theme.secondary)
+                            .flex_none()
+                            .w(px(120.))
+                            .h(px(4.))
+                            .rounded(px(2.))
+                            .overflow_hidden()
+                            .bg(theme.selection)
                             .child(
                                 div()
                                     .h_full()
-                                    .rounded_full()
-                                    .bg(theme.foreground.opacity(0.6))
+                                    .bg(theme.caret)
                                     .w(relative(pct as f32 / 100.)),
                             ),
                     )
-                    .child(small("voice-stop-dl", "Cancel", false).on_click(
+                    .child(small("voice-stop-dl", "Cancel", Btn::Ghost, cx).on_click(
                         cx.listener(|this, _, _, cx| this.voice_cancel(cx)),
                     ))
             }
             VoiceState::Error(e) => row
-                .child(
-                    div()
-                        .flex_1()
-                        .text_color(theme.danger)
-                        .child(e.clone()),
-                )
-                .child(small("voice-ok", "Dismiss", false).on_click(
+                .child(lead(div()).text_color(theme.danger).child(e.clone()))
+                .when(mic_error(e), |d| {
+                    d.child(small("voice-settings", "Settings", Btn::Ghost, cx).on_click(
+                        cx.listener(|_, _, _, cx| {
+                            cx.emit(super::ChatViewEvent::OpenSettings("chat"))
+                        }),
+                    ))
+                })
+                .child(small("voice-ok", "Dismiss", Btn::Ghost, cx).on_click(
                     cx.listener(|this, _, _, cx| this.voice_cancel(cx)),
                 )),
             _ => return None,
         };
         Some(el.into_any_element())
     }
+}
+
+/// A voice error about the microphone (`/microphone/i`): its bar offers Settings.
+pub fn mic_error(message: &str) -> bool {
+    message.to_lowercase().contains("microphone")
 }
 
 // ---- the pure parts (`lib/voice.ts`) --------------------------------------------------------
@@ -730,7 +851,9 @@ pub fn drop_fillers(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clock, drop_fillers, insert_spoken, live_tail, percent, push_level, type_ahead};
+    use super::{
+        clock, drop_fillers, insert_spoken, live_tail, mic_error, percent, push_level, type_ahead,
+    };
     use core::prelude::v1::test;
 
     #[test]
@@ -752,6 +875,13 @@ mod tests {
         assert_eq!(drop_fillers("ship, uh."), "ship.");
         assert_eq!(drop_fillers("an umbrella ahead"), "an umbrella ahead");
         assert_eq!(drop_fillers("Hmm. Ahh well"), "Well");
+    }
+
+    #[test]
+    fn a_microphone_error_offers_settings() {
+        assert!(mic_error("No microphone was found."));
+        assert!(mic_error("The Microphone is busy"));
+        assert!(!mic_error("The speech model could not be read."));
     }
 
     #[test]

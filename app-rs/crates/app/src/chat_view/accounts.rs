@@ -390,7 +390,9 @@ impl ChatView {
     /// The chip, first in the row under the thread.
     pub(super) fn account_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let cur = self.current_choice()?.clone();
-        let list = self.account_list(cx);
+        // Over the chip, or under the box when there is more room there (#260).
+        let at = self.chip_place(380., 380.);
+        let list = self.account_list(at.0.max_h, cx);
         let theme = cx.theme();
         let open = self.account_picker.is_some();
         Some(
@@ -417,12 +419,15 @@ impl ChatView {
                 .when(open, |d| d.bg(theme.secondary))
                 .child(crate::shell::provider_mark(&cur.cli, &cur.name, 12., cx))
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_account_picker(window, cx)))
-                .children(list.map(|l| super::pickers::above(l, false)))
+                .when(open, |d| {
+                    d.child(self.geo.measure(super::place::Part::Chip))
+                })
+                .children(list.map(|l| super::pickers::pop_at(l, false, at)))
                 .into_any_element(),
         )
     }
 
-    fn account_list(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn account_list(&self, max_h: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.account_picker.as_ref()?;
         let cur = self.current_choice()?.clone();
         let (tabs, shown, q) = self.account_view(cx);
@@ -892,8 +897,9 @@ impl ChatView {
                 .child(
                     div()
                         .flex()
-                        .min_h(px(184.))
-                        .max_h(px(300.))
+                        // Its search row and foot take about 80px of the room it has.
+                        .min_h(px(184f32.min(max_h - 80.).max(60.)))
+                        .max_h(px(300f32.min(max_h - 80.).max(60.)))
                         .children(rail)
                         .child(
                             div()

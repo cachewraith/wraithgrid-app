@@ -16,6 +16,7 @@ pub mod claude;
 pub mod cli_sessions;
 pub mod codex;
 pub mod compose;
+pub mod composer;
 pub mod context;
 pub mod extra_args;
 pub mod files;

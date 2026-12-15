@@ -340,7 +340,7 @@ impl ChatView {
 
     /// The stash's list above the box (`stash-pop`): each prompt's first line and age, ×
     /// deletes; a line on how to use it when empty.
-    pub(super) fn stash_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn stash_menu(&self, max_h: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (list, at) = self.drafts.stash.as_ref()?;
         let theme = cx.theme().clone();
         let now = wraithgrid_usage::now_ms();
@@ -448,6 +448,8 @@ impl ChatView {
         };
         Some(
             super::pickers::pop_frame("stash-pop", 420., cx)
+                // Never past the pane: over the box, or under it (#260).
+                .max_h(px(max_h))
                 .role(Role::Dialog)
                 .aria_label("Stashed prompts")
                 .child(

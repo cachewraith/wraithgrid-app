@@ -832,6 +832,12 @@ impl Shell {
                     });
                 }
                 ChatViewEvent::OpenUsage => this.open_usage(window, cx),
+                ChatViewEvent::OpenSettings(page) => {
+                    this.open_settings(window, cx);
+                    if let Some(view) = this.settings_view.clone() {
+                        view.update(cx, |s, cx| s.show_tab(page, cx));
+                    }
+                }
                 ChatViewEvent::Usage(e) => this.record_usage(&pane_id, e, cx),
                 ChatViewEvent::TurnEnded { error } => {
                     this.settle_runs(cx);
@@ -4661,6 +4667,10 @@ impl Shell {
             {
                 self.focused = Some(pane.id.clone());
             }
+            // A pane you aren't using (in a grid, not the focused one): its empty box is one row.
+            let idle = self.focused.as_deref() != Some(pane.id.as_str())
+                && self.solo_pane().as_deref() != Some(pane.id.as_str());
+            view.update(cx, |v, cx| v.set_idle_pane(idle, cx));
             // The chat's terminal drawer docks under it while open (#207).
             match self.drawer(pane, window, cx) {
                 Some(drawer) => div()

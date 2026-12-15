@@ -60,6 +60,7 @@ mod ic;
 mod jump;
 mod memory;
 mod pickers;
+mod place;
 mod plan;
 pub mod prefs;
 mod quotes;
@@ -70,6 +71,7 @@ mod steps;
 mod timeline;
 mod transcript;
 mod voice;
+mod waiting;
 mod web;
 pub(crate) mod working;
 pub use accounts::{clock_text, AccountChoice};
@@ -122,6 +124,8 @@ pub enum ChatViewEvent {
     },
     /// `/usage`.
     OpenUsage,
+    /// A Settings page by its id (`chat`: a microphone error's Settings button).
+    OpenSettings(&'static str),
     /// Limits and turn costs for usage.json, in the usage crate's terms.
     Usage(wraithgrid_usage::store::UsageEvent),
     /// A turn ended (`error` set when it failed): the window decides on switching at the limit.
@@ -255,6 +259,14 @@ pub struct ChatView {
     jp: jump::JumpState,
     /// The message box's width last frame, for its narrow look (`ccrow` breakpoints).
     box_w: std::rc::Rc<std::cell::Cell<f32>>,
+    /// The pane, box and open chip as last drawn: where the box's pop-ups open (#260).
+    geo: place::Geo,
+    /// A pane in the grid that isn't the one in use: its empty box is one row (`refresh.css`).
+    idle_pane: bool,
+    /// Messages sent while a turn runs that wait for its end (`whileWorking`).
+    waiting: waiting::WaitQueue,
+    /// The model picker's family tab (`ModelTabs`), while it is open.
+    model_tab: Option<String>,
     /// Runs and their folds for this frame (`steps.rs`), and which rows were folded last
     /// frame: a row that folds or opens is measured again.
     plan: steps::StepPlan,
@@ -364,6 +376,10 @@ impl ChatView {
             side: None,
             rw: None,
             box_w: Default::default(),
+            geo: Default::default(),
+            idle_pane: false,
+            waiting: Default::default(),
+            model_tab: None,
             plan: steps::StepPlan::default(),
             folded_prev: Vec::new(),
             held: None,
@@ -636,6 +652,7 @@ impl ChatView {
         }
         if let ChatEvent::TurnEnd { error, .. } = e {
             self.learned(error.as_deref(), cx);
+            self.turn_end_waiting(cx);
         }
         if matches!(e, ChatEvent::Capabilities { .. }) {
             self.report_models(cx);
@@ -643,6 +660,29 @@ impl ChatView {
         self.ensure_tick(cx);
         self.schedule_save(cx);
         cx.notify();
+    }
+
+    /// In a pane you aren't using, an empty box is one row (`refresh.css`): the text, attach,
+    /// stop and send; never while it has the keyboard, a draft, files, images, quotes, reports
+    /// or a voice note.
+    fn box_collapsed(&self, window: &Window, cx: &App) -> bool {
+        self.idle_pane
+            && !self.composer.read(cx).focus_handle(cx).is_focused(window)
+            && self.composer.read(cx).value().is_empty()
+            && self.images.is_empty()
+            && self.x.files.is_empty()
+            && self.x.quotes.is_empty()
+            && self.x.notes.is_empty()
+            && matches!(self.voice.state, voice::VoiceState::Idle)
+    }
+
+    /// The window says whether this pane is one you aren't using (in a grid, not the focused
+    /// one): its empty box is one row then.
+    pub fn set_idle_pane(&mut self, idle: bool, cx: &mut Context<Self>) {
+        if self.idle_pane != idle {
+            self.idle_pane = idle;
+            cx.notify();
+        }
     }
 
     pub fn set_meta(&mut self, meta: Vec<String>, cx: &mut Context<Self>) {
@@ -883,6 +923,7 @@ impl ChatView {
     /// Closes the chips' lists (a click outside, Esc).
     fn close_popovers(&mut self, cx: &mut Context<Self>) {
         self.picker = None;
+        self.model_tab = None;
         self.account_picker = None;
         self.x.close_later();
         self.x.bypass_confirm = false;
@@ -1144,6 +1185,7 @@ impl ChatView {
                 self.find = find::FindBox::default();
                 self.exit = None;
                 self.error = None;
+                self.waiting.clear();
                 self.schedule_save(cx);
                 self.start_or_report(cx);
             }
@@ -1301,19 +1343,54 @@ impl ChatView {
         if self.send_in_worktree(&text, window, cx) {
             return;
         }
+        // While a turn runs, a CLI that can't take it into the turn (or Settings' "Waits for
+        // the turn to end") keeps it until the turn ends (`whileWorking`).
+        if self.waits_its_turn() {
+            let images = std::mem::take(&mut self.images);
+            let files = std::mem::take(&mut self.x.files);
+            self.waiting.push(text, images, files);
+            self.att.left_out = 0;
+            self.set_box(String::new(), None, window, cx);
+            self.clear_draft();
+            self.menu = None;
+            return cx.notify();
+        }
+        let images = std::mem::take(&mut self.images);
+        let files = std::mem::take(&mut self.x.files);
+        if !self.deliver(text.clone(), images, files, cx) {
+            return cx.notify();
+        }
+        self.set_box(String::new(), None, window, cx);
+        self.clear_draft();
+        self.menu = None;
+        cx.emit(ChatViewEvent::Submitted { text });
+        cx.notify();
+    }
+
+    /// Hands a message (its images and attached files) to the CLI, starting it first if it
+    /// isn't running; false (and the images and files back in the box) when it can't start.
+    fn deliver(
+        &mut self,
+        text: String,
+        images: Vec<(ChatImage, Arc<Image>)>,
+        attached: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if !self.ready() {
             if let Some(s) = self.session.take() {
                 s.stop();
             }
             if !self.start_or_report(cx) {
-                return cx.notify();
+                self.images = images;
+                self.x.files = attached;
+                return false;
             }
         }
         self.error = None;
-        let (images, shown): (Vec<ChatImage>, Vec<Arc<Image>>) = self.images.drain(..).unzip();
+        let (images, shown): (Vec<ChatImage>, Vec<Arc<Image>>) = images.into_iter().unzip();
         // Attached files, then `@path` mentions, go to the CLI as files, as the Electron chat
         // sends them.
-        let mut files: Vec<String> = std::mem::take(&mut self.x.files);
+        let mut files: Vec<String> = attached;
         for m in split_mentions(&text).into_iter().filter(|p| p.mention) {
             let path = m.text.trim_start_matches('@').to_string();
             if !files.contains(&path) {
@@ -1370,14 +1447,10 @@ impl ChatView {
             let _ = done.send(());
         })
         .detach();
-        self.set_box(String::new(), None, window, cx);
-        self.clear_draft();
-        self.menu = None;
-        cx.emit(ChatViewEvent::Submitted { text });
         self.follow_end();
         self.ensure_tick(cx);
         self.schedule_save(cx);
-        cx.notify();
+        true
     }
 
     /// The sent images' thumbnails for the saved view (#50), made off the UI thread.
@@ -1462,6 +1535,9 @@ impl ChatView {
 
     fn stop(&mut self, cx: &mut Context<Self>) {
         if let Some(session) = &self.session {
+            if self.thread.busy {
+                self.waiting.turn_stopped();
+            }
             session.interrupt();
         }
         cx.notify();
@@ -1724,8 +1800,13 @@ impl Render for ChatView {
         self.sync_jump(window);
         self.sync_plan();
         self.sync_find(cx);
-        self.sync_first_box(cx);
+        let collapsed = self.box_collapsed(window, cx);
+        self.sync_first_box(collapsed, cx);
         self.sync_memory();
+        // While a list is open, a move of the box or pane draws again so it follows (#260).
+        self.geo
+            .watch
+            .set(self.menu.is_some() || self.popover_open());
         let question = cards::question_card(self, window, cx);
         let viewer = self.image_viewer(window, cx);
         let empty = self.thread.items.is_empty();
@@ -1749,13 +1830,14 @@ impl Render for ChatView {
                     .flex()
                     .flex_col()
                     .children(self.error_bar(cx))
-                    .when(!self.x.queued.is_empty(), |d| {
+                    .when(!self.x.queued.is_empty() || !self.waiting.is_empty(), |d| {
                         d.child(
                             div()
                                 .id(SharedString::from(format!("queued-{}", self.pane_id)))
                                 .max_h(px(120.))
                                 .overflow_y_scroll()
-                                .children(self.queued_rows(cx)),
+                                .children(self.queued_rows(cx))
+                                .children(self.waiting_rows(cx)),
                         )
                     })
                     .children(question)
@@ -1771,7 +1853,8 @@ impl Render for ChatView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.background);
+            .bg(theme.background)
+            .child(self.geo.measure(place::Part::Pane));
         let root = if empty {
             // A new chat (`first.css`): the box a fifth down, the folder over it, rows under.
             self.first_screen(root, footer, window, cx)
@@ -1806,6 +1889,11 @@ impl Render for ChatView {
             .child(footer)
         };
         let main = root
+            // Files dropped anywhere in the chat are attached (#175), images like a paste.
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.attach_paths(paths.paths(), cx)
+            }))
+            .child(self.drop_veil(cx))
             .children(self.rewind_dialog(cx))
             .children(self.popover_scrim(window, cx))
             .children(self.reply_button(cx))
@@ -2006,13 +2094,20 @@ impl ChatView {
         let focused = self.composer.read(cx).focus_handle(cx).is_focused(window);
         let dark = theme.is_dark();
         let edge = theme.foreground.opacity(0.1);
-        let ring = if focused {
+        // `.cc-box.listening`: the mic's colour (45% `--err` over `--line2`) while it hears you.
+        let listening = self.voice.busy();
+        let ring = if listening {
+            crate::motion::mix(theme.input, theme.danger, 0.45)
+        } else if focused {
             theme.foreground.opacity(0.5)
         } else if dark {
             theme.foreground.opacity(0.05)
         } else {
             edge
         };
+        // In a pane you aren't using, an empty box is one row (`refresh.css`): the text, attach,
+        // stop and send; never with a draft, files, images, quotes or a voice note.
+        let collapsed = self.box_collapsed(window, cx);
         let drop = if dark {
             (hsla(0., 0., 0., 0.35), -16.)
         } else {
@@ -2020,20 +2115,17 @@ impl ChatView {
         };
         let (fa, pal) = (crate::theme::faint(cx), crate::page::pal(cx));
         let busy = self.thread.busy;
+        // While it works, a message joins the turn unless it waits for its end.
+        let waits = busy && !self.steers();
         let can_send = self.can_send(cx);
         let menu = self.menu_list(window, cx).or_else(|| {
-            self.stash_menu(cx).map(|m| {
-                div()
-                    .absolute()
-                    .left_0()
-                    .bottom(relative(1.))
-                    .px_2()
-                    .child(m)
-                    .into_any_element()
-            })
+            let n = self.drafts.stash.as_ref().map_or(0, |(l, _)| l.len());
+            let place = self.menu_place(30. * n as f32 + 64., 420.);
+            self.stash_menu(place.max_h, cx)
+                .map(|m| self.box_popup(m, place, false))
         });
         let images = (!self.images.is_empty()).then(|| self.image_row(cx));
-        let folder = self.meta.first().cloned();
+        let folder = self.folder_meta(cx);
         div()
             .relative()
             .w_full()
@@ -2043,11 +2135,13 @@ impl ChatView {
                 div()
                     .id(SharedString::from(format!("composer-{}", self.pane_id)))
                     .w_full()
-                    .pt_1()
-                    .pb_2()
-                    .px_2()
-                    .flex()
-                    .flex_col()
+                    .map(|d| {
+                        if collapsed {
+                            d.py(px(2.)).pl(px(6.)).pr(px(8.)).flex().items_center()
+                        } else {
+                            d.pt_1().pb_2().px_2().flex().flex_col()
+                        }
+                    })
                     .gap_1()
                     .rounded(px(16.))
                     .border_1()
@@ -2073,6 +2167,7 @@ impl ChatView {
                                 let was = w.replace(now);
                                 let narrow = extras::NARROW_CARD_BOX;
                                 if (was <= 640.) != (now <= 640.)
+                                    || (was <= 760.) != (now <= 760.)
                                     || (was <= narrow) != (now <= narrow)
                                 {
                                     window.refresh();
@@ -2082,13 +2177,12 @@ impl ChatView {
                         .absolute()
                         .size_full()
                     })
+                    .child(self.geo.measure(place::Part::Box))
                     // Claude's questions are open above: the box dims; it still works.
                     .when(self.asking(), |d| d.opacity(0.6))
-                    // Files dropped here are attached (like a paste for images).
-                    .drag_over::<ExternalPaths>(|d, _, _, cx| d.border_color(cx.theme().ring))
-                    .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                        this.attach_paths(paths.paths(), cx)
-                    }))
+                    // Files dragged over the box: its ring in `--fa` (`.cc.drop .cc-box`); the
+                    // whole chat takes the drop.
+                    .drag_over::<ExternalPaths>(move |d, _, _, _| d.border_color(fa))
                     .children(self.quote_cards(cx))
                     .children(self.note_chips(cx))
                     .children(self.file_chips(cx))
@@ -2134,37 +2228,24 @@ impl ChatView {
                                 }
                             }))
                             .relative()
+                            .when(collapsed, |d| d.flex_1().min_w_0())
                             // `.cc textarea`: `--chat-size`.
                             .text_size(px(prefs::chat_size(cx)))
                             .child(Textarea::new(&self.composer).appearance(false))
-                            .children(self.voice_recorder(cx)),
+                            .child(self.geo.measure(place::Part::Text)),
                     )
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(self.choices_row(cx))
-                            .child(div().flex_1())
-                            .children(self.memory_meter(cx))
-                            // `.cc-folder`: 12.5px `--fa`, the whole path as its tooltip.
-                            .children(folder.map(|f| {
-                                let tip: SharedString = f.clone().into();
-                                div()
-                                    .id(SharedString::from(format!("folder-{}", self.pane_id)))
-                                    .flex_shrink(1.)
-                                    .min_w_0()
-                                    .truncate()
-                                    .pl_1()
-                                    .pr_2()
-                                    .text_size(px(12.5))
-                                    .text_color(fa)
-                                    .tooltip(move |window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                            .build(window, cx)
-                                    })
-                                    .child(f)
-                            }))
+                            .when(collapsed, |d| d.flex_none())
+                            .when(!collapsed, |d| {
+                                d.child(self.choices_row(cx))
+                                    .child(div().flex_1())
+                                    .children(self.memory_meter(cx))
+                                    .children(folder)
+                            })
                             // 2.16's order: attach, stop, later, race, mic, send.
                             .child(self.attach_button(cx))
                             .when(busy, |d| {
@@ -2195,9 +2276,11 @@ impl ChatView {
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
                                 )
                             })
-                            .child(self.later_button(cx))
-                            .children(self.race_button(cx))
-                            .child(self.mic_button(cx))
+                            .when(!collapsed, |d| {
+                                d.child(self.later_button(cx))
+                                    .children(self.race_button(cx))
+                                    .child(self.mic_button(cx))
+                            })
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).
                                 // `.cc-btn.send`: 30px round, `--solid` with `--on-solid`
@@ -2221,7 +2304,7 @@ impl ChatView {
                                         d.cursor_pointer().hover(move |d| d.bg(pal.solid_hover))
                                     })
                                     .tooltip(move |window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(if busy {
+                                        gpui_kit::component::tooltip::Tooltip::new(if waits {
                                             "Queue message (Enter)"
                                         } else {
                                             "Send (Enter)"
@@ -2233,7 +2316,8 @@ impl ChatView {
                                         cx.listener(|this, _, window, cx| this.send(window, cx)),
                                     )
                             }),
-                    ),
+                    )
+                    .children(self.voice_recorder(cx)),
             )
             .children(menu)
             .into_any_element()
@@ -2243,6 +2327,8 @@ impl ChatView {
     /// argument hints and sources, "No command matches" when nothing does.
     fn menu_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
+        // About how tall it wants to be: 32px a row (50 with a source pill), 26 a heading.
+        let mut want = 12. + if menu.items.is_empty() { 36. } else { 0. };
         let theme = cx.theme().clone();
         let fa = crate::theme::faint(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -2266,7 +2352,9 @@ impl ChatView {
         for (i, item) in menu.items.iter().enumerate() {
             let head = (menu.query.is_empty() && (i == 0 || menu.items[i - 1].group != item.group))
                 .then(|| item.group.label());
+            want += if item.source.is_some() { 50. } else { 32. };
             if let Some(head) = head {
+                want += 26.;
                 // `.slash-hd`: 8px 10px 4px, 11.5px `--fa` at 500.
                 rows.push(
                     div()
@@ -2364,39 +2452,40 @@ impl ChatView {
             );
         }
         self.menu_scroll.scroll_to_item(selected_row);
+        // `.slash`: min(340px, 55vh), and never past the pane: over the box, or under it
+        // when there is more room there (#260).
+        let place = self.menu_place(
+            want,
+            f32::from(window.viewport_size().height * 0.55).min(340.),
+        );
         Some(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(relative(1.))
-                .px_2()
-                .child(
-                    div()
-                        .id(SharedString::from(format!("menu-list-{}", self.pane_id)))
-                        .role(Role::List)
-                        .aria_label(if menu.sigil == '@' {
-                            "Files"
-                        } else {
-                            "Commands"
-                        })
-                        .occlude()
-                        // `.slash`: min(340px, 55vh), 6px in, the pop frame (radius 12, an
-                        // `--edge` hairline, the pop shadow) on `--panel`.
-                        .max_h(px(340.).min(window.viewport_size().height * 0.55))
-                        .overflow_y_scroll()
-                        .track_scroll(&self.menu_scroll)
-                        .p(px(6.))
-                        .rounded(px(12.))
-                        .border_1()
-                        .border_color(theme.foreground.opacity(0.1))
-                        .bg(theme.popover)
-                        .shadow(pickers::pop_shadow(cx))
-                        .flex()
-                        .flex_col()
-                        .children(rows),
-                )
-                .into_any_element(),
+            self.box_popup(
+                div()
+                    .id(SharedString::from(format!("menu-list-{}", self.pane_id)))
+                    .role(Role::List)
+                    .aria_label(if menu.sigil == '@' {
+                        "Files"
+                    } else {
+                        "Commands"
+                    })
+                    .occlude()
+                    // 6px in, the pop frame (radius 12, an `--edge` hairline, the pop
+                    // shadow) on `--panel`.
+                    .max_h(px(place.max_h))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.menu_scroll)
+                    .p(px(6.))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(theme.foreground.opacity(0.1))
+                    .bg(theme.popover)
+                    .shadow(pickers::pop_shadow(cx))
+                    .flex()
+                    .flex_col()
+                    .children(rows),
+                place,
+                true,
+            ),
         )
     }
 

@@ -496,7 +496,7 @@ pub fn spinner_bg(id: impl Into<ElementId>, size: f32, ok: Hsla) -> AnyElement {
 /// A `size` px circle with a 1.6px border in `track`, its top border in `top` (a quarter,
 /// cut at the corners' diagonals as CSS draws it), turning once per `ms`; still with motion
 /// off.
-fn ring(id: impl Into<ElementId>, size: f32, track: Hsla, top: Hsla, ms: u64) -> AnyElement {
+pub fn ring(id: impl Into<ElementId>, size: f32, track: Hsla, top: Hsla, ms: u64) -> AnyElement {
     // In the icons' 16-unit box at `size` px: the border's middle and its width.
     let unit = 16. / size;
     let r = (size - 1.6) / 2. * unit;
