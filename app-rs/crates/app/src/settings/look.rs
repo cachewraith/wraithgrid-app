@@ -6,8 +6,9 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{error_text, hint_owned, row, small_button, stepper_el, z, SettingsView, ThemeMenu};
-use crate::a11y::A11y as _;
+use super::{
+    error_text, hint_owned, logic, row, small_button, stepper_el, z, SettingsView, ThemeMenu,
+};
 use crate::theme_editor::{ThemeEditor, ThemeEditorEvent};
 use crate::themes_gallery::{ThemesGallery, ThemesGalleryEvent};
 use wraithgrid_core::paths::{home_dir, themes_root};
@@ -213,55 +214,64 @@ impl SettingsView {
                     let t = wraithgrid_themes::terminal_theme(tp, &drawn);
                     let on = s.terminal_palette == p;
                     let hex = |h: &str| crate::shell::parse_hex(h).unwrap_or(theme.foreground);
-                    let (hover, sel) = (
-                        theme.foreground.opacity(0.055),
-                        theme.foreground.opacity(0.09),
-                    );
+                    // `.palette` (parts.css): no border, radius 10, `--bg`, `--mu` words;
+                    // chosen: `--sel` (`--fill2`, drawn solid so the ring stays outside) and a
+                    // 2px ring of `--tx` (refresh.css).
+                    let sel = crate::motion::mix(theme.background, theme.foreground, 0.105);
                     div()
                         .id(SharedString::from(format!("palette-{}", p.as_str())))
                         .role(Role::RadioButton)
                         .aria_label(wraithgrid_themes::palette_label(tp))
                         .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                        .w(z(132.))
+                        .min_w(px(0.))
                         .p(z(6.))
                         .flex()
                         .flex_col()
                         .gap(z(6.))
-                        .rounded(z(8.))
+                        .rounded(z(10.))
                         .cursor_pointer()
-                        .when(on, |d| d.bg(sel))
-                        .hover(move |d| d.bg(if on { sel } else { hover }))
+                        .bg(if on { sel } else { theme.background })
+                        .text_color(if on {
+                            theme.foreground
+                        } else {
+                            theme.muted_foreground
+                        })
+                        .when(on, |d| d.shadow(outer_ring(theme.foreground, 2.)))
+                        // `.pal-prev`: one 34px line in the palette's own colours, mono
+                        // 11.5px, a faint inner edge; the six colour dots at the end.
                         .child(
                             div()
-                                .px_2()
-                                .py_1()
-                                .rounded(z(6.))
+                                .h(z(34.))
+                                .px(z(8.))
+                                .flex()
+                                .items_center()
+                                .gap(z(6.))
+                                .overflow_hidden()
+                                .rounded(z(5.))
                                 .bg(hex(&t.background))
+                                .shadow(vec![BoxShadow {
+                                    color: hsla(0., 0., 0.5, 0.18),
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(0.),
+                                    spread_radius: px(1.),
+                                    inset: true,
+                                }])
                                 .text_color(hex(&t.foreground))
                                 .font_family(crate::terminal::mono(cx))
-                                .text_xs()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .child(div().text_color(hex(&t.cursor)).child("> "))
-                                        .child("claude"),
-                                )
-                                .child(div().flex().gap(px(3.)).children((1..=6).map(|i| {
-                                    div().size(px(8.)).rounded_full().bg(hex(&t.ansi[i]))
-                                }))),
+                                .text_size(z(11.5))
+                                .whitespace_nowrap()
+                                .child(div().text_color(hex(&t.cursor)).child(">"))
+                                .child("claude")
+                                .child(div().ml_auto().flex().gap(px(3.)).children((1..=6).map(
+                                    |i| div().size(px(6.)).rounded_full().bg(hex(&t.ansi[i])),
+                                ))),
                         )
+                        // `.pal-name`: 12px, 0 2px 2px.
                         .child(
                             div()
+                                .px(z(2.))
+                                .pb(z(2.))
                                 .text_size(z(12.))
-                                .text_color(if on {
-                                    theme.foreground
-                                } else {
-                                    theme.muted_foreground
-                                })
-                                .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
                                 .child(wraithgrid_themes::palette_label(tp)),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -275,7 +285,14 @@ impl SettingsView {
             "Match app uses the theme's own terminal colors. The others keep theirs in every theme.",
             cx,
         )
-        .child(div().flex().flex_wrap().gap(z(8.)).children(palettes))
+        // `.palettes`: `repeat(auto-fill, minmax(140px, 1fr))`, 8 apart.
+        .child(
+            div()
+                .grid()
+                .grid_cols(logic::grid_cols(self.content_width(), 140., 8., None))
+                .gap(z(8.))
+                .children(palettes),
+        )
         .into_any_element()
     }
 
@@ -289,26 +306,42 @@ impl SettingsView {
             &drawn,
         );
         let (fill, fill2) = (super::fill(cx), super::fill2(cx));
+        // `.fopt.on`: `--fill2` (solid here, so the ring stays outside) and a 1px `--acc` ring.
+        let (sel, acc) = (
+            crate::motion::mix(theme.background, theme.foreground, 0.105),
+            crate::theme::accent(cx),
+        );
         let fonts: Vec<AnyElement> = TerminalFont::ALL
             .iter()
             .map(|f| {
                 let f = *f;
                 let on = s.font_family == f;
+                // `.fopt`: 36px, 0 8px, radius 8, `--fill`, `--mu` 12.5px, one line.
                 div()
                     .id(SharedString::from(format!("font-{}", f.as_str())))
-                    .a11y_toggle(f.as_str(), on)
-                    .h(z(30.))
-                    .px(z(12.))
+                    .role(Role::RadioButton)
+                    .aria_label(f.as_str())
+                    .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                    .min_w(px(0.))
+                    .h(z(36.))
+                    .px(z(8.))
                     .flex()
                     .items_center()
-                    .rounded(z(6.))
-                    .text_size(z(13.))
+                    .justify_center()
+                    .overflow_hidden()
+                    .rounded(z(8.))
+                    .text_size(z(12.5))
                     .cursor_pointer()
-                    .bg(if on { fill2 } else { fill })
-                    .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
-                    .hover(move |d| d.bg(fill2))
+                    .bg(if on { sel } else { fill })
+                    .text_color(if on {
+                        theme.foreground
+                    } else {
+                        theme.muted_foreground
+                    })
+                    .when(on, |d| d.shadow(outer_ring(acc, 1.)))
+                    .when(!on, |d| d.hover(move |d| d.bg(fill2)))
                     .font_family(self.font_face(f.as_str(), cx))
-                    .child(f.as_str())
+                    .child(div().min_w(px(0.)).truncate().child(f.as_str()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update(cx, move |s| s.font_family = f)
                     }))
@@ -321,13 +354,31 @@ impl SettingsView {
             "Applies to every pane. Monospace fonts only; a font that is not installed falls back to your system monospace.",
             cx,
         )
-        .child(div().flex().flex_wrap().gap(z(8.)).children(fonts))
+        // `.fonts`: `repeat(auto-fit, minmax(128px, 1fr))`, 6 apart.
+        .child(
+            div()
+                .grid()
+                .grid_cols(logic::grid_cols(
+                    self.content_width(),
+                    128.,
+                    6.,
+                    Some(TerminalFont::ALL.len()),
+                ))
+                .gap(z(6.))
+                .children(fonts),
+        )
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(z(12.))
-                .child(div().text_size(z(13.)).text_color(theme.muted_foreground).child("Size"))
+                // `.lbl`: 13px, 500.
+                .child(
+                    div()
+                        .text_size(z(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Size"),
+                )
                 .child(stepper_el(
                     "fontsize",
                     "Terminal font size",
@@ -364,6 +415,7 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let current = self.config.settings.accent;
         let own = rgba_h(UiColors::from_vars(&wraithgrid_themes::theme_vars(&picked.theme)).accent);
+        let (line2, hover_line) = (theme.foreground.opacity(0.13), theme.ring);
         let swatch = |a: Accent, color: Hsla, cx: &mut Context<Self>| {
             let on = current == a;
             let label = if a == Accent::Theme {
@@ -372,40 +424,61 @@ impl SettingsView {
                 let n = a.as_str();
                 format!("{}{}", n[..1].to_uppercase(), &n[1..])
             };
+            // `.accent`: 30px, the colour inside a 2px clear edge, a 1px `--line2` ring
+            // (`--hover-line` under the pointer); chosen (parts.css): 2px of the page, then a
+            // 2px ring of its `currentcolor` (#fff), and a check.
+            let group = SharedString::from(format!("accent-sw-{}", a.as_str()));
+            let ring = |inset: f32, width: f32, color: Hsla| {
+                div()
+                    .absolute()
+                    .top(px(-inset))
+                    .left(px(-inset))
+                    .size(px(30. + 2. * inset))
+                    .rounded_full()
+                    .border(px(width))
+                    .border_color(color)
+            };
             div()
                 .id(SharedString::from(format!("accent-{}", a.as_str())))
+                .group(group.clone())
                 .role(Role::RadioButton)
                 .aria_label(label.clone())
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .size(px(26.))
+                .relative()
+                .flex_none()
+                .size(px(30.))
+                .p(px(2.))
                 .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
                 .cursor_pointer()
-                .bg(color)
-                .border_2()
-                .border_color(if on {
-                    theme.foreground
+                .child(if on {
+                    ring(4., 2., white())
                 } else {
-                    transparent_black()
+                    ring(1., 1., line2).group_hover(group, move |d| d.border_color(hover_line))
                 })
-                .text_xs()
-                .text_color(white())
-                .when(on, |d| {
-                    d.children(crate::icons::react("Check", z(13.), white()))
-                })
+                .child(
+                    div()
+                        .size_full()
+                        .rounded_full()
+                        .bg(color)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(on, |d| {
+                            d.children(crate::icons::react("Check", z(13.), white()))
+                        }),
+                )
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.update(cx, move |s| s.accent = a)))
         };
+        // `.accents`: 10 apart; `.accents-sep` 1 × 20 of `--line2`.
         div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(10.))
             .child(swatch(Accent::Theme, own, cx))
-            .child(div().w(px(1.)).h(px(18.)).bg(theme.border))
+            .child(div().w(px(1.)).h(px(20.)).bg(line2))
             .children(
                 Accent::ALL
                     .iter()
@@ -579,7 +652,14 @@ impl SettingsView {
         )
         .children(self.themes_gallery.clone())
         .children(self.theme_editor.as_ref().map(|(e, _)| e.clone()))
-        .child(div().grid().grid_cols(4).gap(z(14.)).children(cards))
+        // `.thm-grid`: `repeat(auto-fill, minmax(150px, 1fr))`, 14 apart.
+        .child(
+            div()
+                .grid()
+                .grid_cols(logic::grid_cols(self.content_width(), 150., 14., None))
+                .gap(z(14.))
+                .children(cards),
+        )
         .child(
             Switch::new("theme-follow")
                 .color(crate::theme::accent(cx))
@@ -631,17 +711,38 @@ impl SettingsView {
         let (menu, at) = self.theme_menu.clone()?;
         let theme = cx.theme().clone();
         let size = window.viewport_size();
-        let item = |id: &'static str, label: String, danger: bool| {
+        // `.cm-it` (parts.css): 34px, 4px 12px 4px 10px, radius 7, `--fill2` under the
+        // pointer; the icon in a 16px `--mu` column (`.cm-ic`), a danger row's in its colour.
+        let (fill2, sep) = (super::fill2(cx), super::hair(cx));
+        let item = |id: &'static str, glyph: &str, label: String, danger: bool| {
+            let tint = if danger {
+                theme.danger
+            } else {
+                theme.muted_foreground
+            };
             div()
                 .id(id)
                 .role(Role::MenuItem)
                 .aria_label(label.clone())
-                .px_2()
-                .py_1()
-                .rounded_md()
+                .min_h(z(34.))
+                .pl(z(10.))
+                .pr(z(12.))
+                .py(z(4.))
+                .flex()
+                .items_center()
+                .gap(z(8.))
+                .rounded(z(7.))
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
+                .hover(move |d| d.bg(fill2))
                 .when(danger, |d| d.text_color(theme.danger))
+                .child(
+                    div()
+                        .w(z(16.))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .children(crate::icons::react(glyph, z(14.), tint)),
+                )
                 .child(label)
         };
         let close = |this: &mut Self, cx: &mut Context<Self>| {
@@ -658,39 +759,43 @@ impl SettingsView {
             .absolute()
             .left(at.x.min(size.width - px(250.)))
             .top(at.y.min(size.height - px(120.)))
+            // `.cm`: 6px inside, radius 12, no border, the popover's edge and shadow.
             .w(px(240.))
-            .p_1()
+            .p(z(6.))
             .flex()
             .flex_col()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
+            .rounded(z(12.))
             .bg(theme.popover)
-            .shadow_lg()
-            .text_sm()
+            .shadow(crate::page::pop_shadow(cx))
+            .text_size(z(13.5))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         match menu {
             ThemeMenu::Actions => {
                 let file = picked.theme.clone();
-                list =
-                    list.aria_label("Theme actions")
-                        .child(
-                            item("tm-export", format!("Export {}…", picked.name), false).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    close(this, cx);
-                                    this.export_theme(file.clone(), cx);
-                                }),
-                            ),
+                list = list
+                    .aria_label("Theme actions")
+                    .child(
+                        item(
+                            "tm-export",
+                            "Export",
+                            format!("Export {}…", picked.name),
+                            false,
                         )
-                        .child(
-                            item("tm-folder", "Open themes folder".into(), false).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    close(this, cx);
-                                    this.open_themes_folder(cx);
-                                }),
-                            ),
-                        )
-                        .child(item("tm-reload", "Reload themes".into(), false).on_click(
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            close(this, cx);
+                            this.export_theme(file.clone(), cx);
+                        })),
+                    )
+                    .child(
+                        item("tm-folder", "Folder", "Open themes folder".into(), false).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                close(this, cx);
+                                this.open_themes_folder(cx);
+                            }),
+                        ),
+                    )
+                    .child(
+                        item("tm-reload", "Restart", "Reload themes".into(), false).on_click(
                             cx.listener(move |this, _, window, cx| {
                                 close(this, cx);
                                 this.reload_themes();
@@ -700,7 +805,8 @@ impl SettingsView {
                                     cx,
                                 );
                             }),
-                        ));
+                        ),
+                    );
             }
             ThemeMenu::Card(id) => {
                 let t = self.themes.iter().find(|t| t.id == id).cloned()?;
@@ -708,16 +814,17 @@ impl SettingsView {
                 list = list
                     .aria_label(format!("Theme {}", t.name))
                     .child(
-                        item("tm-use", "Use this theme".into(), false).on_click(cx.listener(
-                            move |this, _, _, cx| {
+                        item("tm-use", "Check", "Use this theme".into(), false).on_click(
+                            cx.listener(move |this, _, _, cx| {
                                 close(this, cx);
                                 this.choose_theme(&use_t, cx);
-                            },
-                        )),
+                            }),
+                        ),
                     )
                     .child(
                         item(
                             "tm-card-export",
+                            "Export",
                             if t.built_in {
                                 "Export as a starting point…".into()
                             } else {
@@ -731,9 +838,10 @@ impl SettingsView {
                         })),
                     )
                     .when(!t.built_in, |d| {
-                        d.child(div().h(px(1.)).my_1().bg(theme.border)).child(
+                        d.child(div().h(px(1.)).my(z(4.)).bg(sep)).child(
                             item(
                                 "tm-delete",
+                                "Trash",
                                 if self.confirm_delete {
                                     "Click again to delete".into()
                                 } else {
@@ -778,6 +886,18 @@ impl SettingsView {
             .into_any_element(),
         )
     }
+}
+
+/// `box-shadow: 0 0 0 <width> <color>`: a ring outside the element (GPUI paints a shadow under
+/// the whole element, so the element itself must be opaque).
+fn outer_ring(color: Hsla, width: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(width),
+        inset: false,
+    }]
 }
 
 fn rgba_h(c: wraithgrid_themes::Rgba) -> Hsla {
