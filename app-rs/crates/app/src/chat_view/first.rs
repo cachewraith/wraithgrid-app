@@ -3,9 +3,17 @@
 //! offers: its uncommitted files (Review, Commit), the latest commits, the repositories inside
 //! it, or a start for an empty one; then a few starters. Nothing here sends: a row adds to the
 //! box. Read once from git when the screen opens, off the UI thread.
+//!
+//! #237: ↓ from an empty box walks into the rows (↑/↓ between them, Esc or typing goes back);
+//! a pane under 620px tall puts the rows over the box and drops them from the end; ≤600px and
+//! ≤400px wide narrow the rows; a CLI that did not start says so with the way on; the first
+//! send fades the rows where they were while the box glides down.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -20,6 +28,58 @@ use crate::a11y::A11y as _;
 const SHOWN: usize = 4;
 const CHATS: usize = 3;
 const FILES: usize = 6;
+/// Under this height the rows go over the box (`.chat.first.low`).
+const LOW: f32 = 620.;
+/// `@container pane (max-width: 600px)` and `(max-width: 400px)`.
+const NARROW: f32 = 600.;
+const TINY: f32 = 400.;
+/// A repository's name column (`.fs-r.repo .fs-m`).
+const REPO_COL: f32 = 168.;
+
+/// A group as the short-pane fit sees it: its height without its rows (head, sentence,
+/// hairline), and how many rows it has.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroupFit {
+    pub fixed: f32,
+    pub rows: usize,
+}
+
+/// In a low pane (`useFit`): what still fits in `room` px, given way from the end. The last
+/// group's rows go first, whole rows at a time; a group still over, or left with no row (a
+/// sentence, the starters), goes whole. Per group: None, dropped; Some(n), its first n rows.
+pub fn fit_rows(groups: &[GroupFit], row_h: f32, room: f32) -> Vec<Option<usize>> {
+    let mut keep: Vec<Option<usize>> = groups.iter().map(|g| Some(g.rows)).collect();
+    let mut over = groups
+        .iter()
+        .map(|g| g.fixed + g.rows as f32 * row_h)
+        .sum::<f32>()
+        - room;
+    for (i, g) in groups.iter().enumerate().rev() {
+        if over <= 1. {
+            break;
+        }
+        let mut n = g.rows;
+        while over > 1. && n > 0 {
+            n -= 1;
+            over -= row_h;
+        }
+        if over > 1. || n == 0 {
+            over -= g.fixed + n as f32 * row_h;
+            keep[i] = None;
+        } else {
+            keep[i] = Some(n);
+        }
+    }
+    keep
+}
+
+/// How a row draws its name: plain, in mono (a path), or in the repositories' 168px column.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Plain,
+    Mono,
+    Repo,
+}
 
 /// What the window knows that the first screen shows (`FirstRows`, `Says`): other chats at
 /// work in this folder, earlier chats here, where a moved chat came from, and a used-up limit.
@@ -219,6 +279,66 @@ pub(super) struct FirstState {
     worktree: bool,
     making: bool,
     wt_error: Option<String>,
+    /// The keyboard's way through the rows (`.fs-r, .fs-tb, .fs-start button`): a focus
+    /// handle per place, how many were drawn last frame, and which one has the focus.
+    focus: RefCell<Vec<FocusHandle>>,
+    keys: Cell<usize>,
+    at: Cell<Option<usize>>,
+    /// Measured as drawn: the chat, the box's footer, the rows' box, the room over the rows in
+    /// a low pane, and each group's height with how many rows it showed.
+    root: Rc<Cell<Bounds<Pixels>>>,
+    foot: Rc<Cell<Bounds<Pixels>>>,
+    rows_at: Rc<Cell<Bounds<Pixels>>>,
+    over: Rc<Cell<Bounds<Pixels>>>,
+    heights: Rc<RefCell<HashMap<&'static str, (f32, usize)>>>,
+    /// The groups in order with their rows (last frame), and in a low pane what each keeps.
+    order: RefCell<Vec<(&'static str, usize)>>,
+    keep: HashMap<&'static str, Option<usize>>,
+    /// The first message went: the rows fade where they were while the box glides down.
+    leave: Option<Leave>,
+    /// The fading copy is being drawn: nothing in it takes the keyboard or is measured.
+    ghost: bool,
+}
+
+/// The first send's glide: when, where the box's bottom was, the rows' box, and whether the
+/// box had text then (the rows keep their typing look while they fade).
+pub(super) struct Leave {
+    at: Instant,
+    from: f32,
+    rows: Bounds<Pixels>,
+    typing: bool,
+}
+
+/// Writes the bounds it is drawn at into `cell`, and draws `view` again when they changed.
+fn measure(cell: Rc<Cell<Bounds<Pixels>>>, view: EntityId) -> impl IntoElement {
+    canvas(
+        move |b, _, cx| {
+            if cell.get() != b {
+                cell.set(b);
+                cx.defer(move |cx| cx.notify(view));
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// A press doesn't move the focus to a row: the keyboard (and the box) keep it, and the
+/// click goes through (a row's click puts the focus back in the box anyway).
+fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
+    window.prevent_default();
+}
+
+/// The focused row's ring (`button.fs-r:focus-visible`: a 1.5px `--mu` outline inside).
+fn ring(mu: Hsla) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: mu,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(1.5),
+        inset: true,
+    }]
 }
 
 type Act = std::rc::Rc<dyn Fn(&mut ChatView, &mut Window, &mut Context<ChatView>)>;
@@ -270,13 +390,194 @@ impl ChatView {
 
     /// The box's height for the screen: taller on the first one, a line once the chat runs.
     pub(super) fn sync_first_box(&mut self, cx: &mut Context<Self>) {
-        let first = self.thread.items.is_empty();
+        // A low pane keeps the box's ordinary height (`.chat.first.low textarea`).
+        let first = self.thread.items.is_empty() && !self.first_low();
         if self.first.tall != first {
             self.first.tall = first;
             let min = if first { 3 } else { 1 };
             self.composer
                 .update(cx, |c, cx| c.set_auto_grow(min, 10, cx));
         }
+    }
+
+    /// The chat's size as last drawn (0 before the first frame).
+    fn first_size(&self) -> Size<f32> {
+        let b = self.first.root.get();
+        size(f32::from(b.size.width), f32::from(b.size.height))
+    }
+
+    /// Under 620px tall: the rows go over the box and give way from their end.
+    fn first_low(&self) -> bool {
+        let h = self.first_size().height;
+        h > 0. && h < LOW
+    }
+
+    /// ≤600px and ≤400px wide (`@container pane`).
+    fn first_narrow(&self) -> (bool, bool) {
+        let w = self.first_size().width;
+        (w > 0. && w <= NARROW, w > 0. && w <= TINY)
+    }
+
+    /// The next place on the keyboard's way through the rows, and whether it has the focus;
+    /// none in the fading copy.
+    fn fs_key(&self, cx: &mut Context<Self>) -> (Option<FocusHandle>, bool) {
+        if self.first.ghost {
+            return (None, false);
+        }
+        let k = self.first.keys.get();
+        self.first.keys.set(k + 1);
+        let mut pool = self.first.focus.borrow_mut();
+        while pool.len() <= k {
+            pool.push(cx.focus_handle().tab_stop(true));
+        }
+        (Some(pool[k].clone()), self.first.at.get() == Some(k))
+    }
+
+    /// The box has text (the rows step back); while they fade, as it was at the send.
+    fn fs_typing(&self, cx: &App) -> bool {
+        match &self.first.leave {
+            Some(l) => l.typing,
+            None => !self.composer.read(cx).value().trim().is_empty(),
+        }
+    }
+
+    /// ↓ in an empty box on the first screen: the first row takes the focus (`toRows`).
+    pub(super) fn first_rows_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.thread.items.is_empty() || self.first.keys.get() == 0 {
+            return false;
+        }
+        if !self.composer.read(cx).value().is_empty() {
+            return false;
+        }
+        let Some(first) = self.first.focus.borrow().first().cloned() else {
+            return false;
+        };
+        window.focus(&first, cx);
+        cx.notify();
+        true
+    }
+
+    /// Keys on the rows (`onKeyDown`): ↑/↓ move between them (↑ from the first: the box), Esc
+    /// goes back to the box, and a letter goes back and lands there.
+    fn first_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &e.keystroke;
+        let m = &k.modifiers;
+        let n = self.first.keys.get();
+        let at = self.first.focus.borrow()[..n.min(self.first.focus.borrow().len())]
+            .iter()
+            .position(|h| h.is_focused(window));
+        let to_box = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let f = this.composer_focus(cx);
+            window.focus(&f, cx);
+            cx.notify();
+        };
+        match k.key.as_str() {
+            "down" | "up" if !m.modified() => {
+                let Some(at) = at else { return };
+                if k.key == "up" && at == 0 {
+                    to_box(self, window, cx);
+                } else {
+                    let to = if k.key == "up" {
+                        at - 1
+                    } else {
+                        (at + 1).min(n - 1)
+                    };
+                    let h = self.first.focus.borrow()[to].clone();
+                    window.focus(&h, cx);
+                    cx.notify();
+                }
+            }
+            "escape" => to_box(self, window, cx),
+            _ => {
+                let Some(ch) = k.key_char.clone().filter(|c| {
+                    c.chars().count() == 1 && c != " " && !c.chars().all(char::is_control)
+                }) else {
+                    return;
+                };
+                if m.control || m.alt || m.platform || m.function {
+                    return;
+                }
+                to_box(self, window, cx);
+                self.composer
+                    .update(cx, |c, cx| c.insert(ch.as_str(), window, cx));
+            }
+        }
+        cx.stop_propagation();
+    }
+
+    /// The first send (`leave`): the rows fade where they were while the box glides from
+    /// where it stood to the bottom. Nothing moves with motion off.
+    pub(super) fn first_leave(&mut self, cx: &App) {
+        let foot = self.first.foot.get();
+        if !self.thread.items.is_empty()
+            || foot.size.height <= px(0.)
+            || crate::motion::ms(300).is_none()
+        {
+            return;
+        }
+        self.first.leave = Some(Leave {
+            at: Instant::now(),
+            from: f32::from(foot.bottom()),
+            rows: self.first.rows_at.get(),
+            typing: self.fs_typing(cx),
+        });
+    }
+
+    /// After the first send, while it runs: the footer offset from where the box was, and the
+    /// fading copy of the rows over the conversation and under the box.
+    pub(super) fn first_glide(
+        &mut self,
+        footer: Div,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Div, Option<AnyElement>) {
+        let Some(l) = &self.first.leave else {
+            return (footer, None);
+        };
+        let (Some(glide), Some(fade)) = (crate::motion::ms(300), crate::motion::ms(190)) else {
+            self.first.leave = None;
+            return (footer, None);
+        };
+        let spent = l.at.elapsed();
+        if spent >= glide.max(fade) {
+            self.first.leave = None;
+            return (footer, None);
+        }
+        window.request_animation_frame();
+        let root = self.first.root.get();
+        let (rows, from) = (l.rows, l.from);
+        // translateY(dy) → none on cubic-bezier(0.22, 1, 0.36, 1).
+        let t = (spent.as_secs_f32() / glide.as_secs_f32()).min(1.);
+        let dy = (from - f32::from(root.bottom())) * (1. - crate::motion::glide_ease()(t));
+        let footer = footer.relative().top(px(dy));
+        let t = spent.as_secs_f32() / fade.as_secs_f32();
+        if t >= 1. || rows.size.height <= px(0.) {
+            return (footer, None);
+        }
+        self.first.ghost = true;
+        let list = self.first_rows(window, cx);
+        self.first.ghost = false;
+        let (narrow, _) = self.first_narrow();
+        let ghost = div()
+            .absolute()
+            .left(rows.left() - root.left())
+            .top(rows.top() - root.top())
+            .w(rows.size.width)
+            .h(rows.size.height)
+            .overflow_hidden()
+            .opacity(1. - crate::motion::ui_ease()(t))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .px(px(if narrow { 10. } else { 20. }))
+                    .child(list),
+            )
+            // `inert`: a fading row takes no click.
+            .child(div().absolute().inset_0().occlude())
+            .into_any_element();
+        (footer, Some(ghost))
     }
 
     /// The window's facts for the first screen, pushed while the chat has no messages.
@@ -332,7 +633,7 @@ impl ChatView {
     }
 
     /// The first screen around the box: the space over it, the folder line, the box, the
-    /// rows.
+    /// rows; in a low pane the rows first, then the folder line and the box.
     pub(super) fn first_screen(
         &mut self,
         root: Div,
@@ -341,38 +642,107 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Div {
         self.read_facts(cx);
-        let _ = window;
+        self.first.leave = None;
+        let low = self.first_low();
+        let (narrow, _) = self.first_narrow();
+        self.first_fit(low, cx);
+        let me = cx.entity_id();
         let where_line = self.first_where(cx);
-        let rows = self.first_rows(cx);
-        root.child(div().flex_basis(relative(0.17)).flex_shrink_1())
+        let rows = self.first_rows(window, cx);
+        let pad = if narrow { 10. } else { 20. };
+        let list = div()
+            .id(SharedString::from(format!("fs-rows-{}", self.pane_id)))
+            .relative()
+            .w_full()
+            .min_h_0()
+            .on_key_down(cx.listener(Self::first_key))
+            .child(measure(self.first.rows_at.clone(), me))
+            .map(|d| {
+                if low {
+                    // `.chat.first.low > .fs-rows`: only as tall as there is room, 12px over
+                    // the folder line; what doesn't fit was dropped (`first_fit`).
+                    d.flex_initial().mb(px(12.)).overflow_hidden()
+                } else {
+                    // 22px under the box (`.fs-rows`), of which the box's own 16px bottom
+                    // padding is already drawn.
+                    d.flex_1().mt(px(6.)).overflow_y_scroll()
+                }
+            })
             .child(
                 div()
                     .w_full()
                     .flex()
                     .justify_center()
-                    .px_5()
-                    .child(where_line),
-            )
-            .child(footer.pb_0())
-            .child(
+                    .px(px(pad))
+                    .when(!low, |d| d.pb(px(14.)))
+                    .child(rows),
+            );
+        let where_line = div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .px_5()
+            .child(where_line);
+        let footer = footer.child(measure(self.first.foot.clone(), me));
+        let root = root.child(measure(self.first.root.clone(), me));
+        if low {
+            // `.chat.first.low::before`: at least 8px over the rows, and all the room left.
+            root.child(
                 div()
-                    .id(SharedString::from(format!("fs-rows-{}", self.pane_id)))
+                    .relative()
                     .flex_1()
-                    .min_h_0()
-                    // 22px under the box (`.fs-rows`), of which the box's own 16px bottom
-                    // padding is already drawn.
-                    .mt(px(6.))
-                    .overflow_y_scroll()
-                    .child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .justify_center()
-                            .px_5()
-                            .pb(px(14.))
-                            .child(rows),
-                    ),
+                    .flex_basis(px(8.))
+                    .min_h(px(8.))
+                    .child(measure(self.first.over.clone(), me)),
             )
+            .child(list)
+            .child(where_line)
+            .child(footer)
+        } else {
+            root.child(div().flex_basis(relative(0.17)).flex_shrink_1())
+                .child(where_line)
+                .child(footer.pb_0())
+                .child(list)
+        }
+    }
+
+    /// A low pane: from last frame's sizes, how many rows each group keeps (`useFit`).
+    fn first_fit(&mut self, low: bool, cx: &App) {
+        if !low {
+            self.first.keep.clear();
+            return;
+        }
+        let row_h = 34. * crate::theme::density(cx);
+        let order = self.first.order.borrow().clone();
+        let heights = self.first.heights.borrow();
+        let groups: Vec<GroupFit> = order
+            .iter()
+            .map(|(key, rows)| {
+                let (h, shown) = heights.get(key).copied().unwrap_or((0., 0));
+                GroupFit {
+                    fixed: (h - shown as f32 * row_h).max(0.),
+                    rows: *rows,
+                }
+            })
+            .collect();
+        drop(heights);
+        let room = f32::from(self.first.rows_at.get().size.height)
+            + (f32::from(self.first.over.get().size.height) - 8.).max(0.);
+        let keep = fit_rows(&groups, row_h, room);
+        self.first.keep = order.iter().map(|(k, _)| *k).zip(keep).collect();
+    }
+
+    /// How many of a group's `rows` the fit leaves it (None: the group is dropped); its place
+    /// in the order is recorded for the next frame's fit.
+    fn keep_n(&self, key: &'static str, rows: usize) -> Option<usize> {
+        if !self.first.ghost {
+            self.first.order.borrow_mut().push((key, rows));
+        }
+        match self.first.keep.get(key) {
+            Some(None) => None,
+            Some(Some(n)) => Some((*n).min(rows)),
+            None => Some(rows),
+        }
     }
 
     /// Over the box: the folder (its parent dim, its name bright) and branch (`fs-where`).
@@ -400,11 +770,14 @@ impl ChatView {
             .and_then(|f| f.branch.clone())
             .or_else(|| self.meta.get(1).cloned());
         let mono = crate::terminal::mono(cx);
+        // ≤600px: 24px in from the sides, no dim parent, the name may shrink (`.fs-leaf`).
+        let (narrow, _) = self.first_narrow();
+        let leaf_max = self.first_size().width * 0.46;
         div()
             .w_full()
             .max_w(px(CHAT_COL))
             .min_h(px(30.))
-            .px(px(17.))
+            .px(px(if narrow { 4. } else { 17. }))
             .pb(px(2.))
             .flex()
             .items_center()
@@ -437,12 +810,24 @@ impl ChatView {
                                     })),
                             )
                         }
-                        None if !parent.is_empty() => {
+                        None if !parent.is_empty() && !narrow => {
                             d.child(div().min_w_0().truncate().child(parent))
                         }
                         None => d,
                     })
-                    .child(div().flex_none().text_color(theme.foreground).child(name)),
+                    .child(
+                        div()
+                            .text_color(theme.foreground)
+                            .truncate()
+                            .map(|d| {
+                                if narrow || leaf_max <= 0. {
+                                    d.flex_shrink_1().min_w_0()
+                                } else {
+                                    d.flex_none().max_w(px(leaf_max))
+                                }
+                            })
+                            .child(name),
+                    ),
             )
             .when_some(branch, |d, b| {
                 d.child(
@@ -504,14 +889,14 @@ impl ChatView {
     }
 
     /// One row (`fs-r`): icon, name and detail, what it shows at its end and when; on hover
-    /// the end says what a click does.
+    /// or keyboard focus the end says what a click (or Enter) does.
     #[allow(clippy::too_many_arguments)]
     fn fs_row(
         &self,
         id: String,
         icon_el: AnyElement,
         name: String,
-        mono: bool,
+        look: Look,
         detail: Option<String>,
         end: Option<AnyElement>,
         when: String,
@@ -519,14 +904,24 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
+        let (mu, fg) = (crate::page::pal(cx).mu, theme.foreground);
         let group = SharedString::from(format!("fsr-{id}"));
         let (go_label, action) = go;
-        let typing = !self.composer.read(cx).value().trim().is_empty();
-        let clickable = true;
+        let (focus, focused) = self.fs_key(cx);
+        // Typing: the rows step back, unless the keyboard is in them.
+        let typing = self.fs_typing(cx) && self.first.at.get().is_none();
+        let (narrow, tiny) = self.first_narrow();
+        let repo = look == Look::Repo && !narrow;
+        let detail = detail.filter(|_| !narrow);
         div()
             .id(SharedString::from(id))
             .group(group.clone())
-            .when(clickable, |d| d.a11y_button(format!("{name}. {go_label}")))
+            .a11y_button(format!("{name}. {go_label}"))
+            .when_some(focus, |d, f| {
+                d.track_focus(&f)
+                    .on_mouse_down(MouseButton::Left, keep_focus)
+            })
+            .focus_visible(move |s| s.bg(fg.opacity(0.09)).shadow(ring(mu)))
             .w_full()
             .h(px(34. * crate::theme::density(cx)))
             .px(px(17.))
@@ -536,10 +931,8 @@ impl ChatView {
             .rounded(px(9.))
             .text_size(px(13.5))
             .text_color(theme.foreground)
-            .when(clickable, |d| {
-                d.cursor_pointer()
-                    .hover(|d| d.bg(theme.foreground.opacity(0.055)))
-            })
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.foreground.opacity(0.055)))
             .child(
                 div()
                     .flex_none()
@@ -555,16 +948,23 @@ impl ChatView {
                     .min_w_0()
                     .flex()
                     .items_baseline()
-                    .gap(px(10.))
+                    .gap(px(if repo { 14. } else { 10. }))
                     .child(
                         div()
-                            .flex_shrink_1()
                             .min_w(px(60.))
                             .truncate()
+                            // `.fs-r.repo .fs-m`: names in a 168px column.
+                            .map(|d| {
+                                if repo {
+                                    d.flex_none().w(px(REPO_COL))
+                                } else {
+                                    d.flex_shrink_1()
+                                }
+                            })
                             // Typing: the rows step back, in quieter colors that still read.
                             .when(!typing, |d| d.font_weight(FontWeight::MEDIUM))
                             .when(typing, |d| d.text_color(theme.muted_foreground))
-                            .when(mono, |d| {
+                            .when(look == Look::Mono, |d| {
                                 d.font_family(crate::terminal::mono(cx)).text_size(px(12.5))
                             })
                             .child(name),
@@ -591,34 +991,35 @@ impl ChatView {
                     .text_color(theme.muted_foreground)
                     .whitespace_nowrap()
                     .relative()
-                    // On hover the row's end gives way to what a click does. Cross-faded with
-                    // opacity: hover must never change display (see motion.rs's test).
+                    // On hover (or focus) the row's end gives way to what a click does.
+                    // Cross-faded with opacity: hover must never change display (see
+                    // motion.rs's test).
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(11.))
-                            .when(clickable, |d| {
-                                d.group_hover(group.clone(), |s| s.opacity(0.))
-                            })
+                            .when(focused, |d| d.opacity(0.))
+                            .group_hover(group.clone(), |s| s.opacity(0.))
                             .children(end)
-                            .child(div().w(px(44.)).text_right().child(when)),
+                            // ≤400px: no time column (`.fs-w`).
+                            .when(!tiny, |d| {
+                                d.child(div().w(px(44.)).text_right().child(when))
+                            }),
                     )
-                    .when(clickable, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .right_0()
-                                .top_0()
-                                .bottom_0()
-                                .flex()
-                                .items_center()
-                                .opacity(0.)
-                                .group_hover(group.clone(), |s| s.opacity(1.))
-                                .text_color(theme.foreground.opacity(0.75))
-                                .child(go_label),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .absolute()
+                            .right_0()
+                            .top_0()
+                            .bottom_0()
+                            .flex()
+                            .items_center()
+                            .opacity(if focused { 1. } else { 0. })
+                            .group_hover(group.clone(), |s| s.opacity(1.))
+                            .text_color(theme.foreground.opacity(0.75))
+                            .child(go_label),
+                    ),
             )
             .map(|d| match action {
                 Go::Add(text) => d.on_click(
@@ -643,10 +1044,18 @@ impl ChatView {
         on: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> AnyElement {
         let theme = cx.theme().clone();
+        let mu = crate::page::pal(cx).mu;
         let label = label.to_string();
+        // A disabled one is no stop on the keyboard's way (`:not(:disabled)`).
+        let focus = if enabled { self.fs_key(cx).0 } else { None };
         div()
             .id(SharedString::from(id))
             .a11y_button(label.clone())
+            .when_some(focus, |d, f| {
+                d.track_focus(&f)
+                    .on_mouse_down(MouseButton::Left, keep_focus)
+                    .focus_visible(move |s| s.shadow(ring(mu)))
+            })
             .h(px(30.))
             .px(px(11.))
             .flex()
@@ -709,6 +1118,49 @@ impl ChatView {
                         ),
                 )
         };
+        if let Some(stop) = self.exit.as_ref().filter(|s| s.spawn_error) {
+            let name = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+                .map_or("The agent", |c| c.spec().label);
+            let why = stop
+                .message
+                .clone()
+                .unwrap_or_else(|| "It could not be started on this computer.".into());
+            let head = format!("{name} did not start");
+            let small = format!("{why} What you type here is kept.");
+            let path = self.fs_tb(
+                "fs-cli-path".into(),
+                "Choose its path…",
+                false,
+                true,
+                cx,
+                |_, _, cx| cx.emit(ChatViewEvent::ChooseCliPath),
+            );
+            let retry = self.fs_tb(
+                "fs-retry".into(),
+                "Try again",
+                true,
+                true,
+                cx,
+                |this, _, cx| this.restart(cx),
+            );
+            return Some(
+                div()
+                    .id("fs-err")
+                    .role(Role::Alert)
+                    .aria_label(format!("{head}. {small}"))
+                    .child(
+                        say(Some((head, theme.danger)), None, small).child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .gap(px(4.))
+                                .child(path)
+                                .child(retry),
+                        ),
+                    )
+                    .into_any_element(),
+            );
+        }
         if self.first.making {
             return Some(
                 say(
@@ -808,36 +1260,63 @@ impl ChatView {
             .into_any_element()
     }
 
-    /// The rows under the box (`fs-rows`), group by group.
-    fn first_rows(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// The rows under the box (`fs-rows`), group by group. In a low pane only what fits
+    /// (`first_fit`); each group is measured as drawn for the next frame's fit.
+    fn first_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        let pal = crate::page::pal(cx);
         let now = wraithgrid_usage::now_ms();
+        // The keyboard's places: which has the focus, counted again as they are drawn.
+        if !self.first.ghost {
+            let n = self.first.keys.get().min(self.first.focus.borrow().len());
+            let at = self.first.focus.borrow()[..n]
+                .iter()
+                .position(|h| h.is_focused(window));
+            self.first.at.set(at);
+            self.first.keys.set(0);
+            self.first.order.borrow_mut().clear();
+        }
         let facts = self.first.facts.as_ref().map(|(_, f)| f.clone());
         let starting = facts.is_none();
         let facts = facts.flatten();
-        let mut groups: Vec<AnyElement> = Vec::new();
+        let mut groups: Vec<(&'static str, usize, AnyElement)> = Vec::new();
         let ctx = self.first.ctx.clone();
         let (worktree, making) = (self.first.worktree, self.first.making);
         if let Some(say) = self.says(facts.as_ref(), cx) {
-            groups.push(say);
+            if self.keep_n("says", 0).is_some() {
+                groups.push(("says", 0, say));
+            }
         }
-        if !ctx.others.is_empty() && !worktree && !making {
+        let others = (!ctx.others.is_empty() && !worktree && !making)
+            .then(|| self.keep_n("others", ctx.others.len().min(CHATS)))
+            .flatten();
+        if let Some(keep) = others {
             let head = self.fs_head("Working in this folder now".into_any_element(), vec![], cx);
             let rows: Vec<AnyElement> = ctx
                 .others
                 .iter()
-                .take(CHATS)
+                .take(keep)
                 .map(|o| {
                     let id = o.id.clone();
-                    let busy = div()
-                        .text_color(theme.foreground.opacity(0.75))
-                        .child("working")
-                        .into_any_element();
+                    // `.fs-r.busy`: the logo pops and the state word has the light over it.
+                    let busy = crate::motion::sweep(
+                        div(),
+                        SharedString::from(format!("fs-sweep-{}", o.id)),
+                        "working",
+                        pal.ok,
+                        pal.fa,
+                        pal.mu,
+                    );
                     self.fs_row(
                         format!("fs-other-{}", o.id),
-                        crate::shell::provider_mark(&o.cli, &o.name, 15., cx),
+                        super::working::working_logo(
+                            &o.cli,
+                            &o.name,
+                            SharedString::from(format!("fs-pop-{}", o.id)),
+                            cx,
+                        ),
                         o.title.clone(),
-                        false,
+                        Look::Plain,
                         None,
                         Some(busy),
                         if o.at > 0 {
@@ -883,7 +1362,10 @@ impl ChatView {
                         },
                     ))
                 });
-            groups.push(
+            let n = rows.len();
+            groups.push((
+                "others",
+                n,
                 div()
                     .flex()
                     .flex_col()
@@ -891,9 +1373,9 @@ impl ChatView {
                     .children(rows)
                     .child(line)
                     .into_any_element(),
-            );
+            ));
         }
-        if starting {
+        if let Some(keep) = starting.then(|| self.keep_n("pending", 4)).flatten() {
             // Its place is kept while git is read.
             let bar = |w: Length| {
                 div()
@@ -902,14 +1384,17 @@ impl ChatView {
                     .rounded(px(4.))
                     .bg(theme.foreground.opacity(0.09))
             };
-            groups.push(
+            let dens = crate::theme::density(cx);
+            groups.push((
+                "pending",
+                keep,
                 div()
                     .flex()
                     .flex_col()
                     .child(self.fs_head(bar(px(150.).into()).into_any_element(), vec![], cx))
-                    .children([0.46, 0.78, 0.62, 0.70].map(|w| {
+                    .children([0.46, 0.78, 0.62, 0.70].into_iter().take(keep).map(|w| {
                         div()
-                            .h(px(34.))
+                            .h(px(34. * dens))
                             .px(px(17.))
                             .flex()
                             .items_center()
@@ -919,7 +1404,7 @@ impl ChatView {
                             .child(bar(px(20.).into()))
                     }))
                     .into_any_element(),
-            );
+            ));
         }
         if let Some(f) = facts
             .as_ref()
@@ -927,251 +1412,287 @@ impl ChatView {
         {
             let n = f.repos.len();
             let all = self.first.all_repos;
-            let side = (n > SHOWN && !all)
-                .then(|| {
-                    self.fs_button(
-                        "fs-all-repos".into(),
-                        "Show all".into(),
-                        cx,
-                        |this, _, cx| {
-                            this.first.all_repos = true;
-                            cx.notify();
-                        },
+            let total = if all { n } else { n.min(SHOWN) };
+            if let Some(keep) = self.keep_n("repos", total) {
+                let side = (n > SHOWN && !all)
+                    .then(|| {
+                        self.fs_button(
+                            "fs-all-repos".into(),
+                            "Show all".into(),
+                            cx,
+                            |this, _, cx| {
+                                this.first.all_repos = true;
+                                cx.notify();
+                            },
+                        )
+                    })
+                    .into_iter()
+                    .collect();
+                let head = self.fs_head(
+                    format!(
+                        "{n} {} in this folder",
+                        if n == 1 { "repository" } else { "repositories" }
                     )
-                })
-                .into_iter()
-                .collect();
-            let head = self.fs_head(
-                format!(
-                    "{n} {} in this folder",
-                    if n == 1 { "repository" } else { "repositories" }
-                )
-                .into_any_element(),
-                side,
-                cx,
-            );
-            let rows: Vec<AnyElement> = f
-                .repos
-                .iter()
-                .take(if all { n } else { SHOWN })
-                .map(|r| {
-                    let end = (r.changed > 0).then(|| {
-                        div()
-                            .flex()
-                            .gap_1()
-                            .child(format!(
-                                "{} {}",
-                                r.changed,
-                                if r.changed == 1 { "file" } else { "files" }
-                            ))
-                            .child(self.fs_lines(r.added, r.removed, cx))
-                            .into_any_element()
-                    });
-                    let detail = if r.changed > 0 {
-                        r.branch.clone().unwrap_or_else(|| "detached".into())
-                    } else {
-                        r.subject.clone()
-                    };
-                    let to = self.setup.cwd.join(&r.name).to_string_lossy().into_owned();
-                    self.fs_row(
-                        format!("fs-repo-{}", r.name),
-                        icon(Icon::Folder, 14., theme.muted_foreground).into_any_element(),
-                        r.name.clone(),
-                        false,
-                        Some(detail),
-                        end,
-                        if r.time > 0 {
-                            ago(r.time, now)
-                        } else {
-                            String::new()
-                        },
-                        ("Work here", emit(move || ChatViewEvent::MoveTo(to.clone()))),
-                        cx,
-                    )
-                })
-                .collect();
-            groups.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(head)
-                    .children(rows)
                     .into_any_element(),
-            );
+                    side,
+                    cx,
+                );
+                let rows: Vec<AnyElement> = f
+                    .repos
+                    .iter()
+                    .take(keep)
+                    .map(|r| {
+                        let end = (r.changed > 0).then(|| {
+                            div()
+                                .flex()
+                                .gap_1()
+                                .child(format!(
+                                    "{} {}",
+                                    r.changed,
+                                    if r.changed == 1 { "file" } else { "files" }
+                                ))
+                                .child(self.fs_lines(r.added, r.removed, cx))
+                                .into_any_element()
+                        });
+                        let detail = if r.changed > 0 {
+                            r.branch.clone().unwrap_or_else(|| "detached".into())
+                        } else {
+                            r.subject.clone()
+                        };
+                        let to = self.setup.cwd.join(&r.name).to_string_lossy().into_owned();
+                        self.fs_row(
+                            format!("fs-repo-{}", r.name),
+                            icon(Icon::Folder, 14., theme.muted_foreground).into_any_element(),
+                            r.name.clone(),
+                            Look::Repo,
+                            Some(detail),
+                            end,
+                            if r.time > 0 {
+                                ago(r.time, now)
+                            } else {
+                                String::new()
+                            },
+                            ("Work here", emit(move || ChatViewEvent::MoveTo(to.clone()))),
+                            cx,
+                        )
+                    })
+                    .collect();
+                groups.push((
+                    "repos",
+                    keep,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(head)
+                        .children(rows)
+                        .into_any_element(),
+                ));
+            }
         }
         if let Some(f) = facts
             .as_ref()
             .filter(|f| f.kind == "repo" && !f.files.is_empty())
         {
             let all = self.first.all_files;
-            let mut side = Vec::new();
-            if f.files.len() > FILES && !all {
-                let label = if f.changed > f.files.len() {
-                    format!("Show all first {}", f.files.len())
-                } else {
-                    format!("Show all {}", f.files.len())
-                };
-                side.push(
-                    self.fs_button("fs-all-files".into(), label, cx, |this, _, cx| {
-                        this.first.all_files = true;
-                        cx.notify();
-                    }),
+            let total = if all {
+                f.files.len()
+            } else {
+                f.files.len().min(FILES)
+            };
+            if let Some(keep) = self.keep_n("files", total) {
+                let mut side = Vec::new();
+                if f.files.len() > FILES && !all {
+                    let label = if f.changed > f.files.len() {
+                        format!("Show all first {}", f.files.len())
+                    } else {
+                        format!("Show all {}", f.files.len())
+                    };
+                    side.push(
+                        self.fs_button("fs-all-files".into(), label, cx, |this, _, cx| {
+                            this.first.all_files = true;
+                            cx.notify();
+                        }),
+                    );
+                }
+                side.push(self.fs_button(
+                    "fs-review".into(),
+                    "Review".into(),
+                    cx,
+                    |this, w, cx| this.add_text(REVIEW, w, cx),
+                ));
+                side.push(self.fs_button(
+                    "fs-commit".into(),
+                    "Commit".into(),
+                    cx,
+                    |this, w, cx| this.add_text(COMMIT, w, cx),
+                ));
+                let head = self.fs_head(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child("Not committed")
+                        .child(self.fs_lines(f.added, f.removed, cx))
+                        .into_any_element(),
+                    side,
+                    cx,
                 );
+                let rows: Vec<AnyElement> = f
+                    .files
+                    .iter()
+                    .take(keep)
+                    .map(|file| {
+                        let word = status_word(&file.status);
+                        let letter = div()
+                            .id(SharedString::from(format!("fs-let-{}", file.path)))
+                            .tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(word).build(window, cx)
+                            })
+                            .font_family(crate::terminal::mono(cx))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(12.))
+                            .text_color(theme.warning)
+                            .child(file.status.clone())
+                            .into_any_element();
+                        self.fs_row(
+                            format!("fs-file-{}", file.path),
+                            letter,
+                            file.path.clone(),
+                            Look::Mono,
+                            None,
+                            Some(self.fs_lines(file.added, file.removed, cx)),
+                            String::new(),
+                            ("Add to message", Go::Add(file_mention(&file.path))),
+                            cx,
+                        )
+                    })
+                    .collect();
+                groups.push((
+                    "files",
+                    keep,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(head)
+                        .children(rows)
+                        .into_any_element(),
+                ));
             }
-            side.push(
-                self.fs_button("fs-review".into(), "Review".into(), cx, |this, w, cx| {
-                    this.add_text(REVIEW, w, cx)
-                }),
-            );
-            side.push(
-                self.fs_button("fs-commit".into(), "Commit".into(), cx, |this, w, cx| {
-                    this.add_text(COMMIT, w, cx)
-                }),
-            );
-            let head = self.fs_head(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child("Not committed")
-                    .child(self.fs_lines(f.added, f.removed, cx))
-                    .into_any_element(),
-                side,
-                cx,
-            );
-            let rows: Vec<AnyElement> = f
-                .files
-                .iter()
-                .take(if all { f.files.len() } else { FILES })
-                .map(|file| {
-                    let word = status_word(&file.status);
-                    let letter = div()
-                        .id(SharedString::from(format!("fs-let-{}", file.path)))
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(word).build(window, cx)
-                        })
-                        .font_family(crate::terminal::mono(cx))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_size(px(12.))
-                        .text_color(theme.warning)
-                        .child(file.status.clone())
-                        .into_any_element();
-                    self.fs_row(
-                        format!("fs-file-{}", file.path),
-                        letter,
-                        file.path.clone(),
-                        true,
-                        None,
-                        Some(self.fs_lines(file.added, file.removed, cx)),
-                        String::new(),
-                        ("Add to message", Go::Add(file_mention(&file.path))),
-                        cx,
-                    )
-                })
-                .collect();
-            groups.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(head)
-                    .children(rows)
-                    .into_any_element(),
-            );
         }
         if let Some(f) = facts
             .as_ref()
             .filter(|f| f.kind == "repo" && !f.commits.is_empty())
         {
-            let take = if f.files.is_empty() {
+            let total = if f.files.is_empty() {
                 f.commits.len()
             } else {
-                2
+                f.commits.len().min(2)
             };
-            let head = self.fs_head("Latest commits".into_any_element(), vec![], cx);
-            let rows: Vec<AnyElement> = f
-                .commits
-                .iter()
-                .take(take)
-                .map(|c| {
-                    let sha = div()
-                        .font_family(crate::terminal::mono(cx))
-                        .text_size(px(12.))
-                        .child(c.sha.clone())
-                        .into_any_element();
-                    self.fs_row(
-                        format!("fs-commit-{}", c.sha),
-                        icon(Icon::Commit, 14., theme.muted_foreground).into_any_element(),
-                        c.subject.clone(),
-                        false,
-                        None,
-                        Some(sha),
-                        if c.time > 0 {
-                            ago(c.time, now)
-                        } else {
-                            String::new()
-                        },
-                        // Its id only: a subject is text from others and never goes into a prompt.
-                        ("Add to message", Go::Add(format!("{} ", c.sha))),
-                        cx,
-                    )
-                })
-                .collect();
-            groups.push(
+            if let Some(keep) = self.keep_n("commits", total) {
+                let head = self.fs_head("Latest commits".into_any_element(), vec![], cx);
+                let rows: Vec<AnyElement> = f
+                    .commits
+                    .iter()
+                    .take(keep)
+                    .map(|c| {
+                        let sha = div()
+                            .font_family(crate::terminal::mono(cx))
+                            .text_size(px(12.))
+                            .child(c.sha.clone())
+                            .into_any_element();
+                        self.fs_row(
+                            format!("fs-commit-{}", c.sha),
+                            icon(Icon::Commit, 14., theme.muted_foreground).into_any_element(),
+                            c.subject.clone(),
+                            Look::Plain,
+                            None,
+                            Some(sha),
+                            if c.time > 0 {
+                                ago(c.time, now)
+                            } else {
+                                String::new()
+                            },
+                            // Its id only: a subject is text from others and never goes into a
+                            // prompt.
+                            ("Add to message", Go::Add(format!("{} ", c.sha))),
+                            cx,
+                        )
+                    })
+                    .collect();
+                groups.push((
+                    "commits",
+                    keep,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(head)
+                        .children(rows)
+                        .into_any_element(),
+                ));
+            }
+        }
+        let empty = facts
+            .as_ref()
+            .is_some_and(|f| f.kind == "empty")
+            .then(|| self.keep_n("empty", 3))
+            .flatten();
+        if let Some(keep) = empty {
+            let head = self.fs_head("This folder is empty".into_any_element(), vec![], cx);
+            let mut rows = Vec::new();
+            if keep > 0 {
+                rows.push(self.fs_row(
+                    "fs-new-project".into(),
+                    icon(Icon::File, 14., theme.muted_foreground).into_any_element(),
+                    "Set up a new project".into(),
+                    Look::Plain,
+                    Some("Say what it should do; the stack is picked with you".into()),
+                    None,
+                    String::new(),
+                    ("Add to message", Go::Add(NEW_PROJECT.into())),
+                    cx,
+                ));
+            }
+            if keep > 1 {
+                rows.push(self.fs_row(
+                    "fs-clone".into(),
+                    icon(Icon::Branch, 14., theme.muted_foreground).into_any_element(),
+                    "Clone a repository…".into(),
+                    Look::Plain,
+                    Some("As a project of its own".into()),
+                    None,
+                    String::new(),
+                    ("Open", emit(|| ChatViewEvent::CloneRepo)),
+                    cx,
+                ));
+            }
+            if keep > 2 {
+                rows.push(self.fs_row(
+                    "fs-other-folder".into(),
+                    icon(Icon::Folder, 14., theme.muted_foreground).into_any_element(),
+                    "Choose another folder…".into(),
+                    Look::Plain,
+                    None,
+                    None,
+                    String::new(),
+                    ("Open", emit(|| ChatViewEvent::ChooseFolder)),
+                    cx,
+                ));
+            }
+            groups.push((
+                "empty",
+                keep,
                 div()
                     .flex()
                     .flex_col()
                     .child(head)
                     .children(rows)
                     .into_any_element(),
-            );
+            ));
         }
-        if facts.as_ref().is_some_and(|f| f.kind == "empty") {
-            let head = self.fs_head("This folder is empty".into_any_element(), vec![], cx);
-            let row = self.fs_row(
-                "fs-new-project".into(),
-                icon(Icon::File, 14., theme.muted_foreground).into_any_element(),
-                "Set up a new project".into(),
-                false,
-                Some("Say what it should do; the stack is picked with you".into()),
-                None,
-                String::new(),
-                ("Add to message", Go::Add(NEW_PROJECT.into())),
-                cx,
-            );
-            let clone = self.fs_row(
-                "fs-clone".into(),
-                icon(Icon::Branch, 14., theme.muted_foreground).into_any_element(),
-                "Clone a repository…".into(),
-                false,
-                Some("As a project of its own".into()),
-                None,
-                String::new(),
-                ("Open", emit(|| ChatViewEvent::CloneRepo)),
-                cx,
-            );
-            let other = self.fs_row(
-                "fs-other-folder".into(),
-                icon(Icon::Folder, 14., theme.muted_foreground).into_any_element(),
-                "Choose another folder…".into(),
-                false,
-                None,
-                None,
-                String::new(),
-                ("Open", emit(|| ChatViewEvent::ChooseFolder)),
-                cx,
-            );
-            groups.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(head)
-                    .child(row)
-                    .child(clone)
-                    .child(other)
-                    .into_any_element(),
-            );
-        }
-        if !ctx.earlier.is_empty() {
+        let earlier = (!ctx.earlier.is_empty())
+            .then(|| self.keep_n("earlier", ctx.earlier.len().min(CHATS)))
+            .flatten();
+        if let Some(keep) = earlier {
             let ws = ctx.ws_id.clone();
             let side = vec![self.fs_button(
                 "fs-all-chats".into(),
@@ -1183,14 +1704,14 @@ impl ChatView {
             let rows: Vec<AnyElement> = ctx
                 .earlier
                 .iter()
-                .take(CHATS)
+                .take(keep)
                 .map(|h| {
                     let (ws, id) = (ctx.ws_id.clone(), h.id.clone());
                     self.fs_row(
                         format!("fs-earlier-{}", h.id),
                         crate::shell::provider_mark(&h.cli, &h.name, 15., cx),
                         h.title.clone(),
-                        false,
+                        Look::Plain,
                         None,
                         None,
                         ago(h.at, now),
@@ -1202,20 +1723,63 @@ impl ChatView {
                     )
                 })
                 .collect();
-            groups.push(
+            groups.push((
+                "earlier",
+                keep,
                 div()
                     .flex()
                     .flex_col()
                     .child(head)
                     .children(rows)
                     .into_any_element(),
-            );
+            ));
         }
         let starters = starters_for(facts.as_ref());
-        if !starters.is_empty() && !starting {
+        if !starters.is_empty() && !starting && self.keep_n("starters", 0).is_some() {
             // Typing: the starters step aside.
-            let typing = !self.composer.read(cx).value().trim().is_empty();
-            groups.push(
+            let typing = self.fs_typing(cx);
+            let (mu, fg) = (pal.mu, theme.foreground);
+            let buttons: Vec<AnyElement> = starters
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let text = s.text;
+                    // Hidden while typing: no stop for the keyboard either.
+                    let focus = if typing { None } else { self.fs_key(cx).0 };
+                    div()
+                        .id(SharedString::from(format!("fs-st-{i}")))
+                        .a11y_button(s.label)
+                        .when_some(focus, |d, f| {
+                            d.track_focus(&f)
+                                .on_mouse_down(MouseButton::Left, keep_focus)
+                        })
+                        // `.fs-start button:focus-visible`: as on hover.
+                        .focus_visible(move |st| {
+                            st.bg(fg.opacity(0.055)).text_color(fg).shadow(ring(mu))
+                        })
+                        .py(px(5.))
+                        .px(px(8.))
+                        .rounded(px(7.))
+                        .text_size(px(13.))
+                        .text_color(theme.muted_foreground)
+                        .cursor_pointer()
+                        .hover(|d| {
+                            d.bg(theme.foreground.opacity(0.055))
+                                .text_color(theme.foreground)
+                        })
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+                        })
+                        .child(s.label)
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.add_text(text, window, cx)),
+                        )
+                        .into_any_element()
+                })
+                .collect();
+            groups.push((
+                "starters",
+                0,
                 div()
                     .id("fs-start")
                     .role(Role::Group)
@@ -1226,40 +1790,24 @@ impl ChatView {
                     .gap_x(px(4.))
                     .gap_y(px(2.))
                     .when(typing, |d| d.invisible())
-                    .children(starters.iter().enumerate().map(|(i, s)| {
-                        let text = s.text;
-                        div()
-                            .id(SharedString::from(format!("fs-st-{i}")))
-                            .a11y_button(s.label)
-                            .py(px(5.))
-                            .px(px(8.))
-                            .rounded(px(7.))
-                            .text_size(px(13.))
-                            .text_color(theme.muted_foreground)
-                            .cursor_pointer()
-                            .hover(|d| {
-                                d.bg(theme.foreground.opacity(0.055))
-                                    .text_color(theme.foreground)
-                            })
-                            .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
-                            })
-                            .child(s.label)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.add_text(text, window, cx)
-                            }))
-                    }))
+                    .children(buttons)
                     .into_any_element(),
-            );
+            ));
         }
-        // Groups apart by one inset hairline.
+        // Groups apart by one inset hairline. Each is measured with its rows for the fit.
         let n = groups.len();
+        let ghost = self.first.ghost;
+        let heights = self.first.heights.clone();
+        let me = cx.entity_id();
         div()
             .w_full()
             .max_w(px(CHAT_COL))
             .flex()
             .flex_col()
-            .children(groups.into_iter().enumerate().map(|(i, g)| {
+            .children(groups.into_iter().enumerate().map(|(i, (key, shown, g))| {
+                let heights = heights.clone();
+                // The hairline's 10px over the group counts as the group's.
+                let over = if i > 0 { 10. } else { 0. };
                 div()
                     .relative()
                     .when(i > 0, |d| {
@@ -1274,6 +1822,23 @@ impl ChatView {
                         )
                     })
                     .child(g)
+                    .when(!ghost, |d| {
+                        d.child(
+                            canvas(
+                                move |b, _, cx| {
+                                    let h = f32::from(b.size.height) + over;
+                                    let mut map = heights.borrow_mut();
+                                    let was = map.insert(key, (h, shown));
+                                    if was.is_none_or(|(w, s)| (w - h).abs() > 0.5 || s != shown) {
+                                        cx.defer(move |cx| cx.notify(me));
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                    })
                     .into_any_element()
             }))
             .when(n == 0, |d| d.min_h(px(1.)))
@@ -1310,6 +1875,24 @@ mod tests {
         assert_eq!(file_mention("src/a.ts"), "@src/a.ts ");
         assert_eq!(file_mention("my file.ts"), "\"my file.ts\" ");
         assert_eq!(status_word("?"), "New");
+    }
+
+    #[test]
+    fn a_low_pane_drops_rows_from_the_end() {
+        let g = |fixed: f32, rows: usize| GroupFit { fixed, rows };
+        // Room for everything: all of it.
+        let groups = [g(28., 3), g(48., 2), g(30., 0)];
+        assert_eq!(fit_rows(&groups, 34., 1000.), [Some(3), Some(2), Some(0)]);
+        // 28+102 + 48+68 + 30 = 276. 20px short: the starters (no rows) go whole.
+        assert_eq!(fit_rows(&groups, 34., 256.), [Some(3), Some(2), None]);
+        // 40px short: the starters, then one row of the group before.
+        assert_eq!(fit_rows(&groups, 34., 236.), [Some(3), Some(1), None]);
+        // A group left with no row goes, head and all.
+        assert_eq!(fit_rows(&groups, 34., 196.), [Some(3), None, None]);
+        assert_eq!(fit_rows(&groups, 34., 100.), [Some(2), None, None]);
+        // Nothing fits: nothing is drawn.
+        assert_eq!(fit_rows(&groups, 34., 0.), [None, None, None]);
+        assert!(fit_rows(&[], 34., 0.).is_empty());
     }
 
     #[test]

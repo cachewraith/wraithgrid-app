@@ -157,6 +157,8 @@ pub enum ChatViewEvent {
     OpenProject(String),
     Reveal(String),
     SendInWorktree(String),
+    /// "<CLI> did not start" → "Choose its path…": Settings → Agent CLIs (#237).
+    ChooseCliPath,
     /// Fork this chat from a reply (None: from its end) into a new chat (`forkChat`).
     Fork(Option<String>),
     /// Read this answer aloud, or stop it (`<pane>:<item>`, its markdown).
@@ -941,7 +943,11 @@ impl ChatView {
                 self.stop(cx);
                 true
             }
-            "up" | "down" if !self.popover_open() => self.history_key(key == "up", window, cx),
+            // ↓ in an empty box on the first screen goes into its rows (#237).
+            "up" | "down" if !self.popover_open() => {
+                self.history_key(key == "up", window, cx)
+                    || (key == "down" && self.first_rows_focus(window, cx))
+            }
             _ => false,
         }
     }
@@ -1306,6 +1312,8 @@ impl ChatView {
                 }
             }
         }
+        // The first screen's rows fade while the box glides down (#237).
+        self.first_leave(cx);
         // Reply quotes go first, as markdown blockquotes (#164); handed-in reports after.
         let text = self.x.take_message(&typed);
         if self.send_in_worktree(&text, window, cx) {
@@ -1787,6 +1795,7 @@ impl Render for ChatView {
             // A new chat (`first.css`): the box a fifth down, the folder over it, rows under.
             self.first_screen(root, footer, window, cx)
         } else {
+            let (footer, ghost) = self.first_glide(footer, window, cx);
             root.child(
                 div()
                     .relative()
@@ -1814,6 +1823,7 @@ impl Render for ChatView {
                     .children(self.saved_note(cx))
                     .children(find),
             )
+            .children(ghost)
             .child(footer)
         };
         let main = root
@@ -1937,7 +1947,9 @@ impl ChatView {
                     }
                 })
         };
-        if let Some(stop) = &self.exit {
+        // The first screen says it itself ("<CLI> did not start", #237).
+        let first = self.thread.items.is_empty();
+        if let Some(stop) = self.exit.as_ref().filter(|s| !(first && s.spawn_error)) {
             let ported = chat_adapter_for(&self.setup.cli).is_some();
             let text = if stop.spawn_error {
                 stop.message

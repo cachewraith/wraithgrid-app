@@ -849,7 +849,8 @@ impl Shell {
                 | ChatViewEvent::Reopen(..)
                 | ChatViewEvent::OpenProject(_)
                 | ChatViewEvent::Reveal(_)
-                | ChatViewEvent::SendInWorktree(_)) => this.first_event(&pane_id, e, window, cx),
+                | ChatViewEvent::SendInWorktree(_)
+                | ChatViewEvent::ChooseCliPath) => this.first_event(&pane_id, e, window, cx),
                 ChatViewEvent::Fork(reply) => {
                     this.fork_chat(&pane_id, reply.as_deref(), cx);
                 }
