@@ -640,6 +640,7 @@ impl Shell {
             return;
         }
         self.store.update(change);
+        crate::runtime::keep_cli_paths(self.store.get());
         *self.owners.lock().unwrap() = pane_owners(self.store.get());
         if let Some(view) = self.scheduled_view.clone() {
             let config = self.store.get().clone();
@@ -712,26 +713,9 @@ impl Shell {
                 os: Os::current(),
             });
         pane_env.insert("WRAITHGRID_PANE".into(), pane.id.clone());
+        crate::runtime::keep_cli_paths(&config);
         let setup = ChatSetup {
             cli: cli.as_str().into(),
-            // Settings' path for the CLI, as `resolveSpawn` picks it; else found on PATH.
-            program: if cli == AgentCli::Claude {
-                crate::mods_glue::claude_binary(&config, &env)
-            } else {
-                config
-                    .settings
-                    .cli_paths
-                    .iter()
-                    .find(|(c, p)| *c == cli && !p.trim().is_empty())
-                    .map(|(_, p)| wraithgrid_core::paths::resolve_user_path(p.trim(), &home))
-                    .or_else(|| {
-                        wraithgrid_core::platform::find_on_path(
-                            cli.spec().bin,
-                            |k| env.get(k).cloned(),
-                            Os::current(),
-                        )
-                    })
-            },
             cwd: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home),
             env: pane_env,
             config_dir: account
@@ -1976,7 +1960,7 @@ impl Shell {
                                     os: Os::current(),
                                 },
                             );
-                            let o = std::process::Command::new(program)
+                            let o = wraithgrid_process::background(program)
                                 .args(flow.status)
                                 .current_dir(&home)
                                 .env_clear()
@@ -2413,8 +2397,7 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.git_heads != heads {
-                    this.git_heads = heads;
+                if git_button::merge_heads(&mut this.git_heads, heads, this.store.get()) {
                     this.refresh_chat_later(cx);
                     cx.notify();
                 }
@@ -2567,7 +2550,7 @@ impl Shell {
                                 if let Err(e) = std::process::Command::new(sh).args(args).spawn() {
                                     eprintln!("[wraithgrid] update: relaunch: {e}");
                                 }
-                                return Ok(());
+                                return Ok(None);
                             }
                             let appimage =
                                 std::env::var("APPIMAGE").ok().map(std::path::PathBuf::from);
@@ -2594,18 +2577,20 @@ impl Shell {
                                     None => Err(update::MANUAL.to_string()),
                                 },
                             };
-                            if installed.is_ok() && kind != update::PackageKind::Nsis {
-                                // Agents stay in the host; the new version reattaches to them.
-                                host.detach();
-                                let relaunch = appimage
-                                    .unwrap_or_else(|| std::env::current_exe().unwrap_or_default());
-                                let _ = std::process::Command::new(relaunch).spawn();
-                            }
-                            installed
+                            installed.map(|()| {
+                                (kind != update::PackageKind::Nsis).then(|| {
+                                    // Agents stay in the host; the new version reattaches to
+                                    // them.
+                                    host.detach();
+                                    appimage.unwrap_or_else(|| {
+                                        std::env::current_exe().unwrap_or_default()
+                                    })
+                                })
+                            })
                         })
                         .await;
                     let _ = this.update(cx, |this, cx| match result {
-                        Ok(()) => cx.quit(),
+                        Ok(relaunch) => this.quit_after_chats(relaunch, cx),
                         Err(error) => {
                             this.update = UpdateState::Failed { release, error };
                             cx.notify();
@@ -2948,6 +2933,50 @@ impl Shell {
         .detach();
     }
 
+    /// Ends the chat CLIs whose tools would outlive the app (agy, #267): what to wait for, off
+    /// the UI thread, before it quits.
+    fn stop_chats_for_quit(&mut self, cx: &mut Context<Self>) -> Vec<Box<dyn FnOnce() + Send>> {
+        let chats: Vec<_> = self.chats.values().cloned().collect();
+        let mut waits: Vec<_> = chats
+            .iter()
+            .flat_map(|c| c.update(cx, |c, cx| c.stop_for_quit(cx)))
+            .collect();
+        // Those closed just before may still be ending.
+        waits.extend(wraithgrid_chat::ChatSession::ending_for_quit());
+        waits
+    }
+
+    /// Quits with nothing else left to do but that, then opens `relaunch` (the updated app).
+    pub fn quit_after_chats(
+        &mut self,
+        relaunch: Option<std::path::PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let waits = self.stop_chats_for_quit(cx);
+        // Last, and with this app's claim given up: the new one would find it and exit.
+        let open = move || {
+            if let Some(app) = relaunch {
+                crate::runtime::release_instance(&wraithgrid_core::paths::current_user_data_dir());
+                if let Err(e) = std::process::Command::new(app).spawn() {
+                    eprintln!("[wraithgrid] update: relaunch: {e}");
+                }
+            }
+        };
+        if waits.is_empty() {
+            open();
+            return cx.quit();
+        }
+        cx.spawn(async move |_, cx| {
+            cx.background_spawn(async move {
+                waits.into_iter().for_each(|w| w());
+                open();
+            })
+            .await;
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    }
+
     /// Saves, then leaves the agents to the host (`keep`) or stops them all, and quits.
     fn quit(&mut self, keep: bool, cx: &mut Context<Self>) {
         self.tray = None;
@@ -2958,6 +2987,7 @@ impl Shell {
         }
         self.flush();
         self.flush_chats(cx);
+        let waits = self.stop_chats_for_quit(cx);
         let host = self.host.clone();
         // A machine's agents keep running there either way.
         let remotes: Vec<_> = self.remotes.drain().map(|(_, (_, r))| r).collect();
@@ -2971,6 +3001,7 @@ impl Shell {
                 for r in remotes {
                     r.detach();
                 }
+                waits.into_iter().for_each(|w| w());
             })
             .await;
             cx.update(|cx| cx.quit());
@@ -2987,9 +3018,20 @@ impl Shell {
             return;
         }
         if let Some(pane_id) = self.focused.clone() {
-            // A new pane has no view until it is drawn: focus it on the next frame.
+            // A new pane has no view until it is drawn: it is focused on the frame after. Until
+            // then no pane has the keyboard: the one that had it would be the focused one again.
+            let drawn = self.terminals.contains_key(&pane_id) || self.chats.contains_key(&pane_id);
+            if !drawn {
+                window.blur(cx);
+            }
             cx.on_next_frame(window, move |this, window, cx| {
-                this.focus_pane_view(&pane_id, window, cx)
+                if drawn {
+                    return this.focus_pane_view(&pane_id, window, cx);
+                }
+                cx.notify();
+                cx.on_next_frame(window, move |this, window, cx| {
+                    this.focus_pane_view(&pane_id, window, cx)
+                });
             });
         }
         cx.notify();
@@ -3415,10 +3457,7 @@ impl Shell {
         // Dropping the view stops its dev server.
         self.previews.remove(pane_id);
         if let Some(chat) = self.chats.remove(pane_id) {
-            chat.update(cx, |c, _| {
-                c.save();
-                c.stop_session();
-            });
+            chat.update(cx, |c, _| c.close());
         }
         let views = wraithgrid_core::paths::current_user_data_dir().join("chats");
         let mut forget: Vec<String> = vec![];

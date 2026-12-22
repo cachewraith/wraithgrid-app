@@ -3,8 +3,9 @@
 //! (tests/fixtures/agy-chat.ndjson, agy-denied.ndjson): input is
 //! `{"event":"user","message":{…}}` (text only); output is `init`, `step_update` (one per step:
 //! user_input, agent_response with `text_delta`, tool with `tool_info`) and `result`. Over the
-//! pipe agy can't ask before a tool (it refuses it and lists it in `denied_actions`), can't stop
-//! a turn (no event for it, SIGINT is ignored) and can't switch model or mode: the view
+//! pipe agy (up to 1.6.1) can't ask before a tool (it refuses it, ends the turn and lists it in
+//! `denied_actions`; [`crate::agy_rules`] allows it afterwards), can't stop a turn (no event for
+//! it, SIGINT is ignored: its process is ended) and can't switch model or mode: the view
 //! restarts it for those, resuming by `--conversation <id>` (the `controls` event says so).
 
 use std::collections::{BTreeSet, HashMap};
@@ -14,12 +15,14 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::adapter::{ArgsOptions, ChatAdapter, Decoded, ListModels};
+use crate::agy_rules;
 use crate::attach::image_files;
 use crate::claude::ToolDescription;
 use crate::json::{get, js_string, now_ms, random_token, s, to_base36};
 use crate::types::{
     clip, ApprovalDecision, ChatAnswers, ChatControls, ChatEvent, ChatImage, ChatMode, ChatModel,
-    LiveControls, NoticeLevel, ToolKind, ToolPreview, TurnUsage, CHAT_EFFORTS, CLIP_MAX,
+    DeniedAction, LiveControls, NoticeLevel, ToolKind, ToolPreview, TurnUsage, CHAT_EFFORTS,
+    CLIP_MAX,
 };
 
 /// The modes agy has (`--mode`, `--dangerously-skip-permissions`); auto depends on the plan.
@@ -189,6 +192,17 @@ pub fn usage_of(u: &Value, model: Option<&str>) -> Option<TurnUsage> {
     })
 }
 
+/// A tool step that ended.
+struct Ended {
+    id: String,
+    /// The permission it needs, as `denied_actions` names it.
+    action: &'static str,
+    /// Neither output nor error.
+    silent: bool,
+    kind: ToolKind,
+    target: String,
+}
+
 /// The agy adapter for one process.
 pub struct AgyAdapter {
     /// Step ids are this process's own: a view can hold several processes' turns.
@@ -202,6 +216,9 @@ pub struct AgyAdapter {
     /// Project memory, put ahead of the first message of a new conversation (agy has no
     /// system prompt option); taken when sent.
     memory: Option<String>,
+    /// The tool steps that ended since the model last spoke: a refusal ends the turn, so what
+    /// was refused is among them.
+    batch: Vec<Ended>,
 }
 
 impl Default for AgyAdapter {
@@ -218,6 +235,7 @@ impl AgyAdapter {
             taken: 0,
             model: None,
             memory: None,
+            batch: Vec::new(),
         }
     }
 
@@ -238,6 +256,8 @@ impl AgyAdapter {
                 }
             }
             "agent_response" | "notify_user" => {
+                // A refusal ends the turn: with the model going on, what came before ran.
+                self.batch.clear();
                 if !delta.is_empty() {
                     push.push(ChatEvent::Text {
                         id,
@@ -253,6 +273,23 @@ impl AgyAdapter {
                 let info = get(st, "tool_info");
                 let name = or(s(info, "name"), s(st, "tool_name"));
                 let d = describe_agy_tool(name, get(info, "parameters"));
+                let output = or(s(info, "output"), s(st, "error"));
+                if state != "ACTIVE" {
+                    let action = agy_rules::action_of(name).or(match d.kind {
+                        ToolKind::Edit => Some("write_file"),
+                        ToolKind::Read | ToolKind::Search => Some("read_file"),
+                        _ => None,
+                    });
+                    if let Some(action) = action {
+                        self.batch.push(Ended {
+                            id: id.clone(),
+                            action,
+                            silent: state == "DONE" && output.is_empty(),
+                            kind: d.kind,
+                            target: d.subtitle.clone(),
+                        });
+                    }
+                }
                 push.push(ChatEvent::Tool {
                     id: id.clone(),
                     name: name.to_string(),
@@ -263,7 +300,7 @@ impl AgyAdapter {
                 if state != "ACTIVE" {
                     push.push(ChatEvent::ToolResult {
                         id,
-                        output: clip(or(s(info, "output"), s(st, "error")), CLIP_MAX),
+                        output: clip(output, CLIP_MAX),
                         is_error: state != "DONE",
                     });
                 }
@@ -289,6 +326,85 @@ impl AgyAdapter {
         }
     }
 
+    /// `denied_actions` names only the kind of action (`command`) and the tool, not what it was
+    /// for: that comes from the turn's last steps. A refused command ends without output, as
+    /// none that ran does. An edit that worked is silent too, so another kind of action is only
+    /// known by being the one step of its kind; else it is listed without a rule.
+    fn denied(&mut self, list: &Value, push: &mut Vec<ChatEvent>) {
+        let steps = std::mem::take(&mut self.batch);
+        let mut names: Vec<String> = Vec::new();
+        let mut kinds: Vec<&str> = Vec::new();
+        let mut actions: Vec<DeniedAction> = Vec::new();
+        for d in list.as_array().into_iter().flatten() {
+            let action = s(d, "action");
+            let name = or(s(d, "display_name"), action);
+            let name: String = name
+                .chars()
+                .filter(|c| !c.is_control() && !agy_rules::deceptive(*c))
+                .take(60)
+                .collect();
+            if name.is_empty() {
+                continue;
+            }
+            if !names.contains(&name) {
+                names.push(name.clone());
+            }
+            if kinds.contains(&action) {
+                continue;
+            }
+            kinds.push(action);
+            let of_kind: Vec<&Ended> = steps.iter().filter(|e| e.action == action).collect();
+            let refused: Vec<&Ended> = match action {
+                "command" => of_kind.iter().copied().filter(|e| e.silent).collect(),
+                _ if of_kind.len() == 1 && of_kind[0].silent => of_kind.clone(),
+                _ => Vec::new(),
+            };
+            for e in &refused {
+                push.push(ChatEvent::ToolResult {
+                    id: e.id.clone(),
+                    output: "Skipped: agy can't ask for approval in a chat.".into(),
+                    is_error: true,
+                });
+                let rule = agy_rules::rule_for(action, &e.target);
+                let denied = DeniedAction {
+                    name: name.clone(),
+                    kind: e.kind,
+                    target: e.target.clone(),
+                    why_not: rule.as_ref().err().map(|w| w.to_string()),
+                    rule: rule.ok(),
+                };
+                if !actions.contains(&denied) {
+                    actions.push(denied);
+                }
+            }
+            if refused.is_empty() {
+                let why = if of_kind.is_empty() {
+                    agy_rules::UNSAID
+                } else {
+                    agy_rules::UNSURE
+                };
+                actions.push(DeniedAction {
+                    name,
+                    kind: of_kind.first().map_or(ToolKind::Other, |e| e.kind),
+                    target: String::new(),
+                    rule: None,
+                    why_not: Some(why.into()),
+                });
+            }
+        }
+        if actions.is_empty() {
+            return;
+        }
+        push.push(ChatEvent::Notice {
+            level: NoticeLevel::Error,
+            text: format!(
+                "agy can't ask for approval in a chat, so it skipped: {}.",
+                names.join(", ")
+            ),
+        });
+        push.push(ChatEvent::Denied { actions });
+    }
+
     fn result(&mut self, msg: &Value, push: &mut Vec<ChatEvent>) {
         let r = get(msg, "result");
         let failed = s(r, "status") != "SUCCESS";
@@ -300,24 +416,7 @@ impl AgyAdapter {
                     .into(),
             });
         }
-        let mut denied: Vec<&str> = Vec::new();
-        if let Value::Array(list) = get(r, "denied_actions") {
-            for d in list.iter().filter(|d| d.is_object()) {
-                let name = or(s(d, "display_name"), s(d, "action"));
-                if !name.is_empty() && !denied.contains(&name) {
-                    denied.push(name);
-                }
-            }
-        }
-        if !denied.is_empty() {
-            push.push(ChatEvent::Notice {
-                level: NoticeLevel::Error,
-                text: format!(
-                    "agy can't ask for approval in a chat, so it skipped: {}. Pick Full access in the mode menu, or allow it under permissions.allow in agy's settings.json.",
-                    denied.join(", ")
-                ),
-            });
-        }
+        self.denied(get(r, "denied_actions"), push);
         push.push(ChatEvent::TurnEnd {
             cost_usd: None,
             // Math.round: halves go up.
@@ -369,6 +468,12 @@ impl ChatAdapter for AgyAdapter {
             }
         }
         args.extend(mode_args(self.mode).iter().map(|a| a.to_string()));
+        if o.own_server {
+            args.push("--no-server".into());
+        }
+        if let Some(settings) = agy_rules::settings_arg(&o.allow) {
+            args.extend(["--settings".into(), settings]);
+        }
         args
     }
 
@@ -398,6 +503,10 @@ impl ChatAdapter for AgyAdapter {
             .collect::<Vec<_>>()
             .join("\n\n");
         Some(json!({ "event": "user", "message": { "role": "user", "content": content } }))
+    }
+
+    fn interrupts_live(&self) -> bool {
+        false
     }
 
     /// Nothing of these goes over agy's pipe: the view restarts it instead.

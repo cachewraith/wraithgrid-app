@@ -48,9 +48,12 @@ fn image_type(f: ImageFormat) -> Option<ChatImageType> {
 mod accounts;
 mod announce;
 mod attachments;
+mod box_fold;
 mod cards;
 pub(crate) use cards::step_verb;
 pub(crate) use ic::tool_icon;
+pub(crate) use steps::in_running_turn;
+mod denied;
 mod drafts;
 mod export;
 mod extras;
@@ -69,8 +72,10 @@ pub mod prefs;
 mod quotes;
 mod rewind;
 mod script;
+mod sent;
 mod side;
 mod steps;
+mod stopping;
 mod stream;
 mod timeline;
 mod transcript;
@@ -97,7 +102,6 @@ const SAVE_DELAY: Duration = Duration::from_millis(800);
 #[derive(Clone)]
 pub struct ChatSetup {
     pub cli: String,
-    pub program: Option<PathBuf>,
     pub cwd: PathBuf,
     pub env: std::collections::BTreeMap<String, String>,
     pub config_dir: Option<PathBuf>,
@@ -243,6 +247,8 @@ pub struct ChatView {
     exit: Option<Stopped>,
     composer: Entity<TextareaState>,
     markdown: HashMap<String, Entity<TextViewState>>,
+    /// Sent messages' Markdown (#271).
+    sent_md: sent::SentCache,
     views_dir: PathBuf,
     /// The transcript, virtualized: only rows in view (and a screen around) are laid out,
     /// so a 1000-message chat costs what a short one does. Entry `items.len()` is the tail
@@ -269,6 +275,7 @@ pub struct ChatView {
     geo: place::Geo,
     /// A pane in the grid that isn't the one in use: its empty box is one row (`refresh.css`).
     idle_pane: bool,
+    box_fold: box_fold::BoxFold,
     /// Messages sent while a turn runs that wait for its end (`whileWorking`).
     waiting: waiting::WaitQueue,
     /// The model picker's family tab (`ModelTabs`), while it is open.
@@ -322,6 +329,10 @@ pub struct ChatView {
     ann: announce::Announcer,
     /// The answer being written, a word at a time (`stream.rs`, #240).
     pacer: stream::Pacer,
+    /// What agy may do in this chat beyond its settings (`denied.rs`, #264).
+    access: denied::Access,
+    /// Stop for a CLI whose process has to be ended (`stopping.rs`, #267).
+    halt: stopping::Stopping,
     _events: Option<Task<()>>,
     _save: Option<Task<()>>,
     _files: Option<Task<()>>,
@@ -378,6 +389,7 @@ impl ChatView {
             exit: None,
             composer,
             markdown: HashMap::new(),
+            sent_md: Default::default(),
             views_dir,
             list,
             list_head: None,
@@ -390,6 +402,7 @@ impl ChatView {
             box_w: Default::default(),
             geo: Default::default(),
             idle_pane: false,
+            box_fold: Default::default(),
             waiting: Default::default(),
             model_tab: None,
             plan: steps::StepPlan::default(),
@@ -418,6 +431,8 @@ impl ChatView {
             mem: memory::MemoryUi::default(),
             ann: Default::default(),
             pacer: Default::default(),
+            access: Default::default(),
+            halt: Default::default(),
             _events: None,
             _save: None,
             _files: None,
@@ -546,23 +561,15 @@ impl ChatView {
                 self.setup.cli
             )
         })?;
-        // Not found when the view was made (the login-shell PATH may not have been in yet):
-        // look again with the PATH as it is now.
-        if self.setup.program.is_none() {
-            let env = crate::runtime::spawn_env_now();
-            let bin = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
-                .map_or(self.setup.cli.as_str(), |c| c.spec().bin);
-            self.setup.program = wraithgrid_core::platform::find_on_path(
-                bin,
-                |k| env.get(k).cloned(),
-                wraithgrid_core::pane_env::Os::current(),
-            );
+        // Looked up on every start, so "Try again" sees a path or an install made since.
+        let cli = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+            .ok_or_else(|| format!("Unknown CLI: {}", self.setup.cli))?;
+        let program = crate::runtime::chat_program(cli, &mut self.setup.env)?;
+        if self.asks_first(&program, cx) {
+            return Ok(());
         }
+        self.halt.restart = false;
         let s = &self.setup;
-        let program = s
-            .program
-            .clone()
-            .ok_or_else(|| format!("{} was not found on PATH. Set its path in Settings.", s.cli))?;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
         // Codex reads the project's CLAUDE.md when it has no AGENTS.md, as its terminals do.
         if let Some(cli) = wraithgrid_core::agent_cli::AgentCli::parse(&s.cli) {
@@ -582,6 +589,8 @@ impl ChatView {
             mode: s.mode,
             memory: None,
             memory_file: None,
+            allow: self.access.allow(),
+            own_server: denied::own_server(s, &launch.program),
         };
         // Project memory (Settings → Chat): claude takes it on every start (its system prompt
         // is the process's), codex and agy only for a new conversation (the adapters decide).
@@ -655,6 +664,7 @@ impl ChatView {
             _ => {}
         }
         let before = (self.thread.session_id.clone(), self.thread.status());
+        let was_busy = self.thread.busy;
         self.thread.update(e, now_ms());
         if self.thread.session_id != before.0 {
             if let Some(id) = self.thread.session_id.clone() {
@@ -666,7 +676,13 @@ impl ChatView {
         }
         if let ChatEvent::TurnEnd { error, .. } = e {
             self.learned(error.as_deref(), cx);
-            self.turn_end_waiting(cx);
+        }
+        // After the turn's own end, which comes before the chat is idle.
+        if waiting::became_idle(was_busy, &self.thread) {
+            self.went_idle(cx);
+        }
+        if matches!(e, ChatEvent::Denied { .. }) {
+            denied::ask_support(self, cx);
         }
         if matches!(e, ChatEvent::Capabilities { .. }) {
             self.report_models(cx);
@@ -1123,17 +1139,17 @@ impl ChatView {
     }
 
     /// The CLI couldn't switch over its pipe (agy, #41): an idle chat restarts with the new
-    /// choice and resumes its conversation.
+    /// choice and resumes its conversation, a busy one when its turn ends.
     fn restart_if_idle(&mut self, cx: &mut Context<Self>) {
-        if self
-            .session
-            .as_ref()
-            .is_some_and(|s| s.is_running() && !s.is_busy())
-        {
-            if let Some(s) = self.session.take() {
-                s.stop();
+        match stopping::apply_choice(self.session.as_ref()) {
+            stopping::Apply::Now => {
+                if let Some(s) = self.session.take() {
+                    s.stop();
+                }
+                self.start_or_report(cx);
             }
-            self.start_or_report(cx);
+            stopping::Apply::AtTurnEnd => self.halt.restart = true,
+            stopping::Apply::Later => {}
         }
     }
 
@@ -1178,6 +1194,12 @@ impl ChatView {
         if live == Some(false) {
             self.restart_if_idle(cx);
         }
+        // Full access here is for this chat; leaving it is for its side chat too (#264).
+        if mode != ChatMode::BypassPermissions {
+            if let Some((side, _)) = &self.side {
+                side.update(cx, |s, cx| s.leave_full_access(mode, cx));
+            }
+        }
         self.emit_choices(cx);
         cx.notify();
     }
@@ -1188,11 +1210,13 @@ impl ChatView {
         self.x.close_later();
         match name {
             "new" | "clear" => {
+                self.halt.cancel();
                 if let Some(s) = self.session.take() {
                     s.stop();
                 }
                 self.thread = ChatThread::new();
                 self.setup.session_id = None;
+                self.access = Default::default();
                 self.markdown.clear();
                 // Ids start over with the new thread: nothing kept by id may carry over.
                 self.x.sent.clear();
@@ -1203,7 +1227,7 @@ impl ChatView {
                 self.find = find::FindBox::default();
                 self.exit = None;
                 self.error = None;
-                self.waiting.clear();
+                self.waiting.hold();
                 self.schedule_save(cx);
                 self.start_or_report(cx);
             }
@@ -1244,10 +1268,23 @@ impl ChatView {
             .add_handoff(text, messages, from_cli, to_cli, divider);
         let running = self.session.as_ref().is_some_and(|s| s.is_running());
         if running || self.start_or_report(cx) {
+            self.thread.busy = true;
+            self.thread.turn_started_at = Some(now_ms());
             if let Some(session) = &self.session {
                 session.send(text, &[], &[]);
-                self.thread.busy = true;
-                self.thread.turn_started_at = Some(now_ms());
+            } else {
+                // agy is asked what it supports first (#267).
+                let (text, stops) = (text.to_string(), self.halt.sending());
+                cx.spawn(async move |this, cx| {
+                    if Self::up(&this, stops, cx).await {
+                        let _ = this.update(cx, |this, _| {
+                            if let Some(session) = &this.session {
+                                session.send(&text, &[], &[]);
+                            }
+                        });
+                    }
+                })
+                .detach();
             }
         }
         self.schedule_save(cx);
@@ -1396,7 +1433,7 @@ impl ChatView {
         attached: Vec<String>,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.ready() {
+        if !self.ready() && !self.halt.waits() {
             if let Some(s) = self.session.take() {
                 s.stop();
             }
@@ -1425,7 +1462,12 @@ impl ChatView {
             self.x.sent.insert(id.clone(), shown);
             self.make_thumbs(id, images.clone(), cx);
         }
+        // A message behind one still on its way must not lose that one's seed.
+        if !self.halt.has_unsent() || self.seed.is_some() {
+            self.halt.seed = self.seed.clone();
+        }
         let wire = self.take_seed(&text);
+        let stops = self.halt.sending();
         self.att.left_out = 0;
         // The images saved once in the chat's folder (#206), their paths kept with the message;
         // a message waits for the one before it, so they go in order.
@@ -1449,6 +1491,8 @@ impl ChatView {
                     })
                     .await;
             }
+            // Not while the process a Stop ended is still there, nor once stopped (#267).
+            let up = Self::up(&this, stops, cx).await;
             let _ = this.update(cx, |this, cx| {
                 let paths: Vec<String> = images.iter().filter_map(|i| i.path.clone()).collect();
                 if paths.len() == images.len()
@@ -1456,6 +1500,9 @@ impl ChatView {
                     && this.thread.set_image_paths(&msg_id, paths)
                 {
                     this.schedule_save(cx);
+                }
+                if !up {
+                    return;
                 }
                 if let Some(session) = &this.session {
                     if !session.send(&wire, &images, &files) {
@@ -1539,9 +1586,55 @@ impl ChatView {
 
     /// Stops the CLI (its conversation stays, to be resumed or moved).
     pub fn stop_session(&mut self) {
+        if self.halt.cancel() {
+            self.seed = self.halt.seed.take().or(self.seed.take());
+        }
+        self.halt.closed();
         if let Some(s) = self.session.take() {
             s.stop();
         }
+    }
+
+    /// Its CLI couldn't start or ended with an error; the next start clears it.
+    pub fn crashed(&self) -> bool {
+        self.exit.as_ref().is_some_and(|e| e.message.is_some())
+    }
+
+    /// The chat is closed: a turn that runs ends here, which its saved view says when the close
+    /// is undone.
+    pub fn close(&mut self) {
+        if self.thread.busy {
+            for e in wraithgrid_chat::interrupted_events() {
+                self.thread.update(&e, now_ms());
+            }
+        }
+        self.save();
+        self.stop_session();
+    }
+
+    /// The Running page's Stop: as [`Self::stop_session`], and its turn ends here, since the
+    /// process says nothing more. The next message starts it again.
+    pub fn stop_from_page(&mut self, cx: &mut Context<Self>) {
+        self.stop_session();
+        if self.thread.busy {
+            for e in wraithgrid_chat::interrupted_events() {
+                self.apply(&e, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The app quits: ends the CLIs whose tools would outlive it (agy, #267), and gives what to
+    /// wait for, off the UI thread.
+    pub fn stop_for_quit(&mut self, cx: &mut App) -> Vec<Box<dyn FnOnce() + Send>> {
+        let mut waits: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
+        if let Some(w) = self.session.as_ref().and_then(|s| s.stop_for_quit()) {
+            waits.push(Box::new(w));
+        }
+        if let Some((side, _)) = &self.side {
+            waits.extend(side.read(cx).stop_for_quit());
+        }
+        waits
     }
 
     /// A line across the chat ("Continued as home · 14:32") or a notice, saved with the view.
@@ -1559,11 +1652,12 @@ impl ChatView {
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
-        if let Some(session) = &self.session {
-            if self.thread.busy {
-                self.waiting.turn_stopped();
-            }
-            session.interrupt();
+        if self.thread.busy && (self.session.is_some() || self.halt.has_unsent()) {
+            self.waiting.hold();
+        }
+        match &self.session {
+            Some(s) if s.interrupts_live() => s.interrupt(),
+            _ => self.stop_by_ending(cx),
         }
         cx.notify();
     }
@@ -1826,7 +1920,8 @@ impl Render for ChatView {
         self.sync_plan();
         self.sync_find(cx);
         let collapsed = self.box_collapsed(window, cx);
-        self.sync_first_box(collapsed, cx);
+        self.step_box(collapsed, window, cx);
+        self.sync_first_box(self.fold().folded(), cx);
         self.sync_memory();
         // While a list is open, a move of the box or pane draws again so it follows (#260).
         self.geo
@@ -1868,6 +1963,8 @@ impl Render for ChatView {
                     })
                     .children(question)
                     .children(cards::approval_bar(self, cx))
+                    .children(denied::denied_bar(self, cx))
+                    .children(denied::cant_ask_line(self, cx))
                     .children(self.stopped_bar(cx))
                     .children(self.memory_line(cx))
                     .child(self.composer_box(window, cx)),
@@ -2065,7 +2162,14 @@ impl ChatView {
                             .gap_1()
                             .child(text)
                             .when_some(detail, |d, m| {
-                                d.child(div().font_family(crate::terminal::mono(cx)).child(m))
+                                d.child(
+                                    // A long path wraps in the room the buttons leave.
+                                    div()
+                                        .min_w_0()
+                                        .max_w_full()
+                                        .font_family(crate::terminal::mono(cx))
+                                        .child(m),
+                                )
                             }),
                     )
                     .when(!stop.spawn_error, |d| {
@@ -2116,7 +2220,7 @@ impl ChatView {
     }
 
     /// The box (`cc`): the `/` menu over it; quotes, reports, files and images; the text;
-    /// then the chips, attach, send later, stop and send.
+    /// then the chips, send later, race, mic, attach, stop and send.
     fn composer_box(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         // `.cc-box` (parts.css over refresh.css): no border, radius 16 on `--panel`; a hairline
@@ -2137,8 +2241,9 @@ impl ChatView {
             edge
         };
         // In a pane you aren't using, an empty box is one row (`refresh.css`): the text, attach,
-        // stop and send; never with a draft, files, images, quotes or a voice note.
-        let collapsed = self.box_collapsed(window, cx);
+        // stop and send; never with a draft, files, images, quotes or a voice note. It opens
+        // and folds over a few frames (`box_fold.rs`).
+        let collapsed = self.fold().folded();
         let drop = if dark {
             (hsla(0., 0., 0., 0.35), -16.)
         } else {
@@ -2173,6 +2278,7 @@ impl ChatView {
                             d.pt_1().pb_2().px_2().flex().flex_col()
                         }
                     })
+                    .map(|d| self.fold_box(d, window))
                     .gap_1()
                     .rounded(px(16.))
                     .border_1()
@@ -2263,7 +2369,8 @@ impl ChatView {
                             // `.cc textarea`: `--chat-size`.
                             .text_size(px(prefs::chat_size(cx)))
                             .child(Textarea::new(&self.composer).appearance(false))
-                            .child(self.geo.measure(place::Part::Text)),
+                            .child(self.geo.measure(place::Part::Text))
+                            .map(|d| self.fold_text(d, window)),
                     )
                     .child(
                         div()
@@ -2272,12 +2379,22 @@ impl ChatView {
                             .gap_1()
                             .when(collapsed, |d| d.flex_none())
                             .when(!collapsed, |d| {
-                                d.child(self.choices_row(cx))
+                                let extras = [
+                                    Some(self.later_button(cx)),
+                                    self.race_button(cx),
+                                    Some(self.mic_button(cx)),
+                                ];
+                                d.child(self.fold_control(self.choices_row(cx), true, cx))
                                     .child(div().flex_1())
-                                    .children(self.memory_meter(cx))
-                                    .children(folder)
+                                    .children(
+                                        self.memory_meter(cx)
+                                            .map(|m| self.fold_control(m, false, cx)),
+                                    )
+                                    .children(folder.map(|f| self.fold_control(f, true, cx)))
+                                    .child(self.fold_extras(extras.into_iter().flatten(), cx))
                             })
-                            // 2.16's order: attach, stop, later, race, mic, send.
+                            // What only the open box has comes first (later, race, mic), so
+                            // attach, stop and send keep their place as it opens.
                             .child(self.attach_button(cx))
                             .when(busy, |d| {
                                 // `.cc-btn.stop`: 30px round on `--fill2` in `--tx`; no pop.
@@ -2286,6 +2403,7 @@ impl ChatView {
                                         .id(SharedString::from(format!("stop-{}", self.pane_id)))
                                         .a11y_button("Stop (Esc)")
                                         .flex_none()
+                                        .self_end()
                                         .size(px(30.))
                                         .flex()
                                         .items_center()
@@ -2306,11 +2424,6 @@ impl ChatView {
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
                                 )
                             })
-                            .when(!collapsed, |d| {
-                                d.child(self.later_button(cx))
-                                    .children(self.race_button(cx))
-                                    .child(self.mic_button(cx))
-                            })
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).
                                 // `.cc-btn.send`: 30px round, `--solid` with `--on-solid`
@@ -2324,6 +2437,7 @@ impl ChatView {
                                     .id(SharedString::from(format!("send-{}", self.pane_id)))
                                     .a11y_button("Send (Enter)")
                                     .flex_none()
+                                    .self_end()
                                     .size(px(30.))
                                     .rounded_full()
                                     .flex()
@@ -2345,7 +2459,8 @@ impl ChatView {
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.send(window, cx)),
                                     )
-                            }),
+                            })
+                            .map(|d| self.fold_row(d, window)),
                     )
                     .children(self.voice_recorder(cx)),
             )

@@ -17,14 +17,34 @@ use wraithgrid_chat::attach::fit_image;
 use wraithgrid_chat::compose::split_quotes;
 use wraithgrid_chat::{
     chat_adapter_for, now_ms, ArgsOptions, ChatEvent, ChatImage, ChatImageType, ChatItem,
-    ChatLaunch, ChatSession, ChatThread, ItemLevel, CHAT_ATTACH_MAX,
+    ChatLaunch, ChatMode, ChatSession, ChatThread, ItemLevel, CHAT_ATTACH_MAX,
 };
 
 use super::cards::{self, CardHost, CardState};
+use super::denied::{self, Access};
 use super::fork::with_seed;
+use super::stopping::Apply;
 use super::{ChatSetup, ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
+use crate::page::{btn, Btn};
 use wraithgrid_chat::compose::{quote_of, with_quotes};
+use wraithgrid_chat::composer::{joins_turn, turn_failed, waits_its_turn};
+
+/// A message waiting for the side chat's CLI.
+struct Pending {
+    id: u64,
+    text: String,
+    images: Vec<ChatImage>,
+    /// Stop was pressed after it: only the user sends it now.
+    held: bool,
+}
+
+/// Takes what the CLI's start sends; what a Stop held stays.
+fn take_unheld(pending: &mut Vec<Pending>) -> Vec<Pending> {
+    let (held, go) = std::mem::take(pending).into_iter().partition(|p| p.held);
+    *pending = held;
+    go
+}
 
 /// The id its session runs under (`sidePaneId`): the pane's, cut to fit, then `-side`.
 pub fn side_pane_id(pane: &str) -> String {
@@ -95,14 +115,25 @@ pub struct SideChat {
     seed: Option<String>,
     composer: Entity<TextareaState>,
     markdown: HashMap<String, Entity<TextViewState>>,
+    sent_md: super::sent::SentCache,
     /// The shared cards' state: tool cards opened, Copy ticks, Claude's questions (#239).
     cards: CardState,
     /// Pasted images waiting to be sent, and their thumbnails; images still being made to fit.
     images: Vec<(ChatImage, Arc<Image>)>,
     fitting: usize,
     error: Option<String>,
-    /// Messages typed before its CLI was up, with their images.
-    pending: Vec<(String, Vec<ChatImage>)>,
+    /// Messages typed while its CLI wasn't up, or was to start again: shown as queued.
+    pending: Vec<Pending>,
+    pendings: u64,
+    /// What agy may do in this side chat beyond its settings (#264).
+    access: Access,
+    /// agy is being asked what it supports, or was, before its start (#267).
+    probing: bool,
+    asked: bool,
+    /// The mode changed mid-turn and only a restart applies it (#264).
+    restart: bool,
+    /// The seed as sent, to go again when Stop came before there was a conversation (#267).
+    seed_sent: Option<String>,
     scroll: ScrollHandle,
     _events: Option<Task<()>>,
     _sub: Subscription,
@@ -142,11 +173,18 @@ impl SideChat {
             seed: (!seed.is_empty()).then_some(seed),
             composer,
             markdown: HashMap::new(),
+            sent_md: Default::default(),
             cards: CardState::default(),
             images: Vec::new(),
             fitting: 0,
             error: None,
             pending: Vec::new(),
+            pendings: 0,
+            access: Access::default(),
+            probing: false,
+            asked: false,
+            restart: false,
+            seed_sent: None,
             scroll: ScrollHandle::new(),
             _events: None,
             _sub: sub,
@@ -158,25 +196,92 @@ impl SideChat {
     /// Its CLI, as the chat's own starts but on a fresh session.
     fn start(&mut self, cx: &mut Context<Self>) {
         self.error = None;
+        if self.probing || self.asks_first(cx) {
+            return cx.notify();
+        }
+        self.restart = false;
         match self.launch(cx) {
-            Ok(()) => {
-                for (text, images) in std::mem::take(&mut self.pending) {
-                    self.send_with(text, images, cx);
-                }
-            }
+            Ok(()) => self.send_pending(cx),
             Err(e) => self.error = Some(e),
         }
         cx.notify();
     }
 
+    /// The messages that wait and weren't held go, unless something skipped waits for a decision
+    /// (#264). For a CLI that takes one a turn, the rest wait again.
+    fn send_pending(&mut self, cx: &mut Context<Self>) {
+        if self.thread.denied.is_empty() {
+            for p in take_unheld(&mut self.pending) {
+                self.send_with(p.text, p.images, cx);
+            }
+        }
+    }
+
+    /// As [`Self::send_pending`], once a turn ended: not after one that failed.
+    fn send_after_turn(&mut self, cx: &mut Context<Self>) {
+        let up = self.session.as_ref().is_some_and(|s| s.is_running());
+        if up && !self.thread.busy && !turn_failed(&self.thread.items) {
+            self.send_pending(cx);
+        }
+    }
+
+    /// As the chat's own start: agy says what it supports first, then it starts.
+    fn asks_first(&mut self, cx: &mut Context<Self>) -> bool {
+        let asked = std::mem::take(&mut self.asked);
+        let Some((program, _)) = denied::agy_program(&self.setup) else {
+            return false;
+        };
+        if !wraithgrid_chat::agy_rules::needs_probe(&self.setup.cli, &program, asked) {
+            return false;
+        }
+        self.probing = true;
+        let probed = denied::probe(&self.setup, cx);
+        cx.spawn(async move |this, cx| {
+            let _ = probed.await;
+            let _ = this.update(cx, |this, cx| {
+                if std::mem::take(&mut this.probing) {
+                    this.asked = true;
+                    this.start(cx);
+                }
+            });
+        })
+        .detach();
+        true
+    }
+
+    /// The chat left Full access: its side chat does too. agy takes a mode only as it starts,
+    /// so it starts again, a busy one when its turn ends; the others keep their own mode.
+    pub(super) fn leave_full_access(&mut self, mode: ChatMode, cx: &mut Context<Self>) {
+        if self.setup.cli != "agy" || self.setup.mode != Some(ChatMode::BypassPermissions) {
+            return;
+        }
+        self.setup.mode = Some(mode);
+        match super::stopping::apply_choice(self.session.as_ref()) {
+            Apply::AtTurnEnd => self.restart = true,
+            Apply::Now => {
+                self.end();
+                self.start(cx);
+            }
+            // Not up yet: it starts in the new mode.
+            Apply::Later => {}
+        }
+        cx.notify();
+    }
+
+    /// See [`ChatView::stop_for_quit`].
+    pub(super) fn stop_for_quit(&self) -> Option<Box<dyn FnOnce() + Send>> {
+        let wait = self.session.as_ref()?.stop_for_quit()?;
+        Some(Box::new(wait))
+    }
+
     fn launch(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        let cli = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+            .ok_or_else(|| format!("Unknown CLI: {}", self.setup.cli))?;
         let s = &self.setup;
         let adapter = chat_adapter_for(&s.cli)
             .ok_or_else(|| format!("Side chats aren't ported for {} yet.", s.cli))?;
-        let program = s
-            .program
-            .clone()
-            .ok_or_else(|| format!("{} was not found on PATH. Set its path in Settings.", s.cli))?;
+        let program = crate::runtime::chat_program(cli, &mut self.setup.env)?;
+        let s = &self.setup;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
         if let Some(cli) = wraithgrid_core::agent_cli::AgentCli::parse(&s.cli) {
             launch.args = wraithgrid_core::agent_cli::with_project_doc_args(cli, &[]);
@@ -184,11 +289,14 @@ impl SideChat {
         launch.env = s.env.clone();
         launch.config_dir = s.config_dir.clone();
         launch.options = ArgsOptions {
-            session_id: None,
+            // None at first; its own conversation when it starts again (a Stop, #267).
+            session_id: self.thread.session_id.clone(),
             continue_last: false,
             model: s.model.clone(),
             effort: s.effort.clone(),
             mode: s.mode,
+            allow: self.access.allow(),
+            own_server: denied::own_server(s, &launch.program),
             // A side chat carries the chat's own conversation; no project memory.
             ..ArgsOptions::default()
         };
@@ -221,9 +329,22 @@ impl SideChat {
         let max = f32::from(self.scroll.max_offset().y);
         let at = -f32::from(self.scroll.offset().y);
         let stuck = max - at <= 40.;
+        let was_busy = self.thread.busy;
         self.thread.update(e, now_ms());
+        if let ChatEvent::Denied { .. } = e {
+            denied::ask_support(self, cx);
+        }
         if stuck {
             self.scroll.scroll_to_bottom();
+        }
+        if self.restart && matches!(e, ChatEvent::Busy { busy: false }) {
+            // Unless a Stop starts it again already, or it is gone.
+            if self.session.as_ref().is_some_and(|s| s.is_running()) {
+                self.end();
+                self.start(cx);
+            }
+        } else if super::waiting::became_idle(was_busy, &self.thread) {
+            self.send_after_turn(cx);
         }
         cx.notify();
     }
@@ -234,12 +355,31 @@ impl SideChat {
     }
 
     fn send_with(&mut self, text: String, images: Vec<ChatImage>, cx: &mut Context<Self>) {
-        let Some(session) = &self.session else {
-            self.pending.push((text, images));
+        // Not up yet, or being ended by a Stop (#267): sent once the next one is. A CLI that
+        // takes no message into its turn gets it after that.
+        let waits = self.restart
+            || waits_its_turn(
+                "steer",
+                &self.setup.cli,
+                self.thread.busy,
+                self.pending.len(),
+            );
+        let Some(session) = (self.session.as_ref()).filter(|s| s.is_running() && !waits) else {
+            self.pendings += 1;
+            self.pending.push(Pending {
+                id: self.pendings,
+                text,
+                images,
+                held: false,
+            });
             return cx.notify();
         };
         let wire = match self.seed.take() {
-            Some(seed) => with_seed(&seed, &text),
+            Some(seed) => {
+                let wire = with_seed(&seed, &text);
+                self.seed_sent = Some(seed);
+                wire
+            }
             None => text.clone(),
         };
         if !session.send(&wire, &images, &[]) {
@@ -250,6 +390,69 @@ impl SideChat {
         }
         self.scroll.scroll_to_bottom();
         cx.notify();
+    }
+
+    /// The queued messages over its box, each with Cancel and Send now, as in the chat.
+    fn pending_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        // Send now goes when there is a CLI to take it; a mode change waits for the turn.
+        let up = self.session.as_ref().is_some_and(|s| s.is_running()) && !self.restart;
+        let ready = up && (!self.thread.busy || joins_turn(&self.setup.cli));
+        self.pending
+            .iter()
+            .map(|p| {
+                let id = p.id;
+                let text = match (p.text.is_empty(), p.images.len()) {
+                    (false, _) => p.text.clone(),
+                    (true, 1) => "1 image".into(),
+                    (true, n) => format!("{n} images"),
+                };
+                let when = match p.held || self.error.is_some() {
+                    true => "not sent",
+                    false if self.thread.busy => "after this turn",
+                    false if up => "not sent",
+                    false => "starting",
+                };
+                let cancel = btn(
+                    SharedString::from(format!("sc-wait-x-{}-{id}", self.key)),
+                    "Cancel",
+                    None,
+                    Btn::Ghost,
+                    true,
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pending.retain(|p| p.id != id);
+                    cx.notify();
+                }));
+                let now = btn(
+                    SharedString::from(format!("sc-wait-go-{}-{id}", self.key)),
+                    "Send now",
+                    None,
+                    Btn::Plain,
+                    true,
+                    ready,
+                    cx,
+                )
+                .when(ready, |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(at) = this.pending.iter().position(|p| p.id == id) {
+                            let p = this.pending.remove(at);
+                            this.send_with(p.text, p.images, cx);
+                        }
+                    }))
+                });
+                super::waiting::cqueue_row(
+                    SharedString::from(format!("sc-wait-{}-{id}", self.key)),
+                    "Queued message",
+                    text,
+                    when.into(),
+                    vec![cancel.into_any_element(), now.into_any_element()],
+                    cx,
+                )
+                .into_any_element()
+            })
+            .collect()
     }
 
     /// Enter or Send: the box and its images go; nothing while an image is still being made
@@ -270,10 +473,45 @@ impl SideChat {
 
     /// Stop (or Esc in its box while it works): the turn is interrupted (`sideChatInterrupt`).
     fn stop(&mut self, cx: &mut Context<Self>) {
+        // What waits is the user's to send now, not the next start's.
+        self.pending.iter_mut().for_each(|p| p.held = true);
         if let Some(s) = &self.session {
-            s.interrupt();
+            if s.interrupts_live() {
+                s.interrupt();
+            } else if s.end_turn() {
+                self.start_when_gone(cx);
+            }
         }
         cx.notify();
+    }
+
+    /// Its process was ended (a CLI that can't be interrupted, #267): once it is gone, the
+    /// next one starts on the same conversation.
+    fn start_when_gone(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = &self.session else {
+            return;
+        };
+        let (pid, gone) = (s.pid(), s.exit_waiter());
+        if self.thread.session_id.is_none() {
+            self.seed = self.seed_sent.take().or(self.seed.take());
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .spawn(async move { gone(super::stopping::GONE_WAIT) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.session.as_ref().is_some_and(|s| s.pid() == pid) {
+                    this.session = None;
+                    this.start(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Debug builds' chat script (`side-stop`).
+    pub(super) fn debug_stop(&mut self, cx: &mut Context<Self>) {
+        self.stop(cx);
     }
 
     /// An image on the clipboard is attached rather than pasted as text, up to the limit,
@@ -349,6 +587,7 @@ impl SideChat {
 
     /// Ends its session (closing it, or its chat going).
     pub fn end(&mut self) {
+        self.probing = false;
         if let Some(s) = self.session.take() {
             s.stop();
         }
@@ -497,6 +736,38 @@ impl CardHost for SideChat {
     fn cards_mut(&mut self) -> &mut CardState {
         &mut self.cards
     }
+    const FULL_ACCESS_NOTE: &'static str = "Full access lets agy run every command and edit without asking in this side chat, until you close it or pick another mode in the chat.";
+    fn card_setup(&self) -> &ChatSetup {
+        &self.setup
+    }
+    fn access(&self) -> &Access {
+        &self.access
+    }
+    fn access_mut(&mut self) -> &mut Access {
+        &mut self.access
+    }
+    fn retry_denied(&mut self, text: String, full: bool, cx: &mut Context<Self>) {
+        if full {
+            self.setup.mode = Some(ChatMode::BypassPermissions);
+        }
+        // Before what waited for the decision.
+        self.pendings += 1;
+        let again = Pending {
+            id: self.pendings,
+            text,
+            images: Vec::new(),
+            held: false,
+        };
+        self.pending.insert(0, again);
+        self.thread.denied.clear();
+        self.end();
+        self.start(cx);
+    }
+    fn dismiss_denied(&mut self, cx: &mut Context<Self>) {
+        self.thread.denied.clear();
+        self.send_after_turn(cx);
+        cx.notify();
+    }
     fn card_markdown(
         &mut self,
         id: &str,
@@ -548,13 +819,27 @@ impl Render for SideChat {
                     .into_any_element(),
             );
         }
+        let live = super::steps::in_running_turn(&items, busy, self.thread.turn_started_at);
         for (ix, it) in items.iter().enumerate() {
             match it {
-                ChatItem::User { text, images, .. } => {
+                ChatItem::User {
+                    id, text, images, ..
+                } => {
                     let (quotes, rest) = split_quotes(text);
+                    let group = SharedString::from(format!("sc-um-{id}"));
+                    // Markdown as the chat draws it (#271).
+                    let known = self.sent_md.get(id, &rest);
+                    let wide = known.as_ref().is_some_and(|s| s.wide);
+                    let sent = known.map(|sent| {
+                        let md = super::sent::tinted(&sent, cx);
+                        let state = self.markdown(id, &md, cx);
+                        let width = self.md_width(id);
+                        super::sent::sent_view(&state, &md, group.clone(), width, cx)
+                    });
                     let n = *images;
                     rows.push(
                         div()
+                            .group(group)
                             .flex()
                             .flex_col()
                             .items_end()
@@ -574,12 +859,15 @@ impl Render for SideChat {
                                 d.child(
                                     div()
                                         .max_w_full()
+                                        .when(wide, |d| d.w_full())
                                         .px(px(12.))
                                         .py(px(7.))
                                         .rounded(px(12.))
                                         .bg(cx.global::<crate::theme::ChatColors>().user_bubble)
                                         .text_size(px(13.5))
-                                        .child(rest.clone())
+                                        .child(
+                                            sent.unwrap_or_else(|| rest.clone().into_any_element()),
+                                        )
                                         // `.cmsg-imgs`: "2 images" after the text, `--mu`.
                                         .when(n > 0, |d| {
                                             d.child(div().text_color(mu).child(format!(
@@ -662,7 +950,7 @@ impl Render for SideChat {
                 }
                 // The chat's own tool card (`ToolCard`): a line that opens, its state, the
                 // question line when Claude asks.
-                ChatItem::Tool(t) => rows.push(cards::tool_card(self, ix, t, busy, cx)),
+                ChatItem::Tool(t) => rows.push(cards::tool_card(self, ix, t, live(ix, it), cx)),
                 ChatItem::Notice { level, text, .. } if *level != ItemLevel::Divider => rows.push(
                     div()
                         .text_size(px(12.5))
@@ -737,7 +1025,10 @@ impl Render for SideChat {
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SideEvent::Close))),
             );
         // Claude's questions (answered here), else Allow / Deny: the chat's own cards.
-        let ask = cards::question_card(self, window, cx).or_else(|| cards::approval_bar(self, cx));
+        let ask = cards::question_card(self, window, cx)
+            .or_else(|| cards::approval_bar(self, cx))
+            .or_else(|| denied::denied_bar(self, cx))
+            .or_else(|| denied::cant_ask_line(self, cx));
         let error = self.error.clone().map(|e| {
             div()
                 .p(px(8.))
@@ -763,11 +1054,13 @@ impl Render for SideChat {
                         .child("Start again")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.thread = ChatThread::new();
+                            this.access = Access::default();
                             this.start(cx)
                         })),
                 )
         });
         let images = self.image_row(cx);
+        let queued = self.pending_rows(cx);
         let send = self.send_button(cx);
         let panel = div()
             .id("sc-panel")
@@ -815,6 +1108,15 @@ impl Render for SideChat {
                     .gap(px(8.))
                     .children(ask)
                     .children(error)
+                    .when(!queued.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id("sc-queued")
+                                .max_h(px(120.))
+                                .overflow_y_scroll()
+                                .children(queued),
+                        )
+                    })
                     .child(
                         div()
                             .rounded(px(12.))
@@ -951,6 +1253,21 @@ impl ChatView {
 mod tests {
     use super::{side_answers, side_command, side_pane_id};
     use wraithgrid_chat::ChatItem;
+
+    #[test]
+    fn a_start_sends_what_waits_but_not_what_a_stop_held() {
+        let p = |id, held| super::Pending {
+            id,
+            text: String::new(),
+            images: Vec::new(),
+            held,
+        };
+        let mut q = vec![p(1, true), p(2, false), p(3, false)];
+        let go: Vec<u64> = super::take_unheld(&mut q).iter().map(|p| p.id).collect();
+        assert_eq!(go, [2, 3]);
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0].id, 1);
+    }
 
     #[test]
     fn side_ids_fit() {

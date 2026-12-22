@@ -431,8 +431,13 @@ impl ChatView {
         };
         let plain = |t: &str| (Kind::Plain, t.to_string());
         match item {
-            ChatItem::User { text, .. } => {
-                let (quotes, cmd, parts) = user_fields(text);
+            ChatItem::User { id, text, .. } => {
+                let (quotes, mut cmd, mut parts) = user_fields(text);
+                // Drawn as Markdown: one text, as its view shows it (#271).
+                if let Some(sent) = self.sent_md.get(id, &split_quotes(text).1) {
+                    cmd = None;
+                    parts = vec![(false, sent.plain.clone())];
+                }
                 quotes
                     .iter()
                     .map(|q| match super::quotes::quoted_code(q) {
@@ -567,6 +572,11 @@ impl ChatView {
     fn find_fields_kind(&self, ix: usize, _field: usize) -> Option<Kind> {
         match self.thread.items.get(ix)? {
             ChatItem::Assistant { .. } => Some(Kind::Markdown),
+            ChatItem::User { id, text, .. }
+                if self.sent_md.get(id, &split_quotes(text).1).is_some() =>
+            {
+                Some(Kind::Markdown)
+            }
             ChatItem::Tool(t) if super::plan::plan_of(t).is_some() => Some(Kind::Markdown),
             _ => Some(Kind::Plain),
         }

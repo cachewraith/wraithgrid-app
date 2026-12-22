@@ -28,6 +28,7 @@ wraithgrid-docs = { path = "../docs" }
 wraithgrid-chat = { path = "../chat" }
 wraithgrid-git = { path = "../git" }
 wraithgrid-mods = { path = "../mods" }
+wraithgrid-process = { path = "../process" }
 wraithgrid-relay = { path = "../relay" }
 wraithgrid-voice = { path = "../voice" }
 wraithgrid-remote = { path = "../remote" }

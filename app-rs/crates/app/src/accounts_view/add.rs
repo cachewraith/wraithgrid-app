@@ -15,6 +15,9 @@ use wraithgrid_core::agent_cli::{AgentCli, SignIn};
 use wraithgrid_core::config::Config;
 use wraithgrid_core::login::{login_service, AuthStatus};
 
+mod missing;
+use missing::Then;
+
 use super::{AccountsEvent, AccountsView, FolderOp, LoginInfo};
 use crate::a11y::A11y as _;
 use crate::login_dialog::{LoginDialog, LoginEvent};
@@ -26,6 +29,8 @@ use crate::settings::screen::{
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
     Provider,
+    /// The picked CLI is not there: how to get it (`missing.rs`).
+    Missing,
     Method,
     SignIn,
     Name,
@@ -67,6 +72,7 @@ pub(super) struct AddDialog {
     /// Who signed in, as the CLI's status command said.
     who: Option<AuthStatus>,
     error: Option<String>,
+    cli_check: missing::CliCheck,
     _sub: Option<Subscription>,
 }
 
@@ -94,6 +100,7 @@ fn home_dir_of(cli: AgentCli) -> Option<&'static str> {
     match cli {
         AgentCli::Claude => Some(".claude"),
         AgentCli::Codex => Some(".codex"),
+        AgentCli::Qwen => Some(".qwen"),
         _ => None,
     }
 }
@@ -108,6 +115,15 @@ fn sign_in_note(cli: AgentCli) -> &'static str {
     }
 }
 
+/// What the name step says about a sign-in that happens outside this dialog (#269). Whether
+/// agy is signed in can't be asked without running it in a terminal.
+fn sign_in_hint(cli: AgentCli) -> Option<&'static str> {
+    (cli == AgentCli::Agy).then_some(
+        "If agy isn't signed in yet, open a terminal pane for this account: it asks you to \
+         sign in with Google there, and may open your browser for it.",
+    )
+}
+
 /// Whether `dir` is already an account's config dir.
 fn is_account_dir(config: &Config, dir: &str) -> bool {
     let home = wraithgrid_core::paths::home_dir();
@@ -116,7 +132,7 @@ fn is_account_dir(config: &Config, dir: &str) -> bool {
 }
 
 impl AddDialog {
-    /// The login in `~/.claude` (or `~/.codex`) to offer, when it exists and is no account yet.
+    /// The login in `~/.claude` (or `~/.codex`, `~/.qwen`) to offer, when it exists and is no account yet.
     fn home_login(&self, config: &Config) -> Option<String> {
         let d = home_dir_of(self.cli)?;
         let dir = format!("~/{d}");
@@ -136,7 +152,7 @@ impl AddDialog {
 impl AccountsView {
     pub(super) fn open_add(&mut self, import: bool, window: &mut Window, cx: &mut Context<Self>) {
         let home = wraithgrid_core::paths::home_dir();
-        let home_dirs = [".claude", ".codex"]
+        let home_dirs = [".claude", ".codex", ".qwen"]
             .into_iter()
             .filter(|d| home.join(d).is_dir())
             .map(String::from)
@@ -155,10 +171,12 @@ impl AccountsView {
             login: None,
             who: None,
             error: None,
+            cli_check: Default::default(),
             _sub: None,
         });
         self.error = None;
         self.select(None, window, cx);
+        self.mark_missing_clis(window, cx);
         cx.notify();
     }
 
@@ -223,13 +241,14 @@ impl AccountsView {
         free_name(cli.spec().provider_label, &self.config.accounts, None)
     }
 
+    /// The provider is picked and its CLI is there.
     fn after_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = &mut self.add else { return };
         d.error = None;
         d.reuse_dir = None;
         d.reuse = false;
         let cli = d.cli;
-        if can_dialog(cli) || d.home_login(&self.config).is_some() {
+        if !d.cli_check.anyway && (can_dialog(cli) || d.home_login(&self.config).is_some()) {
             d.step = Step::Method;
             cx.notify();
         } else {
@@ -238,6 +257,7 @@ impl AccountsView {
         }
     }
 
+    /// The sign-in is picked and the CLI is there.
     fn after_method(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.config.clone();
         let Some(d) = &mut self.add else { return };
@@ -251,7 +271,7 @@ impl AccountsView {
             cx.emit(AccountsEvent::Import { dir, cli });
             return cx.notify();
         }
-        if !can_dialog(cli) {
+        if !can_dialog(cli) || d.cli_check.anyway {
             let name = self.default_name(cli);
             return self.go_name(name, window, cx);
         }
@@ -409,10 +429,8 @@ impl AccountsView {
         let Some(d) = &mut self.add else { return };
         d.stop_login(cx);
         let Some((spawn, account)) = spawn else {
-            d.error = Some(format!(
-                "Could not find {}. Install it, or set its path in Settings.",
-                d.cli.spec().bin
-            ));
+            // Gone since the check.
+            d.error = Some(missing::why_not(&self.config, d.cli));
             return cx.notify();
         };
         let name = account.name.clone();
@@ -704,6 +722,7 @@ impl AccountsView {
         let cli = d.cli;
         let at = match d.step {
             Step::Provider => 0,
+            Step::Missing => d.cli_check.step(),
             Step::Method | Step::SignIn => 1,
             Step::Name => 2,
         };
@@ -752,6 +771,7 @@ impl AccountsView {
         let label = cli.spec().label;
         let title = match d.step {
             Step::Provider => "Add account".to_string(),
+            Step::Missing => d.cli_check.title(cli),
             Step::Method => format!("{label} login"),
             Step::SignIn => format!("Sign in to {}", login_service(cli)),
             Step::Name => match d.who.as_ref().and_then(|w| w.email.as_ref()) {
@@ -759,7 +779,8 @@ impl AccountsView {
                 None => "Name this account".to_string(),
             },
         };
-        let busy = d.waiting.is_some();
+        let checking = d.cli_check.running();
+        let busy = d.waiting.is_some() || checking;
         let error = d.error.clone().or(self.error.clone());
         let mut parts: Vec<AnyElement> =
             vec![dialog_head(Some(steps.into_any_element()), title.clone()).into_any_element()];
@@ -776,10 +797,10 @@ impl AccountsView {
                             Some(provider_logo(c.as_str(), c.spec().label, 14., cx)),
                             div().child(c.spec().label).into_any_element(),
                             sign_in_note(c).into(),
-                            (n > 0).then(|| format!("{n} added")),
+                            d.cli_check.tag(c, n),
                             cx,
                         )
-                        .aria_label(c.spec().label)
+                        .aria_label(d.cli_check.label(c))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(d) = &mut this.add {
                                 d.cli = c;
@@ -807,10 +828,12 @@ impl AccountsView {
                         )
                         .child(div().flex_1())
                         .child(
-                            button("add-next", "Continue", None, Btn::Solid, false, true, cx)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.after_provider(window, cx)
-                                })),
+                            button("add-next", "Continue", None, Btn::Solid, false, !busy, cx)
+                                .when(!busy, |b| {
+                                    b.on_click(cx.listener(|this, _, window, cx| {
+                                        this.check_cli(Then::Provider, window, cx)
+                                    }))
+                                }),
                         )
                         .into_any_element(),
                 );
@@ -926,13 +949,14 @@ impl AccountsView {
                             button("add-next", "Continue", None, Btn::Solid, false, !busy, cx)
                                 .when(!busy, |b| {
                                     b.on_click(cx.listener(|this, _, window, cx| {
-                                        this.after_method(window, cx)
+                                        this.check_cli(Then::Method, window, cx)
                                     }))
                                 }),
                         )
                         .into_any_element(),
                 );
             }
+            Step::Missing => parts.extend(self.missing_parts(cx)),
             Step::SignIn => match d.login.as_ref() {
                 // The login's own body and buttons (`LoginBody` + `SignInStep`'s footer).
                 Some((login, _)) => parts.push(login.clone().into_any_element()),
@@ -1049,6 +1073,7 @@ impl AccountsView {
                     dialog_body()
                         .gap(z(14.))
                         .child(ui::hint(lead.join(" · "), cx))
+                        .children(sign_in_hint(cli).map(|h| ui::hint(h, cx)))
                         .children(twin)
                         .child(row)
                         .when_some(error.clone(), |d, e| {
@@ -1118,5 +1143,7 @@ mod tests {
         );
         assert_eq!(home_dir_of(AgentCli::Codex), Some(".codex"));
         assert_eq!(home_dir_of(AgentCli::Gemini), None);
+        assert!(sign_in_hint(AgentCli::Agy).is_some_and(|h| h.contains("terminal pane")));
+        assert_eq!(sign_in_hint(AgentCli::Claude), None);
     }
 }

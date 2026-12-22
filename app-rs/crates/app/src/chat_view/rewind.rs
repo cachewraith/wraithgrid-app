@@ -367,6 +367,8 @@ impl ChatView {
         if let Some(s) = self.session.take() {
             s.stop();
         }
+        self.halt.cancel();
+        self.waiting.hold();
         let seed = super::fork::seed(&self.thread.items[..at], REWIND_SEED_HEADER);
         let mut thread = ChatThread {
             items: self.thread.items[..at].to_vec(),
@@ -382,6 +384,7 @@ impl ChatView {
         self.thread = thread;
         self.seed = (!seed.is_empty()).then_some(seed);
         self.setup.session_id = None;
+        self.access = Default::default();
         self.exit = None;
         self.error = None;
         self.markdown.clear();

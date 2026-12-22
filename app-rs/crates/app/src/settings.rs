@@ -2103,17 +2103,12 @@ pub(super) fn sidebar_style_row(
                     .child(mark())
                     .child(bar(None, 0.22))
             })),
-            SidebarStyle::Cards => base.gap(px(3.)).children((0..2).map(|_| {
+            SidebarStyle::Cards => base.gap(px(6.)).children((0..2).map(|_| {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
-                    .px(px(5.))
-                    .py(px(4.))
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(tx.opacity(0.12))
-                    .bg(tx.opacity(0.07))
+                    .gap(px(3.))
+                    .pl(px(4.))
                     .child(
                         div()
                             .flex()
@@ -2133,7 +2128,7 @@ pub(super) fn sidebar_style_row(
             let (style, on) = (*style, *style == current);
             let desc = match style {
                 SidebarStyle::List => "One line per chat",
-                SidebarStyle::Cards => "Title, then state and branch",
+                SidebarStyle::Cards => "Title and state, then details",
                 SidebarStyle::Compact => "Short rows for many chats",
             };
             div()

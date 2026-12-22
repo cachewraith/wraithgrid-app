@@ -484,7 +484,7 @@ fn signal(pid: u32, force: bool, exited: bool) {
         if force {
             args.push("/F".into());
         }
-        let _ = Command::new("taskkill")
+        let _ = wraithgrid_process::background("taskkill")
             .args(&args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

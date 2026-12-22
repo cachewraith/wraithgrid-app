@@ -3,13 +3,14 @@
 //! ChatEvents. One module per CLI next to this one; the session runner (`sessions.rs`) and the
 //! UI never branch on the CLI: claude (stream-json with a control protocol), codex (JSON-RPC
 //! app-server: its handshake is `hello` plus the replies to each answer) and agy (no live
-//! controls, model list from `agy models`).
+//! controls, model list from `agy models`) and qwen (claude's protocol with a few differences).
 
 use serde_json::Value;
 
 use crate::agy::AgyAdapter;
 use crate::claude::ClaudeAdapter;
 use crate::codex::CodexAdapter;
+use crate::qwen::QwenAdapter;
 use crate::types::{ApprovalDecision, ChatAnswers, ChatEvent, ChatImage, ChatMode, ChatModel};
 
 /// What one output line meant.
@@ -36,6 +37,10 @@ pub struct ArgsOptions {
     pub memory: Option<String>,
     /// `memory` written to a file, for claude's `--append-system-prompt-file`.
     pub memory_file: Option<String>,
+    /// Permission rules in the CLI's own form, for this process only (agy, #264).
+    pub allow: Vec<String>,
+    /// Keep off a server shared with other sessions (agy's `--no-server`, #267).
+    pub own_server: bool,
 }
 
 impl ArgsOptions {
@@ -64,6 +69,11 @@ pub trait ChatAdapter: Send {
     fn user(&mut self, text: &str, images: &[ChatImage]) -> Option<Value>;
     /// The line that stops the running turn, or None when there is nothing to send now.
     fn interrupt(&mut self) -> Option<Value>;
+    /// Whether a turn is stopped over the pipe; false: stopping it means ending the process
+    /// (agy, #267).
+    fn interrupts_live(&self) -> bool {
+        true
+    }
     /// The line that switches the model of the running session, or None when it can't.
     fn set_model(&mut self, model: &str) -> Option<Value>;
     /// The line that switches the permission mode live, or None when it can't.
@@ -110,6 +120,7 @@ pub fn chat_adapter_for(cli: &str) -> Option<Box<dyn ChatAdapter>> {
         "claude" => Some(Box::new(ClaudeAdapter::new())),
         "codex" => Some(Box::new(CodexAdapter::new())),
         "agy" => Some(Box::new(AgyAdapter::new())),
+        "qwen" => Some(Box::new(QwenAdapter::new())),
         _ => None,
     }
 }

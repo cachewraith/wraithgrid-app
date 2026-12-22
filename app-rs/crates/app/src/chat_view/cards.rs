@@ -23,8 +23,10 @@ use wraithgrid_chat::{
     ToolKind, ToolPreview,
 };
 
+use super::denied::Access;
 use super::extras::NARROW_CARD_BOX;
 use super::transcript::{code_copy, measure_width};
+use super::ChatSetup;
 use crate::a11y::A11y as _;
 use crate::page::Btn;
 
@@ -69,6 +71,17 @@ pub(super) trait CardHost: Sized + 'static {
     fn card_cli(&self, cx: &App) -> (String, String);
     fn cards(&self) -> &CardState;
     fn cards_mut(&mut self) -> &mut CardState;
+    fn card_setup(&self) -> &ChatSetup;
+    /// What Full access for agy means here, and for how long (#264).
+    const FULL_ACCESS_NOTE: &'static str;
+    /// What agy skipped and may do after all (`denied.rs`, #264).
+    fn access(&self) -> &Access;
+    fn access_mut(&mut self) -> &mut Access;
+    /// Starts the CLI again with what was just allowed (`full`: in Full access) and sends
+    /// `text`.
+    fn retry_denied(&mut self, text: String, full: bool, cx: &mut Context<Self>);
+    /// Leaves what was skipped as it is.
+    fn dismiss_denied(&mut self, cx: &mut Context<Self>);
     /// An answer's (a task result's) text view, kept by id.
     fn card_markdown(
         &mut self,
@@ -800,6 +813,38 @@ pub(super) fn tool_card<V: CardHost>(
         .into_any_element()
 }
 
+/// A button of the cards over the box.
+pub(super) fn card_button(
+    id: String,
+    label: &'static str,
+    primary: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.theme().clone();
+    div()
+        .id(SharedString::from(id))
+        .a11y_button(label)
+        .h(px(32.))
+        .px_3()
+        .flex()
+        .items_center()
+        .rounded_lg()
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        // The solid button: near-white on dark, near-black on light (`--solid`).
+        .when(primary, |d| {
+            d.bg(theme.foreground)
+                .text_color(theme.background)
+                .hover(|d| d.opacity(0.9))
+        })
+        .when(!primary, |d| {
+            d.text_color(theme.muted_foreground)
+                .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
+        })
+        .child(label)
+}
+
 /// The question over the box while the agent waits to run a tool (`ApprovalBar`).
 pub(super) fn approval_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<AnyElement> {
     let t = pending_tool(this.card_thread())?;
@@ -829,30 +874,8 @@ pub(super) fn approval_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option
             "Deny",
         )
     };
-    let button = |id: String, label: &'static str, primary: bool| {
-        div()
-            .id(SharedString::from(id))
-            .a11y_button(label)
-            .h(px(32.))
-            .px_3()
-            .flex()
-            .items_center()
-            .rounded_lg()
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
-            // The solid button: near-white on dark, near-black on light (`--solid`).
-            .when(primary, |d| {
-                d.bg(theme.foreground)
-                    .text_color(theme.background)
-                    .hover(|d| d.opacity(0.9))
-            })
-            .when(!primary, |d| {
-                d.text_color(theme.muted_foreground)
-                    .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
-            })
-            .child(label)
-    };
+    let button =
+        |id: String, label: &'static str, primary: bool| card_button(id, label, primary, cx);
     let (allow, always, deny) = (a.req_id.clone(), a.req_id.clone(), a.req_id.clone());
     Some(
         div()

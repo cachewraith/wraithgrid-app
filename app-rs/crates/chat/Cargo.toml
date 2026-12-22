@@ -10,11 +10,14 @@ publish.workspace = true
 base64 = "=0.22.1"
 # Sent images' thumbnails (#50); already built for GPUI.
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# Sent messages' Markdown (#271); already built for GPUI.
+markdown = "=1.0.0"
 regex = "=1.13.1"
 # Saved images are named by their content (#206); already in the lock.
 sha2 = "=0.10.9"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json.workspace = true
+wraithgrid-process = { path = "../process" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-22
+
+- [chat] Sent messages render Markdown (bold, lists, quotes, links, code) in the chat and side chat; headings and look-alikes stay as typed, the agent, Copy and Rewind get the exact text; a seeded test checks that nothing typed is lost (#271) (files: chat/src/{sent,sent/tests}.rs, chat_view/{sent,transcript,side,find,ic}.rs)
+- [chat] A long @ mention or /command chip wraps inside the bubble, with the whole path as its tooltip (#262) (files: chat_view/transcript.rs)
+- [chat] Stop ends agy and every tool it started, on every way out (Esc, side chat, web, Running, close, quit); the next message carries the conversation on (#267) (files: chat/src/{session,tree,agy}.rs, chat_view/{stopping,side,web}.rs, shell.rs)
+- [chat] What agy skipped can be allowed from a card (this chat only, through `--settings`) or with Full access; a line before the first message says agy can't ask (#264) (files: chat/src/{agy,agy_rules}.rs, chat_view/{denied,cards}.rs, tests/fixtures/fake-agy.sh)
+- [chat] Every CLI: waiting messages held by Stop, Rewind or /new stay as "not sent" and never go out by themselves; /new no longer deletes them (files: chat_view/waiting.rs, chat/src/composer.rs)
+- [chat] A step a Stop left unfinished stays "stopped" in the next turn (also Running's peek); closing a busy chat and Undo shows "Interrupted"; a side chat queues what agy or Qwen can't take mid-turn instead of losing it, and Send now waits for the turn there (files: chat_view/{steps,transcript,side,waiting}.rs, chat_view.rs, shell/running.rs, chat/src/composer.rs)
+- [update] The updated app opens after the old one gave up its single-instance socket (files: shell.rs, runtime.rs)
+- [chat] The message box animates open and folded; order is now later, race, mic, attach, stop, send, so one click on Stop in an idle pane works (#265) (files: chat_view.rs, chat_view/box_fold.rs)
+- [sidebar] Cards look: borderless two-line rows on a tree line with state, branch, pull request and provider; other projects keep their branch and PR count (#266) (files: shell/sidebar/{cards,chats}.rs, shell/{sidebar,git_button}.rs, chat_places.rs, changes/footer.rs)
+- [sidebar] A chat row no longer stays lit after it was selected, in every sidebar style (files: shell/sidebar/chats.rs)
+- [sidebar] A pinned chat's two rows have their own focus ring; a row's tooltip no longer covers its menu; a chat opened beside a focused one takes the selection and the keyboard; Cards says "Failed" for a chat whose CLI ended with an error, and hover buttons no longer cover the branch (files: shell/sidebar/{chats,cards}.rs, shell/sidebar.rs, shell.rs, motion.rs, chat_view.rs)
+- [chat] A long error in "The agent stopped." wraps beside Report this and Restart (files: chat_view.rs)
+- [providers] Qwen Code (`qwen`): accounts with their own QWEN_HOME, terminal panes and the chat view; 2.19.0 reading the config no longer loses the account or the custom CLI paths for good (#263) (files: core/src/{agent_cli,config,prefs}.rs, chat/src/qwen.rs, mods/src/shared_config.rs, provider-logos.json)
+- [accounts] Add account says when a CLI isn't installed, with its install command, page, Check again and Set its path; chats and panes use the same words (#270) (files: core/src/{cli_install,agent_cli,platform,spawn}.rs, accounts_view/add.rs, accounts_view/add/missing.rs, runtime.rs)
+- [windows] One taskbar icon: the app sets the shortcuts' AppUserModelID, checked by a test (#268) (files: main.rs)
+- [windows] Background programs open no console window: `wraithgrid_process::background`, with a test that rejects bare `Command::new`; Add account says where agy signs in (#269) (files: crates/process, and its callers)
+
 ## 2026-12-15
 
 - [release] 2.19.0 published 2026-12-15 (cachewraith/wraithgrid v2.19.0, latest; CI green on every OS (one macOS job each run hit GitHub runner capacity, each passed in the other run), feed sha512s checked, CI AppImage started headless on a fresh profile and a fake-CLI copy of the real config): app version bump, WHATS-NEW 2.19.0 section (every #220 parity issue, macOS window buttons #217, @ menu #260, tooltips #261) (files: app-rs/crates/app/Cargo.toml, app-rs/Cargo.lock, docs/WHATS-NEW.md, docs/CONTEXT.md)

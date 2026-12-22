@@ -103,12 +103,7 @@ pub(super) fn md(
 ) -> gpui_kit::component::text::TextView {
     use gpui_kit::component::ActiveTheme as _;
     let theme = cx.theme();
-    let inline = StyleRefinement::default()
-        .bg(theme.foreground.opacity(0.105))
-        .border_0()
-        .rounded(px(6.))
-        .px(px(6.))
-        .py(px(1.5));
+    let inline = inline_code().bg(theme.foreground.opacity(0.105));
     let quote = StyleRefinement::default()
         .border_color(theme.input)
         .pl(px(14.))
@@ -117,6 +112,30 @@ pub(super) fn md(
     view.style(md_style(has_diagram(text), cx))
         .inline_code_style(inline)
         .blockquote_style(quote)
+}
+
+/// [`md`] for a sent message (#271): the same look, with inline code's fill set as a
+/// highlight, which a chip's own tint (`<mark color>` around code) goes over.
+pub(super) fn md_chips(
+    view: gpui_kit::component::text::TextView,
+    text: &str,
+    cx: &App,
+) -> gpui_kit::component::text::TextView {
+    use gpui_kit::component::ActiveTheme as _;
+    let mut style = md_style(has_diagram(text), cx);
+    style.inline_code.background_color = Some(cx.theme().foreground.opacity(0.105));
+    md(view, text, cx)
+        .style(style)
+        .inline_code_style(inline_code())
+}
+
+/// Inline code's box, without its fill.
+fn inline_code() -> StyleRefinement {
+    StyleRefinement::default()
+        .border_0()
+        .rounded(px(6.))
+        .px(px(6.))
+        .py(px(1.5))
 }
 
 /// A tool call's icon by kind (`ToolCard.tsx` `KIND_ICON`).

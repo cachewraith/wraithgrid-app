@@ -5,7 +5,7 @@
 //! handlers of `ipc.ts`).
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::mod_manager::AccountMods;
 use crate::mods::{last_line, CatalogMod, Env, ModInfo, GITHUB_REPO, MARKETPLACE_NAME};
@@ -149,7 +149,7 @@ pub fn download_dir(name: &str) -> String {
 }
 
 fn git(args: &[&str], cwd: &Path, env: &Env) -> Result<String, String> {
-    let out = Command::new("git")
+    let out = wraithgrid_process::background("git")
         .args(args)
         .current_dir(cwd)
         .env_clear()

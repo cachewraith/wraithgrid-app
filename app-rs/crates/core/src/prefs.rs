@@ -107,6 +107,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("cliArgsClaude", Text(1000, "")),
     ("cliArgsCodex", Text(1000, "")),
     ("cliArgsAgy", Text(1000, "")),
+    ("cliArgsQwen", Text(1000, "")),
     ("unpairIdleDays", Num(0, &[0, 30, 90])),
     ("usageKeepDays", Num(90, &[0, 30, 90, 365])),
     ("checkpointKeepDays", Num(0, &[0, 7, 30])),
@@ -151,6 +152,8 @@ pub fn parse_prefs(raw: Option<&Value>) -> Map<String, Value> {
                 .unwrap_or_else(|| pref.default_value());
             ((*key).to_string(), v)
         })
+        // Unset, it isn't written: config files without qwen stay as they were.
+        .filter(|(k, v)| k != "cliArgsQwen" || v.as_str() != Some(""))
         .collect()
 }
 
@@ -198,7 +201,7 @@ mod tests {
         assert_eq!(p["warnAt"], 80);
         assert_eq!(p["statusBar"], false);
         assert_eq!(p["termLineHeight"], 120);
-        assert_eq!(p.len(), PREFS.len());
+        assert_eq!(p.len(), PREFS.len() - 1);
         assert_eq!(number(&p, "termLineHeight"), 120);
         assert_eq!(text(&p, "paneStyle"), "cards");
         assert_eq!((number(&p, "none"), text(&p, "none")), (0, ""));

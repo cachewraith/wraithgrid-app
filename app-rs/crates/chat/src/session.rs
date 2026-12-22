@@ -14,7 +14,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,8 +23,8 @@ use serde_json::Value;
 use crate::adapter::{ArgsOptions, ChatAdapter};
 use crate::types::{
     is_valid_model, is_valid_session_id, with_attachments, ApprovalDecision, ChatAnswers,
-    ChatEvent, ChatImage, ChatMode, CHAT_EFFORTS, CHAT_FILES_MAX, CHAT_IMAGES_MAX, CHAT_IMAGE_MAX,
-    CHAT_TEXT_MAX,
+    ChatEvent, ChatImage, ChatMode, NoticeLevel, CHAT_EFFORTS, CHAT_FILES_MAX, CHAT_IMAGES_MAX,
+    CHAT_IMAGE_MAX, CHAT_TEXT_MAX,
 };
 
 /// A line this long is not a protocol line: dropped rather than grown without end.
@@ -33,6 +33,14 @@ const STDERR_KEEP: usize = 2000;
 /// How long the exit report waits for the last output after the process ended.
 const DRAIN_WAIT: Duration = Duration::from_millis(500);
 const EXIT_POLL: Duration = Duration::from_millis(20);
+/// How often a tree being ended is looked over for new processes, and how long its tools have
+/// to end by themselves.
+#[cfg(unix)]
+const TREE_POLL: Duration = Duration::from_millis(100);
+#[cfg(unix)]
+const TOOL_GRACE: Duration = Duration::from_millis(500);
+/// The same at quit, for the CLI and its tools together.
+const QUIT_GRACE: Duration = Duration::from_millis(500);
 const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(30);
 const LIST_MODELS_MAX: usize = 1 << 20;
 
@@ -285,6 +293,9 @@ struct State {
     /// Set once stop() was asked, so the exit is not reported as a failure.
     stopping: bool,
     exited: bool,
+    /// When what is left of a tree being ended is killed, and whether that is over.
+    tree_until: Option<Instant>,
+    tree_done: bool,
     stderr: String,
 }
 
@@ -372,6 +383,8 @@ impl ChatSession {
                 turns: TurnState::default(),
                 stopping: false,
                 exited: false,
+                tree_until: None,
+                tree_done: false,
                 stderr: String::new(),
             }),
             exit: Condvar::new(),
@@ -585,6 +598,43 @@ impl ChatSession {
         });
     }
 
+    /// Whether [`ChatSession::interrupt`] can stop a turn; if not, [`ChatSession::end_turn`].
+    pub fn interrupts_live(&self) -> bool {
+        self.shared.lock().adapter.interrupts_live()
+    }
+
+    /// Stops the turn of a CLI that can't be interrupted (agy, #267): ends its process and all
+    /// it started, and shows the turn as interrupted. False with no turn running, or when it
+    /// is stopping already. The process's own exit stays quiet, as after a [`stop`]; start
+    /// again once [`exit_waiter`] says it is gone, to carry on the conversation.
+    ///
+    /// [`stop`]: ChatSession::stop
+    /// [`exit_waiter`]: ChatSession::exit_waiter
+    pub fn end_turn(&self) -> bool {
+        {
+            let mut s = self.shared.lock();
+            if s.stopping || s.exited || !s.turns.is_busy() {
+                return false;
+            }
+            s.stopping = true;
+            s.tree_until = Some(Instant::now() + self.shared.stop_grace);
+            if std::mem::take(&mut s.turns.background) {
+                (self.shared.sink)(ChatEvent::Background { tasks: Vec::new() });
+            }
+            for e in interrupted_events() {
+                (self.shared.sink)(e);
+            }
+        }
+        end_tree(&self.shared);
+        true
+    }
+
+    /// Waits (blocking) for the process to end, without holding the session: true when it has.
+    pub fn exit_waiter(&self) -> impl FnOnce(Duration) -> bool + Send + 'static {
+        let sh = self.shared.clone();
+        move |timeout| wait_exit(&sh, timeout)
+    }
+
     /// Stops the process: closes stdin, then SIGTERM, then a forced kill of the whole tree
     /// after the grace time. Quiet: no exit event follows (only `background` emptied when
     /// work was running). Returns at once; see [`ChatSession::wait_exit`].
@@ -595,7 +645,14 @@ impl ChatSession {
                 return;
             }
             s.stopping = true;
-            s.stdin = None;
+            if s.adapter.interrupts_live() {
+                s.stdin = None;
+            } else {
+                // A CLI whose tools don't end with it (agy, #267): the whole tree.
+                s.tree_until = Some(Instant::now() + self.shared.stop_grace);
+                drop(s);
+                return end_tree(&self.shared);
+            }
         }
         signal(&self.shared, false);
         let sh = self.shared.clone();
@@ -604,6 +661,26 @@ impl ChatSession {
                 signal(&sh, true);
             }
         });
+    }
+
+    /// For quitting: [`ChatSession::stop`] for a CLI whose tree is ended (agy), with less time
+    /// to end by itself, and what to wait for (blocking, off the UI thread) so nothing of it
+    /// outlives the app. None for the others, and when it is over already.
+    pub fn stop_for_quit(&self) -> Option<impl FnOnce() + Send + 'static> {
+        if self.interrupts_live() {
+            return None;
+        }
+        self.stop();
+        hurry(&self.shared)
+    }
+
+    /// The same for the sessions closed or stopped just before, which may still be ending.
+    pub fn ending_for_quit() -> Vec<Box<dyn FnOnce() + Send>> {
+        let ending = ENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        ending
+            .iter()
+            .filter_map(|e| Some(Box::new(hurry(&e.upgrade()?)?) as Box<dyn FnOnce() + Send>))
+            .collect()
     }
 
     /// Waits up to `timeout` for the process to end; true when it has.
@@ -615,6 +692,107 @@ impl ChatSession {
 impl Drop for ChatSession {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// What the view is told when a turn ends by Stop with no word from the CLI.
+pub fn interrupted_events() -> [ChatEvent; 3] {
+    [
+        ChatEvent::Notice {
+            level: NoticeLevel::Info,
+            text: "Interrupted".into(),
+        },
+        ChatEvent::TurnEnd {
+            cost_usd: None,
+            duration_ms: None,
+            error: None,
+            usage: None,
+        },
+        ChatEvent::Busy { busy: false },
+    ]
+}
+
+/// The sessions whose trees are being ended, also after their view is gone.
+static ENDING: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+
+/// Leaves a tree being ended less time, and gives the wait for it: until a set time from now,
+/// so waiting for several, one after another, takes no longer than for one.
+fn hurry(sh: &Arc<Shared>) -> Option<impl FnOnce() + Send + 'static> {
+    let now = Instant::now();
+    {
+        let mut s = sh.lock();
+        let until = s.tree_until.filter(|_| !s.tree_done)?;
+        s.tree_until = Some(until.min(now + QUIT_GRACE));
+    }
+    let sh = sh.clone();
+    Some(move || {
+        let left = (now + QUIT_GRACE * 3).saturating_duration_since(Instant::now());
+        let _ = sh
+            .exit
+            .wait_timeout_while(sh.lock(), left, |s| !s.tree_done);
+    })
+}
+
+/// Ends the CLI and every process it started: asked first (the CLI saves its conversation),
+/// killed at `tree_until`. On a thread of its own, as reading the process list takes a moment.
+/// The CLI's stdin stays open until its tools are known: with the CLI gone they'd be lost.
+fn end_tree(sh: &Arc<Shared>) {
+    {
+        let mut ending = ENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        ending.retain(|e| e.strong_count() > 0);
+        ending.push(Arc::downgrade(sh));
+    }
+    let sh = sh.clone();
+    thread::spawn(move || {
+        kill_tree(&sh);
+        sh.lock().tree_done = true;
+        sh.exit.notify_all();
+    });
+}
+
+/// What is started meanwhile is found too, also by a tool that goes on after the CLI is gone. A
+/// process whose parent had ended before the first look, in a group of its own, is not.
+#[cfg(unix)]
+fn kill_tree(sh: &Shared) {
+    let mut tree = crate::tree::Tree::of(sh.pid);
+    sh.lock().stdin = None;
+    signal(sh, false);
+    tree.signal(libc::SIGTERM);
+    let mut gone_at: Option<Instant> = None;
+    loop {
+        if wait_exit(sh, TREE_POLL) {
+            gone_at.get_or_insert_with(Instant::now);
+        }
+        let running = tree.look();
+        if gone_at.is_some() && !running {
+            return;
+        }
+        let until = sh.lock().tree_until;
+        let now = Instant::now();
+        if until.is_none_or(|u| now >= u) || gone_at.is_some_and(|g| now >= g + TOOL_GRACE) {
+            break;
+        }
+        if gone_at.is_some() {
+            thread::sleep(TREE_POLL);
+        }
+    }
+    tree.look();
+    signal(sh, true);
+    tree.signal(libc::SIGKILL);
+}
+
+/// Windows has no gentle way to ask: the whole tree at once, while the CLI still links it.
+#[cfg(not(unix))]
+fn kill_tree(sh: &Shared) {
+    let _ = wraithgrid_process::background("taskkill")
+        .args(["/PID", &sh.pid.to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    sh.lock().stdin = None;
+    if !wait_exit(sh, sh.stop_grace) {
+        signal(sh, true);
     }
 }
 
@@ -663,7 +841,7 @@ fn signal(sh: &Shared, force: bool) {
     #[cfg(not(unix))]
     {
         if force {
-            let _ = Command::new("taskkill")
+            let _ = wraithgrid_process::background("taskkill")
                 .args(["/PID", &sh.pid.to_string(), "/T", "/F"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -806,7 +984,7 @@ fn run_capped(
     cwd: &Path,
     env: &BTreeMap<String, String>,
 ) -> Option<String> {
-    let mut child = Command::new(program)
+    let mut child = wraithgrid_process::background(program)
         .args(args)
         .current_dir(cwd)
         .env_clear()

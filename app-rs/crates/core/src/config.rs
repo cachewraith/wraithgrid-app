@@ -42,6 +42,7 @@ pub struct Account {
     pub id: String,
     pub name: String,
     /// Which CLI its panes run.
+    #[serde(flatten, serialize_with = "cli_keys")]
     pub cli: AgentCli,
     /// Passed to the CLI in its config-dir variable; may start with `~`. Never read by us.
     pub config_dir: String,
@@ -54,6 +55,39 @@ pub struct Account {
     pub folder_id: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// `cli`, and for qwen `provider` beside it: 2.19.0 and before read an unknown `cli` as claude
+/// and save it so, but keep keys they don't know.
+fn cli_keys<S: Serializer>(cli: &AgentCli, s: S) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let mut map = s.serialize_map(None)?;
+    map.serialize_entry("cli", cli)?;
+    if *cli == AgentCli::Qwen {
+        map.serialize_entry("provider", cli)?;
+    }
+    map.end()
+}
+
+const QWEN_PATH_KEY: &str = "qwenCliPath";
+
+/// `cliPaths`, with qwen's path under its own key: 2.19.0 and before drop every custom path
+/// on meeting a CLI they don't know.
+fn cli_path_keys<S: Serializer>(paths: &[(AgentCli, String)], s: S) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    struct Others<'a>(&'a [(AgentCli, String)]);
+    impl Serialize for Others<'_> {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            let others = self.0.iter().filter(|(c, _)| *c != AgentCli::Qwen);
+            s.collect_map(others.map(|(c, p)| (c, p)))
+        }
+    }
+    let mut map = s.serialize_map(None)?;
+    map.serialize_entry("cliPaths", &Others(paths))?;
+    if let Some((_, path)) = paths.iter().find(|(c, _)| *c == AgentCli::Qwen) {
+        map.serialize_entry(QWEN_PATH_KEY, path)?;
+    }
+    map.end()
 }
 
 /// A sidebar folder that groups accounts. One level deep.
@@ -477,7 +511,7 @@ pub struct Settings {
     pub chat_model: Option<String>,
     pub chat_effort: Option<ChatEffort>,
     pub chat_mode: Option<ChatMode>,
-    #[serde(serialize_with = "ordered_map")]
+    #[serde(flatten, serialize_with = "cli_path_keys")]
     pub cli_paths: Vec<(AgentCli, String)>,
     /// Changed keys only: a chord string (the form before `when`) or `{ chord, when }`.
     #[serde(serialize_with = "ordered_map")]
@@ -649,9 +683,10 @@ fn is_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
-/// `CHAT_MODEL_PATTERN`: /^[A-Za-z0-9._[\]-]{1,100}$/
+/// `CHAT_MODEL_PATTERN`, plus `/` and `:` after the first character (provider model ids);
+/// the first is never `-`. Same rule as the chat crate's `is_valid_model`.
 pub fn is_chat_model(s: &str) -> bool {
-    (1..=100).contains(&s.len()) && chars_in(s, "._[]-")
+    (1..=100).contains(&s.len()) && !s.starts_with(['-', '/', ':']) && chars_in(s, "._[]-/:")
 }
 
 /// `chatSessionIdSchema`: /^[A-Za-z0-9_-]{1,128}$/
@@ -917,19 +952,30 @@ const ACCOUNT_KEYS: &[&str] = &[
 
 fn parse_account(v: &Value, at: &str) -> Res<Account> {
     let o = Obj::new(v, at)?;
+    let mut cli = catch(o.get("cli"), AgentCli::Claude, |v| {
+        enum_of(v, AgentCli::parse)
+    });
+    // `provider` (see `cli_keys`) undoes only the claude an older app wrote over qwen: any
+    // other `cli` was picked there since.
+    let marked = o.get("provider").and_then(Value::as_str) == Some("qwen");
+    if marked && cli == AgentCli::Claude {
+        cli = AgentCli::Qwen;
+    }
+    let mut extra = o.extra(ACCOUNT_KEYS);
+    if marked || cli == AgentCli::Qwen {
+        extra.remove("provider");
+    }
     Ok(Account {
         id: o.id("id")?,
         name: o.name("name")?,
-        cli: catch(o.get("cli"), AgentCli::Claude, |v| {
-            enum_of(v, AgentCli::parse)
-        }),
+        cli,
         config_dir: o.req("configDir", "a path", |v| str_where(v, is_path))?,
         color: o.req("color", "#rrggbb", |v| str_where(v, is_color))?,
         signed_in: o.bool_or("signedIn", false)?,
         imported: o.bool_or("imported", false)?,
         icon: o.icon(),
         folder_id: o.nullable_id_or_null("folderId")?,
-        extra: o.extra(ACCOUNT_KEYS),
+        extra,
     })
 }
 
@@ -1197,6 +1243,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "chatEffort",
     "chatMode",
     "cliPaths",
+    "qwenCliPath",
     "shortcuts",
     "prefs",
     // Dropped by zod as unknown after migrate_settings has read it.
@@ -1209,6 +1256,23 @@ fn int_in(v: &Value, min: i64, max: i64) -> Option<i64> {
 
 fn no_nul(s: &str) -> bool {
     !s.contains('\0')
+}
+
+/// An unknown CLI or a bad path drops alone. `qwen` is qwen's own key, which wins over a
+/// `cliPaths` entry.
+fn parse_cli_paths(map: Option<&Value>, qwen: Option<&Value>) -> Vec<(AgentCli, String)> {
+    let path = |x: &Value| str_where(x, |s| len16(s) <= 4096 && no_nul(s));
+    let mut out: Vec<(AgentCli, String)> = map
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, x)| Some((AgentCli::parse(k)?, path(x)?)))
+        .collect();
+    if let Some(p) = qwen.and_then(path) {
+        out.retain(|(c, _)| *c != AgentCli::Qwen);
+        out.push((AgentCli::Qwen, p));
+    }
+    out
 }
 
 pub fn parse_settings(raw: &Value) -> Res<Settings> {
@@ -1289,17 +1353,7 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
         chat_mode: o
             .catch_mode("chatMode")
             .filter(|m| *m != ChatMode::BypassPermissions),
-        cli_paths: catch(o.get("cliPaths"), vec![], |v| {
-            v.as_object()?
-                .iter()
-                .map(|(k, x)| {
-                    Some((
-                        AgentCli::parse(k)?,
-                        str_where(x, |s| len16(s) <= 4096 && no_nul(s))?,
-                    ))
-                })
-                .collect()
-        }),
+        cli_paths: parse_cli_paths(o.get("cliPaths"), o.get(QWEN_PATH_KEY)),
         // An unknown command or a bad entry drops alone (`parseShortcutSettings`).
         shortcuts: catch(o.get("shortcuts"), vec![], |v| {
             Some(
@@ -2057,6 +2111,86 @@ mod tests {
             "workspaces": [{ "id": "ws1", "name": "proj", "panes": [{ "id": "p1", "accountId": "a1", "cwd": "~" }], "layout": { "type": "pane", "paneId": "p1" } }],
             "activeWorkspace": "ws1"
         })
+    }
+
+    #[test]
+    fn qwen_survives_what_2_19_0_saves() {
+        let mut v = minimal();
+        v["accounts"][0]["cli"] = json!("qwen");
+        v["settings"] = json!({ "cliPaths": { "qwen": "/opt/qwen", "codex": "/opt/codex" } });
+        let c = parse_config(&v, true).unwrap();
+        let mut saved: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(saved["accounts"][0]["cli"], "qwen");
+        assert_eq!(saved["accounts"][0]["provider"], "qwen");
+        assert_eq!(
+            saved["settings"]["cliPaths"],
+            json!({ "codex": "/opt/codex" })
+        );
+        assert_eq!(saved["settings"]["qwenCliPath"], "/opt/qwen");
+
+        // 2.19.0 doesn't know qwen: it writes claude and keeps the keys it doesn't know.
+        saved["accounts"][0]["cli"] = json!("claude");
+        let back = parse_config(&saved, true).unwrap();
+        assert_eq!(back.accounts[0].cli, AgentCli::Qwen);
+        assert!(back.accounts[0].extra.is_empty());
+        assert!(back.settings.extra.is_empty());
+        let qwen = (AgentCli::Qwen, "/opt/qwen".to_string());
+        assert!(back.settings.cli_paths.contains(&qwen));
+    }
+
+    #[test]
+    fn a_provider_picked_later_does_not_flip_back_to_qwen() {
+        let mut v = minimal();
+        v["accounts"][0]["cli"] = json!("claude");
+        v["accounts"][0]["provider"] = json!("qwen");
+        // In the app: the account becomes claude, and stays so.
+        let mut c = parse_config(&v, true).unwrap();
+        assert_eq!(c.accounts[0].cli, AgentCli::Qwen);
+        c.accounts[0].cli = AgentCli::Claude;
+        let saved: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert!(saved["accounts"][0].get("provider").is_none());
+        let back = parse_config(&saved, true).unwrap();
+        assert_eq!(back.accounts[0].cli, AgentCli::Claude);
+        // In an older app: another CLI than the claude it writes on its own.
+        v["accounts"][0]["cli"] = json!("codex");
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.accounts[0].cli, AgentCli::Codex);
+        assert!(c.accounts[0].extra.is_empty());
+    }
+
+    #[test]
+    fn other_providers_are_written_as_before_and_unknown_entries_drop_alone() {
+        let mut v = minimal();
+        v["accounts"][0]["provider"] = json!("codex");
+        v["settings"] = json!({ "cliPaths": { "someday": "/x", "codex": "/opt/codex" } });
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.accounts[0].cli, AgentCli::Claude);
+        let codex = (AgentCli::Codex, "/opt/codex".to_string());
+        assert_eq!(c.settings.cli_paths, vec![codex]);
+        let saved: Value = serde_json::from_str(&c.to_json()).unwrap();
+        // Only qwen's `provider` means anything: another is an unknown key, kept.
+        assert_eq!(saved["accounts"][0]["provider"], "codex");
+        // Byte for byte: the keys sit where they did.
+        let text = c.to_json();
+        assert!(text.contains("\"cli\": \"claude\",\n      \"configDir\""));
+        assert!(text.contains(
+            "\"cliPaths\": {\n      \"codex\": \"/opt/codex\"\n    },\n    \"shortcuts\""
+        ));
+        assert!(saved["settings"].get("qwenCliPath").is_none());
+        v["accounts"][0].as_object_mut().unwrap().remove("provider");
+        let plain = parse_config(&v, true).unwrap().to_json();
+        assert!(!plain.contains("\"provider\""));
+    }
+
+    #[test]
+    fn model_ids_with_a_provider_pass() {
+        assert!(is_chat_model("openai/gpt-4o-mini"));
+        assert!(is_chat_model("z-ai/glm-4.5-air:free"));
+        for no in [
+            "-m", "/etc", ":x", "a b", "a&b", "a|b", "a<b", "a>b", "a^b", "a%b", "a\"b",
+        ] {
+            assert!(!is_chat_model(no), "{no}");
+        }
     }
 
     #[test]

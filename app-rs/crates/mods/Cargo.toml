@@ -13,6 +13,7 @@ serde_json.workspace = true
 ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
 # WHATWG URL parsing, as `new URL()` in the TS: what counts as a plain https page.
 url = "=2.5.8"
+wraithgrid-process = { path = "../process" }
 
 [target.'cfg(windows)'.dependencies]
 # Directory links without privileges, as Node's `fs.symlink(..., 'junction')`.

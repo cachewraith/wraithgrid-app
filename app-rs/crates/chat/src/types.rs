@@ -208,12 +208,13 @@ pub fn effort_label(effort: &str) -> Option<&'static str> {
     })
 }
 
-/// A model alias passed as an argument: a plain token (`CHAT_MODEL_PATTERN`).
+/// A model alias passed as an argument: a plain token (`CHAT_MODEL_PATTERN`). `/` and `:`
+/// (`z-ai/glm-4.5-air:free`) only after the first character, which is never `-`.
 pub fn is_valid_model(model: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"._[]".contains(&b);
     (1..=100).contains(&model.len())
-        && model
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._[]-".contains(&b))
+        && model.bytes().next().is_some_and(plain)
+        && model.bytes().all(|b| plain(b) || b"-/:".contains(&b))
 }
 
 /// A conversation id is passed to the CLI as an argument: keep it to a plain token
@@ -297,6 +298,20 @@ pub struct TurnUsage {
 pub enum NoticeLevel {
     Info,
     Error,
+}
+
+/// Something the CLI refused because it can't ask over its pipe (agy, #264).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeniedAction {
+    /// The tool, as the CLI names it to people ("Bash").
+    pub name: String,
+    pub kind: ToolKind,
+    /// The command or file, whole; empty when the CLI didn't say.
+    pub target: String,
+    /// The CLI's permission rule that allows just this; None when it can't be allowed alone.
+    pub rule: Option<String>,
+    /// Why there is no rule, for the user.
+    pub why_not: Option<String>,
 }
 
 /// One thing the agent did, as the adapter tells the view about it.
@@ -401,6 +416,11 @@ pub enum ChatEvent {
     Notice {
         level: NoticeLevel,
         text: String,
+    },
+    /// The turn that is ending skipped these for want of an approval (agy, #264): the view
+    /// offers to allow them and try again.
+    Denied {
+        actions: Vec<DeniedAction>,
     },
     /// A task started by a tool call ended (#63): its result belongs under that tool's row.
     TaskResult {
@@ -553,5 +573,28 @@ pub fn take_chars(s: &str, n: usize) -> &str {
     match s.char_indices().nth(n) {
         Some((i, _)) => &s[..i],
         None => s,
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::is_valid_model;
+
+    #[test]
+    fn provider_model_ids_pass_and_flags_and_cmd_characters_do_not() {
+        for ok in [
+            "opus",
+            "claude-x[1m]",
+            "openai/gpt-4o-mini",
+            "z-ai/glm-4.5-air:free",
+        ] {
+            assert!(is_valid_model(ok), "{ok}");
+        }
+        for no in [
+            "", "-m", "--yolo", "/etc", ":x", "a b", "a&b", "a|b", "a<b", "a>b", "a^b", "a%b",
+            "a\"b",
+        ] {
+            assert!(!is_valid_model(no), "{no}");
+        }
     }
 }

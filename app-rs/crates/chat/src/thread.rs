@@ -11,12 +11,13 @@ use serde_json::{json, Map, Value};
 
 use crate::types::{
     take_chars, ApprovalDecision, ChatAccountInfo, ChatAnswers, ChatBackgroundTask, ChatCommand,
-    ChatControls, ChatEvent, ChatMode, ChatModel, ChatQuestion, NoticeLevel, ToolKind, ToolPreview,
+    ChatControls, ChatEvent, ChatMode, ChatModel, ChatQuestion, DeniedAction, NoticeLevel,
+    ToolKind, ToolPreview,
 };
 
 /// The CLIs a handoff can name (`AGENT_CLIS` of `src/shared/agent-clis.ts`).
-pub const AGENT_CLIS: [&str; 7] = [
-    "claude", "gemini", "agy", "codex", "opencode", "cursor", "copilot",
+pub const AGENT_CLIS: [&str; 8] = [
+    "claude", "gemini", "agy", "codex", "opencode", "cursor", "copilot", "qwen",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -191,6 +192,9 @@ pub struct ChatThread {
     pub background: Vec<ChatBackgroundTask>,
     /// What the CLI can't do live (agy, #41); None = everything live, like claude.
     pub controls: Option<ChatControls>,
+    /// What the last turn skipped because the CLI can't ask (agy, #264), until the user
+    /// decides or the next turn starts; never saved.
+    pub denied: Vec<DeniedAction>,
     /// Where each sent message's images are saved (#206), by the message's id: they open
     /// full size from there, and a rewind attaches them again.
     pub image_paths: std::collections::BTreeMap<String, Vec<String>>,
@@ -257,6 +261,7 @@ impl ChatThread {
     pub fn add_user_message(&mut self, text: &str, images: usize, now: i64) -> String {
         let id = self.next_id("u");
         self.busy = true;
+        self.denied.clear();
         self.turn_started_at.get_or_insert(now);
         self.items.push(ChatItem::User {
             id: id.clone(),
@@ -371,6 +376,8 @@ impl ChatThread {
                 // Nothing waits on a question once its turn is over (Stop, #140): not asked again.
                 if !busy {
                     self.settle_approvals();
+                } else {
+                    self.denied.clear();
                 }
                 self.busy = *busy;
                 self.turn_started_at = if *busy {
@@ -531,6 +538,7 @@ impl ChatThread {
             ChatEvent::Limits { .. } | ChatEvent::Context { .. } => {}
             ChatEvent::Controls { controls } => self.controls = Some(controls.clone()),
             ChatEvent::Background { tasks } => self.background = tasks.clone(),
+            ChatEvent::Denied { actions } => self.denied = actions.clone(),
             ChatEvent::Mode { mode } => self.mode = Some(*mode),
             ChatEvent::Notice { level, text } => {
                 self.add_notice((*level).into(), text);

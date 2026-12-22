@@ -28,6 +28,7 @@ use super::{pane_label, Shell};
 use crate::a11y::A11y as _;
 use crate::team_section::team_pane_ids;
 
+mod cards;
 mod chats;
 pub(super) use chats::UNDO_MS;
 mod reorder;
@@ -1684,6 +1685,21 @@ impl Shell {
             "in background"
         };
         let count = chat_count(w);
+        // Cards also count the project's pull requests (#266).
+        let cards = crate::chat_places::SidebarStyle::of(&c.settings.prefs)
+            == crate::chat_places::SidebarStyle::Cards;
+        // A narrow sidebar keeps the plain count, so the name has room.
+        let width = self.sidebar.drag_width;
+        let roomy = width.unwrap_or(c.settings.sidebar_width as f32) >= 220.;
+        let cards = cards && roomy;
+        let prs = if cards { self.project_prs(w) } else { 0 };
+        let count = match prs {
+            0 => count,
+            _ => format!(
+                "{} \u{b7} {count}",
+                plural(prs, "pull request", "pull requests")
+            ),
+        };
         let (dy, held) = self.sidebar.reorder.offset(false, &w.id);
         let manual = self.manual_order();
         let row_focus = self
@@ -1825,8 +1841,10 @@ impl Shell {
                             .gap(z(8.))
                             .text_size(z(13.5))
                             .cursor_pointer()
-                            .tooltip(move |window, cx| {
-                                crate::tooltip::tip(tip.clone()).build(window, cx)
+                            .when(!self.sidebar_popup_open(), |d| {
+                                d.tooltip(move |window, cx| {
+                                    crate::tooltip::tip(tip.clone()).build(window, cx)
+                                })
                             })
                             // A closed working project's icon turns (`.proj.working`); open,
                             // its chats' logos do.
@@ -1878,7 +1896,13 @@ impl Shell {
                                         &p,
                                     ))
                                 } else if !empty && counts {
-                                    d.child(tag.text_color(p.fa).child(w.panes.len().to_string()))
+                                    let n = w.panes.len();
+                                    let tag = tag.text_color(p.fa);
+                                    d.child(if cards {
+                                        cards::counts(tag, prs, n, &p)
+                                    } else {
+                                        tag.child(n.to_string())
+                                    })
                                 } else {
                                     d
                                 }

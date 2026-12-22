@@ -251,5 +251,8 @@ pub fn open_url(url: &str) -> bool {
     } else {
         ("xdg-open", vec![url])
     };
-    std::process::Command::new(cmd).args(args).spawn().is_ok()
+    wraithgrid_process::background(cmd)
+        .args(args)
+        .spawn()
+        .is_ok()
 }

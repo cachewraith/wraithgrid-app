@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Stand-in for agy in E2E tests: `agy models`, and `agy --print= --input-format stream-json
 # --output-format stream-json …` with the shapes of app-rs/crates/chat/tests/fixtures/agy-chat.ndjson (agy 1.4.4).
-# "read it" runs a read_file tool, "run it" is refused like a command needing approval,
-# "slow" streams until stopped; anything else is echoed back with the flags it got.
+# "read it" runs a read_file tool, "run it" (or `rm -rf build`) is refused like a command needing
+# approval unless a `--settings` rule or full access allows it, "run both" is refused two
+# commands, one with no rule for it, "pause" takes 3 s, "slow" streams until stopped, "long" runs a
+# `sleep 4242` that only ending its process stops; anything else is echoed back with the flags it got. FAKE_AGY_OLD=1: an agy without --settings and --no-server.
 if [ "$1" = models ]; then
   printf 'gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n'
   printf 'gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)\n'
@@ -10,6 +12,17 @@ if [ "$1" = models ]; then
   printf 'claude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\n'
   exit 0
 fi
+if [ "$1" = --help ]; then
+  echo "Usage of agy:" >&2
+  [ -n "$FAKE_AGY_OLD" ] || printf '  --no-server   Run with an embedded server\n  --settings    Settings for this session only\n' >&2
+  exit 0
+fi
+if [ "$1" = --print=/permissions ]; then
+  echo '{"command":{"name":"permissions","data":{"permissions":[{"scope":"global","allow":["command(ls)"]}]}}}'
+  exit 0
+fi
+allowed=
+case "$*" in *'rm\\x20-rf\\x20build)'* | *--dangerously-skip-permissions*) allowed=1 ;; esac
 cid=agy-new
 model=gemini-3.8-flash-medium
 effort=none
@@ -52,7 +65,24 @@ while IFS= read -r line; do
       up '"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/tmp/notes.txt"}}'
       up '"state":"DONE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/tmp/notes.txt"},"output":"1 lines, 6 bytes"}'
       text "It says hello." && result ;;
-    *'run it'*)
+    *long*)
+      step=$((step + 1))
+      up '"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"sleep 4242"}}'
+      sleep 4242 & wait ;;
+    *pause*) sleep 3; text "Paused, mode $mode." && result ;;
+    *'run both'*)
+      for cmd in 'rm -rf build' make; do
+        step=$((step + 1))
+        up "\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"$cmd\"}}"
+      done
+      result ',"denied_actions":[{"action":"command","display_name":"Bash"}]' ;;
+    *'run it'* | *'rm -rf build'* | *'full access'*)
+      if [ -n "$allowed" ]; then
+        step=$((step + 1))
+        up '"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"rm -rf build"},"output":"Command exited with code 0."}'
+        text "Done, in conversation $cid." && result
+        continue
+      fi
       step=$((step + 1))
       up '"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"rm -rf build"}}'
       up '"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"rm -rf build"}}'

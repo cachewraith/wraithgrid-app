@@ -66,6 +66,11 @@ pub enum AccountsEvent {
     Login {
         id: String,
     },
+    /// Add account's "Set its path…": Settings' path for a CLI.
+    CliPath {
+        cli: AgentCli,
+        path: String,
+    },
     /// Add account's own sign-in finished: the account reads as signed in (`markSignedIn`).
     SignedIn {
         id: String,
@@ -119,6 +124,15 @@ pub fn apply(
             let id = acc::import_account(next, dir)?;
             if let Some(a) = next.accounts.iter_mut().find(|a| a.id == id) {
                 a.cli = *cli;
+            }
+            Ok(true)
+        }
+        AccountsEvent::CliPath { cli, path } => {
+            if *cli == AgentCli::Claude {
+                next.claude_path = path.clone();
+            } else {
+                next.settings.cli_paths.retain(|(c, _)| c != cli);
+                next.settings.cli_paths.push((*cli, path.clone()));
             }
             Ok(true)
         }
@@ -207,6 +221,9 @@ fn shared_note(cli: AgentCli) -> Option<&'static str> {
         }
         AgentCli::Copilot => {
             Some("Shares instructions, agents and skills with your other Copilot accounts.")
+        }
+        AgentCli::Qwen => {
+            Some("Shares QWEN.md, commands, skills and agents with your other Qwen Code accounts.")
         }
         _ => None,
     }

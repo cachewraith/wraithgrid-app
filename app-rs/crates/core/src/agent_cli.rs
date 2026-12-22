@@ -17,6 +17,7 @@ str_enum!(
         Opencode = "opencode",
         Cursor = "cursor",
         Copilot = "copilot",
+        Qwen = "qwen",
     }
 );
 
@@ -60,6 +61,12 @@ pub struct AgentCliSpec {
     pub reports_limits: bool,
     /// Accounts screen hint shown when adding an account.
     pub note: &'static str,
+    /// The vendor's own install command on macOS and Linux, and on Windows (PowerShell);
+    /// "" when they document none. Shown and copied, never run.
+    pub install_unix: &'static str,
+    pub install_windows: &'static str,
+    /// The vendor's install page (https).
+    pub install_page: &'static str,
 }
 
 // claude's prompts; the others are what their docs and screenshots show, until fixtures from
@@ -68,6 +75,8 @@ const CLAUDE_APPROVAL: &str =
     r"Do you want to (?:proceed|make this edit|create|allow|run)[^\n]{0,160}\?";
 const GEMINI_APPROVAL: &str = r"(?:Allow execution|Apply this change|Do you want to proceed|Allow (?:once|always))[^\n]{0,160}\?";
 const CODEX_APPROVAL: &str = r"(?:Would you like to (?:run|make|apply)|Allow command|Approve)[^\n]{0,160}\?|\[y/N\]|Yes, proceed";
+// qwen 0.30.6's dialogs; the spinner line is under every one of them, questions included.
+const QWEN_APPROVAL: &str = r"Waiting for user confirmation|Yes, allow once|Apply this change\?|Allow execution of[^\n]{0,160}\?";
 const GENERIC_APPROVAL: &str = r"(?:Do you want to (?:proceed|run|allow|apply)|Allow (?:this|command|execution)|Run this command)[^\n]{0,160}\?|\[y/N\]";
 
 static CLAUDE: AgentCliSpec = AgentCliSpec {
@@ -84,6 +93,9 @@ static CLAUDE: AgentCliSpec = AgentCliSpec {
     chat: true,
     reports_limits: true,
     note: "After saving, use Login to open a pane running claude under this account and run /login there.",
+    install_unix: "curl -fsSL https://claude.ai/install.sh | bash",
+    install_windows: "irm https://claude.ai/install.ps1 | iex",
+    install_page: "https://code.claude.com/docs/en/setup",
 };
 
 static GEMINI: AgentCliSpec = AgentCliSpec {
@@ -99,6 +111,9 @@ static GEMINI: AgentCliSpec = AgentCliSpec {
     chat: false,
     reports_limits: false,
     note: "Panes run gemini with GEMINI_CLI_HOME set to this config dir; it asks you to sign in on first launch.",
+    install_unix: "npm install -g @google/gemini-cli",
+    install_windows: "npm install -g @google/gemini-cli",
+    install_page: "https://github.com/google-gemini/gemini-cli",
 };
 
 static AGY: AgentCliSpec = AgentCliSpec {
@@ -114,6 +129,9 @@ static AGY: AgentCliSpec = AgentCliSpec {
     chat: true,
     reports_limits: false,
     note: "Panes run agy. It keeps its sign-in in the system keyring, so every Antigravity account on this machine uses the same Google login; it asks on first launch.",
+    install_unix: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    install_windows: "irm https://antigravity.google/cli/install.ps1 | iex",
+    install_page: "https://antigravity.google/docs/getting-started/?tab=cli",
 };
 
 static CODEX: AgentCliSpec = AgentCliSpec {
@@ -129,6 +147,9 @@ static CODEX: AgentCliSpec = AgentCliSpec {
     chat: true,
     reports_limits: true,
     note: "Panes run codex with CODEX_HOME set to this config dir. Its sign-in stays separate per account only while codex stores credentials in a file (cli_auth_credentials_store = \"file\"); with the keyring, accounts share one login.",
+    install_unix: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+    install_windows: "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
+    install_page: "https://github.com/openai/codex",
 };
 
 static OPENCODE: AgentCliSpec = AgentCliSpec {
@@ -146,6 +167,9 @@ static OPENCODE: AgentCliSpec = AgentCliSpec {
     chat: false,
     reports_limits: false,
     note: "Panes run opencode. It keeps provider keys in one place for your user (~/.local/share/opencode), so every opencode account on this machine shares them.",
+    install_unix: "curl -fsSL https://opencode.ai/v2/install | bash",
+    install_windows: "npm install -g @opencode/cli",
+    install_page: "https://opencode.ai/docs/",
 };
 
 static CURSOR: AgentCliSpec = AgentCliSpec {
@@ -161,6 +185,9 @@ static CURSOR: AgentCliSpec = AgentCliSpec {
     chat: false,
     reports_limits: false,
     note: "Panes run cursor-agent with CURSOR_CONFIG_DIR set to this config dir. Cursor does not document where it keeps the sign-in, so accounts may share one login; run cursor-agent login in a pane to check.",
+    install_unix: "curl https://cursor.com/install -fsS | bash",
+    install_windows: "irm 'https://cursor.com/install?win32=true' | iex",
+    install_page: "https://cursor.com/cli",
 };
 
 static COPILOT: AgentCliSpec = AgentCliSpec {
@@ -176,6 +203,28 @@ static COPILOT: AgentCliSpec = AgentCliSpec {
     chat: false,
     reports_limits: false,
     note: "Panes run copilot with COPILOT_HOME set to this config dir. Copilot may keep its GitHub token in the system keychain, so accounts may share one login; use /login in a pane to check.",
+    install_unix: "curl -fsSL https://gh.io/copilot-install | bash",
+    install_windows: "winget install GitHub.Copilot",
+    install_page: "https://github.com/github/copilot-cli",
+};
+
+static QWEN: AgentCliSpec = AgentCliSpec {
+    provider_label: "Qwen",
+    label: "Qwen Code",
+    bin: "qwen",
+    // Moves all of ~/.qwen, the sign-in included (checked, 0.30.6).
+    config_dir_var: Some("QWEN_HOME"),
+    sign_in: SignIn::Dir,
+    image_paste: ImagePaste::AtPath,
+    new_line: Some("\x1b\r"),
+    resume_args: Some(&["--continue"]),
+    approval: QWEN_APPROVAL,
+    chat: true,
+    reports_limits: false,
+    note: "Panes run qwen with QWEN_HOME set to this config dir; sign in there with /auth. API keys in your environment, ~/.env or ~/.qwen/.env still apply to every account.",
+    install_unix: "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash",
+    install_windows: "irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex",
+    install_page: "https://github.com/QwenLM/qwen-code",
 };
 
 impl AgentCli {
@@ -188,6 +237,7 @@ impl AgentCli {
             AgentCli::Opencode => &OPENCODE,
             AgentCli::Cursor => &CURSOR,
             AgentCli::Copilot => &COPILOT,
+            AgentCli::Qwen => &QWEN,
         }
     }
 
@@ -299,12 +349,23 @@ mod tests {
             .is_match("Do you want to proceed with this?"));
         assert!(AgentCli::Codex.approval_regex().is_match("continue? [y/N]"));
         assert!(!AgentCli::Claude.approval_regex().is_match("hello"));
+        // Lines of qwen 0.30.6's own dialogs, and its idle footer.
+        let qwen = AgentCli::Qwen.approval_regex();
+        for line in [
+            "Allow execution of: 'touch'?",
+            "Apply this change?",
+            "⠏ Waiting for user confirmation...",
+        ] {
+            assert!(qwen.is_match(line), "{line}");
+        }
+        assert!(!qwen.is_match("⏸ Ask permissions (shift + tab to cycle)"));
     }
 
     #[test]
     fn config_dir_vars_are_unique() {
         let vars = config_dir_vars();
         assert!(vars.contains(&"CLAUDE_CONFIG_DIR") && vars.contains(&"CODEX_HOME"));
-        assert_eq!(vars.len(), 5);
+        assert!(vars.contains(&"QWEN_HOME"));
+        assert_eq!(vars.len(), 6);
     }
 }

@@ -270,10 +270,7 @@ impl Shell {
             match r.kind {
                 RunKind::Chat | RunKind::Side => {
                     if let Some(chat) = self.chats.get(&r.id).cloned() {
-                        chat.update(cx, |c, cx| {
-                            c.stop_session();
-                            cx.notify();
-                        });
+                        chat.update(cx, |c, cx| c.stop_from_page(cx));
                     }
                 }
                 RunKind::Terminal => self.host.kill(&r.id),
@@ -387,14 +384,17 @@ impl Shell {
 /// A chat's last items, read-only: thinking hidden, a turn's end only when it failed.
 fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
     let thread = c.thread();
-    let (live, cwd) = (thread.busy, c.folder());
+    let live =
+        crate::chat_view::in_running_turn(&thread.items, thread.busy, thread.turn_started_at);
+    let cwd = c.folder();
     let home = wraithgrid_core::paths::home_dir()
         .to_string_lossy()
         .into_owned();
     let items: Vec<PeekLine> = thread
         .items
         .iter()
-        .filter_map(|it| match it {
+        .enumerate()
+        .filter_map(|(ix, it)| match it {
             ChatItem::User { text, images, .. } => Some(PeekLine::User(if *images > 0 {
                 format!(
                     "{text} ({images} {})",
@@ -406,7 +406,7 @@ fn chat_peek(c: &crate::chat_view::ChatView) -> Peek {
             ChatItem::Assistant { text, .. } => Some(PeekLine::Agent(text.clone())),
             ChatItem::Tool(t) => {
                 use wraithgrid_chat::present::{step_text, tool_state, ToolState};
-                let state = tool_state(t, live);
+                let state = tool_state(t, live(ix, it));
                 let asked = t
                     .approval
                     .as_ref()
