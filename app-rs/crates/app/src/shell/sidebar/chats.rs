@@ -13,7 +13,7 @@ use crate::chat_places::{
     card_dim, card_line2, card_state_word, chat_place, due_snoozes, group_chats, hover_buttons,
     is_hidden_flagged, is_wake_change, is_working_status, iso_ms, order_chats, row_state,
     snooze_choices, snoozed_until, wake_label, ChatPlace, RowIcon, RowState, RowTone, SidebarStyle,
-    DEFAULT_SNOOZE_PRESETS,
+    CARD_CHANGES_W, CARD_STATE_WORD_W, DEFAULT_SNOOZE_PRESETS,
 };
 use wraithgrid_core::config::Workspace;
 
@@ -952,8 +952,11 @@ impl Shell {
                     project.as_deref(),
                     branch.as_deref(),
                     &folder,
+                    until.and(when.as_deref()),
                     changed,
                 );
+                // A wake time needs line 2's room from the right end.
+                let snoozed = until.is_some();
                 // Line 2 has no room for these at every width, the time at none.
                 let more = [
                     machine.map(|m| format!("on {m}")),
@@ -973,24 +976,19 @@ impl Shell {
                     terminal: pane.view == wraithgrid_core::types::PaneView::Terminal,
                     dim: card_dim(state.as_ref(), place),
                     on,
-                    state: state.as_ref().map(|st| match st.icon {
-                        Some(_) if !card_state_word(list_px, st) => self.state_word_el(
-                            &RowState {
-                                word: "",
-                                ..st.clone()
-                            },
-                            word_id,
-                            &p,
-                        ),
-                        _ => self.state_word_el(st, word_id, &p),
+                    state: state.as_ref().map(|st| {
+                        if card_state_word(list_px, st) {
+                            self.state_word_el(st, word_id, &p)
+                        } else {
+                            cards::state_icon(st, &p)
+                        }
                     }),
-                    wakes: until.and(when.clone()),
                     line2,
-                    pr,
-                    mark: logo.then_some(mark),
+                    pr: pr.filter(|_| !snoozed || list_px >= CARD_CHANGES_W),
+                    mark: (logo && (!snoozed || list_px >= CARD_STATE_WORD_W)).then_some(mark),
                     hover_pad: shown as f32 * (cards::ACT_SIZE + 1.),
                     group: group.clone(),
-                    focus_in,
+                    acts_shown: focus_in || menu_open,
                 };
                 cards::card_row(row, card, &p)
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))

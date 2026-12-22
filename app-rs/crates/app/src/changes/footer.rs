@@ -99,8 +99,26 @@ fn seen() -> &'static Mutex<HashMap<String, (u64, PrState)>> {
 }
 
 pub(super) fn remember_pr(cwd: &std::path::Path, branch: &str, number: u64, state: PrState) {
+    // A lookup that started before a newer pull request was made here answers late.
+    if known_pr_number(cwd, Some(branch)).is_some_and(|made| made > number) {
+        return;
+    }
     if let Ok(mut seen) = seen().lock() {
         seen.insert(known_key(cwd, branch), (number, state));
+    }
+}
+
+/// A pull request made (or found already open) here: newer than a different one looked at.
+fn made_pr(cwd: &std::path::Path, branch: &str, url: &str) {
+    let key = known_key(cwd, branch);
+    let number = pr_number_of(url);
+    if let Ok(mut seen) = seen().lock() {
+        if seen.get(&key).is_some_and(|(n, _)| Some(*n) != number) {
+            seen.remove(&key);
+        }
+    }
+    if let Ok(mut known) = known().lock() {
+        known.insert(key, url.to_string());
     }
 }
 
@@ -406,10 +424,7 @@ impl ChangesPanel {
                 match r {
                     Err(e) => this.foot.result = Some((false, e)),
                     Ok(c) => {
-                        known()
-                            .lock()
-                            .unwrap()
-                            .insert(known_key(&key_cwd, &branch), c.url.clone());
+                        made_pr(&key_cwd, &branch, &c.url);
                         this.foot.pr = None;
                         this.foot.copied = false;
                         this.foot.made = Some((c.url, c.existed));
@@ -812,10 +827,26 @@ impl ChangesPanel {
 #[cfg(test)]
 mod tests {
     use super::{
-        commit_label, confirm_text, gh_note, known, known_key, known_pr, pr_number_of, remember_pr,
-        Act, PrState,
+        commit_label, confirm_text, gh_note, known, known_key, known_pr, made_pr, pr_number_of,
+        remember_pr, Act, PrState,
     };
     use wraithgrid_git::GhState;
+
+    #[test]
+    fn a_newer_pull_request_replaces_the_remembered_one() {
+        let cwd = std::path::Path::new("/nowhere/newer-pr");
+        let url = |n| format!("https://github.com/o/r/pull/{n}");
+        remember_pr(cwd, "b", 7, PrState::Merged);
+        made_pr(cwd, "b", &url(8));
+        assert_eq!(known_pr(cwd, Some("b")), Some((8, None)));
+        // A late answer about the old one changes nothing.
+        remember_pr(cwd, "b", 7, PrState::Merged);
+        assert_eq!(known_pr(cwd, Some("b")), Some((8, None)));
+        remember_pr(cwd, "b", 8, PrState::Draft);
+        // Finding the same one already open keeps what is known about it.
+        made_pr(cwd, "b", &url(8));
+        assert_eq!(known_pr(cwd, Some("b")), Some((8, Some(PrState::Draft))));
+    }
 
     #[test]
     fn a_looked_at_pull_request_wins_over_a_made_one() {

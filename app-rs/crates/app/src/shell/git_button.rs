@@ -4,14 +4,14 @@
 //! existing branch); the pane header's branch chip; the palette's git commands; and, when the
 //! last pane on a Wraithgrid worktree closes, whether to remove its folder.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_core::config::{Pane, Workspace};
+use wraithgrid_core::config::{Config, Pane, Workspace};
 use wraithgrid_core::paths::{
     contract_home, home_dir, is_strictly_inside, resolve_user_path, worktree_root_label,
     worktrees_root,
@@ -79,6 +79,32 @@ fn git_heads(folders: Vec<String>) -> HashMap<String, GitStatus> {
             (f, st)
         })
         .collect()
+}
+
+/// Adds freshly read heads to the ones kept for the other projects (their cards still show
+/// branch and pull request), dropping folders no chat is in any more. True if that changed
+/// anything.
+pub(super) fn merge_heads(
+    kept: &mut HashMap<String, GitStatus>,
+    read: HashMap<String, GitStatus>,
+    config: &Config,
+) -> bool {
+    let used: HashSet<&str> = config
+        .workspaces
+        .iter()
+        .flat_map(|w| &w.panes)
+        .map(|p| p.cwd.as_str())
+        .collect();
+    let before = kept.len();
+    kept.retain(|folder, _| used.contains(folder.as_str()));
+    let mut changed = kept.len() != before;
+    for (folder, status) in read {
+        if used.contains(folder.as_str()) && kept.get(&folder) != Some(&status) {
+            kept.insert(folder, status);
+            changed = true;
+        }
+    }
+    changed
 }
 
 impl Shell {
@@ -980,6 +1006,36 @@ impl Render for RemoveWorktreeDialog {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn heads_of_other_projects_stay_until_their_folder_leaves_the_config() {
+        use std::collections::HashMap;
+        use wraithgrid_git::GitStatus;
+        let mut config = wraithgrid_core::config::default_config();
+        let mut ws = config.workspaces[0].clone();
+        ws.panes = ["/a", "/b"]
+            .map(|cwd| {
+                let mut p = crate::chat_places::tests::pane(cwd);
+                p.cwd = cwd.into();
+                p
+            })
+            .to_vec();
+        config.workspaces = vec![ws];
+        let head = |b: &str| GitStatus {
+            repo: true,
+            branch: Some(b.into()),
+            ..Default::default()
+        };
+        let read = |f: &str, b| HashMap::from([(f.to_string(), head(b))]);
+        let mut kept = read("/a", "x");
+        assert!(super::merge_heads(&mut kept, read("/b", "y"), &config));
+        assert_eq!(kept.len(), 2);
+        assert!(!super::merge_heads(&mut kept, read("/b", "y"), &config));
+        config.workspaces[0].panes.remove(0);
+        // A late answer for a folder no chat is in any more is not kept either.
+        assert!(super::merge_heads(&mut kept, read("/a", "x"), &config));
+        assert_eq!(kept.keys().collect::<Vec<_>>(), ["/b"]);
+    }
+
     #[test]
     fn only_folders_under_the_worktrees_root_count_as_wraithgrid_worktrees() {
         assert!(super::is_worktree_cwd("~/.wraithgrid/worktrees/api/feat-x"));

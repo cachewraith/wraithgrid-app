@@ -3,7 +3,7 @@
 //! provider. Only drawing; what line 2 says is `chat_places::card_line2`.
 
 use super::*;
-use crate::chat_places::{CardLine2, CardPart};
+use crate::chat_places::{CardLine2, CardPart, RowIcon, RowState};
 use wraithgrid_git::PrState;
 
 /// How far a project's rows sit in from the list's left edge, past the tree line (CSS px).
@@ -22,8 +22,6 @@ pub(super) struct Card {
     pub on: bool,
     /// The state word with its icon.
     pub state: Option<AnyElement>,
-    /// A snoozed chat's wake time.
-    pub wakes: Option<String>,
     pub line2: CardLine2,
     pub pr: Option<(u64, Option<PrState>)>,
     /// The provider's logo.
@@ -31,7 +29,8 @@ pub(super) struct Card {
     /// The room the hover buttons take on line 2.
     pub hover_pad: f32,
     pub group: SharedString,
-    pub focus_in: bool,
+    /// The hover buttons show without a hover: the focus is in the row, or its menu is open.
+    pub acts_shown: bool,
 }
 
 /// One row of a project's list with its stretch of the tree line; the last one ends it.
@@ -52,6 +51,19 @@ pub(super) fn tree_row(row: AnyElement, last: bool, p: &Pal) -> AnyElement {
         .child(line().top(z(TREE_BRANCH_Y)).w(z(7.)).h(px(1.)))
         .child(row)
         .into_any_element()
+}
+
+/// A state as its icon alone, on a narrow row (the tooltip has the word).
+pub(super) fn state_icon(st: &RowState, p: &Pal) -> AnyElement {
+    let (g, color) = match st.icon {
+        Some(RowIcon::Approve) => (Glyph::Shield, p.warn),
+        Some(RowIcon::Login) => (Glyph::Login, p.warn),
+        Some(RowIcon::Done) => (Glyph::Check, p.ok),
+        Some(RowIcon::Failed) => (Glyph::Error, p.err),
+        // Background, the one state without its own.
+        None => (Glyph::Activity, p.ok),
+    };
+    glyph(g, 12., color, p.side).flex_none().into_any_element()
 }
 
 /// "#42 open", for the tooltip.
@@ -111,33 +123,26 @@ pub(super) fn card_row(row: Stateful<Div>, c: Card, p: &Pal) -> Stateful<Div> {
         .child(
             div()
                 .flex_1()
-                .min_w(px(0.))
+                // Never squeezed to nothing by the state beside it.
+                .min_w(z(48.))
                 .truncate()
                 .text_color(if c.dim && !c.on { p.mu } else { p.tx })
                 .when(c.on, |d| d.font_weight(FontWeight::SEMIBOLD))
                 .child(c.title),
         )
-        .children(c.state)
-        .children(c.wakes.map(|t| {
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(z(4.))
-                .text_size(z(12.))
-                .text_color(p.fa)
-                .child(glyph(Glyph::Snooze, 12., p.fa, p.side))
-                .child(t)
-        }));
+        .children(c.state);
 
     let part = |part: CardPart| {
+        // The wake time is never cut; names give way to it.
+        let keep = matches!(part, CardPart::Wakes(_));
         let (g, name) = match part {
+            CardPart::Wakes(t) => (Glyph::Snooze, t),
             CardPart::Machine(n) => (Glyph::Monitor, n),
             CardPart::Project(n) | CardPart::Folder(n) => (Glyph::Folder, n),
             CardPart::Branch(n) => (Glyph::Branch, n),
         };
         div()
-            .flex_shrink(1.)
+            .flex_shrink(if keep { 0. } else { 1. })
             .min_w(px(0.))
             .flex()
             .items_center()
@@ -149,7 +154,7 @@ pub(super) fn card_row(row: Stateful<Div>, c: Card, p: &Pal) -> Stateful<Div> {
         let (g, color) = match state {
             Some(PrState::Open) => (Glyph::PullRequest, p.ok),
             Some(PrState::Draft) => (Glyph::PrDraft, p.mu),
-            Some(PrState::Merged) => (Glyph::PrMerged, p.acc),
+            Some(PrState::Merged) => (Glyph::PrMerged, p.acct),
             Some(PrState::Closed) => (Glyph::PrClosed, p.err),
             None => (Glyph::PullRequest, p.mu),
         };
@@ -166,7 +171,7 @@ pub(super) fn card_row(row: Stateful<Div>, c: Card, p: &Pal) -> Stateful<Div> {
         .items_center()
         .gap(z(6.))
         .group_hover(group.clone(), |s| s.hidden())
-        .when(c.focus_in, |d| d.hidden())
+        .when(c.acts_shown, |d| d.hidden())
         .children(pr)
         .children(c.mark);
     let pad = c.hover_pad;
@@ -182,7 +187,7 @@ pub(super) fn card_row(row: Stateful<Div>, c: Card, p: &Pal) -> Stateful<Div> {
         .line_height(z(16.))
         .text_color(p.fa)
         .group_hover(group, move |s| s.pr(z(pad)))
-        .when(c.focus_in, |d| d.pr(z(pad)))
+        .when(c.acts_shown, |d| d.pr(z(pad)))
         .children(c.line2.parts.into_iter().map(part))
         .children(c.line2.changes.map(|t| div().flex_none().child(t)))
         .child(div().flex_1())

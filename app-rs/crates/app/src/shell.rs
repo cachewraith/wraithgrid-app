@@ -2413,8 +2413,7 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.git_heads != heads {
-                    this.git_heads = heads;
+                if git_button::merge_heads(&mut this.git_heads, heads, this.store.get()) {
                     this.refresh_chat_later(cx);
                     cx.notify();
                 }

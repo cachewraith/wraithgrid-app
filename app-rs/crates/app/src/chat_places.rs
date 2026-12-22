@@ -433,6 +433,8 @@ pub enum CardPart {
     Project(String),
     Branch(String),
     Folder(String),
+    /// A snoozed chat's wake time.
+    Wakes(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -446,25 +448,29 @@ pub struct CardLine2 {
 /// What a card's line 2 says at this width. A remote chat names its machine, a chat in Pinned
 /// or Working its project, and a local one its branch (or folder), so the line is never empty.
 /// The branch beside a name and the changed files join only when there is room; the tooltip
-/// has them always.
+/// has them always. A snoozed chat's wake time takes the branch's or folder's place when
+/// there is none.
 pub fn card_line2(
     row_px: f32,
     machine: Option<&str>,
     project: Option<&str>,
     branch: Option<&str>,
     folder: &str,
+    wakes: Option<&str>,
     changed: usize,
 ) -> CardLine2 {
     let branch = branch.map(str::trim).filter(|b| !b.is_empty());
     let mut parts = Vec::new();
     parts.extend(machine.map(|m| CardPart::Machine(m.to_string())));
     parts.extend(project.map(|p| CardPart::Project(p.to_string())));
-    if parts.is_empty() {
+    parts.extend(wakes.map(|t| CardPart::Wakes(t.to_string())));
+    let named = parts.len();
+    if named == 0 || (wakes.is_some() && named == 1 && row_px >= CARD_BRANCH_W) {
         parts.push(match branch {
             Some(b) => CardPart::Branch(b.to_string()),
             None => CardPart::Folder(folder.to_string()),
         });
-    } else if row_px >= CARD_BRANCH_W && parts.len() == 1 {
+    } else if wakes.is_none() && named == 1 && row_px >= CARD_BRANCH_W {
         parts.extend(branch.map(|b| CardPart::Branch(b.to_string())));
     }
     let changes = (branch.is_some() && changed > 0 && row_px >= CARD_CHANGES_W)
@@ -472,12 +478,13 @@ pub fn card_line2(
     CardLine2 { parts, changes }
 }
 
-/// Under this row width a state that has an icon shows it alone, to leave the title room.
+/// Under this row width a state shows its icon alone, to leave the title room.
 pub const CARD_STATE_WORD_W: f32 = 180.;
 
-/// Whether a card's line 1 spells the state out. Working has no icon, so it always does.
+/// Whether a card's line 1 spells the state out. Narrow, the states with an icon drop the
+/// word, and so does the long "Background"; "Working" and "Stopped" are short and stay.
 pub fn card_state_word(row_px: f32, state: &RowState) -> bool {
-    state.icon.is_none() || row_px >= CARD_STATE_WORD_W
+    row_px >= CARD_STATE_WORD_W || (state.icon.is_none() && state.word != "Background")
 }
 
 /// A card's title is dimmed once its chat is finished or idle, or set aside (settled, snoozed).
@@ -701,7 +708,7 @@ pub(crate) mod tests {
     #[test]
     fn card_second_line() {
         use CardPart::*;
-        let line = |w, m, pj, b, n| card_line2(w, m, pj, b, "app", n);
+        let line = |w, m, pj, b, n| card_line2(w, m, pj, b, "app", None, n);
         // Local: the branch, main too; else the folder. Changes only when wide, on a branch.
         assert_eq!(
             line(180., None, None, Some("main"), 3),
@@ -737,6 +744,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_wake_time_takes_the_branch_or_folder_place_when_narrow() {
+        use CardPart::*;
+        let line = |w, m| card_line2(w, m, None, Some("x"), "app", Some("Tomorrow 09:00"), 0);
+        let wakes = || Wakes("Tomorrow 09:00".into());
+        assert_eq!(line(198., None).parts, vec![wakes()]);
+        assert_eq!(
+            line(CARD_BRANCH_W, None).parts,
+            vec![wakes(), Branch("x".into())]
+        );
+        assert_eq!(
+            line(400., Some("vps")).parts,
+            vec![Machine("vps".into()), wakes()]
+        );
+    }
+
+    #[test]
     fn finished_and_idle_cards_are_dimmed() {
         let st = |s| row_state(Some(s), Some(2));
         let dim = |s: Option<RowState>| card_dim(s.as_ref(), ChatPlace::Main);
@@ -751,6 +774,8 @@ pub(crate) mod tests {
         assert!(!card_state_word(150., &st("approval")));
         assert!(card_state_word(CARD_STATE_WORD_W, &st("approval")));
         assert!(card_state_word(150., &st("running")));
+        assert!(!card_state_word(150., &st("background")));
+        assert!(card_state_word(198., &st("background")));
     }
 
     #[test]
