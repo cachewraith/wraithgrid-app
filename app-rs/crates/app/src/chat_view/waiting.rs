@@ -131,7 +131,9 @@ impl ChatView {
     /// The turn ended: the first waiting message goes, unless the turn was stopped or failed.
     pub(super) fn turn_end_waiting(&mut self, cx: &mut Context<Self>) {
         let stopped = std::mem::take(&mut self.waiting.stopped);
-        if stopped || turn_failed(&self.thread.items) || self.thread.busy {
+        // Something skipped waits for a decision first (#264).
+        let undecided = !self.thread.denied.is_empty();
+        if stopped || undecided || turn_failed(&self.thread.items) || self.thread.busy {
             return;
         }
         if let Some(first) = self.waiting.items.first().map(|w| w.id) {

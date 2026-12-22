@@ -51,6 +51,7 @@ mod attachments;
 mod cards;
 pub(crate) use cards::step_verb;
 pub(crate) use ic::tool_icon;
+mod denied;
 mod drafts;
 mod export;
 mod extras;
@@ -71,6 +72,7 @@ mod rewind;
 mod script;
 mod side;
 mod steps;
+mod stopping;
 mod stream;
 mod timeline;
 mod transcript;
@@ -322,6 +324,10 @@ pub struct ChatView {
     ann: announce::Announcer,
     /// The answer being written, a word at a time (`stream.rs`, #240).
     pacer: stream::Pacer,
+    /// What agy may do in this chat beyond its settings (`denied.rs`, #264).
+    access: denied::Access,
+    /// Stop for a CLI whose process has to be ended (`stopping.rs`, #267).
+    halt: stopping::Stopping,
     _events: Option<Task<()>>,
     _save: Option<Task<()>>,
     _files: Option<Task<()>>,
@@ -365,7 +371,9 @@ impl ChatView {
         // The CLI starts as the view opens (`requestStart`), so its models and commands are
         // there before the first message. After this update: a handoff made with the view
         // starts it itself.
+        let probed = denied::probe(&setup, cx);
         cx.spawn(async move |this, cx| {
+            let _ = probed.await;
             let _ = this.update(cx, |this, cx| this.start_on_open(cx));
         })
         .detach();
@@ -418,6 +426,8 @@ impl ChatView {
             mem: memory::MemoryUi::default(),
             ann: Default::default(),
             pacer: Default::default(),
+            access: Default::default(),
+            halt: Default::default(),
             _events: None,
             _save: None,
             _files: None,
@@ -582,6 +592,8 @@ impl ChatView {
             mode: s.mode,
             memory: None,
             memory_file: None,
+            allow: self.access.allow(),
+            own_server: denied::own_server(s),
         };
         // Project memory (Settings → Chat): claude takes it on every start (its system prompt
         // is the process's), codex and agy only for a new conversation (the adapters decide).
@@ -667,6 +679,9 @@ impl ChatView {
         if let ChatEvent::TurnEnd { error, .. } = e {
             self.learned(error.as_deref(), cx);
             self.turn_end_waiting(cx);
+        }
+        if matches!(e, ChatEvent::Denied { .. }) {
+            denied::ask_support(self, cx);
         }
         if matches!(e, ChatEvent::Capabilities { .. }) {
             self.report_models(cx);
@@ -1193,6 +1208,7 @@ impl ChatView {
                 }
                 self.thread = ChatThread::new();
                 self.setup.session_id = None;
+                self.access = Default::default();
                 self.markdown.clear();
                 // Ids start over with the new thread: nothing kept by id may carry over.
                 self.x.sent.clear();
@@ -1396,7 +1412,8 @@ impl ChatView {
         attached: Vec<String>,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.ready() {
+        let ending = self.halt.ending.clone().map(|(_, done)| done);
+        if !self.ready() && ending.is_none() {
             if let Some(s) = self.session.take() {
                 s.stop();
             }
@@ -1425,7 +1442,13 @@ impl ChatView {
             self.x.sent.insert(id.clone(), shown);
             self.make_thumbs(id, images.clone(), cx);
         }
+        // A message behind one still on its way must not lose that one's seed.
+        if self.halt.unsent == 0 || self.seed.is_some() {
+            self.halt.seed = self.seed.clone();
+        }
         let wire = self.take_seed(&text);
+        self.halt.unsent += 1;
+        let stops = self.halt.stops;
         self.att.left_out = 0;
         // The images saved once in the chat's folder (#206), their paths kept with the message;
         // a message waits for the one before it, so they go in order.
@@ -1439,6 +1462,10 @@ impl ChatView {
                 let _ = prev.await;
             }
             let _ = checkpoint.await;
+            // The process a Stop ended is gone, and the next one up (#267).
+            if let Some(ending) = ending {
+                let _ = ending.await;
+            }
             let mut images = images;
             if let Some(dir) = store {
                 images = cx
@@ -1456,6 +1483,16 @@ impl ChatView {
                     && this.thread.set_image_paths(&msg_id, paths)
                 {
                     this.schedule_save(cx);
+                }
+                // Stopped before it went (#267).
+                if this.halt.stops != stops {
+                    return;
+                }
+                this.halt.unsent = this.halt.unsent.saturating_sub(1);
+                // It couldn't start again, or it ended: the bar over the box says so.
+                if !this.ready() && (this.exit.is_some() || !this.start_or_report(cx)) {
+                    this.apply(&ChatEvent::Busy { busy: false }, cx);
+                    return;
                 }
                 if let Some(session) = &this.session {
                     if !session.send(&wire, &images, &files) {
@@ -1563,7 +1600,11 @@ impl ChatView {
             if self.thread.busy {
                 self.waiting.turn_stopped();
             }
-            session.interrupt();
+            if session.interrupts_live() {
+                session.interrupt();
+            } else {
+                self.stop_by_ending(cx);
+            }
         }
         cx.notify();
     }
@@ -1868,6 +1909,8 @@ impl Render for ChatView {
                     })
                     .children(question)
                     .children(cards::approval_bar(self, cx))
+                    .children(denied::denied_bar(self, cx))
+                    .children(denied::cant_ask_line(self, cx))
                     .children(self.stopped_bar(cx))
                     .children(self.memory_line(cx))
                     .child(self.composer_box(window, cx)),

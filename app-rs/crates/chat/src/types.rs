@@ -299,6 +299,18 @@ pub enum NoticeLevel {
     Error,
 }
 
+/// Something the CLI refused because it can't ask over its pipe (agy, #264).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeniedAction {
+    /// The tool, as the CLI names it to people ("Bash").
+    pub name: String,
+    pub kind: ToolKind,
+    /// The command or file, whole; empty when the CLI didn't say.
+    pub target: String,
+    /// The CLI's permission rule that allows just this; None when it has none that narrow.
+    pub rule: Option<String>,
+}
+
 /// One thing the agent did, as the adapter tells the view about it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -401,6 +413,11 @@ pub enum ChatEvent {
     Notice {
         level: NoticeLevel,
         text: String,
+    },
+    /// The turn that is ending skipped these for want of an approval (agy, #264): the view
+    /// offers to allow them and try again.
+    Denied {
+        actions: Vec<DeniedAction>,
     },
     /// A task started by a tool call ended (#63): its result belongs under that tool's row.
     TaskResult {

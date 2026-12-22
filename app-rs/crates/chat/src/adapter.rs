@@ -36,6 +36,10 @@ pub struct ArgsOptions {
     pub memory: Option<String>,
     /// `memory` written to a file, for claude's `--append-system-prompt-file`.
     pub memory_file: Option<String>,
+    /// Permission rules in the CLI's own form, for this process only (agy, #264).
+    pub allow: Vec<String>,
+    /// Keep off a server shared with other sessions (agy's `--no-server`, #267).
+    pub own_server: bool,
 }
 
 impl ArgsOptions {
@@ -64,6 +68,11 @@ pub trait ChatAdapter: Send {
     fn user(&mut self, text: &str, images: &[ChatImage]) -> Option<Value>;
     /// The line that stops the running turn, or None when there is nothing to send now.
     fn interrupt(&mut self) -> Option<Value>;
+    /// Whether a turn is stopped over the pipe; false: stopping it means ending the process
+    /// (agy, #267).
+    fn interrupts_live(&self) -> bool {
+        true
+    }
     /// The line that switches the model of the running session, or None when it can't.
     fn set_model(&mut self, model: &str) -> Option<Value>;
     /// The line that switches the permission mode live, or None when it can't.

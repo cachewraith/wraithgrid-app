@@ -758,6 +758,24 @@ impl super::cards::CardHost for ChatView {
     fn cards_mut(&mut self) -> &mut super::cards::CardState {
         &mut self.x.cards
     }
+    const FULL_ACCESS_NOTE: &'static str = "Full access lets agy run every command and edit without asking in this chat, new conversations here included, until you pick another mode.";
+    fn card_setup(&self) -> &super::ChatSetup {
+        &self.setup
+    }
+    fn access(&self) -> &super::denied::Access {
+        &self.access
+    }
+    fn access_mut(&mut self) -> &mut super::denied::Access {
+        &mut self.access
+    }
+    fn retry_denied(&mut self, text: String, full: bool, cx: &mut Context<Self>) {
+        self.retry_with(text, full, cx);
+    }
+    fn dismiss_denied(&mut self, cx: &mut Context<Self>) {
+        self.thread.denied.clear();
+        self.turn_end_waiting(cx);
+        cx.notify();
+    }
     fn card_markdown(
         &mut self,
         id: &str,

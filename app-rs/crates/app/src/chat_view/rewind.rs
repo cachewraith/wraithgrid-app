@@ -382,6 +382,7 @@ impl ChatView {
         self.thread = thread;
         self.seed = (!seed.is_empty()).then_some(seed);
         self.setup.session_id = None;
+        self.access = Default::default();
         self.exit = None;
         self.error = None;
         self.markdown.clear();

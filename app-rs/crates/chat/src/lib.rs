@@ -11,6 +11,7 @@
 
 pub mod adapter;
 pub mod agy;
+pub mod agy_rules;
 pub mod announce;
 pub mod attach;
 pub mod claude;
@@ -29,6 +30,8 @@ pub mod slash;
 mod text;
 pub mod thread;
 pub mod transcript;
+#[cfg(unix)]
+mod tree;
 pub mod types;
 pub mod views;
 
@@ -39,7 +42,7 @@ pub use codex::{
     describe_codex_item, parse_codex_models, parse_codex_skills, CodexAdapter, CodexSkill,
 };
 pub use json::now_ms;
-pub use session::{ChatLaunch, ChatSession, StartError, TurnState};
+pub use session::{interrupted_events, ChatLaunch, ChatSession, StartError, TurnState};
 pub use text::locale_cmp;
 pub use thread::{ChatItem, ChatStatus, ChatThread, ItemLevel, Thread, ToolApproval, ToolItem};
 pub use types::*;

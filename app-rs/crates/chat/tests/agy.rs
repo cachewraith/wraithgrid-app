@@ -262,19 +262,123 @@ fn decodes_a_real_conversation_session_controls_streamed_text_tools_turn_ends() 
     );
 }
 
-#[test]
-fn says_what_it_refused_for_want_of_an_approval_and_how_to_allow_it() {
-    let notices: Vec<(NoticeLevel, String)> = decode_all(&denied())
-        .into_iter()
+fn denied_of(events: &[ChatEvent]) -> Vec<Vec<DeniedAction>> {
+    events
+        .iter()
         .filter_map(|e| match e {
-            ChatEvent::Notice { level, text } => Some((level, text)),
+            ChatEvent::Denied { actions } => Some(actions.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn says_what_it_refused_for_want_of_an_approval_and_offers_just_that_command() {
+    let events = decode_all(&denied());
+    let notices: Vec<(NoticeLevel, String)> = events
+        .iter()
+        .filter_map(|e| match e {
+            ChatEvent::Notice { level, text } => Some((*level, text.clone())),
             _ => None,
         })
         .collect();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].0, NoticeLevel::Error);
     assert!(notices[0].1.contains("skipped: RunCommand"));
-    assert!(notices[0].1.contains("Full access"));
+    assert_eq!(
+        denied_of(&events),
+        [vec![DeniedAction {
+            name: "RunCommand".into(),
+            kind: ToolKind::Shell,
+            target: "echo wg-test > b.txt".into(),
+            rule: Some(r"command(regex:echo\x20wg-test\x20\x3e\x20b\x2etxt)".into()),
+        }]]
+    );
+    // Its step reads as refused, not as done.
+    assert!(events.iter().any(|e| matches!(
+        e,
+        ChatEvent::ToolResult { output, is_error: true, .. } if output.starts_with("Skipped")
+    )));
+}
+
+/// Real agy 1.6.1: a command refused; then, resumed with a rule for `touch wg-c.txt` only,
+/// that one runs and a longer one is refused.
+#[test]
+fn a_command_that_ran_is_not_offered_with_the_refused_one() {
+    let events = decode_all(&load("agy-denied-1.6.1.ndjson"));
+    let denied = denied_of(&events);
+    let targets: Vec<Vec<&str>> = denied
+        .iter()
+        .map(|d| d.iter().map(|a| a.target.as_str()).collect())
+        .collect();
+    assert_eq!(targets, [["touch wg-a.txt"], ["touch wg-c.txt wg-e.txt"]]);
+    assert_eq!(denied[0][0].name, "Bash");
+}
+
+#[test]
+fn a_refused_action_no_step_explains_or_with_no_narrow_rule_is_listed_without_one() {
+    let result = |denied: Value| json!({ "event": "result", "result": { "status": "SUCCESS", "denied_actions": denied } });
+    let mut a = AgyAdapter::new();
+    let ev = a
+        .decode(&result(json!([
+            { "action": "read_url", "display_name": "Fetch" },
+            { "action": "command) , command(*", "display_name": "x" },
+            "junk", { "action": 3 }
+        ])))
+        .events;
+    let got = denied_of(&ev).remove(0);
+    assert_eq!(got.len(), 2);
+    assert!(got.iter().all(|d| d.rule.is_none() && d.target.is_empty()));
+    // The next turn starts clean, and a turn with nothing refused offers nothing.
+    assert!(denied_of(&a.decode(&result(json!([]))).events).is_empty());
+}
+
+/// Two edits, the first done without saying so, the second refused: only that one is offered.
+#[test]
+fn a_silent_step_the_model_went_on_from_is_not_offered() {
+    let edit = |ix: u32, path: &str| json!({ "event": "step_update", "step_update": { "step_index": ix, "state": "DONE", "step_type": "tool", "tool_info": { "name": "write_to_file", "parameters": { "TargetFile": path } } } });
+    let mut a = AgyAdapter::new();
+    a.decode(&edit(1, "/nowhere/a.txt"));
+    a.decode(&json!({ "event": "step_update", "step_update": { "step_index": 2, "state": "DONE", "step_type": "agent_response" } }));
+    a.decode(&edit(3, "/nowhere/b.txt"));
+    let ev = a
+        .decode(&json!({ "event": "result", "result": { "status": "SUCCESS", "denied_actions": [{ "action": "write_file", "display_name": "Ed\u{202e}it\n" }] } }))
+        .events;
+    let got = denied_of(&ev).remove(0);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].name, "Edit");
+    assert_eq!(got[0].rule.as_deref(), Some("write_file(/nowhere/b.txt)"));
+}
+
+#[test]
+fn an_approval_is_offered_until_the_next_turn_starts() {
+    let mut t = ChatThread::new();
+    for e in decode_all(&denied()) {
+        t.apply(&e, 0);
+    }
+    assert_eq!(t.denied.len(), 1);
+    assert!(!t.serialize().contains("regex:"));
+    t.add_user_message("go on", 0, 0);
+    assert!(t.denied.is_empty());
+}
+
+#[test]
+fn allowed_rules_and_no_shared_server_go_as_flags_for_this_process() {
+    let mut a = AgyAdapter::new();
+    let args = a.args(&ArgsOptions {
+        allow: vec![r"command(regex:a\x20b)".into()],
+        own_server: true,
+        ..opts(None, None)
+    });
+    assert_eq!(
+        args[args.len() - 3..],
+        [
+            "--no-server",
+            "--settings",
+            r#"{"permissions":{"allow":["command(regex:a\\x20b)"]}}"#
+        ]
+    );
+    assert!(!args.contains(&"--dangerously-skip-permissions".to_string()));
 }
 
 #[test]
