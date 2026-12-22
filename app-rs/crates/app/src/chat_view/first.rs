@@ -273,7 +273,7 @@ pub(super) struct FirstState {
     all_files: bool,
     all_repos: bool,
     /// The box is three lines tall on the first screen (`min-height: 74px`).
-    tall: bool,
+    pub(super) tall: bool,
     ctx: FirstCtx,
     /// "Use a separate worktree": the first message makes one, then goes there.
     worktree: bool,

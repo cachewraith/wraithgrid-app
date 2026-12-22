@@ -48,6 +48,7 @@ fn image_type(f: ImageFormat) -> Option<ChatImageType> {
 mod accounts;
 mod announce;
 mod attachments;
+mod box_fold;
 mod cards;
 pub(crate) use cards::step_verb;
 pub(crate) use ic::tool_icon;
@@ -269,6 +270,7 @@ pub struct ChatView {
     geo: place::Geo,
     /// A pane in the grid that isn't the one in use: its empty box is one row (`refresh.css`).
     idle_pane: bool,
+    box_fold: box_fold::BoxFold,
     /// Messages sent while a turn runs that wait for its end (`whileWorking`).
     waiting: waiting::WaitQueue,
     /// The model picker's family tab (`ModelTabs`), while it is open.
@@ -390,6 +392,7 @@ impl ChatView {
             box_w: Default::default(),
             geo: Default::default(),
             idle_pane: false,
+            box_fold: Default::default(),
             waiting: Default::default(),
             model_tab: None,
             plan: steps::StepPlan::default(),
@@ -1826,7 +1829,8 @@ impl Render for ChatView {
         self.sync_plan();
         self.sync_find(cx);
         let collapsed = self.box_collapsed(window, cx);
-        self.sync_first_box(collapsed, cx);
+        self.step_box(collapsed, window, cx);
+        self.sync_first_box(self.fold().folded(), cx);
         self.sync_memory();
         // While a list is open, a move of the box or pane draws again so it follows (#260).
         self.geo
@@ -2137,8 +2141,9 @@ impl ChatView {
             edge
         };
         // In a pane you aren't using, an empty box is one row (`refresh.css`): the text, attach,
-        // stop and send; never with a draft, files, images, quotes or a voice note.
-        let collapsed = self.box_collapsed(window, cx);
+        // stop and send; never with a draft, files, images, quotes or a voice note. It opens
+        // and folds over a few frames (`box_fold.rs`).
+        let collapsed = self.fold().folded();
         let drop = if dark {
             (hsla(0., 0., 0., 0.35), -16.)
         } else {
@@ -2173,6 +2178,7 @@ impl ChatView {
                             d.pt_1().pb_2().px_2().flex().flex_col()
                         }
                     })
+                    .map(|d| self.fold_box(d, window))
                     .gap_1()
                     .rounded(px(16.))
                     .border_1()
@@ -2263,7 +2269,8 @@ impl ChatView {
                             // `.cc textarea`: `--chat-size`.
                             .text_size(px(prefs::chat_size(cx)))
                             .child(Textarea::new(&self.composer).appearance(false))
-                            .child(self.geo.measure(place::Part::Text)),
+                            .child(self.geo.measure(place::Part::Text))
+                            .map(|d| self.fold_text(d, window)),
                     )
                     .child(
                         div()
@@ -2272,10 +2279,12 @@ impl ChatView {
                             .gap_1()
                             .when(collapsed, |d| d.flex_none())
                             .when(!collapsed, |d| {
-                                d.child(self.choices_row(cx))
+                                d.child(self.fold_control(self.choices_row(cx), true))
                                     .child(div().flex_1())
-                                    .children(self.memory_meter(cx))
-                                    .children(folder)
+                                    .children(
+                                        self.memory_meter(cx).map(|m| self.fold_control(m, false)),
+                                    )
+                                    .children(folder.map(|f| self.fold_control(f, true)))
                             })
                             // 2.16's order: attach, stop, later, race, mic, send.
                             .child(self.attach_button(cx))
@@ -2307,9 +2316,12 @@ impl ChatView {
                                 )
                             })
                             .when(!collapsed, |d| {
-                                d.child(self.later_button(cx))
-                                    .children(self.race_button(cx))
-                                    .child(self.mic_button(cx))
+                                let extras = [
+                                    Some(self.later_button(cx)),
+                                    self.race_button(cx),
+                                    Some(self.mic_button(cx)),
+                                ];
+                                d.child(self.fold_extras(extras.into_iter().flatten(), window))
                             })
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).
@@ -2345,7 +2357,8 @@ impl ChatView {
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.send(window, cx)),
                                     )
-                            }),
+                            })
+                            .map(|d| self.fold_row(d, window)),
                     )
                     .children(self.voice_recorder(cx)),
             )
