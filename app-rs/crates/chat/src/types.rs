@@ -307,8 +307,10 @@ pub struct DeniedAction {
     pub kind: ToolKind,
     /// The command or file, whole; empty when the CLI didn't say.
     pub target: String,
-    /// The CLI's permission rule that allows just this; None when it has none that narrow.
+    /// The CLI's permission rule that allows just this; None when it can't be allowed alone.
     pub rule: Option<String>,
+    /// Why there is no rule, for the user.
+    pub why_not: Option<String>,
 }
 
 /// One thing the agent did, as the adapter tells the view about it.

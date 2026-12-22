@@ -2,9 +2,9 @@
 # Stand-in for agy in E2E tests: `agy models`, and `agy --print= --input-format stream-json
 # --output-format stream-json …` with the shapes of app-rs/crates/chat/tests/fixtures/agy-chat.ndjson (agy 1.4.4).
 # "read it" runs a read_file tool, "run it" (or `rm -rf build`) is refused like a command needing
-# approval unless a `--settings` rule or full access allows it, "slow" streams until stopped, "long"
-# runs a `sleep 4242` that only ending its process stops; anything else is echoed back with the
-# flags it got. FAKE_AGY_OLD=1: an agy without --settings and --no-server.
+# approval unless a `--settings` rule or full access allows it, "run both" is refused two
+# commands, one with no rule for it, "pause" takes 3 s, "slow" streams until stopped, "long" runs a
+# `sleep 4242` that only ending its process stops; anything else is echoed back with the flags it got. FAKE_AGY_OLD=1: an agy without --settings and --no-server.
 if [ "$1" = models ]; then
   printf 'gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n'
   printf 'gemini-3.8-flash-medium\tGemini 3.8 Flash (Medium)\n'
@@ -69,6 +69,13 @@ while IFS= read -r line; do
       step=$((step + 1))
       up '"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"sleep 4242"}}'
       sleep 4242 & wait ;;
+    *pause*) sleep 3; text "Paused, mode $mode." && result ;;
+    *'run both'*)
+      for cmd in 'rm -rf build' make; do
+        step=$((step + 1))
+        up "\"state\":\"DONE\",\"step_type\":\"tool\",\"tool_name\":\"run_command\",\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"$cmd\"}}"
+      done
+      result ',"denied_actions":[{"action":"command","display_name":"Bash"}]' ;;
     *'run it'* | *'rm -rf build'* | *'full access'*)
       if [ -n "$allowed" ]; then
         step=$((step + 1))

@@ -24,6 +24,9 @@ while IFS= read -r line; do
       $own sh -c 'trap "" TERM; echo $$ >>"$PIDS"; while :; do sleep 0.2; done' &
       printf '%s\n' "{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,\"state\":\"ACTIVE\",\"step_type\":\"tool\",\"tool_info\":{\"name\":\"run_command\",\"parameters\":{\"CommandLine\":\"x\"}}}}"
       wait ;;
+    *'"steps"'*)
+      $own sh -c 'trap "" TERM; echo $$ >>"$PIDS"; while :; do sh -c "trap \"\" TERM; echo \$\$ >>\"$PIDS\"; sleep 0.3"; done' &
+      wait ;;
     *)
       printf '%s\n' "{\"event\":\"step_update\",\"step_update\":{\"step_index\":2,\"state\":\"ACTIVE\",\"step_type\":\"agent_response\",\"text_delta\":\"in $cid\"}}"
       printf '%s\n' '{"event":"result","result":{"status":"SUCCESS"}}' ;;
@@ -121,4 +124,41 @@ fn stop_ends_the_running_tool_and_the_next_process_carries_the_conversation_on()
     assert!(answer
         .iter()
         .any(|e| matches!(e, ChatEvent::Text { delta, .. } if delta == "in new-1")));
+}
+
+fn pids_in(path: &Path) -> Vec<i32> {
+    let s = std::fs::read_to_string(path).unwrap_or_default();
+    s.lines().filter_map(|l| l.trim().parse().ok()).collect()
+}
+
+/// Closing a chat (or the Running page's Stop) mid-turn: its tool goes too, though it leads a
+/// group of its own, ignores the first signal and starts new processes after agy is gone.
+#[test]
+fn closing_a_chat_ends_its_tools_and_what_they_start_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let pids = dir.path().join("pids");
+    let (chat, rx) = start(&pids, None);
+    assert!(chat.send("steps", &[], &[]));
+    eventually("the tool started", || pids_in(&pids).len() >= 2);
+    drop(chat);
+    eventually("all ended", || !pids_in(&pids).iter().any(|p| alive(*p)));
+    let n = pids_in(&pids).len();
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(pids_in(&pids).len(), n, "a step came after the kill");
+    // Quiet, as a stop the app asked for is.
+    assert!(!rx.try_iter().any(|e| matches!(e, ChatEvent::Exit { .. })));
+}
+
+#[test]
+fn quitting_waits_shortly_for_the_tools_to_be_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let pids = dir.path().join("pids");
+    let (chat, _rx) = start(&pids, None);
+    assert!(chat.send("run", &[], &[]));
+    eventually("the tool started", || pids_in(&pids).len() == 1);
+    let at = Instant::now();
+    chat.stop_for_quit().expect("something to wait for")();
+    assert!(at.elapsed() < Duration::from_millis(1500));
+    eventually("the tool ended", || !alive(pids_in(&pids)[0]));
+    assert!(chat.stop_for_quit().is_none());
 }

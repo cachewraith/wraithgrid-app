@@ -39,6 +39,8 @@ const EXIT_POLL: Duration = Duration::from_millis(20);
 const TREE_POLL: Duration = Duration::from_millis(100);
 #[cfg(unix)]
 const TOOL_GRACE: Duration = Duration::from_millis(500);
+/// The same at quit, for the CLI and its tools together.
+const QUIT_GRACE: Duration = Duration::from_millis(500);
 const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(30);
 const LIST_MODELS_MAX: usize = 1 << 20;
 
@@ -291,6 +293,9 @@ struct State {
     /// Set once stop() was asked, so the exit is not reported as a failure.
     stopping: bool,
     exited: bool,
+    /// When what is left of a tree being ended is killed, and whether that is over.
+    tree_until: Option<Instant>,
+    tree_done: bool,
     stderr: String,
 }
 
@@ -378,6 +383,8 @@ impl ChatSession {
                 turns: TurnState::default(),
                 stopping: false,
                 exited: false,
+                tree_until: None,
+                tree_done: false,
                 stderr: String::new(),
             }),
             exit: Condvar::new(),
@@ -610,7 +617,7 @@ impl ChatSession {
                 return false;
             }
             s.stopping = true;
-            s.stdin = None;
+            s.tree_until = Some(Instant::now() + self.shared.stop_grace);
             if std::mem::take(&mut s.turns.background) {
                 (self.shared.sink)(ChatEvent::Background { tasks: Vec::new() });
             }
@@ -638,7 +645,14 @@ impl ChatSession {
                 return;
             }
             s.stopping = true;
-            s.stdin = None;
+            if s.adapter.interrupts_live() {
+                s.stdin = None;
+            } else {
+                // A CLI whose tools don't end with it (agy, #267): the whole tree.
+                s.tree_until = Some(Instant::now() + self.shared.stop_grace);
+                drop(s);
+                return end_tree(&self.shared);
+            }
         }
         signal(&self.shared, false);
         let sh = self.shared.clone();
@@ -647,6 +661,27 @@ impl ChatSession {
                 signal(&sh, true);
             }
         });
+    }
+
+    /// For quitting: [`ChatSession::stop`] for a CLI whose tree is ended (agy), with less time
+    /// to end by itself, and what to wait for (blocking, off the UI thread) so nothing of it
+    /// outlives the app. None for the others, and when it is over already.
+    pub fn stop_for_quit(&self) -> Option<impl FnOnce() + Send + 'static> {
+        if self.interrupts_live() {
+            return None;
+        }
+        self.stop();
+        {
+            let mut s = self.shared.lock();
+            let until = s.tree_until.filter(|_| !s.tree_done)?;
+            s.tree_until = Some(until.min(Instant::now() + QUIT_GRACE));
+        }
+        let sh = self.shared.clone();
+        Some(move || {
+            let _ = sh
+                .exit
+                .wait_timeout_while(sh.lock(), QUIT_GRACE * 3, |s| !s.tree_done);
+        })
     }
 
     /// Waits up to `timeout` for the process to end; true when it has.
@@ -679,32 +714,51 @@ pub fn interrupted_events() -> [ChatEvent; 3] {
 }
 
 /// Ends the CLI and every process it started: asked first (the CLI saves its conversation),
-/// killed after the grace time. What it starts meanwhile is found too.
-#[cfg(unix)]
+/// killed at `tree_until`. On a thread of its own, as reading the process list takes a moment.
+/// The CLI's stdin stays open until its tools are known: with the CLI gone they'd be lost.
 fn end_tree(sh: &Arc<Shared>) {
-    let mut tree = crate::tree::Tree::of(sh.pid);
-    signal(sh, false);
-    tree.signal(libc::SIGTERM);
     let sh = sh.clone();
     thread::spawn(move || {
-        let until = Instant::now() + sh.stop_grace;
-        while !wait_exit(&sh, TREE_POLL) && Instant::now() < until {
-            tree.look();
-        }
-        signal(&sh, true);
-        // A tool that ignored the first signal, whether or not the CLI is gone.
-        thread::sleep(
-            until
-                .saturating_duration_since(Instant::now())
-                .min(TOOL_GRACE),
-        );
-        tree.signal(libc::SIGKILL);
+        kill_tree(&sh);
+        sh.lock().tree_done = true;
+        sh.exit.notify_all();
     });
+}
+
+/// What is started meanwhile is found too, also by a tool that goes on after the CLI is gone. A
+/// process whose parent had ended before the first look, in a group of its own, is not.
+#[cfg(unix)]
+fn kill_tree(sh: &Shared) {
+    let mut tree = crate::tree::Tree::of(sh.pid);
+    sh.lock().stdin = None;
+    signal(sh, false);
+    tree.signal(libc::SIGTERM);
+    let mut gone_at: Option<Instant> = None;
+    loop {
+        if wait_exit(sh, TREE_POLL) {
+            gone_at.get_or_insert_with(Instant::now);
+        }
+        let running = tree.look();
+        if gone_at.is_some() && !running {
+            return;
+        }
+        let until = sh.lock().tree_until;
+        let now = Instant::now();
+        if until.is_none_or(|u| now >= u) || gone_at.is_some_and(|g| now >= g + TOOL_GRACE) {
+            break;
+        }
+        if gone_at.is_some() {
+            thread::sleep(TREE_POLL);
+        }
+    }
+    tree.look();
+    signal(sh, true);
+    tree.signal(libc::SIGKILL);
 }
 
 /// Windows has no gentle way to ask: the whole tree at once, while the CLI still links it.
 #[cfg(not(unix))]
-fn end_tree(sh: &Arc<Shared>) {
+fn kill_tree(sh: &Shared) {
     let mut cmd = Command::new("taskkill");
     cmd.args(["/PID", &sh.pid.to_string(), "/T", "/F"])
         .stdin(Stdio::null())
@@ -712,16 +766,11 @@ fn end_tree(sh: &Arc<Shared>) {
         .stderr(Stdio::null());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
-    let killer = cmd.spawn();
-    let sh = sh.clone();
-    thread::spawn(move || {
-        if let Ok(mut k) = killer {
-            let _ = k.wait();
-        }
-        if !wait_exit(&sh, sh.stop_grace) {
-            signal(&sh, true);
-        }
-    });
+    let _ = cmd.status();
+    sh.lock().stdin = None;
+    if !wait_exit(sh, sh.stop_grace) {
+        signal(sh, true);
+    }
 }
 
 fn announce(sh: &Shared, e: ChatEvent) {

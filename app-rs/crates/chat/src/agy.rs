@@ -192,6 +192,17 @@ pub fn usage_of(u: &Value, model: Option<&str>) -> Option<TurnUsage> {
     })
 }
 
+/// A tool step that ended.
+struct Ended {
+    id: String,
+    /// The permission it needs, as `denied_actions` names it.
+    action: &'static str,
+    /// Neither output nor error.
+    silent: bool,
+    kind: ToolKind,
+    target: String,
+}
+
 /// The agy adapter for one process.
 pub struct AgyAdapter {
     /// Step ids are this process's own: a view can hold several processes' turns.
@@ -205,10 +216,9 @@ pub struct AgyAdapter {
     /// Project memory, put ahead of the first message of a new conversation (agy has no
     /// system prompt option); taken when sent.
     memory: Option<String>,
-    /// The tool steps since the model last spoke that ended with neither output nor error, as a refused one does
-    /// (a command that prints nothing still says its exit code): step id and tool, with the
-    /// permission action it needs.
-    no_output: Vec<(String, &'static str, DeniedAction)>,
+    /// The tool steps that ended since the model last spoke: a refusal ends the turn, so what
+    /// was refused is among them.
+    batch: Vec<Ended>,
 }
 
 impl Default for AgyAdapter {
@@ -225,7 +235,7 @@ impl AgyAdapter {
             taken: 0,
             model: None,
             memory: None,
-            no_output: Vec::new(),
+            batch: Vec::new(),
         }
     }
 
@@ -247,7 +257,7 @@ impl AgyAdapter {
             }
             "agent_response" | "notify_user" => {
                 // A refusal ends the turn: with the model going on, what came before ran.
-                self.no_output.clear();
+                self.batch.clear();
                 if !delta.is_empty() {
                     push.push(ChatEvent::Text {
                         id,
@@ -264,18 +274,20 @@ impl AgyAdapter {
                 let name = or(s(info, "name"), s(st, "tool_name"));
                 let d = describe_agy_tool(name, get(info, "parameters"));
                 let output = or(s(info, "output"), s(st, "error"));
-                if state == "DONE" && output.is_empty() {
-                    if let Some(action) = agy_rules::action_of(name) {
-                        self.no_output.push((
-                            id.clone(),
+                if state != "ACTIVE" {
+                    let action = agy_rules::action_of(name).or(match d.kind {
+                        ToolKind::Edit => Some("write_file"),
+                        ToolKind::Read | ToolKind::Search => Some("read_file"),
+                        _ => None,
+                    });
+                    if let Some(action) = action {
+                        self.batch.push(Ended {
+                            id: id.clone(),
                             action,
-                            DeniedAction {
-                                name: name.to_string(),
-                                kind: d.kind,
-                                target: d.subtitle.clone(),
-                                rule: agy_rules::rule_for(action, &d.subtitle),
-                            },
-                        ));
+                            silent: state == "DONE" && output.is_empty(),
+                            kind: d.kind,
+                            target: d.subtitle.clone(),
+                        });
                     }
                 }
                 push.push(ChatEvent::Tool {
@@ -315,10 +327,11 @@ impl AgyAdapter {
     }
 
     /// `denied_actions` names only the kind of action (`command`) and the tool, not what it was
-    /// for: that comes from the turn's steps that ended without output. An action no step
-    /// explains is listed without a rule, so it can't be allowed on its own.
+    /// for: that comes from the turn's last steps. A refused command ends without output, as
+    /// none that ran does. An edit that worked is silent too, so another kind of action is only
+    /// known by being the one step of its kind; else it is listed without a rule.
     fn denied(&mut self, list: &Value, push: &mut Vec<ChatEvent>) {
-        let steps = std::mem::take(&mut self.no_output);
+        let steps = std::mem::take(&mut self.batch);
         let mut names: Vec<String> = Vec::new();
         let mut kinds: Vec<&str> = Vec::new();
         let mut actions: Vec<DeniedAction> = Vec::new();
@@ -340,27 +353,42 @@ impl AgyAdapter {
                 continue;
             }
             kinds.push(action);
-            let found = actions.len();
-            for (id, _, step) in steps.iter().filter(|(_, a, _)| *a == action) {
+            let of_kind: Vec<&Ended> = steps.iter().filter(|e| e.action == action).collect();
+            let refused: Vec<&Ended> = match action {
+                "command" => of_kind.iter().copied().filter(|e| e.silent).collect(),
+                _ if of_kind.len() == 1 && of_kind[0].silent => of_kind.clone(),
+                _ => Vec::new(),
+            };
+            for e in &refused {
                 push.push(ChatEvent::ToolResult {
-                    id: id.clone(),
+                    id: e.id.clone(),
                     output: "Skipped: agy can't ask for approval in a chat.".into(),
                     is_error: true,
                 });
-                let step = DeniedAction {
+                let rule = agy_rules::rule_for(action, &e.target);
+                let denied = DeniedAction {
                     name: name.clone(),
-                    ..step.clone()
+                    kind: e.kind,
+                    target: e.target.clone(),
+                    why_not: rule.as_ref().err().map(|w| w.to_string()),
+                    rule: rule.ok(),
                 };
-                if !actions.contains(&step) {
-                    actions.push(step);
+                if !actions.contains(&denied) {
+                    actions.push(denied);
                 }
             }
-            if actions.len() == found {
+            if refused.is_empty() {
+                let why = if of_kind.is_empty() {
+                    agy_rules::UNSAID
+                } else {
+                    agy_rules::UNSURE
+                };
                 actions.push(DeniedAction {
                     name,
-                    kind: ToolKind::Other,
+                    kind: of_kind.first().map_or(ToolKind::Other, |e| e.kind),
                     target: String::new(),
                     rule: None,
+                    why_not: Some(why.into()),
                 });
             }
         }

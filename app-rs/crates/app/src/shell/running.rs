@@ -270,10 +270,7 @@ impl Shell {
             match r.kind {
                 RunKind::Chat | RunKind::Side => {
                     if let Some(chat) = self.chats.get(&r.id).cloned() {
-                        chat.update(cx, |c, cx| {
-                            c.stop_session();
-                            cx.notify();
-                        });
+                        chat.update(cx, |c, cx| c.stop_from_page(cx));
                     }
                 }
                 RunKind::Terminal => self.host.kill(&r.id),

@@ -17,12 +17,13 @@ use wraithgrid_chat::attach::fit_image;
 use wraithgrid_chat::compose::split_quotes;
 use wraithgrid_chat::{
     chat_adapter_for, now_ms, ArgsOptions, ChatEvent, ChatImage, ChatImageType, ChatItem,
-    ChatLaunch, ChatSession, ChatThread, ItemLevel, CHAT_ATTACH_MAX,
+    ChatLaunch, ChatMode, ChatSession, ChatThread, ItemLevel, CHAT_ATTACH_MAX,
 };
 
 use super::cards::{self, CardHost, CardState};
 use super::denied::{self, Access};
 use super::fork::with_seed;
+use super::stopping::Apply;
 use super::{ChatSetup, ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
 use wraithgrid_chat::compose::{quote_of, with_quotes};
@@ -106,6 +107,11 @@ pub struct SideChat {
     pending: Vec<(String, Vec<ChatImage>)>,
     /// What agy may do in this side chat beyond its settings (#264).
     access: Access,
+    /// agy is being asked what it supports, or was, before its start (#267).
+    probing: bool,
+    asked: bool,
+    /// The mode changed mid-turn and only a restart applies it (#264).
+    restart: bool,
     /// The seed as sent, to go again when Stop came before there was a conversation (#267).
     seed_sent: Option<String>,
     scroll: ScrollHandle,
@@ -153,6 +159,9 @@ impl SideChat {
             error: None,
             pending: Vec::new(),
             access: Access::default(),
+            probing: false,
+            asked: false,
+            restart: false,
             seed_sent: None,
             scroll: ScrollHandle::new(),
             _events: None,
@@ -165,6 +174,10 @@ impl SideChat {
     /// Its CLI, as the chat's own starts but on a fresh session.
     fn start(&mut self, cx: &mut Context<Self>) {
         self.error = None;
+        if self.probing || self.asks_first(cx) {
+            return cx.notify();
+        }
+        self.restart = false;
         match self.launch(cx) {
             Ok(()) => {
                 for (text, images) in std::mem::take(&mut self.pending) {
@@ -174,6 +187,55 @@ impl SideChat {
             Err(e) => self.error = Some(e),
         }
         cx.notify();
+    }
+
+    /// As the chat's own start: agy says what it supports first, then it starts.
+    fn asks_first(&mut self, cx: &mut Context<Self>) -> bool {
+        let asked = std::mem::take(&mut self.asked);
+        let Some(program) = &self.setup.program else {
+            return false;
+        };
+        if !wraithgrid_chat::agy_rules::needs_probe(&self.setup.cli, program, asked) {
+            return false;
+        }
+        self.probing = true;
+        let probed = denied::probe(&self.setup, cx);
+        cx.spawn(async move |this, cx| {
+            let _ = probed.await;
+            let _ = this.update(cx, |this, cx| {
+                if std::mem::take(&mut this.probing) {
+                    this.asked = true;
+                    this.start(cx);
+                }
+            });
+        })
+        .detach();
+        true
+    }
+
+    /// The chat left Full access: its side chat does too. agy takes a mode only as it starts,
+    /// so it starts again, a busy one when its turn ends; the others keep their own mode.
+    pub(super) fn leave_full_access(&mut self, mode: ChatMode, cx: &mut Context<Self>) {
+        if self.setup.cli != "agy" || self.setup.mode != Some(ChatMode::BypassPermissions) {
+            return;
+        }
+        self.setup.mode = Some(mode);
+        match super::stopping::apply_choice(self.session.as_ref()) {
+            Apply::AtTurnEnd => self.restart = true,
+            Apply::Now => {
+                self.end();
+                self.start(cx);
+            }
+            // Not up yet: it starts in the new mode.
+            Apply::Later => {}
+        }
+        cx.notify();
+    }
+
+    /// See [`ChatView::stop_for_quit`].
+    pub(super) fn stop_for_quit(&self) -> Option<Box<dyn FnOnce() + Send>> {
+        let wait = self.session.as_ref()?.stop_for_quit()?;
+        Some(Box::new(wait))
     }
 
     fn launch(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
@@ -238,6 +300,13 @@ impl SideChat {
         if stuck {
             self.scroll.scroll_to_bottom();
         }
+        if self.restart && matches!(e, ChatEvent::Busy { busy: false }) {
+            // Unless a Stop starts it again already, or it is gone.
+            if self.session.as_ref().is_some_and(|s| s.is_running()) {
+                self.end();
+                self.start(cx);
+            }
+        }
         cx.notify();
     }
 
@@ -248,7 +317,8 @@ impl SideChat {
 
     fn send_with(&mut self, text: String, images: Vec<ChatImage>, cx: &mut Context<Self>) {
         // Not up yet, or being ended by a Stop (#267): sent once the next one is.
-        let Some(session) = self.session.as_ref().filter(|s| s.is_running()) else {
+        let Some(session) = (self.session.as_ref()).filter(|s| s.is_running() && !self.restart)
+        else {
             self.pending.push((text, images));
             return cx.notify();
         };
@@ -400,6 +470,7 @@ impl SideChat {
 
     /// Ends its session (closing it, or its chat going).
     pub fn end(&mut self) {
+        self.probing = false;
         if let Some(s) = self.session.take() {
             s.stop();
         }
@@ -548,7 +619,7 @@ impl CardHost for SideChat {
     fn cards_mut(&mut self) -> &mut CardState {
         &mut self.cards
     }
-    const FULL_ACCESS_NOTE: &'static str = "Full access lets agy run every command and edit without asking in this side chat, until you close it.";
+    const FULL_ACCESS_NOTE: &'static str = "Full access lets agy run every command and edit without asking in this side chat, until you close it or pick another mode in the chat.";
     fn card_setup(&self) -> &ChatSetup {
         &self.setup
     }
@@ -560,7 +631,7 @@ impl CardHost for SideChat {
     }
     fn retry_denied(&mut self, text: String, full: bool, cx: &mut Context<Self>) {
         if full {
-            self.setup.mode = Some(wraithgrid_chat::ChatMode::BypassPermissions);
+            self.setup.mode = Some(ChatMode::BypassPermissions);
         }
         self.end();
         self.start(cx);

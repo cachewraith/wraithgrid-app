@@ -371,9 +371,7 @@ impl ChatView {
         // The CLI starts as the view opens (`requestStart`), so its models and commands are
         // there before the first message. After this update: a handoff made with the view
         // starts it itself.
-        let probed = denied::probe(&setup, cx);
         cx.spawn(async move |this, cx| {
-            let _ = probed.await;
             let _ = this.update(cx, |this, cx| this.start_on_open(cx));
         })
         .detach();
@@ -573,6 +571,11 @@ impl ChatView {
             .program
             .clone()
             .ok_or_else(|| format!("{} was not found on PATH. Set its path in Settings.", s.cli))?;
+        if self.asks_first(&program, cx) {
+            return Ok(());
+        }
+        self.halt.restart = false;
+        let s = &self.setup;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
         // Codex reads the project's CLAUDE.md when it has no AGENTS.md, as its terminals do.
         if let Some(cli) = wraithgrid_core::agent_cli::AgentCli::parse(&s.cli) {
@@ -678,7 +681,10 @@ impl ChatView {
         }
         if let ChatEvent::TurnEnd { error, .. } = e {
             self.learned(error.as_deref(), cx);
-            self.turn_end_waiting(cx);
+        }
+        // After the turn's own end, which comes before the chat is idle.
+        if matches!(e, ChatEvent::Busy { busy: false }) {
+            self.went_idle(cx);
         }
         if matches!(e, ChatEvent::Denied { .. }) {
             denied::ask_support(self, cx);
@@ -1138,17 +1144,17 @@ impl ChatView {
     }
 
     /// The CLI couldn't switch over its pipe (agy, #41): an idle chat restarts with the new
-    /// choice and resumes its conversation.
+    /// choice and resumes its conversation, a busy one when its turn ends.
     fn restart_if_idle(&mut self, cx: &mut Context<Self>) {
-        if self
-            .session
-            .as_ref()
-            .is_some_and(|s| s.is_running() && !s.is_busy())
-        {
-            if let Some(s) = self.session.take() {
-                s.stop();
+        match stopping::apply_choice(self.session.as_ref()) {
+            stopping::Apply::Now => {
+                if let Some(s) = self.session.take() {
+                    s.stop();
+                }
+                self.start_or_report(cx);
             }
-            self.start_or_report(cx);
+            stopping::Apply::AtTurnEnd => self.halt.restart = true,
+            stopping::Apply::Later => {}
         }
     }
 
@@ -1193,6 +1199,12 @@ impl ChatView {
         if live == Some(false) {
             self.restart_if_idle(cx);
         }
+        // Full access here is for this chat; leaving it is for its side chat too (#264).
+        if mode != ChatMode::BypassPermissions {
+            if let Some((side, _)) = &self.side {
+                side.update(cx, |s, cx| s.leave_full_access(mode, cx));
+            }
+        }
         self.emit_choices(cx);
         cx.notify();
     }
@@ -1203,6 +1215,7 @@ impl ChatView {
         self.x.close_later();
         match name {
             "new" | "clear" => {
+                self.halt.cancel();
                 if let Some(s) = self.session.take() {
                     s.stop();
                 }
@@ -1260,10 +1273,23 @@ impl ChatView {
             .add_handoff(text, messages, from_cli, to_cli, divider);
         let running = self.session.as_ref().is_some_and(|s| s.is_running());
         if running || self.start_or_report(cx) {
+            self.thread.busy = true;
+            self.thread.turn_started_at = Some(now_ms());
             if let Some(session) = &self.session {
                 session.send(text, &[], &[]);
-                self.thread.busy = true;
-                self.thread.turn_started_at = Some(now_ms());
+            } else {
+                // agy is asked what it supports first (#267).
+                let (text, stops) = (text.to_string(), self.halt.sending());
+                cx.spawn(async move |this, cx| {
+                    if Self::up(&this, stops, cx).await {
+                        let _ = this.update(cx, |this, _| {
+                            if let Some(session) = &this.session {
+                                session.send(&text, &[], &[]);
+                            }
+                        });
+                    }
+                })
+                .detach();
             }
         }
         self.schedule_save(cx);
@@ -1412,8 +1438,7 @@ impl ChatView {
         attached: Vec<String>,
         cx: &mut Context<Self>,
     ) -> bool {
-        let ending = self.halt.ending.clone().map(|(_, done)| done);
-        if !self.ready() && ending.is_none() {
+        if !self.ready() && !self.halt.waits() {
             if let Some(s) = self.session.take() {
                 s.stop();
             }
@@ -1443,12 +1468,11 @@ impl ChatView {
             self.make_thumbs(id, images.clone(), cx);
         }
         // A message behind one still on its way must not lose that one's seed.
-        if self.halt.unsent == 0 || self.seed.is_some() {
+        if !self.halt.has_unsent() || self.seed.is_some() {
             self.halt.seed = self.seed.clone();
         }
         let wire = self.take_seed(&text);
-        self.halt.unsent += 1;
-        let stops = self.halt.stops;
+        let stops = self.halt.sending();
         self.att.left_out = 0;
         // The images saved once in the chat's folder (#206), their paths kept with the message;
         // a message waits for the one before it, so they go in order.
@@ -1462,10 +1486,6 @@ impl ChatView {
                 let _ = prev.await;
             }
             let _ = checkpoint.await;
-            // The process a Stop ended is gone, and the next one up (#267).
-            if let Some(ending) = ending {
-                let _ = ending.await;
-            }
             let mut images = images;
             if let Some(dir) = store {
                 images = cx
@@ -1476,6 +1496,8 @@ impl ChatView {
                     })
                     .await;
             }
+            // Not while the process a Stop ended is still there, nor once stopped (#267).
+            let up = Self::up(&this, stops, cx).await;
             let _ = this.update(cx, |this, cx| {
                 let paths: Vec<String> = images.iter().filter_map(|i| i.path.clone()).collect();
                 if paths.len() == images.len()
@@ -1484,14 +1506,7 @@ impl ChatView {
                 {
                     this.schedule_save(cx);
                 }
-                // Stopped before it went (#267).
-                if this.halt.stops != stops {
-                    return;
-                }
-                this.halt.unsent = this.halt.unsent.saturating_sub(1);
-                // It couldn't start again, or it ended: the bar over the box says so.
-                if !this.ready() && (this.exit.is_some() || !this.start_or_report(cx)) {
-                    this.apply(&ChatEvent::Busy { busy: false }, cx);
+                if !up {
                     return;
                 }
                 if let Some(session) = &this.session {
@@ -1576,9 +1591,38 @@ impl ChatView {
 
     /// Stops the CLI (its conversation stays, to be resumed or moved).
     pub fn stop_session(&mut self) {
+        if self.halt.cancel() {
+            self.seed = self.halt.seed.take().or(self.seed.take());
+        }
+        self.halt.closed();
         if let Some(s) = self.session.take() {
             s.stop();
         }
+    }
+
+    /// The Running page's Stop: as [`Self::stop_session`], and its turn ends here, since the
+    /// process says nothing more. The next message starts it again.
+    pub fn stop_from_page(&mut self, cx: &mut Context<Self>) {
+        self.stop_session();
+        if self.thread.busy {
+            for e in wraithgrid_chat::interrupted_events() {
+                self.apply(&e, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The app quits: ends the CLIs whose tools would outlive it (agy, #267), and gives what to
+    /// wait for, off the UI thread.
+    pub fn stop_for_quit(&mut self, cx: &mut App) -> Vec<Box<dyn FnOnce() + Send>> {
+        let mut waits: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
+        if let Some(w) = self.session.as_ref().and_then(|s| s.stop_for_quit()) {
+            waits.push(Box::new(w));
+        }
+        if let Some((side, _)) = &self.side {
+            waits.extend(side.read(cx).stop_for_quit());
+        }
+        waits
     }
 
     /// A line across the chat ("Continued as home · 14:32") or a notice, saved with the view.
@@ -1596,15 +1640,12 @@ impl ChatView {
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
-        if let Some(session) = &self.session {
-            if self.thread.busy {
-                self.waiting.turn_stopped();
-            }
-            if session.interrupts_live() {
-                session.interrupt();
-            } else {
-                self.stop_by_ending(cx);
-            }
+        if self.thread.busy && (self.session.is_some() || self.halt.has_unsent()) {
+            self.waiting.turn_stopped();
+        }
+        match &self.session {
+            Some(s) if s.interrupts_live() => s.interrupt(),
+            _ => self.stop_by_ending(cx),
         }
         cx.notify();
     }

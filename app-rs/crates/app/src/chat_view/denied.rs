@@ -3,7 +3,11 @@
 //! rule for exactly what was skipped, for this chat only) and Full access for this chat.
 //! Nothing is allowed without a click. Shared by the chat and its side chat, as the cards are.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::agy_rules::{self, AgySupport};
 use wraithgrid_chat::{ChatItem, ChatMode, ChatThread, DeniedAction, ToolPreview};
@@ -23,6 +27,8 @@ pub(super) struct Access {
     support: Option<Option<AgySupport>>,
     /// "Full access" was clicked once: the next click turns it on.
     confirm_full: bool,
+    /// The card, as last drawn, shows all that Allow covers: nothing cut off by the pane.
+    shown: Rc<Cell<bool>>,
     error: Option<&'static str>,
 }
 
@@ -70,6 +76,7 @@ impl Access {
     /// The next turn's card starts fresh.
     fn settle(&mut self) {
         self.confirm_full = false;
+        self.shown.set(false);
         self.error = None;
     }
 }
@@ -83,7 +90,7 @@ pub(super) fn own_server(setup: &ChatSetup) -> bool {
             .is_some_and(|s| s.no_server)
 }
 
-/// Asks agy what it supports before its first start; at once for the other CLIs.
+/// Asks agy what it supports, off the UI thread; at once for the other CLIs.
 pub(super) fn probe(setup: &ChatSetup, cx: &App) -> Task<Option<AgySupport>> {
     let Some(program) = setup.program.clone().filter(|_| setup.cli == "agy") else {
         return Task::ready(None);
@@ -126,7 +133,7 @@ pub(super) fn ask_support<V: CardHost>(this: &mut V, cx: &mut Context<V>) {
 /// Allow and retry: the click that adds the rules.
 pub(super) fn allow_and_retry<V: CardHost>(this: &mut V, cx: &mut Context<V>) {
     let takes_rules = this.access().support.flatten().is_some_and(|s| s.settings);
-    if this.card_thread().busy || !takes_rules {
+    if this.card_thread().busy || !takes_rules || !this.access().shown.get() {
         return;
     }
     let denied = this.card_thread().denied.clone();
@@ -162,41 +169,85 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
     let takes_rules = a.support.map(|s| s.is_some_and(|s| s.settings));
     let offered = a.offered(&thread.denied);
     let can_allow = takes_rules == Some(true) && !offered.is_empty();
-    let rows: Vec<AnyElement> = thread
+    let shown = a.shown.get();
+    // All that Allow covers, whole: no height limit here and no scrolling. The pane can still
+    // cut it off, so it is measured, and Allow waits until all of it shows.
+    let covered = (!offered.is_empty()).then(|| {
+        let was = a.shown.clone();
+        div()
+            .relative()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .children(offered.iter().map(|d| {
+                div()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .bg(crate::theme::chat_colors(cx).code_block)
+                    .font_family(crate::terminal::mono(cx))
+                    .text_size(px(super::ic::code_size(12.)))
+                    .child(d.target.clone())
+            }))
+            .child(
+                canvas(
+                    move |b, window, _| {
+                        let fits = whole(&window.content_mask().bounds, &b);
+                        if was.replace(fits) != fits {
+                            window.on_next_frame(|window, _| window.refresh());
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+    });
+    let rest: Vec<AnyElement> = thread
         .denied
         .iter()
+        .filter(|d| !offered.contains(d))
         .enumerate()
         .map(|(ix, d)| {
             let why = match &d.rule {
-                None => Some("agy has no rule for just this, so it can't be allowed on its own."),
-                Some(r) if a.rules.contains(r) => {
-                    Some("Allowed in this chat, but agy refused it again.")
-                }
-                Some(_) => None,
+                Some(_) => "Allowed in this chat, but agy refused it again.".to_string(),
+                None => d.why_not.clone().unwrap_or_default(),
             };
-            let mut row = div().flex().flex_col().gap_1();
-            if d.target.is_empty() {
-                row = row.child(div().text_size(px(13.)).child(d.name.clone()));
+            let what = if d.target.is_empty() {
+                div()
+                    .text_size(px(13.))
+                    .child(d.name.clone())
+                    .into_any_element()
             } else {
                 let code = ToolPreview::Code {
                     text: d.target.clone(),
                 };
-                row = row.child(preview(&format!("denied-{key}-{ix}"), &code, cx));
-            }
-            row.children(why.map(|w| {
-                div()
-                    .text_size(px(12.5))
-                    .text_color(theme.muted_foreground)
-                    .child(w)
-            }))
-            .into_any_element()
+                preview(&format!("denied-{key}-{ix}"), &code, cx)
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(what)
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(theme.muted_foreground)
+                        .child(why),
+                )
+                .into_any_element()
         })
         .collect();
     let mut notes: Vec<&str> = Vec::new();
     if a.confirm_full {
         notes.push(V::FULL_ACCESS_NOTE);
     } else if can_allow {
-        notes.push("Allow and retry is for exactly this, from any folder, in or out of agy's sandbox, in this chat only. It ends when you close the chat or start a new conversation; nothing is saved in agy's settings.");
+        notes.push(if rest.is_empty() {
+            "Allow and retry is for exactly this, from any folder, in or out of agy's sandbox, in this chat only. It ends when you close the chat or start a new conversation; nothing is saved in agy's settings."
+        } else {
+            "Allow and retry is for the commands and files above without a note, exactly as shown, from any folder, in or out of agy's sandbox, in this chat only. It ends when you close the chat or start a new conversation; nothing is saved in agy's settings."
+        });
         if a.saved.is_none() {
             notes.push(
                 "agy's own saved allow rules couldn't be read, so they won't apply here after this.",
@@ -228,6 +279,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
     if can_allow {
         buttons = buttons.child(
             card_button(format!("denied-allow-{key}"), "Allow and retry", true, cx)
+                .when(!shown, |d| d.opacity(0.5))
                 .on_click(cx.listener(|this, _, _, cx| allow_and_retry(this, cx))),
         );
     }
@@ -284,19 +336,26 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
                             .min_w_0()
                             .truncate()
                             .text_color(theme.muted_foreground)
-                            .child("It can't ask while it works."),
+                            .child(if can_allow && !shown {
+                                "Make the pane bigger to see it all, then allow it."
+                            } else {
+                                "It can't ask while it works."
+                            }),
                     ),
             )
-            .child(
-                div()
-                    .id(SharedString::from(format!("denied-list-{key}")))
-                    .max_h(px(320.))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .children(rows),
-            )
+            .children(covered)
+            .when(!rest.is_empty(), |d| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("denied-list-{key}")))
+                        .max_h(px(200.))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .children(rest),
+                )
+            })
             .children(notes.into_iter().map(|n| {
                 div()
                     .text_size(px(12.5))
@@ -306,6 +365,15 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
             .child(buttons)
             .into_any_element(),
     )
+}
+
+/// Whether all of `area` lies in what is drawn (half a pixel of rounding aside).
+fn whole(drawn: &Bounds<Pixels>, area: &Bounds<Pixels>) -> bool {
+    let slack = px(0.5);
+    area.top() + slack >= drawn.top()
+        && area.left() + slack >= drawn.left()
+        && area.bottom() <= drawn.bottom() + slack
+        && area.right() <= drawn.right() + slack
 }
 
 /// Whether the chat should say, before its first message, that its CLI can't ask.
@@ -351,7 +419,8 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests {
-    use super::{says_cant_ask, Access};
+    use super::{says_cant_ask, whole, Access};
+    use gpui_kit::{point, px, size, Bounds};
     use wraithgrid_chat::{
         ChatControls, ChatMode, ChatThread, DeniedAction, LiveControls, ToolKind,
     };
@@ -362,6 +431,7 @@ mod tests {
             kind: ToolKind::Shell,
             target: target.into(),
             rule: rule.map(String::from),
+            why_not: rule.is_none().then(|| "No.".into()),
         }
     }
 
@@ -380,6 +450,21 @@ mod tests {
         // Refused again although allowed: not offered a second time.
         assert!(a.offered(&list).is_empty());
         assert_eq!(a.allow_offered(&list), None);
+    }
+
+    #[test]
+    fn what_allow_covers_must_be_drawn_whole() {
+        let at = |y: f32, h: f32| Bounds::new(point(px(10.), px(y)), size(px(100.), px(h)));
+        let pane = Bounds::new(point(px(0.), px(0.)), size(px(200.), px(300.)));
+        assert!(whole(&pane, &at(20., 280.)));
+        assert!(!whole(&pane, &at(20., 290.)));
+        assert!(!whole(&pane, &at(-5., 50.)));
+        // Not drawn yet, or drawn anew: Allow waits.
+        let mut a = Access::default();
+        assert!(!a.shown.get());
+        a.shown.set(true);
+        a.settle();
+        assert!(!a.shown.get());
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! turn's files open), `viewdiff` (its View diff), `approve`, `deny`, `focus` (the box), `learn` ("Save what
 //! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer),
 //! `thread` (the transcript takes the keys), `side=<text>` (the side chat asks it),
-//! `side-approve` (Allow in the side chat), `stop` / `side-stop`, `allow-denied` /
+//! `side-approve` (Allow in the side chat), `stop` / `side-stop`, `mode=<mode>`, `new`, `close-cli`, `allow-denied` /
 //! `side-allow-denied` / `full-denied` (the card for what agy skipped), and `key=<keystroke>` (`ctrl-f`, `enter`,
 //! `escape`, `pageup`: pressed in the window), `drag=<x>,<y>,<path>` / `drop=<x>,<y>` (a file
 //! dragged over the window, then dropped), and `voice=<rec|transcribing|offer|downloading|error:…>`
@@ -97,6 +97,15 @@ impl ChatView {
             // Stop; Allow and retry, or Full access, on what agy skipped (`side-…` in the side
             // chat).
             "stop" => self.stop(cx),
+            // `mode=default`: picked in the menu; `new`: a new conversation; `close-cli`: as the
+            // Running page's Stop.
+            "mode" => {
+                if let Ok(m) = serde_json::from_value(serde_json::Value::from(arg.as_str())) {
+                    self.choose_mode(m, cx);
+                }
+            }
+            "new" => self.new_conversation(window, cx),
+            "close-cli" => self.stop_from_page(cx),
             "allow-denied" => super::denied::allow_and_retry(self, cx),
             "full-denied" => super::denied::full_access(self, cx),
             "side-stop" | "side-allow-denied" => {

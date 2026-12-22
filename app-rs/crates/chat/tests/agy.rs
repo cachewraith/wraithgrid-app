@@ -292,6 +292,7 @@ fn says_what_it_refused_for_want_of_an_approval_and_offers_just_that_command() {
             kind: ToolKind::Shell,
             target: "echo wg-test > b.txt".into(),
             rule: Some(r"command(regex:echo\x20wg-test\x20\x3e\x20b\x2etxt)".into()),
+            why_not: None,
         }]]
     );
     // Its step reads as refused, not as done.
@@ -328,7 +329,9 @@ fn a_refused_action_no_step_explains_or_with_no_narrow_rule_is_listed_without_on
         .events;
     let got = denied_of(&ev).remove(0);
     assert_eq!(got.len(), 2);
-    assert!(got.iter().all(|d| d.rule.is_none() && d.target.is_empty()));
+    assert!(got
+        .iter()
+        .all(|d| d.rule.is_none() && d.target.is_empty() && d.why_not.is_some()));
     // The next turn starts clean, and a turn with nothing refused offers nothing.
     assert!(denied_of(&a.decode(&result(json!([]))).events).is_empty());
 }
@@ -348,6 +351,41 @@ fn a_silent_step_the_model_went_on_from_is_not_offered() {
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].name, "Edit");
     assert_eq!(got[0].rule.as_deref(), Some("write_file(/nowhere/b.txt)"));
+}
+
+/// A finished edit is as silent as a refused one (agy-chat.ndjson): with two in one go nothing
+/// says which was refused, so neither is offered nor marked failed.
+#[test]
+fn an_edit_beside_a_refused_one_is_neither_offered_nor_marked_failed() {
+    let step = |ix: u32, name: &str, state: &str, out: &str| json!({ "event": "step_update", "step_update": { "step_index": ix, "state": state, "step_type": "tool", "tool_info": { "name": name, "output": out, "parameters": { "Path": format!("/nowhere/{ix}"), "CommandLine": format!("rm {ix}") } } } });
+    let denied = |action: &str| json!({ "event": "result", "result": { "status": "SUCCESS", "denied_actions": [{ "action": action, "display_name": "X" }] } });
+    for other in [("DONE", ""), ("ERROR", "refused")] {
+        let mut a = AgyAdapter::new();
+        a.decode(&step(1, "write_file", "DONE", ""));
+        a.decode(&step(2, "write_file", other.0, other.1));
+        let ev = a.decode(&denied("write_file")).events;
+        assert!(!ev.iter().any(|e| matches!(e, ChatEvent::ToolResult { .. })));
+        let got = denied_of(&ev).remove(0);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].rule.is_none() && got[0].target.is_empty());
+        assert!(got[0]
+            .why_not
+            .as_ref()
+            .unwrap()
+            .contains("didn't say which"));
+    }
+    // A command that ran says so: only the silent one was refused.
+    let mut a = AgyAdapter::new();
+    a.decode(&step(
+        1,
+        "run_command",
+        "DONE",
+        "Command exited with code 0.",
+    ));
+    a.decode(&step(2, "run_command", "DONE", ""));
+    let got = denied_of(&a.decode(&denied("command")).events).remove(0);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].target, "rm 2");
 }
 
 #[test]

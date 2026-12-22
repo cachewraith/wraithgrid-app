@@ -3,7 +3,7 @@
 //! process is kept with its start time, so a pid used again by another program is left alone.
 //! Unix only; Windows ends a tree with `taskkill /T`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// One running process.
 struct Proc {
@@ -24,36 +24,23 @@ fn is_shared_server(args: &[String]) -> bool {
     bin == "agy" && args.get(1).is_some_and(|a| a == "server")
 }
 
-/// `root`'s descendants and the rest of its group, without it and without a shared server.
-fn members(all: &HashMap<i32, Proc>, root: i32) -> Vec<i32> {
-    let mut found = Vec::new();
-    let mut next: Vec<i32> = vec![root];
-    let mut from_group = false;
-    loop {
-        while let Some(at) = next.pop() {
-            for (pid, p) in all {
-                if p.parent == at
-                    && *pid != root
-                    && !found.contains(pid)
-                    && !is_shared_server(&p.args)
-                {
-                    found.push(*pid);
-                    next.push(*pid);
-                }
-            }
-        }
-        if from_group {
-            return found;
-        }
-        from_group = true;
+/// What `roots` started: their descendants, and the groups any of them led. A shared server is
+/// left out with all it runs.
+fn members(all: &HashMap<i32, Proc>, roots: &[i32]) -> BTreeSet<i32> {
+    let mut found = BTreeSet::new();
+    let mut next = roots.to_vec();
+    while let Some(at) = next.pop() {
         for (pid, p) in all {
-            if p.group == root && *pid != root && !found.contains(pid) && !is_shared_server(&p.args)
+            if (p.parent == at || p.group == at)
+                && !roots.contains(pid)
+                && !is_shared_server(&p.args)
+                && found.insert(*pid)
             {
-                found.push(*pid);
                 next.push(*pid);
             }
         }
     }
+    found
 }
 
 /// `/proc/<pid>/stat`: parent, group and start time. The name (in parentheses) may hold
@@ -139,24 +126,53 @@ fn processes() -> HashMap<i32, Proc> {
 /// What a process has started, gathered while it ends.
 pub(crate) struct Tree {
     root: i32,
+    /// The root's own start time, None when it was gone already.
+    root_start: Option<String>,
     seen: BTreeMap<i32, String>,
 }
 
 impl Tree {
     pub(crate) fn of(root: u32) -> Tree {
+        let all = processes();
+        let root = root as i32;
         let mut t = Tree {
-            root: root as i32,
+            root,
+            root_start: all.get(&root).map(|p| p.start.clone()),
             seen: BTreeMap::new(),
         };
-        t.look();
+        t.add(&all);
         t
     }
 
-    /// Adds what was started since.
-    pub(crate) fn look(&mut self) {
+    /// Adds what was started since, by the CLI or by what is known already (a tool goes on
+    /// after the CLI is gone). True while any of them runs.
+    pub(crate) fn look(&mut self) -> bool {
         let all = processes();
-        for pid in members(&all, self.root) {
-            self.seen.insert(pid, all[&pid].start.clone());
+        self.add(&all);
+        self.seen
+            .iter()
+            .any(|(pid, start)| all.get(pid).is_some_and(|p| &p.start == start))
+    }
+
+    fn add(&mut self, all: &HashMap<i32, Proc>) {
+        // A pid now another program's is no root. One that is gone still names its group: the
+        // system gives no pid out while a group has it.
+        let ours = |pid: &i32, start: Option<&String>| {
+            all.get(pid).is_none_or(|p| Some(&p.start) == start)
+        };
+        let mut roots: Vec<i32> = self
+            .seen
+            .iter()
+            .filter(|(pid, start)| ours(pid, Some(start)))
+            .map(|(pid, _)| *pid)
+            .collect();
+        if ours(&self.root, self.root_start.as_ref()) {
+            roots.push(self.root);
+        }
+        for pid in members(all, &roots) {
+            if pid != self.root {
+                self.seen.insert(pid, all[&pid].start.clone());
+            }
         }
     }
 
@@ -201,9 +217,38 @@ mod tests {
             (21, proc(20, 21, &["bash"])),
             (30, proc(1, 30, &["bash"])),
         ]);
-        let mut got = members(&all, 10);
-        got.sort();
-        assert_eq!(got, [11, 12, 13]);
+        assert_eq!(members(&all, &[10]), BTreeSet::from([11, 12, 13]));
+    }
+
+    #[test]
+    fn follows_known_tools_after_the_cli_is_gone_but_not_a_pid_used_again() {
+        let mut t = Tree {
+            root: 10,
+            root_start: Some("1".into()),
+            seen: BTreeMap::from([(11, "1".into()), (12, "0".into()), (14, "1".into())]),
+        };
+        t.add(&HashMap::from([
+            // 11 goes on without its parent and starts 20; 14 is gone, its group isn't.
+            (11, proc(1, 11, &["bash"])),
+            (20, proc(11, 11, &["sleep"])),
+            (21, proc(1, 14, &["server"])),
+            // 12 and 10 are other programs now.
+            (12, proc(1, 12, &["vim"])),
+            (30, proc(12, 12, &["sh"])),
+            (
+                10,
+                Proc {
+                    start: "9".into(),
+                    ..proc(1, 10, &["code"])
+                },
+            ),
+            (31, proc(10, 10, &["sh"])),
+        ]));
+        assert_eq!(
+            t.seen.keys().copied().collect::<Vec<_>>(),
+            [11, 12, 14, 20, 21]
+        );
+        assert_eq!(t.seen[&12], "0");
     }
 
     #[test]
