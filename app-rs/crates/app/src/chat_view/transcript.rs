@@ -378,9 +378,14 @@ impl ChatView {
                     if images == 1 { "" } else { "s" }
                 ))
         });
-        let chip = |label: String, mention: bool| {
+        // A path is one long word: `min_w_0` lets its chip shrink to the bubble and break
+        // anywhere, on its tint, instead of running past the edge (#262).
+        let chip = |k: usize, label: String, mention: bool| {
+            let tip = SharedString::from(label.clone());
             div()
-                .flex_none()
+                .id(SharedString::from(format!("uchip-{id}-{k}")))
+                .min_w_0()
+                .max_w_full()
                 .px_1()
                 .rounded_sm()
                 .bg(if mention {
@@ -389,19 +394,21 @@ impl ChatView {
                     theme.primary.opacity(0.15)
                 })
                 .font_family(crate::terminal::mono(cx))
-                .text_sm()
+                // As the words beside it, also when the window is zoomed.
+                .text_size(px(14.))
+                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(label)
         };
         // The texts' places as find counts them: the quotes, the command, then the parts.
         let q = quotes.len();
         let mut parts: Vec<AnyElement> = Vec::new();
         if let Some(c) = cmd {
-            parts.push(chip(c, false).into_any_element());
+            parts.push(chip(0, c, false).into_any_element());
         }
         for (k, (mention, part)) in text_parts.into_iter().enumerate() {
             let field = q + 1 + k;
             parts.push(if mention {
-                chip(part, true).into_any_element()
+                chip(k + 1, part, true).into_any_element()
             } else if part.is_empty() {
                 continue;
             } else {
