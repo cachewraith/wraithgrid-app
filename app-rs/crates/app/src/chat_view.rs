@@ -2120,7 +2120,7 @@ impl ChatView {
     }
 
     /// The box (`cc`): the `/` menu over it; quotes, reports, files and images; the text;
-    /// then the chips, attach, send later, stop and send.
+    /// then the chips, send later, race, mic, attach, stop and send.
     fn composer_box(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         // `.cc-box` (parts.css over refresh.css): no border, radius 16 on `--panel`; a hairline
@@ -2279,14 +2279,22 @@ impl ChatView {
                             .gap_1()
                             .when(collapsed, |d| d.flex_none())
                             .when(!collapsed, |d| {
-                                d.child(self.fold_control(self.choices_row(cx), true))
+                                let extras = [
+                                    Some(self.later_button(cx)),
+                                    self.race_button(cx),
+                                    Some(self.mic_button(cx)),
+                                ];
+                                d.child(self.fold_control(self.choices_row(cx), true, cx))
                                     .child(div().flex_1())
                                     .children(
-                                        self.memory_meter(cx).map(|m| self.fold_control(m, false)),
+                                        self.memory_meter(cx)
+                                            .map(|m| self.fold_control(m, false, cx)),
                                     )
-                                    .children(folder.map(|f| self.fold_control(f, true)))
+                                    .children(folder.map(|f| self.fold_control(f, true, cx)))
+                                    .child(self.fold_extras(extras.into_iter().flatten(), cx))
                             })
-                            // 2.16's order: attach, stop, later, race, mic, send.
+                            // What only the open box has comes first (later, race, mic), so
+                            // attach, stop and send keep their place as it opens.
                             .child(self.attach_button(cx))
                             .when(busy, |d| {
                                 // `.cc-btn.stop`: 30px round on `--fill2` in `--tx`; no pop.
@@ -2295,6 +2303,7 @@ impl ChatView {
                                         .id(SharedString::from(format!("stop-{}", self.pane_id)))
                                         .a11y_button("Stop (Esc)")
                                         .flex_none()
+                                        .self_end()
                                         .size(px(30.))
                                         .flex()
                                         .items_center()
@@ -2315,14 +2324,6 @@ impl ChatView {
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
                                 )
                             })
-                            .when(!collapsed, |d| {
-                                let extras = [
-                                    Some(self.later_button(cx)),
-                                    self.race_button(cx),
-                                    Some(self.mic_button(cx)),
-                                ];
-                                d.child(self.fold_extras(extras.into_iter().flatten(), window))
-                            })
                             .child({
                                 // While a turn runs, the message waits its turn (Queue).
                                 // `.cc-btn.send`: 30px round, `--solid` with `--on-solid`
@@ -2336,6 +2337,7 @@ impl ChatView {
                                     .id(SharedString::from(format!("send-{}", self.pane_id)))
                                     .a11y_button("Send (Enter)")
                                     .flex_none()
+                                    .self_end()
                                     .size(px(30.))
                                     .rounded_full()
                                     .flex()

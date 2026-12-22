@@ -1,8 +1,9 @@
 //! The message box opening to the full box and folding to one row (#265). `with_animation`
 //! always starts from 0, so the box keeps its own progress (0 folded, 1 open): turned round
-//! half way it goes on from where it is. At both ends the box is drawn as before; in between
-//! it is a column whose button row is pulled up over the text by what is left, so nothing is
-//! a fixed height and the text, attach and send stay the same elements throughout.
+//! half way it goes on from where it is. At both ends the box is drawn at its ordinary
+//! layout; in between it is a column whose button row is pulled up over the text by what is
+//! left, so nothing is a fixed height and the text, attach, stop and send stay the same
+//! elements throughout.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -105,32 +106,31 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-/// The box's progress, and the heights and width last drawn that the way between needs.
+/// The height the button row takes at `p`: one button's at 0, its own (`row_h`, taller when
+/// the chips wrap) at 1.
+fn row_room(p: f32, row_h: f32) -> f32 {
+    lerp(BTN, row_h, p)
+}
+
+/// The box's progress, and the heights last drawn that the way between needs.
 #[derive(Default)]
 pub(super) struct BoxFold {
     tween: Option<Tween>,
     now: Option<Fold>,
     text_h: Rc<Cell<f32>>,
     row_h: Rc<Cell<f32>>,
-    /// Send later, race and mic, at their own width.
-    extra_w: Rc<Cell<f32>>,
 }
 
-/// Notes the size of what it is laid over.
-fn measure(cell: Rc<Cell<f32>>, width: bool) -> impl IntoElement {
+/// Notes the height of what it is laid over.
+fn measure(cell: Rc<Cell<f32>>) -> impl IntoElement {
     canvas(
-        move |b, _, _| cell.set(f32::from(if width { b.size.width } else { b.size.height })),
+        move |b, _, _| cell.set(f32::from(b.size.height)),
         |_, _, _, _| {},
     )
     .absolute()
     .top_0()
     .left_0()
     .size_full()
-}
-
-/// Controls fading out take no click.
-fn inert() -> Div {
-    div().absolute().inset_0().occlude()
 }
 
 impl ChatView {
@@ -143,14 +143,14 @@ impl ChatView {
         window.use_keyed_state(key, cx, |_, _| fresh = true);
         let (now, to) = (Instant::now(), if folded { 0. } else { 1. });
         let dur = crate::motion::ms(BOX_MS).unwrap_or_default();
+        // The chips' lists go with their chips, moving or not.
+        if folded && self.box_fold.now.is_some_and(|f| f.open) {
+            self.picker = None;
+            self.account_picker = None;
+            self.x.close_later();
+        }
         let tween = match self.box_fold.tween {
             Some(mut t) if !fresh && !dur.is_zero() => {
-                if folded && t.to != 0. {
-                    // The chips' lists go with their chips.
-                    self.picker = None;
-                    self.account_picker = None;
-                    self.x.close_later();
-                }
                 t.aim(to, now, dur);
                 t
             }
@@ -188,18 +188,14 @@ impl ChatView {
     pub(super) fn fold_text(&self, text: Div, window: &Window) -> Div {
         let f = self.fold();
         if !f.moving() {
-            return text.child(measure(self.box_fold.text_h.clone(), false));
+            return text.child(measure(self.box_fold.text_h.clone()));
         }
         let rem = f32::from(window.rem_size());
         let gap = rem * 0.25;
         let n = if self.thread.busy { 3. } else { 2. };
         let beside = n * BTN + (n - 1.) * gap + gap;
-        let (top, _, _) = overlap(
-            f.p,
-            self.box_fold.text_h.get(),
-            self.box_fold.row_h.get(),
-            gap,
-        );
+        let room = row_room(f.p, self.box_fold.row_h.get());
+        let (top, _, _) = overlap(f.p, self.box_fold.text_h.get(), room, gap);
         let extra = if self.first.tall { 2. * 1.25 * rem } else { 0. };
         // The wrapper is measured as clipped, so the clip goes around the text alone.
         div()
@@ -210,31 +206,38 @@ impl ChatView {
             .flex_col()
             .overflow_hidden()
             .child(text.flex_none().mb(px(-(1. - f.p) * extra)))
-            .child(measure(self.box_fold.text_h.clone(), false))
+            .child(measure(self.box_fold.text_h.clone()))
     }
 
-    /// The button row on the way, pulled up over the text.
+    /// The button row on the way, pulled up over the text. It sits on the bottom of the room
+    /// it has so far, so its buttons stay down while a second line of chips comes in above.
     pub(super) fn fold_row(&self, row: Div, window: &Window) -> Div {
-        let row = row
-            .relative()
-            .child(measure(self.box_fold.row_h.clone(), false));
+        let row = row.relative().child(measure(self.box_fold.row_h.clone()));
         let f = self.fold();
         if !f.moving() {
             return row;
         }
         let gap = f32::from(window.rem_size()) * 0.25;
-        let (_, top, bottom) = overlap(
-            f.p,
-            self.box_fold.text_h.get(),
-            self.box_fold.row_h.get(),
-            gap,
-        );
-        row.mt(px(top)).mb(px(bottom))
+        let room = row_room(f.p, self.box_fold.row_h.get());
+        let (_, top, bottom) = overlap(f.p, self.box_fold.text_h.get(), room, gap);
+        div()
+            .relative()
+            .h(px(room))
+            .mt(px(top))
+            .mb(px(bottom))
+            .overflow_hidden()
+            .child(row.absolute().bottom_0().left_0().right_0())
     }
 
     /// A control only the open box has, faded on the way; `shrinks` as the chips and the
-    /// folder do.
-    pub(super) fn fold_control(&self, el: AnyElement, shrinks: bool) -> AnyElement {
+    /// folder do. While it folds away, a press on it goes to the text, as one on the folded
+    /// box does.
+    pub(super) fn fold_control(
+        &self,
+        el: AnyElement,
+        shrinks: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let f = self.fold();
         if !f.moving() {
             return el;
@@ -247,43 +250,28 @@ impl ChatView {
             .opacity(f.fade())
             .when(f.fade() <= 0., |d| d.invisible())
             .child(el)
-            .when(!f.open, |d| d.child(inert()))
+            .when(!f.open, |d| {
+                // Capture, not a cover: a cover would hide the press from the pane too,
+                // which notes there which pane has the keyboard.
+                d.capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                    this.composer.update(cx, |c, cx| c.focus(window, cx));
+                    // Not the control's click, nor the chat behind taking the focus back.
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }))
+            })
             .into_any_element()
     }
 
-    /// Send later, race and mic, between attach and send: their room opens from send's side,
-    /// so send and mic stay put and attach slides along.
+    /// Send later, race and mic, before attach: attach, stop and send keep their place.
     pub(super) fn fold_extras(
         &self,
         buttons: impl IntoIterator<Item = AnyElement>,
-        window: &Window,
-    ) -> AnyElement {
-        let f = self.fold();
-        let group = div()
-            .relative()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_1()
-            .children(buttons)
-            .child(measure(self.box_fold.extra_w.clone(), true));
-        if !f.moving() {
-            return group.into_any_element();
-        }
-        let gap = f32::from(window.rem_size()) * 0.25;
-        div()
-            .relative()
-            .flex_none()
-            .flex()
-            .justify_end()
-            .overflow_hidden()
-            .w(px(f.p * self.box_fold.extra_w.get()))
-            .mr(px(-(1. - f.p) * gap))
-            .opacity(f.fade())
-            .when(f.fade() <= 0., |d| d.invisible())
-            .child(group)
-            .when(!f.open, |d| d.child(inert()))
-            .into_any_element()
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let group = div().flex().items_center().gap_1().children(buttons);
+        let group = self.fold_control(group.into_any_element(), false, cx);
+        div().flex().flex_none().self_end().child(group)
     }
 }
 
@@ -359,19 +347,31 @@ mod tests {
     }
 
     #[test]
-    fn the_rows_meet_as_one_row_and_part_as_two() {
-        for (text, row) in [(34., 30.), (26., 30.), (90., 30.)] {
-            let gap = 4.;
-            let height = |p| {
-                let (a, b, c) = overlap(p, text, row, gap);
-                let top = a + text + gap + b;
-                // The text's top, the buttons' top, and the column's height.
-                (a, top, top + row + c)
-            };
-            let (t, b, h) = height(0.);
-            assert_eq!(h, f32::max(text, row));
-            assert_eq!((t, b), ((h - text) / 2., (h - row) / 2.));
-            assert_eq!(height(1.), (0., text + gap, text + gap + row));
+    fn the_box_runs_from_the_folded_height_to_the_open_one() {
+        let gap = 4.;
+        // One line of chips and two; an empty box, a small one and several lines of text.
+        for row in [BTN, 60.] {
+            for text in [34., 26., 45., 90.] {
+                let at = |p| {
+                    let room = row_room(p, row);
+                    let (a, b, c) = overlap(p, text, room, gap);
+                    let top = a + text + gap + b;
+                    // The text's top, the buttons' bottom, and the column's height.
+                    (a, top + room, top + room + c)
+                };
+                let (t, bottom, h) = at(0.);
+                assert_eq!(h, f32::max(text, BTN), "folded {text} {row}");
+                assert_eq!((t, h - bottom), ((h - text) / 2., (h - BTN) / 2.));
+                assert_eq!(at(1.), (0., text + gap + row, text + gap + row));
+                let mut last = h;
+                for i in 1..=100 {
+                    let h = at(i as f32 / 100.).2;
+                    assert!(h >= last - 1e-3, "{text} {row} at {i}: {h} < {last}");
+                    // No step is more than its share of the way.
+                    assert!(h - last <= (text + gap + row) / 100. + 1e-3);
+                    last = h;
+                }
+            }
         }
     }
 }
