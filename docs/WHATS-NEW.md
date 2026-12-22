@@ -1,3 +1,25 @@
+# What's new in the next version: Qwen Code, a Stop that stops Antigravity, and formatted messages
+
+| New | What it does |
+|---|---|
+| Qwen Code | Add Qwen Code accounts, each with its own sign-in, and use them in chats and terminal panes |
+| Formatted messages | Messages you send show bold, lists, quotes, links and code blocks like the answers do; the agent still gets exactly what you typed |
+| Allow what Antigravity skipped | When Antigravity skips something it couldn't ask about, a card lets you allow exactly that and try again, or give full access, for that chat only |
+| Missing CLIs | Add account tells you when a CLI isn't installed, with the command to install it, and carries on once it's there |
+| Sidebar cards | The Cards style is more compact: each chat shows its state, branch, pull request and provider on two short lines |
+| Message box | It opens and folds smoothly as you move between chats, and its buttons stay in place |
+
+| Fix | What changed |
+|---|---|
+| Stop in Antigravity chats | Stop now really ends Antigravity and the commands it started, and your next message carries on the same conversation |
+| Queued messages | Messages waiting when you press Stop, rewind or start a new conversation stay there for you to send or cancel; they never go out by themselves |
+| Windows taskbar | One Wraithgrid icon instead of two. If you had pinned the second one, unpin it once |
+| Windows console windows | Adding an account or opening a chat no longer flashes a terminal window |
+| Long file mentions | A long @ path wraps inside your message instead of being cut off |
+| Sidebar highlight | A chat you switched away from no longer stays highlighted |
+
+---
+
 # What's new in 2.19.0: every 2.16 feature back, and Mac window buttons
 
 *v2.19.0 · 2026-12-15*

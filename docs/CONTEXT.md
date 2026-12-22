@@ -3,7 +3,7 @@
 ## Purpose
 Desktop app that runs many official agent CLI sessions side by side, one per pane, each with its
 own account and project folder: `claude`, `gemini`, `agy`, `codex`, `opencode`, `cursor-agent`,
-`copilot` (config-dir variables and sign-in isolation in `app-rs/crates/core/src/agent_cli.rs`).
+`copilot`, `qwen` (config-dir variables and sign-in isolation in `app-rs/crates/core/src/agent_cli.rs`).
 Windows, Linux, macOS. v2.19.0. Rust only (#211): the GPUI app (`app-rs/crates/app`) + pty host (`host-rs`).
 History: Electron (React/TS) to 2.1, Tauri 2.2–2.16 (same React UI, `desktop-rs`), GPUI from 2.17.0
 (ADR 0005, #200). That code is at tag `react-reference-2.16`: comments and issues citing `src/...`,
@@ -46,7 +46,8 @@ static C runtime).
   smoke (creates nothing): `… --test live_server public_endpoints -- --ignored`
 - Headless runs: `env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a …` with
   `WRAITHGRID_USER_DATA_DIR=<scratch dir>` and fake CLIs (`tests/fixtures/*.sh`); bench/drive hooks:
-  `WRAITHGRID_BENCH_SIDEBAR|BENCH_GRID|BENCH_PROMPT|OPEN|CHAT_SCRIPT|TERM_TIMING`
+  a fake `cloud-session.json` (0600, server = `WRAITHGRID_SERVER_URL=http://127.0.0.1:9`) passes the sign-in gate, and
+  `claudePath` (not `cliPaths.claude`) points at the fake claude; hooks: `WRAITHGRID_BENCH_SIDEBAR|BENCH_GRID|BENCH_PROMPT|OPEN|CHAT_SCRIPT|TERM_TIMING`
 
 ## Directory map
 - `app-rs/crates/app/` (bin `wraithgrid`): the window. `main.rs` start-up (single instance,
@@ -65,13 +66,13 @@ static C runtime).
   (`update.rs`, `update_mac.rs`), profile photo crop/encode (`photo.rs`), window buttons per platform (`window_buttons.rs`), `wraithgrid://clone` parser (`deep_link.rs`) + clone-URL/branch rules (`git_url.rs`), account names from email (`add_account.rs`), release notes (+ bin `release-notes`), live alerts, procfs, project memory
   (`memory.rs`: store, `/remember` and learned-bullets parsers)
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
-  app-server, agy), sessions, thread reducer, slash/@ menus, attachments, transcripts, CLI sessions,
+  app-server, agy, qwen), sessions, thread reducer, slash/@ menus, attachments, transcripts, CLI sessions,
   extra args, context meter maths (`context.rs`), pop-up placement (`composer.rs`), stream pacing + announcements (`pace.rs`, `announce.rs`); `tests/fixtures/*.ndjson` = real CLI output; `testdata/cli-args-cases.json`
 - `app-rs/crates/{git,themes,usage,mods,schedule,remote,cloud,relay,voice,docs}`: git (status,
   diff, worktrees, checkpoints, PRs/issues via gh), themes, usage + limits (+ `sort.rs` table sorting), mods/shared config,
   scheduled chats, ssh machines, Wraithgrid account, web-access relay (`src/testdata/ts-*.json` pin
   wraithgrid-web's wire format), voice typing (whisper.cpp), PDF/DOCX export
-- `app-rs/crates/pe-imports`: DLL import lister for the Windows package check. `app-rs/packaging/`: Linux (deb/rpm/pacman/AppImage), Windows (NSIS `wraithgrid.nsi`,
+- `app-rs/crates/process`: how background programs start. `app-rs/crates/pe-imports`: DLL import lister for the Windows package check. `app-rs/packaging/`: Linux (deb/rpm/pacman/AppImage), Windows (NSIS `wraithgrid.nsi`,
   `clean-pc.ps1`), macOS (dmg/zip) installers + `electron-latest-yml.sh` (feeds old installs read)
 - `host-rs/`: the pty host (ADR 0004): `main.rs` lock/token/socket/signals, `server.rs` clients and
   panes, `pty.rs` portable-pty/ConPTY, `screen.rs` vt100 snapshot/text, `protocol.rs` frames,
@@ -117,8 +118,9 @@ static C runtime).
   fail quietly ("makensis not found"): rerun.
 - whisper.cpp must never build with `GGML_NATIVE` on (2.6.0 crashed on CPUs without AVX-512); cargo
   must run inside the repo to pick up `.cargo/config.toml`. Never ship `-march=native`.
-- NSIS shortcuts carry the Tauri AUMID `com.cachewraith.wraithgrid`, the app sets
-  `dev.cachewraith.wraithgrid` (macOS bundle id, NSIS `APP_ID` → registry GUID).
+- Windows' AppUserModelID is `com.cachewraith.wraithgrid` (app + NSIS shortcuts, tested); `dev.cachewraith.wraithgrid`
+  is the macOS bundle id and NSIS `APP_ID` (→ registry GUID). Start background programs with
+  `wraithgrid_process::background` (no console window; a test rejects bare `Command::new`).
 - In-app update needs `latest*.yml` + `SHA256SUMS.txt` in the release; macOS swaps the .app from the
   release zip (#188). macOS builds are ad-hoc signed, not notarized.
 - WHATS-NEW.md headings need a `*vX.Y.Z · YYYY-MM-DD*` line under them to count as a version.
@@ -135,8 +137,9 @@ static C runtime).
   failure. Background tasks (`task_notification` etc.) of a subagent arrive at the top level: only a
   task whose tool call is the chat's own may set busy.
 - codex `app-server` is JSON-RPC 2.0 lines; codex's request ids overlap ours (a line with
-  `method` + `id` is its request). agy 1.4.4: `--print=` needs the `=`; no approvals/interrupt
-  (restart + `--conversation <id>`).
+  `method` + `id` is its request). agy: `--print=` needs the `=`; no approvals or interrupt over
+  the pipe: end it with `end_turn` (tree kill, then `--conversation <id>`), allow through `--settings`; `--no-server` where it has it.
+- qwen speaks claude's stream-json: `result.usage` is a session total; always pass `--approval-mode` (its default is auto).
 - Chat mode = claude's permission mode, live via `set_permission_mode`; live switch to bypass needs
   `--allow-dangerously-skip-permissions` at start (always passed).
 - Usage limits come from claude's `rate_limit_event` and codex's `account/rateLimits`; agy reports
@@ -154,8 +157,7 @@ static C runtime).
   `WRAITHGRID_USER_DATA_DIR`. Relay: ping every 25 s, drop after 70 s silence.
 
 ## Current focus
-- #211 done on chore/remove-ts-electron-tauri-20261214 (2026-12-14): repo is Rust only; tag
-  `react-reference-2.16` = the last commit with the React app (push it with the branch).
-- GPUI issues #203–#219, #221 on feat/issues-203-218-20261214 (not yet on main); #220 parity pass
-  done for small/medium gaps, larger ones #222–#259 all done 2026-12-15 (#220 closed); #217 needs a real Mac (see TODO).
-- v2.19.0 (2026-12-15): every #220 parity issue, macOS window dots (#217, unverified on a Mac), tooltips fit (#261). v2.18.0 (2026-12-14): project memory, project actions, #222–#259 parity batches. v2.17.0: the GPUI app ships (bridge release from Tauri 2.16 / Electron, #200).
+- 2026-12-22, feat/issues-262-271-20261222 (not on main, not released): #262–#271 all built, reviewed and merged there. To
+  check on real machines: see TODO. #217 still needs a real Mac.
+- v2.19.0 (2026-12-15): every #220 parity issue, macOS window dots (#217, unverified on a Mac), tooltips fit (#261).
+  v2.18.0: project memory, project actions. v2.17.0: the GPUI app ships (bridge from Tauri 2.16 / Electron, #200).
