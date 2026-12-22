@@ -6,25 +6,43 @@
 //! Only the drawing uses this; the agent, Copy and Rewind keep the typed text.
 
 use std::ops::Range;
+use std::panic::catch_unwind;
 
 use markdown::mdast::{AlignKind, List, Node, Table};
 use markdown::{Constructs, ParseOptions};
 
 use crate::slash::{leading_command, split_mentions};
 
+// The signs this module puts into text are Unicode noncharacters: never typed, and a message
+// that has one is drawn as plain text.
+
 /// The tints of the `@path` and `/command` chips in [`Sent::markdown`], for the view to
 /// replace with the theme's colours (`#rrggbbaa`).
-pub const MENTION_TINT: &str = "#wg-mention";
-pub const COMMAND_TINT: &str = "#wg-command";
+pub const MENTION_TINT: &str = "\u{FDD0}";
+pub const COMMAND_TINT: &str = "\u{FDD1}";
 
 /// A longer message is drawn as plain text: it is a pasted file or log, and parsing it would
 /// hold up the window.
 const MAX_LEN: usize = 32 * 1024;
 
+/// Lists and quotes inside each other, and the parsed tree's levels, up to which a message is
+/// Markdown. Parser, tree and view go down it level by level, and `> > > …` would run them
+/// out of stack.
+const MAX_BOXES: usize = 16;
+const MAX_LEVELS: usize = 40;
+
 /// Around a mention's number while the text is parsed, so a path's `_` and `*` are no
-/// emphasis. Private use: no keyboard types them.
-const OPEN: char = '\u{E000}';
-const CLOSE: char = '\u{E001}';
+/// emphasis.
+const OPEN: char = '\u{FDD2}';
+const CLOSE: char = '\u{FDD3}';
+
+/// In place of the three signs of a line that opens no code block after all, while the text is
+/// parsed again: as many bytes, so every place stays the same.
+const TICKS: char = '\u{FDD4}';
+const TILDES: char = '\u{FDD5}';
+
+/// How often a text is parsed again for such lines.
+const MAX_ROUNDS: usize = 8;
 
 /// A sent message that has Markdown in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,10 +58,12 @@ pub struct Sent {
 /// `body` (a message without its reply quotes) as Markdown; None when it has none, so it is
 /// drawn as the plain text it is.
 pub fn sent_markdown(body: &str) -> Option<Sent> {
-    if body.len() > MAX_LEN || body.contains([OPEN, CLOSE]) {
+    // The parser changes a NUL and a byte order mark.
+    let ours = |c| matches!(c, '\u{FDD0}'..='\u{FDD5}' | '\0' | '\u{FEFF}');
+    if body.len() > MAX_LEN || body.contains(ours) {
         return None;
     }
-    let body = body.replace("\r\n", "\n");
+    let body = body.replace("\r\n", "\n").replace('\r', "\n");
     let cmd = leading_command(&body);
     let rest = cmd.as_ref().map_or(body.as_str(), |c| c.rest.as_str());
     let mut mentions = Vec::new();
@@ -59,9 +79,7 @@ pub fn sent_markdown(body: &str) -> Option<Sent> {
             src.push_str(&part.text);
         }
     }
-    let Ok(Node::Root(root)) = markdown::to_mdast(&src, &options()) else {
-        return None;
-    };
+    let root = parse(&src)?;
     let mut w = Writer {
         src: &src,
         mentions: &mentions,
@@ -69,11 +87,13 @@ pub fn sent_markdown(body: &str) -> Option<Sent> {
         rich: false,
         wide: false,
         boxes: Vec::new(),
+        fresh: 0,
+        in_link: false,
     };
     if let Some(c) = &cmd {
         w.plain = format!("/{}", c.name);
     }
-    let blocks = w.blocks(&root.children);
+    let blocks = w.blocks(root.children().map_or(&[][..], |c| c));
     if !w.rich {
         return None;
     }
@@ -94,18 +114,180 @@ pub fn sent_markdown(body: &str) -> Option<Sent> {
     })
 }
 
-/// GitHub's Markdown without what turns up in text that isn't any: tags, entities, code by
-/// indent, `$` maths, footnotes, `[x]: y` definitions, and `---` / `===` lines.
+/// The tree of `src`; None when it is nested too deep to go down it.
+fn parse(src: &str) -> Option<Node> {
+    if too_many_boxes(src) {
+        return None;
+    }
+    let mut masked = src.to_string();
+    for round in 0.. {
+        // The parser panics on some texts ("1. ```", then "-"), which would end the app.
+        let root = catch_unwind(|| markdown::to_mdast(&masked, &options()))
+            .ok()?
+            .ok()?;
+        if too_deep(&root) {
+            take_apart(root);
+            return None;
+        }
+        let mut signs = Vec::new();
+        if round < MAX_ROUNDS {
+            loose_fences(src, &root, &mut signs);
+        }
+        if signs.is_empty() {
+            return Some(root);
+        }
+        for at in signs {
+            let mask = if src[at..].starts_with('`') {
+                TICKS
+            } else {
+                TILDES
+            };
+            masked.replace_range(at..at + 3, mask.encode_utf8(&mut [0; 4]));
+        }
+    }
+    None
+}
+
+/// Whether lists and quotes stand in each other deeper than [`MAX_BOXES`], by the signs the
+/// lines start with: known before the parser runs, whose time grows with the depth too.
+fn too_many_boxes(src: &str) -> bool {
+    // The least column the text of each list item around the current line can start at.
+    let mut items: Vec<usize> = Vec::new();
+    src.split('\n').any(|line| {
+        let (mut rest, mut col, mut quotes) = (line, 0, 0);
+        loop {
+            let len = match rest.as_bytes().first() {
+                Some(b' ') => 1,
+                Some(b'\t') => {
+                    col += 3 - col % 4;
+                    1
+                }
+                Some(b'>') => {
+                    quotes += 1;
+                    1
+                }
+                _ => {
+                    let len = list_sign(rest);
+                    if len == 0 {
+                        return false;
+                    }
+                    items.retain(|c| *c <= col);
+                    items.push(col + len + 1);
+                    len
+                }
+            };
+            if quotes + items.len() > MAX_BOXES {
+                return true;
+            }
+            rest = &rest[len..];
+            col += len;
+        }
+    })
+}
+
+/// The length of the list sign `s` starts with (`-`, `12.`); 0: none.
+fn list_sign(s: &str) -> usize {
+    let digits = s.bytes().take_while(u8::is_ascii_digit).count();
+    let sign: &[char] = if digits > 0 {
+        &['.', ')']
+    } else {
+        &['-', '*', '+']
+    };
+    match s[digits..].strip_prefix(sign) {
+        Some(r) if r.is_empty() || r.starts_with([' ', '\t', '\n']) => digits + 1,
+        _ => 0,
+    }
+}
+
+fn too_deep(root: &Node) -> bool {
+    let mut left = vec![(root, 1)];
+    while let Some((node, level)) = left.pop() {
+        if level > MAX_LEVELS {
+            return true;
+        }
+        left.extend(
+            node.children()
+                .into_iter()
+                .flatten()
+                .map(|n| (n, level + 1)),
+        );
+    }
+    false
+}
+
+/// Drops a deep tree node by node; its own drop goes down it.
+fn take_apart(root: Node) {
+    let mut left = vec![root];
+    while let Some(mut node) = left.pop() {
+        if let Some(kids) = node.children_mut() {
+            left.append(kids);
+        }
+    }
+}
+
+/// Where lines stand that only look like they open a code block, and with no end to it take
+/// all that follows: `~~~~~~ Results ~~~~~~`.
+fn loose_fences(src: &str, node: &Node, out: &mut Vec<usize>) {
+    if let Node::Code(_) = node {
+        let r = range(node);
+        if fence(&src[r.clone()]).is_some_and(|f| !f.meant && !f.closed) {
+            out.push(r.start);
+        }
+    }
+    for n in node.children().into_iter().flatten() {
+        loose_fences(src, n, out);
+    }
+}
+
+/// A code block's fence.
+struct Fence<'a> {
+    lang: &'a str,
+    /// Nothing but a language after the signs, and something in the block: else its words
+    /// (or the signs, all there is) would not be drawn.
+    meant: bool,
+    closed: bool,
+}
+
+/// None for code by indent.
+fn fence(src: &str) -> Option<Fence<'_>> {
+    let sign = src.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let signs = |l: &str| l.len() - l.trim_start_matches(sign).len();
+    let (first, rest) = src.split_once('\n').unwrap_or((src, ""));
+    let open = signs(first);
+    let lang = first[open..].trim();
+    // Without the quote signs before it.
+    let bare = |l: &'_ str| l.trim_start_matches([' ', '\t', '>']).trim_end().len();
+    let last = rest.trim_end().rsplit('\n').next().unwrap_or("");
+    let last = &last[last.len() - bare(last)..];
+    let closed = signs(last) >= open && signs(last) == last.len();
+    let inner = if closed {
+        &rest[..rest.trim_end().len() - last.len()]
+    } else {
+        rest
+    };
+    Some(Fence {
+        lang,
+        meant: inner.split('\n').any(|l| bare(l) > 0)
+            && lang
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+#-_.".contains(c)),
+        closed,
+    })
+}
+
+/// GitHub's Markdown without what turns up in text that isn't any: tags, entities, `$` maths,
+/// footnotes, `[x]: y` definitions, `# comments`, and `---` / `===` lines. Code by indent is
+/// kept as typed; knowing it keeps signs in it (`    ~~~^~~`) from being any.
 fn options() -> ParseOptions {
     ParseOptions {
         constructs: Constructs {
             character_reference: false,
-            code_indented: false,
             definition: false,
             gfm_footnote_definition: false,
             gfm_label_start_footnote: false,
             hard_break_escape: false,
             hard_break_trailing: false,
+            heading_atx: false,
             heading_setext: false,
             html_flow: false,
             html_text: false,
@@ -127,7 +309,7 @@ struct Block {
 }
 
 /// Blocks one under the other. Words on the very next line stay on the next line: only
-/// something kept as typed (`# a comment` in pasted code) stood between them.
+/// something kept as typed (`- - -`) stood between them.
 fn join(blocks: &[Block]) -> String {
     let mut out = String::new();
     for (i, b) in blocks.iter().enumerate() {
@@ -156,6 +338,9 @@ struct Writer<'a> {
     rich: bool,
     wide: bool,
     boxes: Vec<Outer>,
+    /// Where the current block starts in the source: an indent there is typed text.
+    fresh: usize,
+    in_link: bool,
 }
 
 impl Writer<'_> {
@@ -165,7 +350,7 @@ impl Writer<'_> {
         for (i, node) in nodes.iter().enumerate() {
             let Some(pos) = node.position() else { continue };
             let lines = (pos.start.line, pos.end.line);
-            if let (Node::List(list), false) = (node, is_diff(self.src, nodes, i)) {
+            if let (Node::List(list), false) = (node, self.is_typed_list(nodes, i)) {
                 for md in self.list(list, &mut sign) {
                     out.push(Block {
                         md,
@@ -177,7 +362,8 @@ impl Writer<'_> {
             }
             let md = match node {
                 Node::Paragraph(p) => {
-                    let md = self.inline(&p.children, self.with_indent(range(node)));
+                    let r = self.with_indent(range(node));
+                    let md = self.inline(&p.children, r);
                     self.end_line();
                     out.push(Block {
                         md,
@@ -186,49 +372,29 @@ impl Writer<'_> {
                     });
                     continue;
                 }
-                Node::Heading(h) if self.is_heading(node) => {
-                    self.rich = true;
-                    let text = match (h.children.first(), h.children.last()) {
-                        (Some(a), Some(b)) => {
-                            let r = range(a).start..range(b).end;
-                            self.inline(&h.children, r)
-                        }
-                        _ => String::new(),
-                    };
-                    self.end_line();
-                    Some(format!("{} {text}", "#".repeat(h.depth.into())))
-                }
-                Node::Blockquote(q) if is_quote(&self.src[range(node)]) => {
+                Node::Blockquote(q) if is_quote(&self.src[range(node)]) && !is_blank(node) => {
                     self.rich = true;
                     self.boxes.push(Outer::Quote);
                     let inner = join(&self.blocks(&q.children));
                     self.boxes.pop();
                     Some(prefixed(&inner, "> ", "> "))
                 }
-                Node::Code(c) => {
+                Node::Code(c) => fence(&self.src[range(node)]).filter(|f| f.meant).map(|f| {
                     self.rich = true;
                     self.wide = true;
                     let code = self.unmask(&c.value);
-                    let fence = "`".repeat(longest_ticks(&code).max(2) + 1);
-                    let lang: String = c
-                        .lang
-                        .as_deref()
-                        .unwrap_or("")
-                        .chars()
-                        .take_while(|c| c.is_ascii_alphanumeric() || "+#-_.".contains(*c))
-                        .collect();
+                    let ticks = "`".repeat(longest_ticks(&code).max(2) + 1);
                     self.plain.push_str(&code);
                     self.end_line();
-                    Some(format!("{fence}{lang}\n{code}\n{fence}"))
-                }
+                    format!("{ticks}{}\n{code}\n{ticks}", f.lang)
+                }),
                 Node::Table(t) => self.table(t),
                 _ => None,
             };
             let text = md.is_none();
             let md = md.unwrap_or_else(|| {
                 let r = self.with_indent(range(node));
-                let end = r.start + self.src[r.clone()].trim_end().len();
-                let md = self.typed(r.start..end);
+                let md = self.typed(r);
                 self.end_line();
                 md
             });
@@ -244,15 +410,28 @@ impl Writer<'_> {
         self.rich = true;
         let mut lists: Vec<String> = Vec::new();
         let mut prev: Option<u32> = None;
-        for node in &list.children {
+        // `- - -` with more below it is a list, but would be drawn as a line.
+        let nested = |n: &Node| {
+            n.children()
+                .is_some_and(|c| matches!(c.first(), Some(Node::List(_))))
+        };
+        let bullet = if list.children.iter().any(nested) {
+            "+ "
+        } else {
+            "- "
+        };
+        // An item after a code block that never ends is parsed as a list right in the list.
+        let items = list.children.iter().flat_map(|n| match n {
+            Node::List(l) => &l.children[..],
+            _ => std::slice::from_ref(n),
+        });
+        for node in items {
             let (Node::ListItem(item), Some(pos)) = (node, node.position()) else {
                 continue;
             };
+            let sign_len = list_sign(&self.src[pos.start.offset..]);
             let number = list.ordered.then(|| {
-                let digits: String = self.src[pos.start.offset..]
-                    .chars()
-                    .take_while(char::is_ascii_digit)
-                    .collect();
+                let digits = &self.src[pos.start.offset..][..sign_len.saturating_sub(1)];
                 digits.parse::<u32>().unwrap_or(1)
             });
             let goes_on = match (prev, number) {
@@ -265,13 +444,11 @@ impl Writer<'_> {
             }
             let mark = match number {
                 Some(n) => format!("{n}{sign} "),
-                None => "- ".to_string(),
+                None => bullet.to_string(),
             };
-            let col = item
-                .children
-                .first()
-                .and_then(Node::position)
-                .map_or(pos.start.column + 1, |p| p.start.column - 1);
+            let sign_end = pos.start.column - 1 + sign_len;
+            let after = &self.src[pos.start.offset + sign_len..];
+            let col = text_column(after, sign_end);
             self.boxes.push(Outer::Item(col));
             let blocks = self.blocks(&item.children);
             self.boxes.pop();
@@ -298,8 +475,19 @@ impl Writer<'_> {
     }
 
     /// A table; None (kept as typed) when a row has more cells than the head: they would not
-    /// be drawn.
+    /// be drawn. Nor would the `\` of a path with `\|` in it, whose chip is code.
     fn table(&mut self, t: &Table) -> Option<String> {
+        let r = t
+            .position
+            .as_ref()
+            .map_or(0..0, |p| p.start.offset..p.end.offset);
+        let mut rest = &self.src[r];
+        while let Some((_, n, after)) = next_mention(rest) {
+            if self.mentions.get(n).is_some_and(|m| m.contains('|')) {
+                return None;
+            }
+            rest = after;
+        }
         let rows: Vec<&Vec<Node>> = t
             .children
             .iter()
@@ -372,14 +560,18 @@ impl Writer<'_> {
                     *at = r.end;
                     continue;
                 }
-                Node::Link(l) if is_web(&l.url) => {
+                // A title would not be drawn, and a link in a link (`[https://a.b](…)`) is
+                // none.
+                Node::Link(l) if is_web(&l.url) && l.title.is_none() && !self.in_link => {
                     let (Some(a), Some(b)) = (l.children.first(), l.children.last()) else {
                         continue;
                     };
                     self.rich = true;
                     out.push_str(&self.typed(*at..r.start));
                     let inner = range(a).start..range(b).end;
+                    self.in_link = true;
                     let text = self.inline(&l.children, inner);
+                    self.in_link = false;
                     let url = escape(&self.unmask(&l.url));
                     out.push_str(&format!("[{text}](<{url}>)"));
                     *at = r.end;
@@ -405,7 +597,7 @@ impl Writer<'_> {
     /// chips.
     fn typed(&mut self, r: Range<usize>) -> String {
         let src = self.src;
-        let fresh = r.start == 0 || src[..r.start].ends_with('\n');
+        let fresh = r.start == self.fresh;
         let mut out = String::new();
         for (i, line) in src[r].split('\n').enumerate() {
             let line = if i == 0 { line } else { self.unboxed(line) };
@@ -438,61 +630,79 @@ impl Writer<'_> {
         out
     }
 
-    /// A line without what the quotes and list items around it put before it.
+    /// A line without what the quotes and list items around it put before it. Where one of
+    /// them has nothing there, the line only goes on with its words, and all of it is typed.
     fn unboxed<'s>(&self, line: &'s str) -> &'s str {
         let mut rest = line;
         let mut col = 0;
         for b in &self.boxes {
             match b {
                 Outer::Quote => {
-                    let Some(r) = rest.trim_start_matches(' ').strip_prefix('>') else {
-                        continue; // The quote goes on without its sign.
+                    let bare = rest.trim_start_matches(' ');
+                    let Some(r) = bare
+                        .strip_prefix('>')
+                        .filter(|_| rest.len() - bare.len() < 4)
+                    else {
+                        return rest;
                     };
                     let r = r.strip_prefix(' ').unwrap_or(r);
                     col += rest.len() - r.len();
                     rest = r;
                 }
                 Outer::Item(to) => {
+                    let mut inner = rest;
                     while col < *to {
-                        let (r, wide) = match rest.as_bytes().first() {
-                            Some(b' ') => (&rest[1..], 1),
-                            Some(b'\t') => (&rest[1..], 4 - col % 4),
-                            _ => break,
+                        let wide = match inner.as_bytes().first() {
+                            Some(b' ') => 1,
+                            Some(b'\t') => 4 - col % 4,
+                            None => break,
+                            _ => return rest,
                         };
-                        rest = r;
+                        inner = &inner[1..];
                         col += wide;
                     }
+                    rest = inner;
                 }
             }
         }
         rest
     }
 
-    /// `r` with the indent before it, which the parser leaves out.
-    fn with_indent(&self, r: Range<usize>) -> Range<usize> {
-        if !self.boxes.is_empty() {
-            return r;
-        }
-        let start = self.src[..r.start].trim_end_matches([' ', '\t']).len();
-        start..r.end
+    /// The block `r` with the indent before it, which the parser leaves out.
+    fn with_indent(&mut self, r: Range<usize>) -> Range<usize> {
+        let blank = |s: &str| s.bytes().all(|b| matches!(b, b' ' | b'\t'));
+        let line = self.src[..r.start].rfind('\n').map_or(0, |i| i + 1);
+        let end = self.src[line..]
+            .find('\n')
+            .map_or(self.src.len(), |i| line + i);
+        let from = end - self.unboxed(&self.src[line..end]).len();
+        let before = self.src[..r.start].trim_end_matches([' ', '\t']);
+        let start = if from <= r.start && blank(&self.src[from..r.start]) {
+            from
+        } else if before.ends_with('>') && before.len() < r.start {
+            // A quote on a list item's first line: its sign and one space.
+            before.len() + 1
+        } else {
+            r.start
+        };
+        self.fresh = start;
+        // Spaces at the end of a block are none to the view.
+        let end = r.end.max(start);
+        let text = self.src[start..end].trim_end_matches([' ', '\t', '\n']);
+        start..start + text.len()
     }
 
-    /// `# Title`: at the line's start and not right under other text, where `#` is a comment
-    /// in pasted code.
-    fn is_heading(&self, node: &Node) -> bool {
-        let before = &self.src[..range(node).start];
-        if !self.boxes.is_empty() {
-            return true;
-        }
-        let Some(above) = before.strip_suffix('\n') else {
-            return before.is_empty();
+    /// Whether list `i` stays as typed: a diff, nothing but signs (`- - -`), or numbers a
+    /// list doesn't draw (`007.`).
+    fn is_typed_list(&self, nodes: &[Node], i: usize) -> bool {
+        let zeros = |n: &Node| {
+            let s = &self.src[range(n)];
+            s.starts_with('0') && list_sign(s) > 2
         };
-        let depth = |l: &str| l.len() - l.trim_start_matches('#').len();
-        let line = above.rsplit('\n').next().unwrap_or("");
-        // Or right under the heading it belongs to.
-        line.trim().is_empty()
-            || (1..depth(&self.src[before.len()..])).contains(&depth(line))
-                && line.trim_start_matches('#').starts_with(' ')
+        is_diff(self.src, nodes, i)
+            || nodes.get(i).is_some_and(|n| {
+                is_blank(n) || n.children().is_some_and(|items| items.iter().any(zeros))
+            })
     }
 
     fn unmask(&self, s: &str) -> String {
@@ -504,7 +714,7 @@ impl Writer<'_> {
             rest = after;
         }
         out.push_str(rest);
-        out
+        out.replace(TICKS, "```").replace(TILDES, "~~~")
     }
 
     fn end_line(&mut self) {
@@ -515,6 +725,31 @@ impl Writer<'_> {
 fn range(node: &Node) -> Range<usize> {
     node.position()
         .map_or(0..0, |p| p.start.offset..p.end.offset)
+}
+
+/// Whether a list or quote has nothing in it but more of them.
+fn is_blank(node: &Node) -> bool {
+    match node {
+        Node::List(_) | Node::ListItem(_) | Node::Blockquote(_) => {
+            node.children().is_none_or(|c| c.iter().all(is_blank))
+        }
+        _ => false,
+    }
+}
+
+/// The column a list item's text starts at, `after` being what follows its sign, which ends at
+/// column `end`: one further when the line is empty or the text is code by indent.
+fn text_column(after: &str, end: usize) -> usize {
+    let mut col = end;
+    for b in after.bytes() {
+        match b {
+            b' ' => col += 1,
+            b'\t' => col += 4 - col % 4,
+            b'\n' => return end + 1,
+            _ => return if col - end > 4 { end + 1 } else { col },
+        }
+    }
+    end + 1
 }
 
 /// The text before the next masked mention, its number, and what follows it.
@@ -638,200 +873,4 @@ fn prefixed(text: &str, first: &str, rest: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn plain(s: &str) -> String {
-        sent_markdown(s).expect("markdown").plain
-    }
-
-    fn md(s: &str) -> String {
-        sent_markdown(s).expect("markdown").markdown
-    }
-
-    #[test]
-    fn formats_what_was_meant() {
-        assert_eq!(
-            md("**bold** *it* _it_ ~~no~~ `a_b` [docs](https://a.b/c)"),
-            "<strong>bold</strong> <em>it</em> <em>it</em> <del>no</del> `a_b` \
-             [docs](<https\\:\\/\\/a\\.b\\/c>)"
-        );
-        assert_eq!(
-            plain("**bold** `a_b` [docs](https://a.b/c)"),
-            "bold a_b docs\n"
-        );
-        assert_eq!(md("# One\n## Two\ntext"), "# One\n\n## Two\n\ntext");
-        assert_eq!(
-            md("Do:\n- a\n- b\n  1. c\n\n> q"),
-            "Do\\:\n\n- a\n- b\n\n  1. c\n\n> q"
-        );
-        assert_eq!(md("- [ ] a\n- [x] b"), "- [ ] a\n- [x] b");
-        assert_eq!(
-            md("| a | b |\n|---|--:|\n| 1 | `x\\|y` |"),
-            "| a | b |\n| --- | --: |\n| 1 | `x\\|y` |"
-        );
-        assert_eq!(md("中文**粗体**中文"), "中文<strong>粗体</strong>中文");
-        assert_eq!(md("https://a.b/x_y_z")[..2], *"[h");
-    }
-
-    #[test]
-    fn code_blocks_are_verbatim() {
-        let s = "```rs\nlet a = *b;\n\n  // @src/a.ts `x` <T>\n```";
-        assert_eq!(md(s), s);
-        assert!(sent_markdown(s).is_some_and(|x| x.wide));
-        assert!(sent_markdown("- `a`").is_some_and(|x| !x.wide));
-        // Never closed, and with a fence inside.
-        assert_eq!(md("```\na"), "```\na\n```");
-        assert_eq!(md("````md\n```\na\n```\n````"), "````md\n```\na\n```\n````");
-        assert_eq!(md("- a\n  ```\n  b\n  ```"), "- a\n\n  ```\n  b\n  ```");
-    }
-
-    #[test]
-    fn single_line_breaks_and_indents_stay() {
-        assert_eq!(
-            md("**a**\nb\n    c\n\td"),
-            "<strong>a</strong>\\\nb\\\n&#32;&#32;&#32;&#32;c\\\n&#9;d"
-        );
-        assert_eq!(plain("**a**\r\nb\n  c"), "a\nb\n  c\n");
-        // In a list item and a quote: without what they put before each line.
-        assert_eq!(plain("- **a**\n  b\n    c"), "a\nb\n  c\n");
-        assert_eq!(plain("x\n\n> **a**\n> b\n>   c"), "x\na\nb\n  c\n");
-    }
-
-    #[test]
-    fn a_message_without_markdown_is_plain_text() {
-        for s in [
-            "",
-            "hello",
-            "look at src/__init__.py and __init__ and foo/__init__",
-            "all *.rs and src/* files",
-            "**/*.rs or **/*.ts",
-            "2**3**4, a*b*c, a * b * c, x=*p*q",
-            "def f(*args, **kwargs):",
-            "<tags> &amp; <b>x</b> $a$ $$b$$",
-            "~/a ~/b ~c~",
-            "C:\\_build\\_x\\*.log \\",
-            "handlers[name](event) ![x](http://a.b/c.png)",
-            "[x]: http",
-            "    indented\n        more",
-            "Title\n=====\nx\n---\ny\n***",
-            "- old\n+ new",
-            "+ a\n+ b",
-            ">>> print(1)",
-            "x = 1\n# a comment\ny = 2",
-            "#hash #tag",
-            "cargo build \\\n  --release",
-            "*.log here\nand src/* there",
-            "@src/a.ts and @docs/b_c_d.md",
-        ] {
-            assert_eq!(sent_markdown(s), None, "{s}");
-        }
-        assert_eq!(sent_markdown(&"**a** ".repeat(MAX_LEN)), None);
-        assert_eq!(sent_markdown("**a** \u{E000}0\u{E001}"), None);
-    }
-
-    #[test]
-    fn look_alikes_stay_as_typed_beside_markdown() {
-        for s in [
-            "src/__init__.py",
-            "*.rs and src/*",
-            "<div class=\"a\"> &lt; &#32;",
-            "C:\\_new\\*.log \\* \\",
-            "[a](b) ![i](https://a.b/c.png) [^1]",
-            "$5 and $10, a_b_c me@x.co",
-            "x = 1\n# comment\n    y = 2\n\tz",
-            "--- a/x\n+ new\n- old\n===\n---",
-            "a | b",
-        ] {
-            let got = plain(&format!("{s}\n\n**end**"));
-            assert_eq!(got, format!("{}\nend\n", s.trim_end()), "{s}");
-        }
-    }
-
-    /// The text the chat's Markdown view draws for `node` (gpui-base's `rendered_text`; it
-    /// parses GitHub's Markdown with maths and tags).
-    fn drawn(node: &Node, out: &mut String) {
-        match node {
-            Node::Text(t) => out.push_str(&t.value),
-            Node::InlineCode(c) => out.push_str(&c.value),
-            Node::Break(_) => out.push('\n'),
-            Node::Code(c) => out.push_str(&format!("{}\n", c.value)),
-            Node::Html(h) => {
-                let tags = ["<strong>", "<em>", "<del>", "<mark ", "</"];
-                assert!(tags.iter().any(|t| h.value.starts_with(t)), "{}", h.value);
-            }
-            Node::TableRow(row) => {
-                for (i, cell) in row.children.iter().enumerate() {
-                    if i > 0 {
-                        out.push(' ');
-                    }
-                    drawn(cell, out);
-                }
-                out.push('\n');
-            }
-            Node::Math(_) | Node::InlineMath(_) | Node::Image(_) | Node::ThematicBreak(_) => {
-                panic!("{node:?}")
-            }
-            _ => {
-                for n in node.children().into_iter().flatten() {
-                    drawn(n, out);
-                }
-                if matches!(node, Node::Paragraph(_) | Node::Heading(_)) {
-                    out.push('\n');
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn find_looks_in_what_is_drawn() {
-        let mut view = ParseOptions::gfm();
-        view.constructs.math_text = true;
-        view.constructs.math_flow = true;
-        for s in [
-            "Fix **this** in `a.rs`:\n- one @src/a_b.rs\n- two\n  more\n    **x**\n\n```rs\nlet a = 1;\n```\nbye",
-            "# T\n## U\ntext <b> $a$ &amp;\n\n1. a\n2. b\n   - c\n\n     d\n4. e",
-            "/run **a**\n\n| a | `b\\|c` | \\| |\n|---|:-:|---|\n| 1 | <i> | @x/y |",
-            "> **a** b\n>   c\n> - d\n>   e\n\n- [ ] f\n- [x] g\n\n+ h\n- i",
-            "see [x *y*](https://a.b/c_d?e=1&f=2) https://q.r/s_t(u) www.z.com. `` ` ``",
-            "- ```\n  a\n\n    b\n  ```\n-\n- # h\n1) x\n1. y",
-            "***a** b* **a *b* c** ~~x `y`~~\n<div>\n\n    in\n\\*z\\*",
-        ] {
-            let sent = sent_markdown(s).expect("markdown");
-            let mut text = String::new();
-            let root = markdown::to_mdast(&sent.markdown, &view).expect("parses");
-            drawn(&root, &mut text);
-            assert_eq!(text, sent.plain, "{s}\n---\n{}", sent.markdown);
-        }
-    }
-
-    #[test]
-    fn numbers_stay_as_typed() {
-        assert_eq!(md("1. a\n2. b"), "1. a\n2. b");
-        assert_eq!(md("1. a\n1. b"), "1. a\n1. b");
-        // Answers to some of the questions; beside each other they'd be renumbered.
-        assert_eq!(md("1. yes\n3. no\n4. ok"), "1. yes\n\n3) no\n4) ok");
-    }
-
-    #[test]
-    fn chips_in_markdown() {
-        let path = |p: &str| format!("<mark color=\"{MENTION_TINT}\">`{p}`</mark>");
-        assert_eq!(
-            md("- see @src/__init__.py now\n- **and @a/b.c**"),
-            format!(
-                "- see {} now\n- <strong>and {}</strong>",
-                path("@src/__init__.py"),
-                path("@a/b.c")
-            )
-        );
-        assert_eq!(plain("- see @src/__init__.py"), "see @src/__init__.py\n");
-        // Not in code.
-        assert_eq!(md("` @a/b `"), "`@a/b`");
-        assert_eq!(md("```\n@a/b\n```"), "```\n@a/b\n```");
-        let cmd = format!("<mark color=\"{COMMAND_TINT}\">`/review`</mark>");
-        assert_eq!(md("/review **x**"), format!("{cmd} <strong>x</strong>"));
-        assert_eq!(plain("/review **x**"), "/review x\n");
-        assert_eq!(md("/review\n- x"), format!("{cmd}\n\n- x"));
-        assert_eq!(plain("/review\n- x"), "/review\nx\n");
-    }
-}
+mod tests;
