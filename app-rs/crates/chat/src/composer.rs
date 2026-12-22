@@ -3,7 +3,7 @@
 //! message sent while a turn runs waits for its end (`lib/chat-queue.ts`), and the folder and
 //! branch the box shows at its width (`parts.css` `.cc-folder`).
 
-use crate::thread::ChatItem;
+use crate::thread::{ChatItem, ItemLevel};
 use crate::types::ChatModel;
 
 // --- Pop-ups over or under the box (#260) ---
@@ -147,6 +147,11 @@ pub fn turn_failed(items: &[ChatItem]) -> bool {
         match it {
             ChatItem::Turn { error, .. } => return error.is_some(),
             ChatItem::User { .. } => return false,
+            // Refused before it was a turn (codex's `turn/start`): only an error says so.
+            ChatItem::Notice {
+                level: ItemLevel::Error,
+                ..
+            } => return true,
             _ => {}
         }
     }
@@ -298,7 +303,16 @@ mod tests {
         assert!(!turn_failed(&[]));
         assert!(turn_failed(&[user.clone(), turn(Some("limit"))]));
         assert!(!turn_failed(&[user.clone(), turn(None)]));
-        assert!(!turn_failed(&[turn(Some("old")), user]));
+        assert!(!turn_failed(&[turn(Some("old")), user.clone()]));
+        let notice = |level| ChatItem::Notice {
+            id: "n".into(),
+            level,
+            text: "refused".into(),
+        };
+        assert!(turn_failed(&[user.clone(), notice(ItemLevel::Error)]));
+        assert!(!turn_failed(&[user.clone(), notice(ItemLevel::Info)]));
+        // A turn that went on past an error and ended well didn't fail.
+        assert!(!turn_failed(&[user, notice(ItemLevel::Error), turn(None)]));
     }
 
     #[test]

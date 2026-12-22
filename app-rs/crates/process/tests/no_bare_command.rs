@@ -23,7 +23,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("app/src/shell.rs", "Command::new(sh)"),
     // The installer and the relaunched app: they outlive this process.
     ("app/src/shell.rs", "Command::new(cmd)"),
-    ("app/src/shell.rs", "Command::new(relaunch)"),
+    ("app/src/shell.rs", "Command::new(app)"),
 ];
 
 fn scan(dir: &Path, root: &Path, found: &mut Vec<String>) {

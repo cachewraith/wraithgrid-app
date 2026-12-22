@@ -162,3 +162,20 @@ fn quitting_waits_shortly_for_the_tools_to_be_gone() {
     eventually("the tool ended", || !alive(pids_in(&pids)[0]));
     assert!(chat.stop_for_quit().is_none());
 }
+
+/// A chat closed just before the app quits is waited for too, within the one limit.
+#[test]
+fn quitting_waits_for_a_chat_closed_just_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let pids = dir.path().join("pids");
+    let (chat, _rx) = start(&pids, None);
+    assert!(chat.send("run", &[], &[]));
+    eventually("the tool started", || pids_in(&pids).len() == 1);
+    drop(chat);
+    let at = Instant::now();
+    let waits = ChatSession::ending_for_quit();
+    assert!(!waits.is_empty());
+    waits.into_iter().for_each(|w| w());
+    assert!(at.elapsed() < Duration::from_millis(1700));
+    eventually("the tool ended", || !alive(pids_in(&pids)[0]));
+}

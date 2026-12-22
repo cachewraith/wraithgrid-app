@@ -659,6 +659,7 @@ impl ChatView {
             _ => {}
         }
         let before = (self.thread.session_id.clone(), self.thread.status());
+        let was_busy = self.thread.busy;
         self.thread.update(e, now_ms());
         if self.thread.session_id != before.0 {
             if let Some(id) = self.thread.session_id.clone() {
@@ -672,7 +673,7 @@ impl ChatView {
             self.learned(error.as_deref(), cx);
         }
         // After the turn's own end, which comes before the chat is idle.
-        if matches!(e, ChatEvent::Busy { busy: false }) {
+        if waiting::became_idle(was_busy, &self.thread) {
             self.went_idle(cx);
         }
         if matches!(e, ChatEvent::Denied { .. }) {
@@ -1221,7 +1222,7 @@ impl ChatView {
                 self.find = find::FindBox::default();
                 self.exit = None;
                 self.error = None;
-                self.waiting.clear();
+                self.waiting.hold();
                 self.schedule_save(cx);
                 self.start_or_report(cx);
             }
@@ -1630,7 +1631,7 @@ impl ChatView {
 
     fn stop(&mut self, cx: &mut Context<Self>) {
         if self.thread.busy && (self.session.is_some() || self.halt.has_unsent()) {
-            self.waiting.turn_stopped();
+            self.waiting.hold();
         }
         match &self.session {
             Some(s) if s.interrupts_live() => s.interrupt(),

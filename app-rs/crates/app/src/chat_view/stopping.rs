@@ -184,7 +184,6 @@ impl ChatView {
     /// the first waiting message goes.
     pub(super) fn went_idle(&mut self, cx: &mut Context<Self>) {
         if !self.ready() {
-            self.waiting.take_stopped();
             return;
         }
         if self.halt.restart {

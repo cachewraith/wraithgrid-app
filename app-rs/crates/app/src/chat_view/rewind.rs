@@ -368,6 +368,7 @@ impl ChatView {
             s.stop();
         }
         self.halt.cancel();
+        self.waiting.hold();
         let seed = super::fork::seed(&self.thread.items[..at], REWIND_SEED_HEADER);
         let mut thread = ChatThread {
             items: self.thread.items[..at].to_vec(),

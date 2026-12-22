@@ -14,7 +14,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -671,17 +671,16 @@ impl ChatSession {
             return None;
         }
         self.stop();
-        {
-            let mut s = self.shared.lock();
-            let until = s.tree_until.filter(|_| !s.tree_done)?;
-            s.tree_until = Some(until.min(Instant::now() + QUIT_GRACE));
-        }
-        let sh = self.shared.clone();
-        Some(move || {
-            let _ = sh
-                .exit
-                .wait_timeout_while(sh.lock(), QUIT_GRACE * 3, |s| !s.tree_done);
-        })
+        hurry(&self.shared)
+    }
+
+    /// The same for the sessions closed or stopped just before, which may still be ending.
+    pub fn ending_for_quit() -> Vec<Box<dyn FnOnce() + Send>> {
+        let ending = ENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        ending
+            .iter()
+            .filter_map(|e| Some(Box::new(hurry(&e.upgrade()?)?) as Box<dyn FnOnce() + Send>))
+            .collect()
     }
 
     /// Waits up to `timeout` for the process to end; true when it has.
@@ -713,10 +712,36 @@ pub fn interrupted_events() -> [ChatEvent; 3] {
     ]
 }
 
+/// The sessions whose trees are being ended, also after their view is gone.
+static ENDING: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
+
+/// Leaves a tree being ended less time, and gives the wait for it: until a set time from now,
+/// so waiting for several, one after another, takes no longer than for one.
+fn hurry(sh: &Arc<Shared>) -> Option<impl FnOnce() + Send + 'static> {
+    let now = Instant::now();
+    {
+        let mut s = sh.lock();
+        let until = s.tree_until.filter(|_| !s.tree_done)?;
+        s.tree_until = Some(until.min(now + QUIT_GRACE));
+    }
+    let sh = sh.clone();
+    Some(move || {
+        let left = (now + QUIT_GRACE * 3).saturating_duration_since(Instant::now());
+        let _ = sh
+            .exit
+            .wait_timeout_while(sh.lock(), left, |s| !s.tree_done);
+    })
+}
+
 /// Ends the CLI and every process it started: asked first (the CLI saves its conversation),
 /// killed at `tree_until`. On a thread of its own, as reading the process list takes a moment.
 /// The CLI's stdin stays open until its tools are known: with the CLI gone they'd be lost.
 fn end_tree(sh: &Arc<Shared>) {
+    {
+        let mut ending = ENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        ending.retain(|e| e.strong_count() > 0);
+        ending.push(Arc::downgrade(sh));
+    }
     let sh = sh.clone();
     thread::spawn(move || {
         kill_tree(&sh);

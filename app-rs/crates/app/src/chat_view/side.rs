@@ -26,7 +26,24 @@ use super::fork::with_seed;
 use super::stopping::Apply;
 use super::{ChatSetup, ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
+use crate::page::{btn, Btn};
 use wraithgrid_chat::compose::{quote_of, with_quotes};
+
+/// A message waiting for the side chat's CLI.
+struct Pending {
+    id: u64,
+    text: String,
+    images: Vec<ChatImage>,
+    /// Stop was pressed after it: only the user sends it now.
+    held: bool,
+}
+
+/// Takes what the CLI's start sends; what a Stop held stays.
+fn take_unheld(pending: &mut Vec<Pending>) -> Vec<Pending> {
+    let (held, go) = std::mem::take(pending).into_iter().partition(|p| p.held);
+    *pending = held;
+    go
+}
 
 /// The id its session runs under (`sidePaneId`): the pane's, cut to fit, then `-side`.
 pub fn side_pane_id(pane: &str) -> String {
@@ -103,8 +120,9 @@ pub struct SideChat {
     images: Vec<(ChatImage, Arc<Image>)>,
     fitting: usize,
     error: Option<String>,
-    /// Messages typed before its CLI was up, with their images.
-    pending: Vec<(String, Vec<ChatImage>)>,
+    /// Messages typed while its CLI wasn't up, or was to start again: shown as queued.
+    pending: Vec<Pending>,
+    pendings: u64,
     /// What agy may do in this side chat beyond its settings (#264).
     access: Access,
     /// agy is being asked what it supports, or was, before its start (#267).
@@ -158,6 +176,7 @@ impl SideChat {
             fitting: 0,
             error: None,
             pending: Vec::new(),
+            pendings: 0,
             access: Access::default(),
             probing: false,
             asked: false,
@@ -180,8 +199,8 @@ impl SideChat {
         self.restart = false;
         match self.launch(cx) {
             Ok(()) => {
-                for (text, images) in std::mem::take(&mut self.pending) {
-                    self.send_with(text, images, cx);
+                for p in take_unheld(&mut self.pending) {
+                    self.send_with(p.text, p.images, cx);
                 }
             }
             Err(e) => self.error = Some(e),
@@ -319,7 +338,13 @@ impl SideChat {
         // Not up yet, or being ended by a Stop (#267): sent once the next one is.
         let Some(session) = (self.session.as_ref()).filter(|s| s.is_running() && !self.restart)
         else {
-            self.pending.push((text, images));
+            self.pendings += 1;
+            self.pending.push(Pending {
+                id: self.pendings,
+                text,
+                images,
+                held: false,
+            });
             return cx.notify();
         };
         let wire = match self.seed.take() {
@@ -340,6 +365,67 @@ impl SideChat {
         cx.notify();
     }
 
+    /// The queued messages over its box, each with Cancel and Send now, as in the chat.
+    fn pending_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        // Send now goes when there is a CLI to take it; a mode change waits for the turn.
+        let ready = self.session.as_ref().is_some_and(|s| s.is_running()) && !self.restart;
+        self.pending
+            .iter()
+            .map(|p| {
+                let id = p.id;
+                let text = match (p.text.is_empty(), p.images.len()) {
+                    (false, _) => p.text.clone(),
+                    (true, 1) => "1 image".into(),
+                    (true, n) => format!("{n} images"),
+                };
+                let when = match p.held || self.error.is_some() {
+                    true => "not sent",
+                    false if self.thread.busy => "after this turn",
+                    false => "starting",
+                };
+                let cancel = btn(
+                    SharedString::from(format!("sc-wait-x-{}-{id}", self.key)),
+                    "Cancel",
+                    None,
+                    Btn::Ghost,
+                    true,
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pending.retain(|p| p.id != id);
+                    cx.notify();
+                }));
+                let now = btn(
+                    SharedString::from(format!("sc-wait-go-{}-{id}", self.key)),
+                    "Send now",
+                    None,
+                    Btn::Plain,
+                    true,
+                    ready,
+                    cx,
+                )
+                .when(ready, |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(at) = this.pending.iter().position(|p| p.id == id) {
+                            let p = this.pending.remove(at);
+                            this.send_with(p.text, p.images, cx);
+                        }
+                    }))
+                });
+                super::waiting::cqueue_row(
+                    SharedString::from(format!("sc-wait-{}-{id}", self.key)),
+                    "Queued message",
+                    text,
+                    when.into(),
+                    vec![cancel.into_any_element(), now.into_any_element()],
+                    cx,
+                )
+                .into_any_element()
+            })
+            .collect()
+    }
+
     /// Enter or Send: the box and its images go; nothing while an image is still being made
     /// to fit.
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -358,6 +444,8 @@ impl SideChat {
 
     /// Stop (or Esc in its box while it works): the turn is interrupted (`sideChatInterrupt`).
     fn stop(&mut self, cx: &mut Context<Self>) {
+        // What waits is the user's to send now, not the next start's.
+        self.pending.iter_mut().for_each(|p| p.held = true);
         if let Some(s) = &self.session {
             if s.interrupts_live() {
                 s.interrupt();
@@ -916,6 +1004,7 @@ impl Render for SideChat {
                 )
         });
         let images = self.image_row(cx);
+        let queued = self.pending_rows(cx);
         let send = self.send_button(cx);
         let panel = div()
             .id("sc-panel")
@@ -963,6 +1052,15 @@ impl Render for SideChat {
                     .gap(px(8.))
                     .children(ask)
                     .children(error)
+                    .when(!queued.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id("sc-queued")
+                                .max_h(px(120.))
+                                .overflow_y_scroll()
+                                .children(queued),
+                        )
+                    })
                     .child(
                         div()
                             .rounded(px(12.))
@@ -1099,6 +1197,21 @@ impl ChatView {
 mod tests {
     use super::{side_answers, side_command, side_pane_id};
     use wraithgrid_chat::ChatItem;
+
+    #[test]
+    fn a_start_sends_what_waits_but_not_what_a_stop_held() {
+        let p = |id, held| super::Pending {
+            id,
+            text: String::new(),
+            images: Vec::new(),
+            held,
+        };
+        let mut q = vec![p(1, true), p(2, false), p(3, false)];
+        let go: Vec<u64> = super::take_unheld(&mut q).iter().map(|p| p.id).collect();
+        assert_eq!(go, [2, 3]);
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0].id, 1);
+    }
 
     #[test]
     fn side_ids_fit() {

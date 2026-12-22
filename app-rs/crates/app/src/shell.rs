@@ -2550,7 +2550,7 @@ impl Shell {
                                 if let Err(e) = std::process::Command::new(sh).args(args).spawn() {
                                     eprintln!("[wraithgrid] update: relaunch: {e}");
                                 }
-                                return Ok(());
+                                return Ok(None);
                             }
                             let appimage =
                                 std::env::var("APPIMAGE").ok().map(std::path::PathBuf::from);
@@ -2577,18 +2577,20 @@ impl Shell {
                                     None => Err(update::MANUAL.to_string()),
                                 },
                             };
-                            if installed.is_ok() && kind != update::PackageKind::Nsis {
-                                // Agents stay in the host; the new version reattaches to them.
-                                host.detach();
-                                let relaunch = appimage
-                                    .unwrap_or_else(|| std::env::current_exe().unwrap_or_default());
-                                let _ = std::process::Command::new(relaunch).spawn();
-                            }
-                            installed
+                            installed.map(|()| {
+                                (kind != update::PackageKind::Nsis).then(|| {
+                                    // Agents stay in the host; the new version reattaches to
+                                    // them.
+                                    host.detach();
+                                    appimage.unwrap_or_else(|| {
+                                        std::env::current_exe().unwrap_or_default()
+                                    })
+                                })
+                            })
                         })
                         .await;
                     let _ = this.update(cx, |this, cx| match result {
-                        Ok(()) => this.quit_after_chats(cx),
+                        Ok(relaunch) => this.quit_after_chats(relaunch, cx),
                         Err(error) => {
                             this.update = UpdateState::Failed { release, error };
                             cx.notify();
@@ -2935,21 +2937,41 @@ impl Shell {
     /// the UI thread, before it quits.
     fn stop_chats_for_quit(&mut self, cx: &mut Context<Self>) -> Vec<Box<dyn FnOnce() + Send>> {
         let chats: Vec<_> = self.chats.values().cloned().collect();
-        chats
+        let mut waits: Vec<_> = chats
             .iter()
             .flat_map(|c| c.update(cx, |c, cx| c.stop_for_quit(cx)))
-            .collect()
+            .collect();
+        // Those closed just before may still be ending.
+        waits.extend(wraithgrid_chat::ChatSession::ending_for_quit());
+        waits
     }
 
-    /// Quits with nothing else left to do but that.
-    pub fn quit_after_chats(&mut self, cx: &mut Context<Self>) {
+    /// Quits with nothing else left to do but that, then opens `relaunch` (the updated app).
+    pub fn quit_after_chats(
+        &mut self,
+        relaunch: Option<std::path::PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
         let waits = self.stop_chats_for_quit(cx);
+        // Last, and with this app's claim given up: the new one would find it and exit.
+        let open = move || {
+            if let Some(app) = relaunch {
+                crate::runtime::release_instance(&wraithgrid_core::paths::current_user_data_dir());
+                if let Err(e) = std::process::Command::new(app).spawn() {
+                    eprintln!("[wraithgrid] update: relaunch: {e}");
+                }
+            }
+        };
         if waits.is_empty() {
+            open();
             return cx.quit();
         }
         cx.spawn(async move |_, cx| {
-            cx.background_spawn(async move { waits.into_iter().for_each(|w| w()) })
-                .await;
+            cx.background_spawn(async move {
+                waits.into_iter().for_each(|w| w());
+                open();
+            })
+            .await;
             cx.update(|cx| cx.quit());
         })
         .detach();
