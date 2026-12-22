@@ -1019,6 +1019,8 @@ impl ChatView {
             true,
             cx,
         )
+        // With the chips on two lines, on the bottom one, as folded (`box_fold.rs`).
+        .self_end()
         .child(super::ic::ic("Paperclip", 14., crate::theme::faint(cx)))
         .tooltip(|window, cx| {
             crate::tooltip::tip("Attach files (or drop them here)").build(window, cx)
