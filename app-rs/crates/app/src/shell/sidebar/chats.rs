@@ -1,7 +1,7 @@
 //! The sidebar's chat rows (`Sidebar.tsx`'s ChatRow, PinnedChats, WorkingChats, ChatGroup,
 //! ProjectChats) in Settings → Appearance → Sidebar's three styles, and pinning, settling and
 //! snoozing chats (2.16): from a row's hover buttons or its right-click menu, with Undo.
-//! List is the plain row; Cards a bordered card with a soft shadow (the one allowed shadow);
+//! List is the plain row; Cards two lines hung on the project's tree line (`cards.rs`);
 //! Compact one short line with a dot and a word only while the chat does something. A state is
 //! always a word or an icon beside its color. The rules are `crate::chat_places`.
 
@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use super::*;
 use crate::chat_places::{
-    card_detail, chat_place, due_snoozes, group_chats, hover_buttons, is_hidden_flagged,
-    is_wake_change, is_working_status, iso_ms, order_chats, row_state, snooze_choices,
-    snoozed_until, wake_label, ChatPlace, RowIcon, RowState, RowTone, SidebarStyle,
-    DEFAULT_SNOOZE_PRESETS,
+    card_dim, card_line2, card_state_word, chat_place, due_snoozes, group_chats, hover_buttons,
+    is_hidden_flagged, is_wake_change, is_working_status, iso_ms, order_chats, row_state,
+    snooze_choices, snoozed_until, wake_label, ChatPlace, RowIcon, RowState, RowTone, SidebarStyle,
+    CARD_CHANGES_W, CARD_STATE_WORD_W, DEFAULT_SNOOZE_PRESETS,
 };
 use wraithgrid_core::config::Workspace;
 
@@ -73,18 +73,6 @@ enum ChatAct {
     Wake(String),
     Snooze(String, i64),
     Close(String),
-}
-
-/// `color-mix(in srgb, a (1-t), b t)`.
-fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
-    let (a, b) = (Rgba::from(a), Rgba::from(b));
-    let l = |x: f32, y: f32| x + (y - x) * t;
-    Hsla::from(Rgba {
-        r: l(a.r, b.r),
-        g: l(a.g, b.g),
-        b: l(a.b, b.b),
-        a: l(a.a, b.a),
-    })
 }
 
 impl Shell {
@@ -426,12 +414,11 @@ impl Shell {
                 pane.pinned && chat_place(pane, self.pane_status(&pane.id), now) == ChatPlace::Main
             })
             .collect();
-        let style = self.sidebar_style();
         let section = |rows: Vec<AnyElement>| {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(if style == SidebarStyle::Cards { 6. } else { 1. }))
+                .gap(px(1.))
                 .mt(px(1.))
                 .mb(z(10.))
                 .children(rows)
@@ -494,7 +481,7 @@ impl Shell {
                         32.
                     }))
                     .pl(z(if style == SidebarStyle::Cards {
-                        15.
+                        6.
                     } else {
                         50.
                     }))
@@ -536,7 +523,7 @@ impl Shell {
                         30.
                     }))
                     .pl(z(match style {
-                        SidebarStyle::Cards => 13.,
+                        SidebarStyle::Cards => 6.,
                         SidebarStyle::Compact => 24.,
                         SidebarStyle::List => 50.,
                     }))
@@ -580,13 +567,23 @@ impl Shell {
                 }
             }
         }
+        // Cards hang on a tree line: each row draws its stretch of it, so nothing between.
+        let cards = style == SidebarStyle::Cards;
+        if cards {
+            let last = rows.len().saturating_sub(1);
+            rows = rows
+                .into_iter()
+                .enumerate()
+                .map(|(i, row)| cards::tree_row(row, i == last, &p))
+                .collect();
+        }
         div()
             .flex()
             .flex_col()
-            .gap(px(if style == SidebarStyle::Cards { 6. } else { 1. }))
-            .mt(px(if style == SidebarStyle::Cards { 4. } else { 1. }))
-            .when(style == SidebarStyle::Cards, |d| d.pl(z(15.)).pb(z(10.)))
-            .when(style != SidebarStyle::Cards, |d| d.mb(z(3.)))
+            .gap(px(if cards { 0. } else { 1. }))
+            .mt(px(if cards { 0. } else { 1. }))
+            .when(cards, |d| d.pb(z(10.)))
+            .when(!cards, |d| d.mb(z(3.)))
             .children(rows)
     }
 
@@ -648,7 +645,6 @@ impl Shell {
         let row_bounds = self.sidebar.row_bounds.clone();
         let bounds_key = format!("chat:{}", pane.id);
         let c = self.config();
-        let dark = cx.theme().mode.is_dark();
         let account = pane.account_id.as_deref().and_then(|a| c.account(a));
         let status = self.pane_status(&pane.id);
         let on = self.side_view() == "grid" && self.focused.as_deref() == Some(pane.id.as_str());
@@ -692,10 +688,12 @@ impl Shell {
         .join(" · ");
         // Working or in the background, the logo pops and turns (`.side-chat.busy`).
         let mark_size = if style == SidebarStyle::Cards {
-            14.
+            12.
         } else {
             13.
         };
+        // Cards: the logo ends line 2, and a chat without an account has none.
+        let logo = account.is_some();
         let mark = match account {
             Some(a) if busy => turning_logo(a.cli.as_str(), &a.name, mark_size, &p, cx),
             Some(a) => provider_logo(a.cli.as_str(), &a.name, mark_size, &p),
@@ -708,6 +706,9 @@ impl Shell {
             .menu
             .as_ref()
             .is_some_and(|m| m.pane == pane.id);
+        // The fill a selected row, or one with its menu open, keeps. The row's hover goes on
+        // being tracked under it, or a pointer that left meanwhile would leave it lit after.
+        let held = (on || menu_open).then(|| p.tx.opacity(if on { on_a } else { hover_a }));
         let all = if place == ChatPlace::Main { 3 } else { 2 };
         let list_px = self
             .sidebar
@@ -715,7 +716,7 @@ impl Shell {
             .unwrap_or(c.settings.sidebar_width as f32)
             - 16.
             - if style == SidebarStyle::Cards && !pins {
-                15.
+                cards::TREE_INDENT
             } else {
                 0.
             };
@@ -740,9 +741,9 @@ impl Shell {
             .id(SharedString::from(format!("side-chat-{}", pane.id)))
             .a11y_toggle(title.clone(), on)
             .cursor_pointer()
-            .tooltip({
+            .when(style != SidebarStyle::Cards, |d| {
                 let tip = tip.clone();
-                move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx)
+                d.tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             })
             .on_click(cx.listener({
                 let (ws, id) = (w.id.clone(), pane.id.clone());
@@ -835,22 +836,15 @@ impl Shell {
                     .rounded(z(7.))
                     .text_size(z(if lane { 13. } else { 13.5 }))
                     .text_color(if on { p.tx } else { p.mu })
-                    .when(on, |d| {
-                        d.font_weight(FontWeight::MEDIUM).bg(p.tx.opacity(on_a))
-                    })
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(hover_a)))
+                    .when(on, |d| d.font_weight(FontWeight::MEDIUM))
                     .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
                     .map(|d| {
-                        if on || menu_open {
-                            d
-                        } else {
-                            crate::motion::hover_fill(
-                                d,
-                                format!("side-row-{}", pane.id),
-                                None,
-                                p.tx.opacity(hover_a),
-                            )
-                        }
+                        crate::motion::hover_fill(
+                            d,
+                            format!("side-row-{}", pane.id),
+                            held,
+                            held.unwrap_or(p.tx.opacity(hover_a)),
+                        )
                     })
                     .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 25. + 8.)))
                     .when(focus_in, |d| d.pr(z(shown as f32 * 25. + 8.)))
@@ -888,22 +882,15 @@ impl Shell {
                     .rounded(z(7.))
                     .text_size(z(13.))
                     .text_color(if on { p.tx } else { p.mu })
-                    .when(on, |d| {
-                        d.font_weight(FontWeight::SEMIBOLD).bg(p.tx.opacity(on_a))
-                    })
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(hover_a)))
+                    .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
                     .map(|d| {
-                        if on || menu_open {
-                            d
-                        } else {
-                            crate::motion::hover_fill(
-                                d,
-                                format!("side-row-{}", pane.id),
-                                None,
-                                p.tx.opacity(hover_a),
-                            )
-                        }
+                        crate::motion::hover_fill(
+                            d,
+                            format!("side-row-{}", pane.id),
+                            held,
+                            held.unwrap_or(p.tx.opacity(hover_a)),
+                        )
                     })
                     .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 23. + 9.)))
                     .when(focus_in, |d| d.pr(z(shown as f32 * 23. + 9.)))
@@ -937,187 +924,79 @@ impl Shell {
                     })
             }
             SidebarStyle::Cards => {
-                // One elevation step: a 1px border, 10px corners and a small shadow (dark:
-                // carried by a lifted fill and a visible border; light: white on a hairline).
-                let line = if dark { p.line2 } else { p.line };
-                let line_hover = if dark {
-                    mix(p.line2, p.tx, 0.14)
-                } else {
-                    p.line2
-                };
-                let fill_hover = if dark {
-                    mix(p.panel, p.tx, 0.04)
-                } else {
-                    p.panel
-                };
-                let fill_on = mix(p.panel, p.acc, 0.10);
-                let line_on = mix(p.line2, p.acc, 0.70);
-                let rest = if dark {
-                    vec![
-                        BoxShadow::new(px(0.), px(1.), hsla(0., 0., 0., 0.5)).blur_radius(px(2.)),
-                        BoxShadow::new(px(0.), px(1.), hsla(0., 0., 1., 0.04)).inset(),
-                    ]
-                } else {
-                    vec![
-                        BoxShadow::new(px(0.), px(1.), hsla(0., 0., 0., 0.06)).blur_radius(px(2.)),
-                        BoxShadow::new(px(0.), px(1.), hsla(0., 0., 0., 0.08))
-                            .blur_radius(px(3.))
-                            .spread_radius(px(-1.)),
-                    ]
-                };
-                let lifted = if dark {
-                    vec![
-                        BoxShadow::new(px(0.), px(2.), hsla(0., 0., 0., 0.6))
-                            .blur_radius(px(6.))
-                            .spread_radius(px(-1.)),
-                        BoxShadow::new(px(0.), px(1.), hsla(0., 0., 1., 0.05)).inset(),
-                    ]
-                } else {
-                    vec![
-                        BoxShadow::new(px(0.), px(2.), hsla(0., 0., 0., 0.07)).blur_radius(px(4.)),
-                        BoxShadow::new(px(0.), px(4.), hsla(0., 0., 0., 0.12))
-                            .blur_radius(px(10.))
-                            .spread_radius(px(-4.)),
-                    ]
-                };
-                // A pull request made in Changes this session (`knownPrNumber`).
-                let pr = crate::changes::known_pr_number(
+                // A pull request made or looked at in Changes this session.
+                let pr = crate::changes::known_pr(
                     &resolve_user_path(&pane.cwd, &home_dir()),
                     branch.as_deref(),
                 );
-                let detail = card_detail(status, exit, branch.as_deref(), changed, pr);
-                let hover_pad = shown as f32 * 25. - 4.;
-                let line3 = div()
-                    .h(z(16.))
-                    .flex()
-                    .items_center()
-                    .gap(z(10.))
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .text_size(z(12.))
-                    .text_color(p.fa)
-                    .group_hover(group.clone(), move |s| s.pr(z(hover_pad)))
-                    .when(focus_in, |d| d.pr(z(hover_pad)))
-                    .when(detail.is_none(), |d| {
-                        d.children(account.map(|a| {
-                            div()
-                                .flex_shrink(1.)
-                                .min_w(px(0.))
-                                .truncate()
-                                .child(a.name.clone())
-                        }))
-                    })
-                    .when_some(detail.clone(), |d, det| {
-                        d.children(
-                            det.state
-                                .as_ref()
-                                .map(|st| self.state_word_el(st, word_id.clone(), &p)),
+                let machine = w
+                    .machine_id
+                    .as_ref()
+                    .and_then(|m| c.machines.iter().find(|x| &x.id == m))
+                    .map(|m| m.name.clone());
+                let folder = folder_name(&pane.cwd);
+                let line2 = card_line2(
+                    list_px,
+                    machine.as_deref(),
+                    project.as_deref(),
+                    branch.as_deref(),
+                    &folder,
+                    until.and(when.as_deref()),
+                    changed,
+                );
+                // A wake time needs line 2's room from the right end.
+                let snoozed = until.is_some();
+                // Line 2 has no room for these at every width, the time at none.
+                let more = [
+                    machine.map(|m| format!("on {m}")),
+                    (changed > 0).then(|| format!("{changed} changed")),
+                    pr.map(|(n, st)| cards::pr_words(n, st)),
+                    state.as_ref().map(|s| s.word.to_string()),
+                    when.clone()
+                        .filter(|_| until.is_none())
+                        .map(|t| format!("active {}", cards::ago_words(&t))),
+                ];
+                let tip = more
+                    .into_iter()
+                    .flatten()
+                    .fold(tip.clone(), |t, m| t + " \u{b7} " + &m);
+                let card = cards::Card {
+                    title: title.clone(),
+                    terminal: pane.view == wraithgrid_core::types::PaneView::Terminal,
+                    dim: card_dim(state.as_ref(), place),
+                    on,
+                    state: state.as_ref().map(|st| {
+                        if card_state_word(list_px, st) {
+                            self.state_word_el(st, word_id, &p)
+                        } else {
+                            cards::state_icon(st, &p)
+                        }
+                    }),
+                    line2,
+                    pr: pr.filter(|_| !snoozed || list_px >= CARD_CHANGES_W),
+                    mark: (logo && (!snoozed || list_px >= CARD_STATE_WORD_W)).then_some(mark),
+                    hover_pad: shown as f32 * (cards::ACT_SIZE + 1.),
+                    group: group.clone(),
+                    acts_shown: focus_in || menu_open,
+                };
+                cards::card_row(row, card, &p)
+                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
+                    .map(|d| {
+                        crate::motion::hover_fill(
+                            d,
+                            format!("side-row-{}", pane.id),
+                            held,
+                            held.unwrap_or(p.tx.opacity(hover_a)),
                         )
-                        .when_some(det.branch.clone(), |d, b| {
-                            d.child(
-                                div()
-                                    .flex_shrink(1.)
-                                    .min_w(px(0.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(z(4.))
-                                    .overflow_hidden()
-                                    .child(glyph(Glyph::Branch, 12., p.fa, p.panel))
-                                    .child(div().min_w(px(0.)).truncate().child(b))
-                                    .children(
-                                        det.changes
-                                            .clone()
-                                            .map(|ch| div().flex_none().ml(z(4.)).child(ch)),
-                                    ),
-                            )
-                        })
-                        .children(det.pr.clone().map(|pr| div().flex_none().child(pr)))
                     })
-                    .child(div().flex_1())
-                    .children(when.clone().map(|t| {
-                        div()
-                            .flex_none()
-                            .text_size(z(12.))
-                            .group_hover(group.clone(), |s| s.hidden())
-                            .when(focus_in, |d| d.hidden())
-                            .child(t)
-                    }));
-                row.py(z(8.))
-                    .px(z(10.))
-                    .border_1()
-                    .rounded(z(10.))
-                    .text_size(z(13.))
-                    .line_height(z(20.))
-                    .border_color(if on { line_on } else { line })
-                    .bg(if on || menu_open { fill_on } else { p.panel })
-                    .shadow(rest)
-                    .when(!on, move |d| {
-                        d.hover(move |s| {
-                            s.border_color(line_hover)
-                                .bg(fill_hover)
-                                .shadow(lifted.clone())
-                        })
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .gap(z(8.))
-                            .child(
-                                div()
-                                    .w(z(16.))
-                                    .flex_none()
-                                    .flex()
-                                    .flex_col()
-                                    .when(project.is_some(), |d| d.pt(z(19.)))
-                                    .child(
-                                        div()
-                                            .h(z(18.))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(mark),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(z(3.))
-                                    .when_some(project, |d, pj| {
-                                        d.child(
-                                            div()
-                                                .truncate()
-                                                .text_size(z(12.))
-                                                .line_height(z(16.))
-                                                .text_color(p.fa)
-                                                .child(pj),
-                                        )
-                                    })
-                                    .child(
-                                        div()
-                                            .line_height(z(18.))
-                                            .line_clamp(2)
-                                            .text_color(p.tx)
-                                            .font_weight(if on {
-                                                FontWeight::SEMIBOLD
-                                            } else {
-                                                FontWeight::NORMAL
-                                            })
-                                            .child(title.clone()),
-                                    )
-                                    .child(line3),
-                            ),
-                    )
             }
         };
 
         // ---- The hover buttons (`.sch-acts`) ----
-        let act_size = if style == SidebarStyle::Compact {
-            22.
-        } else {
-            24.
+        let act_size = match style {
+            SidebarStyle::Compact => 22.,
+            SidebarStyle::Cards => cards::ACT_SIZE,
+            SidebarStyle::List => 24.,
         };
         let act = |key: &str, g: Glyph, tip: &'static str, lit: bool| {
             div()
@@ -1201,8 +1080,9 @@ impl Shell {
         buttons.truncate(shown);
         let acts = div()
             .absolute()
-            .right(z(if style == SidebarStyle::Cards { 6. } else { 4. }))
-            .when(style == SidebarStyle::Cards, |d| d.bottom(z(4.)))
+            .right(z(4.))
+            // Cards: over line 2, so the title and state stay readable.
+            .when(style == SidebarStyle::Cards, |d| d.bottom(z(3.)))
             .when(style != SidebarStyle::Cards, |d| {
                 d.top_0().bottom_0().flex().items_center()
             })
@@ -1210,8 +1090,8 @@ impl Shell {
             .opacity(if menu_open || focus_in { 1. } else { 0. })
             .group_hover(group.clone(), |s| s.opacity(1.));
         // The highlight comes in over 120ms when a chat is picked (`.side-ind`, --side-t and
-        // --side-ease), instead of jumping; cards keep their own lift.
-        let row = if on && style != SidebarStyle::Cards {
+        // --side-ease), instead of jumping.
+        let row = if on {
             let fill = p.tx;
             crate::motion::animate(
                 row,

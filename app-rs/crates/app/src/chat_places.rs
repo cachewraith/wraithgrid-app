@@ -419,46 +419,77 @@ pub fn row_state(status: Option<&str>, exit_code: Option<i64>) -> Option<RowStat
     }
 }
 
-/// A card's second line: its parts, or None when there is nothing to say.
+// ---- The Cards row (#266) -----------------------------------------------------------------
+
+/// From this row width (CSS px) line 2 also says how many files changed.
+pub const CARD_CHANGES_W: f32 = 230.;
+/// From this row width a branch also fits beside a machine or project name.
+pub const CARD_BRANCH_W: f32 = 250.;
+
+/// One name on the left of a card's line 2; each has its own icon.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CardDetail {
-    pub state: Option<RowState>,
-    pub branch: Option<String>,
-    /// "3 changed", when there are changes on that branch.
-    pub changes: Option<String>,
-    /// "#42".
-    pub pr: Option<String>,
+pub enum CardPart {
+    Machine(String),
+    Project(String),
+    Branch(String),
+    Folder(String),
+    /// A snoozed chat's wake time.
+    Wakes(String),
 }
 
-/// Cards: state, branch, changes and pull request. A clean main/master with no pull request
-/// says nothing ("main" on every card is noise).
-pub fn card_detail(
-    status: Option<&str>,
-    exit_code: Option<i64>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardLine2 {
+    /// Never empty.
+    pub parts: Vec<CardPart>,
+    /// "3 changed".
+    pub changes: Option<String>,
+}
+
+/// What a card's line 2 says at this width. A remote chat names its machine, a chat in Pinned
+/// or Working its project, and a local one its branch (or folder), so the line is never empty.
+/// The branch beside a name and the changed files join only when there is room; the tooltip
+/// has them always. A snoozed chat's wake time takes the branch's or folder's place when
+/// there is none.
+pub fn card_line2(
+    row_px: f32,
+    machine: Option<&str>,
+    project: Option<&str>,
     branch: Option<&str>,
+    folder: &str,
+    wakes: Option<&str>,
     changed: usize,
-    pr: Option<u64>,
-) -> Option<CardDetail> {
-    let state = row_state(status, exit_code);
-    let named = branch.map(str::trim).filter(|b| !b.is_empty());
-    let changes = named
-        .filter(|_| changed > 0)
-        .map(|_| format!("{changed} changed"));
-    let pr = named.and(pr.filter(|n| *n > 0)).map(|n| format!("#{n}"));
-    let quiet = |b: &str| b == "main" || b == "master";
-    let branch = named
-        .filter(|b| changes.is_some() || pr.is_some() || !quiet(b))
-        .map(str::to_string);
-    if state.is_none() && branch.is_none() {
-        return None;
+) -> CardLine2 {
+    let branch = branch.map(str::trim).filter(|b| !b.is_empty());
+    let mut parts = Vec::new();
+    parts.extend(machine.map(|m| CardPart::Machine(m.to_string())));
+    parts.extend(project.map(|p| CardPart::Project(p.to_string())));
+    parts.extend(wakes.map(|t| CardPart::Wakes(t.to_string())));
+    let named = parts.len();
+    if named == 0 || (wakes.is_some() && named == 1 && row_px >= CARD_BRANCH_W) {
+        parts.push(match branch {
+            Some(b) => CardPart::Branch(b.to_string()),
+            None => CardPart::Folder(folder.to_string()),
+        });
+    } else if wakes.is_none() && named == 1 && row_px >= CARD_BRANCH_W {
+        parts.extend(branch.map(|b| CardPart::Branch(b.to_string())));
     }
-    let shown = branch.is_some();
-    Some(CardDetail {
-        state,
-        branch,
-        changes: changes.filter(|_| shown),
-        pr: pr.filter(|_| shown),
-    })
+    let changes = (branch.is_some() && changed > 0 && row_px >= CARD_CHANGES_W)
+        .then(|| format!("{changed} changed"));
+    CardLine2 { parts, changes }
+}
+
+/// Under this row width a state shows its icon alone, to leave the title room.
+pub const CARD_STATE_WORD_W: f32 = 180.;
+
+/// Whether a card's line 1 spells the state out. Narrow, the states with an icon drop the
+/// word, and so does the long "Background"; "Working" and "Stopped" are short and stay.
+pub fn card_state_word(row_px: f32, state: &RowState) -> bool {
+    row_px >= CARD_STATE_WORD_W || (state.icon.is_none() && state.word != "Background")
+}
+
+/// A card's title is dimmed once its chat is finished or idle, or set aside (settled, snoozed).
+pub fn card_dim(state: Option<&RowState>, place: ChatPlace) -> bool {
+    place != ChatPlace::Main || state.is_none_or(|s| s.tone == RowTone::Done)
 }
 
 /// How many hover buttons a row shows (`side-styles.css`' container widths): narrow cards and
@@ -661,7 +692,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn row_states_and_cards() {
+    fn row_states_and_styles() {
         assert_eq!(row_state(Some("idle"), None), None);
         assert_eq!(row_state(Some("starting"), None).unwrap().word, "Working");
         assert_eq!(
@@ -670,19 +701,81 @@ pub(crate) mod tests {
         );
         assert_eq!(row_state(Some("exited"), Some(0)).unwrap().word, "Stopped");
         assert_eq!(row_state(Some("exited"), Some(2)).unwrap().word, "Failed");
-        // A clean main says nothing; with changes or a PR it does.
-        assert_eq!(card_detail(None, None, Some("main"), 0, None), None);
-        let d = card_detail(None, None, Some("main"), 3, Some(42)).unwrap();
-        assert_eq!(d.branch.as_deref(), Some("main"));
-        assert_eq!(d.changes.as_deref(), Some("3 changed"));
-        assert_eq!(d.pr.as_deref(), Some("#42"));
-        let d = card_detail(Some("running"), None, Some("main"), 0, None).unwrap();
-        assert_eq!(d.branch, None);
-        assert_eq!(d.state.unwrap().word, "Working");
-        let d = card_detail(None, None, Some("feat/x"), 0, None).unwrap();
-        assert_eq!(d.branch.as_deref(), Some("feat/x"));
         assert_eq!(SidebarStyle::parse("cards"), SidebarStyle::Cards);
         assert_eq!(SidebarStyle::parse("weird"), SidebarStyle::List);
+    }
+
+    #[test]
+    fn card_second_line() {
+        use CardPart::*;
+        let line = |w, m, pj, b, n| card_line2(w, m, pj, b, "app", None, n);
+        // Local: the branch, main too; else the folder. Changes only when wide, on a branch.
+        assert_eq!(
+            line(180., None, None, Some("main"), 3),
+            CardLine2 {
+                parts: vec![Branch("main".into())],
+                changes: None
+            }
+        );
+        assert_eq!(
+            line(CARD_CHANGES_W, None, None, Some("main"), 3).changes,
+            Some("3 changed".into())
+        );
+        assert_eq!(line(400., None, None, Some("main"), 0).changes, None);
+        let l = line(400., None, None, Some("  "), 3);
+        assert_eq!((l.parts, l.changes), (vec![Folder("app".into())], None));
+        // Remote and Pinned rows name the machine or project; the branch joins when wide.
+        assert_eq!(
+            line(200., Some("vps"), None, Some("x"), 0).parts,
+            vec![Machine("vps".into())]
+        );
+        assert_eq!(
+            line(CARD_BRANCH_W, None, Some("api"), Some("x"), 0).parts,
+            vec![Project("api".into()), Branch("x".into())]
+        );
+        assert_eq!(
+            line(400., Some("vps"), Some("api"), Some("x"), 0).parts,
+            vec![Machine("vps".into()), Project("api".into())]
+        );
+        assert_eq!(
+            line(150., Some("vps"), None, None, 0).parts,
+            vec![Machine("vps".into())]
+        );
+    }
+
+    #[test]
+    fn a_wake_time_takes_the_branch_or_folder_place_when_narrow() {
+        use CardPart::*;
+        let line = |w, m| card_line2(w, m, None, Some("x"), "app", Some("Tomorrow 09:00"), 0);
+        let wakes = || Wakes("Tomorrow 09:00".into());
+        assert_eq!(line(198., None).parts, vec![wakes()]);
+        assert_eq!(
+            line(CARD_BRANCH_W, None).parts,
+            vec![wakes(), Branch("x".into())]
+        );
+        assert_eq!(
+            line(400., Some("vps")).parts,
+            vec![Machine("vps".into()), wakes()]
+        );
+    }
+
+    #[test]
+    fn finished_and_idle_cards_are_dimmed() {
+        let st = |s| row_state(Some(s), Some(2));
+        let dim = |s: Option<RowState>| card_dim(s.as_ref(), ChatPlace::Main);
+        assert!(dim(None) && dim(st("done")));
+        assert!(!dim(st("running")) && !dim(st("approval")) && !dim(st("exited")));
+        assert!(card_dim(st("running").as_ref(), ChatPlace::Settled));
+    }
+
+    #[test]
+    fn narrow_cards_show_the_state_icon_alone() {
+        let st = |s| row_state(Some(s), Some(2)).unwrap();
+        assert!(!card_state_word(150., &st("approval")));
+        assert!(card_state_word(CARD_STATE_WORD_W, &st("approval")));
+        assert!(card_state_word(150., &st("running")));
+        assert!(!card_state_word(150., &st("background")));
+        assert!(card_state_word(198., &st("background")));
     }
 
     #[test]
