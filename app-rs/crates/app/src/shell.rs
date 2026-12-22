@@ -2588,7 +2588,7 @@ impl Shell {
                         })
                         .await;
                     let _ = this.update(cx, |this, cx| match result {
-                        Ok(()) => cx.quit(),
+                        Ok(()) => this.quit_after_chats(cx),
                         Err(error) => {
                             this.update = UpdateState::Failed { release, error };
                             cx.notify();
@@ -2931,6 +2931,30 @@ impl Shell {
         .detach();
     }
 
+    /// Ends the chat CLIs whose tools would outlive the app (agy, #267): what to wait for, off
+    /// the UI thread, before it quits.
+    fn stop_chats_for_quit(&mut self, cx: &mut Context<Self>) -> Vec<Box<dyn FnOnce() + Send>> {
+        let chats: Vec<_> = self.chats.values().cloned().collect();
+        chats
+            .iter()
+            .flat_map(|c| c.update(cx, |c, cx| c.stop_for_quit(cx)))
+            .collect()
+    }
+
+    /// Quits with nothing else left to do but that.
+    pub fn quit_after_chats(&mut self, cx: &mut Context<Self>) {
+        let waits = self.stop_chats_for_quit(cx);
+        if waits.is_empty() {
+            return cx.quit();
+        }
+        cx.spawn(async move |_, cx| {
+            cx.background_spawn(async move { waits.into_iter().for_each(|w| w()) })
+                .await;
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    }
+
     /// Saves, then leaves the agents to the host (`keep`) or stops them all, and quits.
     fn quit(&mut self, keep: bool, cx: &mut Context<Self>) {
         self.tray = None;
@@ -2941,6 +2965,7 @@ impl Shell {
         }
         self.flush();
         self.flush_chats(cx);
+        let waits = self.stop_chats_for_quit(cx);
         let host = self.host.clone();
         // A machine's agents keep running there either way.
         let remotes: Vec<_> = self.remotes.drain().map(|(_, (_, r))| r).collect();
@@ -2954,6 +2979,7 @@ impl Shell {
                 for r in remotes {
                     r.detach();
                 }
+                waits.into_iter().for_each(|w| w());
             })
             .await;
             cx.update(|cx| cx.quit());

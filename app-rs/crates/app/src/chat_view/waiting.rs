@@ -51,6 +51,11 @@ impl WaitQueue {
         self.stopped = false;
     }
 
+    /// Whether the turn that ended was stopped; asked once.
+    pub fn take_stopped(&mut self) -> bool {
+        std::mem::take(&mut self.stopped)
+    }
+
     /// Stop was pressed while a turn ran.
     pub fn turn_stopped(&mut self) {
         self.stopped = true;
@@ -110,12 +115,14 @@ pub(super) fn cqueue_row(
 impl ChatView {
     /// Whether a message sent now waits for the running turn to end.
     pub(super) fn waits_its_turn(&self) -> bool {
-        waits_its_turn(
-            &super::prefs::get().while_working,
-            &self.setup.cli,
-            self.thread.busy,
-            self.waiting.items.len(),
-        )
+        // The running process has the old mode: nothing more goes to it.
+        self.halt.holds(self.thread.busy)
+            || waits_its_turn(
+                &super::prefs::get().while_working,
+                &self.setup.cli,
+                self.thread.busy,
+                self.waiting.items.len(),
+            )
     }
 
     /// Whether a message sent now joins the running turn (the Send button's tooltip).
@@ -130,8 +137,10 @@ impl ChatView {
 
     /// The turn ended: the first waiting message goes, unless the turn was stopped or failed.
     pub(super) fn turn_end_waiting(&mut self, cx: &mut Context<Self>) {
-        let stopped = std::mem::take(&mut self.waiting.stopped);
-        if stopped || turn_failed(&self.thread.items) || self.thread.busy {
+        let stopped = self.waiting.take_stopped();
+        // Something skipped waits for a decision first (#264).
+        let undecided = !self.thread.denied.is_empty();
+        if stopped || undecided || turn_failed(&self.thread.items) || self.thread.busy {
             return;
         }
         if let Some(first) = self.waiting.items.first().map(|w| w.id) {
@@ -141,6 +150,9 @@ impl ChatView {
 
     /// Send now: the message goes to the CLI (it joins the turn, or starts the next one).
     fn send_waiting(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.halt.holds(self.thread.busy) {
+            return;
+        }
         let Some(at) = self.waiting.items.iter().position(|w| w.id == id) else {
             return;
         };

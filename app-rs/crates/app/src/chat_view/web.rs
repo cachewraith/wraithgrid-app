@@ -68,10 +68,7 @@ impl ChatView {
 
     /// Stop (`chat.stop`).
     pub fn web_stop(&mut self, cx: &mut Context<Self>) {
-        if let Some(session) = &self.session {
-            session.interrupt();
-        }
-        cx.notify();
+        self.stop(cx);
     }
 
     /// A tool approval answered from a paired browser (`chat.approve`), once the window checked
