@@ -238,7 +238,7 @@ impl AccountsView {
         d.reuse_dir = None;
         d.reuse = false;
         let cli = d.cli;
-        if can_dialog(cli) || d.home_login(&self.config).is_some() {
+        if !d.cli_check.anyway && (can_dialog(cli) || d.home_login(&self.config).is_some()) {
             d.step = Step::Method;
             cx.notify();
         } else {
@@ -261,7 +261,7 @@ impl AccountsView {
             cx.emit(AccountsEvent::Import { dir, cli });
             return cx.notify();
         }
-        if !can_dialog(cli) {
+        if !can_dialog(cli) || d.cli_check.anyway {
             let name = self.default_name(cli);
             return self.go_name(name, window, cx);
         }

@@ -184,7 +184,7 @@ static CURSOR: AgentCliSpec = AgentCliSpec {
     note: "Panes run cursor-agent with CURSOR_CONFIG_DIR set to this config dir. Cursor does not document where it keeps the sign-in, so accounts may share one login; run cursor-agent login in a pane to check.",
     install_unix: "curl https://cursor.com/install -fsS | bash",
     install_windows: "irm 'https://cursor.com/install?win32=true' | iex",
-    install_page: "https://docs.grok.com/build/agents-window/cloud-agent/self-hosted/worker-reference",
+    install_page: "https://cursor.com/cli",
 };
 
 static COPILOT: AgentCliSpec = AgentCliSpec {

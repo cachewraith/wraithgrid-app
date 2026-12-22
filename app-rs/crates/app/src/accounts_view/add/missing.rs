@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::cli_install::{
-    cli_problem, cli_state, install_command, set_path_of, CliState,
+    check_program, cli_problem, cli_state, install_command, set_path_of, CliState,
 };
 use wraithgrid_core::config::Config;
 use wraithgrid_core::pane_env::Os;
@@ -37,6 +37,11 @@ pub(super) struct CliCheck {
     /// The last look was "Check again" and still found nothing.
     rechecked: bool,
     copied: bool,
+    /// "Add anyway": the account is for an SSH machine, so nothing here can sign it in.
+    pub(super) anyway: bool,
+    /// Why the program just picked was not taken.
+    pick_error: Option<String>,
+    pick: Option<Task<()>>,
     task: Option<Task<()>>,
     marks: Option<Task<()>>,
 }
@@ -75,6 +80,7 @@ fn mark(state: Option<&CliState>) -> Option<&'static str> {
         CliState::Found(_) => None,
         CliState::NotInstalled => Some("Not installed"),
         CliState::SetPathMissing(_) => Some("Path not found"),
+        CliState::SetPathUnrunnable(_) => Some("Path can't run"),
     }
 }
 
@@ -148,6 +154,10 @@ impl AccountsView {
     pub(super) fn check_cli(&mut self, then: Then, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = &self.add else { return };
         let path = set_path_of(&self.config, d.cli).to_string();
+        if let Some(d) = &mut self.add {
+            d.cli_check.anyway = false;
+            d.cli_check.pick_error = None;
+        }
         self.run_check(then, path, false, window, cx);
     }
 
@@ -200,36 +210,64 @@ impl AccountsView {
         cx.notify();
     }
 
-    /// "Set its path…": the picked program becomes Settings' path for the CLI.
+    /// "Set its path…": the picked program becomes Settings' path for the CLI, once it is
+    /// one that can run.
     fn pick_cli(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(cli) = self.add.as_ref().map(|d| d.cli) else {
+            return;
+        };
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: None,
         });
-        cx.spawn_in(window, async move |this, cx| {
+        // Held by the dialog: closing it or leaving the step drops the answer.
+        let task = cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = pick.await else {
                 return;
             };
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let path = path.to_string_lossy().into_owned();
             let _ = this.update_in(cx, |this, window, cx| {
-                let Some(d) = &this.add else { return };
-                if d.step != Step::Missing {
+                let Some(d) = &mut this.add else { return };
+                if d.cli != cli || d.step != Step::Missing {
                     return;
                 }
-                let (cli, then) = (d.cli, d.cli_check.then);
+                if let Err(why) = check_program(cli, &path, Os::current()) {
+                    d.cli_check.pick_error = Some(why);
+                    return cx.notify();
+                }
+                d.cli_check.pick_error = None;
+                let then = d.cli_check.then;
+                let path = path.to_string_lossy().into_owned();
                 cx.emit(AccountsEvent::CliPath {
                     cli,
                     path: path.clone(),
                 });
                 this.run_check(then, path, false, window, cx);
             });
-        })
-        .detach();
+        });
+        if let Some(d) = &mut self.add {
+            d.cli_check.pick = Some(task);
+        }
+    }
+
+    /// Past the check without the CLI here: a new login goes straight to its name.
+    fn add_anyway(&mut self, then: Then, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = &mut self.add else { return };
+        d.cli_check.task = None;
+        d.cli_check.pick = None;
+        d.cli_check.running = false;
+        d.cli_check.anyway = true;
+        match then {
+            Then::Provider => self.after_provider(window, cx),
+            Then::Method => {
+                d.step = Step::Method;
+                self.after_method(window, cx)
+            }
+        }
     }
 
     fn copy_install(&mut self, command: &'static str, cx: &mut Context<Self>) {
@@ -352,18 +390,32 @@ impl AccountsView {
                 .role(Role::Status)
                 .aria_label("Checked again: still not there.")
         });
+        let picked = check
+            .pick_error
+            .clone()
+            .map(|why| ui::err_line("add-pick-err", why, cx));
+        let remote = !self.config.machines.is_empty();
+        let elsewhere = remote.then(|| {
+            ui::hint(
+                "It isn't on this computer. You can still add it to use on an SSH machine.",
+                cx,
+            )
+        });
         let body = dialog_body()
             .gap(z(14.))
             .child(detail)
             .children(install)
             .child(links)
-            .children(still);
+            .children(picked)
+            .children(still)
+            .children(elsewhere);
         let foot = dialog_foot()
             .child(
                 button("add-back", "Back", None, Btn::Ghost, false, true, cx).on_click(
                     cx.listener(move |this, _, _, cx| {
                         if let Some(d) = &mut this.add {
                             d.cli_check.task = None;
+                            d.cli_check.pick = None;
                             d.cli_check.running = false;
                             d.step = match then {
                                 Then::Provider => Step::Provider,
@@ -375,6 +427,22 @@ impl AccountsView {
                 ),
             )
             .child(div().flex_1())
+            .when(remote, |f| {
+                f.child(
+                    button(
+                        "add-anyway",
+                        "Add anyway",
+                        None,
+                        Btn::Plain,
+                        false,
+                        true,
+                        cx,
+                    )
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.add_anyway(then, window, cx)),
+                    ),
+                )
+            })
             .child(
                 button(
                     "add-again",

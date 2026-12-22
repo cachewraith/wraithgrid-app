@@ -18,6 +18,8 @@ pub enum CliState {
     NotInstalled,
     /// Settings has a path for it with no file there.
     SetPathMissing(String),
+    /// Settings' path is a file that can't be run; says why.
+    SetPathUnrunnable(String),
 }
 
 impl CliState {
@@ -44,11 +46,45 @@ pub fn cli_state(
             .map_or(CliState::NotInstalled, CliState::Found);
     }
     let path = resolve_user_path(set_path, home);
-    if path.is_file() {
-        CliState::Found(path)
-    } else {
-        CliState::SetPathMissing(path.display().to_string())
+    if !path.is_file() {
+        return CliState::SetPathMissing(path.display().to_string());
     }
+    match check_program(cli, &path, os) {
+        Ok(()) => CliState::Found(path),
+        Err(why) => CliState::SetPathUnrunnable(why),
+    }
+}
+
+/// Whether `path` can be started as `cli` on `os`; else what is wrong with it.
+pub fn check_program(cli: AgentCli, path: &Path, os: Os) -> Result<(), String> {
+    let bin = cli.spec().bin;
+    let shown = path.display();
+    if !path.is_file() {
+        return Err(format!("There's no program at {shown}."));
+    }
+    if os == Os::Windows {
+        // npm also leaves an extensionless shell script and a .ps1 beside the .cmd.
+        let runs = path.extension().is_some_and(|e| {
+            ["exe", "cmd", "bat", "com"]
+                .iter()
+                .any(|x| e.eq_ignore_ascii_case(x))
+        });
+        if !runs {
+            return Err(format!(
+                "Windows can't run {shown}. Pick {bin}.exe or {bin}.cmd instead."
+            ));
+        }
+    }
+    #[cfg(unix)]
+    if os != Os::Windows {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 == 0) {
+            return Err(format!(
+                "{shown} isn't marked as executable. Pick the {bin} program itself."
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Settings' path for `cli`, "" when it is looked up on PATH.
@@ -88,6 +124,15 @@ impl fmt::Display for CliProblem {
     }
 }
 
+fn bad_path(cli: AgentCli, why: &str) -> CliProblem {
+    CliProblem {
+        title: format!("{}'s path in Settings doesn't work.", cli.spec().label),
+        detail: format!(
+            "{why} Set its path again, or clear it in Settings → Agent CLIs to look on PATH."
+        ),
+    }
+}
+
 /// What to say about `state`; None when the CLI is there.
 pub fn cli_problem(cli: AgentCli, state: &CliState) -> Option<CliProblem> {
     let spec = cli.spec();
@@ -101,13 +146,10 @@ pub fn cli_problem(cli: AgentCli, state: &CliState) -> Option<CliProblem> {
                 spec.bin
             ),
         }),
-        CliState::SetPathMissing(path) => Some(CliProblem {
-            title: format!("{}'s path in Settings doesn't work.", spec.label),
-            detail: format!(
-                "There's no program at {path}. Set its path again, or clear it in Settings → \
-                 Agent CLIs to look on PATH."
-            ),
-        }),
+        CliState::SetPathMissing(path) => {
+            Some(bad_path(cli, &format!("There's no program at {path}.")))
+        }
+        CliState::SetPathUnrunnable(why) => Some(bad_path(cli, why)),
     }
 }
 
@@ -119,7 +161,7 @@ mod tests {
     fn found_not_installed_and_set_path_missing() {
         let dir = std::env::temp_dir().join(format!("wg-cli-install-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("codex");
+        let file = dir.join(if cfg!(windows) { "codex.exe" } else { "codex" });
         std::fs::write(&file, "").unwrap();
         #[cfg(unix)]
         {
@@ -148,6 +190,51 @@ mod tests {
             state(AgentCli::Codex, &path),
             CliState::SetPathMissing(path.clone())
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_set_path_must_be_runnable() {
+        let dir = std::env::temp_dir().join(format!("wg-cli-run-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, "").unwrap();
+            p
+        };
+        let check = |p: &Path, os| check_program(AgentCli::Codex, p, os);
+        for name in ["codex.exe", "codex.CMD", "codex.bat", "codex.com"] {
+            assert_eq!(check(&file(name), Os::Windows), Ok(()), "{name}");
+        }
+        for name in ["codex", "codex.ps1"] {
+            let why = check(&file(name), Os::Windows).unwrap_err();
+            assert!(
+                why.ends_with("Pick codex.exe or codex.cmd instead."),
+                "{why}"
+            );
+        }
+        assert!(check(&dir, Os::Linux).is_err());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let plain = file("notes.txt");
+            let mode = |m| std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(m));
+            mode(0o644).unwrap();
+            let why = check(&plain, Os::Linux).unwrap_err();
+            assert!(why.contains("isn't marked as executable"), "{why}");
+            assert!(matches!(
+                cli_state(
+                    AgentCli::Codex,
+                    &plain.to_string_lossy(),
+                    |_| None,
+                    Os::Mac,
+                    &dir
+                ),
+                CliState::SetPathUnrunnable(_)
+            ));
+            mode(0o755).unwrap();
+            assert_eq!(check(&plain, Os::Mac), Ok(()));
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -170,10 +170,13 @@ impl SideChat {
     }
 
     fn launch(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        let cli = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+            .ok_or_else(|| format!("Unknown CLI: {}", self.setup.cli))?;
         let s = &self.setup;
         let adapter = chat_adapter_for(&s.cli)
             .ok_or_else(|| format!("Side chats aren't ported for {} yet.", s.cli))?;
-        let program = super::find_program(s)?;
+        let program = crate::runtime::chat_program(cli, &mut self.setup.env)?;
+        let s = &self.setup;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
         if let Some(cli) = wraithgrid_core::agent_cli::AgentCli::parse(&s.cli) {
             launch.args = wraithgrid_core::agent_cli::with_project_doc_args(cli, &[]);

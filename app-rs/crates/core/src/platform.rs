@@ -575,6 +575,16 @@ fn run_probe(file: &str, args: &[String], timeout: Duration) -> String {
     // No console window for Windows' registry probe.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    // Its own session: an interactive shell started under `wraithgrid &` would otherwise
+    // reach for the terminal and get the whole process group, app included, stopped.
+    #[cfg(unix)]
+    // SAFETY: setsid is async-signal-safe and touches no memory of ours.
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
+            libc::setsid();
+            Ok(())
+        });
+    }
     let child = command
         .args(args)
         // Lets a user's rc file skip slow setup, as with VSCODE_RESOLVING_ENVIRONMENT.
@@ -587,21 +597,32 @@ fn run_probe(file: &str, args: &[String], timeout: Duration) -> String {
         return String::new();
     };
     let mut stdout = child.stdout.take().unwrap();
-    let reader = std::thread::spawn(move || {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut s = String::new();
         let _ = std::io::Read::read_to_string(&mut stdout, &mut s);
-        s
+        let _ = tx.send(s);
     });
+    // Done once the shell has exited and nothing it started still holds its output.
     let deadline = Instant::now() + timeout;
+    let mut out = None;
     while Instant::now() < deadline {
-        if let Ok(Some(_)) = child.try_wait() {
-            return reader.join().unwrap_or_default();
+        out = out.or_else(|| rx.try_recv().ok());
+        if out.is_some() && matches!(child.try_wait(), Ok(Some(_))) {
+            return out.unwrap_or_default();
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    // The shell and what it started: they share the group `setsid` made.
+    #[cfg(unix)]
+    // SAFETY: signals only the probe's own group.
+    unsafe {
+        libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+    }
     let _ = child.kill();
     let _ = child.wait();
-    reader.join().unwrap_or_default()
+    out.or_else(|| rx.recv_timeout(Duration::from_millis(500)).ok())
+        .unwrap_or_default()
 }
 
 /// Apps started from a launcher (a Hyprland `exec`, a .desktop file) do not get the PATH a
@@ -643,6 +664,12 @@ pub fn refresh_process_path(os: Os, home: &str) -> String {
 }
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// A refreshed PATH with the previous one behind it: a probe that timed out or failed
+/// never takes a directory away.
+pub fn keep_path(os: Os, fresh: &str, previous: &str) -> String {
+    merge_path(os.path_delimiter(), &[Some(fresh), Some(previous)])
+}
 
 /// The machine's and user's PATH from the registry, variables expanded. A fixed command.
 fn windows_registry_path(run: &dyn Fn(&str, &[String]) -> String) -> Option<String> {
@@ -849,5 +876,39 @@ mod tests {
         };
         assert_eq!(windows_registry_path(&run).as_deref(), Some(r"C:\a;C:\b"));
         assert_eq!(windows_registry_path(&|_, _| String::new()), None);
+    }
+
+    #[test]
+    fn a_refresh_loses_no_directory() {
+        assert_eq!(
+            keep_path(Os::Linux, "/new:/usr/bin", "/nvm:/usr/bin"),
+            "/new:/usr/bin:/nvm"
+        );
+        assert_eq!(keep_path(Os::Linux, "", "/nvm"), "/nvm");
+        assert_eq!(keep_path(Os::Windows, r"C:\a", r"C:\b;C:\a"), r"C:\a;C:\b");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_probe_has_its_own_group_and_its_timeout_kills_it_all() {
+        let sh =
+            |script: &str, timeout| run_probe("/bin/sh", &["-c".into(), script.into()], timeout);
+        // Group leader (of the session setsid made): its group id is its own pid.
+        let out = sh("echo $$; ps -o pgid= -p $$", Duration::from_secs(5));
+        let ids: Vec<&str> = out.split_whitespace().collect();
+        assert_eq!(ids.len(), 2, "{out}");
+        assert_eq!(ids[0], ids[1]);
+        // A child holding the output open is killed with the shell.
+        let started = Instant::now();
+        let out = sh("sleep 30 & echo $!; wait", Duration::from_millis(500));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let pid: libc::pid_t = out.trim().parse().unwrap();
+        // SAFETY: signal 0 only asks whether the process is there.
+        let gone = || unsafe { libc::kill(pid, 0) } != 0;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !gone() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(gone());
     }
 }
