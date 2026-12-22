@@ -3,7 +3,7 @@
 //! binary is started in a pty. Plain functions of (os, env) so they are testable anywhere.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use crate::pane_env::Os;
@@ -371,7 +371,7 @@ pub fn check_binary(
 fn run_version(bin: &Path, os: Os, comspec: Option<&str>) -> Result<String, String> {
     let (file, args) =
         spawn_command_for(os, &bin.to_string_lossy(), &["--version".into()], comspec)?;
-    let mut cmd = Command::new(file);
+    let mut cmd = wraithgrid_process::background(file);
     match args {
         Args::List(a) => {
             cmd.args(a);
@@ -571,7 +571,7 @@ pub fn login_probe_args(shell: &str) -> Vec<String> {
 
 /// Runs a probe with a timeout; its stdout, or '' on any failure.
 fn run_probe(file: &str, args: &[String], timeout: Duration) -> String {
-    let child = Command::new(file)
+    let child = wraithgrid_process::background(file)
         .args(args)
         // Lets a user's rc file skip slow setup, as with VSCODE_RESOLVING_ENVIRONMENT.
         .env("WRAITHGRID_RESOLVING_ENVIRONMENT", "1")

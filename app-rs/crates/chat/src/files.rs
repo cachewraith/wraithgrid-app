@@ -129,7 +129,7 @@ pub fn list_project_paths(root: &Path, git: &GitRun, now: &dyn Fn() -> i64) -> V
 /// bytes counts as overflowed.
 pub fn system_git(max: usize) -> impl Fn(&[&str], &Path) -> Result<String, GitFailure> {
     move |args, cwd| {
-        let out = std::process::Command::new("git")
+        let out = wraithgrid_process::background("git")
             .args(args)
             .current_dir(cwd)
             .stdin(std::process::Stdio::null())

@@ -77,6 +77,12 @@ use wraithgrid_core::host::paths::current_host_paths;
 use runtime::{electron_running, pane_host, resolve_path_in_background, Router};
 use shell::Shell;
 
+/// The app's id: the macOS bundle's and the Linux desktop entry's.
+const APP_ID: &str = "dev.cachewraith.wraithgrid";
+/// Windows' AppUserModelID is the 2.16 app's, which installed and pinned shortcuts carry
+/// (packaging/windows/wraithgrid.nsi): another one gives a second taskbar icon (#268).
+const WINDOWS_AUMID: &str = "com.cachewraith.wraithgrid";
+
 fn main() {
     runtime::force_gdk_x11();
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -141,7 +147,10 @@ fn main() {
     app.run(move |cx| {
         gpui_kit::init(cx);
         fonts::load(cx);
-        cx.set_app_identity("dev.cachewraith.wraithgrid", "Wraithgrid");
+        cx.set_app_identity(
+            if cfg!(windows) { WINDOWS_AUMID } else { APP_ID },
+            "Wraithgrid",
+        );
         Theme::change(ThemeMode::Dark, None, cx);
         let mono = terminal::resolve_mono(store.get().settings.font_family.as_str(), cx);
         cx.set_global(terminal::MonoFont(mono));
@@ -248,4 +257,19 @@ fn run_command_line(argv: &[String]) -> i32 {
             tty: cli_tty::local_tty(),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_installer_stamps_the_id_the_app_sets_on_windows() {
+        let nsi = include_str!("../../../packaging/windows/wraithgrid.nsi");
+        let define = |name: &str| {
+            nsi.lines()
+                .find_map(|l| l.strip_prefix(&format!("!define {name} ")))
+                .map(|v| v.trim().trim_matches('"'))
+        };
+        assert_eq!(define("AUMID"), Some(super::WINDOWS_AUMID));
+        assert_eq!(define("APP_ID"), Some(super::APP_ID));
+    }
 }

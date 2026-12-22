@@ -108,6 +108,15 @@ fn sign_in_note(cli: AgentCli) -> &'static str {
     }
 }
 
+/// What the name step says about a sign-in that happens outside this dialog (#269). Whether
+/// agy is signed in can't be asked without running it in a terminal.
+fn sign_in_hint(cli: AgentCli) -> Option<&'static str> {
+    (cli == AgentCli::Agy).then_some(
+        "If agy isn't signed in yet, open a terminal pane for this account: it asks you to \
+         sign in with Google there, inside Wraithgrid.",
+    )
+}
+
 /// Whether `dir` is already an account's config dir.
 fn is_account_dir(config: &Config, dir: &str) -> bool {
     let home = wraithgrid_core::paths::home_dir();
@@ -1049,6 +1058,7 @@ impl AccountsView {
                     dialog_body()
                         .gap(z(14.))
                         .child(ui::hint(lead.join(" · "), cx))
+                        .children(sign_in_hint(cli).map(|h| ui::hint(h, cx)))
                         .children(twin)
                         .child(row)
                         .when_some(error.clone(), |d, e| {
@@ -1118,5 +1128,7 @@ mod tests {
         );
         assert_eq!(home_dir_of(AgentCli::Codex), Some(".codex"));
         assert_eq!(home_dir_of(AgentCli::Gemini), None);
+        assert!(sign_in_hint(AgentCli::Agy).is_some_and(|h| h.contains("terminal pane")));
+        assert_eq!(sign_in_hint(AgentCli::Claude), None);
     }
 }

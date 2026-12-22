@@ -168,7 +168,7 @@ impl LoginDialog {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(&self.program);
+        let mut cmd = wraithgrid_process::background(&self.program);
         cmd.args(args)
             .current_dir(&self.cwd)
             .env_clear()
