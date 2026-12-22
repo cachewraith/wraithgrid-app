@@ -3018,9 +3018,20 @@ impl Shell {
             return;
         }
         if let Some(pane_id) = self.focused.clone() {
-            // A new pane has no view until it is drawn: focus it on the next frame.
+            // A new pane has no view until it is drawn: it is focused on the frame after. Until
+            // then no pane has the keyboard: the one that had it would be the focused one again.
+            let drawn = self.terminals.contains_key(&pane_id) || self.chats.contains_key(&pane_id);
+            if !drawn {
+                window.blur(cx);
+            }
             cx.on_next_frame(window, move |this, window, cx| {
-                this.focus_pane_view(&pane_id, window, cx)
+                if drawn {
+                    return this.focus_pane_view(&pane_id, window, cx);
+                }
+                cx.notify();
+                cx.on_next_frame(window, move |this, window, cx| {
+                    this.focus_pane_view(&pane_id, window, cx)
+                });
             });
         }
         cx.notify();

@@ -634,19 +634,32 @@ impl Shell {
         let (hover_a, on_a) = row_fills(lane);
         // From the keyboard (#231): the row and its buttons are Tab stops; focus anywhere in
         // the row shows the buttons, Shift+F10 or the Menu key opens its menu under it.
+        // A chat also listed in Pinned or Working has a row in each, with its own focus.
+        let drawn = &self.sidebar.chats_drawn;
+        let focus_key = match drawn.iter().filter(|id| **id == pane.id).count() {
+            0 => pane.id.clone(),
+            n => format!("{}#{n}", pane.id),
+        };
         let (wrap_focus, row_focus) = self
             .sidebar
             .chat_focus
-            .entry(pane.id.clone())
+            .entry(focus_key.clone())
             .or_insert_with(|| (cx.focus_handle(), cx.focus_handle().tab_stop(true)))
             .clone();
         self.sidebar.chats_drawn.push(pane.id.clone());
-        let focus_in = self.sidebar.focus_row.as_deref() == Some(pane.id.as_str());
+        let focus_in = self.sidebar.focus_row.as_ref() == Some(&focus_key);
         let row_bounds = self.sidebar.row_bounds.clone();
-        let bounds_key = format!("chat:{}", pane.id);
+        let bounds_key = format!("chat:{focus_key}");
         let c = self.config();
         let account = pane.account_id.as_deref().and_then(|a| c.account(a));
         let status = self.pane_status(&pane.id);
+        // Cards say "Failed" for a chat whose CLI ended with an error, as for a terminal (#266).
+        let crashed = style == SidebarStyle::Cards
+            && status == Some("idle")
+            && (self.chats.get(&pane.id)).is_some_and(|c| c.read(cx).crashed());
+        let status = if crashed { Some("exited") } else { status };
+        // An open menu isn't covered by the tooltip of the row under it.
+        let tips = !self.sidebar_popup_open();
         let on = self.side_view() == "grid" && self.focused.as_deref() == Some(pane.id.as_str());
         let busy = matches!(status, Some("running" | "starting" | "background"));
         let loud = matches!(status, Some("approval" | "login"));
@@ -741,7 +754,7 @@ impl Shell {
             .id(SharedString::from(format!("side-chat-{}", pane.id)))
             .a11y_toggle(title.clone(), on)
             .cursor_pointer()
-            .when(style != SidebarStyle::Cards, |d| {
+            .when(tips && style != SidebarStyle::Cards, |d| {
                 let tip = tip.clone();
                 d.tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             })
@@ -841,7 +854,7 @@ impl Shell {
                     .map(|d| {
                         crate::motion::hover_fill(
                             d,
-                            format!("side-row-{}", pane.id),
+                            format!("side-row-{focus_key}"),
                             held,
                             held.unwrap_or(p.tx.opacity(hover_a)),
                         )
@@ -887,7 +900,7 @@ impl Shell {
                     .map(|d| {
                         crate::motion::hover_fill(
                             d,
-                            format!("side-row-{}", pane.id),
+                            format!("side-row-{focus_key}"),
                             held,
                             held.unwrap_or(p.tx.opacity(hover_a)),
                         )
@@ -977,14 +990,20 @@ impl Shell {
                     mark: (logo && (!snoozed || list_px >= CARD_STATE_WORD_W)).then_some(mark),
                     hover_pad: shown as f32 * (cards::ACT_SIZE + 1.),
                     group: group.clone(),
-                    acts_shown: focus_in || menu_open,
+                    acts_shown: focus_in
+                        || menu_open
+                        || crate::motion::hovered(format!("side-row-{focus_key}")),
                 };
                 cards::card_row(row, card, &p)
-                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
+                    .when(tips, |d| {
+                        d.tooltip(move |window, cx| {
+                            crate::tooltip::tip(tip.clone()).build(window, cx)
+                        })
+                    })
                     .map(|d| {
                         crate::motion::hover_fill(
                             d,
-                            format!("side-row-{}", pane.id),
+                            format!("side-row-{focus_key}"),
                             held,
                             held.unwrap_or(p.tx.opacity(hover_a)),
                         )

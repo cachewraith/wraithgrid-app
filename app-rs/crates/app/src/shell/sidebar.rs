@@ -1841,8 +1841,10 @@ impl Shell {
                             .gap(z(8.))
                             .text_size(z(13.5))
                             .cursor_pointer()
-                            .tooltip(move |window, cx| {
-                                crate::tooltip::tip(tip.clone()).build(window, cx)
+                            .when(!self.sidebar_popup_open(), |d| {
+                                d.tooltip(move |window, cx| {
+                                    crate::tooltip::tip(tip.clone()).build(window, cx)
+                                })
                             })
                             // A closed working project's icon turns (`.proj.working`); open,
                             // its chats' logos do.

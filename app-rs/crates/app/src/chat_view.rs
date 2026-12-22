@@ -1595,6 +1595,11 @@ impl ChatView {
         }
     }
 
+    /// Its CLI couldn't start or ended with an error; the next start clears it.
+    pub fn crashed(&self) -> bool {
+        self.exit.as_ref().is_some_and(|e| e.message.is_some())
+    }
+
     /// The chat is closed: a turn that runs ends here, which its saved view says when the close
     /// is undone.
     pub fn close(&mut self) {
@@ -2157,7 +2162,14 @@ impl ChatView {
                             .gap_1()
                             .child(text)
                             .when_some(detail, |d, m| {
-                                d.child(div().font_family(crate::terminal::mono(cx)).child(m))
+                                d.child(
+                                    // A long path wraps in the room the buttons leave.
+                                    div()
+                                        .min_w_0()
+                                        .max_w_full()
+                                        .font_family(crate::terminal::mono(cx))
+                                        .child(m),
+                                )
                             }),
                     )
                     .when(!stop.spawn_error, |d| {

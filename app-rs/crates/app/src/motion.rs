@@ -372,6 +372,12 @@ pub fn hover_fill(
     )
 }
 
+/// Whether the pointer is on the element [`hover_fill`] draws under `key`: for what its layout
+/// needs, as `group_hover` only changes how it paints.
+pub fn hovered(key: impl Into<SharedString>) -> bool {
+    fill_progress(&key.into(), None).0
+}
+
 /// `a` → `b` at `t`, in RGB (as CSS transitions blend colors).
 pub fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
     let (a, b) = (a.to_rgb(), b.to_rgb());
