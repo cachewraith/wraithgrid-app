@@ -13,7 +13,7 @@
 
 pub(crate) mod diff;
 mod footer;
-pub(crate) use footer::known_pr_number;
+pub(crate) use footer::known_pr;
 mod history;
 mod review;
 pub(crate) mod rows;

@@ -220,7 +220,14 @@ impl ChangesPanel {
                     self,
                     key,
                     pr_slot,
-                    move || pr_view(&GitCli::default(), &gh(), &cwd),
+                    move || {
+                        let found = pr_view(&GitCli::default(), &gh(), &cwd);
+                        // For the sidebar's cards (#266).
+                        if let Ok(PrLookup { pr: Some(pr), .. }) = &found {
+                            super::footer::remember_pr(&cwd, &pr.head, pr.number, pr.state);
+                        }
+                        found
+                    },
                     cx,
                 );
             }

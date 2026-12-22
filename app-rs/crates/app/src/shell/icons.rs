@@ -61,6 +61,11 @@ pub(super) enum Glyph {
     User,
     Feedback,
     Terminal,
+    Chat,
+    PullRequest,
+    PrDraft,
+    PrMerged,
+    PrClosed,
 }
 
 impl Glyph {
@@ -147,6 +152,22 @@ impl Glyph {
             Glyph::User => crate::icons_svg::react_icon("User").unwrap_or_default(),
             Glyph::Feedback => crate::icons_svg::react_icon("Feedback").unwrap_or_default(),
             Glyph::Terminal => crate::icons_svg::react_icon("Terminal").unwrap_or_default(),
+            Glyph::Chat => {
+                r#"<path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7.5l-3 2.5V11A1.5 1.5 0 0 1 3 9.5z"/>"#
+            }
+            // A pull request's state has its own shape besides its color.
+            Glyph::PullRequest => {
+                r#"<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V6a2 2 0 0 0-2-2H8M9.5 2.5L8 4l1.5 1.5"/>"#
+            }
+            Glyph::PrDraft => {
+                r#"<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 3.5v1M11.5 7.5v1"/>"#
+            }
+            Glyph::PrMerged => {
+                r#"<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="8.5" r="1.5"/><path d="M4.5 5v6M4.5 5c0 2.5 2.5 3.500 5.500 3.500"/>"#
+            }
+            Glyph::PrClosed => {
+                r#"<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V7.5M10 2.5l3 3M13 2.5l-3 3"/>"#
+            }
         }
     }
 }

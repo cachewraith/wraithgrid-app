@@ -15,7 +15,7 @@ use gpui_kit::*;
 
 use wraithgrid_git::{
     commit_all, commit_files, create_pull_request, pr_draft, pull_branch, pull_request_link,
-    push_branch, GhState, GitCli, PrDraft, PrRequest, PR_TITLE_MAX,
+    push_branch, GhState, GitCli, PrDraft, PrRequest, PrState, PR_TITLE_MAX,
 };
 
 use super::review::gh;
@@ -91,8 +91,34 @@ fn pr_number_of(url: &str) -> Option<u64> {
         .flatten()
 }
 
-/// The pull request made here for that folder and branch, for a sidebar card (`knownPrNumber`).
-pub(crate) fn known_pr_number(cwd: &std::path::Path, branch: Option<&str>) -> Option<u64> {
+/// Pull requests the Changes panel has asked GitHub about, by folder and branch. Apart from
+/// `known`, so looking at one never changes what the footer offers.
+fn seen() -> &'static Mutex<HashMap<String, (u64, PrState)>> {
+    static SEEN: OnceLock<Mutex<HashMap<String, (u64, PrState)>>> = OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
+pub(super) fn remember_pr(cwd: &std::path::Path, branch: &str, number: u64, state: PrState) {
+    if let Ok(mut seen) = seen().lock() {
+        seen.insert(known_key(cwd, branch), (number, state));
+    }
+}
+
+/// The branch's pull request for a sidebar card: as last seen on GitHub, else the one made
+/// here (`knownPrNumber`), whose state nobody has asked yet.
+pub(crate) fn known_pr(
+    cwd: &std::path::Path,
+    branch: Option<&str>,
+) -> Option<(u64, Option<PrState>)> {
+    let key = known_key(cwd, branch?);
+    if let Some((n, state)) = seen().lock().ok()?.get(&key) {
+        return Some((*n, Some(*state)));
+    }
+    Some((known_pr_number(cwd, branch)?, None))
+}
+
+/// The pull request made here for that folder and branch (`knownPrNumber`).
+fn known_pr_number(cwd: &std::path::Path, branch: Option<&str>) -> Option<u64> {
     let url = known()
         .lock()
         .ok()?
@@ -785,8 +811,25 @@ impl ChangesPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{commit_label, confirm_text, gh_note, pr_number_of, Act};
+    use super::{
+        commit_label, confirm_text, gh_note, known, known_key, known_pr, pr_number_of, remember_pr,
+        Act, PrState,
+    };
     use wraithgrid_git::GhState;
+
+    #[test]
+    fn a_looked_at_pull_request_wins_over_a_made_one() {
+        let cwd = std::path::Path::new("/nowhere/known-pr");
+        assert_eq!(known_pr(cwd, Some("b")), None);
+        known()
+            .lock()
+            .unwrap()
+            .insert(known_key(cwd, "b"), "https://github.com/o/r/pull/7".into());
+        assert_eq!(known_pr(cwd, Some("b")), Some((7, None)));
+        remember_pr(cwd, "b", 8, PrState::Merged);
+        assert_eq!(known_pr(cwd, Some("b")), Some((8, Some(PrState::Merged))));
+        assert_eq!(known_pr(cwd, None), None);
+    }
 
     #[test]
     fn reads_the_number_off_a_pull_request_link() {
