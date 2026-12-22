@@ -238,7 +238,7 @@ pub fn single_instance(
 ) -> Instance {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
-    let path = user_data.join("wraithgrid-window.sock");
+    let path = user_data.join(INSTANCE_SOCKET);
     if let Ok(mut s) = UnixStream::connect(&path) {
         if s.write_all(launch_line(link).as_bytes()).is_ok() {
             return Instance::Second;
@@ -280,6 +280,18 @@ pub fn single_instance(
     Instance::First
 }
 
+#[cfg(unix)]
+const INSTANCE_SOCKET: &str = "wraithgrid-window.sock";
+
+/// Gives up being the one app of `user_data`, just before quitting for an updated one: the next
+/// launch is the first.
+pub fn release_instance(user_data: &Path) {
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(user_data.join(INSTANCE_SOCKET));
+    #[cfg(not(unix))]
+    let _ = user_data;
+}
+
 /// What a second launch writes: `link <url>` for a link worth keeping, else `open`.
 #[cfg_attr(not(unix), allow(dead_code))]
 fn launch_line(link: Option<&str>) -> String {
@@ -303,6 +315,20 @@ fn read_launch(line: &str) -> Option<Launch> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn an_updated_app_is_the_first_once_the_old_one_gave_up_its_claim() {
+        let dir = std::env::temp_dir().join(format!("wg-inst-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let start = || single_instance(&dir, None, tx.clone());
+        assert!(matches!(start(), Instance::First));
+        assert!(matches!(start(), Instance::Second));
+        release_instance(&dir);
+        assert!(matches!(start(), Instance::First));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_second_launch_hands_over_its_link_on_one_line() {

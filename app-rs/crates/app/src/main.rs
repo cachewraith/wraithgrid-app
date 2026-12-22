@@ -168,7 +168,7 @@ fn main() {
                     shell.update(cx, |s, cx| {
                         s.flush();
                         s.flush_chats(cx);
-                        s.quit_after_chats(cx);
+                        s.quit_after_chats(None, cx);
                     });
                 }
             }

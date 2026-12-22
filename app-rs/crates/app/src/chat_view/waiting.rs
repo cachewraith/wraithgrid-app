@@ -9,7 +9,7 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::composer::{turn_failed, waits_its_turn};
-use wraithgrid_chat::ChatImage;
+use wraithgrid_chat::{ChatImage, ChatThread};
 
 use super::ChatView;
 use crate::page::{btn, Btn};
@@ -20,14 +20,14 @@ pub(super) struct Waiting {
     text: String,
     images: Vec<(ChatImage, Arc<Image>)>,
     files: Vec<String>,
+    /// A Stop, a rewind or a new conversation came after it: only the user sends it now.
+    held: bool,
 }
 
 #[derive(Default)]
 pub(super) struct WaitQueue {
     items: Vec<Waiting>,
     next: u64,
-    /// The running turn was stopped: its end sends nothing (`stoppedTurns`).
-    stopped: bool,
 }
 
 impl WaitQueue {
@@ -38,6 +38,7 @@ impl WaitQueue {
             text,
             images,
             files,
+            held: false,
         });
     }
 
@@ -45,21 +46,28 @@ impl WaitQueue {
         self.items.is_empty()
     }
 
-    /// A new conversation or a closed chat: nothing waits any more.
-    pub fn clear(&mut self) {
-        self.items.clear();
-        self.stopped = false;
+    /// Stop, a rewind or a new conversation: what waits stays in its row, for the user to send
+    /// or cancel, and is never sent on its own.
+    pub fn hold(&mut self) {
+        for w in &mut self.items {
+            w.held = true;
+        }
     }
 
-    /// Whether the turn that ended was stopped; asked once.
-    pub fn take_stopped(&mut self) -> bool {
-        std::mem::take(&mut self.stopped)
+    /// The message to send now that `thread` is idle: none after a failed turn, or while
+    /// something skipped waits for a decision (#264).
+    fn next_for(&self, thread: &ChatThread) -> Option<u64> {
+        if thread.busy || !thread.denied.is_empty() || turn_failed(&thread.items) {
+            return None;
+        }
+        self.items.iter().find(|w| !w.held).map(|w| w.id)
     }
+}
 
-    /// Stop was pressed while a turn ran.
-    pub fn turn_stopped(&mut self) {
-        self.stopped = true;
-    }
+/// Whether the last event ended the chat's work. A CLI can say idle twice (codex, a late answer
+/// to a Stop): only the first counts.
+pub(super) fn became_idle(was_busy: bool, thread: &ChatThread) -> bool {
+    was_busy && !thread.busy
 }
 
 /// `.cqueue`: a row above the box between two `--line` hairlines, 6px 4px 6px 10px, gap 10,
@@ -135,15 +143,9 @@ impl ChatView {
         )
     }
 
-    /// The turn ended: the first waiting message goes, unless the turn was stopped or failed.
+    /// The turn ended: the first message still waiting for that goes.
     pub(super) fn turn_end_waiting(&mut self, cx: &mut Context<Self>) {
-        let stopped = self.waiting.take_stopped();
-        // Something skipped waits for a decision first (#264).
-        let undecided = !self.thread.denied.is_empty();
-        if stopped || undecided || turn_failed(&self.thread.items) || self.thread.busy {
-            return;
-        }
-        if let Some(first) = self.waiting.items.first().map(|w| w.id) {
+        if let Some(first) = self.waiting.next_for(&self.thread) {
             self.send_waiting(first, cx);
         }
     }
@@ -209,12 +211,115 @@ impl ChatView {
                     SharedString::from(format!("wait-{}-{id}", self.pane_id)),
                     "Queued message",
                     text,
-                    if busy { "after this turn" } else { "not sent" }.into(),
+                    if busy && !w.held {
+                        "after this turn"
+                    } else {
+                        "not sent"
+                    }
+                    .into(),
                     vec![cancel.into_any_element(), now.into_any_element()],
                     cx,
                 )
                 .into_any_element()
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{became_idle, WaitQueue};
+    use wraithgrid_chat::{ChatEvent, ChatThread, NoticeLevel};
+
+    fn push(q: &mut WaitQueue, text: &str) {
+        q.push(text.into(), Vec::new(), Vec::new());
+    }
+
+    /// What the view does with each event: the text of the message it sends, if any.
+    fn hear(q: &mut WaitQueue, t: &mut ChatThread, e: ChatEvent) -> Option<String> {
+        let was = t.busy;
+        t.update(&e, 0);
+        let id = became_idle(was, t).then(|| q.next_for(t)).flatten()?;
+        let at = q.items.iter().position(|w| w.id == id)?;
+        let text = q.items.remove(at).text;
+        t.add_user_message(&text, 0, 0);
+        Some(text)
+    }
+
+    fn turn_end() -> ChatEvent {
+        ChatEvent::TurnEnd {
+            cost_usd: None,
+            duration_ms: None,
+            error: None,
+            usage: None,
+        }
+    }
+
+    const IDLE: ChatEvent = ChatEvent::Busy { busy: false };
+
+    #[test]
+    fn a_stop_holds_the_queue_though_the_cli_says_idle_twice() {
+        // Codex, queue mode: two queued, one sent into the turn, then Stop.
+        let (mut q, mut t) = (WaitQueue::default(), ChatThread::new());
+        t.add_user_message("go", 0, 0);
+        push(&mut q, "a");
+        push(&mut q, "b");
+        q.items.remove(0);
+        q.hold();
+        for e in [turn_end(), IDLE, IDLE] {
+            assert_eq!(hear(&mut q, &mut t, e), None);
+        }
+        // Nor after the user's next message; one queued behind that goes.
+        t.add_user_message("next", 0, 0);
+        push(&mut q, "c");
+        hear(&mut q, &mut t, turn_end());
+        assert_eq!(hear(&mut q, &mut t, IDLE).as_deref(), Some("c"));
+        hear(&mut q, &mut t, turn_end());
+        assert_eq!(hear(&mut q, &mut t, IDLE), None);
+        assert_eq!(q.items.len(), 1);
+        assert_eq!(q.items[0].text, "b");
+    }
+
+    #[test]
+    fn a_result_that_comes_long_after_a_stop_sends_nothing() {
+        // Claude: the Stop wait ran out and marked the chat idle, then the turn's end came.
+        let (mut q, mut t) = (WaitQueue::default(), ChatThread::new());
+        t.add_user_message("go", 0, 0);
+        push(&mut q, "a");
+        q.hold();
+        for e in [IDLE, turn_end(), IDLE] {
+            assert_eq!(hear(&mut q, &mut t, e), None);
+        }
+        assert_eq!(q.items.len(), 1);
+    }
+
+    #[test]
+    fn a_rewound_or_new_conversation_keeps_the_rows_but_never_sends_them() {
+        let mut q = WaitQueue::default();
+        push(&mut q, "a");
+        q.hold();
+        let mut t = ChatThread::new();
+        t.add_user_message("fresh", 0, 0);
+        hear(&mut q, &mut t, turn_end());
+        assert_eq!(hear(&mut q, &mut t, IDLE), None);
+        assert!(!q.is_empty());
+    }
+
+    #[test]
+    fn a_refused_start_keeps_the_rest_of_the_queue() {
+        let (mut q, mut t) = (WaitQueue::default(), ChatThread::new());
+        t.add_user_message("go", 0, 0);
+        push(&mut q, "a");
+        push(&mut q, "b");
+        hear(&mut q, &mut t, turn_end());
+        assert_eq!(hear(&mut q, &mut t, IDLE).as_deref(), Some("a"));
+        // Codex's `turn/start` refused: an error and idle, no turn end.
+        let refused = ChatEvent::Notice {
+            level: NoticeLevel::Error,
+            text: "no".into(),
+        };
+        hear(&mut q, &mut t, refused);
+        assert_eq!(hear(&mut q, &mut t, IDLE), None);
+        assert_eq!(q.items.len(), 1);
     }
 }
