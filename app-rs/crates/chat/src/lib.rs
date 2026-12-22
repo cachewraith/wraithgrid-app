@@ -24,6 +24,7 @@ pub mod files;
 mod json;
 pub mod pace;
 pub mod present;
+pub mod qwen;
 pub mod session;
 pub mod slash;
 mod text;
@@ -39,6 +40,7 @@ pub use codex::{
     describe_codex_item, parse_codex_models, parse_codex_skills, CodexAdapter, CodexSkill,
 };
 pub use json::now_ms;
+pub use qwen::QwenAdapter;
 pub use session::{ChatLaunch, ChatSession, StartError, TurnState};
 pub use text::locale_cmp;
 pub use thread::{ChatItem, ChatStatus, ChatThread, ItemLevel, Thread, ToolApproval, ToolItem};

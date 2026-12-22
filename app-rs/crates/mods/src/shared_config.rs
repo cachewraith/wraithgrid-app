@@ -97,9 +97,21 @@ const COPILOT: ShareSpec = ShareSpec {
     ],
 };
 
+const QWEN: ShareSpec = ShareSpec {
+    home: ".qwen",
+    sub: "",
+    items: &[
+        file("QWEN.md", ""),
+        dir("commands"),
+        dir("skills"),
+        dir("agents"),
+    ],
+};
+
 /// What each CLI shares across its accounts. claude and codex are checked against the real
 /// CLIs (codex 0.164 reads $CODEX_HOME/AGENTS.md, skills and prompts); gemini and copilot
-/// follow their docs (GEMINI_CLI_HOME/.gemini, COPILOT_HOME). CLIs without a per-account
+/// follow their docs (GEMINI_CLI_HOME/.gemini, COPILOT_HOME); qwen 0.30.6 reads its four
+/// from $QWEN_HOME. CLIs without a per-account
 /// config dir (agy, opencode) already share one home; cursor has no documented global file.
 pub fn share_spec(cli: &str) -> Option<&'static ShareSpec> {
     match cli {
@@ -107,6 +119,7 @@ pub fn share_spec(cli: &str) -> Option<&'static ShareSpec> {
         "codex" => Some(&CODEX),
         "gemini" => Some(&GEMINI),
         "copilot" => Some(&COPILOT),
+        "qwen" => Some(&QWEN),
         _ => None,
     }
 }

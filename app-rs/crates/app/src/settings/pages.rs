@@ -434,7 +434,7 @@ pub(crate) const PAGES: &[Page] = &[
         sections: &[
             sec(None, &[
                 hand("claude binary", Hand::ClaudeBinary, "path override"),
-                hand("Other agent CLIs", Hand::CliPaths, "codex gemini agy opencode cursor copilot path"),
+                hand("Other agent CLIs", Hand::CliPaths, "codex gemini agy opencode cursor copilot qwen path"),
                 hand("Extra arguments for chats", Hand::CliArgs, "flags options launch args claude codex agy"),
                 hand("Shared instructions and skills", Hand::Shared, "CLAUDE.md AGENTS.md brain"),
             ]),

@@ -17,6 +17,7 @@ str_enum!(
         Opencode = "opencode",
         Cursor = "cursor",
         Copilot = "copilot",
+        Qwen = "qwen",
     }
 );
 
@@ -68,6 +69,8 @@ const CLAUDE_APPROVAL: &str =
     r"Do you want to (?:proceed|make this edit|create|allow|run)[^\n]{0,160}\?";
 const GEMINI_APPROVAL: &str = r"(?:Allow execution|Apply this change|Do you want to proceed|Allow (?:once|always))[^\n]{0,160}\?";
 const CODEX_APPROVAL: &str = r"(?:Would you like to (?:run|make|apply)|Allow command|Approve)[^\n]{0,160}\?|\[y/N\]|Yes, proceed";
+// qwen 0.30.6's dialogs; the spinner line is under every one of them, questions included.
+const QWEN_APPROVAL: &str = r"Waiting for user confirmation|Yes, allow once|Apply this change\?|Allow execution of[^\n]{0,160}\?";
 const GENERIC_APPROVAL: &str = r"(?:Do you want to (?:proceed|run|allow|apply)|Allow (?:this|command|execution)|Run this command)[^\n]{0,160}\?|\[y/N\]";
 
 static CLAUDE: AgentCliSpec = AgentCliSpec {
@@ -178,6 +181,22 @@ static COPILOT: AgentCliSpec = AgentCliSpec {
     note: "Panes run copilot with COPILOT_HOME set to this config dir. Copilot may keep its GitHub token in the system keychain, so accounts may share one login; use /login in a pane to check.",
 };
 
+static QWEN: AgentCliSpec = AgentCliSpec {
+    provider_label: "Qwen",
+    label: "Qwen Code",
+    bin: "qwen",
+    // Moves all of ~/.qwen, the sign-in included (checked, 0.30.6).
+    config_dir_var: Some("QWEN_HOME"),
+    sign_in: SignIn::Dir,
+    image_paste: ImagePaste::AtPath,
+    new_line: Some("\x1b\r"),
+    resume_args: Some(&["--continue"]),
+    approval: QWEN_APPROVAL,
+    chat: true,
+    reports_limits: false,
+    note: "Panes run qwen with QWEN_HOME set to this config dir; sign in there with /auth. API keys in your environment, ~/.env or ~/.qwen/.env still apply to every account.",
+};
+
 impl AgentCli {
     pub fn spec(self) -> &'static AgentCliSpec {
         match self {
@@ -188,6 +207,7 @@ impl AgentCli {
             AgentCli::Opencode => &OPENCODE,
             AgentCli::Cursor => &CURSOR,
             AgentCli::Copilot => &COPILOT,
+            AgentCli::Qwen => &QWEN,
         }
     }
 
@@ -299,12 +319,23 @@ mod tests {
             .is_match("Do you want to proceed with this?"));
         assert!(AgentCli::Codex.approval_regex().is_match("continue? [y/N]"));
         assert!(!AgentCli::Claude.approval_regex().is_match("hello"));
+        // Lines of qwen 0.30.6's own dialogs, and its idle footer.
+        let qwen = AgentCli::Qwen.approval_regex();
+        for line in [
+            "Allow execution of: 'touch'?",
+            "Apply this change?",
+            "⠏ Waiting for user confirmation...",
+        ] {
+            assert!(qwen.is_match(line), "{line}");
+        }
+        assert!(!qwen.is_match("⏸ Ask permissions (shift + tab to cycle)"));
     }
 
     #[test]
     fn config_dir_vars_are_unique() {
         let vars = config_dir_vars();
         assert!(vars.contains(&"CLAUDE_CONFIG_DIR") && vars.contains(&"CODEX_HOME"));
-        assert_eq!(vars.len(), 5);
+        assert!(vars.contains(&"QWEN_HOME"));
+        assert_eq!(vars.len(), 6);
     }
 }
