@@ -99,6 +99,14 @@ pub struct QwenAdapter {
     models_id: String,
     /// Mode switches not answered yet.
     mode_reqs: HashMap<String, ChatMode>,
+    /// The mode qwen last said is in force.
+    mode: ChatMode,
+    /// Between a turn's `system/init` and its `result`.
+    turn_live: bool,
+    /// Stop was asked before the turn began: qwen acknowledges it and runs the turn anyway.
+    stop_pending: bool,
+    /// A message went in: an `init` from here on begins a turn that will end.
+    sent: bool,
     /// The questions of each pending `ask_user_question`: qwen wants answers by position.
     questions: HashMap<String, Vec<String>>,
     /// The current message arrives as deltas, so its full copies are left out.
@@ -125,6 +133,10 @@ impl QwenAdapter {
             seq: 0,
             models_id: String::new(),
             mode_reqs: HashMap::new(),
+            mode: ChatMode::Default,
+            turn_live: false,
+            stop_pending: false,
+            sent: false,
             questions: HashMap::new(),
             streaming: false,
             block: 0,
@@ -188,6 +200,8 @@ impl QwenAdapter {
     /// The `result` line in claude's shape; true when the user stopped the turn.
     fn result(&mut self, msg: &mut Value) -> bool {
         self.streaming = false;
+        self.turn_live = false;
+        self.stop_pending = false;
         let turn = std::mem::take(&mut self.turn);
         msg["usage"] = json!({
             "input_tokens": turn.input,
@@ -232,14 +246,16 @@ impl QwenAdapter {
         let r = get(msg, "response");
         let id = s(r, "request_id");
         if let Some(mode) = self.mode_reqs.remove(id) {
-            out.events.push(if s(r, "subtype") == "success" {
-                ChatEvent::Mode { mode }
+            if s(r, "subtype") == "success" {
+                self.mode = mode;
             } else {
-                ChatEvent::Notice {
+                out.events.push(ChatEvent::Notice {
                     level: NoticeLevel::Error,
                     text: format!("Couldn't change mode: {}", s(r, "error")),
-                }
-            });
+                });
+            }
+            // The mode in force: the new one, or the one the view must go back to.
+            out.events.push(ChatEvent::Mode { mode: self.mode });
             return true;
         }
         if id != self.models_id || s(r, "subtype") != "success" {
@@ -279,7 +295,11 @@ impl ChatAdapter for QwenAdapter {
 
     fn args(&mut self, o: &ArgsOptions) -> Vec<String> {
         // Always named: without it qwen starts in its own setting, which can be `auto`.
-        let mode = qwen_mode(o.mode.unwrap_or(ChatMode::Default));
+        self.mode = o
+            .mode
+            .filter(|m| QWEN_MODES.contains(m))
+            .unwrap_or(ChatMode::Default);
+        let mode = qwen_mode(self.mode);
         let mut args: Vec<String> = [
             "--input-format",
             "stream-json",
@@ -336,7 +356,14 @@ impl ChatAdapter for QwenAdapter {
             .map(|f| at_ref(&f.to_string_lossy(), cfg!(windows)))
             .collect::<Vec<_>>()
             .join(" ");
-        let memory = self.memory.take().unwrap_or_default();
+        self.stop_pending = false;
+        self.sent = true;
+        // A slash command must lead its message; the memory waits for the next one.
+        let memory = if text.trim_start().starts_with('/') {
+            String::new()
+        } else {
+            self.memory.take().unwrap_or_default()
+        };
         let content = [memory.as_str(), text, refs.as_str()]
             .into_iter()
             .filter(|x| !x.is_empty())
@@ -346,6 +373,7 @@ impl ChatAdapter for QwenAdapter {
     }
 
     fn interrupt(&mut self) -> Option<Value> {
+        self.stop_pending = !self.turn_live;
         self.inner.interrupt()
     }
 
@@ -387,14 +415,21 @@ impl ChatAdapter for QwenAdapter {
         let mut msg = msg.clone();
         let sub_agent = !get(&msg, "parent_tool_use_id").is_null();
         let mut stopped = false;
+        let (mut init, mut answering) = (false, false);
         match s(&msg, "type") {
             "system" if s(&msg, "subtype") == "init" => {
                 self.model = s(&msg, "model").to_string();
                 if let Some(mode) = mode_of(s(&msg, "permission_mode")) {
+                    self.mode = mode;
                     msg["permissionMode"] = mode.as_str().into();
                 }
+                self.turn_live = true;
+                init = true;
             }
-            "stream_event" if !sub_agent => self.stream_event(&mut msg),
+            "stream_event" if !sub_agent => {
+                answering = s(get(&msg, "event"), "type") == "message_start";
+                self.stream_event(&mut msg);
+            }
             "assistant" if !sub_agent => self.assistant(&mut msg),
             "result" => stopped = self.result(&mut msg),
             "control_request" => self.control_request(&mut msg),
@@ -421,7 +456,20 @@ impl ChatAdapter for QwenAdapter {
             }
             _ => {}
         }
+        let system = s(&msg, "type") == "system";
         let mut out = self.inner.decode(&msg);
+        // qwen sends one `init` as each turn begins, its own included (a `monitor` event):
+        // that, not a task's notice, is what makes the chat busy. Before our first message an
+        // `init` waits for the model's answer, so one with no turn after it leaves us idle.
+        if system {
+            out.events.retain(|e| !matches!(e, ChatEvent::Busy { .. }));
+        }
+        if (init && self.sent) || (answering && !self.sent) {
+            out.events.push(ChatEvent::Busy { busy: true });
+        }
+        if init && std::mem::take(&mut self.stop_pending) {
+            out.replies.extend(self.inner.interrupt());
+        }
         for e in &mut out.events {
             // qwen reports tokens, never money.
             if let ChatEvent::TurnEnd { usage, .. } = e {
@@ -461,6 +509,83 @@ mod tests {
         }
         assert_eq!(qwen_mode(ChatMode::DontAsk), "default");
         assert!(QwenAdapter::new().set_mode(ChatMode::DontAsk).is_none());
+    }
+
+    const INIT: &str =
+        r#"{"type":"system","subtype":"init","session_id":"s1","permission_mode":"default"}"#;
+
+    fn busy(out: &Decoded) -> bool {
+        out.events.contains(&ChatEvent::Busy { busy: true })
+    }
+
+    #[test]
+    fn every_turn_begins_busy() {
+        let mut a = QwenAdapter::new();
+        a.user("hello", &[]);
+        assert!(busy(&a.decode_line(INIT)));
+        a.decode_line(r#"{"type":"result","subtype":"success"}"#);
+        // One qwen started itself.
+        assert!(busy(&a.decode_line(INIT)));
+    }
+
+    #[test]
+    fn an_init_before_any_message_is_busy_only_once_the_model_answers() {
+        let mut a = QwenAdapter::new();
+        assert!(!busy(&a.decode_line(INIT)));
+        // A `SessionStart` hook's own turn.
+        let start = r#"{"type":"stream_event","event":{"type":"message_start"}}"#;
+        assert!(busy(&a.decode_line(start)));
+    }
+
+    #[test]
+    fn a_stop_before_the_turn_begins_is_sent_again_when_it_does() {
+        let mut a = QwenAdapter::new();
+        a.user("hello", &[]);
+        a.interrupt();
+        let out = a.decode_line(INIT);
+        assert_eq!(out.replies.len(), 1);
+        assert_eq!(out.replies[0]["request"]["subtype"], "interrupt");
+        // Once: and a Stop during a turn needs no second one.
+        a.interrupt();
+        assert!(a.decode_line(INIT).replies.is_empty());
+    }
+
+    #[test]
+    fn a_new_message_drops_an_earlier_stop() {
+        let mut a = QwenAdapter::new();
+        a.interrupt();
+        a.user("again", &[]);
+        assert!(a.decode_line(INIT).replies.is_empty());
+    }
+
+    #[test]
+    fn a_refused_mode_switch_goes_back_to_the_one_in_force() {
+        let mut a = QwenAdapter::new();
+        a.args(&ArgsOptions {
+            mode: Some(ChatMode::Plan),
+            ..ArgsOptions::default()
+        });
+        let line = a.set_mode(ChatMode::BypassPermissions).unwrap();
+        let out = a.decode(&json!({ "type": "control_response", "response": {
+            "subtype": "error", "request_id": line["request_id"], "error": "not trusted" } }));
+        assert_eq!(
+            out.events.last(),
+            Some(&ChatEvent::Mode {
+                mode: ChatMode::Plan
+            })
+        );
+    }
+
+    #[test]
+    fn a_slash_command_goes_bare_and_the_memory_after_it() {
+        let mut a = QwenAdapter::new();
+        a.args(&ArgsOptions {
+            memory: Some("remember this".into()),
+            ..ArgsOptions::default()
+        });
+        let mut content = |t| a.user(t, &[]).unwrap()["message"]["content"].clone();
+        assert_eq!(content("/compress"), "/compress");
+        assert_eq!(content("hi"), "remember this\n\nhi");
     }
 
     #[test]
