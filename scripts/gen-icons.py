@@ -7,7 +7,7 @@
   of Material Symbols) and `mit` (Material Icon Theme without its `folder-*` icons).
 
 The Iconify sets are pinned npm packages, downloaded from the npm registry into a temporary
-folder; the Codex mark is the vendored scripts/provider-logo-chatgpt.svg. Edit the lists below,
+folder; the Codex and Qwen marks are vendored in scripts/ (provider-logo-*.svg). Edit the lists below,
 then run `python3 scripts/gen-icons.py` from anywhere. Output: compact JSON, keys sorted, no
 final newline (the files as the app has bundled them since 2.17).
 """
@@ -86,10 +86,11 @@ def main() -> None:
         providers[cli] = {"width": s.get("width", 16), "height": s.get("height", 16),
                           **s["icons"][name]}
     providers["cursor"]["body"] = providers["cursor"]["body"].replace("#555", "currentColor")
-    # ChatGPT's monochrome knot identifies Codex accounts (Simple Icons, CC0).
-    svg = (ROOT / "scripts/provider-logo-chatgpt.svg").read_text(encoding="utf-8")
-    path = re.search(r"<path[^>]*/>", svg).group(0)
-    providers["codex"] = {"width": 24, "height": 24,
+    # Monochrome marks from Simple Icons (CC0): ChatGPT's knot identifies Codex accounts.
+    for cli, file in [("codex", "chatgpt"), ("qwen", "qwen")]:
+        svg = (ROOT / f"scripts/provider-logo-{file}.svg").read_text(encoding="utf-8")
+        path = re.search(r"<path[^>]*/>", svg).group(0)
+        providers[cli] = {"width": 24, "height": 24,
                           "body": path.replace("<path ", '<path fill="currentColor" ', 1)}
     write("provider-logos.json", providers)
 

@@ -15,8 +15,8 @@ use crate::types::{
 };
 
 /// The CLIs a handoff can name (`AGENT_CLIS` of `src/shared/agent-clis.ts`).
-pub const AGENT_CLIS: [&str; 7] = [
-    "claude", "gemini", "agy", "codex", "opencode", "cursor", "copilot",
+pub const AGENT_CLIS: [&str; 8] = [
+    "claude", "gemini", "agy", "codex", "opencode", "cursor", "copilot", "qwen",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

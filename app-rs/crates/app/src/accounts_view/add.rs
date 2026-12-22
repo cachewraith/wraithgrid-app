@@ -100,6 +100,7 @@ fn home_dir_of(cli: AgentCli) -> Option<&'static str> {
     match cli {
         AgentCli::Claude => Some(".claude"),
         AgentCli::Codex => Some(".codex"),
+        AgentCli::Qwen => Some(".qwen"),
         _ => None,
     }
 }
@@ -131,7 +132,7 @@ fn is_account_dir(config: &Config, dir: &str) -> bool {
 }
 
 impl AddDialog {
-    /// The login in `~/.claude` (or `~/.codex`) to offer, when it exists and is no account yet.
+    /// The login in `~/.claude` (or `~/.codex`, `~/.qwen`) to offer, when it exists and is no account yet.
     fn home_login(&self, config: &Config) -> Option<String> {
         let d = home_dir_of(self.cli)?;
         let dir = format!("~/{d}");
@@ -151,7 +152,7 @@ impl AddDialog {
 impl AccountsView {
     pub(super) fn open_add(&mut self, import: bool, window: &mut Window, cx: &mut Context<Self>) {
         let home = wraithgrid_core::paths::home_dir();
-        let home_dirs = [".claude", ".codex"]
+        let home_dirs = [".claude", ".codex", ".qwen"]
             .into_iter()
             .filter(|d| home.join(d).is_dir())
             .map(String::from)

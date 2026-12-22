@@ -4,7 +4,7 @@
 
 # Wraithgrid
 
-**Run many agent CLI sessions (`claude`, `gemini`, `agy`, `codex`, `opencode`, `cursor-agent`, `copilot`) side by side, each with its own account and project folder, as a chat or a terminal.**
+**Run many agent CLI sessions (`claude`, `gemini`, `agy`, `codex`, `opencode`, `cursor-agent`, `copilot`, `qwen`) side by side, each with its own account and project folder, as a chat or a terminal.**
 
 [![Latest release](https://img.shields.io/github/v/release/cachewraith/wraithgrid?style=flat-square&color=7c5cff)](https://github.com/cachewraith/wraithgrid/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/cachewraith/wraithgrid/build.yml?branch=main&style=flat-square&label=build)](https://github.com/cachewraith/wraithgrid/actions/workflows/build.yml)
@@ -30,7 +30,8 @@ same time in one window.
 
 It runs the official CLIs as-is, pointing each pane at its account's folder through the CLI's
 own variable: `CLAUDE_CONFIG_DIR` (Claude Code), `GEMINI_CLI_HOME` (Gemini CLI), `CODEX_HOME`
-(Codex), `CURSOR_CONFIG_DIR` (Cursor Agent) or `COPILOT_HOME` (Copilot CLI). Claude and Gemini
+(Codex), `CURSOR_CONFIG_DIR` (Cursor Agent), `COPILOT_HOME` (Copilot CLI) or `QWEN_HOME` (Qwen
+Code). Claude, Gemini and Qwen
 accounts each keep their own login, settings and history. Codex, Cursor and Copilot keep their
 settings and history per account, but may keep the sign-in in the system keyring, so their
 accounts can end up sharing one login. Antigravity (`agy`) and opencode have no per-account
@@ -48,7 +49,7 @@ the official CLI does the work, with the same account, folder, CLAUDE.md, skills
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Many accounts at once**       | Personal, work and client accounts run side by side, each with its own login, settings and history.                                                                                                                                                                                                                                                                                              |
 | **Chat or terminal**            | `claude` panes open as a chat: streamed answers, tool cards and diffs, Allow/Deny approvals, model, effort and mode pickers, `/` skills, attached files. Switch any pane to its terminal.                                                                                                                                                                                                        |
-| **Seven agent CLIs**            | Each account runs Claude Code, Gemini CLI, Antigravity CLI, Codex, opencode, Cursor Agent or Copilot CLI; mix them in one grid.                                                                                                                                                                                                                                                                  |
+| **Eight agent CLIs**            | Each account runs Claude Code, Gemini CLI, Antigravity CLI, Codex, opencode, Cursor Agent, Copilot CLI or Qwen Code; mix them in one grid.                                                                                                                                                                                                                                                      |
 | **Paste screenshots**           | `Ctrl+V` in a pane pastes a clipboard image, even a Wayland screenshot: it is saved to a temp file and attached by path.                                                                                                                                                                                                                                                                         |
 | **Flexible layouts**            | 1, 2 side by side, 2×2 or 3 columns. Drag dividers to resize, drag headers to swap, zoom any pane.                                                                                                                                                                                                                                                                                               |
 | **Projects**                    | A project is a folder plus an account: its chats, their History (search, resume, delete) and its panes. Switch with `Ctrl+Shift+1…9`.                                                                                                                                                                                                                                                            |
@@ -137,8 +138,8 @@ curl -fsSL https://raw.githubusercontent.com/cachewraith/wraithgrid/main/scripts
 > finds it on your `PATH` (including the native installer's `~/.local/bin` and npm's global
 > folder). You can also set its path in **Settings**.
 >
-> For other accounts, install that CLI (`gemini`, `agy`, `codex`, `opencode`, `cursor-agent` or
-> `copilot`); they are found on your `PATH`, or set a path in **Settings → Other agent CLIs**.
+> For other accounts, install that CLI (`gemini`, `agy`, `codex`, `opencode`, `cursor-agent`,
+> `copilot` or `qwen`); they are found on your `PATH`, or set a path in **Settings → Other agent CLIs**.
 
 <details>
 <summary><b>Platform notes</b>: macOS, tiling compositors, launchers, AppImage, Windows</summary>
@@ -183,7 +184,8 @@ curl -fsSL https://raw.githubusercontent.com/cachewraith/wraithgrid/main/scripts
 
 1. **Add accounts.** Open **Accounts** (sidebar, **Manage**).
    - **Add account** creates `~/.wraithgrid/accounts/<name>` for a fresh login. Pick its
-     **CLI**: Claude Code, Gemini CLI, Antigravity CLI, Codex, opencode, Cursor Agent or Copilot CLI.
+     **CLI**: Claude Code, Gemini CLI, Antigravity CLI, Codex, opencode, Cursor Agent, Copilot CLI
+     or Qwen Code.
    - **Import ~/.claude** points an account at an existing config dir so you keep that login.
      Nothing is copied.
 2. **Sign in.** Press **Login** on a claude account: a dialog runs claude's own sign-in in

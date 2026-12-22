@@ -13,6 +13,7 @@ pub fn pref_key(cli: &str) -> Option<&'static str> {
         "claude" => Some("cliArgsClaude"),
         "codex" => Some("cliArgsCodex"),
         "agy" => Some("cliArgsAgy"),
+        "qwen" => Some("cliArgsQwen"),
         _ => None,
     }
 }
@@ -63,8 +64,50 @@ fn denied(cli: &str) -> &'static [(&'static str, bool)] {
             ("-c", false),
             ("--continue", false),
         ],
+        "qwen" => &[
+            ("--input-format", true),
+            ("--output-format", true),
+            ("-o", true),
+            ("--approval-mode", true),
+            ("--resume", true),
+            ("-r", true),
+            ("--session-id", true),
+            ("--model", true),
+            ("-m", true),
+            ("--prompt", true),
+            ("-p", true),
+            ("--prompt-interactive", true),
+            ("-i", true),
+            ("--input-file", true),
+            ("--json-file", true),
+            ("--json-fd", true),
+            ("--yolo", false),
+            ("-y", false),
+            ("--continue", false),
+            ("-c", false),
+            ("--fork-session", false),
+            ("--include-partial-messages", false),
+            ("--chat-recording", true),
+            ("--no-chat-recording", false),
+            ("--acp", false),
+        ],
         _ => &[],
     }
+}
+
+/// qwen (yargs) also takes a long flag in camel case (`--approvalMode`): as its dashed name.
+fn dashed(name: &str) -> String {
+    let long = name.starts_with("--");
+    let mut out = String::with_capacity(name.len() + 4);
+    for c in name.chars() {
+        if long && c.is_ascii_uppercase() {
+            out.push('-');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// The line as argv items; an unclosed quote is an error.
@@ -162,7 +205,10 @@ pub fn extra_args(
             break;
         }
         let name = a.starts_with('-').then(|| a.split('=').next().unwrap_or(a));
-        let hit = name.and_then(|n| deny.iter().find(|(f, _)| *f == n));
+        let hit = name.and_then(|n| {
+            let n = if cli == "qwen" { dashed(n) } else { n.into() };
+            deny.iter().find(|(f, _)| *f == n)
+        });
         let cluster = hit.is_none()
             && !a.contains('=')
             && name.is_some_and(|n| {
@@ -245,6 +291,16 @@ mod tests {
             l.command_args(&mut *b).last().map(String::as_str),
             Some("--allow-dangerously-skip-permissions")
         );
+    }
+
+    #[test]
+    fn qwen_keeps_the_flags_the_chat_sets() {
+        let line =
+            "--approval-mode yolo --approvalMode=yolo -y --yolo -o json -p hi --resume x --no-chat-recording --debug";
+        let (args, dropped) = extra_args("qwen", line, false).unwrap();
+        assert_eq!(args, ["--debug"]);
+        assert_eq!(dropped.len(), 8);
+        assert_eq!(pref_key("qwen"), Some("cliArgsQwen"));
     }
 
     #[test]

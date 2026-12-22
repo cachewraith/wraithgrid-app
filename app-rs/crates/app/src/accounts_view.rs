@@ -222,6 +222,9 @@ fn shared_note(cli: AgentCli) -> Option<&'static str> {
         AgentCli::Copilot => {
             Some("Shares instructions, agents and skills with your other Copilot accounts.")
         }
+        AgentCli::Qwen => {
+            Some("Shares QWEN.md, commands, skills and agents with your other Qwen Code accounts.")
+        }
         _ => None,
     }
 }

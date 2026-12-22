@@ -40,8 +40,8 @@ pub(super) struct AccountPicker {
     _sub: Subscription,
 }
 
-const ORDER: [&str; 7] = [
-    "claude", "codex", "agy", "gemini", "cursor", "copilot", "opencode",
+const ORDER: [&str; 8] = [
+    "claude", "codex", "agy", "gemini", "cursor", "copilot", "opencode", "qwen",
 ];
 
 fn provider(cli: &str) -> &'static str {
