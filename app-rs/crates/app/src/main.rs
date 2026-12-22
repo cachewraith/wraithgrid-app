@@ -77,7 +77,7 @@ use wraithgrid_core::host::paths::current_host_paths;
 use runtime::{electron_running, pane_host, resolve_path_in_background, Router};
 use shell::Shell;
 
-/// The app's id: the macOS bundle's and the Linux desktop entry's.
+/// The app's id: the macOS bundle's and the Windows installer's `APP_ID`.
 const APP_ID: &str = "dev.cachewraith.wraithgrid";
 /// Windows' AppUserModelID is the 2.16 app's, which installed and pinned shortcuts carry
 /// (packaging/windows/wraithgrid.nsi): another one gives a second taskbar icon (#268).

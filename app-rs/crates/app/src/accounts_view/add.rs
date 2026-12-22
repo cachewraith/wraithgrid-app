@@ -113,7 +113,7 @@ fn sign_in_note(cli: AgentCli) -> &'static str {
 fn sign_in_hint(cli: AgentCli) -> Option<&'static str> {
     (cli == AgentCli::Agy).then_some(
         "If agy isn't signed in yet, open a terminal pane for this account: it asks you to \
-         sign in with Google there, inside Wraithgrid.",
+         sign in with Google there, and may open your browser for it.",
     )
 }
 
