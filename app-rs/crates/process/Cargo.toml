@@ -1,0 +1,9 @@
+[package]
+name = "wraithgrid-process"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "How background programs are started, so Windows opens no console window for them (#269)"
+
+[dependencies]

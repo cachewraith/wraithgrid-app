@@ -663,7 +663,7 @@ fn signal(sh: &Shared, force: bool) {
     #[cfg(not(unix))]
     {
         if force {
-            let _ = Command::new("taskkill")
+            let _ = wraithgrid_process::background("taskkill")
                 .args(["/PID", &sh.pid.to_string(), "/T", "/F"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -806,7 +806,7 @@ fn run_capped(
     cwd: &Path,
     env: &BTreeMap<String, String>,
 ) -> Option<String> {
-    let mut child = Command::new(program)
+    let mut child = wraithgrid_process::background(program)
         .args(args)
         .current_dir(cwd)
         .env_clear()

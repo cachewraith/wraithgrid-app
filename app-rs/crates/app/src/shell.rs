@@ -1976,7 +1976,7 @@ impl Shell {
                                     os: Os::current(),
                                 },
                             );
-                            let o = std::process::Command::new(program)
+                            let o = wraithgrid_process::background(program)
                                 .args(flow.status)
                                 .current_dir(&home)
                                 .env_clear()

@@ -9862,6 +9862,7 @@ dependencies = [
  "wraithgrid-docs",
  "wraithgrid-git",
  "wraithgrid-mods",
+ "wraithgrid-process",
  "wraithgrid-relay",
  "wraithgrid-remote",
  "wraithgrid-schedule",
@@ -9882,6 +9883,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "wraithgrid-process",
 ]
 
 [[package]]
@@ -9895,6 +9897,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "ureq",
+ "wraithgrid-process",
 ]
 
 [[package]]
@@ -9910,6 +9913,7 @@ dependencies = [
  "sha2 0.11.1",
  "tokio",
  "ureq",
+ "wraithgrid-process",
 ]
 
 [[package]]
@@ -9949,10 +9953,15 @@ dependencies = [
  "tempfile",
  "ureq",
  "url",
+ "wraithgrid-process",
 ]
 
 [[package]]
 name = "wraithgrid-pe-imports"
+version = "0.1.0"
+
+[[package]]
+name = "wraithgrid-process"
 version = "0.1.0"
 
 [[package]]

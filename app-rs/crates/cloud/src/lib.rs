@@ -104,7 +104,7 @@ pub fn device_name() -> String {
     let from_env = std::env::var("COMPUTERNAME").ok();
     let from_proc = || std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
     let from_cmd = || {
-        std::process::Command::new("hostname")
+        wraithgrid_process::background("hostname")
             .output()
             .ok()
             .filter(|o| o.status.success())
