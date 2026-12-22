@@ -269,13 +269,13 @@ impl ChatView {
                 ChatItem::Thinking { id, text } => (!text.trim().is_empty()
                     && super::prefs::get().thinking_view != "hidden")
                     .then(|| self.thinking(ix, id, text, cx)),
-                ChatItem::Tool(t) => Some(match super::plan::plan_of(t) {
-                    Some(plan) => {
-                        let live = self.plan.rows.get(ix).is_some_and(|r| r.current);
-                        self.plan_card(ix, t, &plan, live, cx)
-                    }
-                    None => super::cards::tool_card(self, ix, t, busy, cx),
-                }),
+                ChatItem::Tool(t) => {
+                    let live = self.plan.rows.get(ix).is_some_and(|r| r.current);
+                    Some(match super::plan::plan_of(t) {
+                        Some(plan) => self.plan_card(ix, t, &plan, live, cx),
+                        None => super::cards::tool_card(self, ix, t, live, cx),
+                    })
+                }
                 ChatItem::Notice { level, text, .. } => Some(self.notice(ix, *level, text, cx)),
                 ChatItem::Turn {
                     cost_usd,

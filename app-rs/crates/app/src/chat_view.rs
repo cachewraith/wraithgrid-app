@@ -52,6 +52,7 @@ mod box_fold;
 mod cards;
 pub(crate) use cards::step_verb;
 pub(crate) use ic::tool_icon;
+pub(crate) use steps::in_running_turn;
 mod denied;
 mod drafts;
 mod export;
@@ -1592,6 +1593,18 @@ impl ChatView {
         if let Some(s) = self.session.take() {
             s.stop();
         }
+    }
+
+    /// The chat is closed: a turn that runs ends here, which its saved view says when the close
+    /// is undone.
+    pub fn close(&mut self) {
+        if self.thread.busy {
+            for e in wraithgrid_chat::interrupted_events() {
+                self.thread.update(&e, now_ms());
+            }
+        }
+        self.save();
+        self.stop_session();
     }
 
     /// The Running page's Stop: as [`Self::stop_session`], and its turn ends here, since the

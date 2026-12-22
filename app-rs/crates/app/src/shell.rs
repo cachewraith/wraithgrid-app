@@ -3446,10 +3446,7 @@ impl Shell {
         // Dropping the view stops its dev server.
         self.previews.remove(pane_id);
         if let Some(chat) = self.chats.remove(pane_id) {
-            chat.update(cx, |c, _| {
-                c.save();
-                c.stop_session();
-            });
+            chat.update(cx, |c, _| c.close());
         }
         let views = wraithgrid_core::paths::current_user_data_dir().join("chats");
         let mut forget: Vec<String> = vec![];

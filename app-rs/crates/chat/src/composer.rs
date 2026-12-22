@@ -137,7 +137,13 @@ pub fn waits_its_turn(mode: &str, cli: &str, busy: bool, waiting: usize) -> bool
     if !busy || waiting >= QUEUE_MAX {
         return false;
     }
-    mode == "queue" || !STEERS.contains(&cli)
+    mode == "queue" || !joins_turn(cli)
+}
+
+/// Whether a message sent while `cli` works joins the running turn; for the others Send now has
+/// to wait: a Stop would lose the message.
+pub fn joins_turn(cli: &str) -> bool {
+    STEERS.contains(&cli)
 }
 
 /// A turn that failed (a limit, a crash) leaves the waiting messages to the user: sending on

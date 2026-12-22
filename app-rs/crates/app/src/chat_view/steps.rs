@@ -242,17 +242,27 @@ pub fn tool_hidden(t: &ToolItem, state: ToolState, mode: ToolCalls) -> bool {
     !matches!(state, ToolState::Waiting | ToolState::Error)
 }
 
-pub fn plan_steps(items: &[ChatItem], o: &PlanOptions) -> StepPlan {
+/// Whether the item at an index belongs to the turn now running: one an earlier turn left
+/// unfinished (a Stop) doesn't.
+pub(crate) fn in_running_turn(
+    items: &[ChatItem],
+    busy: bool,
+    turn_started_at: Option<i64>,
+) -> impl Fn(usize, &ChatItem) -> bool {
     let last_turn = items
         .iter()
         .rposition(|i| matches!(i, ChatItem::Turn { .. }));
-    let current = |i: usize, it: &ChatItem| {
-        let before_turn = match (it, o.turn_started_at) {
+    move |i, it| {
+        let before_turn = match (it, turn_started_at) {
             (ChatItem::Tool(t), Some(s)) => t.at.is_some_and(|at| at < s),
             _ => false,
         };
-        o.busy && last_turn.is_none_or(|t| i > t) && !before_turn
-    };
+        busy && last_turn.is_none_or(|t| i > t) && !before_turn
+    }
+}
+
+pub fn plan_steps(items: &[ChatItem], o: &PlanOptions) -> StepPlan {
+    let current = in_running_turn(items, o.busy, o.turn_started_at);
     let shows = o.tool_calls;
     let hide_all = shows == ToolCalls::HideAll;
     let mut rows: Vec<RowPlan> = items
@@ -736,6 +746,33 @@ mod tests {
         }
         let p = plan_with(&[old], true, |o| o.turn_started_at = Some(100));
         assert!(!p.rows[0].current);
+    }
+
+    #[test]
+    fn a_step_a_stop_left_is_not_live_in_the_next_turn() {
+        let mut t = wraithgrid_chat::ChatThread::new();
+        let step = |id: &str| wraithgrid_chat::ChatEvent::Tool {
+            id: id.into(),
+            name: "run_command".into(),
+            kind: ToolKind::Shell,
+            subtitle: "sleep 9".into(),
+            preview: None,
+        };
+        t.add_user_message("one", 0, 10);
+        t.update(&step("a"), 20);
+        for e in wraithgrid_chat::interrupted_events() {
+            t.update(&e, 30);
+        }
+        t.add_user_message("two", 0, 40);
+        t.update(&step("b"), 50);
+        let live = in_running_turn(&t.items, t.busy, t.turn_started_at);
+        let states: Vec<ToolState> = (t.items.iter().enumerate())
+            .filter_map(|(i, it)| match it {
+                ChatItem::Tool(s) => Some(tool_state(s, live(i, it))),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(states, [ToolState::Stopped, ToolState::Running]);
     }
 
     #[test]

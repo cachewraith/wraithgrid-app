@@ -28,6 +28,7 @@ use super::{ChatSetup, ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
 use crate::page::{btn, Btn};
 use wraithgrid_chat::compose::{quote_of, with_quotes};
+use wraithgrid_chat::composer::{joins_turn, turn_failed, waits_its_turn};
 
 /// A message waiting for the side chat's CLI.
 struct Pending {
@@ -200,14 +201,28 @@ impl SideChat {
         }
         self.restart = false;
         match self.launch(cx) {
-            Ok(()) => {
-                for p in take_unheld(&mut self.pending) {
-                    self.send_with(p.text, p.images, cx);
-                }
-            }
+            Ok(()) => self.send_pending(cx),
             Err(e) => self.error = Some(e),
         }
         cx.notify();
+    }
+
+    /// The messages that wait and weren't held go, unless something skipped waits for a decision
+    /// (#264). For a CLI that takes one a turn, the rest wait again.
+    fn send_pending(&mut self, cx: &mut Context<Self>) {
+        if self.thread.denied.is_empty() {
+            for p in take_unheld(&mut self.pending) {
+                self.send_with(p.text, p.images, cx);
+            }
+        }
+    }
+
+    /// As [`Self::send_pending`], once a turn ended: not after one that failed.
+    fn send_after_turn(&mut self, cx: &mut Context<Self>) {
+        let up = self.session.as_ref().is_some_and(|s| s.is_running());
+        if up && !self.thread.busy && !turn_failed(&self.thread.items) {
+            self.send_pending(cx);
+        }
     }
 
     /// As the chat's own start: agy says what it supports first, then it starts.
@@ -314,6 +329,7 @@ impl SideChat {
         let max = f32::from(self.scroll.max_offset().y);
         let at = -f32::from(self.scroll.offset().y);
         let stuck = max - at <= 40.;
+        let was_busy = self.thread.busy;
         self.thread.update(e, now_ms());
         if let ChatEvent::Denied { .. } = e {
             denied::ask_support(self, cx);
@@ -327,6 +343,8 @@ impl SideChat {
                 self.end();
                 self.start(cx);
             }
+        } else if super::waiting::became_idle(was_busy, &self.thread) {
+            self.send_after_turn(cx);
         }
         cx.notify();
     }
@@ -337,9 +355,16 @@ impl SideChat {
     }
 
     fn send_with(&mut self, text: String, images: Vec<ChatImage>, cx: &mut Context<Self>) {
-        // Not up yet, or being ended by a Stop (#267): sent once the next one is.
-        let Some(session) = (self.session.as_ref()).filter(|s| s.is_running() && !self.restart)
-        else {
+        // Not up yet, or being ended by a Stop (#267): sent once the next one is. A CLI that
+        // takes no message into its turn gets it after that.
+        let waits = self.restart
+            || waits_its_turn(
+                "steer",
+                &self.setup.cli,
+                self.thread.busy,
+                self.pending.len(),
+            );
+        let Some(session) = (self.session.as_ref()).filter(|s| s.is_running() && !waits) else {
             self.pendings += 1;
             self.pending.push(Pending {
                 id: self.pendings,
@@ -370,7 +395,8 @@ impl SideChat {
     /// The queued messages over its box, each with Cancel and Send now, as in the chat.
     fn pending_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         // Send now goes when there is a CLI to take it; a mode change waits for the turn.
-        let ready = self.session.as_ref().is_some_and(|s| s.is_running()) && !self.restart;
+        let up = self.session.as_ref().is_some_and(|s| s.is_running()) && !self.restart;
+        let ready = up && (!self.thread.busy || joins_turn(&self.setup.cli));
         self.pending
             .iter()
             .map(|p| {
@@ -383,6 +409,7 @@ impl SideChat {
                 let when = match p.held || self.error.is_some() {
                     true => "not sent",
                     false if self.thread.busy => "after this turn",
+                    false if up => "not sent",
                     false => "starting",
                 };
                 let cancel = btn(
@@ -723,12 +750,22 @@ impl CardHost for SideChat {
         if full {
             self.setup.mode = Some(ChatMode::BypassPermissions);
         }
+        // Before what waited for the decision.
+        self.pendings += 1;
+        let again = Pending {
+            id: self.pendings,
+            text,
+            images: Vec::new(),
+            held: false,
+        };
+        self.pending.insert(0, again);
+        self.thread.denied.clear();
         self.end();
         self.start(cx);
-        self.send(text, cx);
     }
     fn dismiss_denied(&mut self, cx: &mut Context<Self>) {
         self.thread.denied.clear();
+        self.send_after_turn(cx);
         cx.notify();
     }
     fn card_markdown(
@@ -782,6 +819,7 @@ impl Render for SideChat {
                     .into_any_element(),
             );
         }
+        let live = super::steps::in_running_turn(&items, busy, self.thread.turn_started_at);
         for (ix, it) in items.iter().enumerate() {
             match it {
                 ChatItem::User {
@@ -912,7 +950,7 @@ impl Render for SideChat {
                 }
                 // The chat's own tool card (`ToolCard`): a line that opens, its state, the
                 // question line when Claude asks.
-                ChatItem::Tool(t) => rows.push(cards::tool_card(self, ix, t, busy, cx)),
+                ChatItem::Tool(t) => rows.push(cards::tool_card(self, ix, t, live(ix, it), cx)),
                 ChatItem::Notice { level, text, .. } if *level != ItemLevel::Divider => rows.push(
                     div()
                         .text_size(px(12.5))

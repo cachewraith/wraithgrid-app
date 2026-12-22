@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use wraithgrid_chat::composer::{turn_failed, waits_its_turn};
+use wraithgrid_chat::composer::{joins_turn, turn_failed, waits_its_turn};
 use wraithgrid_chat::{ChatImage, ChatThread};
 
 use super::ChatView;
@@ -170,7 +170,7 @@ impl ChatView {
     /// and Send now.
     pub(super) fn waiting_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let busy = self.thread.busy;
-        let ready = self.exit.is_none();
+        let ready = self.exit.is_none() && (!busy || joins_turn(&self.setup.cli));
         self.waiting
             .items
             .iter()
