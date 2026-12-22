@@ -706,6 +706,9 @@ impl Shell {
             .menu
             .as_ref()
             .is_some_and(|m| m.pane == pane.id);
+        // The fill a selected row, or one with its menu open, keeps. The row's hover goes on
+        // being tracked under it, or a pointer that left meanwhile would leave it lit after.
+        let held = (on || menu_open).then(|| p.tx.opacity(if on { on_a } else { hover_a }));
         let all = if place == ChatPlace::Main { 3 } else { 2 };
         let list_px = self
             .sidebar
@@ -833,22 +836,15 @@ impl Shell {
                     .rounded(z(7.))
                     .text_size(z(if lane { 13. } else { 13.5 }))
                     .text_color(if on { p.tx } else { p.mu })
-                    .when(on, |d| {
-                        d.font_weight(FontWeight::MEDIUM).bg(p.tx.opacity(on_a))
-                    })
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(hover_a)))
+                    .when(on, |d| d.font_weight(FontWeight::MEDIUM))
                     .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
                     .map(|d| {
-                        if on || menu_open {
-                            d
-                        } else {
-                            crate::motion::hover_fill(
-                                d,
-                                format!("side-row-{}", pane.id),
-                                None,
-                                p.tx.opacity(hover_a),
-                            )
-                        }
+                        crate::motion::hover_fill(
+                            d,
+                            format!("side-row-{}", pane.id),
+                            held,
+                            held.unwrap_or(p.tx.opacity(hover_a)),
+                        )
                     })
                     .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 25. + 8.)))
                     .when(focus_in, |d| d.pr(z(shown as f32 * 25. + 8.)))
@@ -886,22 +882,15 @@ impl Shell {
                     .rounded(z(7.))
                     .text_size(z(13.))
                     .text_color(if on { p.tx } else { p.mu })
-                    .when(on, |d| {
-                        d.font_weight(FontWeight::SEMIBOLD).bg(p.tx.opacity(on_a))
-                    })
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(hover_a)))
+                    .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
                     .map(|d| {
-                        if on || menu_open {
-                            d
-                        } else {
-                            crate::motion::hover_fill(
-                                d,
-                                format!("side-row-{}", pane.id),
-                                None,
-                                p.tx.opacity(hover_a),
-                            )
-                        }
+                        crate::motion::hover_fill(
+                            d,
+                            format!("side-row-{}", pane.id),
+                            held,
+                            held.unwrap_or(p.tx.opacity(hover_a)),
+                        )
                     })
                     .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 23. + 9.)))
                     .when(focus_in, |d| d.pr(z(shown as f32 * 23. + 9.)))
@@ -992,19 +981,13 @@ impl Shell {
                 };
                 cards::card_row(row, card, &p)
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-                    .when(on, |d| d.bg(p.tx.opacity(on_a)))
-                    .when(!on && menu_open, |d| d.bg(p.tx.opacity(hover_a)))
                     .map(|d| {
-                        if on || menu_open {
-                            d
-                        } else {
-                            crate::motion::hover_fill(
-                                d,
-                                format!("side-row-{}", pane.id),
-                                None,
-                                p.tx.opacity(hover_a),
-                            )
-                        }
+                        crate::motion::hover_fill(
+                            d,
+                            format!("side-row-{}", pane.id),
+                            held,
+                            held.unwrap_or(p.tx.opacity(hover_a)),
+                        )
                     })
             }
         };
