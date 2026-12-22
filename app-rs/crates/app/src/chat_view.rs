@@ -97,7 +97,6 @@ const SAVE_DELAY: Duration = Duration::from_millis(800);
 #[derive(Clone)]
 pub struct ChatSetup {
     pub cli: String,
-    pub program: Option<PathBuf>,
     pub cwd: PathBuf,
     pub env: std::collections::BTreeMap<String, String>,
     pub config_dir: Option<PathBuf>,
@@ -546,23 +545,11 @@ impl ChatView {
                 self.setup.cli
             )
         })?;
-        // Not found when the view was made (the login-shell PATH may not have been in yet):
-        // look again with the PATH as it is now.
-        if self.setup.program.is_none() {
-            let env = crate::runtime::spawn_env_now();
-            let bin = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
-                .map_or(self.setup.cli.as_str(), |c| c.spec().bin);
-            self.setup.program = wraithgrid_core::platform::find_on_path(
-                bin,
-                |k| env.get(k).cloned(),
-                wraithgrid_core::pane_env::Os::current(),
-            );
-        }
+        // Looked up on every start, so "Try again" sees a path or an install made since.
+        let cli = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
+            .ok_or_else(|| format!("Unknown CLI: {}", self.setup.cli))?;
+        let program = crate::runtime::chat_program(cli, &mut self.setup.env)?;
         let s = &self.setup;
-        let program = s
-            .program
-            .clone()
-            .ok_or_else(|| format!("{} was not found on PATH. Set its path in Settings.", s.cli))?;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
         // Codex reads the project's CLAUDE.md when it has no AGENTS.md, as its terminals do.
         if let Some(cli) = wraithgrid_core::agent_cli::AgentCli::parse(&s.cli) {

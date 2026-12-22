@@ -4,9 +4,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
+use wraithgrid_core::agent_cli::AgentCli;
+use wraithgrid_core::cli_install::{cli_state, set_path_of};
+use wraithgrid_core::config::Config;
 use wraithgrid_core::host::client::{
     connect_socket, HostEvent, MismatchChoice, PaneHost, PaneHostDeps,
 };
@@ -14,7 +17,7 @@ use wraithgrid_core::host::paths::{current_host_paths, HostPaths};
 use wraithgrid_core::host::start::{host_binary, start_host_process};
 use wraithgrid_core::pane_env::Os;
 use wraithgrid_core::paths::home_dir;
-use wraithgrid_core::platform::resolve_process_path;
+use wraithgrid_core::platform::{keep_path, refresh_process_path, resolve_process_path};
 
 use crate::terminal::TermCore;
 
@@ -30,9 +33,56 @@ pub fn resolve_path_in_background() {
     });
 }
 
+/// The PATH a later "Check again" found (#270), ahead of the one from startup.
+static REFRESHED_PATH: RwLock<Option<String>> = RwLock::new(None);
+
+/// Looks PATH up afresh, for a CLI installed while the app runs. Blocks: call it off the
+/// UI thread.
+pub fn refresh_path() {
+    let os = Os::current();
+    let fresh = refresh_process_path(os, &home_dir().to_string_lossy());
+    let startup = PROCESS_PATH.wait();
+    let mut slot = REFRESHED_PATH.write().unwrap();
+    let path = keep_path(os, &fresh, slot.as_ref().unwrap_or(startup));
+    *slot = Some(path);
+}
+
+/// Settings' CLI paths as last saved, for chats that are already open.
+static CLI_PATHS: RwLock<Vec<(AgentCli, String)>> = RwLock::new(Vec::new());
+
+pub fn keep_cli_paths(config: &Config) {
+    *CLI_PATHS.write().unwrap() = AgentCli::ALL
+        .iter()
+        .map(|c| (*c, set_path_of(config, *c).to_string()))
+        .collect();
+}
+
+/// The program a chat starts now, with `env`'s PATH brought up to date; else why it can't.
+pub fn chat_program(cli: AgentCli, env: &mut BTreeMap<String, String>) -> Result<PathBuf, String> {
+    let now = spawn_env_now();
+    let key = if cfg!(windows) { "Path" } else { "PATH" };
+    if let Some(path) = now.get(key) {
+        env.insert(key.into(), path.clone());
+    }
+    let paths = CLI_PATHS.read().unwrap();
+    let set_path = paths.iter().find(|(c, _)| *c == cli).map_or("", |(_, p)| p);
+    cli_state(
+        cli,
+        set_path,
+        |k| now.get(k).cloned(),
+        Os::current(),
+        &home_dir(),
+    )
+    .program(cli)
+}
+
+fn refreshed_path() -> Option<String> {
+    REFRESHED_PATH.read().unwrap().clone()
+}
+
 /// This process's environment with the resolved PATH, for spawn resolution.
 pub fn spawn_env() -> BTreeMap<String, String> {
-    let path = PROCESS_PATH.wait().clone();
+    let path = refreshed_path().unwrap_or_else(|| PROCESS_PATH.wait().clone());
     let mut env: BTreeMap<String, String> = std::env::vars().collect();
     env.insert(if cfg!(windows) { "Path" } else { "PATH" }.into(), path);
     restore_gdk_backend(&mut env);
@@ -70,17 +120,20 @@ pub fn spawn_env_now() -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = std::env::vars().collect();
     // Before the login-shell probe answers, a launcher's PATH often lacks ~/.local/bin and
     // friends: add the common bin dirs so a pane restored at startup still finds its CLI.
-    let path = PROCESS_PATH.get().cloned().unwrap_or_else(|| {
-        let os = Os::current();
-        let home = home_dir().to_string_lossy().into_owned();
-        let extra = wraithgrid_core::platform::extra_bin_dirs(os, &home, |k| std::env::var(k).ok())
-            .join(&os.path_delimiter().to_string());
-        let inherited = std::env::var("PATH").ok();
-        wraithgrid_core::platform::merge_path(
-            os.path_delimiter(),
-            &[inherited.as_deref(), Some(&extra)],
-        )
-    });
+    let path = refreshed_path()
+        .or_else(|| PROCESS_PATH.get().cloned())
+        .unwrap_or_else(|| {
+            let os = Os::current();
+            let home = home_dir().to_string_lossy().into_owned();
+            let extra =
+                wraithgrid_core::platform::extra_bin_dirs(os, &home, |k| std::env::var(k).ok())
+                    .join(&os.path_delimiter().to_string());
+            let inherited = std::env::var("PATH").ok();
+            wraithgrid_core::platform::merge_path(
+                os.path_delimiter(),
+                &[inherited.as_deref(), Some(&extra)],
+            )
+        });
     env.insert(if cfg!(windows) { "Path" } else { "PATH" }.into(), path);
     restore_gdk_backend(&mut env);
     env

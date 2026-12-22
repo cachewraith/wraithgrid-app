@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::agent_cli::{with_project_doc_args, with_resume_args, AgentCli};
+use crate::cli_install::cli_state;
 use crate::host::protocol::SpawnRequest;
 use crate::pane_env::{build_pane_env, Os, PaneEnvInput};
 use crate::paths::{expand_home, resolve_user_path};
@@ -77,38 +78,17 @@ pub fn resolve_spawn(spec: &SpawnSpec, ctx: &ResolveContext) -> Result<SpawnRequ
             ctx.shell_args,
         )?;
         (picked.file, picked.args)
-    } else if spec.cli != AgentCli::Claude {
-        let bin = spec.cli.spec().bin;
-        let override_path = ctx
-            .cli_paths
-            .iter()
-            .find(|(c, _)| *c == spec.cli)
-            .map(|(_, p)| expand_home(p.trim(), &home))
-            .unwrap_or_default();
-        let file = if !override_path.is_empty() {
-            match std::fs::metadata(&override_path) {
-                Ok(m) if m.is_file() => PathBuf::from(override_path),
-                Ok(_) => return Err(format!("Not a file: {override_path}")),
-                Err(_) => return Err(format!("{bin} binary not found: {override_path}")),
-            }
-        } else {
-            find(bin).ok_or_else(|| {
-                format!("{bin} ({}) was not found on PATH.", spec.cli.spec().label)
-            })?
-        };
-        (file, agent_args(spec))
     } else {
-        let file = if ctx.claude_path.trim().is_empty() {
-            find("claude").ok_or("claude was not found on PATH. Set its path in Settings.")?
+        let set_path = if spec.cli == AgentCli::Claude {
+            ctx.claude_path
         } else {
-            resolve_user_path(ctx.claude_path.trim(), ctx.home)
+            ctx.cli_paths
+                .iter()
+                .find(|(c, _)| *c == spec.cli)
+                .map_or("", |(_, p)| p)
         };
-        match std::fs::metadata(&file) {
-            Ok(m) if m.is_file() => {}
-            Ok(_) => return Err(format!("Not a file: {}", file.display())),
-            Err(_) => return Err(format!("claude binary not found: {}", file.display())),
-        }
-        (file, agent_args(spec))
+        let state = cli_state(spec.cli, set_path, env_get, ctx.os, ctx.home);
+        (state.program(spec.cli)?, agent_args(spec))
     };
 
     let (file, args) = spawn_command_for(
@@ -233,7 +213,8 @@ mod tests {
         let mut s = spec(AgentCli::Gemini, false);
         assert_eq!(
             resolve_spawn(&s, &ctx).unwrap_err(),
-            "gemini (Gemini CLI) was not found on PATH."
+            "Gemini CLI isn't installed. Wraithgrid runs the gemini command, which isn't \
+             on this computer yet. Install it, then try again."
         );
         s.cwd = "~/nope".into();
         assert_eq!(
@@ -247,7 +228,9 @@ mod tests {
         };
         assert_eq!(
             resolve_spawn(&spec(AgentCli::Gemini, false), &ctx2).unwrap_err(),
-            "gemini binary not found: /missing/gemini"
+            "Gemini CLI's path in Settings doesn't work. There's no program at \
+             /missing/gemini. Set its path again, or clear it in Settings → Agent CLIs \
+             to look on PATH."
         );
     }
 }

@@ -60,6 +60,12 @@ pub struct AgentCliSpec {
     pub reports_limits: bool,
     /// Accounts screen hint shown when adding an account.
     pub note: &'static str,
+    /// The vendor's own install command on macOS and Linux, and on Windows (PowerShell);
+    /// "" when they document none. Shown and copied, never run.
+    pub install_unix: &'static str,
+    pub install_windows: &'static str,
+    /// The vendor's install page (https).
+    pub install_page: &'static str,
 }
 
 // claude's prompts; the others are what their docs and screenshots show, until fixtures from
@@ -84,6 +90,9 @@ static CLAUDE: AgentCliSpec = AgentCliSpec {
     chat: true,
     reports_limits: true,
     note: "After saving, use Login to open a pane running claude under this account and run /login there.",
+    install_unix: "curl -fsSL https://claude.ai/install.sh | bash",
+    install_windows: "irm https://claude.ai/install.ps1 | iex",
+    install_page: "https://code.claude.com/docs/en/setup",
 };
 
 static GEMINI: AgentCliSpec = AgentCliSpec {
@@ -99,6 +108,9 @@ static GEMINI: AgentCliSpec = AgentCliSpec {
     chat: false,
     reports_limits: false,
     note: "Panes run gemini with GEMINI_CLI_HOME set to this config dir; it asks you to sign in on first launch.",
+    install_unix: "npm install -g @google/gemini-cli",
+    install_windows: "npm install -g @google/gemini-cli",
+    install_page: "https://github.com/google-gemini/gemini-cli",
 };
 
 static AGY: AgentCliSpec = AgentCliSpec {
@@ -114,6 +126,9 @@ static AGY: AgentCliSpec = AgentCliSpec {
     chat: true,
     reports_limits: false,
     note: "Panes run agy. It keeps its sign-in in the system keyring, so every Antigravity account on this machine uses the same Google login; it asks on first launch.",
+    install_unix: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    install_windows: "irm https://antigravity.google/cli/install.ps1 | iex",
+    install_page: "https://antigravity.google/docs/getting-started/?tab=cli",
 };
 
 static CODEX: AgentCliSpec = AgentCliSpec {
@@ -129,6 +144,9 @@ static CODEX: AgentCliSpec = AgentCliSpec {
     chat: true,
     reports_limits: true,
     note: "Panes run codex with CODEX_HOME set to this config dir. Its sign-in stays separate per account only while codex stores credentials in a file (cli_auth_credentials_store = \"file\"); with the keyring, accounts share one login.",
+    install_unix: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+    install_windows: "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
+    install_page: "https://github.com/openai/codex",
 };
 
 static OPENCODE: AgentCliSpec = AgentCliSpec {
@@ -146,6 +164,9 @@ static OPENCODE: AgentCliSpec = AgentCliSpec {
     chat: false,
     reports_limits: false,
     note: "Panes run opencode. It keeps provider keys in one place for your user (~/.local/share/opencode), so every opencode account on this machine shares them.",
+    install_unix: "curl -fsSL https://opencode.ai/v2/install | bash",
+    install_windows: "npm install -g @opencode/cli",
+    install_page: "https://opencode.ai/docs/",
 };
 
 static CURSOR: AgentCliSpec = AgentCliSpec {
@@ -161,6 +182,9 @@ static CURSOR: AgentCliSpec = AgentCliSpec {
     chat: false,
     reports_limits: false,
     note: "Panes run cursor-agent with CURSOR_CONFIG_DIR set to this config dir. Cursor does not document where it keeps the sign-in, so accounts may share one login; run cursor-agent login in a pane to check.",
+    install_unix: "curl https://cursor.com/install -fsS | bash",
+    install_windows: "irm 'https://cursor.com/install?win32=true' | iex",
+    install_page: "https://cursor.com/cli",
 };
 
 static COPILOT: AgentCliSpec = AgentCliSpec {
@@ -176,6 +200,9 @@ static COPILOT: AgentCliSpec = AgentCliSpec {
     chat: false,
     reports_limits: false,
     note: "Panes run copilot with COPILOT_HOME set to this config dir. Copilot may keep its GitHub token in the system keychain, so accounts may share one login; use /login in a pane to check.",
+    install_unix: "curl -fsSL https://gh.io/copilot-install | bash",
+    install_windows: "winget install GitHub.Copilot",
+    install_page: "https://github.com/github/copilot-cli",
 };
 
 impl AgentCli {

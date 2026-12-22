@@ -640,6 +640,7 @@ impl Shell {
             return;
         }
         self.store.update(change);
+        crate::runtime::keep_cli_paths(self.store.get());
         *self.owners.lock().unwrap() = pane_owners(self.store.get());
         if let Some(view) = self.scheduled_view.clone() {
             let config = self.store.get().clone();
@@ -712,26 +713,9 @@ impl Shell {
                 os: Os::current(),
             });
         pane_env.insert("WRAITHGRID_PANE".into(), pane.id.clone());
+        crate::runtime::keep_cli_paths(&config);
         let setup = ChatSetup {
             cli: cli.as_str().into(),
-            // Settings' path for the CLI, as `resolveSpawn` picks it; else found on PATH.
-            program: if cli == AgentCli::Claude {
-                crate::mods_glue::claude_binary(&config, &env)
-            } else {
-                config
-                    .settings
-                    .cli_paths
-                    .iter()
-                    .find(|(c, p)| *c == cli && !p.trim().is_empty())
-                    .map(|(_, p)| wraithgrid_core::paths::resolve_user_path(p.trim(), &home))
-                    .or_else(|| {
-                        wraithgrid_core::platform::find_on_path(
-                            cli.spec().bin,
-                            |k| env.get(k).cloned(),
-                            Os::current(),
-                        )
-                    })
-            },
             cwd: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home),
             env: pane_env,
             config_dir: account
