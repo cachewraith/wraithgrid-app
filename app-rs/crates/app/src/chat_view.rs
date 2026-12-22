@@ -98,6 +98,8 @@ const SAVE_DELAY: Duration = Duration::from_millis(800);
 pub struct ChatSetup {
     pub cli: String,
     pub program: Option<PathBuf>,
+    /// Settings' path for the CLI ("" for none), to say why `program` is missing.
+    pub set_path: String,
     pub cwd: PathBuf,
     pub env: std::collections::BTreeMap<String, String>,
     pub config_dir: Option<PathBuf>,
@@ -110,6 +112,24 @@ pub struct ChatSetup {
     /// The folder whose project memory the chat starts with (the project's when the chat runs
     /// in it or one of its worktrees, `memory::memory_folder_for`).
     pub memory_folder: String,
+}
+
+/// The CLI's program for `setup`, else why it can't start (`cli_install`'s wording).
+fn find_program(setup: &ChatSetup) -> Result<PathBuf, String> {
+    if let Some(program) = setup.program.as_ref().filter(|p| p.is_file()) {
+        return Ok(program.clone());
+    }
+    let cli = wraithgrid_core::agent_cli::AgentCli::parse(&setup.cli)
+        .ok_or_else(|| format!("Unknown CLI: {}", setup.cli))?;
+    let env = crate::runtime::spawn_env_now();
+    wraithgrid_core::cli_install::cli_state(
+        cli,
+        &setup.set_path,
+        |k| env.get(k).cloned(),
+        wraithgrid_core::pane_env::Os::current(),
+        &wraithgrid_core::paths::home_dir(),
+    )
+    .program(cli)
 }
 
 pub enum ChatViewEvent {
@@ -546,23 +566,13 @@ impl ChatView {
                 self.setup.cli
             )
         })?;
-        // Not found when the view was made (the login-shell PATH may not have been in yet):
-        // look again with the PATH as it is now.
-        if self.setup.program.is_none() {
-            let env = crate::runtime::spawn_env_now();
-            let bin = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
-                .map_or(self.setup.cli.as_str(), |c| c.spec().bin);
-            self.setup.program = wraithgrid_core::platform::find_on_path(
-                bin,
-                |k| env.get(k).cloned(),
-                wraithgrid_core::pane_env::Os::current(),
-            );
+        // Not there when the view was made (the login-shell PATH may not have been in yet,
+        // or it has been installed since): look again with the PATH as it is now.
+        if !self.setup.program.as_ref().is_some_and(|p| p.is_file()) {
+            self.setup.program = Some(find_program(&self.setup)?);
         }
         let s = &self.setup;
-        let program = s
-            .program
-            .clone()
-            .ok_or_else(|| format!("{} was not found on PATH. Set its path in Settings.", s.cli))?;
+        let program = find_program(s)?;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
         // Codex reads the project's CLAUDE.md when it has no AGENTS.md, as its terminals do.
         if let Some(cli) = wraithgrid_core::agent_cli::AgentCli::parse(&s.cli) {

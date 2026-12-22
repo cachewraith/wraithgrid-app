@@ -173,10 +173,7 @@ impl SideChat {
         let s = &self.setup;
         let adapter = chat_adapter_for(&s.cli)
             .ok_or_else(|| format!("Side chats aren't ported for {} yet.", s.cli))?;
-        let program = s
-            .program
-            .clone()
-            .ok_or_else(|| format!("{} was not found on PATH. Set its path in Settings.", s.cli))?;
+        let program = super::find_program(s)?;
         let mut launch = ChatLaunch::new(program, s.cwd.clone());
         if let Some(cli) = wraithgrid_core::agent_cli::AgentCli::parse(&s.cli) {
             launch.args = wraithgrid_core::agent_cli::with_project_doc_args(cli, &[]);

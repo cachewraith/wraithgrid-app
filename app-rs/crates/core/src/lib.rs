@@ -7,6 +7,7 @@ pub mod add_account;
 pub mod agent_cli;
 pub mod args;
 pub mod cli;
+pub mod cli_install;
 pub mod config;
 pub mod deep_link;
 pub mod focus_cycle;

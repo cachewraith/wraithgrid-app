@@ -732,6 +732,7 @@ impl Shell {
                         )
                     })
             },
+            set_path: wraithgrid_core::cli_install::set_path_of(&config, cli).to_string(),
             cwd: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home),
             env: pane_env,
             config_dir: account

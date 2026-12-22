@@ -15,6 +15,9 @@ use wraithgrid_core::agent_cli::{AgentCli, SignIn};
 use wraithgrid_core::config::Config;
 use wraithgrid_core::login::{login_service, AuthStatus};
 
+mod missing;
+use missing::Then;
+
 use super::{AccountsEvent, AccountsView, FolderOp, LoginInfo};
 use crate::a11y::A11y as _;
 use crate::login_dialog::{LoginDialog, LoginEvent};
@@ -26,6 +29,8 @@ use crate::settings::screen::{
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
     Provider,
+    /// The picked CLI is not there: how to get it (`missing.rs`).
+    Missing,
     Method,
     SignIn,
     Name,
@@ -67,6 +72,7 @@ pub(super) struct AddDialog {
     /// Who signed in, as the CLI's status command said.
     who: Option<AuthStatus>,
     error: Option<String>,
+    cli_check: missing::CliCheck,
     _sub: Option<Subscription>,
 }
 
@@ -155,10 +161,12 @@ impl AccountsView {
             login: None,
             who: None,
             error: None,
+            cli_check: Default::default(),
             _sub: None,
         });
         self.error = None;
         self.select(None, window, cx);
+        self.mark_missing_clis(window, cx);
         cx.notify();
     }
 
@@ -223,6 +231,7 @@ impl AccountsView {
         free_name(cli.spec().provider_label, &self.config.accounts, None)
     }
 
+    /// The provider is picked and its CLI is there.
     fn after_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = &mut self.add else { return };
         d.error = None;
@@ -238,6 +247,7 @@ impl AccountsView {
         }
     }
 
+    /// The sign-in is picked and the CLI is there.
     fn after_method(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let config = self.config.clone();
         let Some(d) = &mut self.add else { return };
@@ -409,10 +419,8 @@ impl AccountsView {
         let Some(d) = &mut self.add else { return };
         d.stop_login(cx);
         let Some((spawn, account)) = spawn else {
-            d.error = Some(format!(
-                "Could not find {}. Install it, or set its path in Settings.",
-                d.cli.spec().bin
-            ));
+            // Gone since the check.
+            d.error = Some(missing::why_not(&self.config, d.cli));
             return cx.notify();
         };
         let name = account.name.clone();
@@ -704,6 +712,7 @@ impl AccountsView {
         let cli = d.cli;
         let at = match d.step {
             Step::Provider => 0,
+            Step::Missing => d.cli_check.step(),
             Step::Method | Step::SignIn => 1,
             Step::Name => 2,
         };
@@ -752,6 +761,7 @@ impl AccountsView {
         let label = cli.spec().label;
         let title = match d.step {
             Step::Provider => "Add account".to_string(),
+            Step::Missing => d.cli_check.title(cli),
             Step::Method => format!("{label} login"),
             Step::SignIn => format!("Sign in to {}", login_service(cli)),
             Step::Name => match d.who.as_ref().and_then(|w| w.email.as_ref()) {
@@ -759,7 +769,8 @@ impl AccountsView {
                 None => "Name this account".to_string(),
             },
         };
-        let busy = d.waiting.is_some();
+        let checking = d.cli_check.running();
+        let busy = d.waiting.is_some() || checking;
         let error = d.error.clone().or(self.error.clone());
         let mut parts: Vec<AnyElement> =
             vec![dialog_head(Some(steps.into_any_element()), title.clone()).into_any_element()];
@@ -776,10 +787,10 @@ impl AccountsView {
                             Some(provider_logo(c.as_str(), c.spec().label, 14., cx)),
                             div().child(c.spec().label).into_any_element(),
                             sign_in_note(c).into(),
-                            (n > 0).then(|| format!("{n} added")),
+                            d.cli_check.tag(c, n),
                             cx,
                         )
-                        .aria_label(c.spec().label)
+                        .aria_label(d.cli_check.label(c))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(d) = &mut this.add {
                                 d.cli = c;
@@ -807,10 +818,12 @@ impl AccountsView {
                         )
                         .child(div().flex_1())
                         .child(
-                            button("add-next", "Continue", None, Btn::Solid, false, true, cx)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.after_provider(window, cx)
-                                })),
+                            button("add-next", "Continue", None, Btn::Solid, false, !busy, cx)
+                                .when(!busy, |b| {
+                                    b.on_click(cx.listener(|this, _, window, cx| {
+                                        this.check_cli(Then::Provider, window, cx)
+                                    }))
+                                }),
                         )
                         .into_any_element(),
                 );
@@ -926,13 +939,14 @@ impl AccountsView {
                             button("add-next", "Continue", None, Btn::Solid, false, !busy, cx)
                                 .when(!busy, |b| {
                                     b.on_click(cx.listener(|this, _, window, cx| {
-                                        this.after_method(window, cx)
+                                        this.check_cli(Then::Method, window, cx)
                                     }))
                                 }),
                         )
                         .into_any_element(),
                 );
             }
+            Step::Missing => parts.extend(self.missing_parts(cx)),
             Step::SignIn => match d.login.as_ref() {
                 // The login's own body and buttons (`LoginBody` + `SignInStep`'s footer).
                 Some((login, _)) => parts.push(login.clone().into_any_element()),

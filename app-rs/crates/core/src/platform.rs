@@ -571,7 +571,11 @@ pub fn login_probe_args(shell: &str) -> Vec<String> {
 
 /// Runs a probe with a timeout; its stdout, or '' on any failure.
 fn run_probe(file: &str, args: &[String], timeout: Duration) -> String {
-    let child = Command::new(file)
+    let mut command = Command::new(file);
+    // No console window for Windows' registry probe.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let child = command
         .args(args)
         // Lets a user's rc file skip slow setup, as with VSCODE_RESOLVING_ENVIRONMENT.
         .env("WRAITHGRID_RESOLVING_ENVIRONMENT", "1")
@@ -622,9 +626,41 @@ pub fn login_shell_path_with(
 /// The PATH this process should use, as app.ts sets it before anything spawns: the login
 /// shell's (unless started from a terminal), then the inherited one, then common bin dirs.
 pub fn resolve_process_path(os: Os, home: &str) -> String {
+    let ask = std::env::var_os("TERM").is_none();
+    process_path(os, home, ask)
+}
+
+/// PATH as it is now, after an install while the app runs (#270): the login shell is asked
+/// even from a terminal, and Windows is asked for the registry's PATH, which this process
+/// has only as it was at launch.
+pub fn refresh_process_path(os: Os, home: &str) -> String {
+    let path = process_path(os, home, true);
+    if os != Os::Windows {
+        return path;
+    }
+    let registry = windows_registry_path(&|file, args| run_probe(file, args, PROBE_TIMEOUT));
+    merge_path(';', &[Some(&path), registry.as_deref()])
+}
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// The machine's and user's PATH from the registry, variables expanded. A fixed command.
+fn windows_registry_path(run: &dyn Fn(&str, &[String]) -> String) -> Option<String> {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let file = format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe");
+    let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;\
+        [Environment]::GetEnvironmentVariable('Path','Machine')+';'+\
+        [Environment]::GetEnvironmentVariable('Path','User')";
+    let args = ["-NoProfile", "-NonInteractive", "-Command", script].map(String::from);
+    let out = run(&file, &args);
+    let path = out.trim().trim_matches(';');
+    (!path.is_empty()).then(|| path.to_string())
+}
+
+fn process_path(os: Os, home: &str, ask_shell: bool) -> String {
     let env = |k: &str| std::env::var(k).ok();
-    let shell_path = if os != Os::Windows && env("TERM").is_none() {
-        login_shell_path(env("SHELL").as_deref(), Duration::from_secs(4))
+    let shell_path = if os != Os::Windows && ask_shell {
+        login_shell_path(env("SHELL").as_deref(), PROBE_TIMEOUT)
     } else {
         None
     };
@@ -802,5 +838,16 @@ mod tests {
             login_shell_path_with(Some("/bin/weird"), &run).as_deref(),
             Some("/from/sh")
         );
+    }
+
+    #[test]
+    fn reads_the_registry_path_on_windows() {
+        let run = |file: &str, args: &[String]| {
+            assert!(file.ends_with(r"powershell.exe"));
+            assert_eq!(args[0], "-NoProfile");
+            "C:\\a;C:\\b;\r\n".to_string()
+        };
+        assert_eq!(windows_registry_path(&run).as_deref(), Some(r"C:\a;C:\b"));
+        assert_eq!(windows_registry_path(&|_, _| String::new()), None);
     }
 }
