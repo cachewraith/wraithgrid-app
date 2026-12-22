@@ -71,6 +71,7 @@ pub mod prefs;
 mod quotes;
 mod rewind;
 mod script;
+mod sent;
 mod side;
 mod steps;
 mod stopping;
@@ -245,6 +246,8 @@ pub struct ChatView {
     exit: Option<Stopped>,
     composer: Entity<TextareaState>,
     markdown: HashMap<String, Entity<TextViewState>>,
+    /// Sent messages' Markdown (#271).
+    sent_md: sent::SentCache,
     views_dir: PathBuf,
     /// The transcript, virtualized: only rows in view (and a screen around) are laid out,
     /// so a 1000-message chat costs what a short one does. Entry `items.len()` is the tail
@@ -385,6 +388,7 @@ impl ChatView {
             exit: None,
             composer,
             markdown: HashMap::new(),
+            sent_md: Default::default(),
             views_dir,
             list,
             list_head: None,

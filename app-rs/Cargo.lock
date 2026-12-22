@@ -9878,6 +9878,7 @@ dependencies = [
  "base64 0.22.1",
  "image",
  "libc",
+ "markdown",
  "regex",
  "serde",
  "serde_json",
