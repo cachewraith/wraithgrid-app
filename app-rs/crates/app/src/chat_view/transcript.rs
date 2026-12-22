@@ -10,6 +10,7 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_chat::compose::split_quotes;
 use wraithgrid_chat::present::turn_footer;
 use wraithgrid_chat::{ChatItem, ItemLevel};
 
@@ -334,6 +335,24 @@ impl ChatView {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let (quotes, cmd, text_parts) = super::find::user_fields(text);
+        let group = SharedString::from(format!("um-{id}"));
+        // With Markdown in it, one view draws the whole text (#271); find counts it as the
+        // first of the parts.
+        let known = self.sent_md.get(id, &split_quotes(text).1);
+        // A code block says nothing of its width to the bubble around it (its lines would wrap
+        // at the words' width): the bubble takes all it may have.
+        let wide = known.as_ref().is_some_and(|s| s.wide);
+        let sent = known.map(|sent| {
+            let md = super::sent::tinted(&sent, cx);
+            let state = self.markdown(id, &md, cx);
+            self.mark_markdown(ix, quotes.len() + 1, id, &state, cx);
+            let width = self.md_width(id);
+            super::sent::sent_view(&state, &md, group.clone(), width, cx)
+        });
+        let (cmd, text_parts) = match sent {
+            Some(_) => (None, Vec::new()),
+            None => (cmd, text_parts),
+        };
         let shown = self.x.sent.get(id).cloned().or_else(|| {
             let thumbs = thumbs?;
             Some(
@@ -437,35 +456,40 @@ impl ChatView {
                     .map(|(k, quote)| self.sent_quote(ix, id, k, quote, cx)),
             )
         });
-        let bubble = (!parts.is_empty() || tiles.is_some() || count.is_some() || cards.is_none())
-            .then(|| {
-                div()
-                    .min_w_0()
-                    .max_w_full()
-                    // `.cmsg-bubble` (parts.css): 9px 15px, radius 16.
-                    .px(px(15.))
-                    .py(px(9.))
-                    .rounded(px(16.))
-                    .bg(crate::theme::chat_colors(cx).user_bubble)
-                    .text_size(px(14.))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(tiles)
-                    .children(count)
-                    .when(!parts.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_baseline()
-                                .gap_x_1()
-                                .children(parts),
-                        )
-                    })
-            });
+        let bubble = (!parts.is_empty()
+            || sent.is_some()
+            || tiles.is_some()
+            || count.is_some()
+            || cards.is_none())
+        .then(|| {
+            div()
+                .min_w_0()
+                .max_w_full()
+                .when(wide, |d| d.w_full())
+                // `.cmsg-bubble` (parts.css): 9px 15px, radius 16.
+                .px(px(15.))
+                .py(px(9.))
+                .rounded(px(16.))
+                .bg(crate::theme::chat_colors(cx).user_bubble)
+                .text_size(px(14.))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(tiles)
+                .children(count)
+                .children(sent)
+                .when(!parts.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_baseline()
+                            .gap_x_1()
+                            .children(parts),
+                    )
+                })
+        });
         // "Rewind to here" beside the message, on hover (`ChatView.tsx` RewindButton).
-        let group = SharedString::from(format!("um-{id}"));
         let (rw_id, rw_text) = (id.to_string(), text.to_string());
         let rewind = div()
             .id(SharedString::from(format!("rewind-{id}")))
@@ -499,11 +523,13 @@ impl ChatView {
                 div()
                     .min_w_0()
                     .max_w(relative(0.85))
+                    .when(wide, |d| d.flex_1())
                     .flex()
                     .justify_end()
                     .child(
                         div()
                             .min_w_0()
+                            .when(wide, |d| d.flex_1())
                             .max_w(px(600.))
                             .flex()
                             .flex_col()

@@ -95,6 +95,7 @@ pub struct SideChat {
     seed: Option<String>,
     composer: Entity<TextareaState>,
     markdown: HashMap<String, Entity<TextViewState>>,
+    sent_md: super::sent::SentCache,
     /// The shared cards' state: tool cards opened, Copy ticks, Claude's questions (#239).
     cards: CardState,
     /// Pasted images waiting to be sent, and their thumbnails; images still being made to fit.
@@ -142,6 +143,7 @@ impl SideChat {
             seed: (!seed.is_empty()).then_some(seed),
             composer,
             markdown: HashMap::new(),
+            sent_md: Default::default(),
             cards: CardState::default(),
             images: Vec::new(),
             fitting: 0,
@@ -550,11 +552,24 @@ impl Render for SideChat {
         }
         for (ix, it) in items.iter().enumerate() {
             match it {
-                ChatItem::User { text, images, .. } => {
+                ChatItem::User {
+                    id, text, images, ..
+                } => {
                     let (quotes, rest) = split_quotes(text);
+                    let group = SharedString::from(format!("sc-um-{id}"));
+                    // Markdown as the chat draws it (#271).
+                    let known = self.sent_md.get(id, &rest);
+                    let wide = known.as_ref().is_some_and(|s| s.wide);
+                    let sent = known.map(|sent| {
+                        let md = super::sent::tinted(&sent, cx);
+                        let state = self.markdown(id, &md, cx);
+                        let width = self.md_width(id);
+                        super::sent::sent_view(&state, &md, group.clone(), width, cx)
+                    });
                     let n = *images;
                     rows.push(
                         div()
+                            .group(group)
                             .flex()
                             .flex_col()
                             .items_end()
@@ -574,12 +589,15 @@ impl Render for SideChat {
                                 d.child(
                                     div()
                                         .max_w_full()
+                                        .when(wide, |d| d.w_full())
                                         .px(px(12.))
                                         .py(px(7.))
                                         .rounded(px(12.))
                                         .bg(cx.global::<crate::theme::ChatColors>().user_bubble)
                                         .text_size(px(13.5))
-                                        .child(rest.clone())
+                                        .child(
+                                            sent.unwrap_or_else(|| rest.clone().into_any_element()),
+                                        )
                                         // `.cmsg-imgs`: "2 images" after the text, `--mu`.
                                         .when(n > 0, |d| {
                                             d.child(div().text_color(mu).child(format!(
