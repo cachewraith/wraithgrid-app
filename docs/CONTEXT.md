@@ -57,7 +57,7 @@ static C runtime).
   `terminal.rs` (alacritty grid + own element; host output parsed on the reader thread),
   `runtime.rs` (PATH, host connection, pane router), `settings/`, `accounts_view/`, `changes/`,
   `dialogs/`, `chat_view/cards.rs` (tool/approval/question cards shared with the side chat), `terminal/` (osc, links, mouse), `shell/{live_bars,areas,actions_button}.rs`, `preview_view/` (wry webview, `annotate.rs` + `assets/annotate-picker.js`),
-  `shell/links.rs` (opens clone links), `mac_window.rs` + `shell/mac_lights.rs` (macOS window dots, #217), `select.rs` (shared dropdown), `preview_view/shot.rs` (webview screenshot), `about_view.rs` (release notes, updates; `sticky.rs` = GPUI stand-in for `position: sticky`), `cloud.rs` + `auth_gate.rs` (account, sign-in gate),
+  `shell/links.rs` (opens clone links), `mac_window.rs` + `shell/mac_lights.rs` (macOS window dots, #217), `mac_menu.rs` (macOS menu bar), `select.rs` (shared dropdown), `preview_view/shot.rs` (webview screenshot), `about_view.rs` (release notes, updates; `sticky.rs` = GPUI stand-in for `position: sticky`), `cloud.rs` + `auth_gate.rs` (account, sign-in gate),
   `project_memory.rs` + `chat_view/memory.rs` + `project_sections/memory.rs` (project memory),
   `web_access.rs` (relay), `page.rs`/`theme.rs`/`motion.rs`/`icons.rs` (look), `assets/` (fonts,
   icon JSON, picker JS)
@@ -160,6 +160,6 @@ static C runtime).
 
 ## Current focus
 - 2026-12-22, merged on main from feat/issues-262-271-20261222 (pushed 2026-12-23, not released): #262–#271 all built, reviewed and merged there. To
-  check on real machines: see TODO. #217 still needs a real Mac.
-- v2.19.0 (2026-12-15): every #220 parity issue, macOS window dots (#217, unverified on a Mac), tooltips fit (#261).
+  check on real machines: see TODO. #217: dots, menu bar and Dock reopen are clicked through on real Macs by `mac-window.yml` (`gh workflow run`, or push to `ci/mac-window*`).
+- v2.19.0 (2026-12-15): every #220 parity issue, macOS window dots (#217), tooltips fit (#261).
   v2.18.0: project memory, project actions. v2.17.0: the GPUI app ships (bridge from Tauri 2.16 / Electron, #200).

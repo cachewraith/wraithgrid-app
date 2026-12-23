@@ -2877,6 +2877,41 @@ impl Shell {
     /// The close button: asks what to do with running agents, unless there are none or the
     /// choice is saved (`chooseOnClose`). Kept agents show again, screen and all, next launch.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.request_leave(false, window, cx);
+    }
+
+    /// ⌘Q (`requestQuit`): asks as the close button does, but "Keep running" leaves the agents
+    /// to the host and quits. With no window to ask in (in the tray), they are kept unless
+    /// Settings says to stop them.
+    #[cfg(target_os = "macos")]
+    pub fn request_quit(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = cx.windows().first().copied() else {
+            let keep = self.config().settings.on_window_close != CloseMode::Stop;
+            return self.quit(keep, cx);
+        };
+        let shell = cx.entity();
+        // Deferred: the window's root is this shell, which is being updated here.
+        cx.defer(move |cx| {
+            let _ = open.update(cx, |_, window, cx| {
+                // Minimized or behind: the question must be seen.
+                if !window.is_window_active() {
+                    window.activate_window();
+                }
+                shell.update(cx, |s, cx| s.request_leave(true, window, cx));
+            });
+        });
+    }
+
+    /// "Keep running": the tray for the close button, or `quitting` with the agents kept.
+    fn leave_kept(&mut self, quitting: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if quitting {
+            self.quit(true, cx);
+        } else {
+            self.keep_in_tray(window, cx);
+        }
+    }
+
+    fn request_leave(&mut self, quitting: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return cx.quit();
         }
@@ -2896,14 +2931,14 @@ impl Shell {
                     c.settings.on_window_close
                 };
                 match mode {
-                    CloseMode::Keep => this.keep_in_tray(window, cx),
+                    CloseMode::Keep => this.leave_kept(quitting, window, cx),
                     CloseMode::Stop => this.quit(false, cx),
                     CloseMode::Ask => {
                         let dialog = cx.new(|_| QuitDialog::new(live));
                         cx.subscribe_in(
                             &dialog,
                             window,
-                            |this, _, event: &QuitEvent, window, cx| match *event {
+                            move |this, _, event: &QuitEvent, window, cx| match *event {
                                 QuitEvent::Choose { keep, remember } => {
                                     if remember {
                                         this.update(cx, |c| {
@@ -2915,7 +2950,7 @@ impl Shell {
                                         });
                                     }
                                     if keep {
-                                        this.keep_in_tray(window, cx);
+                                        this.leave_kept(quitting, window, cx);
                                     } else {
                                         this.quit(false, cx);
                                     }

@@ -26,6 +26,7 @@ use alacritty_terminal::vte::ansi::{
     Color, CursorShape, CursorStyle as TermCursorStyle, NamedColor, Processor, Rgb, StdSyncHandler,
 };
 use futures::StreamExt as _;
+use gpui_kit::component::input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -1441,6 +1442,9 @@ impl Render for TerminalView {
             // `.pane > .term-host`: margin 0 8px 8px.
             .when(!drawer, |d| d.px(px(8.)).pb(px(8.)))
             .on_key_down(cx.listener(Self::key_down))
+            // The macOS menu bar's Edit items (mac_menu.rs); no key is bound to them here.
+            .on_action(cx.listener(|this, _: &input::Copy, _, cx| this.copy(cx)))
+            .on_action(cx.listener(|this, _: &input::Paste, _, cx| this.paste(cx)))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))

@@ -78,6 +78,17 @@ pub fn sync_native_buttons(window: &Window, hide: bool) {
     }
 }
 
+/// macOS's own About panel (name, icon and version from the bundle).
+pub fn show_about_panel() {
+    // SAFETY: `sharedApplication` is the running NSApplication; the panel takes a nil sender
+    // and is opened on the main thread, where menu actions run.
+    unsafe {
+        let app: *mut AnyObject = msg_send![objc2::class!(NSApplication), sharedApplication];
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        let _: () = msg_send![app, orderFrontStandardAboutPanel: nil];
+    }
+}
+
 /// One line about AppKit's buttons: the window's style mask, then for each button whether it
 /// exists, is hidden, its alpha, its frame in the window and whether it has a superview.
 pub fn describe_native_buttons(window: &Window) -> String {

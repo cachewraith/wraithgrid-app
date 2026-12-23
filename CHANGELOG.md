@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+- [macos] A menu bar (Wraithgrid, Edit, Window): ⌘Q asks as the close button does and "Keep running" quits with the agents kept, ⌘H, ⌥⌘H, ⌘M, ⌃⌘F; Edit's Copy and Paste work in terminals; a click on the Dock icon opens a window closed to the tray (#217) (files: mac_menu.rs, mac_window.rs, main.rs, shell.rs, terminal.rs)
+- [ci] `mac-window.yml` clicks through the packaged app on Apple Silicon and Intel Macs: window dots, full screen, tray, Dock, menu keys, light and dark, sign-in screen; screenshots kept 14 days (#217) (files: .github/workflows/mac-window.yml, app-rs/packaging/macos/window-test.swift)
 - [ci] The Windows check builds again (imports only a Unix test uses); tests run and report every failure even after a clippy error; jobs GitHub gave no runner are run again by themselves (files: chat_view/stopping.rs, .github/workflows/{gpui,retry}.yml)
 
 ## 2026-12-22

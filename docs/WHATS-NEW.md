@@ -8,11 +8,13 @@
 | Missing CLIs | Add account tells you when a CLI isn't installed, with the command to install it, and carries on once it's there |
 | Sidebar cards | The Cards style is more compact: each chat shows its state, branch, pull request and provider on two short lines |
 | Message box | It opens and folds smoothly as you move between chats, and its buttons stay in place |
+| Mac menu bar | Wraithgrid, Edit and Window menus, with ⌘Q, ⌘H, ⌘M and ⌃⌘F |
 
 | Fix | What changed |
 |---|---|
 | Stop in Antigravity chats | Stop now really ends Antigravity and the commands it started, and your next message carries on the same conversation |
 | Queued messages | Messages waiting when you press Stop, rewind or start a new conversation stay there for you to send or cancel; they never go out by themselves |
+| Mac Dock icon | Clicking it opens the window again after you closed it with agents still running |
 | Windows taskbar | One Wraithgrid icon instead of two. If you had pinned the second one, unpin it once |
 | Windows console windows | Adding an account or opening a chat no longer flashes a terminal window |
 | Long file mentions | A long @ path wraps inside your message instead of being cut off |
