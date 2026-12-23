@@ -35,7 +35,7 @@ jobs:
               fi
             done
             echo "Retry $try: no runner for" $bad
-            gh run rerun "$RUN" --failed
+            gh run rerun "$RUN" --failed || echo "Could not start it: trying again."
             sleep 60
             until [ "$(gh run view "$RUN" --json status --jq .status)" = completed ]; do sleep 60; done
           done

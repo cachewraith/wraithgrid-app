@@ -312,3 +312,4 @@ Entries dated 2026-09-29 are reconstructed from the code and commit history duri
 2026-12-22 | Sent messages are rewritten as escaped Markdown; headings stay as typed (#271) | pasted `# comments`, globs and logs must stay readable; #271 doesn't ask for headings | raw text to TextView
 2026-12-22 | The message box has its own tween (`box_fold.rs`) and a new button order (#265) | `with_animation` restarts from 0; attach and Stop must not move under the pointer | 2.16's order
 2026-12-22 | Cards rows have no border or shadow (#266, replaces 2026-12-10); PR state is what Changes last fetched | the issue's reference design; no polling of gh per chat | bordered cards; a gh call per chat
+2026-12-23 | CI jobs with no runner are run again by `retry.yml`, only when nothing else failed | GitHub cancels macOS jobs after 15 minutes without a runner; a real failure must stay red | retrying every failure; `continue-on-error` on macOS

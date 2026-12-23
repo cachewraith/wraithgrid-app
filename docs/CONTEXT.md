@@ -28,7 +28,7 @@ static C runtime).
 - Packages (#200): `app-rs/packaging/{linux,windows,macos}/package.sh` after the release builds of
   the app and the host (Electron/Tauri file names, paths and app id, so they upgrade old installs);
   Windows checks imports with `cargo run -p wraithgrid-pe-imports`
-- CI: `.github/workflows/gpui.yml` (the only workflow: app-rs + host-rs checks on every OS on push;
+- CI: `retry.yml` runs jobs again that got no runner ("not acquired by Runner", macOS); `.github/workflows/gpui.yml` (app-rs + host-rs checks on every OS on push;
   `gh workflow run gpui.yml -f release_tag=… -f update_feeds=…` builds the installers)
 - Release notes body: `cargo run -q --manifest-path app-rs/Cargo.toml -p wraithgrid-core --bin
   release-notes -- vX.Y.Z > notes.md` (the WHATS-NEW section as `## Title` + tables; exit 1 if
@@ -155,6 +155,8 @@ static C runtime).
   codex `developerInstructions` on `thread/start`, agy first message; user-triggered only.
 - Single instance per user-data dir (`runtime::single_instance`); tests use
   `WRAITHGRID_USER_DATA_DIR`. Relay: ping every 25 s, drop after 70 s silence.
+- Linux checks don't compile `#[cfg(windows)]`/`not(unix)` code: what only a `#[cfg(unix)]` test uses is imported inside
+  that test. Before pushing such changes to main: `gh workflow run gpui.yml --ref <branch>` and wait for green.
 
 ## Current focus
 - 2026-12-22, merged on main from feat/issues-262-271-20261222 (pushed 2026-12-23, not released): #262–#271 all built, reviewed and merged there. To

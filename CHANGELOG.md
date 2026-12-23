@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23
+
+- [ci] The Windows check builds again (imports only a Unix test uses); tests run and report every failure even after a clippy error; jobs GitHub gave no runner are run again by themselves (files: chat_view/stopping.rs, .github/workflows/{gpui,retry}.yml)
+
 ## 2026-12-22
 
 - [chat] Sent messages render Markdown (bold, lists, quotes, links, code) in the chat and side chat; headings and look-alikes stay as typed, the agent, Copy and Rewind get the exact text; a seeded test checks that nothing typed is lost (#271) (files: chat/src/{sent,sent/tests}.rs, chat_view/{sent,transcript,side,find,ic}.rs)
