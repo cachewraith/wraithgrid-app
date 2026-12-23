@@ -1,7 +1,7 @@
 name: retry
 
 # GitHub sometimes has no macOS runner free and cancels a job after 15 minutes ("The job was not
-# acquired by Runner"). This runs those jobs again, up to 3 times. A run where any job really
+# acquired by Runner"). This runs those jobs again, up to 8 times (about 2 hours without a runner). A run where any job really
 # failed or was cancelled by hand is left alone, so no real failure is retried away.
 on:
   workflow_run:
@@ -24,7 +24,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
         run: |
-          for try in 1 2 3; do
+          for try in 1 2 3 4 5 6 7 8; do
             bad=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
               --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')
             if [ -z "$bad" ]; then echo "Every job passed."; exit 0; fi
