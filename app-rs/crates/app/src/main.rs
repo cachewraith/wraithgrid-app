@@ -24,6 +24,8 @@ mod keymap;
 mod keys;
 mod login_dialog;
 #[cfg(target_os = "macos")]
+mod mac_menu;
+#[cfg(target_os = "macos")]
 mod mac_window;
 mod machines_row;
 mod mcp_view;
@@ -133,6 +135,13 @@ fn main() {
 
     let listen = blocked.is_none();
     let app = gpui_kit::application().with_assets(icons::AppAssets::new());
+    // macOS: a click on the Dock icon with the window closed (kept in the tray) opens it again.
+    if blocked.is_none() {
+        let launches = launches.clone();
+        app.on_reopen(move |_| {
+            let _ = launches.send(None);
+        });
+    }
     // macOS hands `wraithgrid://` links (Info.plist CFBundleURLTypes) over as an event.
     if blocked.is_none() {
         let launches = launches.clone();
@@ -168,6 +177,8 @@ fn main() {
             }
             shell
         });
+        #[cfg(target_os = "macos")]
+        mac_menu::install(shell.downgrade(), cx);
         // The window may close while the app keeps running in the tray (`keepInTray`).
         cx.set_quit_mode(QuitMode::Explicit);
         cx.on_window_closed({
