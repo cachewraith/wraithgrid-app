@@ -234,13 +234,14 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_choice, Apply, Stopping};
+    use super::Stopping;
 
     /// Full access left while its retry runs (#264): the busy agy starts again at the end of
     /// that turn, and nothing goes to it before.
     #[cfg(unix)]
     #[test]
     fn a_mode_left_mid_turn_applies_at_its_end_and_holds_messages_until_then() {
+        use super::{apply_choice, Apply};
         use wraithgrid_chat::{chat_adapter_for, ChatEvent, ChatLaunch, ChatSession};
         let start = |cli: &str, script: &str| {
             let mut l = ChatLaunch::new("sh", std::env::temp_dir());

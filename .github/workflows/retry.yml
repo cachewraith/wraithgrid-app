@@ -1,0 +1,41 @@
+name: retry
+
+# GitHub sometimes has no macOS runner free and cancels a job after 15 minutes ("The job was not
+# acquired by Runner"). This runs those jobs again, up to 3 times. A run where any job really
+# failed or was cancelled by hand is left alone, so no real failure is retried away.
+on:
+  workflow_run:
+    workflows: [gpui]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  no-runner:
+    # Later attempts are followed by the loop below, not by new runs of this workflow.
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run jobs that got no runner again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          for try in 1 2 3; do
+            bad=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')
+            if [ -z "$bad" ]; then echo "Every job passed."; exit 0; fi
+            for job in $bad; do
+              if ! gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' \
+                | grep -q 'not acquired by Runner'; then
+                echo "Job $job did not pass for another reason: not retrying."; exit 0
+              fi
+            done
+            echo "Retry $try: no runner for" $bad
+            gh run rerun "$RUN" --failed
+            sleep 60
+            until [ "$(gh run view "$RUN" --json status --jq .status)" = completed ]; do sleep 60; done
+          done

@@ -48,14 +48,19 @@ jobs:
           sudo apt-get update && sudo apt-get install -y
           libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libxkbcommon-dev libxkbcommon-x11-dev
           libxcb1-dev libwayland-dev libvulkan-dev libfontconfig1-dev libssl-dev libasound2-dev
-      - name: cargo fmt, clippy, test
+      # A step runs even when one before it failed, so one push shows every failure on that OS.
+      - name: cargo fmt, clippy
         shell: bash
         run: |
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+      - name: cargo test
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: cargo test --workspace --locked --no-fail-fast
       # On Windows the smoke test runs the built host over its named pipe with ConPTY panes.
       - name: Host (host-rs) fmt, clippy, test
+        if: ${{ !cancelled() }}
         shell: bash
         working-directory: host-rs
         run: |
