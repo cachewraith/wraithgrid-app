@@ -1,7 +1,7 @@
 # TODO
 
 ## Now
-- #262–#271 (2026-12-22, merged on main, not pushed, not released): unit tests + seen headless on Linux with fake CLIs. Not verified: Windows (#268 one taskbar icon from pin, Start menu and desktop, and after updating from 2.19.0; #269 no console window for agy, Claude, Codex; #270 registry PATH), macOS, a real Qwen sign-in and turn, real agy Stop and "Allow and retry", opencode v2's `--continue`, how smooth #265 is on a real GPU
+- #262–#271 (2026-12-22, merged on main, pushed 2026-12-23, not released): unit tests + seen headless on Linux with fake CLIs. Not verified: Windows (#268 one taskbar icon from pin, Start menu and desktop, and after updating from 2.19.0; #269 no console window for agy, Claude, Codex; #270 registry PATH), macOS, a real Qwen sign-in and turn, real agy Stop and "Allow and retry", opencode v2's `--continue`, how smooth #265 is on a real GPU
 - Found 2026-12-22, not fixed: Windows `open_url` (app/src/cloud.rs) hands the sign-in URL to `cmd /c start`, which cuts it at the first `&`; a remote chat's card reads local git when the same path exists here; NSIS uninstall leaves the `AppUserModelId\dev.cachewraith.wraithgrid` key; answers go to the `markdown` crate unguarded (very deep nesting can overflow the stack)
 - Seen in testing 2026-12-22, not fixed: Find's bar is cut on the left with the side chat open in a narrow window; Rewind doesn't bring back an attached `.txt`; a SIGTERM to the app mid-turn leaves agy running; Accounts columns shift while "Open a pane" shows on a row; Cards marks no finished chat with "Done"
 - Qwen follow-ups: effort picker, its slash commands, History import, "Always allow" (qwen ignores saved rules)

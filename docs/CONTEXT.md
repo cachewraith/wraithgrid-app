@@ -157,7 +157,7 @@ static C runtime).
   `WRAITHGRID_USER_DATA_DIR`. Relay: ping every 25 s, drop after 70 s silence.
 
 ## Current focus
-- 2026-12-22, merged on main from feat/issues-262-271-20261222 (not pushed, not released): #262–#271 all built, reviewed and merged there. To
+- 2026-12-22, merged on main from feat/issues-262-271-20261222 (pushed 2026-12-23, not released): #262–#271 all built, reviewed and merged there. To
   check on real machines: see TODO. #217 still needs a real Mac.
 - v2.19.0 (2026-12-15): every #220 parity issue, macOS window dots (#217, unverified on a Mac), tooltips fit (#261).
   v2.18.0: project memory, project actions. v2.17.0: the GPUI app ships (bridge from Tauri 2.16 / Electron, #200).
