@@ -36,6 +36,8 @@ struct Profile {
     var signedIn = true
     /// A job far from due: the close button then keeps the app in the tray.
     var job = false
+    /// A terminal pane with a shell running in it: quitting then asks.
+    var shell = false
 }
 
 final class Run {
@@ -51,7 +53,11 @@ final class Run {
         var config: [String: Any] = [
             "version": 1, "claudePath": "/usr/bin/false", "activeWorkspace": "ws1",
             "accounts": [["id": "a1", "name": "Test", "configDir": dir + "/account", "color": "#7c5cff"]],
-            "workspaces": [["id": "ws1", "name": "Test project", "panes": []]],
+            "workspaces": [[
+                "id": "ws1", "name": "Test project",
+                "panes": profile.shell ? [["id": "p1", "accountId": NSNull(), "cwd": "~", "shell": true] as [String: Any]] : [],
+                "layout": profile.shell ? ["type": "pane", "paneId": "p1"] : NSNull(),
+            ] as [String: Any]],
             "settings": ["theme": profile.theme],
         ]
         if profile.job {
@@ -146,6 +152,7 @@ final class Run {
             print("  log  \(line)")
         }
         check(!text.contains("panicked"), "no panic")
+        check(!text.contains("config was corrupt"), "the test's config was read")
     }
 }
 
@@ -293,6 +300,8 @@ for theme in ["dark", "light"] {
 
         let menus = run.menus
         for (title, items) in menus { print("  menu \(title): \(items.joined(separator: ", "))") }
+        check(menus.flatMap { $0.1 }.filter { $0.contains("Full Screen") && !$0.contains("Tile") }.count == 1,
+              "one Full Screen item")
         for name in ["Wraithgrid", "Edit", "Window"] {
             check(menus.contains { $0.0 == name && !$0.1.isEmpty }, "the menu bar has \(name)")
         }
@@ -338,9 +347,28 @@ do {
             _ = wait { !run.flag(kAXMinimizedAttribute) }
         }
         run.front()
+        check(run.process.isRunning, "still running before ⌘Q")
         key(Q, cmd)
         check(wait(20) { !run.process.isRunning }, "⌘Q quits, not to the tray")
     }
+    run.end()
+}
+
+do {
+    let run = try Run("quit-asks", Profile(shell: true))
+    run.front()
+    pause(2)
+    key(Q, cmd)
+    pause(3)
+    shoot("quit-asks")
+    check(run.process.isRunning, "⌘Q asks while a terminal runs (quit-asks.png)")
+    key(53, [])
+    pause(1)
+    check(run.process.isRunning, "Esc cancels")
+    key(Q, cmd)
+    pause(3)
+    key(36, [])
+    check(wait(20) { !run.process.isRunning }, "Keep running quits the app, not to the tray")
     run.end()
 }
 

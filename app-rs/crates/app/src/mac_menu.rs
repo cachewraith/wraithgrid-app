@@ -41,11 +41,11 @@ fn menus() -> Vec<Menu> {
             MenuItem::os_action("Paste", Paste, OsAction::Paste),
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
         ]),
-        // gpui hands the menu with this name to AppKit, which lists the open windows in it.
+        // gpui hands the menu with this name to AppKit, which adds Enter Full Screen and the open
+        // windows to it.
         Menu::new("Window").items([
             MenuItem::action("Minimize", MinimizeWindow),
             MenuItem::action("Zoom", ZoomWindow),
-            MenuItem::action("Toggle Full Screen", ToggleFullScreen),
         ]),
     ]
 }

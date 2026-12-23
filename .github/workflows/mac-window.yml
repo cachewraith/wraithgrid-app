@@ -25,15 +25,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The window's behaviour is what counts here, not its speed.
-      - name: Build the host (universal) and the app
+      - name: Build the host and the app for this Mac
         env:
           MACOSX_DEPLOYMENT_TARGET: '12.0'
-          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
           CARGO_PROFILE_RELEASE_LTO: 'off'
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         run: |
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          scripts/build-mac-host.sh
+          cargo build --release --locked --manifest-path host-rs/Cargo.toml
           cargo build --release --locked --manifest-path app-rs/Cargo.toml -p wraithgrid
       - name: Package
         run: app-rs/packaging/macos/package.sh ${{ matrix.arch }}
