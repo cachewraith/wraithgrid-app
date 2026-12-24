@@ -331,7 +331,7 @@ fn read_failed(
 }
 
 /// "pull request #4 (feat/x into main)".
-pub(crate) fn about(pr: &PrView) -> String {
+pub fn about_pr(pr: &PrView) -> String {
     format!("pull request #{} ({} into {})", pr.number, pr.head, pr.base)
 }
 
@@ -352,7 +352,7 @@ pub fn fix_checks(
         return Err("No check has failed.".into());
     }
     let repo = match gh_repo(run, gh, cwd)? {
-        Ok(repo) => repo,
+        Ok(repo) => pr.repo().map_or(repo, String::from),
         Err(state) => return Ok(Err(state)),
     };
     let chars_max = LOG_CHARS_MAX.min(LOGS_CHARS_MAX / failed.len().min(LOGS_READ_MAX));
@@ -389,7 +389,7 @@ pub fn fix_checks(
         })
         .collect();
     Ok(Ok(FixMessage {
-        text: failed_checks_message(&about(pr), &read),
+        text: failed_checks_message(&about_pr(pr), &read),
         notes,
     }))
 }
