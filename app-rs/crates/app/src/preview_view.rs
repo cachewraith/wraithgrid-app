@@ -4,8 +4,8 @@
 //! errors and failed requests are caught in the page itself (no request interception in a
 //! system webview) for "Attach to chat".
 //!
-//! WebKitGTK embeds only into an X11 window: on native Wayland the page can't be shown in the
-//! pane, and the pane offers the browser instead (ADR 0005).
+//! WebKitGTK embeds only into an X11 window: on native Wayland the page opens in a window of its
+//! own (`page_window.rs`, ADR 0006); without XWayland the pane offers the browser.
 
 use std::path::PathBuf;
 
@@ -17,9 +17,13 @@ use gpui_kit::*;
 
 use crate::a11y::A11y as _;
 
+mod agent;
 mod annotate;
+mod page_window;
 mod shot;
+mod world;
 use gpui_webview::WebView;
+use page_window::{Page, PageWindow};
 use wraithgrid_core::preview::{
     detect_dev_command, is_local_url, preview_report, read_project_files, shell_launch, DevServer,
     PreviewEvent, PreviewFailure, PREVIEW_REPORT_MAX,
@@ -74,6 +78,8 @@ pub enum PreviewViewEvent {
         text: String,
         png: Option<Vec<u8>>,
     },
+    /// The Agent switch: the project's agents may use this page, or not (`agent.rs`).
+    Agent(bool),
     /// Cancel on a project with no command: the pane closes.
     Close,
 }
@@ -92,9 +98,16 @@ enum State {
 /// What the page tells the view.
 enum PageMsg {
     Ipc(String),
+    /// A load was let through (redirects and frames too); then the page itself begins.
+    Asked,
+    Began,
     Loaded(String),
+    /// A link for a new window, to an address on this computer: it opens here.
+    Here(String),
     /// A link to somewhere else than this computer: the browser opens it.
     External(String),
+    /// The page's own window was closed: it is only hidden.
+    Shut,
 }
 
 pub struct PreviewView {
@@ -105,12 +118,16 @@ pub struct PreviewView {
     fixed_url: String,
     state: State,
     url: Option<String>,
+    /// Where the project's own server is, whatever page is open.
+    server_url: Option<String>,
     log: Vec<String>,
     show_log: bool,
     editing: bool,
     server: Option<DevServer>,
-    webview: Option<Entity<WebView>>,
-    webview_error: Option<String>,
+    page: Option<Page>,
+    page_error: Option<String>,
+    /// The page's address, put in the bar at the next draw.
+    pending_address: Option<String>,
     /// Shown in its pane, nothing drawn over it: a native webview covers whatever is above it.
     visible: bool,
     address: Entity<InputState>,
@@ -134,6 +151,8 @@ pub struct PreviewView {
     log_scroll: ScrollHandle,
     /// Annotate's notes and state (`annotate.rs`).
     ann: annotate::Annotate,
+    /// What agents do with the page (`agent.rs`).
+    agent: agent::Agent,
     _server_rx: Option<Task<()>>,
     _page_rx: Option<Task<()>>,
 }
@@ -193,12 +212,14 @@ impl PreviewView {
             fixed_url: url,
             state: State::Idle,
             url: None,
+            server_url: None,
             log: vec![],
             show_log: false,
             editing: false,
             server: None,
-            webview: None,
-            webview_error: None,
+            page: None,
+            page_error: None,
+            pending_address: None,
             visible: true,
             address,
             at: String::new(),
@@ -215,6 +236,7 @@ impl PreviewView {
             stepping: 0,
             log_scroll: ScrollHandle::new(),
             ann: Default::default(),
+            agent: Default::default(),
             _server_rx: None,
             _page_rx: None,
         };
@@ -251,12 +273,14 @@ impl PreviewView {
     /// local address the server prints.
     fn start(&mut self, cx: &mut Context<Self>) {
         self.server = None;
-        self.webview = None;
-        self.webview_error = None;
+        self.page = None;
+        self.page_error = None;
+        self.agent_load(false);
         self.log.clear();
         self.errors.clear();
         self.failed.clear();
         self.url = is_local_url(&self.fixed_url).then(|| self.fixed_url.clone());
+        self.server_url = self.url.clone();
         self.state = State::Starting;
         self.history.clear();
         self.history_at = 0;
@@ -306,6 +330,7 @@ impl PreviewView {
                 }
             }
             PreviewEvent::Url(url) => {
+                self.server_url.get_or_insert_with(|| url.clone());
                 if self.url.is_none() {
                     self.url = Some(url);
                 }
@@ -355,20 +380,36 @@ impl PreviewView {
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         if self.visible != visible {
             self.visible = visible;
-            if let Some(w) = &self.webview {
+            if let Some(Page::Pane(w)) = &self.page {
                 w.update(cx, |w, _| if visible { w.show() } else { w.hide() });
             }
         }
     }
 
+    /// The page can be seen: its pane, or its own window.
+    fn on_screen(&self) -> bool {
+        match &self.page {
+            Some(Page::Own(w)) => w.shown(),
+            _ => self.visible,
+        }
+    }
+
+    /// Why the server isn't running, when it could not start.
+    fn last_words(&self) -> Option<String> {
+        match &self.state {
+            State::Stopped { error, .. } => error.clone(),
+            _ => None,
+        }
+    }
+
     /// Makes the page's webview once there is an address to show.
-    fn ensure_webview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn ensure_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(url) = self.url.clone() else { return };
-        if self.webview.is_some() || self.webview_error.is_some() {
+        if self.page.is_some() || self.page_error.is_some() {
             return;
         }
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<PageMsg>();
-        let (ipc, nav, ext) = (tx.clone(), tx.clone(), tx);
+        let (ipc, nav, ext, new, shut) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx);
         let builder = wry::WebViewBuilder::new()
             .with_url(&url)
             .with_initialization_script(CAPTURE)
@@ -376,67 +417,120 @@ impl PreviewView {
                 let _ = ipc.unbounded_send(PageMsg::Ipc(req.body().clone()));
             })
             .with_on_page_load_handler(move |event, url| {
-                if let wry::PageLoadEvent::Finished = event {
-                    let _ = nav.unbounded_send(PageMsg::Loaded(url));
-                }
+                let _ = nav.unbounded_send(match event {
+                    wry::PageLoadEvent::Started => PageMsg::Began,
+                    wry::PageLoadEvent::Finished => PageMsg::Loaded(url),
+                });
             })
             // Only addresses on this computer load here; others go to the browser.
             .with_navigation_handler(move |url| {
                 let here = is_local_url(&url) || url.starts_with("about:");
-                if !here {
-                    let _ = ext.unbounded_send(PageMsg::External(url));
-                }
+                let _ = ext.unbounded_send(if here {
+                    PageMsg::Asked
+                } else {
+                    PageMsg::External(url)
+                });
                 here
+            })
+            // No second window, which none of this would watch.
+            .with_new_window_req_handler(move |url, _| {
+                let _ = new.unbounded_send(if is_local_url(&url) {
+                    PageMsg::Here(url)
+                } else if url.starts_with("http") {
+                    PageMsg::External(url)
+                } else {
+                    // `window.open()` with nothing in it, or an address the browser can't open.
+                    return wry::NewWindowResponse::Deny;
+                });
+                wry::NewWindowResponse::Deny
             });
-        match WebView::build(builder, window, cx) {
-            Ok(w) => {
-                let w = cx.new(|_| w);
-                if !self.visible {
-                    w.update(cx, |w, _| w.hide());
+        let page = if PageWindow::needed(window) {
+            let title = format!("Preview · {}", self.project);
+            let shut = move || {
+                let _ = shut.unbounded_send(PageMsg::Shut);
+            };
+            PageWindow::open(builder, &title, shut, cx).map(|w| Page::Own(Box::new(w)))
+        } else {
+            WebView::build(builder, window, cx)
+                .map(|w| {
+                    if !self.visible {
+                        // Never drawn yet, so without a size: a page an agent opens lays out.
+                        let _ = w.raw().set_bounds(wry::Rect {
+                            position: wry::dpi::LogicalPosition::new(0., 0.).into(),
+                            size: wry::dpi::LogicalSize::new(1200., 800.).into(),
+                        });
+                    }
+                    let w = cx.new(|_| w);
+                    if !self.visible {
+                        w.update(cx, |w, _| w.hide());
+                    }
+                    Page::Pane(w)
+                })
+                .map_err(|e| e.to_string())
+        };
+        match page {
+            Ok(p) => {
+                if let Some(raw) = p.raw(cx) {
+                    world::prepare(raw);
                 }
-                self.webview = Some(w);
+                self.page = Some(p);
             }
-            Err(e) => self.webview_error = Some(e.to_string()),
+            Err(e) => self.page_error = Some(e),
         }
         self.at = url.clone();
         self.address
             .update(cx, |i, cx| i.set_value(url, window, cx));
-        self._page_rx = Some(cx.spawn_in(window, async move |this, cx| {
+        // Not bound to this window: the page in its own goes on while the app is in the tray.
+        self._page_rx = Some(cx.spawn(async move |this, cx| {
             while let Some(m) = rx.next().await {
-                if this
-                    .update_in(cx, |this, window, cx| this.page_msg(m, window, cx))
-                    .is_err()
-                {
+                if this.update(cx, |this, cx| this.page_msg(m, cx)).is_err() {
                     break;
                 }
             }
         }));
     }
 
-    fn page_msg(&mut self, m: PageMsg, window: &mut Window, cx: &mut Context<Self>) {
+    fn page_msg(&mut self, m: PageMsg, cx: &mut Context<Self>) {
         match m {
-            PageMsg::Loaded(url) => {
-                // A new page starts a new report.
-                if url != self.at {
-                    self.errors.clear();
-                    self.failed.clear();
+            PageMsg::Asked => return self.agent_load_asked(cx),
+            PageMsg::Began => {
+                self.agent_load(true);
+                // A new page (or the same one again) starts a new report, with what goes wrong
+                // while it loads.
+                self.errors.clear();
+                self.failed.clear();
+            }
+            PageMsg::Shut => {}
+            PageMsg::Here(url) => {
+                if let Some(w) = self.page.as_ref().and_then(|p| p.raw(cx)) {
+                    let _ = w.load_url(&url);
                 }
+            }
+            PageMsg::Loaded(url) => {
+                self.agent_load(false);
                 self.moved_to(&url);
                 self.at = url.clone();
                 // A new document: the picker starts again in it.
                 if self.ann.on {
                     self.annotate_begin(cx);
                 }
-                self.address
-                    .update(cx, |i, cx| i.set_value(url, window, cx));
+                self.pending_address = Some(url);
+                self.agent_watch(cx);
             }
-            PageMsg::External(url) => cx.open_url(&url),
+            PageMsg::External(url) => {
+                if !self.agent_refuses(&url, cx) {
+                    cx.open_url(&url)
+                }
+            }
             PageMsg::Ipc(body) => {
                 let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
                 if v.get("wgAnnotate").is_some() {
                     return self.annotate_msg(&v["wgAnnotate"], cx);
                 }
                 let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                if matches!(v["kind"].as_str(), Some("error" | "request")) {
+                    self.agent_problem();
+                }
                 match v["kind"].as_str() {
                     Some("error") => self.errors.push(s("message")),
                     Some("request") => self.failed.push(PreviewFailure {
@@ -463,8 +557,8 @@ impl PreviewView {
             format!("http://{text}")
         };
         if is_local_url(&url) {
-            if let Some(w) = &self.webview {
-                w.update(cx, |w, _| w.load_url(&url));
+            if let Some(w) = self.page.as_ref().and_then(|p| p.raw(cx)) {
+                let _ = w.load_url(&url);
             }
         } else {
             cx.open_url(&url);
@@ -524,13 +618,7 @@ impl PreviewView {
             } else {
                 this.at.clone()
             };
-            let size = this.webview.as_ref().map(|w| {
-                let b = w.read(cx).bounds();
-                (
-                    f32::from(b.size.width) as u32,
-                    f32::from(b.size.height) as u32,
-                )
-            });
+            let size = this.page.as_ref().map(|p| p.size(cx));
             let (_, report) = preview_report(&url, size, &this.errors, &this.failed);
             cx.emit(PreviewViewEvent::Attach { report, png });
         });
@@ -555,6 +643,8 @@ impl PreviewView {
     /// The pane header's word for the dev server (`PREVIEW_WORD`), and whether it warns.
     pub fn state_word(&self) -> (&'static str, bool) {
         match self.state {
+            // An address opened by an agent, without the project's server.
+            State::Idle if self.url.is_some() => ("Open", false),
             State::Idle => ("Not started", false),
             State::Starting => ("Starting", false),
             State::Running => ("Running", false),
@@ -643,10 +733,16 @@ impl Render for PreviewView {
             self.form_command
                 .update(cx, |i, cx| i.set_value(command, window, cx));
         }
+        if let Some(url) = self.pending_address.take() {
+            self.address
+                .update(cx, |i, cx| i.set_value(url, window, cx));
+        }
         let theme = cx.theme().clone();
         let muted = |t: String| div().text_xs().text_color(theme.muted_foreground).child(t);
         let mono = crate::terminal::mono(cx);
-        if self.editing || (self.state == State::Idle && self.command.is_empty()) {
+        if self.editing
+            || (self.state == State::Idle && self.command.is_empty() && self.url.is_none())
+        {
             if !self.form_focused {
                 self.form_focused = true;
                 window.focus(&self.form_command.focus_handle(cx), cx);
@@ -723,6 +819,7 @@ impl Render for PreviewView {
                                 ))
                                 .child(crate::page::field(&self.form_url, true, !url_ok, cx)),
                         )
+                        .child(self.agent_row(cx))
                         .when(!url_ok, |d| {
                             d.child(
                                 div()
@@ -766,7 +863,7 @@ impl Render for PreviewView {
                 )
                 .into_any_element();
         }
-        self.ensure_webview(window, cx);
+        self.ensure_page(window, cx);
         let stopped = matches!(self.state, State::Stopped { .. });
         let problems = self.errors.len() + self.failed.len();
         // `.pv-log`: 140px under the page, or the rest of the pane while it waits for an
@@ -865,9 +962,6 @@ impl Render for PreviewView {
                 },
             )
             .when(self.url.is_some(), |d| {
-                let back = self.webview.clone();
-                let fwd = self.webview.clone();
-                let reload = self.webview.clone();
                 let at = self.at.clone();
                 let (can_back, can_fwd) = (self.can_go(-1), self.can_go(1));
                 // `.pv-tb`: 36px; icon buttons, the address, then Annotate, Log, Attach.
@@ -886,11 +980,9 @@ impl Render for PreviewView {
                             tool_btn("pv-back", "Back", back_icon(false, p.mu), can_back, cx)
                                 .when(can_back, |d| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(w) = &back {
+                                        if let Some(w) = this.page.as_ref().and_then(|p| p.raw(cx)) {
+                                            let _ = w.evaluate_script("history.back();");
                                             this.stepping = -1;
-                                            w.update(cx, |w, _| {
-                                                let _ = w.back();
-                                            });
                                         }
                                     }))
                                 }),
@@ -899,11 +991,9 @@ impl Render for PreviewView {
                             tool_btn("pv-fwd", "Forward", back_icon(true, p.mu), can_fwd, cx)
                                 .when(can_fwd, |d| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(w) = &fwd {
+                                        if let Some(w) = this.page.as_ref().and_then(|p| p.raw(cx)) {
+                                            let _ = w.evaluate_script("history.forward();");
                                             this.stepping = 1;
-                                            w.update(cx, |w, _| {
-                                                let _ = w.forward();
-                                            });
                                         }
                                     }))
                                 }),
@@ -916,9 +1006,9 @@ impl Render for PreviewView {
                                 true,
                                 cx,
                             )
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                if let Some(w) = &reload {
-                                    let _ = w.read(cx).raw().reload();
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(w) = this.page.as_ref().and_then(|p| p.raw(cx)) {
+                                    let _ = w.reload();
                                 }
                             })),
                         )
@@ -954,6 +1044,7 @@ impl Render for PreviewView {
                             )
                             .on_click(move |_, _, cx| cx.open_url(&at)),
                         )
+                        .child(self.agent_button(cx))
                         .child(self.annotate_button(cx))
                         .child(
                             crate::page::btn(
@@ -1024,14 +1115,52 @@ impl Render for PreviewView {
                 )
             })
             // Under the toolbar, above the page (`AnnotateBar`).
+            .children(self.agent_bar(cx).filter(|_| self.url.is_some()))
             .children(self.annotate_bar(cx))
             .child(
                 div()
                     .flex_1()
                     .min_h(px(0.))
                     .when(stopped, |d| d.opacity(0.35))
-                    .child(match (&self.url, &self.webview, &self.webview_error) {
-                        (Some(_), Some(w), _) => div().size_full().child(w.clone()),
+                    .child(match (&self.url, &self.page, &self.page_error) {
+                        (Some(_), Some(Page::Pane(w)), _) => div().size_full().child(w.clone()),
+                        (Some(url), Some(Page::Own(w)), _) => {
+                            let url = if self.at.is_empty() { url } else { &self.at }.clone();
+                            let shown = w.shown();
+                            div()
+                                .size_full()
+                                .p_6()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(if shown {
+                                    "The page is in its own window."
+                                } else {
+                                    "The page's window is closed; the page goes on."
+                                })
+                                .child(muted(
+                                    "On Wayland the page can't be drawn inside this pane. Agent, \
+                                     Annotate and Attach to chat work with that window."
+                                        .into(),
+                                ))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .gap_2()
+                                        .child(button("pv-window", "Show window", cx).on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                if let Some(Page::Own(w)) = &this.page {
+                                                    w.present();
+                                                }
+                                                cx.notify();
+                                            }),
+                                        ))
+                                        .child(
+                                            button("pv-browser", "Open in browser", cx)
+                                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                                        ),
+                                )
+                        }
                         (Some(url), None, Some(_)) => {
                             let url = url.clone();
                             div()
@@ -1042,7 +1171,7 @@ impl Render for PreviewView {
                                 .gap_2()
                                 .child(div().child(format!("The dev server runs at {url}.")))
                                 .child(muted(
-                                    "This window can't show web pages here: the page view needs X11 (on Wayland, start Wraithgrid under XWayland)."
+                                    "This window can't show web pages here: the page view needs X11, or XWayland on Wayland."
                                         .into(),
                                 ))
                                 .child(

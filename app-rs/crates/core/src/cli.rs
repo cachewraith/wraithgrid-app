@@ -74,6 +74,8 @@ with it closed, only terminals answer. Tools are allowed by the user in the wind
   attach <pane>                     shows the terminal in this one and types into it;
                                     Ctrl+] leaves, the pane keeps running (ssh -t works)
   stop                              stops every terminal agent and the background host
+  preview <action>                  for agents in a pane: uses the project's preview page
+                                    (its own switch, in the preview); preview help has more
 
 --json works with every command but attach and prints one JSON value: list an array of
 {id, kind, title, workspace, account, cli, state, pid}; read {id, kind, state, text} for a

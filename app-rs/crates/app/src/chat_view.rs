@@ -587,6 +587,7 @@ impl ChatView {
         }
         launch.env = s.env.clone();
         launch.config_dir = s.config_dir.clone();
+        crate::agent_tools::attach(&mut launch, cli);
         launch.options = ArgsOptions {
             session_id: self
                 .thread

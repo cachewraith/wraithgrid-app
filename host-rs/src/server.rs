@@ -28,9 +28,12 @@ const GUI_TIMEOUT: Duration = Duration::from_secs(30);
 const IDLE_EXIT: Duration = Duration::from_secs(10 * 60);
 /// A client that stops reading is dropped before its backlog fills the host's memory.
 const MAX_BACKLOG: usize = 64 * 1024 * 1024;
-const CLI_FRAMES: [&str; 9] = [
-    "hello", "list", "read", "wait", "write", "gui", "shutdown", "attach", "resize",
+/// An `ask` may wait for the user (a paused preview) or for a page to load.
+const ASK_TIMEOUT: Duration = Duration::from_secs(120);
+const CLI_FRAMES: [&str; 10] = [
+    "hello", "list", "read", "wait", "write", "gui", "shutdown", "attach", "resize", "ask",
 ];
+const TOOL_FRAMES: [&str; 2] = ["hello", "ask"];
 const GUI_ONLY: &str = "Only the Wraithgrid window may do that.";
 const CLI_OFF: &str =
     "Command-line access is off. Turn it on in Wraithgrid: Settings → Command line.";
@@ -342,7 +345,9 @@ impl Host {
             }
             return true;
         }
-        if role == Role::Cli && !CLI_FRAMES.contains(&f.kind()) {
+        if (role == Role::Cli && !CLI_FRAMES.contains(&f.kind()))
+            || (role == Role::Tool && !TOOL_FRAMES.contains(&f.kind()))
+        {
             if let Some(id) = f.id() {
                 self.reply(client, id, protocol::err(GUI_ONLY));
             }
@@ -351,6 +356,7 @@ impl Host {
         match f {
             ClientFrame::Hello { .. } => {}
             ClientFrame::Config { cli_access } => self.lock().cli_access = cli_access,
+            ClientFrame::AskReply { id, reply } => self.ask_reply(client, id, reply),
             ClientFrame::GuiReply { id, reply } => {
                 let mut s = self.lock();
                 if s.relays.get(&id).is_some_and(|r| r.gui == client) {
@@ -416,6 +422,7 @@ impl Host {
             // their own; the rest answer in order, so a `write` after a `create` finds its pane.
             other @ (ClientFrame::Wait { .. }
             | ClientFrame::Gui { .. }
+            | ClientFrame::Ask { .. }
             | ClientFrame::Shutdown { .. }) => {
                 let host = Arc::clone(&self);
                 tokio::spawn(async move {
@@ -635,6 +642,7 @@ impl Host {
                     }
                 }
             }
+            ClientFrame::Ask { name, body, .. } => Some(self.ask(client, &name, &body).await),
             ClientFrame::Shutdown { id, exit } => {
                 self.stop_all().await;
                 self.reply(client, id, json!({ "ok": true }));
@@ -658,6 +666,49 @@ impl Host {
                 None
             }
             _ => None,
+        }
+    }
+
+    /// Passes a named request to the window and its answer back, both unread (#281).
+    async fn ask(&self, client: u64, name: &str, body: &serde_json::Map<String, Value>) -> Value {
+        let (tx, rx) = oneshot::channel();
+        let rid = {
+            let mut s = self.lock();
+            let from = s.clients.get(&client).map_or(Role::Tool, |c| c.role);
+            let gui = s
+                .clients
+                .iter()
+                .filter(|(_, c)| c.authed && c.role == Role::Gui)
+                .map(|(k, _)| *k)
+                .max();
+            let Some(gui) = gui else {
+                return protocol::err("Wraithgrid is not open.");
+            };
+            s.next_relay += 1;
+            let rid = s.next_relay;
+            s.relays.insert(rid, Relay { gui, done: tx });
+            if let Some(c) = s.clients.get_mut(&gui) {
+                c.send(&protocol::ask(rid, name, from, body));
+            }
+            rid
+        };
+        match tokio::time::timeout(ASK_TIMEOUT, rx).await {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => protocol::err("The Wraithgrid window closed."),
+            Err(_) => {
+                self.lock().relays.remove(&rid);
+                protocol::err("The Wraithgrid window did not answer.")
+            }
+        }
+    }
+
+    /// The window's answer to an `ask`, only from the window that was asked.
+    fn ask_reply(&self, client: u64, id: u64, reply: serde_json::Map<String, Value>) {
+        let mut s = self.lock();
+        if s.relays.get(&id).is_some_and(|r| r.gui == client) {
+            if let Some(r) = s.relays.remove(&id) {
+                let _ = r.done.send(Value::Object(reply));
+            }
         }
     }
 
