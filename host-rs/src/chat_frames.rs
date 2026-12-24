@@ -169,6 +169,11 @@ pub fn attached(chat: &str, input: u64, first: u64, last: u64) -> Value {
     json!({ "t": "chatAttached", "chat": chat, "input": input, "first": first, "last": last })
 }
 
+/// The CLI has input `s`: a window that comes back needn't send it again.
+pub fn took(chat: &str, s: u64) -> Value {
+    json!({ "t": "chatTook", "chat": chat, "s": s })
+}
+
 /// Over for this window: its processes ended after a kill, or (`taken`) another window has it.
 pub fn ended(chat: &str, taken: bool) -> Value {
     json!({ "t": "chatEnded", "chat": chat, "taken": taken })

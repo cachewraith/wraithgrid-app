@@ -301,6 +301,11 @@ fn an_approval_waits_for_a_window_and_an_answer_counts_once() {
     w.input("c1", 2, "yes");
     w.input("c1", 2, "yes");
     assert_eq!(w.line("got yes"), 2);
+    let took = |f: &&Value| f["t"] == "chatTook" && f["s"] == 2;
+    until(5000, "both to be answered", || {
+        let s = w.seen.lock().unwrap();
+        (s.frames.iter().filter(took).count() == 2).then_some(())
+    });
     w.input("c1", 3, "bye");
     assert_eq!(w.line("then bye"), 3);
 }

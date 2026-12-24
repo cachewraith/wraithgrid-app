@@ -24,6 +24,8 @@ const NO_HOST_FOR: Duration = Duration::from_secs(30);
 pub enum ChatMsg {
     /// The answer to an attach: the last input the CLI got and the newest line there is.
     Attached { input: u64, last: u64 },
+    /// The CLI has input `s`.
+    Took { s: u64 },
     /// Line `n` of the CLI's output, which came at `at` (ms).
     Line { n: u64, at: i64, text: String },
     /// The CLI ended; numbered like a line, and the last one.
@@ -126,6 +128,9 @@ impl ChatSinks {
                     last: v["last"].as_u64().unwrap_or(0),
                 });
             }
+            "chatTook" => sink(ChatMsg::Took {
+                s: v["s"].as_u64().unwrap_or(0),
+            }),
             "chatEnded" => {
                 lock(&self.map).remove(chat);
                 sink(ChatMsg::Ended {

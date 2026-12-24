@@ -103,11 +103,13 @@ impl Server {
 
     /// Breaks every connection, as a crashed window or a cut link does.
     fn cut(&self) {
-        for s in self.conns.lock().unwrap().values() {
-            let _ = s.shutdown(std::net::Shutdown::Both);
-        }
+        // Also one just being made.
         until("the connections to go", || {
-            self.conns.lock().unwrap().is_empty().then_some(())
+            let conns = self.conns.lock().unwrap();
+            for s in conns.values() {
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            }
+            conns.is_empty().then_some(())
         });
     }
 
@@ -120,6 +122,10 @@ impl Server {
                     return Err(std::io::ErrorKind::ConnectionRefused.into());
                 }
                 let s = me.connect()?;
+                // Died meanwhile: a real window's threads die with it.
+                if dead.load(Ordering::Relaxed) {
+                    let _ = s.shutdown(std::net::Shutdown::Both);
+                }
                 Ok((Box::new(s.try_clone()?), Box::new(s)))
             }),
             start: Box::new(|| Err("no host here".into())),
@@ -374,7 +380,7 @@ fn survives(cli: &'static str, file: &str, every: usize) {
     }
     let total = whole.sent.len();
     let (mut crashes, mut n) = (0, 0);
-    let end = Instant::now() + Duration::from_secs(40);
+    let end = Instant::now() + Duration::from_secs(20);
     // What the user has seen is part of the window, so it is read from the conversation.
     let user = |t: &ChatThread| User {
         turns: t
@@ -386,7 +392,18 @@ fn survives(cli: &'static str, file: &str, every: usize) {
     };
     let mut stops = 0;
     loop {
-        assert!(Instant::now() < end, "{file}: still going");
+        assert!(
+            Instant::now() < end,
+            "{file}: still going, {n} events, {crashes} crashes, {:?}\nsent {}\n{:?}",
+            w.session.take(0).joined,
+            std::fs::read_to_string(&sent).unwrap().lines().count(),
+            w.session.checkpoint().live.map(|l| (
+                l["n"].clone(),
+                l["s"].clone(),
+                l["out"].clone(),
+                l["turns"].clone()
+            )),
+        );
         let Some(b) = w.next(1, 400) else {
             let got = std::fs::read_to_string(&sent).unwrap().lines().count();
             if got >= total && !w.session.is_busy() {
@@ -693,6 +710,7 @@ fn an_end_nobody_saw_is_shown_and_then_forgotten_by_the_host() {
     let f = Fake::new("end");
     let mut w = f.open();
     w.act(Act::Send("bye"));
+    until("the CLI to hear it", || (f.sent("bye") == 1).then_some(()));
     w.crash(&f.server);
     until("the CLI to end", || {
         (f.server.chats.list()[0]["exited"] == true).then_some(())

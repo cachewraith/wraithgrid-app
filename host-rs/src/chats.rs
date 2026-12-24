@@ -181,7 +181,12 @@ impl Chats {
             }
             ChatFrame::Input { chat, s, part, end } => {
                 if let Some(c) = self.get(&chat) {
-                    return take_input(&mut lock(&c.st), client, s, &part, end);
+                    let mut st = lock(&c.st);
+                    let ok = take_input(&mut st, client, s, &part, end);
+                    if ok && end && s <= st.last_input {
+                        (self.send)(client, &frames::took(&chat, s));
+                    }
+                    return ok;
                 }
             }
             ChatFrame::Ack { chat, got, saved } => {

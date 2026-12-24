@@ -80,9 +80,11 @@ pub(crate) struct Fold {
     /// The last line folded, and the last whose events the view has taken.
     n: u64,
     got: u64,
-    /// The last input numbered, and those not handed over yet (None: too long to be saved).
+    /// The last input numbered, and those the host hasn't said it has (None: too long to be
+    /// saved). Up to `sent` they are on their way.
     s: u64,
     out: VecDeque<(u64, Option<String>)>,
+    sent: u64,
     /// One of `out` is the user's: they wait for the view to be saved.
     held: bool,
     phase: Phase,
@@ -100,6 +102,7 @@ impl Fold {
             got: 0,
             s: 0,
             out: VecDeque::new(),
+            sent: 0,
             held: false,
             phase,
             saved: 0,
@@ -118,6 +121,10 @@ impl Fold {
 
     pub(crate) fn push(&mut self, line: String, user: bool) {
         self.s += 1;
+        if matches!(self.phase, Phase::CatchUp { input, .. } if self.s <= input) {
+            // Said by the window before, too.
+            return;
+        }
         self.out.push_back((self.s, Some(line)));
         self.held |= user;
         if !self.held {
@@ -130,15 +137,12 @@ impl Fold {
         if matches!(self.phase, Phase::Joining { .. } | Phase::Gone) {
             return;
         }
-        let had = match self.phase {
-            Phase::CatchUp { input, .. } => input,
-            _ => 0,
-        };
-        for (s, line) in self.out.drain(..) {
-            if let Some(line) = line.filter(|_| s > had) {
-                let _ = self.wire.send(Cmd::Input(s, line));
+        for (s, line) in self.out.iter().filter(|(s, _)| *s > self.sent) {
+            if let Some(line) = line {
+                let _ = self.wire.send(Cmd::Input(*s, line.clone()));
             }
         }
+        self.sent = self.s;
     }
 
     pub(crate) fn kill(&self, tree: bool) {
@@ -443,15 +447,13 @@ fn run_here(
     let mut s = sh.lock();
     let Some(fold) = s.fold.take() else { return };
     let mut waits = Vec::new();
-    let mut lines = Vec::new();
     for c in rx.try_iter() {
         match c {
-            Cmd::Input(_, l) => lines.push(l),
             Cmd::Drained(tx) => waits.push(tx),
             _ => {}
         }
     }
-    lines.extend(fold.out.into_iter().filter_map(|(_, l)| l));
+    let lines: Vec<String> = fold.out.into_iter().filter_map(|(_, l)| l).collect();
     if s.stopping {
         s.exited = true;
         s.tree_over();
@@ -518,6 +520,11 @@ fn heard(sh: &Arc<Shared>, m: ChatMsg) {
     }
     match m {
         ChatMsg::Attached { input, last } => attached(sh, s, input, last),
+        ChatMsg::Took { s: input } => {
+            if let Some(f) = &mut s.fold {
+                f.out.retain(|(n, _)| *n > input);
+            }
+        }
         ChatMsg::Line { n, at, text } => {
             if s.stopping || !next(s, n, text.len()) {
                 return;
@@ -595,6 +602,7 @@ fn attached(sh: &Arc<Shared>, s: &mut State, input: u64, last: u64) {
     let lost = f.out.iter().filter(|(_, l)| l.is_none()).count();
     f.out.retain(|(_, l)| l.is_some());
     f.phase = Phase::CatchUp { last, input };
+    f.sent = input;
     f.flush();
     let done = f.n >= last;
     for _ in 0..lost {
