@@ -1,4 +1,5 @@
-//! The agent's end of the tools (#281): `wraithgrid mcp` and `wraithgrid preview <action>`, run
+//! The agent's end of the tools (#281): `wraithgrid mcp`, `wraithgrid preview <action>` and a
+//! coordinator's `wraithgrid team <command>` (`team.rs`), run
 //! in the app's own binary by a process inside a pane. Each call is one short connection to the
 //! background host, so the MCP server outlives a restart of either side.
 
@@ -9,7 +10,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde_json::Value;
 
-use super::{set_of, ToolCall, ToolReply, ASK_NAME, KEY_VAR, PANE_VAR};
+use super::{set_of, team, ToolCall, ToolReply, ASK_NAME, KEY_VAR, PANE_VAR};
 use crate::cli::Connect;
 use crate::host::client::HostConnection;
 use crate::host::protocol::ClientFrame;
@@ -24,9 +25,9 @@ pub struct ClientDeps {
     pub app_version: String,
 }
 
-/// `wraithgrid mcp`, or a tool set's command (`wraithgrid preview`).
+/// `wraithgrid mcp`, `wraithgrid team`, or a tool set's command (`wraithgrid preview`).
 pub fn is_tool_command(arg: Option<&str>) -> bool {
-    arg.is_some_and(|a| a == "mcp" || set_of(a).is_some())
+    arg.is_some_and(|a| a == "mcp" || a == team::TEAM_ASK || set_of(a).is_some())
 }
 
 /// Runs the command; the exit status is the `wraithgrid` command's (0 done, 1 failed, 2 usage).
@@ -43,6 +44,9 @@ pub fn run(
             call(deps, set, tool, args)
         });
         return 0;
+    }
+    if command == team::TEAM_ASK {
+        return team::run(&argv[1..], deps, out, err);
     }
     let Some(set) = set_of(command) else { return 2 };
     if matches!(
@@ -105,13 +109,14 @@ pub fn call(deps: &ClientDeps, set: &str, tool: &str, args: Value) -> ToolReply 
         tool: tool.into(),
         args,
     };
-    match ask(deps, call.body()) {
+    match ask(deps, ASK_NAME, call.body()) {
         Ok(v) => ToolReply::from_value(&v),
         Err(e) => ToolReply::fail(e),
     }
 }
 
-fn ask(deps: &ClientDeps, body: Value) -> Result<Value, String> {
+/// One named request to the window through the host, and its answer as it came.
+pub(super) fn ask(deps: &ClientDeps, name: &str, body: Value) -> Result<Value, String> {
     let stream = (deps.connect)().map_err(|_| "Wraithgrid is not open.".to_string())?;
     let token = (deps.read_token)().map_err(|e| e.to_string())?;
     let c = HostConnection::open(
@@ -135,7 +140,7 @@ fn ask(deps: &ClientDeps, body: Value) -> Result<Value, String> {
     })?;
     let r = c.request(|id| ClientFrame::Ask {
         id,
-        name: ASK_NAME.into(),
+        name: name.into(),
         body,
     });
     c.close();

@@ -5,6 +5,7 @@
 
 use futures::StreamExt as _;
 use gpui_kit::*;
+use wraithgrid_core::agent_tools::team::TEAM_ASK;
 use wraithgrid_core::agent_tools::{access, key, preview, ToolCall, ToolReply, ASK_NAME, META_SET};
 use wraithgrid_core::config::Pane;
 
@@ -19,6 +20,11 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             while let Some(ask) = rx.next().await {
                 let host = host.clone();
+                if ask.name == TEAM_ASK {
+                    let reply = super::coordinator::answer(&this, &ask.body, cx).await;
+                    host.ask_reply(ask.id, reply);
+                    continue;
+                }
                 if ask.name != ASK_NAME {
                     let error = "This Wraithgrid does not know that request.";
                     host.ask_reply(ask.id, ToolReply::fail(error).to_value());

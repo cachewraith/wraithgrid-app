@@ -58,6 +58,7 @@ mod sticky;
 mod switch;
 mod task_line;
 mod team_section;
+mod team_tasks;
 mod terminal;
 mod theme;
 mod theme_editor;
@@ -281,7 +282,8 @@ fn run_command_line(argv: &[String]) -> i32 {
     )
 }
 
-/// `wraithgrid mcp` and `wraithgrid preview …` (#281): an agent's tools, from inside its pane.
+/// `wraithgrid mcp`, `wraithgrid preview …` (#281) and `wraithgrid team …` (#282): an agent's
+/// tools, from inside its pane.
 fn run_agent_tools(argv: &[String]) -> i32 {
     let paths = current_host_paths(&current_user_data_dir());
     let (socket, token) = (paths.socket.clone(), paths.token.clone());

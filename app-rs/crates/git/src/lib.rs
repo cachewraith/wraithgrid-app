@@ -4,7 +4,7 @@
 //! and its pull request / issues reading through `gh` (review.rs), a failed check's message for an agent (checks.rs), its review threads (threads.rs) and merge
 //! (merge.rs), checkpoints to rewind a chat
 //! turn (and its Last turn diff), what a new worktree is set up
-//! with and races across worktrees (#168), plus the pure parsing the Changes panel draws from. No UI here;
+//! with, races across worktrees (#168) and a team's merges (#282), plus the pure parsing the Changes panel draws from. No UI here;
 //! every git call is blocking, so callers run it off the UI thread.
 
 pub mod checkpoint;
@@ -24,6 +24,7 @@ mod race;
 mod review;
 mod runner;
 mod setup;
+mod team;
 mod threads;
 
 pub use checkpoint::{
@@ -73,6 +74,7 @@ pub use setup::{
     copy_setup_files, glob_match, suggest_setup_command, top_level_names, valid_copy_pattern,
     SETUP_FILES_MAX, SETUP_FILE_BYTES_MAX,
 };
+pub use team::{merge_team_branch, team_work, TeamWork};
 pub use threads::{
     reply_to_thread, resolve_thread, thread_place, threads_by_file, threads_message, ReviewThread,
     ThreadComment, REPLY_MAX,

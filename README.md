@@ -328,6 +328,13 @@ Linux packages, the AppImage itself, or `/Applications/Wraithgrid.app/Contents/M
 on macOS. On Windows a shell doesn't wait for it by itself: `wraithgrid … | Out-Host` in
 PowerShell, `start /wait wraithgrid …` at cmd.exe's prompt.
 
+### A team with a coordinator
+
+On a project's page, **Team → an agent's menu → Make coordinator**. **Start team** then asks for a
+goal and names the accounts it will use. The coordinator gives tasks to the other agents, each on its
+own branch, with `wraithgrid team`; only its own chat can, also with Command line off. The page shows
+every task's state, **Stop all** ends everyone, and a branch is merged only when you press **Merge…**.
+
 ### Machines
 
 A project can run its panes on another computer: add it under **Settings → Machines** (an

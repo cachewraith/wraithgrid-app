@@ -81,6 +81,7 @@ mod side;
 mod steps;
 mod stopping;
 mod stream;
+mod team;
 mod timeline;
 mod transcript;
 mod voice;

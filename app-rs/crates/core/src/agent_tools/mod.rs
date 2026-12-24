@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod picture;
 pub mod preview;
 pub mod register;
+pub mod team;
 
 use serde_json::{json, Map, Value};
 

@@ -76,6 +76,8 @@ with it closed, only terminals answer. Tools are allowed by the user in the wind
   stop                              stops every terminal agent and the background host
   preview <action>                  for agents in a pane: uses the project's preview page
                                     (its own switch, in the preview); preview help has more
+  team <command>                    for the coordinator of a running team: hands out its
+                                    tasks; only in its own chat; team help has more
 
 --json works with every command but attach and prints one JSON value: list an array of
 {id, kind, title, workspace, account, cli, state, pid}; read {id, kind, state, text} for a
