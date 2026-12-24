@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-24
+
+- [docs] Whole-app redesign filed as #291; no code changed (files: docs/TODO.md)
+- [docs] Feature plan filed as #272–#290 (review and GitHub, workspace, agents and automation, languages, bots, computer use, plugins); no code changed (files: docs/TODO.md)
+
 ## 2026-12-23
 
 - [macos] A menu bar (Wraithgrid, Edit, Window): ⌘Q asks as the close button does and "Keep running" quits with the agents kept, ⌘H, ⌥⌘H, ⌘M, ⌃⌘F; Edit's Copy and Paste work in terminals; a click on the Dock icon opens a window closed to the tray (#217) (files: mac_menu.rs, mac_window.rs, main.rs, shell.rs, terminal.rs)

@@ -72,6 +72,8 @@
 - Claude mascot ("pet") not animating in panes: needs a repro from the user (which animation, when)
 
 ## Next
+- Whole-app redesign #291: rail + list, tabs in panes, right tool panel, shared tokens, frame targets; the mockup needs the user's approval before any code
+- Feature plan (2026-12-24): #272–#275 review and GitHub, #276 Linear/Jira, #277–#280 workspace, #281–#286 agents and automation, #287 languages (no Thai), #288–#290 bots, computer use, plugins. Every one must keep switching account/provider inside a chat (#29, #78)
 - Add account follow-ups: mark CLIs not on PATH in the provider step (needs a detect IPC in main + desktop-rs); move/rename the account folder when the account is renamed (it keeps the provider name, e.g. `accounts/claude`); reuse login for gemini/copilot/cursor once their home dirs are checked
 - Shared brain: verify gemini (GEMINI_CLI_HOME/.gemini: GEMINI.md, commands, skills) and copilot (COPILOT_HOME: copilot-instructions.md, agents, skills) with the real CLIs; cursor has no documented global file yet
 - Mods: mark which catalog entries change claude's screen (the catalog doesn't say); try Update on a real downloaded mod and a real multi-mod claudemod.com repo
