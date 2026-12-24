@@ -411,6 +411,11 @@ fn the_display_is_our_own_and_leaves_nothing_behind() {
     assert!(ours.is_some());
     drop(_form);
     drop(p);
+    // `xvfb-run` may return just before its server has tidied up.
+    let until = Instant::now() + Duration::from_secs(10);
+    while ino() == ours && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert_ne!(ino(), ours, "our socket is left behind");
     assert_eq!(sockets(), before);
 }
