@@ -30,6 +30,7 @@ pub mod release_notes;
 pub mod shortcuts;
 pub mod spawn;
 pub mod store;
+pub mod task_link;
 pub mod types;
 pub mod update;
 pub mod update_mac;

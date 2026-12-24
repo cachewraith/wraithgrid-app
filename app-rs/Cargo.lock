@@ -9866,6 +9866,7 @@ dependencies = [
  "wraithgrid-relay",
  "wraithgrid-remote",
  "wraithgrid-schedule",
+ "wraithgrid-tasks",
  "wraithgrid-themes",
  "wraithgrid-usage",
  "wraithgrid-voice",
@@ -10010,6 +10011,23 @@ dependencies = [
  "tempfile",
  "windows 0.61.3",
  "wraithgrid-core",
+]
+
+[[package]]
+name = "wraithgrid-tasks"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "url",
+ "wraithgrid-core",
+ "wraithgrid-git",
+ "wraithgrid-secrets",
 ]
 
 [[package]]

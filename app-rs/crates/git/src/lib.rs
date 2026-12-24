@@ -46,10 +46,10 @@ pub use race::{
     DiffStat, KeepHow, RaceDiff,
 };
 pub use review::{
-    branch_diff, github_repo, issue_list, issue_view, parse_check, parse_issue_list,
-    parse_issue_view, parse_pr_view, pr_view, safe_url, CheckState, GhComment, IssueList, IssueRow,
-    IssueView, PrCheck, PrLookup, PrReview, PrState, PrView, SourceDiff, GH_BODY_MAX,
-    GH_COMMENT_MAX, GH_ROWS_MAX, GH_TITLE_MAX, ISSUES_LIMIT,
+    branch_diff, github_repo, issue_list, issue_set_closed, issue_view, issue_view_in, parse_check,
+    parse_issue_list, parse_issue_view, parse_pr_view, pr_view, safe_url, CheckState, GhComment,
+    IssueList, IssueRow, IssueView, PrCheck, PrLookup, PrReview, PrState, PrView, SourceDiff,
+    GH_BODY_MAX, GH_COMMENT_MAX, GH_ROWS_MAX, GH_TITLE_MAX, ISSUES_LIMIT,
 };
 pub use runner::{GitCli, GitError, GitRunner};
 pub use setup::{

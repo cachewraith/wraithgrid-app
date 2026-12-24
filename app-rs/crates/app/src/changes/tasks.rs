@@ -1,0 +1,903 @@
+//! The Changes panel's Tasks tab (#276): GitHub issues (through the user's `gh`), Linear and
+//! Jira in one list, with a source, a search, a status and Assigned to me; one issue with its
+//! comments; and a chat started from it, here or on a branch of its own, the issue in its box
+//! and never sent. A tracker is asked only while the tab is open, when the choice changes, and
+//! on Refresh. The clients and the common model are `wraithgrid-tasks`; Settings → Integrations
+//! (`integrations_row.rs`) connects them.
+//!
+//! Titles, descriptions and comments are other people's words: shown, never acted on. Links
+//! open in the browser.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use wraithgrid_core::task_link::{TaskScope, TaskSource};
+use wraithgrid_git::{GhState, GitCli};
+use wraithgrid_tasks::{
+    branch, gh_note, matching, merged, prompt, Comment, Connection, Fail, Filter, Github,
+    Integrations, Query, Row, Stage, Task as Issue, Tracker as _,
+};
+
+use super::review::{gh, meta_line, section};
+use super::ui::{self, z, Btn, Pal};
+use super::{now_ms, ChangesPanel};
+use crate::shell::tasks::TaskChat;
+
+/// Typing in the search asks Linear and Jira once it has rested this long.
+const REST: Duration = Duration::from_millis(400);
+
+const FILTERS: [(Filter, &str); 3] = [
+    (Filter::Open, "Open"),
+    (Filter::Doing, "In progress"),
+    (Filter::Done, "Done"),
+];
+
+/// How often Settings → Integrations changed the connections: the list reads them again.
+#[derive(Default)]
+pub struct Connected(pub u64);
+impl Global for Connected {}
+
+/// An answer that stays on screen while a newer one loads.
+struct Slot<T> {
+    key: String,
+    busy: bool,
+    value: Option<T>,
+}
+
+impl<T> Default for Slot<T> {
+    fn default() -> Self {
+        Slot {
+            key: String::new(),
+            busy: false,
+            value: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    Source,
+    Scope,
+}
+
+pub struct Tasks {
+    connections: Slot<Vec<Connection>>,
+    lists: HashMap<TaskSource, Slot<Result<Vec<Row>, String>>>,
+    scopes: HashMap<TaskSource, Slot<Result<Vec<TaskScope>, String>>>,
+    issue: Slot<Result<Issue, String>>,
+    /// None: every source.
+    source: Option<TaskSource>,
+    filter: Filter,
+    mine: bool,
+    query: Entity<InputState>,
+    /// The search as the trackers were asked it.
+    asked: String,
+    rest: Option<Task<()>>,
+    open: Option<(TaskSource, String)>,
+    menu: Option<Menu>,
+    /// A worktree is being made for a chat.
+    starting: bool,
+    start_error: Option<String>,
+}
+
+impl Tasks {
+    pub fn new(window: &mut Window, cx: &mut Context<ChangesPanel>) -> (Tasks, Vec<Subscription>) {
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search issues"));
+        let sub = cx.subscribe(&query, |this: &mut ChangesPanel, _, e: &InputEvent, cx| {
+            if let InputEvent::Change = e {
+                this.search_changed(cx);
+            }
+        });
+        let tasks = Tasks {
+            connections: Slot::default(),
+            lists: HashMap::new(),
+            scopes: HashMap::new(),
+            issue: Slot::default(),
+            source: None,
+            filter: Filter::Open,
+            mine: false,
+            query,
+            asked: String::new(),
+            rest: None,
+            open: None,
+            menu: None,
+            starting: false,
+            start_error: None,
+        };
+        (tasks, vec![sub])
+    }
+
+    /// Another pane: its folder's issues, and its project's team. The choices stay.
+    pub fn reset(&mut self) {
+        self.lists.clear();
+        self.issue = Slot::default();
+        self.open = None;
+        self.menu = None;
+        self.start_error = None;
+    }
+
+    fn connected(&self) -> &[Connection] {
+        self.connections.value.as_deref().unwrap_or(&[])
+    }
+
+    /// GitHub first, then what is connected.
+    fn sources(&self) -> Vec<TaskSource> {
+        std::iter::once(TaskSource::Github)
+            .chain(self.connected().iter().map(|c| c.source))
+            .collect()
+    }
+
+    fn shown_sources(&self) -> Vec<TaskSource> {
+        self.sources()
+            .into_iter()
+            .filter(|s| self.source.is_none_or(|only| only == *s))
+            .collect()
+    }
+}
+
+/// Starts `job` for `key` unless `slot` has or awaits it; what it showed stays till then.
+fn fetch<T: Send + 'static>(
+    this: &mut ChangesPanel,
+    key: String,
+    slot: impl Fn(&mut Tasks) -> &mut Slot<T> + 'static,
+    job: impl FnOnce() -> T + Send + 'static,
+    then: impl FnOnce(&mut ChangesPanel, &mut Context<ChangesPanel>) + 'static,
+    cx: &mut Context<ChangesPanel>,
+) {
+    let s = slot(&mut this.tasks);
+    if s.key == key {
+        return;
+    }
+    s.key = key.clone();
+    s.busy = true;
+    cx.spawn(async move |this, cx| {
+        let v = cx.background_spawn(async move { job() }).await;
+        let _ = this.update(cx, |this, cx| {
+            let s = slot(&mut this.tasks);
+            if s.key == key {
+                s.busy = false;
+                s.value = Some(v);
+                then(this, cx);
+                cx.notify();
+            }
+        });
+    })
+    .detach();
+}
+
+/// Whether GitHub's part of a list with others in it may just be missing: this folder has no
+/// repository there. Anything else (gh isn't signed in) is worth a line.
+fn nothing_on_github(e: &str) -> bool {
+    gh_note(GhState::NotGithub) == Some(e)
+        || e == "This repository has no remote."
+        || e.starts_with("fatal: not a git repository")
+}
+
+/// The issue lists' empty line.
+fn none_text(filter: Filter, mine: bool, searched: bool, only: Option<TaskSource>) -> String {
+    if only == Some(TaskSource::Github) && filter == Filter::Doing {
+        return "GitHub issues are only open or done.".into();
+    }
+    if searched {
+        return "No issue matches.".into();
+    }
+    let kind = match filter {
+        Filter::Open => "open issues",
+        Filter::Doing => "issues in progress",
+        Filter::Done => "done issues",
+    };
+    if mine {
+        format!("No {kind} assigned to you.")
+    } else {
+        format!("No {kind}.")
+    }
+}
+
+impl ChangesPanel {
+    pub(super) fn ensure_tasks(&mut self, cx: &mut Context<Self>) {
+        let made = cx.try_global::<Connected>().map_or(0, |c| c.0);
+        let key = format!("{made}:{}", self.nonce);
+        fetch(
+            self,
+            key,
+            |t| &mut t.connections,
+            || Integrations::open().connections(),
+            |this, cx| {
+                let known = this.tasks.sources();
+                if this.tasks.source.is_some_and(|s| !known.contains(&s)) {
+                    this.tasks.source = None;
+                }
+                this.ensure_tasks(cx)
+            },
+            cx,
+        );
+        if let Some((source, key)) = self.tasks.open.clone() {
+            return self.ensure_issue(source, key, made, cx);
+        }
+        if self.tasks.connections.value.is_none() {
+            return;
+        }
+        for source in self.tasks.shown_sources() {
+            let github = source == TaskSource::Github;
+            let q = Query {
+                // GitHub's rows are searched here, as they were typed.
+                text: if github {
+                    String::new()
+                } else {
+                    self.tasks.asked.clone()
+                },
+                filter: self.tasks.filter,
+                mine: self.tasks.mine,
+                scope: self.scope_of(source).map(|s| s.id),
+            };
+            let place = if github {
+                self.cwd.display().to_string()
+            } else {
+                made.to_string()
+            };
+            let key = format!("{place}:{}:{q:?}", self.nonce);
+            let cwd = self.cwd.clone();
+            fetch(
+                self,
+                key,
+                move |t| t.lists.entry(source).or_default(),
+                move || {
+                    if github {
+                        Github::here(GitCli::default(), gh(), &cwd).list(&q)
+                    } else {
+                        Integrations::open()
+                            .service(source)
+                            .and_then(|s| s.list(&q))
+                    }
+                    .map_err(|f| f.say(source))
+                },
+                |_, _| {},
+                cx,
+            );
+        }
+        if let Some(source) = self.tasks.source.filter(|s| *s != TaskSource::Github) {
+            fetch(
+                self,
+                format!("{made}:{}", self.nonce),
+                move |t| t.scopes.entry(source).or_default(),
+                move || {
+                    Integrations::open()
+                        .service(source)
+                        .and_then(|s| s.scopes())
+                        .map_err(|f| f.say(source))
+                },
+                |_, _| {},
+                cx,
+            );
+        }
+    }
+
+    fn ensure_issue(&mut self, source: TaskSource, key: String, made: u64, cx: &mut Context<Self>) {
+        let cwd = self.cwd.clone();
+        let stamp = format!("{made}:{}:{source:?}:{key}:{}", self.nonce, cwd.display());
+        fetch(
+            self,
+            stamp,
+            |t| &mut t.issue,
+            move || {
+                if source == TaskSource::Github {
+                    Github::here(GitCli::default(), gh(), &cwd).task(&key)
+                } else {
+                    Integrations::open()
+                        .service(source)
+                        .and_then(|s| s.task(&key))
+                }
+                .map_err(|f: Fail| f.say(source))
+            },
+            |_, _| {},
+            cx,
+        );
+    }
+
+    /// This project's team or project in `source`.
+    fn scope_of(&self, source: TaskSource) -> Option<TaskScope> {
+        let scopes = &self.pane.as_ref()?.scopes;
+        scopes.iter().find(|s| s.source == source).cloned()
+    }
+
+    fn search_changed(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        self.tasks.rest = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REST).await;
+            let _ = this.update(cx, |this, cx| {
+                this.tasks.asked = this.tasks.query.read(cx).value().trim().to_string();
+                this.ensure_loads(cx);
+                cx.notify();
+            });
+        }));
+    }
+
+    /// A choice in the bar changed.
+    fn choose(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Tasks)) {
+        f(&mut self.tasks);
+        self.ensure_loads(cx);
+        cx.notify();
+    }
+
+    pub(super) fn tasks_body(
+        &mut self,
+        p: &Pal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // Connected or disconnected in Settings since: every part has its key, so this is
+        // nothing when nothing changed.
+        self.ensure_tasks(cx);
+        if let Some((source, key)) = self.tasks.open.clone() {
+            let content = self.task_page(source, &key, p, cx);
+            return self.scroll_page("tk-issue", content);
+        }
+        let bar = self.tasks_bar(p, window, cx);
+        let list = self.tasks_list(p, cx);
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap(z(10.))
+            .px(z(4.))
+            .py(px(2.))
+            .text_size(z(12.5))
+            .child(bar)
+            .child(list);
+        self.scroll_page("tk-issues", content)
+    }
+
+    fn tasks_bar(&mut self, p: &Pal, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let (filter, mine) = (self.tasks.filter, self.tasks.mine);
+        let search = Input::new(&self.tasks.query).small();
+        let status = FILTERS.into_iter().fold(
+            ui::seg("tk-states", p)
+                .role(Role::Group)
+                .aria_label("Status"),
+            |seg, (f, label)| {
+                seg.child(
+                    ui::seg_btn(
+                        SharedString::from(format!("tk-state-{label}")),
+                        label,
+                        filter == f,
+                        8.,
+                        12.,
+                        p,
+                    )
+                    .role(Role::Button)
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose(cx, |t| t.filter = f))),
+                )
+            },
+        );
+        let assigned = div()
+            .id("tk-mine")
+            .role(Role::CheckBox)
+            .aria_label("Assigned to me")
+            .aria_toggled(if mine { Toggled::True } else { Toggled::False })
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(z(6.))
+            .cursor_pointer()
+            .text_size(z(12.))
+            .text_color(if mine { p.tx } else { p.mu })
+            .child(ui::checkbox("tk-mine-box", "Assigned to me", mine, p))
+            .child("Assigned to me")
+            .on_click(cx.listener(move |this, _, _, cx| this.choose(cx, |t| t.mine = !mine)));
+        let mut picks: Vec<AnyElement> = vec![];
+        let sources = self.tasks.sources();
+        if sources.len() > 1 {
+            let options = std::iter::once("All sources".to_string())
+                .chain(sources.iter().map(|s| s.label().to_string()))
+                .collect();
+            let current = self
+                .tasks
+                .source
+                .and_then(|s| sources.iter().position(|x| *x == s))
+                .map_or(0, |i| i + 1);
+            picks.push(crate::select::select(
+                "tk-source",
+                "Source",
+                options,
+                Some(current),
+                self.tasks.menu == Some(Menu::Source),
+                |this: &mut Self, open, _| this.tasks.menu = open.then_some(Menu::Source),
+                move |this, i, cx| {
+                    let source = i.checked_sub(1).and_then(|i| sources.get(i).copied());
+                    this.choose(cx, |t| t.source = source)
+                },
+                window,
+                cx,
+            ));
+        }
+        picks.extend(self.scope_pick(window, cx));
+        div()
+            .flex()
+            .flex_col()
+            .gap(z(8.))
+            .child(search)
+            .when(!picks.is_empty(), |d| {
+                d.child(
+                    div().flex().gap(z(8.)).children(
+                        picks
+                            .into_iter()
+                            .map(|x| div().flex_1().min_w(px(0.)).child(x)),
+                    ),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(z(10.))
+                    .child(status)
+                    .child(assigned),
+            )
+    }
+
+    /// The Linear team or Jira project, once that source is picked; this project remembers it.
+    fn scope_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let source = self.tasks.source.filter(|s| *s != TaskSource::Github)?;
+        self.pane.as_ref()?;
+        let (what, all) = if source == TaskSource::Linear {
+            ("Team", "All teams")
+        } else {
+            ("Project", "All projects")
+        };
+        let now = self.scope_of(source);
+        let mut scopes: Vec<TaskScope> = match self.tasks.scopes.get(&source)?.value.as_ref() {
+            Some(Ok(s)) => s.clone(),
+            // The list says what is wrong; the remembered one can still be let go.
+            _ => vec![],
+        };
+        // Its team was renamed, or can't be seen any more: still what is chosen.
+        if let Some(n) = now.as_ref().filter(|n| scopes.iter().all(|s| s.id != n.id)) {
+            scopes.insert(0, n.clone());
+        }
+        let current = now
+            .and_then(|n| scopes.iter().position(|s| s.id == n.id))
+            .map_or(0, |i| i + 1);
+        let options = std::iter::once(all.to_string())
+            .chain(scopes.iter().map(|s| s.name.clone()))
+            .collect();
+        Some(crate::select::select(
+            "tk-scope",
+            what,
+            options,
+            Some(current),
+            self.tasks.menu == Some(Menu::Scope),
+            |this: &mut Self, open, _| this.tasks.menu = open.then_some(Menu::Scope),
+            move |this, i, cx| {
+                let scope = i.checked_sub(1).and_then(|i| scopes.get(i).cloned());
+                let Some(pane) = this.pane.as_ref().map(|p| p.id.clone()) else {
+                    return;
+                };
+                this.with_shell(cx, move |s, cx| s.set_task_scope(&pane, source, scope, cx));
+            },
+            window,
+            cx,
+        ))
+    }
+
+    fn tasks_list(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
+        let typed = self.tasks.query.read(cx).value().trim().to_string();
+        let shown = self.tasks.shown_sources();
+        let several = shown.len() > 1;
+        let mut errors: Vec<(TaskSource, String)> = vec![];
+        let mut lists: Vec<Vec<Row>> = vec![];
+        let mut busy = self.tasks.connections.value.is_none();
+        for source in shown {
+            let Some(slot) = self.tasks.lists.get(&source) else {
+                busy = true;
+                continue;
+            };
+            busy |= slot.busy;
+            match &slot.value {
+                Some(Ok(rows)) if source == TaskSource::Github => {
+                    lists.push(matching(rows.clone(), &typed))
+                }
+                Some(Ok(rows)) => lists.push(rows.clone()),
+                Some(Err(e)) if several && source == TaskSource::Github && nothing_on_github(e) => {
+                }
+                Some(Err(e)) => errors.push((source, e.clone())),
+                None => {}
+            }
+        }
+        let rows = merged(lists);
+        let empty = rows.is_empty();
+        let now = now_ms();
+        let rows: Vec<AnyElement> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, r)| task_row(i, r, several, now, p, cx))
+            .collect();
+        let none = (empty && errors.is_empty()).then(|| {
+            ui::empty(
+                if busy {
+                    "Asking\u{2026}".to_string()
+                } else {
+                    none_text(
+                        self.tasks.filter,
+                        self.tasks.mine,
+                        !typed.is_empty(),
+                        self.tasks.source,
+                    )
+                },
+                p,
+            )
+        });
+        let hint = (self.tasks.connections.value.is_some() && self.tasks.connected().is_empty())
+            .then(|| {
+                div().pt(z(4.)).child(
+                    ui::btn("tk-connect", "Connect Linear or Jira", Btn::Ghost, true, p).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.with_shell_window(window, cx, |s, window, cx| {
+                                s.open_integrations(window, cx)
+                            })
+                        }),
+                    ),
+                )
+            });
+        div()
+            .flex()
+            .flex_col()
+            .children(errors.into_iter().map(|(s, e)| {
+                div()
+                    .id(SharedString::from(format!("tk-err-{}", s.as_str())))
+                    .role(Role::Alert)
+                    .py(z(6.))
+                    .child(ui::hint(e, true, p))
+            }))
+            .children(none)
+            .children(rows)
+            .when_some(hint, |d, h| d.child(div().flex().child(h)))
+    }
+
+    fn task_page(&mut self, source: TaskSource, key: &str, p: &Pal, cx: &mut Context<Self>) -> Div {
+        let (mu, tx) = (p.mu, p.tx);
+        let back = div()
+            .id("tk-back")
+            .role(Role::Button)
+            .aria_label("Tasks")
+            .flex()
+            .items_center()
+            .gap(z(4.))
+            .px(z(4.))
+            .py(px(2.))
+            .text_size(z(12.))
+            .text_color(mu)
+            .cursor_pointer()
+            .hover(move |s| s.text_color(tx))
+            .children(crate::icons::react("Chevron", z(14.), mu).map(|s| {
+                s.with_transformation(Transformation::rotate(radians(std::f32::consts::PI)))
+            }))
+            .child("Tasks")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.choose(cx, |t| {
+                    t.open = None;
+                    t.issue = Slot::default();
+                })
+            }));
+        let frame = div()
+            .flex()
+            .flex_col()
+            .gap(z(10.))
+            .px(z(4.))
+            .py(px(2.))
+            .text_size(z(12.5))
+            .child(div().flex().child(back));
+        let t = match &self.tasks.issue.value {
+            None => return frame.child(ui::empty(format!("Loading {key}\u{2026}"), p)),
+            Some(Err(e)) => return frame.child(ui::hint(e.clone(), true, p)),
+            Some(Ok(t)) => t.clone(),
+        };
+        let desc = if t.body.trim().is_empty() {
+            ui::hint("No description.", false, p).into_any_element()
+        } else {
+            self.md(&t.body, cx).into_any_element()
+        };
+        let comments = self.task_comments(&t.comments, p, cx);
+        let who = if t.author.is_empty() {
+            t.row.who.clone()
+        } else {
+            t.author.clone()
+        };
+        let url = t.row.url.clone();
+        frame
+            .child(title(&t.row, p))
+            .child(
+                meta(p)
+                    .child(status(&t.row, p))
+                    .when(!who.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.mu)
+                                .child(who),
+                        )
+                    })
+                    .children(labels(&t.row.labels, p)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(z(6.))
+                    .children(self.start_buttons(&t, p, cx))
+                    .when(!url.is_empty(), |d| {
+                        let tip = SharedString::from(url.clone());
+                        d.child(
+                            ui::btn(
+                                "tk-open",
+                                format!("Open on {}", source.label()),
+                                Btn::Plain,
+                                true,
+                                p,
+                            )
+                            .tooltip(move |window, cx| {
+                                crate::tooltip::tip(tip.clone()).build(window, cx)
+                            })
+                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                        )
+                    }),
+            )
+            .when_some(self.tasks.start_error.clone(), |d, e| {
+                d.child(ui::hint(e, true, p))
+            })
+            .child(section("Description", 0, p).child(desc))
+            .child(section("Comments", t.comments.len(), p).child(comments))
+    }
+
+    /// Start a chat, and On a new branch: a worktree named after the issue, in a git folder.
+    fn start_buttons(&mut self, t: &Issue, p: &Pal, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(pane) = self.pane.clone().filter(|p| !p.remote) else {
+            return vec![];
+        };
+        let free = !self.tasks.starting;
+        let start = |id: &'static str,
+                     label: &'static str,
+                     tip: &'static str,
+                     kind: Btn,
+                     on: Option<String>| {
+            let chat = TaskChat {
+                prompt: prompt(t),
+                link: t.row.link(),
+                branch: on,
+            };
+            let pane = pane.id.clone();
+            ui::btn(id, label, kind, free, p)
+                .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
+                .when(free, |b| {
+                    b.on_click(cx.listener(move |this, _, window, cx| {
+                        let (pane, chat) = (pane.clone(), chat.clone());
+                        let me = cx.entity().downgrade();
+                        this.tasks.starting = true;
+                        this.tasks.start_error = None;
+                        cx.notify();
+                        this.with_shell_window(window, cx, move |s, window, cx| {
+                            s.start_task_chat(&pane, chat, window, cx, move |err, cx| {
+                                let _ = me.update(cx, |this, cx| {
+                                    this.tasks.starting = false;
+                                    this.tasks.start_error = err;
+                                    cx.notify();
+                                });
+                            });
+                        });
+                    }))
+                })
+                .into_any_element()
+        };
+        let mut out = vec![start(
+            "tk-start",
+            "Start a chat",
+            "A new chat in this project with the issue in its box, not sent",
+            Btn::Pri,
+            None,
+        )];
+        if self.loaded && self.status.repo {
+            out.push(start(
+                "tk-branch",
+                if free {
+                    "On a new branch"
+                } else {
+                    "Making a worktree\u{2026}"
+                },
+                "The same in a git worktree, its branch named after the issue",
+                Btn::Plain,
+                Some(branch(&t.row)),
+            ));
+        }
+        out
+    }
+
+    /// "ann · 3h" over each comment's markdown, or "No comments."
+    fn task_comments(&mut self, list: &[Comment], p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        if list.is_empty() {
+            return ui::hint("No comments.", false, p).into_any_element();
+        }
+        let now = now_ms();
+        let items: Vec<AnyElement> = list
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let body = (!c.body.trim().is_empty()).then(|| self.md(&c.body, cx));
+                div()
+                    .py(z(6.))
+                    .when(i > 0, |d| d.border_t_1().border_color(p.hair))
+                    .child(meta_line(
+                        format!("tk-com-{i}"),
+                        &c.author,
+                        None,
+                        c.at,
+                        now,
+                        p,
+                    ))
+                    .children(body)
+                    .into_any_element()
+            })
+            .collect();
+        div().flex().flex_col().children(items).into_any_element()
+    }
+}
+
+fn task_row(
+    i: usize,
+    r: Row,
+    several: bool,
+    now: i64,
+    p: &Pal,
+    cx: &mut Context<ChangesPanel>,
+) -> AnyElement {
+    let hover = p.hover;
+    let when = r
+        .updated
+        .map(|t| super::history::ago(t, now))
+        .unwrap_or_default();
+    // Which tracker it is on, when the list has more than one.
+    let place = several.then(|| r.source.label().to_string());
+    let last: Vec<String> = place
+        .into_iter()
+        .chain([r.who.clone(), when])
+        .filter(|s| !s.is_empty())
+        .collect();
+    let open = (r.source, r.key.clone());
+    div()
+        .id(SharedString::from(format!(
+            "tk-{}-{}",
+            r.source.as_str(),
+            r.key
+        )))
+        .role(Role::Button)
+        .aria_label(format!("{} {}, {}", r.key, r.title, r.status.name))
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .w_full()
+        .px(z(6.))
+        .py(z(7.))
+        .when(i > 0, |d| d.border_t_1().border_color(p.hair))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .child(
+                    div()
+                        .text_color(p.fa)
+                        .child(format!("{}\u{a0}\u{a0}", r.key)),
+                )
+                .child(div().min_w(px(0.)).child(r.title.clone())),
+        )
+        .child(
+            meta(p)
+                .child(status(&r, p))
+                .children(labels(&r.labels, p))
+                .child(div().child(last.join(" \u{b7} "))),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let open = open.clone();
+            this.choose(cx, |t| {
+                t.open = Some(open);
+                t.issue = Slot::default();
+                t.start_error = None;
+            })
+        }))
+        .into_any_element()
+}
+
+/// The status in its tracker's words, with a dot: a ring to do, blue at work, green done.
+fn status(r: &Row, p: &Pal) -> Div {
+    let dot = div().flex_none().size(z(7.)).rounded_full();
+    div()
+        .flex()
+        .items_center()
+        .gap(z(5.))
+        .text_color(p.mu)
+        .child(match r.status.stage {
+            Stage::Todo => dot.border_1().border_color(p.fa),
+            Stage::Doing => dot.bg(p.cy),
+            Stage::Done => dot.bg(p.ok),
+        })
+        .child(r.status.name.clone())
+}
+
+/// `.gr-title`: the title, then its key, faint.
+fn title(r: &Row, p: &Pal) -> Div {
+    let at = r.title.len() + 1;
+    div()
+        .min_w(px(0.))
+        .text_size(z(14.))
+        .line_height(z(19.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(
+            StyledText::new(format!("{} {}", r.title, r.key)).with_highlights([(
+                at..at + r.key.len(),
+                HighlightStyle {
+                    color: Some(p.fa),
+                    font_weight: Some(FontWeight::NORMAL),
+                    ..Default::default()
+                },
+            )]),
+        )
+}
+
+/// `.gr-meta`: a wrapped row of small facts.
+fn meta(p: &Pal) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(z(6.))
+        .text_size(z(11.5))
+        .text_color(p.fa)
+}
+
+/// `.gr-label` chips.
+fn labels(list: &[String], p: &Pal) -> Vec<Div> {
+    list.iter()
+        .map(|l| {
+            div()
+                .px(z(6.))
+                .rounded_full()
+                .border_1()
+                .border_color(p.line)
+                .text_size(z(11.))
+                .line_height(z(16.))
+                .text_color(p.mu)
+                .child(l.clone())
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_folder_off_github_is_silent_only_beside_other_sources() {
+        assert!(nothing_on_github(gh_note(GhState::NotGithub).unwrap()));
+        assert!(nothing_on_github("This repository has no remote."));
+        assert!(!nothing_on_github(gh_note(GhState::SignedOut).unwrap()));
+        assert!(!nothing_on_github("HTTP 502"));
+    }
+
+    #[test]
+    fn an_empty_list_says_what_is_empty() {
+        let t = |f, mine, searched, only| none_text(f, mine, searched, only);
+        assert_eq!(t(Filter::Open, false, false, None), "No open issues.");
+        assert_eq!(
+            t(Filter::Doing, true, false, Some(TaskSource::Linear)),
+            "No issues in progress assigned to you."
+        );
+        assert_eq!(t(Filter::Done, false, true, None), "No issue matches.");
+        assert!(t(Filter::Doing, false, false, Some(TaskSource::Github)).contains("only open"));
+    }
+}

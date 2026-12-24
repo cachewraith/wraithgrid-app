@@ -81,6 +81,7 @@ mod race;
 mod running;
 mod sidebar;
 mod status_bar;
+pub(crate) mod tasks;
 mod team;
 mod team_dialog;
 mod toasts;
@@ -745,6 +746,7 @@ impl Shell {
         self.chats.insert(pane.id.clone(), view.clone());
         let ctx = self.first_ctx(&pane_id, wraithgrid_usage::now_ms());
         view.update(cx, |v, cx| v.set_first_ctx(ctx, cx));
+        self.show_task_link(&pane.id, cx);
         view
     }
 
@@ -1246,10 +1248,13 @@ impl Shell {
             Ok("switch-project") => self.open_switcher(window, cx),
             Ok("accounts") => self.open_accounts(window, cx),
             Ok("changes") => self.toggle_changes(window, cx),
-            Ok("history") => {
+            Ok(what @ ("history" | "tasks")) => {
                 self.toggle_changes(window, cx);
                 if let Some(panel) = self.changes.clone() {
-                    panel.update(cx, |p, cx| p.show_history(cx));
+                    panel.update(cx, |p, cx| match what {
+                        "tasks" => p.show_tasks(cx),
+                        _ => p.show_history(cx),
+                    });
                 }
             }
             Ok("usage") => self.open_usage(window, cx),
@@ -3191,6 +3196,7 @@ impl Shell {
             settled: false,
             snooze_until: None,
             last_turn_at: None,
+            task: None,
             extra: Default::default(),
         };
         let pane_id = pane.id.clone();
@@ -6025,6 +6031,7 @@ impl Shell {
             dir: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home_dir()),
             remote: ws.machine_id.is_some(),
             status: self.pane_status(&pane.id).unwrap_or_default().to_string(),
+            scopes: ws.task_scopes.clone(),
         })
     }
 
@@ -6060,20 +6067,22 @@ impl Shell {
         );
     }
 
-    /// Start a chat (Issues): a new chat in the pane's project, the prompt in its box, not
-    /// sent. Some(why) when there is no account to chat with.
+    /// Start a chat (Tasks): a new chat in the pane's project, in `dir` or the pane's own folder,
+    /// the prompt in its box, not sent. Its id, or why not: there is no account to chat with.
     pub(crate) fn changes_start_chat(
         &mut self,
         pane_id: &str,
+        dir: Option<String>,
         prompt: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
+    ) -> Result<String, String> {
         let c = self.config();
         let (ws, pane) = c
             .workspaces
             .iter()
-            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))?;
+            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))
+            .ok_or("That chat is closed.")?;
         let account = pane
             .account_id
             .as_deref()
@@ -6083,9 +6092,9 @@ impl Shell {
             .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))
             .map(|a| a.id.clone());
         let Some(account) = account else {
-            return Some("Add an account to chat with first.".into());
+            return Err("Add an account to chat with first.".into());
         };
-        let (ws_id, cwd) = (ws.id.clone(), pane.cwd.clone());
+        let (ws_id, cwd) = (ws.id.clone(), dir.unwrap_or_else(|| pane.cwd.clone()));
         let id = self.add_pane(Some(ws_id), Some(account), cwd, vec![], false, true, cx);
         let pane = self
             .config()
@@ -6093,12 +6102,13 @@ impl Shell {
             .iter()
             .flat_map(|w| &w.panes)
             .find(|p| p.id == id)
-            .cloned()?;
+            .cloned()
+            .ok_or("The chat could not be opened.")?;
         let chat = self.chat(&pane, window, cx);
-        chat.update(cx, |v, cx| v.add_to_draft(prompt, window, cx));
-        self.focused = Some(id);
+        chat.update(cx, |v, cx| v.append_to_box(prompt, window, cx));
+        self.focused = Some(id.clone());
         cx.notify();
-        None
+        Ok(id)
     }
 }
 

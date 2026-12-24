@@ -197,6 +197,7 @@ pub struct SettingsView {
     errors: Vec<(Field, String)>,
     _subscriptions: Vec<Subscription>,
     machines: Entity<MachinesRow>,
+    integrations: Entity<crate::integrations_row::IntegrationsRow>,
     /// Customize… and Browse community… under Theme; the editor's subscription puts the
     /// chosen theme back if Settings closes while it is open.
     theme_editor: Option<(Entity<ThemeEditor>, Subscription)>,
@@ -401,6 +402,7 @@ impl SettingsView {
             page: PageId::General,
             search,
             machines,
+            integrations: cx.new(|cx| crate::integrations_row::IntegrationsRow::new(window, cx)),
             config: config.clone(),
             cloud: None,
             inputs,

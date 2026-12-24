@@ -92,7 +92,7 @@ const URL_MAX: usize = 2000;
 
 const PR_FIELDS: &str = "--json=number,title,body,state,isDraft,url,headRefName,baseRefName,reviewDecision,statusCheckRollup,reviews,comments,mergeable";
 const ISSUE_LIST_FIELDS: &str = "--json=number,title,labels,author,updatedAt,url";
-const ISSUE_FIELDS: &str = "--json=number,title,body,author,labels,comments,url";
+const ISSUE_FIELDS: &str = "--json=number,title,body,author,labels,comments,url,state";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -198,6 +198,7 @@ pub struct IssueView {
     pub labels: Vec<String>,
     pub comments: Vec<GhComment>,
     pub url: String,
+    pub closed: bool,
 }
 
 /// At most `max` characters of `s`, control characters other than newlines and tabs dropped.
@@ -386,6 +387,7 @@ pub fn parse_issue_view(json: &str) -> Result<IssueView, String> {
         labels: labels(&v),
         comments: comments(&v),
         url: safe_url(text(&v, "url"), true).unwrap_or_default(),
+        closed: text(&v, "state") == "CLOSED",
     })
 }
 
@@ -469,12 +471,14 @@ pub fn pr_view(run: &dyn GitRunner, gh: &dyn GitRunner, cwd: &Path) -> Result<Pr
     }
 }
 
-/// The repository's open (or closed) issues, newest activity first, at most [`ISSUES_LIMIT`].
+/// The repository's open (or closed) issues, newest activity first, at most [`ISSUES_LIMIT`];
+/// `mine`: only those assigned to the signed-in user.
 pub fn issue_list(
     run: &dyn GitRunner,
     gh: &dyn GitRunner,
     cwd: &Path,
     closed: bool,
+    mine: bool,
 ) -> Result<IssueList, String> {
     let repo = match gh_repo(run, gh, cwd)? {
         Ok(repo) => repo,
@@ -492,7 +496,10 @@ pub fn issue_list(
         "--state=open"
     };
     let limit = format!("--limit={ISSUES_LIMIT}");
-    let args = ["issue", "list", &repo, state, &limit, ISSUE_LIST_FIELDS];
+    let mut args = vec!["issue", "list", &repo, state, &limit, ISSUE_LIST_FIELDS];
+    if mine {
+        args.push("--assignee=@me");
+    }
     match gh.run(&args, cwd, true) {
         Ok(out) => Ok(IssueList {
             gh: GhState::Ready,
@@ -518,12 +525,38 @@ pub fn issue_view(
         Err(GhState::SignedOut) => return Err("gh is not signed in.".into()),
         Err(_) => return Err("Issues are read from GitHub remotes only.".into()),
     };
+    issue_view_in(gh, cwd, &repo, number)
+}
+
+/// Issue `number` of `repo` (`owner/repo`), as a chat's linked issue names it (#276).
+pub fn issue_view_in(
+    gh: &dyn GitRunner,
+    cwd: &Path,
+    repo: &str,
+    number: u64,
+) -> Result<IssueView, String> {
     let repo = format!("--repo={repo}");
     let n = number.to_string();
     match gh.run(&["issue", "view", &n, &repo, ISSUE_FIELDS], cwd, true) {
         Ok(out) => parse_issue_view(&out),
         Err(e) => Err(gh_error(&e)),
     }
+}
+
+/// Closes or reopens issue `number` of `repo`: only ever after a click.
+pub fn issue_set_closed(
+    gh: &dyn GitRunner,
+    cwd: &Path,
+    repo: &str,
+    number: u64,
+    closed: bool,
+) -> Result<(), String> {
+    let repo = format!("--repo={repo}");
+    let n = number.to_string();
+    let verb = if closed { "close" } else { "reopen" };
+    gh.run(&["issue", verb, &n, &repo], cwd, true)
+        .map(|_| ())
+        .map_err(|e| gh_error(&e))
 }
 
 #[cfg(test)]
@@ -659,12 +692,13 @@ mod tests {
 
         let one = parse_issue_view(
             r#"{"number": 7, "title": "Crash", "body": "Steps:\n1. open", "author": {"login": "dee"},
-                "labels": [{"name": "bug"}], "url": "https://github.com/acme/app/issues/7",
+                "labels": [{"name": "bug"}], "url": "https://github.com/acme/app/issues/7", "state": "CLOSED",
                 "comments": [{"author": {"login": "eve"}, "body": "Same here", "createdAt": "2026-12-04T00:00:00Z"}]}"#,
         )
         .unwrap();
         assert_eq!(one.body, "Steps:\n1. open");
         assert_eq!(one.comments[0].author, "eve");
+        assert!(one.closed);
         assert_eq!(one.url, "https://github.com/acme/app/issues/7");
     }
 
@@ -714,7 +748,7 @@ mod tests {
             pr_args,
             ["pr", "view", "--repo=acme/app", PR_FIELDS, "--", "feat/x"]
         );
-        issue_list(&g, &gh, Path::new("/r"), true).unwrap();
+        issue_list(&g, &gh, Path::new("/r"), true, false).unwrap();
         assert_eq!(
             seen.borrow().last().unwrap(),
             &[
@@ -732,6 +766,16 @@ mod tests {
             &["issue", "view", "5", "--repo=acme/app", ISSUE_FIELDS]
         );
         assert!(issue_view(&g, &gh, Path::new("/r"), 0).is_err());
+        issue_list(&g, &gh, Path::new("/r"), false, true).unwrap();
+        assert_eq!(
+            seen.borrow().last().unwrap().last().unwrap(),
+            "--assignee=@me"
+        );
+        issue_set_closed(&gh, Path::new("/r"), "acme/app", 5, true).unwrap();
+        assert_eq!(
+            seen.borrow().last().unwrap(),
+            &["issue", "close", "5", "--repo=acme/app"]
+        );
     }
 
     #[test]
@@ -769,7 +813,9 @@ mod tests {
             })
         };
         assert_eq!(
-            issue_list(&g, &out, Path::new("/r"), false).unwrap().gh,
+            issue_list(&g, &out, Path::new("/r"), false, false)
+                .unwrap()
+                .gh,
             GhState::SignedOut
         );
         let called = RefCell::new(false);

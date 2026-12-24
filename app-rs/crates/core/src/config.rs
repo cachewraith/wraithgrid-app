@@ -10,6 +10,7 @@ use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::agent_cli::AgentCli;
+use crate::task_link::{parse_task_link, parse_task_scopes, TaskLink, TaskScope};
 use crate::types::*;
 
 pub const CONFIG_VERSION: i64 = 1;
@@ -136,6 +137,9 @@ pub struct Pane {
     pub snooze_until: Option<String>,
     /// When its last turn ended (ms); None: none since this was saved (auto-settle).
     pub last_turn_at: Option<i64>,
+    /// The issue it was started from (#276).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskLink>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -260,6 +264,9 @@ pub struct Workspace {
     pub races: Vec<Value>,
     /// Named commands run in a terminal in the project's folder.
     pub actions: Vec<ProjectAction>,
+    /// The Linear team and Jira projects its Tasks list is about (#276).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub task_scopes: Vec<TaskScope>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -1013,6 +1020,7 @@ const PANE_KEYS: &[&str] = &[
     "settled",
     "snoozeUntil",
     "lastTurnAt",
+    "task",
 ];
 
 fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
@@ -1054,6 +1062,7 @@ fn parse_pane(v: &Value, at: &str) -> Res<Pane> {
         last_turn_at: catch(o.get("lastTurnAt"), None, |v| {
             nullable(v, |v| v.as_i64().filter(|n| *n >= 0))
         }),
+        task: catch(o.get("task"), None, |v| nullable(v, parse_task_link)),
         extra: o.extra(PANE_KEYS),
     })
 }
@@ -1101,6 +1110,7 @@ const WORKSPACE_KEYS: &[&str] = &[
     "worktreePorts",
     "races",
     "actions",
+    "taskScopes",
 ];
 
 fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
@@ -1175,6 +1185,7 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
         worktree_ports: catch(o.get("worktreePorts"), vec![], parse_worktree_ports),
         races: catch(o.get("races"), vec![], parse_races),
         actions: catch(o.get("actions"), vec![], parse_actions),
+        task_scopes: catch(o.get("taskScopes"), vec![], parse_task_scopes),
         extra: o.extra(WORKSPACE_KEYS),
     })
 }
@@ -1586,6 +1597,7 @@ pub fn default_workspace() -> Workspace {
         worktree_ports: vec![],
         races: vec![],
         actions: vec![],
+        task_scopes: vec![],
         extra: Extra::new(),
     }
 }
@@ -2450,6 +2462,25 @@ mod tests {
             .contains("\"uiZoom\": 1,"));
         // Round trip is stable.
         assert_eq!(parse_config(&back, false).unwrap(), c);
+    }
+
+    #[test]
+    fn a_linked_issue_is_optional_and_a_bad_one_drops_alone() {
+        let mut v = minimal();
+        let old = parse_config(&v, true).unwrap();
+        assert_eq!(old.workspaces[0].panes[0].task, None);
+        assert!(!old.to_json().contains("taskScopes") && !old.to_json().contains("\"task\""));
+        let link = json!({ "source": "linear", "key": "ENG-1", "title": "T", "url": "https://linear.app/x/issue/ENG-1" });
+        v["workspaces"][0]["panes"][0]["task"] = link.clone();
+        v["workspaces"][0]["taskScopes"] =
+            json!([{ "source": "linear", "id": "t1", "name": "Engineering" }]);
+        let c = parse_config(&v, true).unwrap();
+        let back: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(back["workspaces"][0]["panes"][0]["task"], link);
+        assert_eq!(back["workspaces"][0]["taskScopes"][0]["id"], "t1");
+        v["workspaces"][0]["panes"][0]["task"] = json!("odd");
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.workspaces[0].panes[0].task, None);
     }
 
     #[test]

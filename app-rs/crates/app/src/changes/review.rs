@@ -1,19 +1,15 @@
-//! The Changes panel's GitHub tabs (`GitReview.tsx`), read through the user's own `gh`: the
-//! branch's pull request (state, base ← head, description, checks, reviews, comments) and the
-//! repository's issues (a local search, Open/Closed, one issue with its comments, Start a chat
-//! with it in the box). Each asks gh only when its tab is open, and again on Refresh; without
-//! gh (or signed out, or not a GitHub remote) a one-line note says why. Links open in the
-//! browser, never in the app.
+//! The Changes panel's Pull request tab (`GitReview.tsx`), read through the user's own `gh`: the
+//! branch's pull request (state, base ← head, description, checks, reviews, comments). It asks
+//! gh only when its tab is open, and again on Refresh; without gh (or signed out, or not a
+//! GitHub remote) a one-line note says why. Links open in the browser, never in the app. The
+//! issues are in `tasks.rs`.
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::text::{TextView, TextViewState};
-use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use wraithgrid_git::{
-    gh_cli, issue_list, issue_view, pr_view, CheckState, GhComment, GhState, GitCli, IssueList,
-    IssueRow, IssueView, PrLookup, PrState, PrView,
+    gh_cli, pr_view, CheckState, GhComment, GhState, GitCli, PrLookup, PrState, PrView,
 };
 
 use super::ui::{self, z, Btn, Pal};
@@ -22,36 +18,6 @@ use super::{now_ms, ChangesPanel, Load};
 /// `gh`, found on the PATH the app runs with (the login shell's).
 pub fn gh() -> GitCli {
     gh_cli(std::env::var("PATH").ok())
-}
-
-/// Issues whose number, title, labels or author hold every word of `query` (`filterIssues`).
-pub fn filter_issues<'a>(issues: &'a [IssueRow], query: &str) -> Vec<&'a IssueRow> {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    issues
-        .iter()
-        .filter(|i| {
-            let hay = std::iter::once(format!("#{}", i.number))
-                .chain([i.title.clone(), i.author.clone()])
-                .chain(i.labels.iter().cloned())
-                .collect::<Vec<_>>()
-                .join("\n")
-                .to_lowercase();
-            words.iter().all(|w| hay.contains(w.as_str()))
-        })
-        .collect()
-}
-
-/// What Start a chat types into the new chat's box, never sent by itself (`issuePrompt`).
-pub fn issue_prompt(issue: &IssueView) -> String {
-    [
-        format!("Work on issue #{}: {}", issue.number, issue.title),
-        issue.body.trim().to_string(),
-        issue.url.clone(),
-    ]
-    .into_iter()
-    .filter(|s| !s.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n\n")
 }
 
 /// Why the tab has nothing from gh, in one line; None when gh was asked (`ghNote`).
@@ -129,46 +95,20 @@ pub fn gh_time(iso: &str) -> Option<i64> {
 
 pub struct Review {
     pr: Option<Load<Result<PrLookup, String>>>,
-    issues: Option<Load<Result<IssueList, String>>>,
-    issue: Option<Load<Result<IssueView, String>>>,
-    open: Option<u64>,
-    closed: bool,
-    query: Entity<InputState>,
     /// Bumped by the pull request's own Refresh.
     pr_nonce: u64,
-    start_error: Option<String>,
 }
 
 impl Review {
-    pub fn new(window: &mut Window, cx: &mut Context<ChangesPanel>) -> (Review, Vec<Subscription>) {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search issues"));
-        let sub = cx.subscribe(&query, |this: &mut ChangesPanel, _, e: &InputEvent, cx| {
-            if let InputEvent::Change = e {
-                cx.notify();
-            }
-            let _ = this;
-        });
-        (
-            Review {
-                pr: None,
-                issues: None,
-                issue: None,
-                open: None,
-                closed: false,
-                query,
-                pr_nonce: 0,
-                start_error: None,
-            },
-            vec![sub],
-        )
+    pub fn new() -> Review {
+        Review {
+            pr: None,
+            pr_nonce: 0,
+        }
     }
 
     pub fn reset(&mut self) {
         self.pr = None;
-        self.issues = None;
-        self.issue = None;
-        self.open = None;
-        self.start_error = None;
     }
 }
 
@@ -202,12 +142,6 @@ fn fetch<T: Send + 'static>(
 fn pr_slot(p: &mut ChangesPanel) -> &mut Option<Load<Result<PrLookup, String>>> {
     &mut p.review.pr
 }
-fn issues_slot(p: &mut ChangesPanel) -> &mut Option<Load<Result<IssueList, String>>> {
-    &mut p.review.issues
-}
-fn issue_slot(p: &mut ChangesPanel) -> &mut Option<Load<Result<IssueView, String>>> {
-    &mut p.review.issue
-}
 
 impl ChangesPanel {
     pub(super) fn ensure_review(&mut self, cx: &mut Context<Self>) {
@@ -231,35 +165,13 @@ impl ChangesPanel {
                     cx,
                 );
             }
-            super::Tab::Issues => match self.review.open {
-                Some(n) => {
-                    let key = format!("{}:{n}", cwd.display());
-                    fetch(
-                        self,
-                        key,
-                        issue_slot,
-                        move || issue_view(&GitCli::default(), &gh(), &cwd, n),
-                        cx,
-                    );
-                }
-                None => {
-                    let closed = self.review.closed;
-                    let key = format!("{base}:{closed}");
-                    fetch(
-                        self,
-                        key,
-                        issues_slot,
-                        move || issue_list(&GitCli::default(), &gh(), &cwd, closed),
-                        cx,
-                    );
-                }
-            },
+            super::Tab::Tasks => self.ensure_tasks(cx),
             _ => {}
         }
     }
 
     /// A markdown block, its state kept per text.
-    fn md(&mut self, text: &str, cx: &mut Context<Self>) -> TextView {
+    pub(super) fn md(&mut self, text: &str, cx: &mut Context<Self>) -> TextView {
         let state = self
             .markdown
             .entry(text.to_string())
@@ -268,7 +180,7 @@ impl ChangesPanel {
         TextView::new(&state).selectable(true)
     }
 
-    fn scroll_page(&self, id: &'static str, content: impl IntoElement) -> AnyElement {
+    pub(super) fn scroll_page(&self, id: &'static str, content: impl IntoElement) -> AnyElement {
         div()
             .id(id)
             .flex_1()
@@ -548,241 +460,10 @@ impl ChangesPanel {
             .collect();
         div().flex().flex_col().children(items).into_any_element()
     }
-
-    pub(super) fn issues_body(
-        &mut self,
-        p: &Pal,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if let Some(n) = self.review.open {
-            let content = self.issue(n, p, window, cx);
-            return self.scroll_page("gr-issue", content);
-        }
-        let closed = self.review.closed;
-        let bar = div()
-            .flex()
-            .items_center()
-            .gap(z(6.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .child(Input::new(&self.review.query).small()),
-            )
-            .child(
-                [(false, "Open"), (true, "Closed")].into_iter().fold(
-                    ui::seg("gr-states", p)
-                        .role(Role::Group)
-                        .aria_label("Issue state"),
-                    |seg, (c, label)| {
-                        seg.child(
-                            ui::seg_btn(
-                                SharedString::from(format!("gr-state-{label}")),
-                                label,
-                                closed == c,
-                                8.,
-                                12.,
-                                p,
-                            )
-                            .role(Role::Button)
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.review.closed = c;
-                                    this.ensure_review(cx);
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    },
-                ),
-            );
-        let query = self.review.query.read(cx).value().to_string();
-        let r = self.review.issues.as_ref().and_then(|l| l.value.as_ref());
-        let body: AnyElement = match r {
-            None => ui::empty("Asking GitHub\u{2026}", p).into_any_element(),
-            Some(Err(e)) => ui::empty(e.clone(), p).into_any_element(),
-            Some(Ok(list)) => match gh_note(list.gh, true) {
-                Some(note) => ui::empty(note, p).into_any_element(),
-                None => {
-                    let shown = filter_issues(&list.issues, &query);
-                    if shown.is_empty() {
-                        ui::empty(
-                            if query.trim().is_empty() {
-                                format!("No {} issues.", if closed { "closed" } else { "open" })
-                            } else {
-                                "No issue matches.".into()
-                            },
-                            p,
-                        )
-                        .into_any_element()
-                    } else {
-                        let now = now_ms();
-                        let hover = p.hover;
-                        let rows = shown.into_iter().enumerate().map(|(i, it)| {
-                            let n = it.number;
-                            let when = gh_time(&it.updated_at)
-                                .map(|t| format!(" \u{b7} {}", super::history::ago(t, now)))
-                                .unwrap_or_default();
-                            div()
-                                .id(SharedString::from(format!("gr-issue-{n}")))
-                                .role(Role::Button)
-                                .aria_label(format!("#{n} {}", it.title))
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .w_full()
-                                .px(z(6.))
-                                .py(z(7.))
-                                .when(i > 0, |d| d.border_t_1().border_color(p.hair))
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(hover))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_wrap()
-                                        .child(div().text_color(p.fa).child(format!("#{n}\u{a0}")))
-                                        .child(it.title.clone()),
-                                )
-                                .child(
-                                    labels(&it.labels, p)
-                                        .child(div().child(format!("{}{when}", it.author))),
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.review.open = Some(n);
-                                    this.review.start_error = None;
-                                    this.ensure_review(cx);
-                                    cx.notify();
-                                }))
-                        });
-                        div().flex().flex_col().children(rows).into_any_element()
-                    }
-                }
-            },
-        };
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap(z(10.))
-            .px(z(4.))
-            .py(px(2.))
-            .text_size(z(12.5))
-            .child(bar)
-            .child(body);
-        self.scroll_page("gr-issues", content)
-    }
-
-    fn issue(&mut self, n: u64, p: &Pal, _window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mu = p.mu;
-        let tx = p.tx;
-        let back = div()
-            .id("gr-back")
-            .role(Role::Button)
-            .aria_label("Issues")
-            .flex()
-            .items_center()
-            .gap(z(4.))
-            .px(z(4.))
-            .py(px(2.))
-            .text_size(z(12.))
-            .text_color(mu)
-            .cursor_pointer()
-            .hover(move |s| s.text_color(tx))
-            .children(crate::icons::react("Chevron", z(14.), mu).map(|s| {
-                s.with_transformation(Transformation::rotate(radians(std::f32::consts::PI)))
-            }))
-            .child("Issues")
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.review.open = None;
-                this.ensure_review(cx);
-                cx.notify();
-            }));
-        let frame = div()
-            .flex()
-            .flex_col()
-            .gap(z(10.))
-            .px(z(4.))
-            .py(px(2.))
-            .text_size(z(12.5))
-            .child(div().flex().child(back));
-        let Some(r) = self.review.issue.as_ref().and_then(|l| l.value.as_ref()) else {
-            return frame.child(ui::empty(format!("Loading #{n}\u{2026}"), p));
-        };
-        let issue = match r {
-            Err(e) => return frame.child(ui::empty(e.clone(), p)),
-            Ok(i) => i.clone(),
-        };
-        let now = now_ms();
-        let desc = if issue.body.trim().is_empty() {
-            ui::hint("No description.", false, p).into_any_element()
-        } else {
-            self.md(&issue.body, cx).into_any_element()
-        };
-        let comments = self.comments(&issue.comments, now, p, cx);
-        let pane = self.pane.as_ref().map(|p| p.id.clone());
-        let prompt = issue_prompt(&issue);
-        frame
-            .child(title_line(&issue.title, issue.number, p))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(z(6.))
-                    .when(!issue.author.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_size(z(11.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.mu)
-                                .child(issue.author.clone()),
-                        )
-                    })
-                    .child(labels(&issue.labels, p)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(z(6.))
-                    .when_some(pane, |d, pane| {
-                        d.child(
-                            ui::btn("gr-start", "Start a chat", Btn::Pri, true, p)
-                                .tooltip(|window, cx| {
-                                    crate::tooltip::tip(
-                                        "A new chat in this project with the issue in its box, not sent",
-                                    )
-                                    .build(window, cx)
-                                })
-                                .on_click(
-                                cx.listener(move |this, _, window, cx| {
-                                    let (pane, prompt) = (pane.clone(), prompt.clone());
-                                    let me = cx.entity().downgrade();
-                                    this.with_shell_window(window, cx, move |s, window, cx| {
-                                        let err = s.changes_start_chat(&pane, &prompt, window, cx);
-                                        if let Some(me) = me.upgrade() {
-                                            me.update(cx, |this, cx| {
-                                                this.review.start_error = err;
-                                                cx.notify();
-                                            });
-                                        }
-                                    });
-                                }),
-                            ),
-                        )
-                    })
-                    .children(self.open_button("gr-issue-open", &issue.url, p)),
-            )
-            .when_some(self.review.start_error.clone(), |d, e| {
-                d.child(ui::hint(e, true, p))
-            })
-            .child(section("Description", 0, p).child(desc))
-            .child(section("Comments", issue.comments.len(), p).child(comments))
-    }
 }
 
 /// `.gr-sec`: a hairline, a small heading with its count, then the content.
-fn section(title: &'static str, n: usize, p: &Pal) -> Div {
+pub(super) fn section(title: &'static str, n: usize, p: &Pal) -> Div {
     div()
         .flex()
         .flex_col()
@@ -828,7 +509,7 @@ fn full_time(at: i64) -> String {
 }
 
 /// `.gr-meta`: the author in bold, then how long ago (the full date as its tooltip).
-fn meta_line(
+pub(super) fn meta_line(
     id: String,
     author: &str,
     state: Option<Div>,
@@ -884,62 +565,10 @@ fn title_line(title: &str, number: u64, p: &Pal) -> Div {
         )
 }
 
-/// `.gr-label` chips, in a `.gr-meta` row.
-fn labels(list: &[String], p: &Pal) -> Div {
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(z(6.))
-        .text_size(z(11.5))
-        .text_color(p.fa)
-        .children(list.iter().map(|l| {
-            div()
-                .px(z(6.))
-                .rounded_full()
-                .border_1()
-                .border_color(p.line)
-                .text_size(z(11.))
-                .line_height(z(16.))
-                .text_color(p.mu)
-                .child(l.clone())
-        }))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{check_summary, filter_issues, gh_note, gh_time, issue_prompt, state_words};
-    use wraithgrid_git::{CheckState, GhState, IssueRow, IssueView};
-
-    fn row(n: u64, title: &str, author: &str, labels: &[&str]) -> IssueRow {
-        IssueRow {
-            number: n,
-            title: title.into(),
-            labels: labels.iter().map(|s| s.to_string()).collect(),
-            author: author.into(),
-            updated_at: String::new(),
-            url: String::new(),
-        }
-    }
-
-    #[test]
-    fn the_issue_search_needs_every_word() {
-        let all = [
-            row(12, "Crash on start", "ann", &["bug"]),
-            row(7, "Dark theme", "bob", &["ui", "good first issue"]),
-        ];
-        let n = |q: &str| {
-            filter_issues(&all, q)
-                .iter()
-                .map(|i| i.number)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(n(""), vec![12, 7]);
-        assert_eq!(n("crash BUG"), vec![12]);
-        assert_eq!(n("#7"), vec![7]);
-        assert_eq!(n("first bob"), vec![7]);
-        assert_eq!(n("crash bob"), Vec::<u64>::new());
-    }
+    use super::{check_summary, gh_note, gh_time, state_words};
+    use wraithgrid_git::{CheckState, GhState};
 
     #[test]
     fn notes_words_and_summaries_read_like_the_react_tabs() {
@@ -959,22 +588,5 @@ mod tests {
         );
         assert_eq!(gh_time("2026-01-02T03:04:05Z"), Some(1_767_323_045_000));
         assert_eq!(gh_time(""), None);
-    }
-
-    #[test]
-    fn an_issue_prompt_leaves_out_empty_parts() {
-        let i = IssueView {
-            number: 3,
-            title: "Fix it".into(),
-            body: "  ".into(),
-            author: String::new(),
-            labels: vec![],
-            comments: vec![],
-            url: "https://github.com/o/r/issues/3".into(),
-        };
-        assert_eq!(
-            issue_prompt(&i),
-            "Work on issue #3: Fix it\n\nhttps://github.com/o/r/issues/3"
-        );
     }
 }

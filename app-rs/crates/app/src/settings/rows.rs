@@ -636,6 +636,13 @@ impl SettingsView {
             ))
             .into_any_element(),
             Hand::Web => self.web_row(window, cx),
+            Hand::Integrations => row(
+                "Issue trackers",
+                "GitHub issues need nothing here: they are read through gh. Linear and Jira need a token you make there. It goes to your system keyring, or where there is none, to a file only your user account can read. It is sent only to that tracker, never to Wraithgrid's server, and is left out of exported settings.",
+                cx,
+            )
+            .child(self.integrations.clone())
+            .into_any_element(),
             Hand::Machines => row(
                 "Machines",
                 "Run a workspace's panes on another computer over ssh: right-click the workspace, then Run on. Its agents keep running there when you disconnect or quit. The other computer needs Wraithgrid installed (wraithgrid on PATH) and ssh with a key or agent.",
