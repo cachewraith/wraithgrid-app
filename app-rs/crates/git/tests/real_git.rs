@@ -1338,6 +1338,17 @@ fn a_team_branch_is_merged_with_what_its_agent_left_uncommitted() {
     assert!(e.contains("nothing was changed"), "{e}");
     assert_eq!(git_status(run, dir).changed, 0);
     assert_eq!(fs::read_to_string(dir.join("one.txt")).unwrap(), "ours\n");
+    // So does a merge the user is still at: what they resolved stays.
+    assert!(run.run(&["merge", "team/one"], dir, false).is_err());
+    fs::write(dir.join("one.txt"), "resolved\n").unwrap();
+    run.run(&["add", "one.txt"], dir, false).unwrap();
+    let e = merge_team_branch(run, dir, "team/one", "main").unwrap_err();
+    assert!(e.starts_with("A merge is not finished"), "{e}");
+    assert_eq!(
+        fs::read_to_string(dir.join("one.txt")).unwrap(),
+        "resolved\n"
+    );
+    run.run(&["merge", "--abort"], dir, false).unwrap();
     // Its worktree gone, the branch's commits can still be merged.
     fs::write(dir.join("one.txt"), "theirs\n").unwrap();
     commit_all(run, dir, "as theirs").unwrap();

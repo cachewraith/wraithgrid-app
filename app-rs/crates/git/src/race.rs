@@ -231,6 +231,13 @@ pub(crate) fn merge_into(
     from: &str,
     into: &str,
 ) -> Result<(), String> {
+    // git refuses, and the abort below would throw away what the user resolved so far.
+    let theirs = ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"];
+    if run.run(&theirs, target, false).is_ok() {
+        return Err(format!(
+            "A merge is not finished in the project folder. Commit or abort it, then merge {from}."
+        ));
+    }
     let msg = format!("Merge {from}");
     let args = ["merge", "--no-ff", "--no-edit", "-m", &msg, from];
     if let Err(e) = run.run(&args, target, true) {
