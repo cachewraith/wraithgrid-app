@@ -58,6 +58,7 @@ mod alerts;
 mod areas;
 mod auto_switch;
 mod bench;
+pub mod bots;
 mod chat_search;
 mod cli;
 mod coordinator;
@@ -1352,6 +1353,7 @@ impl Shell {
                 })
                 .detach();
             }
+            Ok("bots") => self.show_bots_page(window, cx),
             Ok(tab @ ("about" | "keyboard")) => {
                 self.open_settings(window, cx);
                 let label = if tab == "about" { "About" } else { "Keyboard" };
@@ -2978,8 +2980,8 @@ impl Shell {
             let _ = this.update_in(cx, |this, window, cx| {
                 let c = this.config();
                 let mode = if live == 0 {
-                    // No agents, but scheduled jobs: keep the host so they still run (#77).
-                    if c.schedules.iter().any(|j| j.enabled) {
+                    // No agents, but scheduled jobs (#77) or a bot (#288): kept, so they still run.
+                    if c.schedules.iter().any(|j| j.enabled) || bots::any(cx) {
                         CloseMode::Keep
                     } else {
                         CloseMode::Stop

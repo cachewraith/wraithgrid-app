@@ -2,6 +2,7 @@
 
 ## 2026-12-24
 
+- [bots] Reach your agents from Telegram and Slack: Settings → Bots, allow list, account switch, files (#288) (files: crates/bots, shell/bots.rs, bots_row.rs)
 - [team] A team can have a coordinator that hands out tasks, collects results and never merges by itself (#282) (files: crates/team, shell/coordinator.rs, core/agent_tools/team.rs, team_section.rs, ADR 0009)
 - [fix] A failed merge no longer drops the user's own unfinished merge (teams and races); quotes in sent messages keep their width
 - [files] Files tab beside Changes: browse, view, edit and save the folder's files; paths in chats and diffs open at their line; PDFs open in the system app (#277) (files: crates/files, app/files_view*, changes/files_tab.rs, shell/files.rs)

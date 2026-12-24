@@ -78,6 +78,8 @@ static C runtime).
 - `crates/files`: tree, path, encoding, save and link rules of the Files tab (#277); `FilesView` is one entity per folder, ready for #291;
   unsaved text in `<userData>/files-unsaved.json` (0600); pref `filesAutosave`
 - Team coordinator (ADR 0009, #282): `crates/team` = the task board (pure), `shell/coordinator.rs` runs it, `core/agent_tools/team.rs` = `wraithgrid team`
+- `crates/bots` (#288): `Messenger` per service, `Desk` for the window (`shell/bots.rs`), `Book` on disk (`<userData>/bots/`); debug builds take
+  `WRAITHGRID_TELEGRAM_API` / `WRAITHGRID_SLACK_API` on loopback
 - Event jobs (#284): `schedule/src/events`, `git/src/events.rs`, `shell/events.rs`; state in `<userData>/schedule-events.json` (0600, holds webhook secrets)
 - `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex

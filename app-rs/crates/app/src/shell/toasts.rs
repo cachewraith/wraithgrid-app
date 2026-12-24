@@ -108,7 +108,9 @@ impl Shell {
             return;
         };
         let n = self.toasts.list.remove(at);
-        if open {
+        if open && n.pane == super::bots::NOTICE {
+            self.show_bots_page(window, cx);
+        } else if open {
             let ws = self
                 .config()
                 .workspaces

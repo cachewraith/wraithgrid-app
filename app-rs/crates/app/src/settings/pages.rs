@@ -25,6 +25,7 @@ pub(crate) enum PageId {
     Git,
     Web,
     Integrations,
+    Bots,
     Machines,
     Data,
     About,
@@ -49,6 +50,7 @@ impl PageId {
             PageId::Git => "git",
             PageId::Web => "web",
             PageId::Integrations => "integrations",
+            PageId::Bots => "bots",
             PageId::Machines => "machines",
             PageId::Data => "data",
             PageId::About => "about",
@@ -64,6 +66,7 @@ impl PageId {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Hand {
     Integrations,
+    Bots,
     Web,
     Profile,
     Close,
@@ -529,6 +532,13 @@ pub(crate) const PAGES: &[Page] = &[
         desc: "Issue trackers for the Tasks list in the Changes panel.",
         sections: &[sec(None, &[
             hand("Issue trackers", Hand::Integrations, "linear jira atlassian issues tasks tickets token api key"),
+        ])],
+    },
+    Page {
+        id: PageId::Bots, group: "Connections", label: "Bots", icon: PageIcon::Chat, cloud: false, view: false,
+        desc: "Reach your agents from Telegram or Slack.",
+        sections: &[sec(None, &[
+            hand("Messengers", Hand::Bots, "telegram slack bot token messenger phone message allow list"),
         ])],
     },
     Page {

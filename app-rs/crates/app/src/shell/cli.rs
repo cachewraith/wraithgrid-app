@@ -192,7 +192,7 @@ impl Shell {
         Ok(Answer::Now(reply))
     }
 
-    fn is_local_chat(&self, ws: &Workspace, p: &Pane) -> bool {
+    pub(super) fn is_local_chat(&self, ws: &Workspace, p: &Pane) -> bool {
         ws.machine_id.is_none() && p.view == PaneView::Chat && !self.as_terminal.contains(&p.id)
     }
 
@@ -217,7 +217,7 @@ impl Shell {
 
     /// `new --chat`: a chat in the project, with its first message when there is one. What the
     /// user has open and is typing in stays as it is.
-    fn cli_new_chat(
+    pub(super) fn cli_new_chat(
         &mut self,
         action: &Value,
         window: &mut Window,

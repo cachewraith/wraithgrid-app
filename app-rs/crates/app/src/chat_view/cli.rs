@@ -2,11 +2,13 @@
 //! way a typed one does (into the running turn, or waiting for its end, by the user's setting),
 //! but past the box, so a draft the user is writing stays. Approvals are never answered here.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
 use wraithgrid_chat::composer::turn_failed;
 use wraithgrid_chat::said::said;
 use wraithgrid_chat::slash::leading_command;
-use wraithgrid_chat::{ChatStatus, CHAT_TEXT_MAX};
+use wraithgrid_chat::{ChatImage, ChatItem, ChatStatus, CHAT_TEXT_MAX};
 
 use super::{ChatView, ChatViewEvent};
 
@@ -79,8 +81,22 @@ impl ChatView {
 
     /// Sends `text`; true when it waits for the running turn to end.
     pub fn cli_send(&mut self, text: &str, cx: &mut Context<Self>) -> Result<bool, String> {
+        let sent = self.outside_send(text, vec![], vec![], true, cx)?;
+        Ok(sent.is_none())
+    }
+
+    /// A message from outside the window with what goes with it: its item id. None: the running
+    /// turn takes no more, so it waits here for its end (`queue`), or nothing was done.
+    pub(super) fn outside_send(
+        &mut self,
+        text: &str,
+        images: Vec<(ChatImage, Arc<Image>)>,
+        files: Vec<String>,
+        queue: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<String>, String> {
         let text = text.trim();
-        if text.is_empty() {
+        if text.is_empty() && images.is_empty() && files.is_empty() {
             return Err("There is nothing to send.".into());
         }
         if text.chars().count() > CHAT_TEXT_MAX {
@@ -93,25 +109,31 @@ impl ChatView {
         if self.starts_worktree() {
             return Err("The user set this chat to start in a new worktree. Send its first message in the window, or open another with new --chat.".into());
         }
+        if self.waits_its_turn() && !queue {
+            return Ok(None);
+        }
         self.first_leave(cx);
         if self.waits_its_turn() {
-            self.waiting.push(text.to_string(), vec![], vec![]);
+            self.waiting.push(text.to_string(), images, files);
             cx.notify();
-            return Ok(true);
+            return Ok(None);
         }
         // `deliver` gives a failed message's attachments back to the box: keep the draft's.
-        let images = std::mem::take(&mut self.images);
-        let files = std::mem::take(&mut self.x.files);
-        let sent = self.deliver(text.to_string(), vec![], vec![], cx);
-        self.images = images;
-        self.x.files = files;
+        let draft = std::mem::take(&mut self.images);
+        let draft_files = std::mem::take(&mut self.x.files);
+        let sent = self.deliver(text.to_string(), images, files, cx);
+        self.images = draft;
+        self.x.files = draft_files;
         cx.notify();
         if !sent {
             let why = self.exit.as_ref().and_then(|e| e.message.clone());
             return Err(why.unwrap_or_else(|| "The chat's agent could not start.".into()));
         }
         cx.emit(ChatViewEvent::Submitted { text: text.into() });
-        Ok(false)
+        let id = (self.items().iter().rev())
+            .find(|i| matches!(i, ChatItem::User { .. }))
+            .map_or_else(String::new, |i| i.id().to_string());
+        Ok(Some(id))
     }
 }
 

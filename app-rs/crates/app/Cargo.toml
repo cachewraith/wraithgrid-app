@@ -36,6 +36,8 @@ wraithgrid-voice = { path = "../voice" }
 wraithgrid-remote = { path = "../remote" }
 wraithgrid-schedule = { path = "../schedule" }
 wraithgrid-team = { path = "../team" }
+wraithgrid-bots = { path = "../bots" }
+wraithgrid-secrets = { path = "../secrets" }
 wraithgrid-tasks = { path = "../tasks" }
 wraithgrid-themes = { path = "../themes" }
 wraithgrid-usage = { path = "../usage" }

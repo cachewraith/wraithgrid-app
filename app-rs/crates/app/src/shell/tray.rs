@@ -128,12 +128,8 @@ impl Shell {
                     return this.reopen_window(cx);
                 }
                 // Started in the tray and not opened yet: it stays with nothing running.
-                let team = this.teams.on();
-                if live == 0
-                    && !team
-                    && !jobs.iter().any(|j| j.enabled)
-                    && !this.notices.tray_waiting
-                {
+                let on = jobs.iter().any(|j| j.enabled) || super::bots::any(cx);
+                if live == 0 && !on && !this.teams.on() && !this.notices.tray_waiting {
                     this.quit(false, cx);
                 }
             });

@@ -10,6 +10,7 @@ mod about_view;
 mod accounts_view;
 mod agent_tools;
 mod auth_gate;
+mod bots_row;
 mod branch_picker;
 mod changes;
 mod chat_places;
@@ -179,6 +180,7 @@ fn main() {
                 shell.updated_to = Some(runtime::APP_VERSION.to_string());
             }
             shell.listen_for_commands(cx);
+            shell.start_bots(cx);
             shell.listen_for_notice_clicks(cx);
             shell.check_updates_on_launch(cx);
             shell.start_usage(cx);
