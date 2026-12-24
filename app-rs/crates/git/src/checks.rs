@@ -21,6 +21,8 @@ pub const LOG_CHARS_MAX: usize = 8_000;
 /// All the logs of one message together, and how many are read: the rest go by name and link.
 const LOGS_CHARS_MAX: usize = 24_000;
 pub const LOGS_READ_MAX: usize = 5;
+/// Failed steps of one job whose output is taken: the first ones.
+const LOG_STEPS_MAX: usize = 3;
 /// Failed checks listed in one message.
 const CHECKS_MAX: usize = 30;
 /// The stdout a log's runner should keep (`GitCli::max_buffer`): the end is what counts, and a
@@ -193,8 +195,9 @@ fn split_time(s: &str) -> (&str, &str) {
     }
 }
 
-/// The end of the failed steps' output in what `gh run view --log-failed` printed
-/// (`job⇥step⇥time text` lines), and whether anything before it was cut.
+/// The end of each failed step's output in what `gh run view --log-failed` printed
+/// (`job⇥step⇥time text` lines), and whether anything was cut. Each step has its share, so a
+/// clean-up that failed too doesn't push out what broke first.
 fn log_end(raw: &str, failed: &[Step], lines_max: usize, chars_max: usize) -> (String, bool) {
     let mut last = "";
     let all: Vec<(&str, &str, &str)> = raw
@@ -211,27 +214,55 @@ fn log_end(raw: &str, failed: &[Step], lines_max: usize, chars_max: usize) -> (S
             (step, last, body)
         })
         .collect();
-    let mut kept: Vec<&str> = all
+    let mut steps: Vec<(&str, Vec<&str>)> = failed
         .iter()
-        .filter(|(step, ..)| failed.iter().any(|f| f.name == *step))
+        .map(|f| (f.name.as_str(), step_lines(&all, f)))
+        .filter(|(_, lines)| !lines.is_empty())
+        .collect();
+    if steps.is_empty() {
+        steps.push(("", all.iter().map(|(.., body)| *body).collect()));
+    }
+    let mut cut = steps.len() > LOG_STEPS_MAX;
+    steps.truncate(LOG_STEPS_MAX);
+    let n = steps.len();
+    let mut parts = vec![];
+    for (name, lines) in steps {
+        let (text, less) = tail(&lines, (lines_max / n).max(1), chars_max / n);
+        cut |= less;
+        parts.push(if n > 1 {
+            format!("== {name} ==\n{text}")
+        } else {
+            text
+        });
+    }
+    (parts.join("\n\n"), cut)
+}
+
+/// A step's lines: those gh names it on, else those from when it ran.
+fn step_lines<'a>(all: &[(&str, &str, &'a str)], f: &Step) -> Vec<&'a str> {
+    let named: Vec<&str> = all
+        .iter()
+        .filter(|(step, ..)| f.name == *step)
         .map(|(.., body)| *body)
         .collect();
-    if kept.is_empty() {
-        for f in failed.iter().filter(|f| !f.from.is_empty()) {
-            let ran: Vec<&str> = all
-                .iter()
-                .filter(|(_, at, _)| *at >= f.from.as_str() && *at <= f.to.as_str())
-                .map(|(.., body)| *body)
-                .collect();
-            // The next step starts in the same second: the step's own last word is its error.
-            let end = ran.iter().rposition(|l| l.starts_with("##[error]"));
-            kept.extend(&ran[..end.map_or(ran.len(), |i| i + 1)]);
-        }
+    if !named.is_empty() || f.from.is_empty() {
+        return named;
     }
-    if kept.is_empty() {
-        kept = all.iter().map(|(.., body)| *body).collect();
+    let mut ran: Vec<&str> = all
+        .iter()
+        .filter(|(_, at, _)| *at >= f.from.as_str() && *at <= f.to.as_str())
+        .map(|(.., body)| *body)
+        .collect();
+    // The next step starts in the same second: the step's own last word is its error.
+    if let Some(end) = ran.iter().rposition(|l| l.starts_with("##[error]")) {
+        ran.truncate(end + 1);
     }
-    let kept: Vec<String> = kept
+    ran
+}
+
+/// The last lines, cleaned, within both limits; true: there was more.
+fn tail(lines: &[&str], lines_max: usize, chars_max: usize) -> (String, bool) {
+    let kept: Vec<String> = lines
         .iter()
         .map(|l| {
             let l = wraithgrid_core::login::strip_ansi(l);
@@ -594,6 +625,33 @@ check (windows-latest)\tUNKNOWN STEP\t2026-12-23T01:30:18.8274556Z Terminate orp
         // Nothing known about the job: all gh printed.
         assert_eq!(log_end(raw, &[], 10, 100).0.lines().count(), 3);
         assert_eq!(log_end("", &[], 10, 100), (String::new(), false));
+    }
+
+    #[test]
+    fn every_failed_step_has_its_share() {
+        let step = |name: &str, from: &str, to: &str| Step {
+            name: name.into(),
+            from: format!("2026-01-01T00:00:{from}"),
+            to: format!("2026-01-01T00:00:{to}"),
+        };
+        let mut raw = "j\tUNKNOWN STEP\t2026-01-01T00:00:05.0000000Z x\n".to_string();
+        raw.push_str("j\tUNKNOWN STEP\t2026-01-01T00:00:10.0000000Z the test broke\n");
+        raw.push_str("j\tUNKNOWN STEP\t2026-01-01T00:00:12.0000000Z ##[error]exit code 1\n");
+        for i in 0..200 {
+            raw.push_str(&format!(
+                "j\tUNKNOWN STEP\t2026-01-01T00:00:20.0000000Z upload {i}\n"
+            ));
+        }
+        let failed = [step("test", "10", "12"), step("upload", "13", "21")];
+        assert_eq!(
+            log_end(&raw, &failed, 4, 1000),
+            (
+                "== test ==\nthe test broke\n##[error]exit code 1\n\n\
+                 == upload ==\nupload 198\nupload 199"
+                    .into(),
+                true
+            )
+        );
     }
 
     #[test]

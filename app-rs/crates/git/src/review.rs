@@ -313,6 +313,18 @@ pub fn parse_check(v: &Value) -> PrCheck {
     }
 }
 
+/// A run GitHub cancelled because a later one of the same workflow took over: not a failure.
+fn was_replaced(c: &Value, all: &Value) -> bool {
+    text(c, "conclusion") == "CANCELLED"
+        && all.as_array().is_some_and(|all| {
+            all.iter().any(|d| {
+                text(d, "name") == text(c, "name")
+                    && text(d, "workflowName") == text(c, "workflowName")
+                    && text(d, "startedAt") > text(c, "startedAt")
+            })
+        })
+}
+
 /// `gh pr view --json …` output.
 pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
     let v: Value = serde_json::from_str(json).map_err(|_| "gh's answer could not be read.")?;
@@ -340,6 +352,7 @@ pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
         mergeable,
         checks: last_rows(&v["statusCheckRollup"], GH_ROWS_MAX)
             .iter()
+            .filter(|c| !was_replaced(c, &v["statusCheckRollup"]))
             .map(parse_check)
             .collect(),
         reviews: last_rows(&v["reviews"], GH_ROWS_MAX)
@@ -605,6 +618,23 @@ mod tests {
         assert_eq!(pr.reviews[1].author, "bob");
         assert_eq!(pr.reviews[1].at, "", "an odd time is dropped");
         assert_eq!(pr.comments[0].body, "Looks good");
+    }
+
+    #[test]
+    fn a_cancelled_run_with_a_later_one_is_left_out() {
+        let j = |later: &str| {
+            format!(
+                r#"{{"number":1,"statusCheckRollup":[
+                {{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-01-01T00:00:01Z"}},
+                {{"name":"test","workflowName":"{later}","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-01-01T00:00:02Z"}}]}}"#
+            )
+        };
+        let states = |j: &str| -> Vec<CheckState> {
+            let pr = parse_pr_view(j).unwrap();
+            pr.checks.iter().map(|c| c.state).collect()
+        };
+        assert_eq!(states(&j("ci")), [CheckState::Pending]);
+        assert_eq!(states(&j("x")), [CheckState::Fail, CheckState::Pending]);
     }
 
     #[test]
