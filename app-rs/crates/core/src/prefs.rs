@@ -206,7 +206,8 @@ mod tests {
         assert_eq!(p["warnAt"], 80);
         assert_eq!(p["statusBar"], false);
         assert_eq!(p["termLineHeight"], 120);
-        assert_eq!(p.len(), PREFS.len() - 2);
+        // Without the three that are only written once set: cliArgsQwen, language, cursorChat.
+        assert_eq!(p.len(), PREFS.len() - 3);
         assert_eq!(number(&p, "termLineHeight"), 120);
         assert_eq!(text(&p, "paneStyle"), "cards");
         assert_eq!((number(&p, "none"), text(&p, "none")), (0, ""));
