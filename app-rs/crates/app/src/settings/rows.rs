@@ -645,6 +645,16 @@ impl SettingsView {
             )
             .child(self.integrations.clone())
             .into_any_element(),
+            Hand::Bots => {
+                self.bots.update(cx, |b, _| b.sync(&self.config));
+                row(
+                    "Messengers",
+                    "Write to a bot of your own, and a chat here works on it and answers there. Each conversation is one chat in the sidebar; when it is done, fails or waits for you, the bot says so, also when you went on with the chat here. This works while Wraithgrid runs, in the tray too. Messages, answers and files pass through the messenger's servers, where the company can read them: they are not end-to-end encrypted.",
+                    cx,
+                )
+                .child(self.bots.clone())
+                .into_any_element()
+            }
             Hand::Machines => row(
                 "Machines",
                 "Run a workspace's panes on another computer over ssh: right-click the workspace, then Run on. Its agents keep running there when you disconnect or quit. The other computer needs Wraithgrid installed (wraithgrid on PATH) and ssh with a key or agent.",

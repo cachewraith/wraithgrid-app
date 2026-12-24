@@ -200,6 +200,7 @@ pub struct SettingsView {
     _subscriptions: Vec<Subscription>,
     machines: Entity<MachinesRow>,
     integrations: Entity<crate::integrations_row::IntegrationsRow>,
+    bots: Entity<crate::bots_row::BotsRow>,
     /// Customize… and Browse community… under Theme; the editor's subscription puts the
     /// chosen theme back if Settings closes while it is open.
     theme_editor: Option<(Entity<ThemeEditor>, Subscription)>,
@@ -405,6 +406,7 @@ impl SettingsView {
             search,
             machines,
             integrations: cx.new(|cx| crate::integrations_row::IntegrationsRow::new(window, cx)),
+            bots: cx.new(|cx| crate::bots_row::BotsRow::new(window, cx)),
             config: config.clone(),
             cloud: None,
             inputs,
@@ -2043,7 +2045,7 @@ fn effort_label(e: ChatEffort) -> &'static str {
     }
 }
 
-fn mode_label(m: ChatMode) -> &'static str {
+pub(crate) fn mode_label(m: ChatMode) -> &'static str {
     match m {
         ChatMode::Default => "Ask before edits",
         ChatMode::AcceptEdits => "Accept edits",
@@ -2054,7 +2056,7 @@ fn mode_label(m: ChatMode) -> &'static str {
     }
 }
 
-fn mode_hint(m: ChatMode) -> &'static str {
+pub(crate) fn mode_hint(m: ChatMode) -> &'static str {
     match m {
         ChatMode::Default => "Asks before it edits files or runs commands",
         ChatMode::AcceptEdits => "Edits files on its own; still asks before commands",

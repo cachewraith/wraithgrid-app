@@ -16,6 +16,7 @@ const CHAT_COL: f32 = 760.;
 const TEXT_COL: f32 = CHAT_COL - 40.;
 
 use crate::a11y::A11y as _;
+pub use bots::Attached;
 use futures::StreamExt as _;
 use gpui_kit::component::input::{self, InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::{TextViewMotion, TextViewState};
@@ -48,6 +49,7 @@ fn image_type(f: ImageFormat) -> Option<ChatImageType> {
 mod accounts;
 mod announce;
 mod attachments;
+mod bots;
 mod box_fold;
 mod cards;
 mod cli;
