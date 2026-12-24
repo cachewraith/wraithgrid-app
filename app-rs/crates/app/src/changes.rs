@@ -11,6 +11,7 @@
 //! the status and diff are polled every 5 s while the panel is open. Long diffs and histories
 //! are GPUI `list`s, so only the rows on screen are laid out.
 
+mod checks;
 pub(crate) mod diff;
 mod footer;
 pub(crate) use footer::known_pr;

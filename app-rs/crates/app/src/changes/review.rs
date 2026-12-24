@@ -137,6 +137,7 @@ pub struct Review {
     /// Bumped by the pull request's own Refresh.
     pr_nonce: u64,
     start_error: Option<String>,
+    pub(super) fix: super::checks::Fix,
 }
 
 impl Review {
@@ -158,6 +159,7 @@ impl Review {
                 query,
                 pr_nonce: 0,
                 start_error: None,
+                fix: Default::default(),
             },
             vec![sub],
         )
@@ -169,6 +171,7 @@ impl Review {
         self.issue = None;
         self.open = None;
         self.start_error = None;
+        self.fix.reset();
     }
 }
 
@@ -340,6 +343,7 @@ impl ChangesPanel {
         };
         let checks = (!pr.checks.is_empty()).then(|| {
             let states: Vec<CheckState> = pr.checks.iter().map(|c| c.state).collect();
+            let fix = self.fix_all(pr, p, cx);
             let rows = pr.checks.iter().enumerate().map(|(i, c)| {
                 let color = match c.state {
                     CheckState::Pass => p.ok,
@@ -380,6 +384,7 @@ impl ChangesPanel {
                             )
                             .child(check_label(c.state)),
                     )
+                    .children(self.fix_one(i, pr, p, cx))
                     .when_some(url, |d, url| {
                         d.child(
                             ui::btn(
@@ -399,6 +404,7 @@ impl ChangesPanel {
             });
             section("Checks", pr.checks.len(), p)
                 .child(ui::hint(check_summary(&states), false, p))
+                .child(fix)
                 .child(div().flex().flex_col().children(rows))
         });
         let decision_color = match pr.review_decision.as_deref() {
@@ -495,7 +501,10 @@ impl ChangesPanel {
                     .child(refresh),
             )
             .child(section("Description", 0, p).child(desc))
-            .children(checks)
+            .child(checks.unwrap_or_else(|| {
+                let none = ui::hint("No checks on this pull request.", false, p);
+                section("Checks", 0, p).child(none)
+            }))
             .child(
                 section("Reviews", pr.reviews.len(), p)
                     .child(

@@ -201,7 +201,7 @@ pub struct IssueView {
 }
 
 /// At most `max` characters of `s`, control characters other than newlines and tabs dropped.
-fn clean(s: &str, max: usize) -> String {
+pub(crate) fn clean(s: &str, max: usize) -> String {
     s.chars()
         .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
         .take(max)
@@ -209,7 +209,7 @@ fn clean(s: &str, max: usize) -> String {
 }
 
 /// One line: newlines and tabs become spaces too.
-fn line(s: &str, max: usize) -> String {
+pub(crate) fn line(s: &str, max: usize) -> String {
     clean(s, max)
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
@@ -218,7 +218,7 @@ fn line(s: &str, max: usize) -> String {
         .to_string()
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+pub(crate) fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
@@ -235,12 +235,12 @@ pub fn safe_url(s: &str, github: bool) -> Option<String> {
     ok.then(|| s.to_string())
 }
 
-fn login(v: &Value) -> String {
+pub(crate) fn login(v: &Value) -> String {
     line(text(&v["author"], "login"), GH_NAME_MAX)
 }
 
 /// An ISO time as gh prints it (`2026-12-01T10:00:00Z`), or empty for anything else.
-fn time(v: &Value, key: &str) -> String {
+pub(crate) fn time(v: &Value, key: &str) -> String {
     let t = text(v, key);
     let ok = t.len() <= 40
         && t.bytes()
@@ -400,7 +400,7 @@ pub fn github_repo(remote_url: &str) -> Option<String> {
 }
 
 /// gh's error as one line: its last line says what failed (earlier ones are warnings).
-fn gh_error(e: &GitError) -> String {
+pub(crate) fn gh_error(e: &GitError) -> String {
     if e.spawn_failed() {
         return "gh is not installed.".into();
     }
@@ -418,7 +418,7 @@ fn gh_error(e: &GitError) -> String {
 }
 
 /// The `--repo` gh is pointed at (our remote's, on github.com), or why gh can't be asked.
-fn gh_repo(
+pub(crate) fn gh_repo(
     run: &dyn GitRunner,
     gh: &dyn GitRunner,
     cwd: &Path,
