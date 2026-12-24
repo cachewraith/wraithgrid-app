@@ -151,6 +151,8 @@ pub fn next_run<Tz: TimeZone>(
             None
         }
         ScheduleWhen::Reset { .. } => reset_at.filter(|r| *r > after),
+        // Something has to happen first (events/).
+        ScheduleWhen::Event(_) => None,
     }
 }
 
@@ -238,6 +240,7 @@ pub fn describe_when<Tz: TimeZone>(
                 "weekly"
             }
         ),
+        ScheduleWhen::Event(t) => crate::events::describe(t),
     }
 }
 

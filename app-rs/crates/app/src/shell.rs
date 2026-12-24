@@ -61,6 +61,7 @@ mod chat_search;
 mod cli;
 mod drawer;
 mod empty;
+mod events;
 mod first;
 mod fork;
 mod git_button;
@@ -145,6 +146,8 @@ pub struct Shell {
     remotes: HashMap<String, (String, Arc<wraithgrid_remote::RemoteHost>)>,
     /// Scheduled runs started by this launch (`live_key`); others left running are stale.
     live_runs: std::collections::HashSet<String>,
+    /// Jobs that wait for a pull request, a check, an issue or a webhook (#284).
+    events: events::Events,
     /// Chat panes opened as terminals this session (until the chat view is ported).
     as_terminal: Vec<String>,
     /// Panes whose sign-in banner was closed, and those where /login was run.
@@ -317,6 +320,7 @@ impl Shell {
             opened: false,
             remotes: HashMap::new(),
             live_runs: Default::default(),
+            events: Default::default(),
             as_terminal: Vec::new(),
             banner_hidden: vec![],
             login_started: vec![],
@@ -2131,7 +2135,8 @@ impl Shell {
         self.mods_view = None;
         self.project_view = None;
         let config = self.config().clone();
-        let view = cx.new(|cx| ScheduledView::new(config, cx));
+        let engine = self.event_engine();
+        let view = cx.new(|cx| ScheduledView::new(config, engine, cx));
         cx.subscribe_in(
             &view,
             window,
@@ -2145,6 +2150,8 @@ impl Shell {
                     }
                     ScheduledEvent::Save(job, folder) => {
                         let limits = this.job_limits(&job.account_id);
+                        // Another account may not be at its limit.
+                        this.event_engine().hold(&job.id, now);
                         this.update(cx, |c| {
                             if let Some(folder) = folder {
                                 if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == job.ws_id)
@@ -6449,7 +6456,7 @@ impl Shell {
             return;
         };
         let now = wraithgrid_usage::now_ms();
-        let run = self.start_job(&job, now, window, cx);
+        let run = self.start_job(&events::by_hand(&job), now, window, cx);
         self.mark_live(&job.id, &run);
         let change = wraithgrid_schedule::after_run_now(job, run);
         self.apply_job_change(id, change, cx);
@@ -6507,15 +6514,13 @@ impl Shell {
         }
     }
 
-    /// Starts one run: the prompt into the job's chat, or a new chat in its project.
-    fn start_job(
-        &mut self,
+    /// How a run of this job would start now.
+    fn job_start(
+        &self,
         job: &wraithgrid_core::config::ScheduledJob,
         now: i64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> wraithgrid_core::config::ScheduleRun {
-        let c = self.config().clone();
+    ) -> wraithgrid_schedule::RunStart {
+        let c = self.config();
         let account = c.account(&job.account_id);
         let accounts = self.usage_accounts();
         let from = accounts.iter().find(|a| a.id == job.account_id);
@@ -6527,7 +6532,7 @@ impl Shell {
         let at_limit =
             wraithgrid_usage::auto_switch::peak_use(self.limits.get(&job.account_id), now)
                 .is_some_and(|p| p.pct >= 100);
-        let last_pane = job.runs.first().and_then(|r| r.pane_id.clone());
+        let last_pane = wraithgrid_schedule::last_run(job).and_then(|r| r.pane_id.clone());
         let last_status = last_pane
             .as_ref()
             .and_then(|p| self.chat_states.get(p))
@@ -6553,7 +6558,19 @@ impl Shell {
                 name: &a.name,
             }),
         };
-        match wraithgrid_schedule::start_run(job, &ctx) {
+        wraithgrid_schedule::start_run(job, &ctx)
+    }
+
+    /// Starts one run: the prompt into the job's chat, or a new chat in its project.
+    fn start_job(
+        &mut self,
+        job: &wraithgrid_core::config::ScheduledJob,
+        now: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> wraithgrid_core::config::ScheduleRun {
+        let c = self.config().clone();
+        match self.job_start(job, now) {
             wraithgrid_schedule::RunStart::Record(run) => run,
             wraithgrid_schedule::RunStart::Chat { pane_id } => match {
                 self.reopen_chat(&job.ws_id, &pane_id, false, cx);
@@ -6568,7 +6585,13 @@ impl Shell {
                 Some(pane) => {
                     let chat = self.chat(&pane, window, cx);
                     let prompt = job.prompt.clone();
-                    chat.update(cx, |v, cx| v.resend(&prompt, window, cx));
+                    let mode = events::event_mode(job);
+                    chat.update(cx, |v, cx| {
+                        if let Some(m) = mode {
+                            v.set_mode_for_run(m, cx);
+                        }
+                        v.resend(&prompt, window, cx)
+                    });
                     wraithgrid_schedule::running(now, &pane_id, "")
                 }
                 None => wraithgrid_schedule::chat_gone(now),
@@ -6631,10 +6654,10 @@ impl Shell {
     fn settle_runs(&mut self, cx: &mut Context<Self>) {
         let now = wraithgrid_usage::now_ms();
         let mut ends = vec![];
-        for job in &self.config().schedules {
-            let Some(run) = job.runs.first().filter(|r| r.result == "running") else {
-                continue;
-            };
+        // Not only the newest: an event's run may start while an earlier one waits (#284).
+        let jobs = self.config().schedules.iter();
+        let runs = jobs.flat_map(|j| j.runs.iter().map(move |r| (j, r)));
+        for (job, run) in runs.filter(|(_, r)| r.result == "running") {
             let Some(pane_id) = run.pane_id.as_deref() else {
                 continue;
             };
@@ -6679,7 +6702,7 @@ impl Shell {
             self.live_runs
                 .remove(&wraithgrid_schedule::live_key(&id, at));
             if let Some(job) = self.config().schedules.iter().find(|j| j.id == id).cloned() {
-                self.replace_job(wraithgrid_schedule::settled(job, &end), cx);
+                self.replace_job(wraithgrid_schedule::settled(job, at, &end), cx);
             }
             let rules = &self.config().settings;
             let (p, minutes) = (
