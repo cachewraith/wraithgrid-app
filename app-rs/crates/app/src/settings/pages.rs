@@ -99,6 +99,7 @@ pub(crate) enum Hand {
     Shell,
     Machines,
     Cli,
+    Computer,
     Keymap,
     Location,
     Export,
@@ -460,6 +461,9 @@ pub(crate) const PAGES: &[Page] = &[
                 hand("Other agent CLIs", Hand::CliPaths, "codex gemini agy opencode cursor copilot qwen path"),
                 hand("Extra arguments for chats", Hand::CliArgs, "flags options launch args claude codex agy qwen"),
                 hand("Shared instructions and skills", Hand::Shared, "CLAUDE.md AGENTS.md brain"),
+            ]),
+            sec(Some("Experimental"), &[
+                hand("Computer use", Hand::Computer, "desktop apps screen mouse keyboard control window x11 wayland"),
             ]),
             sec(Some("MCP servers"), &[
                 pick("mcpAddTo", "Add a server to", &["Accounts you pick", "All accounts"], Some("What the Add MCP server dialog starts with.")),

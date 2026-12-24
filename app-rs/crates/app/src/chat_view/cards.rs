@@ -814,7 +814,7 @@ pub(super) fn tool_card<V: CardHost>(
 }
 
 /// A button of the cards over the box.
-pub(super) fn card_button(
+pub(crate) fn card_button(
     id: String,
     label: &'static str,
     primary: bool,

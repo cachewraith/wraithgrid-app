@@ -11,7 +11,7 @@ use wraithgrid_chat::ChatLaunch;
 use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::agent_tools::{access, key, register, KEY_VAR, PANE_VAR};
 use wraithgrid_core::chats::shown_id;
-use wraithgrid_core::config::{pane_owner, Config};
+use wraithgrid_core::config::{pane_owner, Config, Pane, Workspace};
 use wraithgrid_core::paths::current_user_data_dir;
 
 /// Panes whose project has a tool set on, as last saved.
@@ -21,11 +21,16 @@ pub fn keep(config: &Config) {
     let on = config
         .workspaces
         .iter()
-        .filter(|w| !access::sets_on(w).is_empty())
-        .flat_map(|w| &w.panes)
-        .flat_map(|p| [p.id.clone(), shown_id(config, p)])
+        .flat_map(|w| w.panes.iter().map(move |p| (w, p)))
+        .filter(|(w, p)| !access::sets_on(w).is_empty() || computer_on(config, w, p))
+        .flat_map(|(_, p)| [p.id.clone(), shown_id(config, p)])
         .collect();
     *ON.write().unwrap() = Some(on);
+}
+
+/// Computer use (#289) is switched on, for a chat here, on a system it works on.
+pub fn computer_on(config: &Config, project: &Workspace, pane: &Pane) -> bool {
+    access::computer_on(config, project, pane) && wraithgrid_computer::support::here().is_ok()
 }
 
 fn is_on(pane_id: &str) -> bool {

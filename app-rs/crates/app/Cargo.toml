@@ -23,6 +23,7 @@ markdown = "=1.0.0"
 serde.workspace = true
 serde_json.workspace = true
 wraithgrid-cloud = { path = "../cloud" }
+wraithgrid-computer = { path = "../computer" }
 wraithgrid-core = { path = "../core" }
 wraithgrid-docs = { path = "../docs" }
 wraithgrid-chat = { path = "../chat" }
