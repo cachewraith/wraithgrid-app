@@ -116,21 +116,48 @@ pullRequest(number:$number){{state isDraft headRefName baseRefName headRefOid me
 isMergeQueueEnabled autoMergeRequest{{mergeMethod}} viewerCanEnableAutoMerge viewerCanDisableAutoMerge \
 viewerCanUpdate viewerCanClose viewerCanReopen \
 commits(last:1){{nodes{{commit{{statusCheckRollup{{contexts(first:100){{nodes{{__typename \
-... on CheckRun{{name status conclusion isRequired(pullRequestNumber:$number)}} \
+... on CheckRun{{name status conclusion startedAt isRequired(pullRequestNumber:$number) checkSuite{{workflowRun{{event workflow{{name}}}}}}}} \
 ... on StatusContext{{context state isRequired(pullRequestNumber:$number)}}}}}}}}}}}}}} \
 reviewThreads(first:100,after:$after){{totalCount pageInfo{{hasNextPage endCursor}} nodes{{{THREAD_FIELDS}}}}}}}}}}}"
     )
+}
+
+/// The checks without the runs a later run of the same job replaced (same workflow and event):
+/// GitHub lists both, and decides by the later one.
+fn newest_runs(checks: &Value) -> Vec<&Value> {
+    let key = |c: &Value| {
+        let run = &c["checkSuite"]["workflowRun"];
+        let part = |v: &Value| v.as_str().unwrap_or("").to_string();
+        (
+            part(&c["name"]),
+            part(&run["workflow"]["name"]),
+            part(&run["event"]),
+        )
+    };
+    let all = checks.as_array().map(Vec::as_slice).unwrap_or(&[]);
+    all.iter()
+        .enumerate()
+        .filter(|(i, c)| {
+            let later = |(j, d): (usize, &Value)| {
+                let (c_at, d_at) = (text(c, "startedAt"), text(d, "startedAt"));
+                key(c) == key(d) && (d_at, j) > (c_at, *i)
+            };
+            // A commit status has no name here, only a context, and is listed once.
+            !c["name"].is_string() || !all.iter().enumerate().any(later)
+        })
+        .map(|(_, c)| c)
+        .collect()
 }
 
 fn parse_facts(repo: &str, number: u64, r: &Value) -> MergeFacts {
     let pr = &r["pullRequest"];
     let flag = |v: &Value, key: &str| v[key].as_bool() == Some(true);
     let (mut required_failed, mut required_running) = (vec![], vec![]);
-    let checks = pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    for c in checks.iter().filter(|c| flag(c, "isRequired")) {
+    let checks = &pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"];
+    for c in newest_runs(checks)
+        .into_iter()
+        .filter(|c| flag(c, "isRequired"))
+    {
         let check = crate::review::parse_check(c);
         match check.state {
             crate::review::CheckState::Fail => required_failed.push(check.name),
@@ -251,6 +278,8 @@ fn names(list: &[String]) -> String {
 pub fn merge_block(f: &MergeFacts, unresolved: usize) -> Option<String> {
     let base = &f.base;
     let blocked = f.status == "BLOCKED";
+    // GitHub says itself that nothing required is missing.
+    let clear = matches!(f.status.as_str(), "CLEAN" | "UNSTABLE" | "HAS_HOOKS");
     if !f.can_write {
         Some("You can\u{2019}t merge into this repository.".into())
     } else if f.draft {
@@ -259,7 +288,7 @@ pub fn merge_block(f: &MergeFacts, unresolved: usize) -> Option<String> {
         Some(format!("It has conflicts with {base}."))
     } else if f.checking {
         Some("GitHub is still checking whether it can be merged.".into())
-    } else if !f.required_failed.is_empty() {
+    } else if !clear && !f.required_failed.is_empty() {
         Some(format!(
             "A required check failed: {}.",
             names(&f.required_failed)
@@ -268,7 +297,7 @@ pub fn merge_block(f: &MergeFacts, unresolved: usize) -> Option<String> {
         Some("A reviewer asked for changes.".into())
     } else if blocked && f.review == "REVIEW_REQUIRED" {
         Some("It needs an approving review.".into())
-    } else if !f.required_running.is_empty() {
+    } else if !clear && !f.required_running.is_empty() {
         Some(format!(
             "A required check hasn\u{2019}t finished: {}.",
             names(&f.required_running)
@@ -451,6 +480,28 @@ mod tests {
             "reviewThreads":{"totalCount":9,"pageInfo":{"hasNextPage":next.is_some(),"endCursor":next},"nodes":threads}}}}})
     }
 
+    #[test]
+    fn a_later_run_of_the_same_job_replaces_the_earlier_one() {
+        let run = |name: &str, event: &str, at: &str, conclusion: &str| {
+            json!({"__typename":"CheckRun","name":name,"status":"COMPLETED","conclusion":conclusion,
+                "startedAt":at,"checkSuite":{"workflowRun":{"event":event,"workflow":{"name":"ci"}}}})
+        };
+        let status = json!({"__typename":"StatusContext","context":"ci/x","state":"PENDING"});
+        let all = json!([
+            run("test", "push", "2026-01-01T00:00:02Z", "SUCCESS"),
+            run("test", "push", "2026-01-01T00:00:01Z", "CANCELLED"),
+            run("test", "pull_request", "2026-01-01T00:00:00Z", "FAILURE"),
+            status,
+            status
+        ]);
+        let left: Vec<&str> = newest_runs(&all)
+            .iter()
+            .map(|c| text(c, "conclusion"))
+            .collect();
+        assert_eq!(left, ["SUCCESS", "FAILURE", "", ""]);
+        assert!(newest_runs(&Value::Null).is_empty());
+    }
+
     fn facts() -> MergeFacts {
         let mut f = parse_facts(
             "acme/app",
@@ -535,6 +586,7 @@ mod tests {
         assert_eq!(merge_block(&facts(), 3), None);
         // A failing check that isn't required doesn't stop it.
         assert_eq!(with(&|f| f.status = "UNSTABLE".into()), "");
+        assert_eq!(with(&|f| f.required_failed = vec!["old".into()]), "");
         let blocked = |f: &mut MergeFacts| f.status = "BLOCKED".into();
         for (why, got) in [
             ("a draft", with(&|f| f.draft = true)),
@@ -542,11 +594,17 @@ mod tests {
             ("still checking", with(&|f| f.checking = true)),
             (
                 "required check failed: a, b and 2 more.",
-                with(&|f| f.required_failed = ["a", "b", "c", "d"].map(String::from).into()),
+                with(&|f| {
+                    blocked(f);
+                    f.required_failed = ["a", "b", "c", "d"].map(String::from).into();
+                }),
             ),
             (
                 "hasn\u{2019}t finished: ci/x.",
-                with(&|f| f.required_running = vec!["ci/x".into()]),
+                with(&|f| {
+                    blocked(f);
+                    f.required_running = vec!["ci/x".into()];
+                }),
             ),
             (
                 "needs an approving review",
@@ -581,6 +639,7 @@ mod tests {
     fn merging_later_is_offered_only_when_there_is_something_to_wait_for() {
         assert!(!can_merge_later(&facts(), 0), "it can be merged now");
         let mut f = facts();
+        f.status = "BLOCKED".into();
         f.required_running = vec!["ci/x".into()];
         assert!(can_merge_later(&f, 0));
         for not in [

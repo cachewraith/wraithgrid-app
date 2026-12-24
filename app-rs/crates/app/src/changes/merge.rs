@@ -28,7 +28,7 @@ type Work = Load<Result<PrWork, String>>;
 
 #[derive(Default)]
 pub(super) struct Merge {
-    work: Option<Work>,
+    pub(super) work: Option<Work>,
     /// The method picked; None: the repository's default.
     method: Option<MergeMethod>,
     /// The merge being asked about.
@@ -117,6 +117,10 @@ impl ChangesPanel {
             return;
         };
         let (key, pr, cwd) = (format!("{key}:{}", pr.number), pr.clone(), self.cwd.clone());
+        let m = &mut self.review.merge;
+        if m.work.as_ref().is_none_or(|w| w.key != key) {
+            m.checks = 0;
+        }
         fetch(self, key, work_slot, move || read_work(&cwd, &pr), cx);
         self.check_again(cx);
     }
@@ -184,6 +188,17 @@ impl ChangesPanel {
         .detach();
     }
 
+    /// After a change: what is shown is read again, and so is a read already on its way, which
+    /// may have started before the change.
+    pub(super) fn read_again(&mut self, cx: &mut Context<Self>) {
+        if self.review.shown_pr().is_some() {
+            self.reload_pr(cx);
+        } else {
+            self.review.pr_nonce += 1;
+            self.ensure_review(cx);
+        }
+    }
+
     /// Makes one change to the pull request, then reads it again.
     fn run_step(&mut self, step: PrStep, cx: &mut Context<Self>) {
         let m = &mut self.review.merge;
@@ -202,13 +217,13 @@ impl ChangesPanel {
                 .background_spawn(async move { pr_step(&gh(), &cwd, &f.repo, f.number, &step) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.review.merge.epoch != epoch {
-                    return;
+                let m = &mut this.review.merge;
+                if m.epoch == epoch {
+                    m.busy = None;
+                    m.error = r.err();
+                    m.checks = 0;
                 }
-                this.review.merge.busy = None;
-                this.review.merge.error = r.err();
-                this.review.merge.checks = 0;
-                this.reload_pr(cx);
+                this.read_again(cx);
                 cx.notify();
             });
         })

@@ -67,10 +67,13 @@ impl ChangesPanel {
         });
     }
 
-    fn fix(&mut self, which: Which, pr: &PrView, window: &mut Window, cx: &mut Context<Self>) {
+    fn fix(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
         if self.review.fix.busy.is_some() {
             return;
         }
+        let Some(pr) = self.review.shown_pr().map(|(_, pr)| pr.clone()) else {
+            return;
+        };
         let checks: Vec<PrCheck> = match which {
             Which::All => pr.checks.iter().filter(|c| failed(c)).cloned().collect(),
             Which::Row(i) => pr.checks.get(i).cloned().into_iter().collect(),
@@ -79,7 +82,7 @@ impl ChangesPanel {
         fix.reset();
         fix.busy = Some(which);
         let ask = fix.ask;
-        let (cwd, pr) = (self.cwd.clone(), pr.clone());
+        let cwd = self.cwd.clone();
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
             let r = cx
@@ -119,13 +122,7 @@ impl ChangesPanel {
         cx.notify();
     }
 
-    fn fix_button(
-        &self,
-        which: Which,
-        pr: &PrView,
-        p: &Pal,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    fn fix_button(&self, which: Which, p: &Pal, cx: &mut Context<Self>) -> Stateful<Div> {
         let busy = self.review.fix.busy;
         let (id, label, kind) = match which {
             Which::All => ("gr-fix".into(), "Fix failing checks", Btn::Plain),
@@ -145,8 +142,7 @@ impl ChangesPanel {
         if busy.is_some() {
             return b;
         }
-        let pr = pr.clone();
-        b.on_click(cx.listener(move |this, _, window, cx| this.fix(which, &pr, window, cx)))
+        b.on_click(cx.listener(move |this, _, window, cx| this.fix(which, window, cx)))
     }
 
     /// A failed check's own Fix, in its row.
@@ -157,7 +153,7 @@ impl ChangesPanel {
         p: &Pal,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        failed(pr.checks.get(i)?).then(|| self.fix_button(Which::Row(i), pr, p, cx))
+        failed(pr.checks.get(i)?).then(|| self.fix_button(Which::Row(i), p, cx))
     }
 
     /// Under the checks' summary: Fix failing checks and what came of it, or that none failed.
@@ -166,7 +162,7 @@ impl ChangesPanel {
         if !pr.checks.iter().any(failed) {
             return row.child(ui::hint("No failed checks.", false, p));
         }
-        row.child(self.fix_button(Which::All, pr, p, cx)).children(
+        row.child(self.fix_button(Which::All, p, cx)).children(
             self.review
                 .fix
                 .said

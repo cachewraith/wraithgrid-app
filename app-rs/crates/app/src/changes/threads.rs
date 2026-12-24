@@ -3,7 +3,7 @@
 //! and the agent's message are in `wraithgrid_git::threads`. A reply goes out on the button
 //! only: no key sends it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
@@ -12,7 +12,7 @@ use gpui_kit::*;
 
 use wraithgrid_git::{
     about_pr, reply_to_thread, resolve_thread, thread_place, threads_by_file, threads_message,
-    DiffLineKind, PrView, PrWork, ReviewThread,
+    DiffLineKind, PrWork, ReviewThread,
 };
 
 use super::review::{gh, gh_time, meta_line, section};
@@ -35,6 +35,8 @@ pub(super) struct Threads {
     /// The reply boxes open now, by thread. Kept when the panel follows another pane, so
     /// nothing typed is lost: a thread's id is its own everywhere on GitHub.
     replies: HashMap<String, Reply>,
+    /// Replies on their way, kept like the boxes: coming back must not offer one again.
+    sending: HashSet<String>,
     busy: Option<(String, Act)>,
     /// Under a thread: what went wrong, or what GitHub did with a reply.
     said: Option<(String, bool, String)>,
@@ -64,7 +66,8 @@ fn summary(unresolved: usize, resolved: usize) -> String {
 impl ChangesPanel {
     /// Posts a reply or resolves a thread, off the UI thread, then reads the threads again.
     fn act_on_thread(&mut self, id: String, act: Act, cx: &mut Context<Self>) {
-        if self.review.threads.busy.is_some() {
+        let t = &self.review.threads;
+        if t.busy.is_some() || t.sending.contains(&id) {
             return;
         }
         let Some(resolve) = self
@@ -84,6 +87,9 @@ impl ChangesPanel {
         let t = &mut self.review.threads;
         t.said = None;
         t.busy = Some((id.clone(), act));
+        if act == Act::Reply {
+            t.sending.insert(id.clone());
+        }
         let (epoch, cwd) = (self.review.merge.epoch(), self.cwd.clone());
         cx.spawn(async move |this, cx| {
             let r = {
@@ -99,14 +105,17 @@ impl ChangesPanel {
                 .await
             };
             let _ = this.update(cx, |this, cx| {
-                // Posted, whichever pane the panel follows by now: the box must not offer it again.
-                if act == Act::Reply && r.is_ok() {
-                    this.review.threads.replies.remove(&id);
+                // Whichever pane the panel follows by now: a posted reply's box goes.
+                let t = &mut this.review.threads;
+                if act == Act::Reply {
+                    t.sending.remove(&id);
+                    if r.is_ok() {
+                        t.replies.remove(&id);
+                    }
                 }
-                if this.review.merge.epoch() != epoch {
-                    return cx.notify();
+                if this.review.merge.epoch() == epoch {
+                    this.review.threads.busy = None;
                 }
-                this.review.threads.busy = None;
                 match r {
                     Err(e) => this.review.threads.said = Some((id, true, e)),
                     Ok(pending) => {
@@ -122,7 +131,7 @@ impl ChangesPanel {
                         }
                     }
                 }
-                this.reload_pr(cx);
+                this.read_again(cx);
                 cx.notify();
             });
         })
@@ -147,14 +156,8 @@ impl ChangesPanel {
         cx.notify();
     }
 
-    fn send_threads(
-        &mut self,
-        pr: &PrView,
-        ids: &[String],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(w) = self.review.merge.work() else {
+    fn send_threads(&mut self, ids: &[String], window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(w), Some((_, pr))) = (self.review.merge.work(), self.review.shown_pr()) else {
             return;
         };
         let list: Vec<&ReviewThread> = threads_by_file(&w.threads, false)
@@ -181,11 +184,10 @@ impl ChangesPanel {
         id: String,
         label: String,
         kind: Btn,
-        (pr, ids): (&PrView, Vec<String>),
+        ids: Vec<String>,
         p: &Pal,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let pr = pr.clone();
         ui::btn(id, label, kind, true, p)
             .tooltip(|window, cx| {
                 crate::tooltip::tip(
@@ -194,17 +196,22 @@ impl ChangesPanel {
                 .build(window, cx)
             })
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.send_threads(&pr, &ids, window, cx)
+                this.send_threads(&ids, window, cx)
             }))
     }
 
-    pub(super) fn threads_section(
-        &mut self,
-        pr: &PrView,
-        p: &Pal,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let w: PrWork = self.review.merge.work()?.clone();
+    pub(super) fn threads_section(&mut self, p: &Pal, cx: &mut Context<Self>) -> Option<Div> {
+        // Lent out while it is drawn (the comments' markdown needs the panel), not copied.
+        let work = self.review.merge.work.take()?;
+        let out = match &work.value {
+            Some(Ok(w)) => Some(self.threads_of(w, p, cx)),
+            _ => None,
+        };
+        self.review.merge.work = Some(work);
+        out
+    }
+
+    fn threads_of(&mut self, w: &PrWork, p: &Pal, cx: &mut Context<Self>) -> Div {
         let open: Vec<String> = w
             .threads
             .iter()
@@ -214,7 +221,7 @@ impl ChangesPanel {
         let resolved = w.threads.len() - open.len();
         let mut out = section("Review threads", w.threads.len(), p);
         if w.threads.is_empty() {
-            return Some(out.child(ui::hint("No review threads.", false, p)));
+            return out.child(ui::hint("No review threads.", false, p));
         }
         out = out.child(
             div()
@@ -228,13 +235,13 @@ impl ChangesPanel {
                         1 => "Send to agent".to_string(),
                         n => format!("Send all {n} to agent"),
                     };
-                    let what = (pr, open.clone());
-                    d.child(self.send_button("gr-send-all".into(), label, Btn::Plain, what, p, cx))
+                    let id = "gr-send-all".into();
+                    d.child(self.send_button(id, label, Btn::Plain, open.clone(), p, cx))
                 }),
         );
         let failed = self.review.threads.hand_error.clone();
         out = out.children(failed.map(|e| ui::hint(e, true, p)));
-        out = out.children(self.thread_files(pr, &w.threads, false, p, cx));
+        out = out.children(self.thread_files(&w.threads, false, p, cx));
         if resolved > 0 {
             let shown = self.review.threads.show_resolved;
             let label = if shown {
@@ -252,20 +259,19 @@ impl ChangesPanel {
                 )),
             ));
             if shown {
-                out = out.children(self.thread_files(pr, &w.threads, true, p, cx));
+                out = out.children(self.thread_files(&w.threads, true, p, cx));
             }
         }
         if w.more_threads > 0 {
             let more = format!("{} more threads are on GitHub.", w.more_threads);
             out = out.child(ui::hint(more, false, p));
         }
-        Some(out)
+        out
     }
 
     /// The threads of one kind: each file's path, then its threads between hairlines.
     fn thread_files(
         &mut self,
-        pr: &PrView,
         threads: &[ReviewThread],
         resolved: bool,
         p: &Pal,
@@ -283,7 +289,7 @@ impl ChangesPanel {
                     .into_any_element(),
             );
             for (i, t) in list.into_iter().enumerate() {
-                out.push(self.thread(pr, t, i > 0, p, cx).into_any_element());
+                out.push(self.thread(t, i > 0, p, cx).into_any_element());
             }
         }
         out
@@ -291,7 +297,6 @@ impl ChangesPanel {
 
     fn thread(
         &mut self,
-        pr: &PrView,
         t: &ReviewThread,
         line_over: bool,
         p: &Pal,
@@ -303,11 +308,11 @@ impl ChangesPanel {
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                let body = (!c.body.trim().is_empty()).then(|| self.md(&c.body, cx));
+                let id = format!("gr-th-{}-{i}", t.id);
+                let body = (!c.body.trim().is_empty()).then(|| self.md_at(&id, &c.body, cx));
                 let pending = c
                     .pending
                     .then(|| div().text_color(p.warn).child("\u{b7} Not submitted"));
-                let id = format!("gr-th-{}-{i}", t.id);
                 div()
                     .child(meta_line(id, &c.author, pending, gh_time(&c.at), now, p))
                     .children(body)
@@ -335,29 +340,20 @@ impl ChangesPanel {
             .children((!t.code.is_empty()).then(|| code_lines(t, p)))
             .children(comments)
             .children(more)
-            .child(self.thread_actions(pr, t, p, cx))
+            .child(self.thread_actions(t, p, cx))
             .children(said)
     }
 
     /// Reply, Resolve and Send to agent, or the reply box with its own buttons.
-    fn thread_actions(
-        &self,
-        pr: &PrView,
-        t: &ReviewThread,
-        p: &Pal,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn thread_actions(&self, t: &ReviewThread, p: &Pal, cx: &mut Context<Self>) -> Div {
         let state = &self.review.threads;
         let doing = |act: Act| matches!(&state.busy, Some((id, a)) if *id == t.id && *a == act);
         let idle = state.busy.is_none();
         let key = &t.id;
         if let Some(reply) = state.replies.get(key) {
-            let can = idle && !reply.text.read(cx).value().trim().is_empty();
-            let label = if doing(Act::Reply) {
-                "Replying\u{2026}"
-            } else {
-                "Reply"
-            };
+            let sending = state.sending.contains(key);
+            let can = idle && !sending && !reply.text.read(cx).value().trim().is_empty();
+            let label = if sending { "Replying\u{2026}" } else { "Reply" };
             let (cancel, send) = (t.id.clone(), t.id.clone());
             return div()
                 .flex()
@@ -368,7 +364,7 @@ impl ChangesPanel {
                         Textarea::new(&reply.text)
                             .small()
                             .aria_label("Reply")
-                            .disabled(doing(Act::Reply)),
+                            .disabled(sending),
                     ),
                 )
                 .child(
@@ -376,13 +372,19 @@ impl ChangesPanel {
                         .flex()
                         .gap(z(6.))
                         .child(
-                            ui::btn(format!("gr-reply-no-{key}"), "Cancel", Btn::Ghost, idle, p)
-                                .when(idle, |d| {
-                                    d.on_click(cx.listener(move |this, _, _, cx| {
-                                        this.review.threads.replies.remove(&cancel);
-                                        cx.notify();
-                                    }))
-                                }),
+                            ui::btn(
+                                format!("gr-reply-no-{key}"),
+                                "Cancel",
+                                Btn::Ghost,
+                                !sending,
+                                p,
+                            )
+                            .when(!sending, |d| {
+                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.review.threads.replies.remove(&cancel);
+                                    cx.notify();
+                                }))
+                            }),
                         )
                         .child(
                             ui::btn(format!("gr-reply-go-{key}"), label, Btn::Pri, can, p).when(
@@ -403,7 +405,6 @@ impl ChangesPanel {
             (false, true) => "Unresolve",
             (false, false) => "Resolve",
         };
-        let send = (pr, vec![t.id.clone()]);
         div()
             .flex()
             .flex_wrap()
@@ -433,7 +434,7 @@ impl ChangesPanel {
                 format!("gr-send-{key}"),
                 "Send to agent".into(),
                 Btn::Ghost,
-                send,
+                vec![t.id.clone()],
                 p,
                 cx,
             ))

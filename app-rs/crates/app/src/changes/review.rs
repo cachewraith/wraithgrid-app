@@ -134,8 +134,8 @@ pub struct Review {
     open: Option<u64>,
     closed: bool,
     query: Entity<InputState>,
-    /// Bumped by the pull request's own Refresh.
-    pr_nonce: u64,
+    /// Bumped by the pull request's own Refresh, and by a change to it.
+    pub(super) pr_nonce: u64,
     start_error: Option<String>,
     pub(super) fix: super::checks::Fix,
     pub(super) threads: super::threads::Threads,
@@ -213,7 +213,9 @@ pub(super) fn fetch<T: Send + 'static>(
     cx.spawn(async move |this, cx| {
         let v = cx.background_spawn(async move { job() }).await;
         let _ = this.update(cx, |this, cx| {
-            if let Some(l) = slot(this).as_mut().filter(|l| l.key == key) {
+            // A later read may have filled it already (`reload_pr`).
+            let ours = |l: &&mut Load<T>| l.key == key && l.value.is_none();
+            if let Some(l) = slot(this).as_mut().filter(ours) {
                 l.value = Some(v);
                 // The pull request is followed by its threads and merge state.
                 this.ensure_loads(cx);
@@ -272,10 +274,15 @@ impl ChangesPanel {
     }
 
     /// A markdown block, its state kept per text.
-    pub(super) fn md(&mut self, text: &str, cx: &mut Context<Self>) -> TextView {
+    fn md(&mut self, text: &str, cx: &mut Context<Self>) -> TextView {
+        self.md_at("", text, cx)
+    }
+
+    /// The same for text that may be on the page twice: `place` tells them apart.
+    pub(super) fn md_at(&mut self, place: &str, text: &str, cx: &mut Context<Self>) -> TextView {
         let state = self
             .markdown
-            .entry(text.to_string())
+            .entry(format!("{place}{text}"))
             .or_insert_with(|| cx.new(|cx| TextViewState::markdown(text, cx)))
             .clone();
         TextView::new(&state).selectable(true)
@@ -454,7 +461,7 @@ impl ChangesPanel {
             })
             .collect();
         let comments = self.comments(&pr.comments, now, p, cx);
-        let threads = self.threads_section(pr, p, cx);
+        let threads = self.threads_section(p, cx);
         let refresh = ui::icon_btn("gr-refresh", "Restart", "Refresh", true, p).on_click(
             cx.listener(|this, _, _, cx| {
                 this.review.pr_nonce += 1;
