@@ -3,12 +3,13 @@
 //! clone for a new project, pull requests through `gh` (pr.rs), the Changes panel's branch diff
 //! and its pull request / issues reading through `gh` (review.rs), checkpoints to rewind a chat
 //! turn (and its Last turn diff), what a new worktree is set up
-//! with and races across worktrees (#168), plus the pure parsing the Changes panel draws from. No UI here;
+//! with and races across worktrees (#168), comments on diff lines (comments.rs, #272), plus the pure parsing the Changes panel draws from. No UI here;
 //! every git call is blocking, so callers run it off the UI thread.
 
 pub mod checkpoint;
 mod cleanup;
 mod clone;
+pub mod comments;
 pub mod commit_graph;
 pub mod diff;
 mod files;
@@ -29,7 +30,9 @@ pub use checkpoint::{
 pub use cleanup::{cleanup_keep_reason, cleanup_worktree, now_ms};
 pub use clone::{clone_repo, repo_dir_name, valid_clone_url, Cloned, CLONE_URL_MAX};
 pub use commit_graph::{layout_graph, ref_labels, Edge, GraphCommit, GraphRow, RefKind, RefLabel};
-pub use diff::{parse_patch, same_diff, DiffFile, DiffLine, DiffLineKind, DiffStatus};
+pub use diff::{
+    line_numbers, parse_patch, same_diff, DiffFile, DiffLine, DiffLineKind, DiffStatus, LineNos,
+};
 pub use files::{commit_files, discard_file, parse_name_status, GitChange};
 pub use folder::{
     folder_facts, FolderCommit, FolderFacts, FolderFile, FolderRepo, FOLDER_REPOS_MAX,

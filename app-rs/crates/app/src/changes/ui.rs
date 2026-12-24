@@ -268,6 +268,19 @@ pub fn counts(added: usize, removed: usize, p: &Pal) -> Div {
         .child(div().text_color(p.ddel).child(format!("\u{2212}{removed}")))
 }
 
+/// How many comments a closed file has, beside its counts.
+pub fn comment_count(n: usize, p: &Pal) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(z(3.))
+        .text_size(z(13.))
+        .text_color(p.mu)
+        .child(icon("Chat", true, p.mu))
+        .child(n.to_string())
+}
+
 /// `.dp-empty`: a centred, faint line.
 pub fn empty(text: impl Into<SharedString>, p: &Pal) -> Div {
     div()
