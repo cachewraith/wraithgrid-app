@@ -12,9 +12,10 @@ impl ChatView {
             ChatStatus::Approval => {
                 Now::NeedsYou(self.cli_waiting().unwrap_or_else(|| "a question".into()))
             }
-            // Its own background task reports back with another turn.
-            ChatStatus::Running | ChatStatus::Background => Now::Working,
-            ChatStatus::Idle => {
+            ChatStatus::Running => Now::Working,
+            // What still runs in the background (a dev server) may never end; when it reports
+            // back, that is another turn.
+            ChatStatus::Idle | ChatStatus::Background => {
                 if let Some(why) = self.exit.as_ref().and_then(|e| e.message.clone()) {
                     return Now::Failed(why);
                 }

@@ -9,8 +9,8 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use serde_json::Value;
@@ -60,6 +60,13 @@ impl Teams {
     pub(super) fn is_on(&self, ws: &str) -> bool {
         self.boards.get(ws).is_some_and(Board::on)
     }
+}
+
+/// The board's clock. It stands still while the computer sleeps (Linux, macOS), so waking up
+/// doesn't make every worker late.
+fn running_ms() -> i64 {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    START.elapsed().as_millis() as i64
 }
 
 fn dir() -> PathBuf {
@@ -163,10 +170,14 @@ impl Eyes for Look<'_> {
         let Some(view) = self.shell.chats.get(&pane.id) else {
             return Some(Now::Asleep);
         };
-        if let Some(why) = self.shell.asks_to_switch(&pane.id) {
-            return Some(Now::NeedsYou(format!("{why}: which account goes on?")));
+        let now = view.read(self.cx).team_now();
+        // Asked after a turn that went well, it is about the next one.
+        match (&now, self.shell.asks_to_switch(&pane.id)) {
+            (Now::Failed(_), Some(why)) => {
+                Some(Now::NeedsYou(format!("{why}: which account goes on?")))
+            }
+            _ => Some(now),
         }
-        Some(view.read(self.cx).team_now())
     }
 
     fn answer(&self, id: &str) -> String {
@@ -484,7 +495,11 @@ impl Shell {
         let path = std::env::var_os("PATH");
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let command = command_name(path.as_deref(), &exe, cfg!(windows));
-        let brief = coordinator_brief(&board, &lead.prompt, &command);
+        let mut brief = coordinator_brief(&board, &lead.prompt, &command);
+        if cfg!(windows) {
+            // PowerShell runs a quoted path only with `&`, and waits only with a pipe.
+            brief += &format!("\n\nIn PowerShell: & {command} team list | Out-Host");
+        }
         // Before the chat's view is made: its environment gets the secret from the board.
         self.teams.boards.insert(ws_id.to_string(), board);
         self.let_commands_in();
@@ -548,6 +563,12 @@ impl Shell {
             .map(|(ws, _)| ws.clone())
             .collect();
         for ws in &on {
+            // Continued as another account while not on screen, a chat has no view yet. Made
+            // with the board in its place: the coordinator's needs the run's secret.
+            let chats = self.teams.boards.get(ws).map(Board::chats);
+            for chat in chats.unwrap_or_default() {
+                self.team_view(&chat, window.as_deref_mut(), cx);
+            }
             let Some(mut board) = self.teams.boards.remove(ws) else {
                 continue;
             };
@@ -556,7 +577,7 @@ impl Shell {
                 cx,
                 ws,
             };
-            let acts = board.step(wraithgrid_usage::now_ms(), &look);
+            let acts = board.step(running_ms(), &look);
             self.teams.boards.insert(ws.clone(), board);
             self.team_act(ws, acts, window.as_deref_mut(), cx);
         }
