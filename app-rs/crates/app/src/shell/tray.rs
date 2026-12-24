@@ -107,16 +107,15 @@ impl Shell {
         }
     }
 
-    /// Terminal agents in the host plus chats mid-turn (`runningAgents`); a job due within
+    /// Terminal agents plus chats mid-turn (`runningAgents`); a job due within
     /// 10 s brings the window back to run it; with nothing left to keep, the app quits.
     fn refresh_tray(&mut self, cx: &mut Context<Self>) {
         let host = self.host.clone();
         cx.spawn(async move |this, cx| {
-            let live = cx.background_spawn(async move { host.live_count() }).await;
+            let running = cx.background_spawn(async move { host.running() }).await;
             let _ = this.update(cx, |this, cx| {
                 let Some(tray) = &this.tray else { return };
-                let busy = this.chats.values().filter(|c| c.read(cx).is_busy()).count();
-                let live = live + busy;
+                let live = this.agents_running(&running, cx);
                 tray.set_live(live);
                 let jobs = &this.config().schedules;
                 let now = wraithgrid_usage::now_ms();
@@ -171,6 +170,7 @@ impl Shell {
         self.take_link(window, cx);
         if !self.opened {
             self.opened = true;
+            self.open_host_chats(window, cx);
             return self.open_from_env(window, cx);
         }
         // Idle chats are made again from their saved views (they resume on the next message);
@@ -178,15 +178,12 @@ impl Shell {
         let idle: Vec<String> = self
             .chats
             .iter()
-            .filter(|(_, v)| !v.read(cx).is_busy())
+            .filter(|(_, v)| !v.read(cx).works())
             .map(|(id, _)| id.clone())
             .collect();
         for id in idle {
             if let Some(v) = self.chats.remove(&id) {
-                v.update(cx, |c, _| {
-                    c.save();
-                    c.stop_session();
-                });
+                v.update(cx, |c, _| c.stop_session());
             }
         }
         let busy: Vec<(String, Entity<crate::chat_view::ChatView>)> = self

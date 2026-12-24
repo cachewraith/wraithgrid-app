@@ -65,6 +65,8 @@ pub(super) trait CardHost: Sized + 'static {
     fn card_key(&self) -> &str;
     fn card_thread(&self) -> &ChatThread;
     fn card_session(&self) -> Option<&ChatSession>;
+    /// The session was told an answer.
+    fn answered(&mut self) {}
     /// The pane's folder: paths inside it are shown relative.
     fn card_cwd(&self) -> String;
     /// The asking CLI and its account's name (the question card's logo).
@@ -118,6 +120,7 @@ pub(super) trait CardHost: Sized + 'static {
         if let Some(session) = self.card_session() {
             session.approve(&req_id, decision, answers);
         }
+        self.answered();
         cx.notify();
     }
 
@@ -1012,6 +1015,7 @@ fn answer_questions<V: CardHost>(this: &mut V, cx: &mut Context<V>) {
     if let Some(session) = this.card_session() {
         session.approve(&q.req_id, ApprovalDecision::Allow, Some(answers));
     }
+    this.answered();
     cx.notify();
 }
 
@@ -1020,6 +1024,7 @@ fn skip_questions<V: CardHost>(this: &mut V, cx: &mut Context<V>) {
         if let Some(session) = this.card_session() {
             session.approve(&q.req_id, ApprovalDecision::Deny, None);
         }
+        this.answered();
     }
     cx.notify();
 }

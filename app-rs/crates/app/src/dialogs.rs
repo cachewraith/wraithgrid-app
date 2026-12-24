@@ -2437,14 +2437,17 @@ pub enum QuitEvent {
 /// "N agents are running": keep them, stop them and quit, or cancel (`chooseOnClose`).
 pub struct QuitDialog {
     live: usize,
+    /// Those that can't be kept: they run in this app (side chats, no host for chats).
+    tied: usize,
     remember: bool,
     focus: ModalFocus,
 }
 
 impl QuitDialog {
-    pub fn new(live: usize) -> Self {
+    pub fn new(live: usize, tied: usize) -> Self {
         QuitDialog {
             live,
+            tied,
             remember: false,
             focus: ModalFocus::new(),
         }
@@ -2480,6 +2483,17 @@ impl Render for QuitDialog {
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 "Keep them running in the background, and Wraithgrid shows them again, screen and all, next time it opens. Or stop them now.",
             ))
+            .when(self.tied > 0, |d| {
+                let (what, stop) = if self.tied == 1 {
+                    ("a side chat, or a chat", "stops")
+                } else {
+                    ("side chats, or chats", "stop")
+                };
+                d.child(div().text_sm().text_color(theme.muted_foreground).child(format!(
+                    "{} of them ({what} the background host could not take) {stop} when Wraithgrid quits.",
+                    self.tied
+                )))
+            })
             .child(
                 div()
                     .id("remember")

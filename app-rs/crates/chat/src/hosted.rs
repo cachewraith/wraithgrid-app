@@ -192,6 +192,16 @@ pub struct Checkpoint {
     n: u64,
 }
 
+impl Checkpoint {
+    /// For a session read from a saved view and not joined yet.
+    pub fn of_saved(live: Value) -> Self {
+        Checkpoint {
+            live: Some(live),
+            n: 0,
+        }
+    }
+}
+
 #[cfg(test)]
 impl Checkpoint {
     pub(crate) fn for_tests(live: Option<Value>) -> Self {

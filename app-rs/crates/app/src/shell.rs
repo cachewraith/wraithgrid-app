@@ -65,6 +65,7 @@ mod git_button;
 mod grid_motion;
 pub(crate) mod hand_over;
 mod handoff;
+mod host_chats;
 mod icons;
 mod later;
 mod layout_menu;
@@ -716,6 +717,7 @@ impl Shell {
         pane_env.insert("WRAITHGRID_PANE".into(), pane.id.clone());
         crate::runtime::keep_cli_paths(&config);
         let setup = ChatSetup {
+            host: self.host.clone(),
             cli: cli.as_str().into(),
             cwd: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home),
             env: pane_env,
@@ -2539,7 +2541,6 @@ impl Shell {
             } => {
                 self.update = UpdateState::Installing(release.version.clone());
                 self.flush();
-                let host = self.host.clone();
                 self._update_task = Some(cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_spawn(async move {
@@ -2547,7 +2548,6 @@ impl Shell {
                             // this process has quit; agents stay in the host.
                             if kind == update::PackageKind::Mac {
                                 let (sh, args) = crate::about_view::install_mac(&file)?;
-                                host.detach();
                                 if let Err(e) = std::process::Command::new(sh).args(args).spawn() {
                                     eprintln!("[wraithgrid] update: relaunch: {e}");
                                 }
@@ -2580,9 +2580,6 @@ impl Shell {
                             };
                             installed.map(|()| {
                                 (kind != update::PackageKind::Nsis).then(|| {
-                                    // Agents stay in the host; the new version reattaches to
-                                    // them.
-                                    host.detach();
                                     appimage.unwrap_or_else(|| {
                                         std::env::current_exe().unwrap_or_default()
                                     })
@@ -2918,8 +2915,10 @@ impl Shell {
         }
         let host = self.host.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let live = cx.background_spawn(async move { host.live_count() }).await;
+            let running = cx.background_spawn(async move { host.running() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
+                let live = this.agents_running(&running, cx);
+                let tied = this.agents_tied(cx);
                 let c = this.config();
                 let mode = if live == 0 {
                     // No agents, but scheduled jobs: keep the host so they still run (#77).
@@ -2935,7 +2934,7 @@ impl Shell {
                     CloseMode::Keep => this.leave_kept(quitting, window, cx),
                     CloseMode::Stop => this.quit(false, cx),
                     CloseMode::Ask => {
-                        let dialog = cx.new(|_| QuitDialog::new(live));
+                        let dialog = cx.new(|_| QuitDialog::new(live, tied));
                         cx.subscribe_in(
                             &dialog,
                             window,
@@ -2969,26 +2968,15 @@ impl Shell {
         .detach();
     }
 
-    /// Ends the chat CLIs whose tools would outlive the app (agy, #267): what to wait for, off
-    /// the UI thread, before it quits.
-    fn stop_chats_for_quit(&mut self, cx: &mut Context<Self>) -> Vec<Box<dyn FnOnce() + Send>> {
-        let chats: Vec<_> = self.chats.values().cloned().collect();
-        let mut waits: Vec<_> = chats
-            .iter()
-            .flat_map(|c| c.update(cx, |c, cx| c.stop_for_quit(cx)))
-            .collect();
-        // Those closed just before may still be ending.
-        waits.extend(wraithgrid_chat::ChatSession::ending_for_quit());
-        waits
-    }
-
-    /// Quits with nothing else left to do but that, then opens `relaunch` (the updated app).
+    /// Quits with the agents left to the host, then opens `relaunch` (the updated app, which
+    /// goes on with them).
     pub fn quit_after_chats(
         &mut self,
         relaunch: Option<std::path::PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let waits = self.stop_chats_for_quit(cx);
+        let waits = self.leave_chats(true, cx);
+        let host = self.host.clone();
         // Last, and with this app's claim given up: the new one would find it and exit.
         let open = move || {
             if let Some(app) = relaunch {
@@ -2998,13 +2986,10 @@ impl Shell {
                 }
             }
         };
-        if waits.is_empty() {
-            open();
-            return cx.quit();
-        }
         cx.spawn(async move |_, cx| {
             cx.background_spawn(async move {
                 waits.into_iter().for_each(|w| w());
+                host.detach();
                 open();
             })
             .await;
@@ -3023,12 +3008,14 @@ impl Shell {
         }
         self.flush();
         self.flush_chats(cx);
-        let waits = self.stop_chats_for_quit(cx);
+        let waits = self.leave_chats(keep, cx);
         let host = self.host.clone();
         // A machine's agents keep running there either way.
         let remotes: Vec<_> = self.remotes.drain().map(|(_, (_, r))| r).collect();
         cx.spawn(async move |_, cx| {
             cx.background_spawn(async move {
+                // First: a chat's last words go over the link that closes below.
+                waits.into_iter().for_each(|w| w());
                 if keep {
                     host.detach();
                 } else {
@@ -3037,7 +3024,6 @@ impl Shell {
                 for r in remotes {
                     r.detach();
                 }
-                waits.into_iter().for_each(|w| w());
             })
             .await;
             cx.update(|cx| cx.quit());
@@ -3494,6 +3480,11 @@ impl Shell {
         self.previews.remove(pane_id);
         if let Some(chat) = self.chats.remove(pane_id) {
             chat.update(cx, |c, _| c.close());
+        } else {
+            // Not opened yet since the launch: the host may still run it.
+            let (host, id) = (self.host.clone(), pane_id.to_string());
+            cx.background_spawn(async move { host.chat_kill_pane(&id) })
+                .detach();
         }
         let views = wraithgrid_core::paths::current_user_data_dir().join("chats");
         let mut forget: Vec<String> = vec![];
