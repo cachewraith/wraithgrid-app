@@ -21,7 +21,7 @@ use crate::folder_picker::{FolderPicker, FolderPickerEvent};
 const BUSY: [&str; 3] = ["running", "background", "approval"];
 
 /// Two folders are the same one (`sameFolder`): as resolved, a trailing separator aside.
-fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
+pub(super) fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
     let norm = |p: &std::path::Path| {
         p.to_string_lossy()
             .trim_end_matches(['/', '\\'])

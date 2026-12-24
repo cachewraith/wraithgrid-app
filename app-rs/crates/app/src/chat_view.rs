@@ -1334,6 +1334,13 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Text handed over from another part of the window (`shell/hand_over.rs`), after what is
+    /// typed already; never sent by itself.
+    pub fn append_to_box(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.composer.read(cx).value().to_string();
+        self.put_in_box(&crate::shell::hand_over::joined(&typed, text), window, cx);
+    }
+
     /// Debug builds only: types `text` without sending, so the menus can be looked at.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if cfg!(debug_assertions) {

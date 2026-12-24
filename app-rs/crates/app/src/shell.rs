@@ -63,6 +63,7 @@ mod first;
 mod fork;
 mod git_button;
 mod grid_motion;
+pub(crate) mod hand_over;
 mod handoff;
 mod icons;
 mod later;
