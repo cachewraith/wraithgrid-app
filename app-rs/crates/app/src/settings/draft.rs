@@ -1,6 +1,7 @@
 //! Settings → Git and worktrees → Drafts by an agent (#275): who writes commit messages and pull
 //! request texts, with which model, and a note on the style.
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 use wraithgrid_core::draft::ACCOUNT_PREF;
@@ -44,7 +45,7 @@ impl SettingsView {
                             return;
                         }
                         this.set_pref(ACCOUNT_PREF, Value::from(values[i].clone()), cx);
-                        // A model's name is one CLI's own.
+                        // The last account's model isn't this one's.
                         this.set_field(Field::DraftModel, String::new(), window, cx);
                     },
                     window,
@@ -59,16 +60,26 @@ impl SettingsView {
                     cx,
                 )
             }
-            Hand::DraftModel => set_row(
-                "Draft model",
-                Some("Empty: a small, fast one.".into()),
-                false,
-                false,
-                div()
-                    .w(z(220.))
-                    .child(self.field_row(Field::DraftModel, None, cx)),
-                cx,
-            ),
+            Hand::DraftModel => {
+                // A model's name is one CLI's own, and the chat's account can be any.
+                let own = self.pref(ACCOUNT_PREF).as_str().unwrap_or("").is_empty();
+                let desc = if own {
+                    "A small, fast one. Choose an account above to pick another."
+                } else {
+                    "Empty: a small, fast one."
+                };
+                set_row(
+                    "Draft model",
+                    Some(desc.into()),
+                    false,
+                    false,
+                    div().when(!own, |d| {
+                        d.w(z(220.))
+                            .child(self.field_row(Field::DraftModel, None, cx))
+                    }),
+                    cx,
+                )
+            }
             _ => set_row(
                 "Style note",
                 Some("How drafts should read.".into()),

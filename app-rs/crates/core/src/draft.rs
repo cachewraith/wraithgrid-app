@@ -1,6 +1,6 @@
 //! Who drafts a commit message or a pull request's text (#275), from Settings → Git and
-//! worktrees: the account, model and style note chosen there, else the account the chat runs as
-//! right now (after a "Continue as…" that is the new one) with a small model.
+//! worktrees: the account and its model chosen there, else the account the chat runs as right now
+//! (after a "Continue as…" that is the new one) with a small model; and a style note.
 
 use crate::agent_cli::AgentCli;
 use crate::config::{is_chat_model, Account, Config};
@@ -49,7 +49,10 @@ pub fn draft_writer<'a>(
             account.cli.spec().label
         ));
     }
-    let model = Some(text(prefs, MODEL_PREF).trim().to_string()).filter(|m| is_chat_model(m));
+    // A model's name is one CLI's own, so it goes with a chosen account only: the chat's may be
+    // another CLI's after a switch.
+    let model = Some(text(prefs, MODEL_PREF).trim().to_string())
+        .filter(|m| is_chat_model(m) && !text(prefs, ACCOUNT_PREF).is_empty());
     Ok(DraftWriter {
         account,
         model,
@@ -120,8 +123,13 @@ mod tests {
         assert!(draft_writer(&gone, "p", can)
             .unwrap_err()
             .contains("is gone"));
-        // A model that could be read as an option is not passed on.
-        let bad = config(json!({ "draftModel": "--help" }));
-        assert_eq!(draft_writer(&bad, "p", can).unwrap().model, None);
+        // A model that could be read as an option is not passed on, nor one without its account.
+        for prefs in [
+            json!({ "draftAccount": "a", "draftModel": "--help" }),
+            json!({ "draftModel": "haiku" }),
+        ] {
+            let c = config(prefs);
+            assert_eq!(draft_writer(&c, "p", can).unwrap().model, None);
+        }
     }
 }

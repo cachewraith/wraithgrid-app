@@ -5,6 +5,7 @@
 //! says. The field's own history ([`DraftField`]) is here too, so typed text is never lost. The
 //! turn itself is run by `wraithgrid_chat::one_off`.
 
+use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::Path;
 
@@ -197,6 +198,8 @@ pub fn commit_input(
             listed.changes.retain(|c| c.status == "?");
             listed.changes.splice(0..0, tracked);
         }
+        // Left out of the commit or not: its content may be in a file that isn't.
+        let gone = lines_of_gone_secrets(run, &listed.root, &base, &listed.changes);
         let changes: Vec<GitChange> = listed
             .changes
             .into_iter()
@@ -205,7 +208,7 @@ pub fn commit_input(
         if changes.is_empty() {
             return Ok(Err("Nothing to commit.".into()));
         }
-        build(run, &listed.root, &[&base], changes, "")
+        build(run, &listed.root, &[&base], changes, &gone, "")
     };
     read().unwrap_or_else(|e| Err(e.first_line()))
 }
@@ -246,15 +249,51 @@ pub fn pr_input(run: &dyn GitRunner, cwd: &Path, base: &str) -> Result<DraftInpu
             .map(|s| format!("- {}\n", s.chars().take(300).collect::<String>()))
             .collect();
         let head = format!("Commits, oldest first:\n{subjects}\n");
-        build(
-            run,
-            Path::new(top.trim_end_matches(['\r', '\n'])),
-            &[fork, "HEAD"],
-            changes,
-            &head,
-        )
+        let root = Path::new(top.trim_end_matches(['\r', '\n']));
+        let gone = lines_of_gone_secrets(run, root, fork, &changes);
+        build(run, root, &[fork, "HEAD"], changes, &gone, &head)
     };
     read().unwrap_or_else(|e| Err(e.first_line()))
+}
+
+/// The telling lines of deleted files that may hold secrets, as they were in `base`. git pairs a
+/// moved file with its new name only once both are staged, and only when they are alike enough.
+fn lines_of_gone_secrets(
+    run: &dyn GitRunner,
+    root: &Path,
+    base: &str,
+    changes: &[GitChange],
+) -> HashSet<String> {
+    let mut lines = HashSet::new();
+    let gone = changes
+        .iter()
+        .filter(|c| c.status == "D" && may_hold_secrets(&c.path));
+    for c in gone.take(DIFFS_MAX) {
+        let old = run
+            .run(&["show", &format!("{base}:{}", c.path)], root, false)
+            .unwrap_or_else(|e| e.stdout);
+        lines.extend(
+            old.lines()
+                .map(str::trim)
+                .filter(|l| l.len() >= 6 && !l.starts_with('#'))
+                .map(String::from),
+        );
+    }
+    lines
+}
+
+/// Whether a diff adds a line of a secret file that is gone.
+fn has_line_of(diff: &str, gone: &HashSet<String>) -> bool {
+    !gone.is_empty()
+        && diff
+            .lines()
+            .filter_map(|l| l.strip_prefix('+'))
+            .any(|l| gone.contains(l.trim()))
+}
+
+/// A path as one line of text.
+fn shown(path: &str) -> String {
+    path.replace(char::is_control, " ")
 }
 
 /// One line of the file list.
@@ -266,10 +305,9 @@ fn name_line(c: &GitChange) -> String {
         "U" => "in conflict",
         _ => "changed",
     };
-    let plain = |p: &str| p.replace(char::is_control, " ");
     match &c.from {
-        Some(from) => format!("- {what}: {} -> {}\n", plain(from), plain(&c.path)),
-        None => format!("- {what}: {}\n", plain(&c.path)),
+        Some(from) => format!("- {what}: {} -> {}\n", shown(from), shown(&c.path)),
+        None => format!("- {what}: {}\n", shown(&c.path)),
     }
 }
 
@@ -278,6 +316,7 @@ fn build(
     root: &Path,
     range: &[&str],
     changes: Vec<GitChange>,
+    gone: &HashSet<String>,
     head: &str,
 ) -> Result<Result<DraftInput, String>, GitError> {
     let mut input = DraftInput::default();
@@ -301,15 +340,19 @@ fn build(
         }
         let (diff, whole) = if c.status == "?" {
             // Encrypted when it is committed (git-crypt) means readable on disk.
-            if filtered.contains(&c.path) {
-                input.withheld.push(c.path);
-                continue;
+            match filtered.get(&c.path).map(String::as_str) {
+                None => new_file(root, &c.path),
+                // Git LFS only keeps it elsewhere: named, not read.
+                Some("lfs") => (format!("new file {} (Git LFS)\n", shown(&c.path)), true),
+                Some(_) => {
+                    input.withheld.push(c.path);
+                    continue;
+                }
             }
-            new_file(root, &c.path)
         } else {
             tracked_diff(run, root, range, &c)?
         };
-        if has_private_key(&diff) {
+        if has_private_key(&diff) || has_line_of(&diff, gone) {
             input.withheld.push(c.path);
             continue;
         }
@@ -345,19 +388,19 @@ fn build(
     Ok(Ok(input))
 }
 
-/// The untracked ones of `files` that a git filter rewrites when they are added.
+/// The untracked ones of `files` that a git filter rewrites when they are added, and which.
 fn filtered_files(
     run: &dyn GitRunner,
     root: &Path,
     files: &[GitChange],
-) -> Result<Vec<String>, GitError> {
+) -> Result<HashMap<String, String>, GitError> {
     let new: Vec<&str> = files
         .iter()
         .filter(|c| c.status == "?")
         .map(|c| c.path.as_str())
         .collect();
     if new.is_empty() {
-        return Ok(vec![]);
+        return Ok(HashMap::new());
     }
     let args = [&["check-attr", "-z", "filter", "--"][..], &new].concat();
     let out = run.run(&args, root, false)?;
@@ -365,7 +408,7 @@ fn filtered_files(
     Ok(parts
         .chunks_exact(3)
         .filter(|p| !matches!(p[2], "unspecified" | "unset"))
-        .map(|p| p[0].to_string())
+        .map(|p| (p[0].to_string(), p[2].to_string()))
         .collect())
 }
 
@@ -388,7 +431,7 @@ fn tracked_diff(
         Err(e) if e.overflowed => e.stdout,
         Err(e) => return Err(e),
     };
-    // The key check needs what is cut off here too.
+    // Checked for a key whole: a cut could take its marker away and leave the rest.
     if has_private_key(&out) {
         return Ok((out, true));
     }
@@ -398,8 +441,7 @@ fn tracked_diff(
 
 /// An untracked file as new lines, and whether that is all of it. A link is named, not followed.
 fn new_file(root: &Path, path: &str) -> (String, bool) {
-    let shown = path.replace(char::is_control, " ");
-    let head = format!("new file {shown}\n");
+    let head = format!("new file {}\n", shown(path));
     let file = root.join(path);
     let plain = std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file());
     if !plain || !plain_path(root, path) {
@@ -581,11 +623,11 @@ impl DraftField {
 
     /// `draft` takes the place of `now`.
     pub fn land(&mut self, now: DraftText, draft: DraftText) {
+        // What Undo took away may have the user's edits: it stays within Undo's reach.
+        self.back.append(&mut self.forward);
         self.back.push(now);
-        if self.back.len() > HISTORY_MAX {
-            self.back.remove(0);
-        }
-        self.forward.clear();
+        let over = self.back.len().saturating_sub(HISTORY_MAX);
+        self.back.drain(..over);
         self.given = Some(draft);
     }
 
@@ -740,6 +782,13 @@ mod tests {
         assert_eq!(f.redo(t("mine")), Some(t("draft 1")));
         assert_eq!(f.redo(t("draft 1")), Some(t("draft 2, edited")));
         assert!(!f.can_redo());
+        // Edits undone, then another draft: they are still there.
+        let mut f = DraftField::default();
+        f.land(t(""), t("draft"));
+        assert_eq!(f.undo(t("draft, edited")), Some(t("")));
+        f.land(t(""), t("draft 2"));
+        assert_eq!(f.undo(t("draft 2")), Some(t("")));
+        assert_eq!(f.undo(t("")), Some(t("draft, edited")));
         // A form's first values are the app's, not the user's.
         assert!(!DraftField::given(t("- a commit")).is_typed(&t("- a commit")));
     }

@@ -130,18 +130,40 @@ fn a_file_that_may_hold_secrets_is_never_sent() {
     r.run(&["mv", ".env", "settings.txt"]);
     let moved = commit_input(&r.git, &r.dir, Some(&paths(&["settings.txt"])));
     assert!(moved.unwrap_err().contains("nothing was sent"));
+    // Moved without git, and edited: git sees a deleted file and a new one.
+    r.run(&["reset", "-q", "--hard"]);
+    fs::remove_file(r.dir.join(".env")).unwrap();
+    r.write(
+        "settings.txt",
+        "# mine now\nA=1\nKEY=old-secret\nB=2\nC=3\n",
+    );
+    r.write("a.txt", "one\ntwo\n");
+    for files in [None, Some(paths(&["a.txt", "settings.txt"]))] {
+        let i = commit_input(&r.git, &r.dir, files.as_deref()).unwrap();
+        assert!(
+            i.text.contains("+two") && !i.text.contains("KEY="),
+            "{}",
+            i.text
+        );
+        assert!(i.withheld.contains(&"settings.txt".to_string()));
+    }
 }
 
 #[test]
 fn a_new_file_git_encrypts_is_not_read_as_it_is_on_disk() {
     let r = Repo::new();
-    r.write(".gitattributes", "vault.yml filter=git-crypt\n");
+    r.write(
+        ".gitattributes",
+        "vault.yml filter=git-crypt\n*.png filter=lfs\n",
+    );
     r.commit("attributes");
     r.write("vault.yml", "plain-text\n");
+    r.write("logo.png", "picture\n");
     r.write("a.txt", "one\ntwo\n");
     let i = commit_input(&r.git, &r.dir, None).unwrap();
     assert!(!i.text.contains("plain-text"));
     assert_eq!(i.withheld, ["vault.yml"]);
+    assert!(i.text.contains("new: logo.png") && !i.text.contains("picture"));
 }
 
 #[cfg(unix)]
