@@ -501,8 +501,7 @@ mod tests {
 
     #[test]
     fn the_items_of_a_real_view_are_read() {
-        let mut t = ChatThread::default();
-        t.items = vec![
+        let items = vec![
             ChatItem::User {
                 id: "u1".into(),
                 text: "Deploy the API".into(),
@@ -520,6 +519,10 @@ mod tests {
                 at: Some(7),
             },
         ];
+        let t = ChatThread {
+            items,
+            ..ChatThread::default()
+        };
         let c = read_view(&t.serialize());
         assert_eq!(c.text, "Deploy the API\0Done. See docs\n\0");
         assert_eq!(c.at, Some(7));

@@ -95,6 +95,9 @@ pub struct ChatSearch {
     cursor: usize,
     /// Every chat was read once.
     ready: bool,
+    /// A search is running, and the next results put the cursor on the first row.
+    searching: bool,
+    to_top: bool,
     /// The number of the newest search; an older one stops.
     newest: Arc<AtomicU64>,
     scroll: UniformListScrollHandle,
@@ -112,7 +115,14 @@ impl Drop for ChatSearch {
 }
 
 impl ChatSearch {
-    pub fn new(config: &Config, query: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `active_at`: when an open chat last worked (ms), as the window knows it.
+    pub fn new(
+        config: &Config,
+        active_at: impl Fn(&str) -> Option<i64>,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Search in all chats…")
@@ -126,7 +136,16 @@ impl ChatSearch {
             }
         });
         window.focus(&input.focus_handle(cx), cx);
-        let chats = all_chats(config);
+        let mut chats = all_chats(config);
+        // An open chat with no time known (a terminal has no saved messages) counts as in use.
+        for c in chats.iter_mut().filter(|c| c.open) {
+            let at = active_at(&c.panes[0]).unwrap_or(c.used_at);
+            c.used_at = if at > 0 {
+                at
+            } else {
+                wraithgrid_usage::now_ms()
+            };
+        }
         let used = |pick: &dyn Fn(&ChatRow) -> bool| chats.iter().any(pick);
         let mut clis: Vec<(AgentCli, String)> = Vec::new();
         for cli in chats.iter().filter_map(|c| c.cli) {
@@ -161,6 +180,8 @@ impl ChatSearch {
             shown_for: None,
             cursor: 0,
             ready: false,
+            searching: false,
+            to_top: true,
             newest: Arc::default(),
             scroll: UniformListScrollHandle::new(),
             focus: ModalFocus::child_first(),
@@ -194,7 +215,8 @@ impl ChatSearch {
             while !done.load(Ordering::Relaxed) {
                 cx.background_executor().timer(READING).await;
                 let going = this.update(cx, |this, cx| {
-                    if !this.ready {
+                    // One still running goes on: stopping it each time would show nothing.
+                    if !this.ready && !this.searching {
                         this.search(false, cx);
                     }
                 });
@@ -226,6 +248,8 @@ impl ChatSearch {
             cli: self.providers.value(),
         };
         let since = DATES[self.date].1.map(|ms| wraithgrid_usage::now_ms() - ms);
+        self.to_top |= reset;
+        self.searching = true;
         let mine = self.newest.fetch_add(1, Ordering::Relaxed) + 1;
         let (newest, chats, q) = (self.newest.clone(), self.chats.clone(), query.clone());
         let job = cx.background_spawn(async move {
@@ -252,6 +276,8 @@ impl ChatSearch {
                 if this.newest.load(Ordering::Relaxed) != mine {
                     return;
                 }
+                this.searching = false;
+                let reset = std::mem::take(&mut this.to_top);
                 let on = (!reset).then(|| this.chat_at(this.cursor)).flatten();
                 this.searched = searched;
                 this.results = results;
@@ -273,12 +299,6 @@ impl ChatSearch {
     fn chat_at(&self, n: usize) -> Option<usize> {
         let hit = self.results.hits.get(n)?;
         self.searched.get(hit.target).copied()
-    }
-
-    fn select(&mut self, n: usize, cx: &mut Context<Self>) {
-        self.cursor = n;
-        self.scroll.scroll_to_item(n, ScrollStrategy::Nearest);
-        cx.notify();
     }
 
     fn open_row(&mut self, n: usize, cx: &mut Context<Self>) {
@@ -321,16 +341,7 @@ impl ChatSearch {
         let typing = self.query.focus_handle(cx).contains_focused(window, cx);
         match (self.open, e.keystroke.key.as_str()) {
             // An open filter: ↑↓ pick in it, Enter and Esc close it.
-            (Some(f), key @ ("up" | "down")) => {
-                let (options, at) = self.options(f);
-                let next = match key {
-                    "up" => at.saturating_sub(1),
-                    _ => (at + 1).min(options.len() - 1),
-                };
-                if next != at {
-                    self.pick(f, next, cx);
-                }
-            }
+            (Some(_), key @ ("up" | "down")) => self.step(key == "down", cx),
             (Some(_), "escape" | "enter") => {
                 self.open = None;
                 cx.notify();
@@ -340,6 +351,30 @@ impl ChatSearch {
             _ => return,
         }
         cx.stop_propagation();
+    }
+
+    /// ↑ or ↓: in the open filter, else in the results.
+    fn step(&mut self, down: bool, cx: &mut Context<Self>) {
+        let (at, len) = match self.open {
+            Some(f) => {
+                let (options, at) = self.options(f);
+                (at, options.len())
+            }
+            None => (self.cursor, self.results.hits.len()),
+        };
+        let next = match down {
+            true => (at + 1).min(len.saturating_sub(1)),
+            false => at.saturating_sub(1),
+        };
+        match self.open {
+            _ if next == at => {}
+            Some(f) => self.pick(f, next, cx),
+            None => {
+                self.cursor = next;
+                self.scroll.scroll_to_item(next, ScrollStrategy::Nearest);
+                cx.notify();
+            }
+        }
     }
 
     /// Enter opens the row under the cursor; the rows of an older query are not opened for a
@@ -477,7 +512,6 @@ impl Render for ChatSearch {
         let theme = cx.theme().clone();
         let mu = theme.muted_foreground;
         let count = self.results.hits.len();
-        let cursor = self.cursor;
         let rows = uniform_list(
             "chat-search-rows",
             count,
@@ -537,16 +571,12 @@ impl Render for ChatSearch {
                 cx.listener(|this, e: &KeyDownEvent, window, cx| this.on_key(e, window, cx)),
             )
             // The search field takes up and down as actions (they never arrive as keys).
-            .capture_action(cx.listener(move |this, _: &input::MoveDown, _, cx| {
-                if count > 0 {
-                    this.select((cursor + 1).min(count - 1), cx);
-                }
+            .capture_action(cx.listener(|this, _: &input::MoveDown, _, cx| {
+                this.step(true, cx);
                 cx.stop_propagation();
             }))
-            .capture_action(cx.listener(move |this, _: &input::MoveUp, _, cx| {
-                if count > 0 {
-                    this.select(cursor.saturating_sub(1), cx);
-                }
+            .capture_action(cx.listener(|this, _: &input::MoveUp, _, cx| {
+                this.step(false, cx);
                 cx.stop_propagation();
             }))
             .child(

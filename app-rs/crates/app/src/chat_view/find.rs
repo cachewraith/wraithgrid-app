@@ -31,6 +31,8 @@ use crate::a11y::A11y as _;
 pub const FIND_MAX: usize = 999;
 /// How long the transcript must be still before the matches are looked for again.
 const RESEARCH: Duration = Duration::from_millis(250);
+/// A sent text longer than this may not fit the view: the line is scrolled to, not the row.
+const LONG: usize = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
@@ -215,10 +217,11 @@ pub(super) struct Find {
     /// becomes the current one, and it is shown even when nothing in it could be marked.
     start: Option<String>,
     start_row: Option<usize>,
-    /// The current match is in a carried-over text, often taller than the view: since when it
-    /// is being scrolled to, and where on screen it was last painted.
+    /// The current match is in a carried-over or long sent text, one row that can be taller
+    /// than the view: since when it is being scrolled to, and where it was last painted.
     block: Option<Instant>,
     block_y: Rc<Cell<Option<Pixels>>>,
+    view: EntityId,
     _sub: Subscription,
 }
 
@@ -271,6 +274,7 @@ impl ChatView {
                 start_row: None,
                 block: None,
                 block_y: Default::default(),
+                view: cx.entity_id(),
                 _sub: sub,
             });
         }
@@ -521,10 +525,11 @@ impl ChatView {
         let Some(hit) = hit else {
             return;
         };
-        let block = matches!(
-            self.thread.items.get(hit.item),
-            Some(ChatItem::Handoff { .. })
-        );
+        let block = match self.thread.items.get(hit.item) {
+            Some(ChatItem::Handoff { .. }) => true,
+            Some(ChatItem::User { text, .. }) => text.len() > LONG,
+            _ => false,
+        };
         if let Some(f) = &mut self.find.bar {
             f.block = block.then(Instant::now);
             f.block_y.set(None);
@@ -554,8 +559,8 @@ impl ChatView {
         }
     }
 
-    /// The current match of a carried-over text in view, once it was painted (the text is one
-    /// row, and still opening in the first frames).
+    /// The current match of a long text in view, once it was painted (a carried-over one is
+    /// still opening in the first frames).
     fn scroll_block(&mut self) {
         let Some(f) = &mut self.find.bar else {
             return;
@@ -573,35 +578,12 @@ impl ChatView {
         }
     }
 
-    /// A handoff's text with its matches marked; the current one tells where it is painted
-    /// while it is being scrolled to.
-    pub(super) fn carried_text(&self, id: &str, text: &str, cx: &Context<Self>) -> AnyElement {
-        let row = self.thread.items.iter().position(|it| it.id() == id);
-        let Some((ix, f)) = row.zip(self.find.bar.as_ref()) else {
-            return text.to_string().into_any_element();
-        };
-        let at = f.cur.and_then(|c| f.hits.get(c)).filter(|h| h.item == ix);
-        let (Some(at), Some(_)) = (at.map(|h| h.start), f.block) else {
-            return self.marked(ix, 0, text.to_string(), cx);
-        };
-        let (y, view) = (f.block_y.clone(), cx.entity_id());
-        // Same text, so the same lines: the canvas asks the one it is laid over.
-        let styled = self.marked_text(ix, 0, text.to_string(), cx);
-        let layout = styled.layout().clone();
-        let probe = canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                if let Some(p) = layout.position_for_index(at) {
-                    y.set(Some(p.y));
-                    window.on_next_frame(move |_, cx| cx.notify(view));
-                }
-            },
-        );
-        div()
-            .relative()
-            .child(styled)
-            .child(probe.absolute().size_0())
-            .into_any_element()
+    /// A handoff's text with its matches marked.
+    pub(super) fn carried_text(&self, id: &str, text: &str, cx: &App) -> AnyElement {
+        match self.thread.items.iter().position(|it| it.id() == id) {
+            Some(ix) if self.has_hits(ix, 0) => self.marked(ix, 0, text.to_string(), cx),
+            _ => text.to_string().into_any_element(),
+        }
     }
 
     fn find_fields_kind(&self, ix: usize, _field: usize) -> Option<Kind> {
@@ -641,7 +623,31 @@ impl ChatView {
 
     /// Plain text with its matches marked (all amber, the current one stronger).
     pub(super) fn marked(&self, ix: usize, field: usize, text: String, cx: &App) -> AnyElement {
-        self.marked_text(ix, field, text, cx).into_any_element()
+        let styled = self.marked_text(ix, field, text, cx);
+        let aimed = self.find.bar.as_ref().and_then(|f| {
+            f.block?;
+            let hit = f.hits.get(f.cur?)?;
+            (hit.item == ix && hit.field == field).then_some((f, hit.start))
+        });
+        let Some((f, at)) = aimed else {
+            return styled.into_any_element();
+        };
+        // Being scrolled to: it tells where the current match is painted.
+        let (y, view, layout) = (f.block_y.clone(), f.view, styled.layout().clone());
+        let probe = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                if let Some(p) = layout.position_for_index(at) {
+                    y.set(Some(p.y));
+                    window.on_next_frame(move |_, cx| cx.notify(view));
+                }
+            },
+        );
+        div()
+            .relative()
+            .child(styled)
+            .child(probe.absolute().size_0())
+            .into_any_element()
     }
 
     fn marked_text(&self, ix: usize, field: usize, text: String, cx: &App) -> StyledText {

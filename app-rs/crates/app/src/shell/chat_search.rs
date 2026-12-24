@@ -18,7 +18,14 @@ impl Shell {
             return;
         }
         let config = self.config().clone();
-        let dialog = cx.new(|cx| ChatSearch::new(&config, query, window, cx));
+        let open: std::collections::HashMap<String, i64> = config
+            .workspaces
+            .iter()
+            .flat_map(|w| &w.panes)
+            .filter_map(|p| Some((p.id.clone(), self.chat_active_at(p)?)))
+            .collect();
+        let active_at = |id: &str| open.get(id).copied();
+        let dialog = cx.new(|cx| ChatSearch::new(&config, active_at, query, window, cx));
         cx.subscribe_in(
             &dialog,
             window,
