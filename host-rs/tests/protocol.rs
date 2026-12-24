@@ -718,6 +718,53 @@ fn relays_window_commands_from_the_command_line_and_keeps_the_rest_to_the_window
     gui.send(json!({ "t": "config", "cliAccess": false }));
 }
 
+#[test]
+fn relays_an_agents_ask_without_command_line_access_and_nothing_else() {
+    let h = Host::start();
+    // Command-line access stays off: an agent's tools are the window's to allow.
+    let mut tool = Client::open_as(&h, "tool");
+    let ask = json!({ "t": "ask", "name": "agentTool", "body": { "tool": "read" } });
+    assert_eq!(
+        tool.request(ask.clone()),
+        json!({ "ok": false, "error": "Wraithgrid is not open." })
+    );
+    let mut gui = Client::open(&h);
+    for frame in [
+        json!({ "t": "list" }),
+        json!({ "t": "read", "paneId": "p1" }),
+        json!({ "t": "gui", "action": { "kind": "new" } }),
+        json!({ "t": "shutdown", "exit": true }),
+        json!({ "t": "askReply", "reply": { "ok": true } }),
+        sh("nope", "true"),
+    ] {
+        assert_eq!(
+            tool.request(frame),
+            json!({ "ok": false, "error": "Only the Wraithgrid window may do that." })
+        );
+    }
+
+    let pending = tool.send_with_id(ask);
+    let relayed = gui.frame(5000, |f| f["t"] == "ask");
+    assert_eq!(relayed["name"], "agentTool");
+    assert_eq!(relayed["from"], "tool");
+    assert_eq!(relayed["body"], json!({ "tool": "read" }));
+    // The answer comes back as the window wrote it.
+    gui.send(json!({ "t": "askReply", "id": relayed["id"], "reply": { "ok": true, "text": "x" } }));
+    assert_eq!(
+        tool.reply(pending, 10_000),
+        json!({ "ok": true, "text": "x" })
+    );
+    // The window closing answers an open ask.
+    let pending = tool.send_with_id(json!({ "t": "ask", "name": "agentTool", "body": {} }));
+    let first = relayed["id"].clone();
+    gui.frame(5000, |f| f["t"] == "ask" && f["id"] != first);
+    drop(gui);
+    assert_eq!(
+        tool.reply(pending, 10_000),
+        json!({ "ok": false, "error": "The Wraithgrid window closed." })
+    );
+}
+
 // ---- Screens restored on attach draw the same as they did live -----------------------------
 
 fn fixtures() -> Vec<(&'static str, String)> {
