@@ -2,6 +2,7 @@
 
 ## 2026-12-24
 
+- [schedule] Jobs can start from a pull request, a failed check, an issue or a local webhook: filters, check command, runs-per-hour limit (#284) (files: schedule/events/*, git/events.rs, core/event_job.rs, shell/events.rs, scheduled_view/events.rs)
 - [i18n] Settings → General → Language: ten languages in Beta, live switch, fonts; General and the account picker so far (#287 phase 1) (files: crates/i18n, app/lang.rs, app/fonts.rs, settings/*, chat_view/accounts.rs, docs/i18n, scripts/build-ui-fonts.py)
 - [pr] Review threads (reply, resolve, send to agent), ready/close/reopen, merge with the repository's methods (#274) (files: git/{threads,merge}.rs, changes/{threads,merge,review}.rs)
 - [pr] Fix failing checks: the job, step and log end go to the chat, unsent (#273) (files: git/checks.rs, changes/checks.rs)
