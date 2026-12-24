@@ -98,7 +98,7 @@ impl ChangesPanel {
 
     fn open_in_files(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         let view = files_view::for_folder(&self.cwd, window, cx);
-        view.update(cx, |v, cx| v.open_target(&target, None, window, cx));
+        view.update(cx, |v, cx| v.open_by_git(&target, window, cx));
         self.show_files(cx);
     }
 

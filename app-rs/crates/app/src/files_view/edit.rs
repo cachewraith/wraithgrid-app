@@ -3,10 +3,11 @@
 //! gone, a link that leaves the project, a letter the encoding has no room for. Nothing on disk
 //! is written over without the user having seen it (`wraithgrid_files::doc::save` decides).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpui_kit::component::input::Rope;
@@ -24,6 +25,8 @@ use crate::changes::ui::{self, z, Btn, Pal};
 
 /// Autosave waits for a pause this long in the typing.
 const AUTOSAVE: Duration = Duration::from_millis(1000);
+/// Unsaved text is kept in the app's folder this long after the last key.
+const KEEP: Duration = Duration::from_millis(500);
 
 /// What a file waits for an answer to, over its text.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,7 +137,22 @@ pub fn keep_unsaved(cx: &App) {
     for root in taken.into_iter().flatten() {
         now.entry(root.clone()).or_default();
     }
-    let now = now.into_iter().collect();
+    write_drafts(ticket(), now.into_iter().collect());
+}
+
+/// Each reading of the unsaved text gets the next number.
+fn ticket() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Writes the unsaved text, one at a time; a folder that a later reading was written for already
+/// is left as it is.
+fn write_drafts(ticket: u64, mut now: Vec<(PathBuf, Vec<Draft>)>) {
+    static WRITTEN: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+    let mut written = WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
+    now.retain(|(root, _)| written.get(root).is_none_or(|t| *t < ticket));
+    written.extend(now.iter().map(|(root, _)| (root.clone(), ticket)));
     if let Err(e) = drafts::keep(&drafts_file(), now) {
         eprintln!("[wraithgrid] unsaved files: {e}");
     }
@@ -230,12 +248,30 @@ impl FilesView {
                             this.docs.push(d);
                         }
                     }
-                    let focus = this.current.as_ref() == Some(&path);
+                    // Seen at once, also where no list of open files shows.
+                    let first = this.current.get_or_insert_with(|| path.clone());
+                    let focus = *first == path && !this.at_tree;
                     this.read(path, focus, window, cx);
                 }
             });
         })
         .detach();
+    }
+
+    /// Keeps the unsaved text in the app's folder a moment from now, for a crash or a logout.
+    pub(super) fn keep_soon(&mut self, cx: &mut Context<Self>) {
+        if !cx.default_global::<Restored>().0.contains(&self.root) {
+            return;
+        }
+        self.keeping = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(KEEP).await;
+            let Ok(now) = this.update(cx, |this, cx| (this.root.clone(), this.unsaved(cx))) else {
+                return;
+            };
+            let ticket = ticket();
+            cx.background_spawn(async move { write_drafts(ticket, vec![now]) })
+                .await;
+        }));
     }
 
     /// Typed in, or undone.
@@ -262,6 +298,7 @@ impl FilesView {
                 let _ = this.update(cx, |this, cx| this.save(&path, false, cx));
             }));
         }
+        self.keep_soon(cx);
         cx.notify();
     }
 
@@ -296,6 +333,10 @@ impl FilesView {
         let Some(d) = self.docs.iter_mut().find(|d| d.path == path) else {
             return;
         };
+        // Still being read: there is nothing to save, and that reading must arrive.
+        let Some(t) = d.text() else { return };
+        let rope = t.editor.read(cx).text().clone();
+        let (format, base) = (t.format.clone(), t.base.clone());
         if std::mem::replace(&mut d.saving, true) {
             // What was typed since goes with the next one.
             d.save_again = true;
@@ -305,12 +346,6 @@ impl FilesView {
         d.rev += 1;
         let outside_ok = d.outside_ok.clone();
         let path = path.to_path_buf();
-        let Some(t) = d.text() else {
-            d.saving = false;
-            return;
-        };
-        let rope = t.editor.read(cx).text().clone();
-        let (format, base) = (t.format.clone(), t.base.clone());
         cx.spawn(async move |this, cx| {
             let (to, text) = (path.clone(), rope.clone());
             let done = cx
@@ -358,6 +393,7 @@ impl FilesView {
                     t.saved = text;
                 }
                 let dirty = d.dirty();
+                self.keep_soon(cx);
                 if closing && !dirty {
                     self.close(path, cx);
                 } else if again && dirty {
@@ -639,11 +675,14 @@ impl FilesView {
     }
 }
 
-/// The page of a Markdown file's text as it is now.
-pub(super) fn page_of(t: &mut TextDoc, text: &str, cx: &mut App) -> Entity<TextViewState> {
-    t.page
-        .get_or_insert_with(|| cx.new(|cx| TextViewState::markdown(text, cx)))
-        .clone()
+/// The page of a Markdown file as its text is now, and that text.
+pub(super) fn page_of(t: &mut TextDoc, cx: &mut App) -> (Entity<TextViewState>, SharedString) {
+    if t.page.is_none() {
+        let text: SharedString = t.editor.read(cx).text().to_string().into();
+        let state = cx.new(|cx| TextViewState::markdown(&text, cx));
+        t.page = Some((state, text));
+    }
+    t.page.clone().expect("made above")
 }
 
 #[cfg(test)]

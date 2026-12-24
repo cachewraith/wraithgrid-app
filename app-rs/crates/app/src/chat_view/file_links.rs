@@ -50,10 +50,7 @@ fn file_of(t: &ToolItem, shown: &str) -> Option<(Target, Option<String>)> {
         && !named.contains('\n')
         && !named.ends_with(['/', '\\'])
         && (t.preview.is_some() || link::looks_like_file(named) || named.contains(['/', '\\']));
-    is_file
-        .then(|| link::target(named))
-        .flatten()
-        .map(|t| (t, near.filter(|n| !n.trim().is_empty())))
+    is_file.then(|| (link::plain(named), near.filter(|n| !n.trim().is_empty())))
 }
 
 /// A step's subtitle: its path opens the file, the rest of the row still folds the card.

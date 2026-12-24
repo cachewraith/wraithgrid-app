@@ -456,13 +456,14 @@ fn page(
     path: &std::path::Path,
     cx: &mut Context<FilesView>,
 ) -> Option<AnyElement> {
-    let text = t.editor.read(cx).text().to_string();
-    let state = page_of(t, &text, cx);
+    let (state, text) = page_of(t, cx);
     let view = cx.entity().downgrade();
     let (root, dir) = (root.to_path_buf(), path.parent()?.to_path_buf());
     let near = dir.clone();
     let md = crate::chat_view::file_page(TextView::new(&state), &text, cx)
         .selectable(true)
+        // Its own scroller draws only the blocks on screen.
+        .scrollable(true)
         .image_source(move |src| {
             let local = link::target(src).map(|t| near.join(t.path));
             match local.filter(|p| place::rel_of(&root, p).is_some()) {
@@ -488,7 +489,6 @@ fn page(
             .id("files-page")
             .flex_1()
             .min_h(px(0.))
-            .overflow_y_scroll()
             .px(z(16.))
             .py(z(12.))
             .text_size(z(14.))

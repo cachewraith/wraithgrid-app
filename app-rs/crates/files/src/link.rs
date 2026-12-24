@@ -48,6 +48,17 @@ pub fn find(
         .ok_or(tail)
 }
 
+/// The file git names `named`: its paths start at the repository's top, wherever in it `root` is.
+pub fn find_by_git(root: &Path, named: &str) -> Result<PathBuf, String> {
+    let top = root.ancestors().find(|d| d.join(".git").exists());
+    let at = top.unwrap_or(root).join(named);
+    if at.is_file() {
+        Ok(at)
+    } else {
+        Err(named.to_string())
+    }
+}
+
 /// The one path that ends in `tail`.
 fn only_match<'a>(paths: &'a [String], tail: &str) -> Option<&'a str> {
     let mut hits = paths.iter().filter(|p| {
@@ -82,8 +93,23 @@ pub fn target(url: &str) -> Option<Target> {
     {
         return None;
     }
+    // A page's own anchor (`guide.md#setup`) is no part of the name; `#L12` is a line.
+    let bare = match bare.split_once('#') {
+        Some((path, at))
+            if !at.starts_with('L') || !at[1..].starts_with(|c: char| c.is_ascii_digit()) =>
+        {
+            path
+        }
+        _ => bare,
+    };
     let (path, line) = split_line(&unescape(bare));
     (!path.is_empty()).then_some(Target { path, line })
+}
+
+/// A path as a tool was given it, no link: only a line at its end is taken off.
+pub fn plain(path: &str) -> Target {
+    let (path, line) = split_line(path);
+    Target { path, line }
 }
 
 /// `C:\` or `C:/`.
@@ -103,9 +129,10 @@ fn split_line(s: &str) -> (String, Option<u32>) {
             });
         digits.parse().ok().filter(|n| *n > 0 && more)
     };
-    if let Some((path, at)) = s.split_once('#') {
-        let line = at.strip_prefix('L').and_then(number);
-        return (path.to_string(), line);
+    if let Some((path, at)) = s.rsplit_once("#L") {
+        if let Some(line) = number(at) {
+            return (path.to_string(), Some(line));
+        }
     }
     // The first `:` after a drive's own.
     let from = if drive(s) { 2 } else { 0 };
@@ -135,8 +162,11 @@ fn unescape(s: &str) -> String {
 
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
+    for (i, c) in s.char_indices() {
+        // `a.rs#L12` keeps its line.
+        let line = c == '#' && s[i..].starts_with("#L");
         match c {
+            '#' if !line => out.push_str("%23"),
             '%' | ' ' | '(' | ')' | '<' | '>' | '\\' => {
                 out.push_str(&format!("%{:02X}", c as u32));
             }
@@ -297,6 +327,22 @@ mod tests {
     }
 
     #[test]
+    fn a_hash_or_a_percent_in_a_name_is_part_of_it() {
+        let t = |path: &str, line| Target {
+            path: path.into(),
+            line,
+        };
+        assert_eq!(plain("/p/C#/a%41.cs:7"), t("/p/C#/a%41.cs", Some(7)));
+        let md = link_files("`C#/a.cs:7` and `b.rs#L3`");
+        assert!(
+            md.contains("(C%23/a.cs:7)") && md.contains("(b.rs#L3)"),
+            "{md}"
+        );
+        assert_eq!(target("C%23/a.cs:7"), Some(t("C#/a.cs", Some(7))));
+        assert_eq!(target("a.md#License"), Some(t("a.md", None)));
+    }
+
+    #[test]
     fn a_short_name_finds_its_only_file() {
         let paths = ["src/", "src/main.rs", "src/a/mod.rs", "src/b/mod.rs"].map(String::from);
         assert_eq!(only_match(&paths, "main.rs"), Some("src/main.rs"));
@@ -321,6 +367,12 @@ mod tests {
         // As git names it, from the top.
         assert_eq!(at("app/b.rs"), Ok(top.join("app/b.rs")));
         assert_eq!(at("c.rs"), Ok(top.join("c.rs")));
+        // A diff's path is always from the top, even with one of that name here.
+        std::fs::write(top.join("b.rs"), "").unwrap();
+        assert_eq!(at("b.rs"), Ok(root.join("b.rs")));
+        assert_eq!(find_by_git(&root, "b.rs"), Ok(top.join("b.rs")));
+        assert_eq!(find_by_git(&root, "app/b.rs"), Ok(root.join("b.rs")));
+        assert!(find_by_git(&root, "src/a.rs").is_err());
         // Not past the repository.
         assert_eq!(at("out.rs"), Err("out.rs".into()));
         assert_eq!(at("~/out.rs"), Ok(t.path().join("out.rs")));

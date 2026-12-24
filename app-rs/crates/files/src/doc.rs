@@ -350,10 +350,13 @@ pub fn save(s: &Save) -> Result<Saved, String> {
         Ok(b) => b,
         Err(c) => return Ok(Saved::NoRoomFor(c, s.format.encoding)),
     };
-    let before = match fs::read(&real.path) {
-        Ok(now) if now == s.base || now == bytes => Some(fs::metadata(&real.path).map_err(said)?),
+    // The stamp first: something written after it shows as moved when the file is replaced.
+    let seen = fs::metadata(&real.path).and_then(|m| Ok((m, fs::read(&real.path)?)));
+    let before = match seen {
+        Ok((m, now)) if now == s.base || now == bytes => Some(m),
         Ok(_) => return Ok(Saved::Changed),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && s.gone_ok => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Saved::Gone),
         Err(e) => return Err(said(e)),
     };
     let meta = write(&real.path, &bytes, before.as_ref()).map_err(said)?;

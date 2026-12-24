@@ -48,6 +48,9 @@ use crate::changes::diff::FileView;
 const FOUND_MAX: usize = 300;
 /// Files kept open at most; the oldest without unsaved text go first.
 const DOCS_MAX: usize = 24;
+/// Markdown longer than this opens as its source: a page is laid out whole. Preview still
+/// shows it.
+const PAGE_MAX: usize = 200_000;
 /// From this width the tree stays beside the file; under it they take turns.
 const WIDE: f32 = 680.;
 
@@ -201,7 +204,7 @@ struct TextDoc {
     /// The line a link pointed at, lit.
     mark: RangeDecorationCollection,
     /// The rendered page or picture, made when first shown.
-    page: Option<Entity<TextViewState>>,
+    page: Option<(Entity<TextViewState>, SharedString)>,
     picture: Option<Arc<Image>>,
     _sub: Subscription,
 }
@@ -247,6 +250,8 @@ pub struct FilesView {
     trashing: Option<names::Trashing>,
 
     autosave: bool,
+    /// The unsaved text on its way to the app's folder.
+    keeping: Option<Task<()>>,
     /// Go to line, over the foot.
     going: Option<(Entity<InputState>, Subscription)>,
     docs: Vec<Doc>,
@@ -295,6 +300,7 @@ impl FilesView {
             naming: None,
             trashing: None,
             autosave: false,
+            keeping: None,
             going: None,
             docs: vec![],
             current: None,
@@ -579,20 +585,36 @@ impl FilesView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let spot = Spot {
-            line: target.line,
-            near,
-        };
         let (root, named) = (self.root.clone(), target.path.clone());
+        let find = move || {
+            let home = wraithgrid_core::paths::home_dir();
+            link::find(&root, &named, &home, || {
+                crate::chat_view::file_lister().list(&root).to_vec()
+            })
+        };
+        let line = target.line;
+        self.open_found_at(find, Spot { line, near }, window, cx);
+    }
+
+    /// A file a diff names, from its repository's top.
+    pub fn open_by_git(&mut self, t: &Target, window: &mut Window, cx: &mut Context<Self>) {
+        let (root, named) = (self.root.clone(), t.path.clone());
+        let spot = Spot {
+            line: t.line,
+            near: None,
+        };
+        self.open_found_at(move || link::find_by_git(&root, &named), spot, window, cx);
+    }
+
+    fn open_found_at(
+        &mut self,
+        find: impl FnOnce() -> Result<PathBuf, String> + Send + 'static,
+        spot: Spot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
-            let found = cx
-                .background_spawn(async move {
-                    let home = wraithgrid_core::paths::home_dir();
-                    link::find(&root, &named, &home, || {
-                        crate::chat_view::file_lister().list(&root).to_vec()
-                    })
-                })
-                .await;
+            let found = cx.background_spawn(async move { find() }).await;
             let _ = this.update_in(cx, |this, window, cx| match found {
                 Ok(path) => {
                     this.open_path(path.clone(), spot, true, window, cx);
@@ -712,6 +734,9 @@ impl FilesView {
                     d.rendered = false;
                 }
                 d.state = Some(shown);
+                if d.text().is_some_and(|t| t.saved.len() > PAGE_MAX) {
+                    d.rendered = false;
+                }
                 let editor = d.text().map(|t| t.editor.clone());
                 if let Some((editor, draft)) = editor.and_then(|e| Some((e, d.draft.take()?))) {
                     d.rendered = false;
@@ -843,7 +868,7 @@ impl FilesView {
             }
         };
         d.rev += 1;
-        (d.ask, d.diff, d.auto) = (None, None, None);
+        (d.ask, d.diff, d.auto, d.closing) = (None, None, None, false);
         // Text again: the same editor, so its scroll and caret stay.
         if let (
             Some(Ok(s)),
@@ -932,6 +957,8 @@ impl FilesView {
         };
         (d.label, d.path) = (label, path.clone());
         d.rev += 1;
+        // A save under the old name reports to nobody now.
+        (d.saving, d.save_again, d.closing) = (false, false, false);
         if let Some(Ok(s)) = &mut d.state {
             s.real = real;
         }
@@ -946,6 +973,7 @@ impl FilesView {
             return;
         };
         self.docs.remove(i);
+        self.keep_soon(cx);
         if self.current.as_deref() == Some(path) {
             // The one opened before it.
             self.current = i
