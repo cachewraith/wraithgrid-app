@@ -16,6 +16,7 @@ const API: &str = "https://api.linear.app/graphql";
 const SITE: &str = "https://linear.app/";
 
 const ME: &str = "query { viewer { name email organization { name } } }";
+const WORKSPACE: &str = "query { organization { urlKey } }";
 const TEAMS: &str =
     "query($after: String) { teams(first: 100, after: $after) { nodes { id key name } pageInfo { hasNextPage endCursor } } }";
 const LIST: &str = "query($filter: IssueFilter, $first: Int) { issues(filter: $filter, first: $first, orderBy: updatedAt) { nodes { identifier title url updatedAt state { name type } assignee { displayName } labels(first: 10) { nodes { name } } } } }";
@@ -76,6 +77,21 @@ fn answer(r: &Response) -> Result<Value, Fail> {
         Some(d) if r.status == 200 && d.is_object() => Ok(d.clone()),
         _ => Err(Fail::NotIt),
     }
+}
+
+/// `https://linear.app/acme`, from a workspace's key in its addresses.
+fn workspace(key: &str) -> Option<String> {
+    let ok = !key.is_empty()
+        && key.len() <= 100
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    ok.then(|| format!("{SITE}{key}"))
+}
+
+/// The workspace's address as `integrations.json` has it, checked again.
+pub(crate) fn workspace_base(saved: &str) -> Option<String> {
+    workspace(saved.strip_prefix(SITE)?)
 }
 
 fn stage(kind: &str) -> Stage {
@@ -228,6 +244,13 @@ impl Service for Linear {
             (_, true) => Ok(who),
             _ => Ok(format!("{who} ({org})")),
         }
+    }
+
+    fn site(&self) -> Result<Option<String>, Fail> {
+        let v = self.ask(WORKSPACE, json!({}))?;
+        workspace(v["organization"]["urlKey"].as_str().unwrap_or(""))
+            .map(Some)
+            .ok_or(Fail::NotIt)
     }
 
     fn scopes(&self) -> Result<Vec<TaskScope>, Fail> {

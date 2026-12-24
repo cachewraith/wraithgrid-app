@@ -156,12 +156,19 @@ fn no_answer(e: &ureq::Error) -> NoAnswer {
 
 /// The real network: any status comes back, a redirect too.
 pub fn ureq_http(req: &Request) -> Result<Response, NoAnswer> {
+    let local = crate::connect::on_this_computer(req.url);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
         .http_status_as_error(false)
         .max_redirects(0)
         // http is for a Jira on this computer only, also when a caller got it wrong.
-        .https_only(!crate::connect::on_this_computer(req.url))
+        .https_only(!local)
+        // This computer is never reached through a proxy, which would see the token.
+        .proxy(if local {
+            None
+        } else {
+            ureq::Proxy::try_from_env()
+        })
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots()).build())
         .user_agent("Wraithgrid")
         .build()

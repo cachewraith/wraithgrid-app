@@ -52,15 +52,10 @@ impl Shell {
         cx: &mut Context<Self>,
         done: impl FnOnce(Option<String>, &mut App) + 'static,
     ) {
-        let cwd = self
-            .config()
-            .workspaces
-            .iter()
-            .flat_map(|w| &w.panes)
-            .find(|p| p.id == pane_id)
-            .map(|p| p.cwd.clone());
-        let Some(cwd) = cwd else {
-            return done(Some("That chat is closed.".into()), cx);
+        // Asked before a worktree is made: without an account there would be no chat for it.
+        let cwd = match self.new_chat_beside(pane_id) {
+            Ok((_, _, cwd)) => cwd,
+            Err(e) => return done(Some(e), cx),
         };
         let prefix = wraithgrid_core::prefs::text(&self.config().settings.prefs, "branchPrefix");
         let Some(name) = chat.branch.as_ref().map(|b| format!("{prefix}{b}")) else {
@@ -88,7 +83,9 @@ impl Shell {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let err = match made {
-                    Ok(dir) => this.open_task_chat(&pane_id, Some(dir), &chat, window, cx),
+                    Ok(dir) => this
+                        .open_task_chat(&pane_id, Some(dir.clone()), &chat, window, cx)
+                        .map(|e| format!("{e} The worktree is in {dir}.")),
                     Err(e) => Some(e),
                 };
                 done(err, cx);

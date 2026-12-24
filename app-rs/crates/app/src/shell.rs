@@ -6077,24 +6077,8 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
-        let c = self.config();
-        let (ws, pane) = c
-            .workspaces
-            .iter()
-            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))
-            .ok_or("That chat is closed.")?;
-        let account = pane
-            .account_id
-            .as_deref()
-            .or(ws.account_id.as_deref())
-            .or(c.settings.default_account_id.as_deref())
-            .and_then(|id| c.account(id))
-            .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))
-            .map(|a| a.id.clone());
-        let Some(account) = account else {
-            return Err("Add an account to chat with first.".into());
-        };
-        let (ws_id, cwd) = (ws.id.clone(), dir.unwrap_or_else(|| pane.cwd.clone()));
+        let (ws_id, account, cwd) = self.new_chat_beside(pane_id)?;
+        let cwd = dir.unwrap_or(cwd);
         let id = self.add_pane(Some(ws_id), Some(account), cwd, vec![], false, true, cx);
         let pane = self
             .config()
@@ -6109,6 +6093,26 @@ impl Shell {
         self.focused = Some(id.clone());
         cx.notify();
         Ok(id)
+    }
+
+    /// The project, account and folder a chat started from pane `pane_id` gets, or why it can't.
+    fn new_chat_beside(&self, pane_id: &str) -> Result<(String, String, String), String> {
+        let c = self.config();
+        let (ws, pane) = c
+            .workspaces
+            .iter()
+            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))
+            .ok_or("That chat is closed.")?;
+        let account = pane
+            .account_id
+            .as_deref()
+            .or(ws.account_id.as_deref())
+            .or(c.settings.default_account_id.as_deref())
+            .and_then(|id| c.account(id))
+            .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))
+            .map(|a| a.id.clone());
+        let account = account.ok_or("Add an account to chat with first.")?;
+        Ok((ws.id.clone(), account, pane.cwd.clone()))
     }
 }
 

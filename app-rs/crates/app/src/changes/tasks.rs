@@ -173,6 +173,8 @@ fn fetch<T: Send + 'static>(
 /// Whether GitHub's part of a list with others in it may just be missing: this folder has no
 /// repository there. Anything else (gh isn't signed in) is worth a line.
 fn nothing_on_github(e: &str) -> bool {
+    // As `Fail::say` starts it.
+    let e = e.strip_prefix("GitHub: ").unwrap_or(e);
     gh_note(GhState::NotGithub) == Some(e)
         || e == "This repository has no remote."
         || e.starts_with("fatal: not a git repository")
@@ -670,13 +672,15 @@ impl ChangesPanel {
                 link: t.row.link(),
                 branch: on,
             };
-            let pane = pane.id.clone();
+            let (pane, key) = (pane.id.clone(), t.row.key.clone());
             ui::btn(id, label, kind, free, p)
                 .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                 .when(free, |b| {
                     b.on_click(cx.listener(move |this, _, window, cx| {
                         let (pane, chat) = (pane.clone(), chat.clone());
                         let me = cx.entity().downgrade();
+                        let from = (pane.clone(), this.tasks.open.clone());
+                        let key = key.clone();
                         this.tasks.starting = true;
                         this.tasks.start_error = None;
                         cx.notify();
@@ -684,7 +688,11 @@ impl ChangesPanel {
                             s.start_task_chat(&pane, chat, window, cx, move |err, cx| {
                                 let _ = me.update(cx, |this, cx| {
                                     this.tasks.starting = false;
-                                    this.tasks.start_error = err;
+                                    // Another issue may be open by now: say whose it is.
+                                    let here = this.pane.as_ref().is_some_and(|p| p.id == from.0)
+                                        && this.tasks.open == from.1;
+                                    this.tasks.start_error =
+                                        err.map(|e| if here { e } else { format!("{key}: {e}") });
                                     cx.notify();
                                 });
                             });
@@ -883,10 +891,11 @@ mod tests {
 
     #[test]
     fn a_folder_off_github_is_silent_only_beside_other_sources() {
-        assert!(nothing_on_github(gh_note(GhState::NotGithub).unwrap()));
-        assert!(nothing_on_github("This repository has no remote."));
-        assert!(!nothing_on_github(gh_note(GhState::SignedOut).unwrap()));
-        assert!(!nothing_on_github("HTTP 502"));
+        let said = |s: &str| nothing_on_github(&Fail::Said(s.into()).say(TaskSource::Github));
+        assert!(said(gh_note(GhState::NotGithub).unwrap()));
+        assert!(said("This repository has no remote."));
+        assert!(!said(gh_note(GhState::SignedOut).unwrap()));
+        assert!(!said("HTTP 502"));
     }
 
     #[test]

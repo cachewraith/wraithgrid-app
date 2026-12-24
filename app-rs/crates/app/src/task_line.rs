@@ -183,11 +183,21 @@ impl TaskLine {
             Choices::Failed(e) => list.child(note(e.clone(), p.err)),
             Choices::Here(now, moves) => list
                 .child(note(
-                    format!("{} is {}. Change it to:", self.link.key, now.name),
+                    if moves.is_empty() {
+                        format!("{} is {}.", self.link.key, now.name)
+                    } else {
+                        format!("{} is {}. Change it to:", self.link.key, now.name)
+                    },
                     p.fa,
                 ))
                 .when(moves.is_empty(), |d| {
-                    d.child(note("You can\u{2019}t change it from here.".into(), p.mu))
+                    d.child(note(
+                        format!(
+                            "{} offers you no other status. Your account may need permission to change it: ask the project\u{2019}s admin.",
+                            self.link.source.label()
+                        ),
+                        p.mu,
+                    ))
                 })
                 .children(moves.iter().enumerate().map(|(i, m)| {
                     let to = m.clone();

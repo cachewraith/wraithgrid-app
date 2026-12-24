@@ -112,6 +112,15 @@ impl Review {
     }
 }
 
+/// Whether a link in someone else's text is a web page.
+fn web_page(url: &str) -> bool {
+    let start = |s: &str| {
+        url.get(..s.len())
+            .is_some_and(|u| u.eq_ignore_ascii_case(s))
+    };
+    start("https://") || start("http://")
+}
+
 /// Starts `job` for `key` unless that key is already loaded or loading in `slot`.
 fn fetch<T: Send + 'static>(
     this: &mut ChangesPanel,
@@ -177,7 +186,14 @@ impl ChangesPanel {
             .entry(text.to_string())
             .or_insert_with(|| cx.new(|cx| TextViewState::markdown(text, cx)))
             .clone();
-        TextView::new(&state).selectable(true)
+        // Other people's words: a link opens only as a web page, never as a file or an app.
+        TextView::new(&state)
+            .selectable(true)
+            .on_link_click(|url, _, _, cx| {
+                if web_page(url) {
+                    cx.open_url(url);
+                }
+            })
     }
 
     pub(super) fn scroll_page(&self, id: &'static str, content: impl IntoElement) -> AnyElement {
@@ -567,8 +583,23 @@ fn title_line(title: &str, number: u64, p: &Pal) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_summary, gh_note, gh_time, state_words};
+    use super::{check_summary, gh_note, gh_time, state_words, web_page};
     use wraithgrid_git::{CheckState, GhState};
+
+    #[test]
+    fn only_web_pages_open_from_other_peoples_text() {
+        assert!(web_page("https://acme.test/a") && web_page("HTTP://acme.test"));
+        for url in [
+            "file:///etc/passwd",
+            "smb://x/y",
+            "vscode://x",
+            "javascript:1",
+            "a",
+            "",
+        ] {
+            assert!(!web_page(url), "{url}");
+        }
+    }
 
     #[test]
     fn notes_words_and_summaries_read_like_the_react_tabs() {

@@ -19,7 +19,7 @@ use crate::{line, Jira, Linear, Service, NAME_MAX};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Connection {
     pub source: TaskSource,
-    /// Jira's address, without a last `/`; '' for Linear.
+    /// Where its issues are, without a last `/`: Jira's address, or Linear's workspace.
     pub base: String,
     /// Jira Cloud's account; '' for the others.
     pub email: String,
@@ -106,7 +106,7 @@ fn parse(v: &Value) -> Option<Connection> {
     let source = TaskSource::parse(v["source"].as_str()?)?;
     let base = match source {
         TaskSource::Github => return None,
-        TaskSource::Linear => String::new(),
+        TaskSource::Linear => crate::linear::workspace_base(&s("base"))?,
         // Checked again: the file could have been edited, and the token goes there.
         _ => jira_base(source, &s("base")).ok()?,
     };
@@ -226,9 +226,10 @@ impl Integrations {
             }
         }
         let token = Secret::parse(token)?;
-        let who = self
-            .client(source, &base, email, token.clone())
+        let client = self.client(source, &base, email, token.clone());
+        let (who, site) = client
             .me()
+            .and_then(|who| Ok((who, client.site()?)))
             .map_err(|f| match f {
                 // Nothing is connected yet: "connect again" would be odd.
                 Fail::Token => format!(
@@ -241,7 +242,7 @@ impl Integrations {
         let place = self.store.set(source.as_str(), &token)?;
         let c = Connection {
             source,
-            base,
+            base: site.unwrap_or(base),
             email: if source == TaskSource::JiraCloud {
                 email.to_string()
             } else {
@@ -261,10 +262,11 @@ impl Integrations {
         Ok(c)
     }
 
-    /// Forgets the connection, then its token. An error means the token may still be there.
+    /// Forgets the token, then the connection: while the token can't be deleted the connection
+    /// stays, to try again from.
     pub fn disconnect(&self, source: TaskSource) -> Result<(), String> {
-        self.save(|all| all.retain(|c| c.source != source))?;
-        self.store.delete(source.as_str())
+        self.store.delete(source.as_str())?;
+        self.save(|all| all.retain(|c| c.source != source))
     }
 
     /// Who the kept token belongs to now.
@@ -283,7 +285,8 @@ impl Integrations {
         self.of(&c)
     }
 
-    /// The tracker of a chat's linked issue. The same key on another Jira is another issue.
+    /// The tracker of a chat's linked issue. The same key on another Jira, or in another Linear
+    /// workspace, is another issue.
     pub fn linked(&self, link: &TaskLink) -> Result<Box<dyn Service>, Fail> {
         let c = self
             .connections()
@@ -293,11 +296,12 @@ impl Integrations {
         let here = link
             .url
             .strip_prefix(c.base.as_str())
-            .is_some_and(|rest| c.base.is_empty() || rest.starts_with('/'));
+            .is_some_and(|rest| rest.starts_with('/'));
         if !here {
-            return Err(Fail::Said(
-                "this issue is on another Jira than the one connected in Settings \u{2192} Integrations.".into(),
-            ));
+            return Err(Fail::Said(format!(
+                "this issue is on another {} than the one connected in Settings \u{2192} Integrations.",
+                if c.source == TaskSource::Linear { "workspace" } else { "Jira" }
+            )));
         }
         self.of(&c)
     }
@@ -321,6 +325,7 @@ mod tests {
     use super::*;
     use crate::http::fake::Fake;
     use crate::http::NoAnswer;
+    use wraithgrid_secrets::KeyringError;
     use TaskSource::*;
 
     fn at(dir: &Path, f: &Fake) -> Integrations {
@@ -438,7 +443,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("integrations.json"),
-            r#"{"connections":[{"source":"jira-server","base":"http://evil.test"},{"source":"jira-cloud","base":"https://evil.test"},{"source":"github"},{"source":"linear","who":"Mia"},{"source":"linear","who":"Twice"}]}"#,
+            r#"{"connections":[{"source":"jira-server","base":"http://evil.test"},{"source":"jira-cloud","base":"https://evil.test"},{"source":"github"},{"source":"linear","base":"https://evil.test/acme"},{"source":"linear","base":"https://linear.app/acme","who":"Mia"},{"source":"linear","base":"https://linear.app/b","who":"Twice"}]}"#,
         )
         .unwrap();
         let all = at(dir.path(), &Fake::default()).connections();
@@ -470,5 +475,55 @@ mod tests {
         let mut l = link("https://linear.app/x/issue/WG-7");
         l.source = Linear;
         assert!(i.linked(&l).is_err());
+    }
+
+    #[test]
+    fn a_linear_issue_is_changed_only_in_its_own_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = Fake::new(&[
+            (200, r#"{"data":{"viewer":{"name":"Mia"}}}"#),
+            (200, r#"{"data":{"organization":{"urlKey":"beta"}}}"#),
+        ]);
+        let i = at(dir.path(), &f);
+        let c = i.connect(Linear, "", "", "lin_1").unwrap();
+        assert_eq!(c.base, "https://linear.app/beta");
+        assert_eq!(i.connections(), [c]);
+        let link = |url: &str| TaskLink {
+            source: Linear,
+            key: "ENG-12".into(),
+            title: "T".into(),
+            url: url.into(),
+        };
+        assert!(i
+            .linked(&link("https://linear.app/beta/issue/ENG-12"))
+            .is_ok());
+        for other in ["acme", "beta2"] {
+            let e = i.linked(&link(&format!("https://linear.app/{other}/issue/ENG-12")));
+            assert!(e.err().unwrap().say(Linear).contains("another workspace"));
+        }
+    }
+
+    /// Keeps a secret, and won't let it go.
+    struct Locked;
+    impl wraithgrid_secrets::Keyring for Locked {
+        fn set(&self, _: &str, _: &Secret) -> Result<(), KeyringError> {
+            Ok(())
+        }
+        fn get(&self, _: &str) -> Result<Option<Secret>, KeyringError> {
+            Ok(None)
+        }
+        fn delete(&self, _: &str) -> Result<(), KeyringError> {
+            Err(KeyringError::Refused("dismissed".into()))
+        }
+    }
+
+    #[test]
+    fn a_token_that_stays_keeps_its_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with(dir.path(), Some(Box::new(Locked)));
+        let i = Integrations::with(dir.path(), store, Fake::new(&[ME]).http());
+        i.connect(JiraCloud, "acme", "m@acme.test", "tok").unwrap();
+        assert!(i.disconnect(JiraCloud).is_err());
+        assert_eq!(i.connections().len(), 1);
     }
 }
