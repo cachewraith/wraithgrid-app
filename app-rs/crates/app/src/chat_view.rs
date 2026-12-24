@@ -1575,8 +1575,9 @@ impl ChatView {
         self.send(window, cx);
     }
 
+    /// Mid-turn, or not known yet to be done (`hosted.rs`).
     pub fn is_busy(&self) -> bool {
-        self.thread.busy
+        self.thread.busy || self.catching_up()
     }
 
     /// Its CLI runs now (the Running page lists it; Stop there ends it).
