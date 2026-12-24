@@ -683,6 +683,11 @@ impl<'a> Brain<'a> {
                 }
                 continue;
             };
+            // Told once all of it is read: before, a turn that goes on looks cut off, and an
+            // approval that waits looks answered.
+            if look.behind {
+                continue;
+            }
             self.tell(&place, &talk, &look, now)?;
         }
         Ok(())

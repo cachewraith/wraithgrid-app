@@ -112,11 +112,14 @@ impl Shell {
     fn refresh_tray(&mut self, cx: &mut Context<Self>) {
         let host = self.host.clone();
         cx.spawn(async move |this, cx| {
-            let running = cx.background_spawn(async move { host.running() }).await;
+            let asked = cx.background_spawn(async move { host.try_running() }).await;
             let _ = this.update(cx, |this, cx| {
                 let Some(tray) = &this.tray else { return };
-                let live = this.agents_running(&running, cx);
-                tray.set_live(live);
+                // A host that doesn't say (busy, just woken up) may have agents.
+                let live = (asked.ok()).map(|r| this.agents_running(&r, cx));
+                if let Some(live) = live {
+                    tray.set_live(live);
+                }
                 if this.event_wants_window(cx) {
                     return this.reopen_window(cx);
                 }
@@ -128,7 +131,7 @@ impl Shell {
                 }
                 // Started in the tray and not opened yet: it stays with nothing running.
                 let on = jobs.iter().any(|j| j.enabled) || super::bots::any(cx);
-                if live == 0 && !on && !this.teams.on() && !this.notices.tray_waiting {
+                if live == Some(0) && !on && !this.teams.on() && !this.notices.tray_waiting {
                     this.quit(false, cx);
                 }
             });

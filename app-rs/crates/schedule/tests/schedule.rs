@@ -7,7 +7,7 @@ mod common;
 use common::{at, job, TZ};
 use serde_json::{json, Value};
 use wraithgrid_core::config::{
-    default_config, parse_config, ScheduleTarget, ScheduleWhen, ScheduledJob,
+    default_config, parse_config, ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob,
 };
 use wraithgrid_schedule::*;
 
@@ -225,4 +225,31 @@ fn only_a_run_this_launch_started_says_done_a_stale_one_settles_quietly() {
     assert_eq!(settle_of(&done, &view), None);
     let no_chat = run_record(1_000, RunResult::Running, None, "");
     assert_eq!(settle_of(&no_chat, &view), None);
+}
+
+/// The app was closed and the run's chat went on in the background host (#285): not
+/// "interrupted", and done when it is.
+#[test]
+fn a_run_whose_chat_went_on_without_the_app_is_not_interrupted() {
+    let run = |at, result, pane: &str| run_record(at, result, Some(pane.into()), "");
+    let mut j = job("j1");
+    j.runs = vec![
+        run(1_000, RunResult::Running, "went-on"),
+        run(2_000, RunResult::Running, "cut"),
+        run(3_000, RunResult::Done, "went-on"),
+    ];
+    let live = runs_that_went_on(std::slice::from_ref(&j), |p| p == "went-on");
+    assert_eq!(live, [live_key(&j.id, 1_000)]);
+    let end = |r: &ScheduleRun| {
+        let view = RunView {
+            live: live.contains(&live_key(&j.id, r.at)),
+            pane: PaneWhere::Open,
+            exited: false,
+            quiet: true,
+            now: 60_000,
+        };
+        settle_of(r, &view).map(|s| (s.result, s.notify))
+    };
+    assert_eq!(end(&j.runs[0]), Some((RunResult::Done, true)));
+    assert_eq!(end(&j.runs[1]), Some((RunResult::Failed, false)));
 }

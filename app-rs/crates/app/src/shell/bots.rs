@@ -63,7 +63,14 @@ impl Ui {
         let job: Job = Box::new(move |shell, cx| {
             let start = at.compare_exchange(WAITING, STARTED, Ordering::SeqCst, Ordering::SeqCst);
             if start.is_ok() {
-                let _ = tx.send(f(shell, cx));
+                // While the app quits a chat takes nothing, and how its turn ends isn't told
+                // before it is known: at the next start.
+                let quits = shell.update(cx, |s, _| s.quitting).unwrap_or(true);
+                let _ = tx.send(if quits {
+                    Err(Refused::NotNow)
+                } else {
+                    f(shell, cx)
+                });
             }
         });
         if self.jobs.unbounded_send(job).is_err() {
@@ -206,6 +213,10 @@ impl Shell {
         let gone = || Refused::No(GONE.into());
         let pane = self.bot_pane(id).ok_or_else(gone)?.clone();
         let view = self.web_chat_view(&pane.id, window, cx).ok_or_else(gone)?;
+        // It takes nothing yet, no answer either: the bot asks again.
+        if view.read(cx).catching_up() {
+            return Err(Refused::NotNow);
+        }
         Ok((pane, view))
     }
 
@@ -387,8 +398,9 @@ impl Desk for Ui {
             };
             let view = s.chats.get(&p.id).map(|v| v.read(cx));
             if let Some(v) = view {
-                look.busy = v.thread().busy;
-                if let Some((pane, item)) = &since {
+                look.busy = v.is_busy();
+                look.behind = v.catching_up();
+                if let Some((pane, item)) = since.as_ref().filter(|_| !look.behind) {
                     let want = Want::News {
                         pane,
                         item: item.as_deref(),
@@ -397,15 +409,33 @@ impl Desk for Ui {
                     look.take(v.items(), want);
                 }
             }
-            Ok(Some((look, view.is_some())))
+            let host = view.is_none().then(|| s.host.clone());
+            Ok(Some((look, host)))
         })?;
-        let Some((mut look, shown)) = got else {
+        let Some((mut look, host)) = got else {
             return Ok(None);
         };
-        // Not shown since the app started: nothing runs in it, and its saved view says how the
-        // last turn went. Read here, off the UI thread, when that is still to be told.
+        let Some(host) = host else {
+            return Ok(Some(look));
+        };
+        // Not shown since the app started. Asked off the UI thread, and only when it matters.
+        let told = matches!(want, Want::News { pane, saved: false, .. } if pane == look.pane);
+        if told {
+            return Ok(Some(look));
+        }
+        let running = host.try_running().map_err(|_| Refused::NotNow)?;
+        if running.has_chat(&look.pane) {
+            // It went on in the host (ADR 0006), and only a view reads what it said.
+            (look.busy, look.behind) = (true, true);
+            if matches!(want, Want::News { .. }) {
+                let id = chat.to_string();
+                let _ = self.act(move |s, window, cx| s.bot_view(&id, window, cx).map(drop));
+            }
+            return Ok(Some(look));
+        }
+        // Nothing runs in it, and its saved view says how the last turn went.
         if let Want::News { pane, saved, .. } = want {
-            if !shown && (saved || pane != look.pane) {
+            if saved || pane != look.pane {
                 let dir = wraithgrid_core::paths::current_user_data_dir().join("chats");
                 let thread = ChatThread::parse(views::load_view(&dir, &look.pane).as_deref());
                 look.take(&thread.items, want);
@@ -416,11 +446,22 @@ impl Desk for Ui {
 
     fn stop(&self, chat: &str) -> Result<(), Refused> {
         let id = chat.to_string();
-        self.look_at(move |s, cx| {
+        let stopped = self.look_at(move |s, cx| {
             let pane = s.bot_pane(&id).map(|p| p.id.clone());
-            if let Some(v) = pane.and_then(|p| s.chats.get(&p)).cloned() {
+            let view = pane.and_then(|p| s.chats.get(&p)).cloned();
+            if let Some(v) = &view {
                 v.update(cx, |v, cx| v.web_stop(cx));
             }
+            Ok(view.is_some())
+        })?;
+        if stopped {
+            return Ok(());
+        }
+        // It works in the host and has no view yet: asked again, and stopped, once it has one.
+        let id = chat.to_string();
+        self.act(move |s, window, cx| {
+            let (_, view) = s.bot_view(&id, window, cx)?;
+            view.update(cx, |v, cx| v.web_stop(cx));
             Ok(())
         })
     }

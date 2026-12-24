@@ -150,6 +150,11 @@ pub struct Shell {
     focus: Option<FocusHandle>,
     /// A window was attached once: later ones are reopens from the tray.
     opened: bool,
+    /// The host is being asked which chats went on without a window (`host_chats.rs`): till
+    /// then a chat with no view may be at work.
+    opening_host_chats: bool,
+    /// The app is quitting: its chats are left or stopped, and nothing starts any more.
+    quitting: bool,
     /// Each machine's host (H5), by machine id, with the ssh host it was made for.
     remotes: HashMap<String, (String, Arc<wraithgrid_remote::RemoteHost>)>,
     /// Scheduled runs started by this launch (`live_key`); others left running are stale.
@@ -330,6 +335,8 @@ impl Shell {
             _second_launch: None,
             focus: None,
             opened: false,
+            opening_host_chats: false,
+            quitting: false,
             remotes: HashMap::new(),
             live_runs: Default::default(),
             events: Default::default(),
@@ -774,6 +781,10 @@ impl Shell {
         let views_dir = wraithgrid_core::paths::current_user_data_dir().join("chats");
         let pane_id = pane.id.clone();
         let view = cx.new(|cx| ChatView::new(pane_id.clone(), setup, views_dir, window, cx));
+        if self.quitting {
+            // After the others were left: its CLI would start behind the stop, or the quit.
+            view.update(cx, |v, _| v.set_left());
+        }
         self.subscribe_chat(&view, pane_id.clone(), window, cx);
         self.chats.insert(pane.id.clone(), view.clone());
         let ctx = self.first_ctx(&pane_id, wraithgrid_usage::now_ms());
@@ -2814,6 +2825,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Not shown yet, its CLI may still run in the host, as the old account: its view knows,
+        // and ends it.
+        if !self.chats.contains_key(pane_id) {
+            self.web_chat_view(pane_id, window, cx);
+        }
         // Another CLI can't take the conversation itself: a handoff (#78).
         let other_cli = {
             let c = self.config();
@@ -2982,14 +2998,18 @@ impl Shell {
         }
         let host = self.host.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let running = cx.background_spawn(async move { host.running() }).await;
+            let asked = cx.background_spawn(async move { host.try_running() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let live = this.agents_running(&running, cx);
+                // It doesn't say: agents may run, so none is stopped without a word.
+                let unsure = asked.is_err();
+                let live = this.agents_running(&asked.unwrap_or_default(), cx);
                 let tied = this.agents_tied(cx);
                 let c = this.config();
-                let mode = if live == 0 {
-                    // No agents, but scheduled jobs (#77) or a bot (#288): kept, so they still run.
-                    if c.schedules.iter().any(|j| j.enabled) || bots::any(cx) {
+                let mode = if live == 0 && !unsure {
+                    // No agents, but scheduled jobs (#77), a bot (#288) or a team's run between
+                    // two turns (#282): kept, so they still run.
+                    let jobs = c.schedules.iter().any(|j| j.enabled);
+                    if jobs || bots::any(cx) || this.teams.on() {
                         CloseMode::Keep
                     } else {
                         CloseMode::Stop
@@ -3044,6 +3064,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         crate::files_view::keep_unsaved(cx);
+        self.quitting = true;
         let waits = self.leave_chats(true, cx);
         let host = self.host.clone();
         // Last, and with this app's claim given up: the new one would find it and exit.
@@ -3070,6 +3091,7 @@ impl Shell {
     /// Saves, then leaves the agents to the host (`keep`) or stops them all, and quits.
     fn quit(&mut self, keep: bool, cx: &mut Context<Self>) {
         crate::files_view::keep_unsaved(cx);
+        self.quitting = true;
         self.tray = None;
         self._tray_tasks.clear();
         // Dev servers belong to their preview panes: they stop with the app (`devServers`).
@@ -6488,6 +6510,10 @@ impl Shell {
     }
 
     fn tick_schedules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The last run's chat may still work in the host.
+        if self.quitting || self.opening_host_chats {
+            return;
+        }
         self.settle_runs(cx);
         let now = wraithgrid_usage::now_ms();
         let tz = chrono::Local;
@@ -6713,6 +6739,9 @@ impl Shell {
     /// `settleRun` for every job: a running run whose chat went quiet is done; one whose chat
     /// is gone, exited, or left over from an earlier launch ends as the crate says.
     fn settle_runs(&mut self, cx: &mut Context<Self>) {
+        if self.opening_host_chats {
+            return;
+        }
         let now = wraithgrid_usage::now_ms();
         let mut ends = vec![];
         // Not only the newest: an event's run may start while an earlier one waits (#284).

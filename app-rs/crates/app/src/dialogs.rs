@@ -2507,11 +2507,11 @@ impl Render for QuitDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focus = self.focus.keep(window, cx);
         let theme = cx.theme().clone();
-        let message = format!(
-            "{} agent{} running",
-            self.live,
-            if self.live == 1 { " is" } else { "s are" }
-        );
+        let message = match self.live {
+            0 => "Agents may still be running".to_string(),
+            1 => "1 agent is running".to_string(),
+            n => format!("{n} agents are running"),
+        };
         frame("quit-dialog", message.clone(), 460., window, cx)
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {

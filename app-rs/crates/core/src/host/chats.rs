@@ -88,6 +88,13 @@ pub struct Running {
     pub chats: Vec<ChatSummary>,
 }
 
+impl Running {
+    /// Whether the host has a chat for the pane: at work, idle, or over and not read yet.
+    pub fn has_chat(&self, pane_id: &str) -> bool {
+        (self.chats.iter()).any(|c| c.pane_id == pane_id && !c.ending)
+    }
+}
+
 /// The sessions of one connection, by chat.
 #[derive(Default)]
 pub(super) struct ChatSinks {
@@ -338,14 +345,25 @@ impl PaneHost {
 
     /// What runs in the host now: panes that haven't exited, and its chats.
     pub fn running(self: &Arc<Self>) -> Running {
-        let Ok(c) = self.existing_or_why() else {
-            return Running::default();
+        self.try_running().unwrap_or_default()
+    }
+
+    /// The same; an error when a host is there and doesn't say. That is not "nothing runs".
+    pub fn try_running(self: &Arc<Self>) -> Result<Running, String> {
+        let c = match self.existing_or_why() {
+            Ok(c) => c,
+            // None, or one that is left alone.
+            Err(DialError::NoneThere(_) | DialError::Kept(_)) => return Ok(Running::default()),
+            Err(DialError::Other(e)) => return Err(e),
         };
         let r = c.ask(|id| json!({ "t": "list", "id": id }));
-        Running {
+        if r.0.get("panes").is_none() {
+            return Err(r.error());
+        }
+        Ok(Running {
             panes: super::client::live_count(&r),
             chats: chats_of(&r),
-        }
+        })
     }
 }
 
@@ -419,6 +437,29 @@ mod tests {
                 text: "abcde".into()
             }]
         );
+    }
+
+    #[test]
+    fn a_pane_has_its_chat_until_that_is_stopped() {
+        let chat = |pane: &str, exited, ending| ChatSummary {
+            chat: format!("{pane}-1"),
+            pane_id: pane.into(),
+            exited,
+            ending,
+        };
+        let r = Running {
+            panes: 0,
+            chats: vec![
+                chat("works", false, false),
+                chat("over", true, false),
+                chat("stopping", false, true),
+            ],
+        };
+        let has: Vec<_> = ["works", "over", "stopping", "none"]
+            .into_iter()
+            .filter(|p| r.has_chat(p))
+            .collect();
+        assert_eq!(has, ["works", "over"]);
     }
 
     #[test]

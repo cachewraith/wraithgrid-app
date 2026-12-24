@@ -708,6 +708,9 @@ impl ChatView {
         self.end_heard_late(e, was_busy, cx);
         if let ChatEvent::TurnEnd { error, .. } = e {
             self.learned(error.as_deref(), cx);
+            // Told on (usage, a bot, a job's run): folded again after a crash, it would be told
+            // twice.
+            self.save();
         }
         // After the turn's own end, which comes before the chat is idle.
         if waiting::became_idle(was_busy, &self.thread) && !self.catching_up() {
@@ -1519,6 +1522,12 @@ impl ChatView {
         attached: Vec<String>,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.has_left() {
+            // Neither sent nor saved any more: it stays with who wrote it.
+            self.images = images;
+            self.x.files = attached;
+            return false;
+        }
         if !self.ready() && !self.halt.waits() {
             self.end_cli();
             if !self.start_or_report(cx) {

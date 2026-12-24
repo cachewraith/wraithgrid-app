@@ -106,7 +106,7 @@ fn wakes() -> (Wake, mpsc::UnboundedReceiver<()>) {
 
 impl ChatView {
     /// Still reading what the CLI said while no window was there.
-    pub(super) fn catching_up(&self) -> bool {
+    pub fn catching_up(&self) -> bool {
         self.hosted.gate.is_some() || self.hosted.live.is_some()
     }
 
@@ -263,6 +263,11 @@ impl ChatView {
                 cx.emit(ChatViewEvent::TurnEnded { error });
             }
         }
+    }
+
+    /// Made while the app quits: as one that was left.
+    pub fn set_left(&mut self) {
+        self.hosted.left = true;
     }
 
     /// The app quits and the chat is the host's: nothing starts here any more.
@@ -479,9 +484,10 @@ impl ChatView {
         }
     }
 
-    /// Mid-turn, or with work in the background: what a quit would cut short.
+    /// Mid-turn, or with work in the background: what a quit would cut short. Also one not known
+    /// yet to be done.
     pub fn works(&self) -> bool {
-        self.thread.busy || self.session.as_ref().is_some_and(|s| s.is_busy())
+        self.is_busy() || self.session.as_ref().is_some_and(|s| s.is_busy())
     }
 
     /// Its running agents: itself and its side chat.
@@ -515,7 +521,7 @@ impl ChatView {
             }
             return waits;
         }
-        if !keep || !(self.catching_up() || self.works()) {
+        if !keep || !self.works() {
             if self.thread.busy {
                 self.waiting.hold();
                 for e in interrupted_events() {

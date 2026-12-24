@@ -22,6 +22,10 @@ fn tied_names(name: &str, (own, side): (bool, bool)) -> Vec<String> {
     own.into_iter().chain(side).collect()
 }
 
+/// How often a host that doesn't answer is asked for its chats at launch, and the pause between.
+const ASK_TRIES: usize = 3;
+const ASK_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// The pane id of the note about an older host: no pane's.
 const OLDER_NOTE: &str = "older-host";
 
@@ -54,10 +58,26 @@ impl Shell {
             return;
         }
         let host = self.host.clone();
+        self.opening_host_chats = true;
         cx.spawn_in(window, async move |this, cx| {
             let ask = host.clone();
-            let running = cx.background_spawn(async move { ask.running() }).await;
+            let running = cx.background_spawn(async move {
+                for _ in 1..ASK_TRIES {
+                    if let Ok(r) = ask.try_running() {
+                        return r;
+                    }
+                    std::thread::sleep(ASK_PAUSE);
+                }
+                ask.running()
+            });
+            let running = running.await;
+            // Also when the window went meanwhile: jobs wait for this.
+            let _ = this.update(cx, |this, _| this.opening_host_chats = false);
             let _ = this.update_in(cx, |this, window, cx| {
+                // Nor were the scheduled runs in them cut off by the quit (#284).
+                let jobs = &this.store.get().schedules;
+                let went_on = wraithgrid_schedule::runs_that_went_on(jobs, |p| running.has_chat(p));
+                this.live_runs.extend(went_on);
                 if host.is_older() {
                     let title = "The background host is from an older version".into();
                     let how = "To update it, stop all agents and quit.".into();
