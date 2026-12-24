@@ -93,7 +93,7 @@ static C runtime).
   stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, fake-codex (device sign-in), raw-keys)
 - `build/`: app icon (`icon.png`, used by tray.rs and the packages). `docs/`: `WHATS-NEW.md` (user notes; bundled in the app; release body), `THEMES.md`,
   `PROVIDER-LOGOS.md`, `REQUIREMENTS.md`, `adr/` (0001 host, 0002 chat, 0003 preview, 0004 Rust
-  host, 0005 GPUI, 0007 plugins: proposed), `TODO.md`, `DECISIONS.md`
+  host, 0005 GPUI, 0007 plugins: proposed, 0008 agent tools), `TODO.md`, `DECISIONS.md`
 - `.claude/agents/`: wraithgrid-engineer (build), wraithgrid-reviewer (review), wraithgrid-bug-hunter
 
 ## Conventions
