@@ -1222,6 +1222,18 @@ impl ChatView {
         cx.notify();
     }
 
+    /// A job that waits for events continues this chat (#284): in the job's mode, whatever the
+    /// chat was in, as other people's text starts the run.
+    pub fn set_mode_for_run(
+        &mut self,
+        mode: wraithgrid_core::types::ChatMode,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(m) = ChatMode::parse(mode.as_str()).filter(|m| *m != self.current_mode()) {
+            self.choose_mode(m, cx);
+        }
+    }
+
     /// `/new`, `/model`, `/effort`, `/mode`, `/usage`: Wraithgrid's own commands.
     fn app_command(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.account_picker = None;

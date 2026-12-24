@@ -10,6 +10,7 @@ use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::agent_cli::AgentCli;
+use crate::event_job::EventTrigger;
 use crate::types::*;
 
 pub const CONFIG_VERSION: i64 = 1;
@@ -31,6 +32,7 @@ pub struct Config {
     pub recent_folders: Vec<String>,
     pub settings: Settings,
     /// Scheduled chats (#77).
+    #[serde(flatten, serialize_with = "schedule_keys")]
     pub schedules: Vec<ScheduledJob>,
     #[serde(flatten)]
     pub extra: Extra,
@@ -65,6 +67,23 @@ fn cli_keys<S: Serializer>(cli: &AgentCli, s: S) -> Result<S::Ok, S::Error> {
     map.serialize_entry("cli", cli)?;
     if *cli == AgentCli::Qwen {
         map.serialize_entry("provider", cli)?;
+    }
+    map.end()
+}
+
+const EVENT_JOBS_KEY: &str = "eventSchedules";
+
+/// `schedules`, with the jobs that wait for an event (#284) under their own key: 2.19.0 and
+/// before drop a job of a kind they don't know for good, but keep keys they don't know.
+fn schedule_keys<S: Serializer>(jobs: &[ScheduledJob], s: S) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let (events, timed): (Vec<_>, Vec<_>) = jobs
+        .iter()
+        .partition(|j| matches!(j.when, ScheduleWhen::Event(_)));
+    let mut map = s.serialize_map(None)?;
+    map.serialize_entry("schedules", &timed)?;
+    if !events.is_empty() {
+        map.serialize_entry(EVENT_JOBS_KEY, &events)?;
     }
     map.end()
 }
@@ -585,6 +604,8 @@ pub enum ScheduleWhen {
     Reset {
         window: String,
     },
+    /// When something happens (#284), not at a time.
+    Event(Box<EventTrigger>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -605,6 +626,9 @@ pub struct ScheduleRun {
     pub result: String,
     pub pane_id: Option<String>,
     pub note: String,
+    /// What started it ("#12 Fix login", "Run now"); empty: its time came.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub started_by: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1439,6 +1463,7 @@ fn parse_job(v: &Value) -> Option<ScheduledJob> {
             "reset" => ScheduleWhen::Reset {
                 window: str_where(w.get("window")?, |s| s == "fiveHour" || s == "sevenDay")?,
             },
+            "event" => ScheduleWhen::Event(Box::new(EventTrigger::parse(o.get("when")?)?)),
             _ => return None,
         }
     };
@@ -1466,6 +1491,9 @@ fn parse_job(v: &Value) -> Option<ScheduledJob> {
                         None => String::new(),
                         Some(n) => str_where(n, |s| len16(s) <= 300)?,
                     },
+                    started_by: catch(r.get("startedBy"), String::new(), |v| {
+                        str_where(v, |s| len16(s) <= 300)
+                    }),
                 })
             })
             .collect()
@@ -1512,6 +1540,7 @@ const CONFIG_KEYS: &[&str] = &[
     "recentFolders",
     "settings",
     "schedules",
+    EVENT_JOBS_KEY,
 ];
 
 fn parse_list<T>(
@@ -1561,10 +1590,15 @@ fn parse_current(v: &Value) -> Res<Config> {
             None => Settings::default(),
             Some(s) => parse_settings(s)?,
         },
-        schedules: catch(o.get("schedules"), vec![], |v| {
-            let a = v.as_array().filter(|a| a.len() <= SCHEDULES_MAX)?;
-            Some(a.iter().filter_map(parse_job).collect())
-        }),
+        schedules: ["schedules", EVENT_JOBS_KEY]
+            .into_iter()
+            .flat_map(|key| {
+                catch(o.get(key), vec![], |v| {
+                    let a = v.as_array().filter(|a| a.len() <= SCHEDULES_MAX)?;
+                    Some(a.iter().filter_map(parse_job).collect())
+                })
+            })
+            .collect(),
         extra: o.extra(CONFIG_KEYS),
     })
 }
@@ -2492,6 +2526,31 @@ mod tests {
         assert_eq!(c.schedules.len(), 1);
         assert_eq!(c.schedules[0].prompt, "hi");
         assert_eq!(c.schedules[0].target, ScheduleTarget::New);
+    }
+
+    #[test]
+    fn event_jobs_sit_under_a_key_2_19_keeps_and_doesnt_run() {
+        let mut v = minimal();
+        v["schedules"] = json!([
+            { "id": "s1", "wsId": "ws1", "accountId": "a1", "prompt": "hi", "when": { "kind": "weekly", "days": [1], "time": "09:30" } }
+        ]);
+        let plain = parse_config(&v, true).unwrap();
+        // Nothing new in a config without such a job.
+        assert!(!plain.to_json().contains(EVENT_JOBS_KEY));
+        v[EVENT_JOBS_KEY] = json!([
+            { "id": "s2", "wsId": "ws1", "accountId": "a1", "prompt": "look", "when": { "kind": "event", "on": "pullRequest", "repo": "o/r" },
+              "runs": [{ "at": 5, "result": "done", "paneId": null, "note": "", "startedBy": "#12 Fix" }] },
+            { "id": "s3", "wsId": "ws1", "accountId": "a1", "prompt": "x", "when": { "kind": "event", "on": "moon" } }
+        ]);
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.schedules.len(), 2);
+        assert_eq!(c.schedules[1].runs[0].started_by, "#12 Fix");
+        let back: Value = serde_json::from_str(&c.to_json()).unwrap();
+        // What 2.19 reads holds only kinds it knows.
+        assert_eq!(back["schedules"].as_array().unwrap().len(), 1);
+        assert_eq!(back["schedules"][0]["when"]["kind"], "weekly");
+        assert_eq!(back[EVENT_JOBS_KEY][0]["when"]["on"], "pullRequest");
+        assert_eq!(parse_config(&back, false).unwrap(), c);
     }
 
     #[test]

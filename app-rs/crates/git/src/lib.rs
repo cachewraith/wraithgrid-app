@@ -13,6 +13,7 @@ mod cleanup;
 mod clone;
 pub mod commit_graph;
 pub mod diff;
+mod events;
 mod files;
 mod folder;
 mod git;
@@ -38,6 +39,10 @@ pub use cleanup::{cleanup_keep_reason, cleanup_worktree, now_ms};
 pub use clone::{clone_repo, repo_dir_name, valid_clone_url, Cloned, CLONE_URL_MAX};
 pub use commit_graph::{layout_graph, ref_labels, Edge, GraphCommit, GraphRow, RefKind, RefLabel};
 pub use diff::{parse_patch, same_diff, DiffFile, DiffLine, DiffLineKind, DiffStatus};
+pub use events::{
+    failed_check_text, has_write, poll_checks, poll_issues, poll_labelled, poll_pulls,
+    repo_of_folder, Polled, RepoEvent,
+};
 pub use files::{commit_files, discard_file, parse_name_status, GitChange};
 pub use folder::{
     folder_facts, FolderCommit, FolderFacts, FolderFile, FolderRepo, FOLDER_REPOS_MAX,

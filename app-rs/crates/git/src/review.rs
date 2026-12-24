@@ -83,7 +83,7 @@ pub fn branch_diff(
 pub const GH_TITLE_MAX: usize = 300;
 pub const GH_BODY_MAX: usize = 65_536;
 pub const GH_COMMENT_MAX: usize = 20_000;
-const GH_NAME_MAX: usize = 200;
+pub(crate) const GH_NAME_MAX: usize = 200;
 /// Rows kept of each list (the newest when there are more).
 pub const GH_ROWS_MAX: usize = 100;
 /// Issues listed at once (`gh issue list --limit`).

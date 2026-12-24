@@ -308,7 +308,7 @@ fn unread(e: &GitError) -> String {
 }
 
 /// What failed in one check, asking gh for its job and log when it is a job of `repo`.
-fn read_failed(
+pub(crate) fn read_failed(
     gh: &dyn GitRunner,
     cwd: &Path,
     repo: &str,
