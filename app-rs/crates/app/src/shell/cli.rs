@@ -181,7 +181,7 @@ impl Shell {
                         let words = text(action, "text").unwrap_or_default();
                         let view = self.web_chat_view(&pane_id, window, cx).ok_or_else(gone)?;
                         let queued = view
-                            .update(cx, |v, cx| v.cli_send(words, window, cx))
+                            .update(cx, |v, cx| v.cli_send(words, cx))
                             .map_err(|e| (Refusal::Failed, e))?;
                         json!({ "ok": true, "queued": queued })
                     }
@@ -210,6 +210,7 @@ impl Shell {
             cli: account.map_or("claude", |a| a.cli.as_str()).into(),
             state: view.map_or("idle", |v| v.cli_state()).into(),
             waiting: view.and_then(|v| v.cli_waiting()),
+            problem: view.and_then(|v| v.cli_problem()),
             background: view.is_some_and(|v| v.status() == wraithgrid_chat::ChatStatus::Background),
         }
     }
@@ -249,7 +250,7 @@ impl Shell {
             let view = self
                 .web_chat_view(&id, window, cx)
                 .ok_or_else(|| fail("The chat could not be opened."))?;
-            view.update(cx, |v, cx| v.cli_send(words, window, cx))
+            view.update(cx, |v, cx| v.cli_send(words, cx))
                 .map_err(|e| {
                     let e = format!("Chat {id} is open, but its message was not sent: {e}");
                     (Refusal::Failed, e)

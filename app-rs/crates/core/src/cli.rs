@@ -62,7 +62,8 @@ with it closed, only terminals answer. Tools are allowed by the user in the wind
   wait <pane> [--until STATE] [--quiet MS] [--timeout S]
                                     waits until it is idle (default; quiet for MS, 1500),
                                     running, blocked (asking for approval) or exited
-                                    (S: seconds, 600)
+                                    (S: seconds, 600). A chat whose turn failed, or that
+                                    kept a queued message back, ends an idle wait with 1
   new [--account A] [--cwd DIR] [--workspace W] [--shell] [-- ARGS…]
                                     opens a terminal in the window and prints its id
   new --chat [--account A] [--cwd DIR] [--workspace W] [TEXT…]
@@ -83,7 +84,8 @@ queued}; wait {id, kind, state}; new and split {id, kind}; stop {stopped}; a fai
 Exit status: 0 done, 1 failed, 2 wrong usage, 3 no such pane, chat, account or workspace (or a
 title several have), 4 can't be reached (Wraithgrid or its window is closed, or command-line
 access is off), 5 timed out.
-On Windows cmd.exe's prompt doesn't wait for the command: use start /wait, or a .cmd file.";
+On Windows a shell doesn't wait for a windowed program by itself: in PowerShell add | Out-Host
+(or capture the output), at cmd.exe's prompt use start /wait; a .cmd file waits.";
 
 /// The local terminal, for `wraithgrid attach` (H7).
 pub trait Tty: Send {
@@ -239,6 +241,9 @@ pub struct PaneRow {
     /// A chat: what waits for the user in the window.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<String>,
+    /// An idle chat: what it was last sent failed, or was not sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
     /// An idle chat with a background task still running.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
@@ -264,6 +269,7 @@ fn chat_row(c: &crate::chats::ChatRow) -> PaneRow {
         state: c.state.clone(),
         pid: None,
         waiting: c.waiting.clone(),
+        problem: c.problem.clone(),
         background: c.background,
         pane: c.pane_id.clone(),
     }
@@ -322,6 +328,7 @@ fn rows(config: Option<&Config>, live: &[PaneSummary], chats: &Chats) -> Vec<Pan
                 },
                 pid: l.map(|l| l.pid),
                 waiting: None,
+                problem: None,
                 background: false,
                 pane: pane.id.clone(),
             });
@@ -341,6 +348,7 @@ fn rows(config: Option<&Config>, live: &[PaneSummary], chats: &Chats) -> Vec<Pan
             state: l.state.clone(),
             pid: Some(l.pid),
             waiting: None,
+            problem: None,
             background: false,
             pane: l.pane_id.clone(),
         });
@@ -1217,6 +1225,18 @@ mod tests {
             err.contains("the chat is blocked") && err.contains("Bash: ls"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn an_idle_wait_fails_when_the_work_was_not_done() {
+        let window = |a: &Value| {
+            let mut r = window(a)?;
+            r["chat"]["problem"] = json!("its last turn failed: Limit reached");
+            Some(r)
+        };
+        let (code, _, err, _) = run_in(window, &["wait", "c1", "--quiet", "0"]);
+        assert_eq!(code, EXIT_FAILED);
+        assert!(err.contains("its last turn failed: Limit reached"), "{err}");
     }
 
     #[test]

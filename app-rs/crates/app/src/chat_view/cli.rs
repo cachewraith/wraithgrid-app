@@ -3,6 +3,8 @@
 //! but past the box, so a draft the user is writing stays. Approvals are never answered here.
 
 use gpui_kit::*;
+use wraithgrid_chat::composer::turn_failed;
+use wraithgrid_chat::said::said;
 use wraithgrid_chat::slash::leading_command;
 use wraithgrid_chat::{ChatStatus, CHAT_TEXT_MAX};
 
@@ -37,7 +39,6 @@ impl ChatView {
         match self.status() {
             ChatStatus::Approval => "blocked",
             ChatStatus::Running => "running",
-            _ if self.making_worktree() => "running",
             _ if self.crashed() => "exited",
             // A background task doesn't hold the answer back.
             ChatStatus::Background | ChatStatus::Idle => "idle",
@@ -56,13 +57,28 @@ impl ChatView {
         })
     }
 
+    /// Why an idle chat may not have done what it was sent: messages held after a turn that
+    /// failed or was stopped (only the user sends those), or the last turn's failure.
+    pub fn cli_problem(&self) -> Option<String> {
+        if self.thread.busy {
+            return None;
+        }
+        if !self.waiting.is_empty() {
+            return Some("a queued message was not sent; send or cancel it in Wraithgrid".into());
+        }
+        if !turn_failed(self.items()) {
+            return None;
+        }
+        let last = said(self.items(), 1, false).pop();
+        let why = last.filter(|m| m.role == "error").map(|m| m.text);
+        Some(match why {
+            Some(e) => format!("its last turn failed: {e}"),
+            None => "its last turn failed".into(),
+        })
+    }
+
     /// Sends `text`; true when it waits for the running turn to end.
-    pub fn cli_send(
-        &mut self,
-        text: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<bool, String> {
+    pub fn cli_send(&mut self, text: &str, cx: &mut Context<Self>) -> Result<bool, String> {
         let text = text.trim();
         if text.is_empty() {
             return Err("There is nothing to send.".into());
@@ -73,14 +89,11 @@ impl ChatView {
         if let Some(name) = app_command(text) {
             return Err(format!("/{name} works only in the Wraithgrid window."));
         }
-        if self.making_worktree() {
-            return Err("The chat's worktree is still being made. Try again in a moment.".into());
+        // Making it sends what is in the box too, and may fail after the command is done.
+        if self.starts_worktree() {
+            return Err("The user set this chat to start in a new worktree. Send its first message in the window, or open another with new --chat.".into());
         }
         self.first_leave(cx);
-        // The first screen's "in a worktree": this message starts it, as a typed one.
-        if self.send_in_worktree(text, window, cx) {
-            return Ok(false);
-        }
         if self.waits_its_turn() {
             self.waiting.push(text.to_string(), vec![], vec![]);
             cx.notify();

@@ -165,7 +165,11 @@ pub(super) fn wait(
             chat.state == until
         };
         if met {
-            return Ok(());
+            // Idle, though not because the work got done.
+            return match chat.problem.filter(|_| until == "idle") {
+                Some(p) => failed(format!("The chat is idle, but {p}.")),
+                None => Ok(()),
+            };
         }
         if chat.state == "exited" {
             return failed("The chat's agent stopped with an error; see it in Wraithgrid.");

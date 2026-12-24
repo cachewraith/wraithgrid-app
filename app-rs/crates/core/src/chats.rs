@@ -60,6 +60,26 @@ pub fn carry_id(from: &mut Pane, to: &mut Pane) {
     to.extra.insert(CHAT_ID.into(), id.into());
 }
 
+/// Only pane `pane_id` keeps the id it carries: a chat opened again from History and continued
+/// once more takes it back from the pane it was continued in before.
+pub fn claim_id(config: &mut Config, pane_id: &str) {
+    let Some(id) = panes(config)
+        .find(|(_, p)| p.id == pane_id)
+        .and_then(|(_, p)| first_id(p))
+        .map(String::from)
+    else {
+        return;
+    };
+    for w in &mut config.workspaces {
+        let closed = w.history.iter_mut().map(|h| &mut h.pane);
+        for p in w.panes.iter_mut().chain(closed) {
+            if p.id != pane_id && first_id(p) == Some(&id) {
+                p.extra.remove(CHAT_ID);
+            }
+        }
+    }
+}
+
 /// A chat, as the window reports it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -75,6 +95,8 @@ pub struct ChatRow {
     pub state: String,
     /// Blocked: what waits for the user in the window.
     pub waiting: Option<String>,
+    /// Idle, but what it was last sent failed or was not sent.
+    pub problem: Option<String>,
     /// Idle, with a task of its own still running in the background.
     pub background: bool,
 }
@@ -169,6 +191,20 @@ mod tests {
         assert_eq!(shown_id(&c, &p[0]), "p2");
         assert_eq!(shown_id(&c, &p[1]), "p1");
         assert_eq!(find(&c, "p1").unwrap().1.id, "p1");
+    }
+
+    #[test]
+    fn a_chat_continued_twice_answers_as_its_newest() {
+        let mut c = config(json!([pane("p1")]));
+        let old = hand_off(&mut c, "p2");
+        c.workspaces[0].panes.insert(0, old);
+        hand_off(&mut c, "p3");
+        claim_id(&mut c, "p3");
+        assert_eq!(find(&c, "p1").unwrap().1.id, "p3");
+        let ids: Vec<String> = (c.workspaces[0].panes.iter())
+            .map(|p| shown_id(&c, p))
+            .collect();
+        assert_eq!(ids, ["p1", "p2"]);
     }
 
     #[test]

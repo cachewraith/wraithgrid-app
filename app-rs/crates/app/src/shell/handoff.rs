@@ -110,6 +110,7 @@ impl Shell {
                 );
                 w.history.truncate(HISTORY_MAX);
             }
+            wraithgrid_core::chats::claim_id(c, &fresh.id);
         });
         if self.focused.as_deref() == Some(pane_id) {
             self.focused = Some(id.clone());
