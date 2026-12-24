@@ -6,6 +6,7 @@
 
 pub mod dir;
 pub mod doc;
+pub mod drafts;
 pub mod link;
 pub mod ops;
 pub mod place;

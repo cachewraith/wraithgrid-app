@@ -1,15 +1,17 @@
 //! The open file: its name over it, then code with line numbers, a Markdown page, a picture, or
 //! a line saying why it isn't shown; its line ends and encoding under it.
 
-use gpui_kit::component::input::Editor;
-use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::input::{Editor, Input, InputEvent, InputState};
+use gpui_kit::component::text::TextView;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_files::doc::NotShown;
 use wraithgrid_files::link;
 use wraithgrid_files::place;
 
-use super::{ink, Doc, FilesView, Kind, Shown, TextDoc};
+use super::edit::page_of;
+use super::{ink, Doc, FilesEvent, FilesView, Kind, Shown, TextDoc};
 use crate::changes::ui::{self, z, Btn, Pal};
 
 impl Render for FilesView {
@@ -25,13 +27,14 @@ impl Render for FilesView {
             .id("files")
             .role(Role::Region)
             .aria_label("Files")
+            .track_focus(&self.within)
             .relative()
             .size_full()
             .min_h(px(0.))
             .flex()
             .text_size(z(13.))
             .text_color(p.tx)
-            .on_key_down(cx.listener(Self::file_key))
+            .capture_key_down(cx.listener(Self::file_key))
             .child(
                 canvas(
                     move |b, window, cx| {
@@ -56,7 +59,13 @@ impl Render for FilesView {
     }
 }
 
-/// A plain button's look for the header's words.
+/// `12`, or `12:5` as compilers write a place.
+fn line_number(typed: &str) -> Option<u32> {
+    let line = typed.trim().split(':').next()?;
+    line.parse().ok().filter(|n| *n > 0)
+}
+
+/// A size in words.
 fn count(n: u64) -> String {
     match n {
         0..=1023 => format!("{n} bytes"),
@@ -66,10 +75,67 @@ fn count(n: u64) -> String {
 }
 
 impl FilesView {
-    fn file_key(&mut self, _: &KeyDownEvent, _: &mut Window, _: &mut Context<Self>) {}
+    /// Save and Go to line, before the editor or the window takes the keys.
+    fn file_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let m = e.keystroke.modifiers;
+        if !m.secondary(cx) || m.shift || m.alt {
+            return;
+        }
+        match e.keystroke.key.as_str() {
+            "s" => self.save_current(cx),
+            "g" if self.doc().is_some_and(|d| d.text().is_some()) => self.ask_line(window, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    /// Go to line: a box where the line number stands.
+    fn ask_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| {
+            let s = InputState::new(window, cx).placeholder("Go to line");
+            s.focus(window, cx);
+            s
+        });
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this, input, e: &InputEvent, window, cx| match e {
+                InputEvent::PressEnter { .. } => {
+                    let line = line_number(&input.read(cx).value());
+                    this.going = None;
+                    if let Some(d) = this.doc_mut() {
+                        d.spot = Some(super::Spot { line, near: None });
+                    }
+                    this.go_to_spot(true, window, cx);
+                    cx.notify();
+                }
+                InputEvent::Blur => {
+                    this.going = None;
+                    cx.notify();
+                }
+                _ => {}
+            },
+        );
+        self.going = Some((input, sub));
+        cx.notify();
+    }
 
     /// A mark after an open file's name.
     pub(super) fn doc_dot(&self, d: &Doc, p: &Pal, _: &App) -> Option<AnyElement> {
+        if d.dirty() && !d.gone {
+            return Some(
+                div()
+                    .id(SharedString::from(format!("files-dot-{}", d.label)))
+                    .role(Role::Status)
+                    .aria_label("Not saved")
+                    .flex_none()
+                    .size(z(7.))
+                    .rounded_full()
+                    .bg(p.warn)
+                    .tooltip(|window, cx| crate::tooltip::tip("Not saved").build(window, cx))
+                    .into_any_element(),
+            );
+        }
         d.gone.then(|| {
             div()
                 .flex_none()
@@ -82,6 +148,7 @@ impl FilesView {
 
     fn file_side(&mut self, p: &Pal, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let head = self.file_head(p, cx);
+        let ask = self.ask_strip(p, cx);
         let body = self.file_body(p, window, cx);
         let foot = self.file_foot(p, cx);
         div()
@@ -90,6 +157,7 @@ impl FilesView {
             .flex()
             .flex_col()
             .child(head)
+            .children(ask)
             .child(body)
             .children(foot)
     }
@@ -108,6 +176,7 @@ impl FilesView {
             _ => false,
         };
         let dot = self.doc_dot(d, p, cx);
+        let save = (d.dirty() || d.gone) && d.text().is_some() && !self.autosave;
         // Beside the tree, the other open files are a click on the arrows away.
         let many = wide && self.docs.len() > 1;
         div()
@@ -140,6 +209,13 @@ impl FilesView {
                     .child(self.path_text(&label, p)),
             )
             .children(dot)
+            .when(save, |h| {
+                h.child(
+                    ui::btn("files-save", "Save", Btn::Plain, true, p)
+                        .h(z(24.))
+                        .on_click(cx.listener(|this, _, _, cx| this.save_current(cx))),
+                )
+            })
             .when(two, |h| {
                 h.child(
                     [(true, "Preview"), (false, "Source")].into_iter().fold(
@@ -188,7 +264,7 @@ impl FilesView {
             })
             .child(
                 ui::icon_btn("files-close", "Close", "Close file", true, p)
-                    .on_click(cx.listener(move |this, _, _, cx| this.close(&path, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.ask_close(&path, cx))),
             )
     }
 
@@ -198,6 +274,9 @@ impl FilesView {
             return div().into_any_element();
         };
         let (path, label, rendered) = (d.path.clone(), d.label.clone(), d.rendered);
+        if let Some(f) = d.diff.clone() {
+            return self.compare_body(f);
+        }
         let shown = match &mut d.state {
             None => return ui::empty("Loading\u{2026}", p).into_any_element(),
             Some(Err(e)) => return ui::empty(e.clone(), p).into_any_element(),
@@ -273,11 +352,13 @@ impl FilesView {
         let d = self.doc()?;
         let Some(Ok(s)) = &d.state else { return None };
         let mut words: Vec<String> = vec![];
+        let mut place = None;
+        let text = matches!(s.view, Kind::Text(_));
         match &s.view {
             Kind::Text(t) => {
                 if !(d.rendered && (t.markdown || t.svg)) {
                     let at = t.editor.read(cx).cursor_position();
-                    words.push(format!("Ln {}, Col {}", at.line + 1, at.character + 1));
+                    place = Some(format!("Ln {}, Col {}", at.line + 1, at.character + 1));
                 }
                 words.push(t.format.encoding.label().into());
                 words.push(t.format.eol_label().into());
@@ -292,6 +373,29 @@ impl FilesView {
         if !d.inside {
             words.push("Outside this folder".into());
         }
+        let tx = p.tx;
+        let link = move |id: &'static str, label: String| {
+            div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .cursor_pointer()
+                .hover(move |s| s.text_color(tx))
+                .child(label)
+        };
+        let going = self.going.as_ref().map(|(input, _)| {
+            div()
+                .w(z(96.))
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        this.going = None;
+                        cx.notify();
+                    }
+                }))
+                .child(Input::new(input).xsmall())
+        });
+        let auto = self.autosave;
         Some(
             div()
                 .flex_none()
@@ -306,7 +410,28 @@ impl FilesView {
                 .border_color(p.hair)
                 .text_size(z(12.))
                 .text_color(p.fa)
-                .children(words),
+                .map(|f| match going {
+                    Some(input) => f.child(input),
+                    None => f.children(place.map(|at| {
+                        link("files-line", at)
+                            .tooltip(|window, cx| {
+                                crate::tooltip::tip("Go to line").build(window, cx)
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| this.ask_line(window, cx)))
+                    })),
+                })
+                .children(words)
+                .when(text, |f| {
+                    f.child(div().flex_1()).child(
+                        link(
+                            "files-autosave",
+                            format!("Autosave {}", if auto { "on" } else { "off" }),
+                        )
+                        .on_click(
+                            cx.listener(move |_, _, _, cx| cx.emit(FilesEvent::Autosave(!auto))),
+                        ),
+                    )
+                }),
         )
     }
 }
@@ -315,7 +440,6 @@ fn code(t: &TextDoc, label: &str) -> AnyElement {
     Editor::new(&t.editor)
         .appearance(false)
         .bordered(false)
-        .readonly(true)
         .aria_label(label.to_string())
         .h(relative(1.))
         .text_size(z(12.5))
@@ -333,10 +457,7 @@ fn page(
     cx: &mut Context<FilesView>,
 ) -> Option<AnyElement> {
     let text = t.editor.read(cx).text().to_string();
-    let state = t
-        .page
-        .get_or_insert_with(|| cx.new(|cx| TextViewState::markdown(&text, cx)))
-        .clone();
+    let state = page_of(t, &text, cx);
     let view = cx.entity().downgrade();
     let (root, dir) = (root.to_path_buf(), path.parent()?.to_path_buf());
     let near = dir.clone();
@@ -399,4 +520,19 @@ fn picture(image: std::sync::Arc<Image>, size: Option<(u32, u32)>, label: &str) 
                 .object_fit(ObjectFit::ScaleDown),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{count, line_number};
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_typed_line_and_a_size() {
+        assert_eq!(line_number(" 12:5 "), Some(12));
+        assert_eq!((line_number("0"), line_number("x")), (None, None));
+        assert_eq!(count(12), "12 bytes");
+        assert_eq!(count(2048), "2.0 KB");
+        assert_eq!(count(3 * 1024 * 1024), "3.0 MB");
+    }
 }

@@ -20,7 +20,7 @@ pub const IMAGE_MAX: u64 = 30 * 1024 * 1024;
 const PIXELS_MAX: u64 = 60_000_000;
 
 /// What a file looked like when it was read: another one means "look again".
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Stamp {
     len: u64,
     modified: Option<SystemTime>,
@@ -233,6 +233,36 @@ pub fn look(real: &Path, stamp: &Stamp, base: &[u8]) -> OnDisk {
         Ok(_) => OnDisk::Changed,
         Err(_) => OnDisk::Gone,
     }
+}
+
+/// The file as it is on disk now, however it is written: what "Keep mine" has then been told
+/// about, and what Compare holds the text against.
+pub fn read_now(real: &Path) -> Result<(Stamp, Vec<u8>), String> {
+    let meta = fs::metadata(real).map_err(said)?;
+    if meta.len() > TEXT_MAX * 2 {
+        return Err(NotShown::Big.why().into());
+    }
+    let bytes = fs::read(real).map_err(said)?;
+    Ok((Stamp::of(&meta), bytes))
+}
+
+/// A file as it was when text over it was left unsaved (`drafts.rs`): from what the disk had
+/// then. Its empty stamp has the next [`look`] tell what became of it since.
+pub fn reopen(root: &Path, path: &Path, base: Vec<u8>) -> Option<Opened> {
+    let (text, format) = text::decode(&base)?;
+    let real = place::real(root, path).ok();
+    Some(Opened {
+        outside: real.as_ref().is_some_and(|r| r.outside),
+        real: real.map_or_else(|| path.to_path_buf(), |r| r.path),
+        stamp: Stamp::default(),
+        len: base.len() as u64,
+        body: Body::Text {
+            text,
+            format,
+            base: Arc::new(base),
+            svg: false,
+        },
+    })
 }
 
 /// What an open file does about [`look`]'s answer.

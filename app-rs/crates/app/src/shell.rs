@@ -2995,6 +2995,7 @@ impl Shell {
         relaunch: Option<std::path::PathBuf>,
         cx: &mut Context<Self>,
     ) {
+        crate::files_view::keep_unsaved(cx);
         let waits = self.stop_chats_for_quit(cx);
         // Last, and with this app's claim given up: the new one would find it and exit.
         let open = move || {
@@ -3022,6 +3023,7 @@ impl Shell {
 
     /// Saves, then leaves the agents to the host (`keep`) or stops them all, and quits.
     fn quit(&mut self, keep: bool, cx: &mut Context<Self>) {
+        crate::files_view::keep_unsaved(cx);
         self.tray = None;
         self._tray_tasks.clear();
         // Dev servers belong to their preview panes: they stop with the app (`devServers`).
@@ -4561,6 +4563,8 @@ impl Shell {
         // In a chat's drawer the keys are the terminal's, as in a terminal pane.
         let context = if self.drawer_has_focus(window, cx) {
             KeyContext::Terminal
+        } else if self.files_have_focus(window, cx) {
+            KeyContext::Other
         } else {
             self.key_context()
         };

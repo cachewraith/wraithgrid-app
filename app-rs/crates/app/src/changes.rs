@@ -76,6 +76,8 @@ pub struct Prefs {
     pub ignore_ws: bool,
     /// `confirmPush`.
     pub confirm_push: bool,
+    /// `filesAutosave`: the Files tab saves as you type.
+    pub autosave: bool,
     /// The poll, scaled by Settings → Background activity.
     pub poll_ms: u64,
 }
@@ -87,6 +89,7 @@ impl Prefs {
             split: text(prefs, "diffLayout") == "split",
             collapsed: flag(prefs, "diffCollapsed"),
             ignore_ws: flag(prefs, "diffIgnoreWhitespace"),
+            autosave: flag(prefs, "filesAutosave"),
             confirm_push: prefs
                 .get("confirmPush")
                 .and_then(serde_json::Value::as_bool)

@@ -10059,6 +10059,8 @@ dependencies = [
  "dunce",
  "ignore",
  "image",
+ "serde",
+ "serde_json",
  "similar",
  "syntect",
  "tempfile",

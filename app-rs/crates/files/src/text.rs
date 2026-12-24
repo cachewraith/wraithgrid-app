@@ -160,6 +160,33 @@ fn to_1252(c: char) -> Option<u8> {
     }
 }
 
+/// How far one step of indentation goes in this text: columns, and whether it is a tab.
+/// 4 spaces when it has none.
+pub fn indent(text: &str) -> (usize, bool) {
+    let (mut tabs, mut steps, mut last) = (0u32, [0u32; 9], 0usize);
+    for line in text.lines().take(5000).filter(|l| !l.trim().is_empty()) {
+        if line.starts_with('\t') {
+            tabs += 1;
+            continue;
+        }
+        let now = line.len() - line.trim_start_matches(' ').len();
+        if (2..=8).contains(&now.saturating_sub(last)) {
+            steps[now - last] += 1;
+        }
+        last = now;
+    }
+    let (step, times) = (2..=8)
+        .map(|n| (n, steps[n]))
+        .rev()
+        .max_by_key(|(_, t)| *t)
+        .unwrap_or((4, 0));
+    match (tabs > times, times) {
+        (true, _) => (4, true),
+        (_, 0) => (4, false),
+        _ => (step, false),
+    }
+}
+
 /// The bytes to write for `text`. `was`: the file as it was read, for the line ends of a file
 /// that mixes them. Err: the first character the file's encoding has no byte for.
 pub fn encode(text: &str, format: &Format, was: &[u8]) -> Result<Vec<u8>, char> {
@@ -246,6 +273,17 @@ mod tests {
         let mut out = mark.to_vec();
         out.extend(text.encode_utf16().flat_map(unit));
         out
+    }
+
+    #[test]
+    fn the_indentation_is_the_files_own() {
+        assert_eq!(indent(""), (4, false));
+        assert_eq!(indent("a {\n  b {\n    c\n  }\n}\n"), (2, false));
+        assert_eq!(
+            indent("fn a() {\n    b(|| {\n        c\n    })\n}\n"),
+            (4, false)
+        );
+        assert_eq!(indent("a:\n\tb\n\tc\n"), (4, true));
     }
 
     #[test]

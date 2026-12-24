@@ -22,6 +22,14 @@ impl ChangesPanel {
         self.set_tab(Tab::Files, cx);
     }
 
+    pub fn files_have_focus(&self, window: &Window, cx: &App) -> bool {
+        self.tab == Tab::Files
+            && self
+                .files
+                .as_ref()
+                .is_some_and(|(v, _)| v.read(cx).has_focus(window, cx))
+    }
+
     fn is_remote(&self) -> bool {
         self.pane.as_ref().is_some_and(|p| p.remote)
     }
@@ -51,7 +59,17 @@ impl ChangesPanel {
         let view = files_view::for_folder(&self.cwd, window, cx);
         if self.files.as_ref().is_none_or(|(v, _)| *v != view) {
             let sub = cx.subscribe_in(&view, window, |this, view, e: &FilesEvent, window, cx| {
-                let FilesEvent::Mention(path) = e;
+                let path = match e {
+                    FilesEvent::Mention(path) => path,
+                    FilesEvent::Autosave(on) => {
+                        let on = *on;
+                        this.prefs.autosave = on;
+                        cx.notify();
+                        return this.with_shell(cx, move |s, cx| {
+                            s.set_changes_pref("filesAutosave", on.into(), cx)
+                        });
+                    }
+                };
                 let (path, folder) = (path.clone(), this.cwd.display().to_string());
                 let view = view.clone();
                 this.with_shell_window(window, cx, move |s, window, cx| {
@@ -63,6 +81,8 @@ impl ChangesPanel {
             view.update(cx, |v, cx| v.refresh(cx));
             self.files = Some((view.clone(), sub));
         }
+        let autosave = self.prefs.autosave;
+        view.update(cx, |v, cx| v.set_autosave(autosave, cx));
         Some(view.into_any_element())
     }
 

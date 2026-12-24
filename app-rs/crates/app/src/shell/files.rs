@@ -38,6 +38,14 @@ impl Shell {
         cx.notify();
     }
 
+    /// The keys go to the Files tab: Ctrl+F finds in the file and Ctrl+S saves it, not the
+    /// chat's Find and stash.
+    pub(super) fn files_have_focus(&self, window: &Window, cx: &App) -> bool {
+        self.changes
+            .as_ref()
+            .is_some_and(|p| p.read(cx).files_have_focus(window, cx))
+    }
+
     /// Mentions a file in the message box of the chat on `folder`.
     pub(crate) fn mention_file(
         &mut self,

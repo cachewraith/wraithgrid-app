@@ -9,6 +9,8 @@ description = "The Files tab's tree, viewer and editor without the drawing (#277
 [dependencies]
 wraithgrid-git = { path = "../git" }
 dunce = "=1.0.5"
+serde.workspace = true
+serde_json.workspace = true
 # .gitignore rules one folder at a time (ripgrep's own; already in the lock through GPUI).
 ignore = "=0.4.35"
 # An image's size from its header, before anything decodes it (as in wraithgrid-docs).

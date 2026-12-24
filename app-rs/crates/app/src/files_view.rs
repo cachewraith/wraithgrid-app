@@ -2,7 +2,8 @@
 //! state, a filter over all of them, and a viewer for the one opened: code with its colours and
 //! line numbers, Markdown, images; big and binary files get a line saying so. File links in a
 //! chat, a tool card or a diff open here at their line, and a file dragged into the message box
-//! is mentioned there.
+//! is mentioned there. Files are edited and saved here too (`edit.rs`), made, renamed and moved
+//! to the trash (`names.rs`).
 //!
 //! One [`FilesView`] per folder, kept while the app runs ([`for_folder`]): which files are open
 //! belongs to the folder, so another chat on it (or the same one continued as another account)
@@ -10,9 +11,13 @@
 //! what only the window can do through [`FilesEvent`]. The disk and git are read off the UI
 //! thread, one folder at a time as they are opened (`wraithgrid_files`).
 
+mod edit;
 mod ink;
+mod names;
 mod tree;
 mod viewer;
+
+pub use edit::keep_unsaved;
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
@@ -22,19 +27,22 @@ use std::sync::Arc;
 
 use gpui_kit::component::input::{
     EditorState, InputEvent, InputState, Position, RangeDecoration, RangeDecorationCollection,
-    RangeDecorationStyle, RopeExt as _,
+    RangeDecorationStyle, Rope, RopeExt as _, TabSize,
 };
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use wraithgrid_files::doc::{self, Body, ImageKind, OnDisk, Opened, Stamp, Then};
+use wraithgrid_files::doc::{self, Body, ImageKind, Opened, Stamp};
+use wraithgrid_files::drafts::Draft;
 use wraithgrid_files::link::{self, Target};
 use wraithgrid_files::state::{self, States};
 use wraithgrid_files::syntax::Lang;
-use wraithgrid_files::text::Format;
+use wraithgrid_files::text::{indent, Format};
 use wraithgrid_files::tree::{Row, Tree};
 use wraithgrid_files::{dir, place};
 use wraithgrid_git::GitCli;
+
+use crate::changes::diff::FileView;
 
 /// Paths the filter lists at most.
 const FOUND_MAX: usize = 300;
@@ -47,6 +55,8 @@ const WIDE: f32 = 680.;
 pub enum FilesEvent {
     /// Mention this file (its path on disk) in the chat's message box.
     Mention(PathBuf),
+    /// The Autosave setting, clicked.
+    Autosave(bool),
 }
 
 /// A file on its way out of the tree, dragged.
@@ -78,13 +88,21 @@ struct Views<V>(HashMap<PathBuf, V>);
 impl Global for Views<Entity<FilesView>> {}
 
 impl<V: Clone> Views<V> {
-    /// The folder's view; `make` for one not shown yet, when those `keep` lets go of go.
-    fn of(&mut self, root: &Path, keep: impl Fn(&V) -> bool, make: impl FnOnce() -> V) -> V {
-        if let Some(v) = self.0.get(root) {
-            return v.clone();
-        }
+    /// The folder's view; `make` for one not shown yet, when those `keep` lets go of go. One
+    /// that is `stale` is made again from what it was.
+    fn of(
+        &mut self,
+        root: &Path,
+        stale: impl Fn(&V) -> bool,
+        keep: impl Fn(&V) -> bool,
+        make: impl FnOnce(Option<V>) -> V,
+    ) -> V {
+        let old = match self.0.get(root) {
+            Some(v) if !stale(v) => return v.clone(),
+            v => v.cloned(),
+        };
         self.0.retain(|_, v| keep(v));
-        let view = make();
+        let view = make(old);
         self.0.insert(root.to_path_buf(), view.clone());
         view
     }
@@ -96,13 +114,19 @@ pub fn for_folder(root: &Path, window: &mut Window, cx: &mut App) -> Entity<File
         cx.set_global(Views::<Entity<FilesView>>(HashMap::new()));
     }
     cx.update_global(|views: &mut Views<Entity<FilesView>>, cx| {
+        let here = window.window_handle();
         let cx = std::cell::RefCell::new(cx);
         views.of(
             root,
+            |v| v.read(&cx.borrow()).window != here,
             |v| !v.read(&cx.borrow()).docs.is_empty(),
-            || {
-                cx.borrow_mut()
-                    .new(|cx| FilesView::new(root.to_path_buf(), window, cx))
+            |old| {
+                let cx = &mut **cx.borrow_mut();
+                let view = cx.new(|cx| FilesView::new(root.to_path_buf(), window, cx));
+                if let Some(old) = old {
+                    view.update(cx, |v, cx| v.take_over(&old, window, cx));
+                }
+                view
             },
         )
     })
@@ -130,6 +154,23 @@ struct Doc {
     /// The file is not on disk any more.
     gone: bool,
     spot: Option<Spot>,
+    /// Text the last run left unsaved, until the file is read.
+    draft: Option<Draft>,
+    /// Moves with every save and reading, so an older look at the disk is known as one.
+    rev: u64,
+    ask: Option<edit::Ask>,
+    /// Compare: the disk's version against the text here.
+    diff: Option<Rc<FileView>>,
+    /// The disk's version Compare showed: that one, and no newer, is what "Keep mine" is over.
+    seen: Option<(Stamp, Vec<u8>)>,
+    /// Outside the project's folder, where the user said yes to saving.
+    outside_ok: Option<PathBuf>,
+    saving: bool,
+    save_again: bool,
+    /// Close once saved.
+    closing: bool,
+    /// Autosave's wait.
+    auto: Option<Task<()>>,
 }
 
 /// What an open file shows.
@@ -141,7 +182,7 @@ struct Shown {
 }
 
 enum Kind {
-    Text(TextDoc),
+    Text(Box<TextDoc>),
     Image { image: Arc<Image>, size: (u32, u32) },
     Pdf,
     Not(doc::NotShown),
@@ -150,7 +191,10 @@ enum Kind {
 struct TextDoc {
     editor: Entity<EditorState>,
     format: Format,
+    /// The disk's content this text is over, and that as text.
     base: Arc<Vec<u8>>,
+    saved: Rope,
+    dirty: bool,
     lang: Option<Lang>,
     markdown: bool,
     svg: bool,
@@ -159,6 +203,7 @@ struct TextDoc {
     /// The rendered page or picture, made when first shown.
     page: Option<Entity<TextViewState>>,
     picture: Option<Arc<Image>>,
+    _sub: Subscription,
 }
 
 /// The menu of a row (None: the empty part of the tree).
@@ -170,6 +215,8 @@ struct RowMenu {
 pub struct FilesView {
     root: PathBuf,
     window: AnyWindowHandle,
+    /// All of the view, and the tree's rows.
+    within: FocusHandle,
     focus: FocusHandle,
 
     tree: Tree,
@@ -195,7 +242,13 @@ pub struct FilesView {
     asked: u64,
     /// Said over the tree: a link's file that isn't here.
     note: Option<String>,
+    /// A new or another name being typed, or a file about to go to the trash.
+    naming: Option<names::Naming>,
+    trashing: Option<names::Trashing>,
 
+    autosave: bool,
+    /// Go to line, over the foot.
+    going: Option<(Entity<InputState>, Subscription)>,
     docs: Vec<Doc>,
     current: Option<PathBuf>,
     /// Narrow: the tree shows though a file is open.
@@ -221,6 +274,7 @@ impl FilesView {
         let mut this = FilesView {
             root,
             window: window.window_handle(),
+            within: cx.focus_handle(),
             focus: cx.focus_handle(),
             tree: Tree::default(),
             rows: Rc::default(),
@@ -238,6 +292,10 @@ impl FilesView {
             found_at: 0,
             asked: 0,
             note: None,
+            naming: None,
+            trashing: None,
+            autosave: false,
+            going: None,
             docs: vec![],
             current: None,
             at_tree: true,
@@ -246,6 +304,7 @@ impl FilesView {
         };
         this.load(String::new(), cx);
         this.refresh(cx);
+        this.restore(window, cx);
         this
     }
 
@@ -305,7 +364,7 @@ impl FilesView {
                         Kind::Text(t) => t.base.clone(),
                         _ => Arc::default(),
                     };
-                    Some((d.path.clone(), s.real.clone(), s.stamp.clone(), base))
+                    Some((d.path.clone(), s.real.clone(), d.rev, s.stamp.clone(), base))
                 }
                 _ => None,
             })
@@ -325,9 +384,9 @@ impl FilesView {
                         .collect();
                     let looks: Vec<_> = docs
                         .into_iter()
-                        .map(|(path, real, stamp, base)| {
+                        .map(|(path, real, rev, stamp, base)| {
                             let look = doc::look(&real, &stamp, &base);
-                            (path, stamp, look)
+                            (path, rev, look)
                         })
                         .collect();
                     (kept, states, lists, looks)
@@ -353,8 +412,8 @@ impl FilesView {
                     this.states = states;
                     cx.notify();
                 }
-                for (path, stamp, look) in looks {
-                    this.looked(&path, &stamp, look, cx);
+                for (path, rev, look) in looks {
+                    this.looked(&path, rev, look, cx);
                 }
                 if std::mem::take(&mut this.again) {
                     this.refresh(cx);
@@ -410,6 +469,14 @@ impl FilesView {
             ("down", Some(i)) => i + 1,
             ("up", Some(i)) => i.saturating_sub(1),
             ("end", _) => rows.len().saturating_sub(1),
+            ("f2", Some(i)) => {
+                self.act(tree::Act::Rename, Some(&rows[i]), window, cx);
+                return true;
+            }
+            ("delete", Some(i)) => {
+                self.act(tree::Act::Trash, Some(&rows[i]), window, cx);
+                return true;
+            }
             ("enter" | "space", Some(i)) => {
                 self.pick(&rows[i], window, cx);
                 return true;
@@ -576,27 +643,50 @@ impl FilesView {
             d.spot = Some(spot);
         } else {
             self.make_room();
-            self.docs.push(Doc {
-                label: rel.clone().unwrap_or_else(|| path.display().to_string()),
-                inside: rel.is_some(),
-                path: path.clone(),
-                state: None,
-                rendered: true,
-                gone: false,
-                spot: Some(spot),
-            });
+            let doc = self.new_doc(path.clone(), spot);
+            self.docs.push(doc);
         }
         self.read(path, focus, window, cx);
     }
 
-    /// Reads a file from the disk into its entry.
+    fn new_doc(&self, path: PathBuf, spot: Spot) -> Doc {
+        let rel = place::rel_of(&self.root, &path);
+        Doc {
+            inside: rel.is_some(),
+            label: rel.unwrap_or_else(|| path.display().to_string()),
+            path,
+            state: None,
+            rendered: true,
+            gone: false,
+            spot: Some(spot),
+            draft: None,
+            rev: 0,
+            ask: None,
+            diff: None,
+            seen: None,
+            outside_ok: None,
+            saving: false,
+            save_again: false,
+            closing: false,
+            auto: None,
+        }
+    }
+
+    /// Reads a file from the disk into its entry; one with a draft as it was left.
     fn read(&mut self, path: PathBuf, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.root.clone();
+        let Some(d) = self.docs.iter_mut().find(|d| d.path == path) else {
+            return;
+        };
+        // Asked for again meanwhile (its draft was found): only the last reading counts.
+        d.rev += 1;
+        let (rev, base) = (d.rev, d.draft.as_ref().map(Draft::base));
         cx.spawn_in(window, async move |this, cx| {
             let at = path.clone();
             let got = cx
                 .background_spawn(async move {
-                    let got = doc::open(&root, &at)?;
+                    let left = base.and_then(|b| doc::reopen(&root, &at, b));
+                    let got = left.map_or_else(|| doc::open(&root, &at), Ok)?;
                     // Loading the grammars the first time takes a moment: here, not on a draw.
                     let lang = match &got.body {
                         Body::Text { text, .. } => Lang::of(&at, text),
@@ -606,17 +696,30 @@ impl FilesView {
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let shown = got.map(|(o, lang)| this.shown(&path, o, lang, window, cx));
-                let Some(d) = this.docs.iter_mut().find(|d| d.path == path) else {
+                let Some(i) = this
+                    .docs
+                    .iter()
+                    .position(|d| d.path == path && d.rev == rev)
+                else {
                     return;
                 };
-                d.gone = false;
+                let shown = got.map(|(o, lang)| this.shown(&path, o, lang, window, cx));
+                let d = &mut this.docs[i];
+                (d.gone, d.rev) = (false, d.rev + 1);
                 // A place to go is for the source, not the page made of it.
                 let spot = d.spot.as_ref();
                 if spot.is_some_and(|s| s.line.is_some() || s.near.is_some()) {
                     d.rendered = false;
                 }
                 d.state = Some(shown);
+                let editor = d.text().map(|t| t.editor.clone());
+                if let Some((editor, draft)) = editor.and_then(|e| Some((e, d.draft.take()?))) {
+                    d.rendered = false;
+                    editor.update(cx, |e, cx| e.replace_all(draft.text, window, cx));
+                    // What became of the file since it was typed.
+                    this.edited(&path, cx);
+                    this.refresh(cx);
+                }
                 if this.current.as_ref() == Some(&path) {
                     this.go_to_spot(focus, window, cx);
                 }
@@ -642,12 +745,17 @@ impl FilesView {
                 svg,
             } => {
                 let name = lang.map_or("text".into(), |l| l.name().to_lowercase());
+                let (tab_size, hard_tabs) = indent(&text);
                 let editor = cx.new(|cx| {
                     let mut e = EditorState::new(window, cx)
                         .language(name)
                         .folding(false)
                         .indent_guides(false)
                         .soft_wrap(false)
+                        .tab_size(TabSize {
+                            tab_size,
+                            hard_tabs,
+                        })
                         .default_value(text);
                     e.set_highlighter_factory(ink::factory(lang), cx);
                     e
@@ -655,7 +763,11 @@ impl FilesView {
                 let mark = editor.update(cx, |e, cx| {
                     e.create_range_decorations_collection(vec![], cx)
                 });
-                Kind::Text(TextDoc {
+                let sub = watch(&editor, path.to_path_buf(), cx);
+                Kind::Text(Box::new(TextDoc {
+                    saved: editor.read(cx).text().clone(),
+                    dirty: false,
+                    _sub: sub,
                     editor,
                     mark,
                     format,
@@ -665,7 +777,7 @@ impl FilesView {
                     svg,
                     page: None,
                     picture: None,
-                })
+                }))
             }
             Body::Image { kind, bytes, size } => Kind::Image {
                 image: Arc::new(Image::from_bytes(format_of(kind), bytes.to_vec())),
@@ -682,31 +794,9 @@ impl FilesView {
         }
     }
 
-    /// What the last look at an open file found on disk.
-    fn looked(&mut self, path: &Path, was: &Stamp, look: OnDisk, cx: &mut Context<Self>) {
-        let Some(d) = self.docs.iter_mut().find(|d| d.path == path) else {
-            return;
-        };
-        let Some(Ok(s)) = &mut d.state else { return };
-        // Read again since the look: it says nothing about what shows now.
-        if s.stamp != *was {
-            return;
-        }
-        let gone = look == OnDisk::Gone;
-        if d.gone != gone {
-            d.gone = gone;
-            cx.notify();
-        }
-        if let OnDisk::Touched(stamp) = &look {
-            s.stamp = stamp.clone();
-        }
-        if doc::then(&look, false) == Then::Reload {
-            self.reload(path.to_path_buf(), cx);
-        }
-    }
-
     /// Shows what is on disk now, the reader left where they were.
-    fn reload(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    /// `anyway`: over text that isn't saved too (undo brings it back).
+    fn reload(&mut self, path: PathBuf, anyway: bool, cx: &mut Context<Self>) {
         let (root, handle) = (self.root.clone(), self.window);
         cx.spawn(async move |this, cx| {
             let at = path.clone();
@@ -714,7 +804,7 @@ impl FilesView {
                 .background_spawn(async move { doc::open(&root, &at) })
                 .await;
             let _ = handle.update(cx, |_, window, cx| {
-                let _ = this.update(cx, |this, cx| this.reloaded(&path, got, window, cx));
+                let _ = this.update(cx, |this, cx| this.reloaded(&path, got, anyway, window, cx));
             });
         })
         .detach();
@@ -724,6 +814,7 @@ impl FilesView {
         &mut self,
         path: &Path,
         got: Result<Opened, String>,
+        anyway: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -731,13 +822,28 @@ impl FilesView {
             return;
         };
         cx.notify();
+        let d = &mut self.docs[i];
+        if d.saving {
+            return;
+        }
+        // Typed in while the disk was read: that is not thrown away.
+        if d.dirty() && !anyway {
+            d.ask.get_or_insert(edit::Ask::Changed { save: false });
+            return;
+        }
         let mut got = match got {
             Ok(got) => got,
+            Err(e) if d.dirty() => {
+                d.ask = Some(edit::Ask::Failed(e));
+                return;
+            }
             Err(e) => {
-                self.docs[i].state = Some(Err(e));
+                d.state = Some(Err(e));
                 return;
             }
         };
+        d.rev += 1;
+        (d.ask, d.diff, d.auto) = (None, None, None);
         // Text again: the same editor, so its scroll and caret stay.
         if let (
             Some(Ok(s)),
@@ -751,9 +857,15 @@ impl FilesView {
                 (t.format, t.base) = (format.clone(), base.clone());
                 (t.page, t.picture) = (None, None);
                 let text = std::mem::take(text);
+                t.saved = Rope::from(text.as_str());
+                let undoable = std::mem::take(&mut t.dirty);
                 t.editor.update(cx, |e, cx| {
                     let (at, scroll) = (e.cursor_position(), e.scroll_offset());
-                    e.set_value(text, window, cx);
+                    if undoable {
+                        e.replace_all(text, window, cx);
+                    } else {
+                        e.set_value(text, window, cx);
+                    }
                     let at = e.text().position_to_offset(&at);
                     e.set_selected_range(at..at, cx);
                     e.set_scroll_offset(scroll, cx);
@@ -806,6 +918,29 @@ impl FilesView {
         show_line(editor, mark, line, 8, window, cx);
     }
 
+    /// An open file under its new name; what it is saved over stays.
+    fn renamed(
+        &mut self,
+        old: &Path,
+        label: String,
+        path: PathBuf,
+        real: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(d) = self.docs.iter_mut().find(|d| d.path == old) else {
+            return;
+        };
+        (d.label, d.path) = (label, path.clone());
+        d.rev += 1;
+        if let Some(Ok(s)) = &mut d.state {
+            s.real = real;
+        }
+        if let Some(t) = d.text_mut() {
+            t.markdown = is_markdown(&path);
+            t._sub = watch(&t.editor, path, cx);
+        }
+    }
+
     fn close(&mut self, path: &Path, cx: &mut Context<Self>) {
         let Some(i) = self.docs.iter().position(|d| d.path == path) else {
             return;
@@ -823,17 +958,22 @@ impl FilesView {
         cx.notify();
     }
 
+    /// Files with unsaved text stay, however many.
     fn make_room(&mut self) {
         while self.docs.len() >= DOCS_MAX {
             let Some(i) = self
                 .docs
                 .iter()
-                .position(|d| Some(&d.path) != self.current.as_ref())
+                .position(|d| Some(&d.path) != self.current.as_ref() && !d.dirty() && !d.saving)
             else {
                 return;
             };
             self.docs.remove(i);
         }
+    }
+
+    pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.within.contains_focused(window, cx)
     }
 
     /// Says a line over the tree.
@@ -847,6 +987,15 @@ impl FilesView {
             cx.emit(FilesEvent::Mention(path));
         }
     }
+}
+
+/// Tells the view when `path`'s text is typed in.
+fn watch(editor: &Entity<EditorState>, path: PathBuf, cx: &mut Context<FilesView>) -> Subscription {
+    cx.subscribe(editor, move |this, _, e: &InputEvent, cx| {
+        if matches!(e, InputEvent::Change) {
+            this.edited(&path, cx);
+        }
+    })
 }
 
 /// Scrolls the editor so `line` (from 1) is in its upper third, the line lit. Waits, a
@@ -927,6 +1076,7 @@ mod tests {
     fn open_files_belong_to_the_folder_not_the_account() {
         // As "Continue as…" does: another account (and, across CLIs, another pane), one folder.
         let mut views = Views(Default::default());
+        let no = |_: &i32| false;
         let chats = [
             ("p1", "work", "/a"),
             ("p1", "home", "/a"),
@@ -934,19 +1084,18 @@ mod tests {
         ];
         let mut made = 0;
         for (_, _, folder) in chats {
-            let v = views.of(
-                Path::new(folder),
-                |_| true,
-                || {
-                    made += 1;
-                    made
-                },
-            );
+            let v = views.of(Path::new(folder), no, no, |_| {
+                made += 1;
+                made
+            });
             assert_eq!(v, 1);
         }
         // Another folder has its own, and one with nothing open is let go then.
-        assert_eq!(views.of(Path::new("/b"), |v| *v != 1, || 2), 2);
-        assert_eq!(views.of(Path::new("/a"), |_| true, || 3), 3);
+        assert_eq!(views.of(Path::new("/b"), no, |v| *v != 1, |_| 2), 2);
+        assert_eq!(views.of(Path::new("/a"), no, |_| true, |_| 3), 3);
+        // In another window it is made again from what it was.
+        let again = views.of(Path::new("/a"), |_| true, |_| true, |old| old.unwrap() + 7);
+        assert_eq!(again, 10);
     }
 
     #[test]

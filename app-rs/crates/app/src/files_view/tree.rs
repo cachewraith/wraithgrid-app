@@ -10,6 +10,7 @@ use wraithgrid_files::place;
 use wraithgrid_files::state::Mark;
 use wraithgrid_files::tree::Row;
 
+use super::names::What;
 use super::{DraggedFile, FilesView, RowMenu};
 use crate::a11y::A11y as _;
 use crate::changes::ui::{self, z, Pal};
@@ -23,6 +24,10 @@ pub(super) enum Act {
     Mention,
     CopyPath,
     Reveal,
+    NewFile,
+    NewFolder,
+    Rename,
+    Trash,
 }
 
 pub(super) fn mark_color(mark: Mark, p: &Pal) -> Hsla {
@@ -62,6 +67,7 @@ impl FilesView {
                     .py(z(6.))
                     .child(ui::hint(n, false, p))
             }))
+            .children(self.names_strip(p, cx))
             .when(!self.wide(), |d| d.children(self.open_files(p, cx)))
             .child(list)
             .children(self.row_menu(p, window, cx))
@@ -140,7 +146,7 @@ impl FilesView {
                             ui::icon_btn(format!("files-x-{i}"), "Close", "Close file", true, p)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
-                                    this.close(&close, cx);
+                                    this.ask_close(&close, cx);
                                 })),
                         ),
                 )
@@ -409,6 +415,12 @@ impl FilesView {
             acts.push(("Mention in chat", Act::Mention));
             acts.push(("Copy path", Act::CopyPath));
         }
+        acts.push(("New file\u{2026}", Act::NewFile));
+        acts.push(("New folder\u{2026}", Act::NewFolder));
+        if row.is_some() {
+            acts.push(("Rename\u{2026}", Act::Rename));
+            acts.push(("Move to trash\u{2026}", Act::Trash));
+        }
         acts.push((
             if cfg!(target_os = "macos") {
                 "Show in Finder"
@@ -490,9 +502,24 @@ impl FilesView {
         )
     }
 
-    fn act(&mut self, act: Act, row: Option<&Row>, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn act(
+        &mut self,
+        act: Act,
+        row: Option<&Row>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let rel = row.map_or("", |r| r.rel.as_str());
+        // New ones go into the folder clicked, or beside the file.
+        let dir = match row {
+            Some(r) if !r.dir => place::parent(rel),
+            _ => rel,
+        };
         match act {
+            Act::NewFile => self.ask_name(What::File(dir.into()), window, cx),
+            Act::NewFolder => self.ask_name(What::Folder(dir.into()), window, cx),
+            Act::Rename => self.ask_name(What::Rename(rel.into()), window, cx),
+            Act::Trash => self.ask_trash(rel.into(), cx),
             Act::Mention => self.mention(rel, cx),
             Act::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(rel.to_string()));

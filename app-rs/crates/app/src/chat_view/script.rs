@@ -3,13 +3,13 @@
 //! named by `WRAITHGRID_CHAT_SCRIPT_PANE` (every chat when unset). Commands: `find=<text>`,
 //! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
 //! saved as a document, `docx`/`md` too), `quote=<text>`, `files` (the last
-//! turn's files open), `viewdiff` (its View diff), `openfile=<path:line>`, `continue=<account id>`, `approve`, `deny`, `focus` (the box), `learn` ("Save what
+//! turn's files open), `viewdiff` (its View diff), `openfile=<path:line>`, `continue=<account id>`, `close-window`, `approve`, `deny`, `focus` (the box), `learn` ("Save what
 //! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer),
 //! `thread` (the transcript takes the keys), `side=<text>` (the side chat asks it),
 //! `side-approve` (Allow in the side chat), `stop` / `side-stop`, `mode=<mode>`, `new`, `close-cli`, `allow-denied` /
 //! `side-allow-denied` / `full-denied` (the card for what agy skipped), and `key=<keystroke>` (`ctrl-f`, `enter`,
 //! `escape`, `pageup`: pressed in the window), `drag=<x>,<y>,<path>` / `drop=<x>,<y>` (a file
-//! dragged over the window, then dropped), and `voice=<rec|transcribing|offer|downloading|error:…>`
+//! dragged over the window, then dropped), `press=<x>,<y>` / `move=` / `release=` (the mouse), and `voice=<rec|transcribing|offer|downloading|error:…>`
 //! (the voice typing look, with a made-up waveform).
 
 use std::time::Duration;
@@ -47,7 +47,7 @@ impl ChatView {
                         .await;
                     now = at;
                 }
-                if let Some(e) = file_drop(&cmd) {
+                if let Some(e) = pointer(&cmd) {
                     let _ = cx.update(move |window, cx| window.dispatch_event(e, cx));
                     continue;
                 }
@@ -136,6 +136,8 @@ impl ChatView {
                 }
             }
             // The last turn's View diff: the Changes panel on Last turn.
+            // The window's close button.
+            "close-window" => window.remove_window(),
             // The account chip's "Continue as…": `continue=<account id>`.
             "continue" => cx.emit(super::ChatViewEvent::ContinueAs(arg.clone())),
             // A file named in the chat, clicked: `openfile=src/a.rs:12`.
@@ -178,8 +180,9 @@ impl ChatView {
     }
 }
 
-/// `drag=<x>,<y>,<path>` (the file enters the window and moves there) or `drop=<x>,<y>`.
-fn file_drop(cmd: &str) -> Option<PlatformInput> {
+/// `drag=<x>,<y>,<path>` (the file enters the window and moves there) or `drop=<x>,<y>`; the
+/// mouse as `press=<x>,<y>` (`rpress`: the right button), `move=` with it held, `release=`.
+fn pointer(cmd: &str) -> Option<PlatformInput> {
     let (name, arg) = cmd.split_once('=')?;
     let mut parts = arg.splitn(3, ',');
     let x: f32 = parts.next()?.trim().parse().ok()?;
@@ -194,6 +197,27 @@ fn file_drop(cmd: &str) -> Option<PlatformInput> {
             }))
         }
         "drop" => Some(PlatformInput::FileDrop(FileDropEvent::Submit { position })),
+        "press" | "rpress" => Some(PlatformInput::MouseDown(MouseDownEvent {
+            button: if name == "press" {
+                MouseButton::Left
+            } else {
+                MouseButton::Right
+            },
+            position,
+            click_count: 1,
+            ..Default::default()
+        })),
+        "move" => Some(PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: Some(MouseButton::Left),
+            ..Default::default()
+        })),
+        "release" => Some(PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            click_count: 1,
+            ..Default::default()
+        })),
         _ => None,
     }
 }
