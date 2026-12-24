@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::chats::{ChatSinks, NoHost};
 use super::protocol::*;
 
 /// What the host tells the window, delivered from the reader thread.
@@ -66,6 +67,8 @@ pub struct HostConnection {
     pending: Pending,
     next_id: AtomicU64,
     closed: Arc<AtomicBool>,
+    /// The chats shown over this connection (ADR 0006).
+    pub(super) chats: Arc<ChatSinks>,
     pub welcome: Welcome,
 }
 
@@ -92,9 +95,10 @@ impl HostConnection {
             .map_err(|e| e.to_string())?;
         let pending: Pending = Arc::default();
         let closed = Arc::new(AtomicBool::new(false));
+        let chats: Arc<ChatSinks> = Arc::default();
         let (welcome_tx, welcome_rx) = mpsc::channel::<Result<Welcome, String>>();
         {
-            let (pending, closed) = (pending.clone(), closed.clone());
+            let (pending, closed, chats) = (pending.clone(), closed.clone(), chats.clone());
             std::thread::Builder::new()
                 .name("host-reader".into())
                 .spawn(move || {
@@ -114,6 +118,9 @@ impl HostConnection {
                             break;
                         }
                         for line in lines {
+                            if welcomed && chats.take(&line) {
+                                continue;
+                            }
                             let frame = parse_host_frame(&line);
                             if !welcomed {
                                 let result = match frame {
@@ -156,6 +163,7 @@ impl HostConnection {
                     for (_, done) in pending.lock().unwrap().drain() {
                         let _ = done.send(Reply::closed());
                     }
+                    chats.lost();
                     if welcomed {
                         on_close();
                     } else {
@@ -174,6 +182,7 @@ impl HostConnection {
             pending,
             next_id: AtomicU64::new(1),
             closed,
+            chats,
             welcome,
         })
     }
@@ -184,6 +193,15 @@ impl HostConnection {
 
     /// Sends a request built around its id and waits for the reply.
     pub fn request(&self, frame: impl FnOnce(u64) -> ClientFrame) -> Reply {
+        self.request_line(|id| frame(id).encode())
+    }
+
+    /// The same for a frame made as JSON (chats.rs).
+    pub(super) fn ask(&self, frame: impl FnOnce(u64) -> Value) -> Reply {
+        self.request_line(|id| format!("{}\n", frame(id)))
+    }
+
+    fn request_line(&self, line: impl FnOnce(u64) -> String) -> Reply {
         if self.is_closed() {
             return Reply::closed();
         }
@@ -194,7 +212,7 @@ impl HostConnection {
             .writer
             .lock()
             .unwrap()
-            .write_all(frame(id).encode().as_bytes())
+            .write_all(line(id).as_bytes())
             .is_err()
         {
             self.pending.lock().unwrap().remove(&id);
@@ -204,12 +222,16 @@ impl HostConnection {
     }
 
     pub fn send(&self, frame: &ClientFrame) {
+        self.send_line(&frame.encode());
+    }
+
+    pub(super) fn tell(&self, frame: &Value) {
+        self.send_line(&format!("{frame}\n"));
+    }
+
+    fn send_line(&self, line: &str) {
         if !self.is_closed() {
-            let _ = self
-                .writer
-                .lock()
-                .unwrap()
-                .write_all(frame.encode().as_bytes());
+            let _ = self.writer.lock().unwrap().write_all(line.as_bytes());
         }
     }
 
@@ -251,6 +273,7 @@ pub struct PaneHost {
     cli_access: AtomicBool,
     /// Serializes connecting, so two panes starting at once don't start two hosts.
     opening: Mutex<()>,
+    pub(super) no_host: NoHost,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -259,7 +282,7 @@ pub struct AttachResult {
     pub exit: Option<PaneExit>,
 }
 
-fn live_count(reply: &Reply) -> usize {
+pub(super) fn live_count(reply: &Reply) -> usize {
     reply
         .0
         .get("panes")
@@ -279,10 +302,11 @@ impl PaneHost {
             mine: Arc::default(),
             cli_access: AtomicBool::new(false),
             opening: Mutex::new(()),
+            no_host: NoHost::default(),
         })
     }
 
-    fn live(&self) -> Option<Arc<HostConnection>> {
+    pub(super) fn live(&self) -> Option<Arc<HostConnection>> {
         self.conn.lock().unwrap().clone().filter(|c| !c.is_closed())
     }
 
@@ -465,16 +489,32 @@ impl PaneHost {
 
     /// Connects to a running host without starting one.
     fn existing(self: &Arc<Self>) -> Option<Arc<HostConnection>> {
-        if let Some(c) = self.live() {
-            return Some(c);
-        }
-        let _guard = self.opening.lock().unwrap();
-        self.dial()
-            .ok()
-            .inspect(|c| *self.conn.lock().unwrap() = Some(c.clone()))
+        self.existing_or_why().ok()
     }
 
-    fn connection(self: &Arc<Self>) -> Result<Arc<HostConnection>, String> {
+    /// The same; the error is Some when a host runs that is left alone, and why.
+    pub(super) fn existing_or_why(
+        self: &Arc<Self>,
+    ) -> Result<Arc<HostConnection>, Option<String>> {
+        if let Some(c) = self.live() {
+            return Ok(c);
+        }
+        let _guard = self.opening.lock().unwrap();
+        // Another thread may have joined it meanwhile: its chats are on that connection.
+        if let Some(c) = self.live() {
+            return Ok(c);
+        }
+        match self.dial() {
+            Ok(c) => {
+                *self.conn.lock().unwrap() = Some(c.clone());
+                Ok(c)
+            }
+            Err(DialError::Kept(why)) => Err(Some(why)),
+            Err(DialError::Other(_)) => Err(None),
+        }
+    }
+
+    pub(super) fn connection(self: &Arc<Self>) -> Result<Arc<HostConnection>, String> {
         if let Some(c) = self.live() {
             return Ok(c);
         }
@@ -569,7 +609,7 @@ impl PaneHost {
             self.deps.hello_timeout,
         )
         .map_err(DialError::Other)?;
-        if conn.welcome.protocol != PROTOCOL_VERSION {
+        if !self.speaks(&conn, quiet) {
             if quiet {
                 conn.close();
                 return Err(DialError::Other("another version's host".into()));
@@ -580,6 +620,19 @@ impl PaneHost {
             cli_access: self.cli_access.load(Ordering::Relaxed),
         });
         Ok(Arc::new(conn))
+    }
+
+    /// Whether this app works with the host: one of its own version, or an older one whose panes
+    /// it knows. That one is kept while it runs any (chats then run in the app, ADR 0006), and
+    /// replaced when it doesn't.
+    fn speaks(&self, conn: &HostConnection, quiet: bool) -> bool {
+        match conn.welcome.protocol {
+            PROTOCOL_VERSION => true,
+            PANES_PROTOCOL => {
+                quiet || live_count(&conn.request(|id| ClientFrame::List { id })) > 0
+            }
+            _ => false,
+        }
     }
 
     fn mismatch(&self, conn: HostConnection) -> DialError {
@@ -707,6 +760,11 @@ mod tests {
 
     /// A fake host on one end of a socket pair: welcomes, then answers by request type.
     fn fake_host(protocol: i64) -> (Reader, Writer) {
+        fake_host_running(protocol, "")
+    }
+
+    /// The same with `panes` in its list.
+    fn fake_host_running(protocol: i64, panes: &'static str) -> (Reader, Writer) {
         let (client, server) = UnixStream::pair().unwrap();
         std::thread::spawn(move || {
             let mut out = server.try_clone().unwrap();
@@ -723,7 +781,7 @@ mod tests {
                         p = v["paneId"].as_str().unwrap(),
                         id = v["id"]
                     ),
-                    "list" => format!("{{\"t\":\"reply\",\"id\":{},\"reply\":{{\"ok\":true,\"panes\":[]}}}}", v["id"]),
+                    "list" => format!("{{\"t\":\"reply\",\"id\":{},\"reply\":{{\"ok\":true,\"panes\":[{panes}]}}}}", v["id"]),
                     "write" => format!("{{\"t\":\"data\",\"paneId\":\"{}\",\"data\":\"echo:{}\"}}", v["paneId"].as_str().unwrap(), v["data"].as_str().unwrap()),
                     "shutdown" => break,
                     _ => continue,
@@ -751,7 +809,7 @@ mod tests {
     #[test]
     fn attach_replays_then_streams() {
         let events = Arc::new(Mutex::new(Vec::new()));
-        let host = host_with(1, events.clone());
+        let host = host_with(PROTOCOL_VERSION, events.clone());
         let r = host.attach("p1", 80, 24).unwrap();
         assert_eq!(r, AttachResult { pid: 7, exit: None });
         host.write("p1", "ls");
@@ -779,7 +837,7 @@ mod tests {
     #[test]
     fn host_going_away_exits_my_panes() {
         let events = Arc::new(Mutex::new(Vec::new()));
-        let host = host_with(1, events.clone());
+        let host = host_with(PROTOCOL_VERSION, events.clone());
         host.attach("p1", 80, 24).unwrap();
         host.stop_all();
         host.attach("p2", 80, 24);
@@ -818,9 +876,49 @@ mod tests {
         assert_eq!(asks.load(Ordering::Relaxed), 0);
         assert!(host.live().is_none());
         // This version's host is joined and listed.
-        let same = host_with(1, Arc::new(Mutex::new(Vec::new())));
+        let same = host_with(PROTOCOL_VERSION, Arc::new(Mutex::new(Vec::new())));
         assert!(same.list_existing().is_empty());
         assert!(same.live().is_some());
+    }
+
+    /// Protocol 1 (before chats, ADR 0006): its terminals go on being used; chats are told that
+    /// this host can't have them. With nothing in it, it makes way.
+    #[test]
+    fn a_host_from_before_chats_is_used_while_it_runs_panes() {
+        use super::super::chats::{ChatOpen, ChatRefused};
+        let host = |panes: &'static str| {
+            PaneHost::new(PaneHostDeps {
+                connect: Box::new(move || Ok(fake_host_running(1, panes))),
+                start: Box::new(|| Ok(())),
+                read_token: Box::new(|| Ok("tok\n".into())),
+                app_version: "2.0.0".into(),
+                on_event: Arc::new(|_| {}),
+                on_mismatch: Box::new(|_, _| panic!("asked")),
+                start_timeout: Duration::from_millis(300),
+                hello_timeout: Duration::from_secs(2),
+            })
+        };
+        let old = host(r#"{"paneId":"p1","pid":7,"exit":null,"state":"running"}"#);
+        assert!(old.attach("p1", 80, 24).is_some());
+        assert_eq!(old.live_count(), 1);
+        let chat = ChatOpen {
+            chat: "c1".into(),
+            pane_id: "p2".into(),
+            file: "/bin/true".into(),
+            args: vec![],
+            cwd: "/".into(),
+            env: Default::default(),
+        };
+        let r = old.chat_open(&chat, Arc::new(|_| {}));
+        assert!(matches!(r, Err(ChatRefused::NoHost(_))), "{r:?}");
+        let r = old.chat_attach("c1", 1, Arc::new(|_| {}));
+        assert_eq!(r, Err(ChatRefused::Missing));
+        assert!(old.live().is_some());
+
+        assert_eq!(
+            host("").connect().unwrap_err(),
+            "Stopped an older background host."
+        );
     }
 
     #[test]

@@ -233,10 +233,11 @@ pub fn pane_host(user_data: &Path, router: Arc<Router>) -> (Arc<PaneHost>, HostP
         wraithgrid_core::host::start::stable_host_binary(&b, appdir.as_deref(), &cache, APP_VERSION)
     });
     let (connect_paths, start_paths, token_paths) = (paths.clone(), paths.clone(), paths.clone());
+    let chat_logs = user_data.join("run").join("chat-logs");
     let host = PaneHost::new(PaneHostDeps {
         connect: Box::new(move || connect_socket(&connect_paths.socket)),
         start: Box::new(move || {
-            start_host_process(&start_paths, APP_VERSION, bin.as_deref(), &home_dir())
+            start_host_process(&start_paths, &chat_logs, APP_VERSION, bin.as_deref(), &home_dir())
         }),
         read_token: Box::new(move || std::fs::read_to_string(&token_paths.token)),
         app_version: APP_VERSION.into(),
