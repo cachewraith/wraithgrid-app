@@ -283,8 +283,7 @@ impl ChatView {
         self.waiting.hold();
         if self.thread.busy || !self.thread.background.is_empty() {
             self.thread.settle(CUT_OFF, now_ms());
-            self.thread.items =
-                super::settle_approvals(std::mem::take(&mut self.thread.items));
+            self.thread.items = super::settle_approvals(std::mem::take(&mut self.thread.items));
         }
         cx.emit(ChatViewEvent::Status(self.thread.status()));
     }
@@ -492,5 +491,48 @@ impl ChatView {
     pub(super) fn exit_is_no_start(&self, e: &ChatEvent) -> bool {
         matches!(e, ChatEvent::Exit { .. })
             && self.session.as_ref().is_some_and(|s| s.failed_to_start())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Hosted, Restored, Unsent, WaitQueue};
+
+    fn unsent(text: &str) -> Unsent {
+        Unsent {
+            text: text.into(),
+            ..Unsent::default()
+        }
+    }
+
+    #[test]
+    fn waiting_messages_go_on_their_own_only_when_the_cli_is_still_there() {
+        for (live, held) in [
+            (Some(serde_json::json!({ "chat": "c" })), false),
+            (None, true),
+        ] {
+            let mut waiting = WaitQueue::default();
+            let back = Restored {
+                session: live.clone(),
+                unsent: vec![unsent("a")],
+            };
+            assert_eq!(Hosted::restored(back, &mut waiting).live, live);
+            assert_eq!(waiting.unsent()[0].held, held);
+        }
+    }
+
+    #[test]
+    fn a_message_is_on_its_way_until_the_session_has_it() {
+        let mut h = Hosted::default();
+        h.on_way("u-1", "one", &["a.rs".into()]);
+        h.on_way("u-2", "two", &[]);
+        h.stored("u-1", &["/i.png".into()]);
+        assert_eq!(h.on_way[0].images, ["/i.png"]);
+        h.arrived("u-1");
+        assert_eq!(h.on_way.len(), 1);
+        assert_eq!(h.last_sent.as_ref().unwrap().files, ["a.rs"]);
+        // Known by its row: not sent again by a second word of it.
+        h.arrived("u-1");
+        assert_eq!(h.on_way[0].id.as_deref(), Some("u-2"));
     }
 }

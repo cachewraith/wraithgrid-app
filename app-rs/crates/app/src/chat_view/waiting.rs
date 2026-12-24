@@ -58,7 +58,12 @@ impl WaitQueue {
 
     /// For the saved view: another window shows them again.
     pub fn unsent(&self) -> Vec<Unsent> {
-        let saved = |w: &Waiting| w.images.iter().filter_map(|(i, _)| i.path.clone()).collect();
+        let saved = |w: &Waiting| {
+            w.images
+                .iter()
+                .filter_map(|(i, _)| i.path.clone())
+                .collect()
+        };
         self.items
             .iter()
             .map(|w| Unsent {
@@ -377,5 +382,24 @@ mod tests {
         hear(&mut q, &mut t, refused);
         assert_eq!(hear(&mut q, &mut t, IDLE), None);
         assert_eq!(q.items.len(), 1);
+    }
+
+    #[test]
+    fn what_waits_is_the_same_in_another_window_and_the_users_when_an_image_is_gone() {
+        use wraithgrid_chat::live::Unsent;
+        let mut q = WaitQueue::default();
+        q.push("a".into(), Vec::new(), vec!["x.rs".into()]);
+        q.hold();
+        push(&mut q, "b");
+        let mut back = WaitQueue::default();
+        q.unsent().into_iter().for_each(|u| back.restore(u));
+        assert_eq!(back.unsent(), q.unsent());
+        assert_eq!(back.next_for(&ChatThread::new()), Some(2));
+        back.restore(Unsent {
+            text: "see this".into(),
+            images: vec!["/nowhere/x.png".into()],
+            ..Unsent::default()
+        });
+        assert!(back.items[2].held && !back.items[1].held);
     }
 }

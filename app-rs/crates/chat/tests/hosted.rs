@@ -499,6 +499,8 @@ while IFS= read -r l; do
     *'run it'*)
       say '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"ls"}}]}}'
       say '{"type":"control_request","request_id":"rq1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"permission_suggestions":[],"tool_use_id":"tu1"}}' ;;
+    *limit*) text started; until [ -e "$1" ]; do sleep 0.02; done
+      say '{"type":"result","subtype":"success","is_error":true,"result":"You have hit your session limit"}' ;;
     *slow*) text started; until [ -e "$1" ]; do sleep 0.02; done; text finished; result ;;
     *bye*) text leaving; echo 'Error: gone' >&2; exit 4 ;;
     *'"type":"user"'*) n=$((n+1)); text "answer$n"; result ;;
@@ -749,6 +751,56 @@ fn a_stop_ends_it_in_the_host_and_a_dropped_window_does_not() {
     // Quiet, as a stop is; and nothing of it is saved.
     assert!(w.session.take(10).events.is_empty());
     assert!(w.session.checkpoint().live.is_none());
+}
+
+#[test]
+fn a_limit_reached_with_no_window_is_heard_on_open_and_the_chat_goes_on_as_another_account() {
+    let f = Fake::new("switch");
+    let mut w = f.open();
+    let old = w.session.pid() as i32;
+    w.act(Act::Send("limit it"));
+    w.until("the start", |e| matches!(e, ChatEvent::Text { .. }));
+    w.save();
+    w.crash(&f.server);
+    f.go();
+    std::thread::sleep(Duration::from_millis(200));
+
+    // The failed turn comes with why: what the window decides on switching by.
+    let mut w = f.reopen();
+    let mut failed = None;
+    until("the failed turn", || {
+        for (e, at) in w.session.take(100).events {
+            w.thread.update(&e, at);
+            if let ChatEvent::TurnEnd { error, .. } = e {
+                failed = error;
+            }
+        }
+        failed.is_some().then_some(())
+    });
+    assert!(failed.unwrap().contains("session limit"));
+
+    // "Continue as": the old CLI ends, the view says nothing of it, and the other account's
+    // takes the conversation on under the same pane.
+    w.session.stop();
+    w.save();
+    assert!(!std::fs::read_to_string(&w.file)
+        .unwrap()
+        .contains("\"live\":"));
+    let mut next = Window::open("claude", &f.server, f.launch(), &f.tmp.0);
+    next.thread = w.thread.clone();
+    next.until("its name", |e| matches!(e, ChatEvent::Session { .. }));
+    next.act(Act::Send("hi again"));
+    next.until("the answer", idle);
+    assert_eq!(
+        texts(&next.thread),
+        ["limit it", "started", "hi again", "answer1"]
+    );
+    // SAFETY: signal 0 only asks whether the process is there.
+    until("the old CLI to end", || {
+        (unsafe { libc::kill(old, 0) } != 0).then_some(())
+    });
+    assert_eq!(f.server.chats.list().len(), 1);
+    next.session.stop();
 }
 
 #[test]

@@ -25,7 +25,10 @@ impl Shell {
 
     /// Those of them that end when this app does, whatever the user chooses.
     pub(super) fn agents_tied(&self, cx: &App) -> usize {
-        self.chats.values().map(|c| c.read(cx).tied_to_app(cx)).sum()
+        self.chats
+            .values()
+            .map(|c| c.read(cx).tied_to_app(cx))
+            .sum()
     }
 
     /// At launch: the chats that went on without a window get their views, so their turns' ends,

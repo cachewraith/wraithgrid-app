@@ -274,6 +274,8 @@ pub struct PaneHost {
     /// Serializes connecting, so two panes starting at once don't start two hosts.
     opening: Mutex<()>,
     pub(super) no_host: NoHost,
+    /// The older host that was told to make way (its pid).
+    stopped: Mutex<Option<i64>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -303,6 +305,7 @@ impl PaneHost {
             cli_access: AtomicBool::new(false),
             opening: Mutex::new(()),
             no_host: NoHost::default(),
+            stopped: Mutex::default(),
         })
     }
 
@@ -622,11 +625,17 @@ impl PaneHost {
 
     /// Whether this app works with the host: one of its own version, or an older one whose panes
     /// it knows. That one is kept while it runs any (chats then run in the app, ADR 0006), and
-    /// replaced when it doesn't.
+    /// replaced when it doesn't; when the start brings an older one again (a machine that has no
+    /// newer), that is the one there is.
     fn speaks(&self, conn: &HostConnection, quiet: bool) -> bool {
         match conn.welcome.protocol {
             PROTOCOL_VERSION => true,
-            PANES_PROTOCOL => quiet || live_count(&conn.request(|id| ClientFrame::List { id })) > 0,
+            PANES_PROTOCOL => {
+                let again = |stopped: Option<i64>| stopped.is_some_and(|p| p != conn.welcome.pid);
+                quiet
+                    || again(*self.stopped.lock().unwrap())
+                    || live_count(&conn.request(|id| ClientFrame::List { id })) > 0
+            }
             _ => false,
         }
     }
@@ -646,6 +655,7 @@ impl PaneHost {
                 conn.welcome.app_version
             ));
         }
+        *self.stopped.lock().unwrap() = Some(conn.welcome.pid);
         conn.request(|id| ClientFrame::Shutdown { id, exit: true });
         // open() starts a new one.
         DialError::Other("Stopped an older background host.".into())
@@ -761,6 +771,10 @@ mod tests {
 
     /// The same with `panes` in its list.
     fn fake_host_running(protocol: i64, panes: &'static str) -> (Reader, Writer) {
+        fake_host_as(42, protocol, panes)
+    }
+
+    fn fake_host_as(pid: i64, protocol: i64, panes: &'static str) -> (Reader, Writer) {
         let (client, server) = UnixStream::pair().unwrap();
         std::thread::spawn(move || {
             let mut out = server.try_clone().unwrap();
@@ -770,7 +784,7 @@ mod tests {
                 let reply = match v["t"].as_str().unwrap() {
                     "hello" => {
                         assert_eq!(v["token"], "tok");
-                        format!("{{\"t\":\"welcome\",\"protocol\":{protocol},\"appVersion\":\"9.9.9\",\"pid\":42}}")
+                        format!("{{\"t\":\"welcome\",\"protocol\":{protocol},\"appVersion\":\"9.9.9\",\"pid\":{pid}}}")
                     }
                     "attach" => format!(
                         "{{\"t\":\"data\",\"paneId\":\"{p}\",\"data\":\"screen\",\"replay\":true}}\n{{\"t\":\"reply\",\"id\":{id},\"reply\":{{\"ok\":true,\"pid\":7,\"attached\":true,\"exit\":null}}}}",
@@ -915,6 +929,29 @@ mod tests {
             host("").connect().unwrap_err(),
             "Stopped an older background host."
         );
+    }
+
+    /// A machine with only an older Wraithgrid on it: its terminals work as before.
+    #[test]
+    fn a_host_from_before_chats_that_comes_back_after_a_start_is_used() {
+        use std::sync::atomic::AtomicI64;
+        let dials = AtomicI64::new(0);
+        let host = PaneHost::new(PaneHostDeps {
+            connect: Box::new(move || {
+                let pid = 1 + dials.fetch_add(1, Ordering::Relaxed) / 2;
+                Ok(fake_host_as(pid, 1, ""))
+            }),
+            start: Box::new(|| Ok(())),
+            read_token: Box::new(|| Ok("tok\n".into())),
+            app_version: "2.0.0".into(),
+            on_event: Arc::new(|_| {}),
+            on_mismatch: Box::new(|_, _| panic!("asked")),
+            start_timeout: Duration::from_secs(5),
+            hello_timeout: Duration::from_secs(2),
+        });
+        // The first two dials meet the one that was told to stop.
+        host.connect().unwrap();
+        assert_eq!(host.live().unwrap().welcome.pid, 2);
     }
 
     #[test]

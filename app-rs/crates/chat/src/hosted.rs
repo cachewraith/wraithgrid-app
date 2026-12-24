@@ -458,9 +458,8 @@ fn run_here(
     let Some(fold) = s.fold.take() else { return };
     let mut waits = Vec::new();
     for c in rx.try_iter() {
-        match c {
-            Cmd::Drained(tx) => waits.push(tx),
-            _ => {}
+        if let Cmd::Drained(tx) = c {
+            waits.push(tx);
         }
     }
     let lines: Vec<String> = fold.out.into_iter().filter_map(|(_, l)| l).collect();
