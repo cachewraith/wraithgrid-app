@@ -493,9 +493,7 @@ impl PaneHost {
     }
 
     /// The same; the error is Some when a host runs that is left alone, and why.
-    pub(super) fn existing_or_why(
-        self: &Arc<Self>,
-    ) -> Result<Arc<HostConnection>, Option<String>> {
+    pub(super) fn existing_or_why(self: &Arc<Self>) -> Result<Arc<HostConnection>, Option<String>> {
         if let Some(c) = self.live() {
             return Ok(c);
         }
@@ -628,9 +626,7 @@ impl PaneHost {
     fn speaks(&self, conn: &HostConnection, quiet: bool) -> bool {
         match conn.welcome.protocol {
             PROTOCOL_VERSION => true,
-            PANES_PROTOCOL => {
-                quiet || live_count(&conn.request(|id| ClientFrame::List { id })) > 0
-            }
+            PANES_PROTOCOL => quiet || live_count(&conn.request(|id| ClientFrame::List { id })) > 0,
             _ => false,
         }
     }

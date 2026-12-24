@@ -99,6 +99,13 @@ pub trait ChatAdapter: Send {
         None
     }
 
+    /// All it knows of the running process, for the saved view (ADR 0006): a CLI in the
+    /// background host is listened to again by another Wraithgrid. Only what was decoded or sent
+    /// may change it, so the same lines after a restore mean the same.
+    fn save(&self) -> Value;
+    /// Goes on from [`ChatAdapter::save`]'s value; false when it isn't one.
+    fn restore(&mut self, saved: &Value) -> bool;
+
     /// One raw output line: trimmed, parsed, decoded. A line that is not JSON is a stray log
     /// line and means nothing.
     fn decode_line(&mut self, line: &str) -> Decoded {

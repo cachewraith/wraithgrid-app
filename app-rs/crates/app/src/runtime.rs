@@ -237,7 +237,13 @@ pub fn pane_host(user_data: &Path, router: Arc<Router>) -> (Arc<PaneHost>, HostP
     let host = PaneHost::new(PaneHostDeps {
         connect: Box::new(move || connect_socket(&connect_paths.socket)),
         start: Box::new(move || {
-            start_host_process(&start_paths, &chat_logs, APP_VERSION, bin.as_deref(), &home_dir())
+            start_host_process(
+                &start_paths,
+                &chat_logs,
+                APP_VERSION,
+                bin.as_deref(),
+                &home_dir(),
+            )
         }),
         read_token: Box::new(move || std::fs::read_to_string(&token_paths.token)),
         app_version: APP_VERSION.into(),

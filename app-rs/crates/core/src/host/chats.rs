@@ -23,16 +23,9 @@ const NO_HOST_FOR: Duration = Duration::from_secs(30);
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChatMsg {
     /// The answer to an attach: the last input the CLI got and the newest line there is.
-    Attached {
-        input: u64,
-        last: u64,
-    },
+    Attached { input: u64, last: u64 },
     /// Line `n` of the CLI's output, which came at `at` (ms).
-    Line {
-        n: u64,
-        at: i64,
-        text: String,
-    },
+    Line { n: u64, at: i64, text: String },
     /// The CLI ended; numbered like a line, and the last one.
     Exit {
         n: u64,
@@ -42,9 +35,7 @@ pub enum ChatMsg {
         stderr: String,
     },
     /// Stopped with its tools, or (`taken`) another window shows it now.
-    Ended {
-        taken: bool,
-    },
+    Ended { taken: bool },
     /// The connection is gone, and maybe the host.
     Lost,
 }
@@ -278,8 +269,10 @@ impl PaneHost {
         let Some(c) = self.live() else { return };
         let all = parts(line);
         for (i, part) in all.iter().enumerate() {
-            c.tell(&json!({ "t": "chatInput", "chat": chat, "s": s, "part": part,
-                "end": i + 1 == all.len() }));
+            c.tell(
+                &json!({ "t": "chatInput", "chat": chat, "s": s, "part": part,
+                "end": i + 1 == all.len() }),
+            );
         }
     }
 
@@ -291,11 +284,13 @@ impl PaneHost {
     }
 
     /// Stops a chat's CLI, with `tree` everything it started too. Joins a host that runs, never
-    /// starts one.
-    pub fn chat_kill(self: &Arc<Self>, chat: &str, tree: bool) {
-        if let Ok(c) = self.existing_or_why() {
-            c.tell(&json!({ "t": "chatKill", "chat": chat, "tree": tree }));
-        }
+    /// starts one: false when there is none.
+    pub fn chat_kill(self: &Arc<Self>, chat: &str, tree: bool) -> bool {
+        let Ok(c) = self.existing_or_why() else {
+            return false;
+        };
+        c.tell(&json!({ "t": "chatKill", "chat": chat, "tree": tree }));
+        true
     }
 
     /// Stops the chats the host has for a pane that is gone.

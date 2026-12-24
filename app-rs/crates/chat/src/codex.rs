@@ -5,10 +5,12 @@
 //! decision). Shapes checked against real output (tests/fixtures/codex-chat.ndjson). Model,
 //! effort and mode go with each `turn/start`, so they switch without a restart.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::adapter::{ArgsOptions, ChatAdapter, Decoded};
@@ -113,7 +115,7 @@ pub fn parse_codex_models(result: &Value) -> Vec<ChatModel> {
 }
 
 /// A skill codex found (`skills/list`), for the chat box's `$` menu and the turn's input.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CodexSkill {
     pub name: String,
     pub path: String,
@@ -207,7 +209,7 @@ fn limits_of(snapshot: &Value) -> Option<ChatEvent> {
 }
 
 /// codex's token counts (`thread/tokenUsage/updated`); input includes the cached part.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 struct CodexTokens {
     input: u64,
     cached: u64,
@@ -363,7 +365,7 @@ fn result_of(item: &Value) -> (String, bool) {
 
 /// How the chat was started; model and mode change as the user picks them (they go with the
 /// next turn).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Start {
     session_id: Option<String>,
     continue_last: bool,
@@ -376,16 +378,19 @@ struct Start {
 }
 
 /// An approval codex waits on: its request id and method.
+#[derive(Serialize, Deserialize)]
 struct PendingRequest {
     id: Value,
     method: String,
 }
 
 /// The codex adapter for one process.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 pub struct CodexAdapter {
     seq: u64,
     /// What our requests were, by id, for their answers.
-    asked: HashMap<u64, &'static str>,
+    asked: HashMap<u64, Cow<'static, str>>,
     start: Start,
     thread: Option<String>,
     /// The running turn (for interrupt), and messages added to it while it ran.
@@ -448,7 +453,7 @@ impl CodexAdapter {
     /// A request of ours, remembered by id for its answer.
     fn request(&mut self, method: &'static str, params: Value) -> Value {
         self.seq += 1;
-        self.asked.insert(self.seq, method);
+        self.asked.insert(self.seq, method.into());
         json!({ "jsonrpc": "2.0", "id": self.seq, "method": method, "params": params })
     }
 
@@ -508,7 +513,8 @@ impl CodexAdapter {
         let what = get(msg, "id")
             .as_u64()
             .and_then(|id| self.asked.remove(&id))
-            .unwrap_or("");
+            .unwrap_or_default();
+        let what = &*what;
         let r = get(msg, "result");
         let error = get(msg, "error");
         if error.is_object() {
@@ -992,5 +998,13 @@ impl ChatAdapter for CodexAdapter {
             self.notification(&method, msg, &mut out);
         }
         out
+    }
+
+    fn save(&self) -> Value {
+        serde_json::to_value(self).unwrap_or_default()
+    }
+
+    fn restore(&mut self, saved: &Value) -> bool {
+        Self::deserialize(saved).map(|a| *self = a).is_ok()
     }
 }
