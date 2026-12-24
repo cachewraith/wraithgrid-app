@@ -26,13 +26,17 @@ wraithgrid-cloud = { path = "../cloud" }
 wraithgrid-core = { path = "../core" }
 wraithgrid-docs = { path = "../docs" }
 wraithgrid-chat = { path = "../chat" }
+wraithgrid-files = { path = "../files" }
 wraithgrid-git = { path = "../git" }
+wraithgrid-i18n = { path = "../i18n" }
 wraithgrid-mods = { path = "../mods" }
 wraithgrid-process = { path = "../process" }
 wraithgrid-relay = { path = "../relay" }
 wraithgrid-voice = { path = "../voice" }
 wraithgrid-remote = { path = "../remote" }
 wraithgrid-schedule = { path = "../schedule" }
+wraithgrid-team = { path = "../team" }
+wraithgrid-tasks = { path = "../tasks" }
 wraithgrid-themes = { path = "../themes" }
 wraithgrid-usage = { path = "../usage" }
 wry = { package = "lb-wry", version = "=0.53.3" }
@@ -42,6 +46,8 @@ tungstenite = { version = "=0.30.0", default-features = false, features = ["hand
 [dev-dependencies]
 # The icon test parses every icon as GPUI will (already in the lock through GPUI).
 usvg = "=0.46.0"
+# The letters the bundled fonts have (already in the lock through GPUI).
+ttf-parser = "=0.25.1"
 
 # Windows icon resource (build.rs); already in the lock file through GPUI's manifest.
 [build-dependencies]
@@ -63,19 +69,23 @@ png = "=0.17.16"
 objc2 = "=0.6.5"
 raw-window-handle = "=0.6.2"
 block2 = "=0.6.2"
-objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "objc2-app-kit", "block2", "WKWebView", "WKSnapshotConfiguration"] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "objc2-app-kit", "block2", "WKWebView", "WKSnapshotConfiguration", "WKContentWorld", "WKFrameInfo"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString"] }
 
 # The preview's screenshot (#230): WebView2's CapturePreview into an in-memory stream, through
 # the crates (and versions) wry itself uses.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.38.2"
-windows = { version = "=0.61.3", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "=0.61.3", features = ["Win32_System_Com", "Win32_System_Console", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The preview's screenshot for Annotate (#195): the system webview wry builds on.
 webkit2gtk = "=2.0.1"
+# The agent tools' script answers (#281), and the preview's own window on Wayland: the crates
+# (and versions) wry itself uses.
+javascriptcore-rs = "=1.1.2"
+gtk = "=0.18.2"
 cairo-rs = { version = "=0.18.5", features = ["png"] }
 gio = "=0.18.4"
 # The tray icon (StatusNotifierItem over D-Bus), as Electron's Linux tray.

@@ -251,7 +251,7 @@ esac
         fs::write(ghdir.join("no-pr"), "").unwrap();
         assert_eq!(pr_view(&w.git, &gh, &w.dir).unwrap().pr, None);
 
-        let list = issue_list(&w.git, &gh, &w.dir, false).unwrap();
+        let list = issue_list(&w.git, &gh, &w.dir, false, false).unwrap();
         assert_eq!(list.issues[0].title, "Bug");
         assert!(args(&ghdir).contains(&"--state=open".to_string()));
         let one = issue_view(&w.git, &gh, &w.dir, 3).unwrap();
@@ -260,7 +260,7 @@ esac
 
         fs::write(ghdir.join("signed-out"), "").unwrap();
         assert_eq!(
-            issue_list(&w.git, &gh, &w.dir, false).unwrap().gh,
+            issue_list(&w.git, &gh, &w.dir, false, false).unwrap().gh,
             GhState::SignedOut
         );
         assert!(issue_view(&w.git, &gh, &w.dir, 3).is_err());

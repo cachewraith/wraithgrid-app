@@ -490,12 +490,12 @@ impl ChatView {
         usize::from(self.works()) + usize::from(side)
     }
 
-    /// How many of this chat's running CLIs are children of this process and end with it: its
-    /// own when no host can run it, and its side chat's.
-    pub fn tied_to_app(&self, cx: &App) -> usize {
+    /// Which of this chat's running CLIs are children of this process and end with it: its own
+    /// when no host can run it, and its side chat's.
+    pub fn tied_to_app(&self, cx: &App) -> (bool, bool) {
         let own = self.session.as_ref().is_some_and(|s| !s.is_hosted()) && self.works();
         let side = (self.side.as_ref()).is_some_and(|(s, _)| s.read(cx).works());
-        usize::from(own) + usize::from(side)
+        (own, side)
     }
 
     /// The app quits. `keep`: a chat that works stays in the host as it is, on disk too; an idle

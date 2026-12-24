@@ -230,7 +230,7 @@ impl ChatSession {
     ) -> Result<ChatSession, StartError> {
         validate(&launch.options)?;
         let args = launch.command_args(&mut *adapter);
-        let env = launch.env_for(&*adapter);
+        let env = launch.env_for(&mut *adapter);
         let hello = adapter.hello();
         let list = adapter.list_models();
         let (tx, rx) = mpsc::channel();
@@ -318,7 +318,7 @@ impl ChatSession {
         (state.turns, state.queue, state.fold) = (turns, queue, Some(fold));
         let shared = Shared::new(state, Sink::Queue(Box::new(wake)), launch);
         if let (Some(list), Some(launch)) = (list, launch) {
-            let env = launch.env_for(&*shared.lock().adapter);
+            let env = launch.env_for(&mut *shared.lock().adapter);
             list_later(&shared, list, launch, env);
         }
         let me = Arc::downgrade(&shared);
@@ -436,7 +436,8 @@ impl ChatSession {
     /// The host has no such chat, and what the user said last may never have got to its CLI.
     pub fn may_have_missed(&self) -> bool {
         let s = self.shared.lock();
-        (s.fold.as_ref()).is_some_and(|f| f.phase == Phase::Gone && !f.out.is_empty())
+        let unsent = |f: &Fold| !f.out.is_empty() || s.adapter.holds_message();
+        (s.fold.as_ref()).is_some_and(|f| f.phase == Phase::Gone && unsent(f))
     }
 
     /// The CLI could not be started (its exit came with why).

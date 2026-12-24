@@ -235,6 +235,12 @@ impl Shell {
         );
     }
 
+    /// The question whether this chat goes on as another account is open: why it came up.
+    pub(super) fn asks_to_switch(&self, pane_id: &str) -> Option<&str> {
+        let ask = self.switch_asks.iter().find(|a| a.pane_id == pane_id)?;
+        ask.to_id.is_some().then_some(ask.reason.as_str())
+    }
+
     fn pane_account(&self, pane_id: &str) -> Option<String> {
         self.config()
             .workspaces

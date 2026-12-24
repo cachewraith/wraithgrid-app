@@ -117,6 +117,9 @@ impl Shell {
                 let Some(tray) = &this.tray else { return };
                 let live = this.agents_running(&running, cx);
                 tray.set_live(live);
+                if this.event_wants_window(cx) {
+                    return this.reopen_window(cx);
+                }
                 let jobs = &this.config().schedules;
                 let now = wraithgrid_usage::now_ms();
                 // Electron opens a hidden window for it; GPUI can't hide one on Linux.
@@ -124,7 +127,12 @@ impl Shell {
                     return this.reopen_window(cx);
                 }
                 // Started in the tray and not opened yet: it stays with nothing running.
-                if live == 0 && !jobs.iter().any(|j| j.enabled) && !this.notices.tray_waiting {
+                let team = this.teams.on();
+                if live == 0
+                    && !team
+                    && !jobs.iter().any(|j| j.enabled)
+                    && !this.notices.tray_waiting
+                {
                     this.quit(false, cx);
                 }
             });
@@ -166,6 +174,7 @@ impl Shell {
         crate::theme::apply(&resolved, Some(window), cx);
         self.start_polling(window, cx);
         self.start_schedules(window, cx);
+        self.start_events(window, cx);
         self.take_reveal(window, cx);
         self.take_link(window, cx);
         if !self.opened {

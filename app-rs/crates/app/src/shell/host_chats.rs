@@ -15,6 +15,16 @@ fn unseen(r: &Running, shown: impl Fn(&str) -> bool) -> usize {
         .count()
 }
 
+/// A chat (`own`) and its side chat, as the close dialog names them.
+fn tied_names(name: &str, (own, side): (bool, bool)) -> Vec<String> {
+    let own = own.then(|| format!("“{name}”"));
+    let side = side.then(|| format!("the side chat of “{name}”"));
+    own.into_iter().chain(side).collect()
+}
+
+/// The pane id of the note about an older host: no pane's.
+const OLDER_NOTE: &str = "older-host";
+
 impl Shell {
     /// Agents that run: terminals and chats together, for the close dialog and the tray. A chat
     /// that only waits for its next message is not one.
@@ -23,12 +33,17 @@ impl Shell {
         r.panes + working + unseen(r, |p| self.chats.contains_key(p))
     }
 
-    /// Those of them that end when this app does, whatever the user chooses.
-    pub(super) fn agents_tied(&self, cx: &App) -> usize {
-        self.chats
-            .values()
-            .map(|c| c.read(cx).tied_to_app(cx))
-            .sum()
+    /// Those of them that end when this app does, whatever the user chooses, by name.
+    pub(super) fn agents_tied(&self, cx: &App) -> Vec<String> {
+        let config = self.config();
+        let panes = config.workspaces.iter().flat_map(|w| &w.panes);
+        panes
+            .filter_map(|p| {
+                let tied = self.chats.get(&p.id)?.read(cx).tied_to_app(cx);
+                Some(tied_names(&super::pane_label(config, p), tied))
+            })
+            .flatten()
+            .collect()
     }
 
     /// At launch: the chats that went on without a window get their views, so their turns' ends,
@@ -43,6 +58,11 @@ impl Shell {
             let ask = host.clone();
             let running = cx.background_spawn(async move { ask.running() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
+                if host.is_older() {
+                    let title = "The background host is from an older version".into();
+                    let how = "To update it, stop all agents and quit.".into();
+                    this.show_toast(OLDER_NOTE, title, how, cx);
+                }
                 for c in running.chats.into_iter().filter(|c| !c.ending) {
                     let spaces = &this.config().workspaces;
                     let pane = (spaces.iter().flat_map(|w| &w.panes)).find(|p| p.id == c.pane_id);
@@ -75,7 +95,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::unseen;
+    use super::{tied_names, unseen};
     use wraithgrid_core::host::chats::{ChatSummary, Running};
 
     #[test]
@@ -96,5 +116,14 @@ mod tests {
             ],
         };
         assert_eq!(unseen(&r, |p| p == "shown"), 1);
+    }
+
+    #[test]
+    fn what_stops_with_the_window_is_named() {
+        assert!(tied_names("Docs", (false, false)).is_empty());
+        assert_eq!(
+            tied_names("Docs", (true, true)),
+            ["“Docs”", "the side chat of “Docs”"]
+        );
     }
 }

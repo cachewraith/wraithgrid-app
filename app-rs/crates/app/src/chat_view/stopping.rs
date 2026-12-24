@@ -32,7 +32,7 @@ pub(super) enum Apply {
 pub(super) fn apply_choice(session: Option<&ChatSession>) -> Apply {
     match session.filter(|s| s.is_running()) {
         Some(s) if !s.is_busy() => Apply::Now,
-        Some(s) if !s.interrupts_live() => Apply::AtTurnEnd,
+        Some(s) if !s.modes_live() => Apply::AtTurnEnd,
         _ => Apply::Later,
     }
 }
@@ -268,6 +268,11 @@ mod tests {
             }
         }
         assert_eq!(apply_choice(Some(&agy)), Apply::Now);
+        // opencode can be stopped live, but its rules for asking are the process's.
+        let (opencode, _rx) = start("opencode", "cat >/dev/null");
+        assert!(opencode.send("go", &[], &[]));
+        assert!(opencode.interrupts_live());
+        assert_eq!(apply_choice(Some(&opencode)), Apply::AtTurnEnd);
         // claude takes a mode live.
         let (claude, _rx) = start("claude", "cat >/dev/null");
         assert!(claude.send("go", &[], &[]));

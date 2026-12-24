@@ -1,0 +1,31 @@
+{
+  "Continues this chat": "Poursuit ce chat",
+  "Starts a new chat with a handoff": "Nouveau chat avec transfert",
+  "Opens in a terminal, without a handoff": "S’ouvre dans un terminal, sans la conversation",
+  "Continue this chat as {account}?": "Poursuivre ce chat avec {account} ?",
+  "Start a new {provider} chat as {account}? The conversation is handed off.": "Démarrer un nouveau chat {provider} avec {account} ? La conversation est transmise.",
+  "Open {provider} in a terminal as {account}? The conversation is not handed off.": "Ouvrir {provider} dans un terminal avec {account} ? La conversation n’est pas transmise.",
+  "Not checked yet": "Pas encore vérifié",
+  "Limit · resets {time}": "Limite · retour à {time}",
+  "Limit reached": "Limite atteinte",
+  "Not signed in, choose to sign in": "Non connecté ; choisissez pour vous connecter",
+  "Limit reached, resets {time}": "Limite atteinte, réinitialisation à {time}",
+  "{number} percent of 5-hour limit used": "{number} pour cent de la limite de 5 heures utilisés",
+  "Search accounts": "Rechercher un compte",
+  "Account: {name}. Continue as another account": "Compte : {name}. Poursuivre avec un autre compte",
+  "5-hour use": "Sur 5 h",
+  "No accounts here yet.": "Aucun compte ici pour l’instant.",
+  "No accounts match “{query}”.": "Aucun compte ne correspond à « {query} ».",
+  "Wait for the answer to finish, or stop it first.": "Attendez la fin de la réponse ou arrêtez-la d’abord.",
+  "Providers": "Fournisseurs",
+  "{n} account | {n} accounts": {
+    "one": "{n} compte",
+    "other": "{n} comptes"
+  },
+  "Clear the search": "Effacer la recherche",
+  "move": "déplacer",
+  "choose": "choisir",
+  "provider": "fournisseur",
+  "close": "fermer",
+  "Continue as": "Poursuivre avec"
+}

@@ -215,9 +215,7 @@ impl PaneHost {
         *no_host = None;
         match self.connection() {
             Ok(c) if c.welcome.protocol >= CHATS_PROTOCOL => Ok(c),
-            Ok(_) => Err(ChatRefused::NoHost(
-                "The background host is from an older Wraithgrid.".into(),
-            )),
+            Ok(_) => Err(ChatRefused::NoHost(super::protocol::OLDER_HOST.into())),
             Err(e) => {
                 *no_host = Some((Instant::now(), e.clone()));
                 Err(ChatRefused::NoHost(e))

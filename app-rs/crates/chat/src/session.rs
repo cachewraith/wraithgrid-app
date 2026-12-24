@@ -86,12 +86,14 @@ impl ChatLaunch {
         }
     }
 
-    /// The CLI's environment: the account's config dir under the adapter's variable.
-    pub(crate) fn env_for(&self, adapter: &dyn ChatAdapter) -> BTreeMap<String, String> {
+    /// The CLI's environment: the account's config dir under the adapter's variable, and what
+    /// the adapter adds ([`ChatAdapter::prepare`]).
+    pub(crate) fn env_for(&self, adapter: &mut dyn ChatAdapter) -> BTreeMap<String, String> {
         let mut env = self.env.clone();
         if let (Some(dir), Some(var)) = (&self.config_dir, adapter.config_dir_var()) {
             env.insert(var.to_string(), dir.to_string_lossy().into_owned());
         }
+        adapter.prepare(&self.cwd, &mut env);
         env
     }
 
@@ -423,22 +425,31 @@ impl Shared {
 /// A line for the CLI from the user: in the background host only once the view is saved with it
 /// ([`ChatSession::flush`]).
 fn write_line(s: &mut State, msg: &Value) {
-    if let Some(f) = &mut s.fold {
-        return f.push(msg.to_string(), true);
+    for line in lines(msg) {
+        match &mut s.fold {
+            Some(f) => f.push(line.to_string(), true),
+            None => write_text(s, &line.to_string()),
+        }
     }
-    write_local(s, msg);
 }
 
 /// An answer the adapter gives by itself: at once.
 pub(crate) fn write_reply(s: &mut State, msg: &Value) {
-    if let Some(f) = &mut s.fold {
-        return f.push(msg.to_string(), false);
+    for line in lines(msg) {
+        match &mut s.fold {
+            Some(f) => f.push(line.to_string(), false),
+            None => write_text(s, &line.to_string()),
+        }
     }
-    write_local(s, msg);
 }
 
-fn write_local(s: &mut State, msg: &Value) {
-    write_text(s, &msg.to_string());
+/// What an adapter gave as one line ([`ChatAdapter`]): it may be several, or none.
+fn lines(msg: &Value) -> &[Value] {
+    match msg {
+        Value::Null => &[],
+        Value::Array(lines) => lines,
+        line => std::slice::from_ref(line),
+    }
 }
 
 pub(crate) fn write_text(s: &mut State, line: &str) {
@@ -476,14 +487,14 @@ impl ChatSession {
     ) -> Result<ChatSession, StartError> {
         validate(&launch.options)?;
         let args = launch.command_args(&mut *adapter);
-        let env = launch.env_for(&*adapter);
+        let env = launch.env_for(&mut *adapter);
         let hello = adapter.hello();
         let list_models = adapter.list_models();
         let sink = Sink::Call(Box::new(sink));
         let shared = Shared::new(State::new(adapter), sink, Some(&launch));
         spawn_local(&shared, &mut shared.lock(), &launch, &args, &env, |s| {
             for line in &hello {
-                write_local(s, line);
+                write_reply(s, line);
             }
         })
         .map_err(StartError::Spawn)?;
@@ -616,6 +627,11 @@ impl ChatSession {
         self.shared.lock().adapter.interrupts_live()
     }
 
+    /// Whether [`ChatSession::set_mode`] can reach this process; if not, start again.
+    pub fn modes_live(&self) -> bool {
+        self.shared.lock().adapter.modes_live()
+    }
+
     /// Stops the turn of a CLI that can't be interrupted (agy, #267): ends its process and all
     /// it started, and shows the turn as interrupted. False with no turn running, or when it
     /// is stopping already. The process's own exit stays quiet, as after a [`stop`]; start
@@ -667,12 +683,12 @@ impl ChatSession {
                 return;
             }
             s.stopping = true;
-            let live = s.adapter.interrupts_live();
+            let tree = s.adapter.leaves_tools();
             if let Some(f) = &s.fold {
                 // The host sees it through, also when this app goes (agy's tree too).
-                return f.kill(!live);
+                return f.kill(tree);
             }
-            if live {
+            if !tree {
                 s.stdin = None;
             } else {
                 // A CLI whose tools don't end with it (agy, #267): the whole tree.
@@ -690,11 +706,15 @@ impl ChatSession {
         });
     }
 
-    /// For quitting: [`ChatSession::stop`] for a CLI whose tree is ended (agy), with less time
+    /// For quitting: [`ChatSession::stop`] for a CLI whose tree is ended (agy, acp), with less time
     /// to end by itself, and what to wait for (blocking, off the UI thread) so nothing of it
     /// outlives the app. None for the others, and when it is over already.
     pub fn stop_for_quit(&self) -> Option<impl FnOnce() + Send + 'static> {
-        if self.interrupts_live() || self.shared.lock().fold.is_some() {
+        let here = {
+            let s = self.shared.lock();
+            s.adapter.leaves_tools() && s.fold.is_none()
+        };
+        if !here {
             return None;
         }
         self.stop();

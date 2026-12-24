@@ -1000,6 +1000,9 @@ impl ChatAdapter for CodexAdapter {
         out
     }
 
+    fn holds_message(&self) -> bool {
+        !self.waiting.is_empty()
+    }
     fn save(&self) -> Value {
         serde_json::to_value(self).unwrap_or_default()
     }

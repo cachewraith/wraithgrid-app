@@ -530,7 +530,11 @@ impl Fake {
     }
 
     fn reopen(&self) -> Window {
-        Window::reopen("claude", &self.server, &self.tmp.0).expect("a saved chat")
+        self.reopen_as("claude")
+    }
+
+    fn reopen_as(&self, cli: &'static str) -> Window {
+        Window::reopen(cli, &self.server, &self.tmp.0).expect("a saved chat")
     }
 
     fn go(&self) {
@@ -877,5 +881,83 @@ fn a_chat_stopped_before_the_host_was_there_never_starts_and_one_left_gets_its_m
                 (f.sent("early bird") == 1).then_some(())
             });
         }
+    }
+}
+
+/// As gemini, opencode, cursor and copilot: "run it" asks first, the rest is answered at once.
+const ACP: &str = r#"
+say() { printf '%s\n' "$1"; }
+told() { say "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s1\",\"update\":$1}}"; }
+text() { told "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$1\"}}"; }
+answer() { say "{\"jsonrpc\":\"2.0\",\"id\":$1,\"result\":$2}"; }
+while IFS= read -r l; do
+  printf '%s\n' "$l" >> "$1"
+  id=${l#*\"id\":}; id=${id%%[,\}]*}
+  case "$l" in
+    *'"method":"initialize"'*) answer "$id" '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}' ;;
+    *'"method":"session/new"'*) answer "$id" '{"sessionId":"s1"}' ;;
+    *'run it'*) turn=$id
+      say '{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"toolCallId":"t1","title":"ls","kind":"execute"},"options":[{"optionId":"yes","name":"Yes","kind":"allow_once"},{"optionId":"no","name":"No","kind":"reject_once"}]}}' ;;
+    *'"optionId":"yes"'*) text ran; answer "$turn" '{"stopReason":"end_turn"}' ;;
+    *'"method":"session/prompt"'*) text "answer$id"; answer "$id" '{"stopReason":"end_turn"}' ;;
+  esac
+done"#;
+
+/// These CLIs number both ways, and their messages wait in the adapter: neither the numbers nor
+/// a waiting message may be lost, or used twice, by a window that goes at any point.
+#[test]
+fn an_acp_cli_goes_on_with_its_numbers_and_what_waits_for_the_turn() {
+    for cli in ["gemini", "opencode", "cursor", "copilot"] {
+        let f = Fake::new(cli);
+        let launch = sh(ACP, &[&f.tmp.0.join("sent")]);
+        let mut w = Window::open(cli, &f.server, launch, &f.tmp.0);
+        w.until("its name", |e| matches!(e, ChatEvent::Session { .. }));
+        w.act(Act::Send("run it"));
+        w.until("the question", |e| matches!(e, ChatEvent::Approval { .. }));
+        w.act(Act::Send("then this"));
+        assert_eq!(f.sent("then this"), 0, "{cli}: one turn at a time");
+        w.crash(&f.server);
+
+        let mut w = f.reopen_as(cli);
+        w.joined();
+        assert_eq!(w.thread.status(), ChatStatus::Approval, "{cli}");
+        let asked = w.thread.pending_approval().and_then(|t| t.approval.clone());
+        w.act(Act::Allow(asked.expect("a question").req_id));
+        // The waiting message goes as the turn ends, and no window has saved that yet.
+        until("the waiting message", || {
+            let _ = w.next(1, 50);
+            (f.sent("then this") == 1).then_some(())
+        });
+        w.crash(&f.server);
+
+        let mut w = f.reopen_as(cli);
+        w.joined();
+        until("the end of the turn", || {
+            w.joined();
+            (!w.thread.busy).then_some(())
+        });
+        let shown = texts(&w.thread);
+        assert_eq!(shown, ["run it", "then this", "ran", "answer4"], "{cli}");
+        assert_eq!((f.sent("then this"), f.sent("optionId")), (1, 1), "{cli}");
+        w.act(Act::Send("more"));
+        w.until("the answer", idle);
+        assert_eq!(texts(&w.thread)[4..], ["more", "answer5"], "{cli}");
+    }
+}
+
+/// Sent while its CLI still opened the conversation, so it never left the app.
+#[test]
+fn a_message_its_cli_was_not_ready_for_is_known_to_be_unsent() {
+    for cli in ["codex", "gemini"] {
+        let f = Fake::new(&format!("ready-{cli}"));
+        let launch = sh("cat > /dev/null", &[]);
+        let mut w = Window::open(cli, &f.server, launch, &f.tmp.0);
+        w.act(Act::Send("hello"));
+        w.crash(&f.server);
+        f.server.chats.stop_all();
+        *f.server.up.lock().unwrap() = false;
+        let mut w = f.reopen_as(cli);
+        assert_eq!(w.joined(), Joined::Gone);
+        assert!(w.session.may_have_missed(), "{cli}");
     }
 }

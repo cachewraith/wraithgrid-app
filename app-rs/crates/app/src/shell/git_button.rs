@@ -113,7 +113,7 @@ impl Shell {
         wraithgrid_core::prefs::text(&self.config().settings.prefs, "worktreeFolder").to_string()
     }
 
-    fn pane_by_id(&self, id: &str) -> Option<(&Workspace, &Pane)> {
+    pub(super) fn pane_by_id(&self, id: &str) -> Option<(&Workspace, &Pane)> {
         self.config()
             .workspaces
             .iter()

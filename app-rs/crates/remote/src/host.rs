@@ -157,6 +157,8 @@ impl RemoteHost {
                     signal,
                     error: Some(lost.clone()),
                 }),
+                // Agent tools are for panes on this computer; an answer would go to its host.
+                HostEvent::Ask { .. } => {}
                 other => on_event(other),
             })
         };

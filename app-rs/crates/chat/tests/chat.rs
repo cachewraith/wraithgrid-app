@@ -204,7 +204,7 @@ fn allows_bypass_mid_chat_and_a_refused_mode_switch_keeps_the_mode() {
 #[test]
 fn a_cli_without_an_adapter_has_no_chat_view() {
     assert!(chat_adapter_for("claude").is_some());
-    assert!(chat_adapter_for("gemini").is_none());
+    assert!(chat_adapter_for("vim").is_none());
 }
 
 #[test]

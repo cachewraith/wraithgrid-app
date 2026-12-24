@@ -39,6 +39,7 @@ fn code_blocks_are_verbatim() {
     let s = "```rs\nlet a = *b;\n\n  // @src/a.ts `x` <T>\n```";
     assert_eq!(md(s), s);
     assert!(sent_markdown(s).is_some_and(|x| x.wide));
+    assert!(sent_markdown("Its answer:\n\n> done").is_some_and(|x| x.wide));
     assert!(sent_markdown("- `a`").is_some_and(|x| !x.wide));
     // Never closed, and with a fence inside.
     assert_eq!(md("```\na"), "```\na\n```");

@@ -15,7 +15,7 @@ answers a request twice; missing one loses part of the conversation.
 
 ### 1. The host stores lines, the app understands them
 
-The host starts the CLI as a plain piped child and knows nothing about claude, codex, agy or qwen.
+The host starts the CLI as a plain piped child and knows nothing about the CLIs.
 It keeps an **ordered, numbered log** of each chat's stdout lines (`n` = 1, 2, 3…, each with the time
 it came) and of its exit. The adapters, the turn bookkeeping and the thread stay in the app, once.
 
@@ -54,7 +54,9 @@ answers each with `chatTook`.
 A line stays in `out`, on disk too, until the host says it took it. On a reattach the host says the last
 `s` it has; what is above goes again, the rest is dropped on either side. So a crash at any point
 between Enter and the CLI's stdin sends a message once or shows it as "not sent", never twice and never
-nowhere. That is also why codex's JSON-RPC ids still match after a reattach.
+nowhere. That is also why the JSON-RPC ids of codex and of the ACP CLIs (gemini, opencode, cursor,
+copilot) still match after a reattach. A message an adapter keeps until its CLI is ready is part of the
+adapter's state; it goes when the window that reads "ready" sends it, under one number like any other.
 
 Until it has caught up a reopened chat takes nothing from the user: a message typed meanwhile waits
 above the box, a Stop or a mode is done right after.
@@ -103,12 +105,18 @@ above the box, a Stop or a mode is done right after.
 `PROTOCOL_VERSION` is 2: the frames of version 1, unchanged, plus `chat*`.
 
 - **Older host, new app**: with nothing running it is replaced, silently. With terminals running it is
-  kept and used: version 1 serves them fully. Chats then run as children of the app, the old way,
-  until that host is gone. A machine that starts an older one again has no newer: it is used. Asking or refusing (the old rule) would have cut people off from running
-  terminals on the first update.
+  kept and used: version 1 serves them fully. Asking or refusing (the old rule) would have cut people
+  off from running terminals on the first update. Until that host is gone, chats run as children of the
+  app, the old way, and it can't pass on what agents ask the window (ADR 0008, 0009). The user is told
+  once, by a note at launch; the close dialog names the chats that will stop and how to replace the
+  host; an agent's tool gets `protocol::OLDER_HOST`.
+- **An older host that this app's own start brings** (a machine that has no newer) is the one there is:
+  it is used.
 - **Newer host, older app**: the old app asks the host for `panes` before replacing it. A client that says
   version 1 also gets the chats in that list, so it never takes a host with only chats for an empty one.
 - A host newer than the app keeps today's handling.
+
+The version also covers `ask`/`askReply` and the role `tool` (ADR 0008), new in the same release.
 
 ### 8. When the host dies
 
@@ -123,13 +131,18 @@ If only the link broke, the app attaches again before it says anything.
 ## What keeps the old path
 
 - Side chats (they aren't saved), and every chat when no host can run it: an older host with terminals,
-  no host binary, a host that won't start.
+  no host binary, a host that won't start. The close dialog names them.
+
+No CLI needs the old path. A team's run (ADR 0009) ends with the app: its chats go on in the host as
+ordinary chats, and the run's secret in the coordinator's environment opens nothing any more. A chat's
+environment goes to the host in memory only; it is in neither the saved view nor the log.
 
 ## Consequences
 
 - An adapter's state must be serializable and its output a function of its input. Clock and random
   parts are drawn once and saved. Two tests per CLI hold this: save/restore at every line of a
-  recording, and the recording played through a host with a crash of the window every few events.
+  recording, and a chat through a host whose window crashes (the recording every few events; for the
+  ACP CLIs a scripted one with an open approval and a message sent as the turn ends).
 - Chats are in the host's `list` as `chats`, apart from `panes`: the close dialog, tray and update count
   both. A chat counts while it works, not while it waits for the next message; `wraithgrid read/write/wait` still only know terminals.
 

@@ -1,4 +1,5 @@
-//! The local terminal for `wraithgrid attach` (H7): raw mode, size and keyboard input.
+//! The local terminal for `wraithgrid <command>`: its console on Windows, and for `attach` (H7)
+//! raw mode, size and keyboard input.
 
 #[cfg(unix)]
 use std::io::{Read, Write};
@@ -6,6 +7,18 @@ use std::io::{Read, Write};
 use std::sync::mpsc;
 
 use wraithgrid_core::cli::Tty;
+
+/// Windows: the app is a windowed program, so it starts without a console and `wraithgrid
+/// <command>` printed nothing (#283). Joins the console it was run from; output already sent to
+/// a pipe or file stays there.
+pub fn join_console() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+        // SAFETY: no arguments to keep alive; it fails harmlessly without a parent console.
+        let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
+}
 
 /// stdin/stdout when both are terminals; None otherwise (attach then refuses).
 pub fn local_tty() -> Option<Box<dyn Tty>> {

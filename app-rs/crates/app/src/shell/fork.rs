@@ -103,6 +103,7 @@ impl Shell {
                 .find(|p| p.id == fid)
             {
                 p.title = fork_title(&title);
+                p.view = PaneView::Chat;
                 p.model = model;
                 p.effort = effort;
                 p.chat_mode = mode;
@@ -143,6 +144,7 @@ impl Shell {
                 .flat_map(|w| w.panes.iter_mut())
                 .find(|p| p.id == fid)
             {
+                p.view = PaneView::Chat;
                 p.model = model;
                 p.effort = effort;
                 p.chat_mode = mode;

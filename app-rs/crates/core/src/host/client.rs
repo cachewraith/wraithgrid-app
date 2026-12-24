@@ -33,6 +33,13 @@ pub enum HostEvent {
     },
     /// A `wraithgrid new|split` command for the window; answer with `PaneHost::gui_reply`.
     Gui { id: u64, action: Value },
+    /// A named request from another client (#281); answer with `PaneHost::ask_reply`.
+    Ask {
+        id: u64,
+        name: String,
+        from: String,
+        body: Value,
+    },
 }
 
 pub type Reader = Box<dyn Read + Send>;
@@ -61,6 +68,8 @@ pub struct Welcome {
 
 type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<Reply>>>>;
 
+/// In place of a stopped host's pid: there was none.
+const NO_PID: i64 = -1;
 /// How long an older host gets to be gone after it was told to stop.
 const MAKE_WAY: Duration = Duration::from_secs(1);
 
@@ -316,6 +325,12 @@ impl PaneHost {
         self.conn.lock().unwrap().clone().filter(|c| !c.is_closed())
     }
 
+    /// Joined to a host of an older version, kept for the terminals it runs.
+    pub fn is_older(&self) -> bool {
+        self.live()
+            .is_some_and(|c| c.welcome.protocol < PROTOCOL_VERSION)
+    }
+
     /// Tells the host whether `wraithgrid` commands may connect (settings.cliAccess).
     pub fn set_cli_access(&self, on: bool) {
         self.cli_access.store(on, Ordering::Relaxed);
@@ -396,6 +411,13 @@ impl PaneHost {
     pub fn gui_reply(&self, id: u64, reply: Value) {
         if let Some(c) = self.live() {
             c.send(&ClientFrame::GuiReply { id, reply });
+        }
+    }
+
+    /// The window's answer to an `ask` (an object with `ok`).
+    pub fn ask_reply(&self, id: u64, reply: Value) {
+        if let Some(c) = self.live() {
+            c.send(&ClientFrame::AskReply { id, reply });
         }
     }
 
@@ -530,7 +552,12 @@ impl PaneHost {
         match self.dial() {
             Ok(c) => return Ok(c),
             Err(DialError::Kept(msg)) => return Err(msg),
-            // Nothing listens (or an older host was just stopped): start one below.
+            // Nothing listens: whatever answers after the start is what this build starts, an
+            // older one too.
+            Err(DialError::NoneThere(_)) => {
+                self.stopped.lock().unwrap().get_or_insert(NO_PID);
+            }
+            // An older host was just stopped: start one below.
             Err(_) => {}
         }
         (self.deps.start)()?;
@@ -588,6 +615,17 @@ impl PaneHost {
                 });
             }
             HostFrame::Gui { id, action } => on_event(HostEvent::Gui { id, action }),
+            HostFrame::Ask {
+                id,
+                name,
+                from,
+                body,
+            } => on_event(HostEvent::Ask {
+                id,
+                name,
+                from,
+                body,
+            }),
             _ => {}
         });
         let (mine, on_event) = (self.mine.clone(), self.deps.on_event.clone());
@@ -632,7 +670,10 @@ impl PaneHost {
     /// newer), that is the one there is.
     fn speaks(&self, conn: &HostConnection, quiet: bool) -> bool {
         match conn.welcome.protocol {
-            PROTOCOL_VERSION => true,
+            PROTOCOL_VERSION => {
+                *self.stopped.lock().unwrap() = None;
+                true
+            }
             PANES_PROTOCOL => {
                 let again = |stopped: Option<i64>| stopped.is_some_and(|p| p != conn.welcome.pid);
                 quiet
@@ -992,6 +1033,39 @@ mod tests {
         // The first two dials meet the one that was told to stop.
         host.connect().unwrap();
         assert_eq!(host.live().unwrap().welcome.pid, 2);
+    }
+
+    /// This build starts an older one: it isn't stopped just to wait for another.
+    #[test]
+    fn a_host_from_before_chats_that_this_app_started_is_used_at_once() {
+        use std::sync::atomic::{AtomicBool, AtomicI64};
+        let (up, dials) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicI64::new(0)),
+        );
+        let (is_up, dialed) = (up.clone(), dials.clone());
+        let host = PaneHost::new(PaneHostDeps {
+            connect: Box::new(move || {
+                if !is_up.load(Ordering::Relaxed) {
+                    return Err(ErrorKind::ConnectionRefused.into());
+                }
+                dialed.fetch_add(1, Ordering::Relaxed);
+                Ok(fake_host_as(1, 1, ""))
+            }),
+            start: Box::new(move || {
+                up.store(true, Ordering::Relaxed);
+                Ok(())
+            }),
+            read_token: Box::new(|| Ok("tok\n".into())),
+            app_version: "2.0.0".into(),
+            on_event: Arc::new(|_| {}),
+            on_mismatch: Box::new(|_, _| panic!("asked")),
+            start_timeout: Duration::from_secs(5),
+            hello_timeout: Duration::from_secs(2),
+        });
+        host.connect().unwrap();
+        assert!(host.is_older());
+        assert_eq!(dials.load(Ordering::Relaxed), 1);
     }
 
     #[test]
