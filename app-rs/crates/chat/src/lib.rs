@@ -9,6 +9,7 @@
 //! [`ChatThread::update`]; the session's methods send messages, answer approvals, interrupt
 //! and stop.
 
+pub mod acp;
 pub mod adapter;
 pub mod agy;
 pub mod agy_rules;
@@ -37,6 +38,7 @@ mod tree;
 pub mod types;
 pub mod views;
 
+pub use acp::AcpAdapter;
 pub use adapter::{chat_adapter_for, ArgsOptions, ChatAdapter, Decoded, ListModels};
 pub use agy::{describe_agy_tool, parse_agy_models, AgyAdapter};
 pub use claude::{describe_claude_tool, ClaudeAdapter, ToolDescription};

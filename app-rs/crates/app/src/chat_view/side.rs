@@ -249,10 +249,13 @@ impl SideChat {
         true
     }
 
-    /// The chat left Full access: its side chat does too. agy takes a mode only as it starts,
-    /// so it starts again, a busy one when its turn ends; the others keep their own mode.
+    /// The chat left Full access: its side chat does too. agy and opencode take a mode only as
+    /// they start, so it starts again, a busy one when its turn ends; the others keep their own
+    /// mode.
     pub(super) fn leave_full_access(&mut self, mode: ChatMode, cx: &mut Context<Self>) {
-        if self.setup.cli != "agy" || self.setup.mode != Some(ChatMode::BypassPermissions) {
+        if !matches!(self.setup.cli.as_str(), "agy" | "opencode")
+            || self.setup.mode != Some(ChatMode::BypassPermissions)
+        {
             return;
         }
         self.setup.mode = Some(mode);

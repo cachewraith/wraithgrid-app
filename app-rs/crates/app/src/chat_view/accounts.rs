@@ -48,9 +48,15 @@ fn provider(cli: &str) -> &'static str {
     AgentCli::parse(cli).map_or("", |c| c.spec().provider_label)
 }
 
+/// Another account of the same CLI carries on the conversation itself, where the CLI's can be
+/// copied; else a new chat starts from its text.
+fn continues(cli: &str, from: &str) -> bool {
+    cli == from && AgentCli::parse(cli).is_some_and(AgentCli::can_continue_as)
+}
+
 /// What switching to an account of `cli` does, from a chat of `from` (the list heading).
 fn switch_hint(cli: &str, from: &str) -> &'static str {
-    if cli == from {
+    if continues(cli, from) {
         "Continues this chat"
     } else if AgentCli::parse(cli).is_some_and(|c| c.spec().chat) {
         "Starts a new chat with a handoff"
@@ -759,7 +765,7 @@ impl ChatView {
                     ..Default::default()
                 };
                 let (text, bold): (String, Vec<(std::ops::Range<usize>, HighlightStyle)>) =
-                    if a.cli == cur.cli {
+                    if continues(&a.cli, &cur.cli) {
                         let head = "Continue this chat as ";
                         (
                             format!("{head}{}?", a.name),
@@ -936,6 +942,11 @@ mod tests {
         assert_eq!(
             switch_hint("cursor", "claude"),
             "Opens in a terminal, without a handoff"
+        );
+        // Its conversations can't be copied: a handoff.
+        assert_eq!(
+            switch_hint("agy", "agy"),
+            "Starts a new chat with a handoff"
         );
     }
 

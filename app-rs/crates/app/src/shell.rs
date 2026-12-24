@@ -2702,7 +2702,7 @@ impl Shell {
                     (true, Some((l, _))) => l,
                     (true, None) => String::new(),
                 };
-                if a.cli != from.cli {
+                if a.cli != from.cli || !a.cli.can_continue_as() {
                     let how = if a.cli.spec().chat {
                         format!("new {} chat", a.cli.spec().provider_label)
                     } else {
@@ -2764,7 +2764,8 @@ impl Shell {
                 .and_then(|id| c.account(id))
                 .map(|a| a.cli);
             let to = c.account(to_id).map(|a| a.cli);
-            matches!((from, to), (Some(f), Some(t)) if f != t)
+            // Nor can another account of a CLI whose conversations can't be copied.
+            matches!((from, to), (Some(f), Some(t)) if f != t || !f.can_continue_as())
         };
         if other_cli {
             return self.continue_in_cli(pane_id, to_id, window, cx);

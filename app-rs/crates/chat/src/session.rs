@@ -316,6 +316,11 @@ impl Shared {
 }
 
 fn write_line(s: &mut State, msg: &Value) {
+    match msg {
+        Value::Null => return,
+        Value::Array(lines) => return lines.iter().for_each(|l| write_line(s, l)),
+        _ => {}
+    }
     if let Some(stdin) = s.stdin.as_mut() {
         // A write after the process died must not fail the caller.
         let _ = writeln!(stdin, "{msg}").and_then(|_| stdin.flush());
@@ -354,6 +359,7 @@ impl ChatSession {
         if let (Some(dir), Some(var)) = (&launch.config_dir, adapter.config_dir_var()) {
             env.insert(var.to_string(), dir.to_string_lossy().into_owned());
         }
+        adapter.prepare(&launch.cwd, &mut env);
         let mut cmd = Command::new(&launch.program);
         cmd.args(&args)
             .current_dir(&launch.cwd)
@@ -603,6 +609,11 @@ impl ChatSession {
         self.shared.lock().adapter.interrupts_live()
     }
 
+    /// Whether [`ChatSession::set_mode`] can reach this process; if not, start again.
+    pub fn modes_live(&self) -> bool {
+        self.shared.lock().adapter.modes_live()
+    }
+
     /// Stops the turn of a CLI that can't be interrupted (agy, #267): ends its process and all
     /// it started, and shows the turn as interrupted. False with no turn running, or when it
     /// is stopping already. The process's own exit stays quiet, as after a [`stop`]; start
@@ -645,7 +656,7 @@ impl ChatSession {
                 return;
             }
             s.stopping = true;
-            if s.adapter.interrupts_live() {
+            if !s.adapter.leaves_tools() {
                 s.stdin = None;
             } else {
                 // A CLI whose tools don't end with it (agy, #267): the whole tree.
@@ -663,11 +674,11 @@ impl ChatSession {
         });
     }
 
-    /// For quitting: [`ChatSession::stop`] for a CLI whose tree is ended (agy), with less time
+    /// For quitting: [`ChatSession::stop`] for a CLI whose tree is ended (agy, acp), with less time
     /// to end by itself, and what to wait for (blocking, off the UI thread) so nothing of it
     /// outlives the app. None for the others, and when it is over already.
     pub fn stop_for_quit(&self) -> Option<impl FnOnce() + Send + 'static> {
-        if self.interrupts_live() {
+        if !self.shared.lock().adapter.leaves_tools() {
             return None;
         }
         self.stop();
