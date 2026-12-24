@@ -135,7 +135,8 @@ impl Window {
                     s.lines.push((n, whole));
                 }
                 if s.acks {
-                    let ack = json!({ "t": "chatAck", "chat": f["chat"], "got": last, "saved": last, "input": 0 });
+                    let ack =
+                        json!({ "t": "chatAck", "chat": f["chat"], "got": last, "saved": last });
                     let _ = back.write_all(format!("{ack}\n").as_bytes());
                 }
             }
@@ -163,24 +164,22 @@ impl Window {
         all.extend(args);
         let r = self.ask(json!({ "t": "chatOpen", "req": {
             "chat": chat, "paneId": pane, "file": "/bin/sh", "args": all, "cwd": "/",
-            "env": { "PATH": "/usr/bin:/bin" }, "note": { "model": "m" },
+            "env": { "PATH": "/usr/bin:/bin" },
         } }));
         assert_eq!(r["ok"], true, "{r}");
         r["pid"].as_i64().unwrap() as i32
     }
 
-    fn attach(&mut self, chat: &str, from: u64, input: u64) -> Value {
-        self.ask(json!({ "t": "chatAttach", "chat": chat, "from": from, "input": input }))
+    fn attach(&mut self, chat: &str, from: u64) -> Value {
+        self.ask(json!({ "t": "chatAttach", "chat": chat, "from": from }))
     }
 
     fn input(&mut self, chat: &str, s: u64, text: &str) {
-        self.send(
-            json!({ "t": "chatInput", "chat": chat, "s": s, "after": 0, "part": text, "end": true }),
-        );
+        self.send(json!({ "t": "chatInput", "chat": chat, "s": s, "part": text, "end": true }));
     }
 
-    fn ack(&mut self, chat: &str, n: u64, input: u64) {
-        self.send(json!({ "t": "chatAck", "chat": chat, "got": n, "saved": n, "input": input }));
+    fn ack(&mut self, chat: &str, n: u64) {
+        self.send(json!({ "t": "chatAck", "chat": chat, "got": n, "saved": n }));
     }
 
     fn frame(&self, what: &str, pred: impl Fn(&Value) -> bool) -> Value {
@@ -253,7 +252,7 @@ fn a_turn_finishes_without_its_window_and_nothing_is_missing_or_doubled() {
     w.start("c1", "p1", script, &[go.to_str().unwrap()]);
     w.line("l3");
     // Took in three, had two on disk: the crash loses the third from the window only.
-    w.ack("c1", 2, 0);
+    w.ack("c1", 2);
     drop(w);
     std::fs::write(&go, "").unwrap();
 
@@ -263,7 +262,7 @@ fn a_turn_finishes_without_its_window_and_nothing_is_missing_or_doubled() {
         assert_eq!(c[0]["paneId"], "p1");
         (c[0]["exited"] == true).then_some(())
     });
-    assert_eq!(w.attach("c1", 3, 0)["ok"], true);
+    assert_eq!(w.attach("c1", 3)["ok"], true);
     let (n, exit) = w.exit();
     counted(&w.lines(), 3, 200);
     assert_eq!(n, 201);
@@ -271,13 +270,12 @@ fn a_turn_finishes_without_its_window_and_nothing_is_missing_or_doubled() {
     assert_eq!(exit["stderr"], "oops\n");
     let a = w.frame("attached", |f| f["t"] == "chatAttached");
     assert_eq!((&a["first"], &a["last"]), (&json!(3), &json!(201)));
-    assert_eq!(a["note"], json!({ "model": "m" }));
     // The end is on disk: the host has nothing more to keep.
-    w.ack("c1", 201, 0);
+    w.ack("c1", 201);
     until(5000, "the chat to go", || {
         w.chats().is_empty().then_some(())
     });
-    let r = w.attach("c1", 202, 0);
+    let r = w.attach("c1", 202);
     assert_eq!((&r["ok"], &r["missing"]), (&json!(false), &json!(true)));
 }
 
@@ -294,7 +292,7 @@ fn an_approval_waits_for_a_window_and_an_answer_counts_once() {
 
     let mut w = Window::speaking(&h, 2, false);
     // Still asking: nobody answered for the user.
-    assert_eq!(w.attach("c1", 1, 0)["ok"], true);
+    assert_eq!(w.attach("c1", 1)["ok"], true);
     w.line("ask hi");
     sleep(200);
     assert_eq!(w.lines().len(), 1);
@@ -308,31 +306,22 @@ fn an_approval_waits_for_a_window_and_an_answer_counts_once() {
 }
 
 #[test]
-fn what_the_user_did_since_the_save_comes_back_before_the_lines() {
+fn a_long_input_comes_in_parts_and_one_cut_off_is_forgotten() {
     let h = Host::start("n");
     let mut w = Window::speaking(&h, 2, false);
-    w.start("c1", "p1", "echo one; cat", &[]);
-    w.line("one");
-    for (s, end) in [(1, false), (1, true), (2, true)] {
-        w.send(json!({ "t": "chatInput", "chat": "c1", "s": s, "after": 1,
-            "note": { "s": s }, "part": format!("p{s}"), "end": end }));
-    }
-    // In two parts, written as one line.
-    w.line("p1p1");
-    w.line("p2");
-    w.ack("c1", 1, 1);
+    w.start("c1", "p1", "cat", &[]);
+    let part = |s: u64, text: &str, end: bool| json!({ "t": "chatInput", "chat": "c1", "s": s, "part": text, "end": end });
+    w.send(part(1, "ab", false));
+    w.send(part(1, "cd", true));
+    w.line("abcd");
+    w.send(part(2, "never whole", false));
     drop(w);
-
     let mut w = Window::speaking(&h, 2, false);
-    w.attach("c1", 2, 1);
-    w.line("p2");
-    let kinds: Vec<Value> = w.seen.lock().unwrap().frames[1..].to_vec();
-    assert_eq!(
-        kinds[0],
-        json!({ "t": "chatNote", "chat": "c1", "s": 2, "after": 1, "note": { "s": 2 } })
-    );
-    assert_eq!(kinds[1]["t"], "chatAttached");
-    assert_eq!(kinds[1]["input"], 2);
+    w.attach("c1", 2);
+    let a = w.frame("attached", |f| f["t"] == "chatAttached");
+    assert_eq!(a["input"], 1);
+    w.send(part(2, "whole", true));
+    w.line("whole");
 }
 
 /// A CLI that ignores a polite stop, its tool, and a tool in a session of its own.
@@ -401,7 +390,7 @@ fn a_pane_has_one_cli_and_a_chat_one_window() {
     until(5000, "the first to end", || (!alive(old)).then_some(()));
     assert!(alive(new));
     let mut b = Window::open(&h);
-    b.attach("c2", 1, 0);
+    b.attach("c2", 1);
     let e = a.frame("taken", |f| f["t"] == "chatEnded" && f["taken"] == true);
     assert_eq!(e["chat"], "c2");
     // Its input no longer counts.
@@ -448,7 +437,7 @@ fn a_very_long_output_comes_whole_with_no_window_reading() {
         std::os::unix::fs::PermissionsExt::mode(&log.metadata().unwrap().permissions()) & 0o777,
         0o600
     );
-    w.attach("c1", 1, 0);
+    w.attach("c1", 1);
     let (n, exit) = w.exit();
     assert_eq!((n, &exit["code"]), (60_002, &json!(0)));
     let lines = w.lines();
@@ -476,6 +465,6 @@ fn a_window_that_falls_behind_is_not_flooded() {
     sleep(200);
     let had = w.lines().len();
     assert!((900..2000).contains(&had), "{had}");
-    w.ack("c1", had as u64, 0);
+    w.ack("c1", had as u64);
     until(5000, "more", || (w.lines().len() > had).then_some(()));
 }

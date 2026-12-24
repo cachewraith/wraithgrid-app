@@ -16,8 +16,6 @@ pub struct OpenChat {
     pub args: Vec<String>,
     pub cwd: String,
     pub env: Vec<(String, String)>,
-    /// The window's own words about how it was started, given back on attach.
-    pub note: Value,
 }
 
 pub enum ChatFrame {
@@ -25,28 +23,24 @@ pub enum ChatFrame {
         id: u64,
         req: Box<OpenChat>,
     },
-    /// Lines after `from - 1` and notes of inputs after `input`, then live ones.
+    /// The lines from `from` on, then live ones.
     Attach {
         id: u64,
         chat: String,
         from: u64,
-        input: u64,
     },
-    /// A part of input `s`; with `end` it is whole. `note` alone writes nothing.
+    /// A part of input `s`; with `end` it is whole.
     Input {
         chat: String,
         s: u64,
-        after: u64,
-        note: Option<Value>,
         part: String,
         end: bool,
     },
-    /// Lines up to `got` were taken in; up to `saved` (and inputs up to `input`) are on disk.
+    /// Lines up to `got` were taken in; up to `saved` are on disk.
     Ack {
         chat: String,
         got: u64,
         saved: u64,
-        input: u64,
     },
     Kill {
         chat: String,
@@ -86,7 +80,6 @@ fn open(o: &Map<String, Value>) -> Option<OpenChat> {
             .iter()
             .map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
             .collect::<Option<_>>()?,
-        note: o.get("note").cloned().unwrap_or(Value::Null),
     })
 }
 
@@ -108,13 +101,10 @@ pub fn parse(v: &Value) -> Option<ChatFrame> {
             id: num(o, "id")?,
             chat: token(o, "chat")?,
             from: num(o, "from")?,
-            input: num(o, "input")?,
         },
         "chatInput" => ChatFrame::Input {
             chat: token(o, "chat")?,
             s: num(o, "s")?,
-            after: num(o, "after")?,
-            note: o.get("note").filter(|n| !n.is_null()).cloned(),
             part: o.get("part")?.as_str()?.to_string(),
             end: o.get("end")?.as_bool()?,
         },
@@ -122,7 +112,6 @@ pub fn parse(v: &Value) -> Option<ChatFrame> {
             chat: token(o, "chat")?,
             got: num(o, "got")?,
             saved: num(o, "saved")?,
-            input: num(o, "input")?,
         },
         "chatKill" => ChatFrame::Kill {
             chat: token(o, "chat")?,
@@ -174,15 +163,10 @@ pub fn entries(chat: &str, list: &[Entry]) -> Vec<Value> {
     out
 }
 
-/// An input's note since the window's save point.
-pub fn note(chat: &str, s: u64, after: u64, note: &Value) -> Value {
-    json!({ "t": "chatNote", "chat": chat, "s": s, "after": after, "note": note })
-}
-
-/// Attached: how it was started, the last input it got and the newest line there is. `first` past
-/// the line asked for means some are gone.
-pub fn attached(chat: &str, note: &Value, input: u64, first: u64, last: u64) -> Value {
-    json!({ "t": "chatAttached", "chat": chat, "note": note, "input": input, "first": first, "last": last })
+/// Attached: the last input it got and the newest line there is. `first` past the line asked for
+/// means some are gone.
+pub fn attached(chat: &str, input: u64, first: u64, last: u64) -> Value {
+    json!({ "t": "chatAttached", "chat": chat, "input": input, "first": first, "last": last })
 }
 
 /// Over for this window: its processes ended after a kill, or (`taken`) another window has it.

@@ -60,7 +60,6 @@ struct Chat {
     pid: u32,
     /// The later one started wins when a pane has two.
     order: u64,
-    note: Value,
     child: Mutex<Child>,
     st: Mutex<St>,
     /// Room in the log again, or the process ended, or it is being stopped.
@@ -74,7 +73,6 @@ struct St {
     /// The last whole input, and the parts of the next one.
     last_input: u64,
     partial: Vec<u8>,
-    notes: VecDeque<(u64, u64, Value)>,
     owner: Option<Owner>,
     exited: bool,
     out_done: bool,
@@ -171,14 +169,9 @@ impl Chats {
                 };
                 (self.send)(client, &protocol::reply(id, r));
             }
-            ChatFrame::Attach {
-                id,
-                chat,
-                from,
-                input,
-            } => {
+            ChatFrame::Attach { id, chat, from } => {
                 let r = match self.get(&chat) {
-                    Some(c) if self.attach(&c, client, from, input) => json!({ "ok": true }),
+                    Some(c) if self.attach(&c, client, from) => json!({ "ok": true }),
                     _ => protocol::missing("No such chat."),
                 };
                 (self.send)(client, &protocol::reply(id, r));
@@ -186,26 +179,14 @@ impl Chats {
                     self.pump(&c, &mut lock(&c.st));
                 }
             }
-            ChatFrame::Input {
-                chat,
-                s,
-                after,
-                note,
-                part,
-                end,
-            } => {
+            ChatFrame::Input { chat, s, part, end } => {
                 if let Some(c) = self.get(&chat) {
-                    return take_input(&mut lock(&c.st), client, s, after, note, &part, end);
+                    return take_input(&mut lock(&c.st), client, s, &part, end);
                 }
             }
-            ChatFrame::Ack {
-                chat,
-                got,
-                saved,
-                input,
-            } => {
+            ChatFrame::Ack { chat, got, saved } => {
                 if let Some(c) = self.get(&chat) {
-                    self.ack(&c, client, got, saved, input);
+                    self.ack(&c, client, got, saved);
                 }
             }
             ChatFrame::Kill { chat, tree } => {
@@ -255,14 +236,12 @@ impl Chats {
         let chat = Arc::new(Chat {
             pid: child.id(),
             order: map.opened,
-            note: req.note,
             child: Mutex::new(child),
             st: Mutex::new(St {
                 log: ChatLog::new(self.dir.join(format!("{}.log", req.chat))),
                 input: Some(input),
                 last_input: 0,
                 partial: Vec::new(),
-                notes: VecDeque::new(),
                 owner: Some(Owner::new(client, 1)),
                 exited: false,
                 out_done: stdout.is_none(),
@@ -355,7 +334,7 @@ impl Chats {
     }
 
     /// The window `client` shows it from line `from` on; whoever had it is told.
-    fn attach(&self, c: &Chat, client: u64, from: u64, input: u64) -> bool {
+    fn attach(&self, c: &Chat, client: u64, from: u64) -> bool {
         let mut st = lock(&c.st);
         if st.ending {
             return false;
@@ -364,19 +343,13 @@ impl Chats {
             (self.send)(o.client, &frames::ended(&c.id, true));
         }
         st.partial.clear();
-        for (s, after, note) in st.notes.iter().filter(|(s, ..)| *s > input) {
-            (self.send)(client, &frames::note(&c.id, *s, *after, note));
-        }
         let (first, last) = (st.log.first(), st.log.last());
-        (self.send)(
-            client,
-            &frames::attached(&c.id, &c.note, st.last_input, first, last),
-        );
+        (self.send)(client, &frames::attached(&c.id, st.last_input, first, last));
         st.owner = Some(Owner::new(client, from.max(first)));
         true
     }
 
-    fn ack(&self, c: &Arc<Chat>, client: u64, got: u64, saved: u64, input: u64) {
+    fn ack(&self, c: &Arc<Chat>, client: u64, got: u64, saved: u64) {
         {
             let mut st = lock(&c.st);
             let Some(o) = st.owner.as_mut().filter(|o| o.client == client) else {
@@ -388,7 +361,6 @@ impl Chats {
                 }
             }
             st.log.trim(saved);
-            st.notes.retain(|(s, ..)| *s > input);
             c.changed.notify_all();
             self.pump(c, &mut st);
         }
@@ -530,15 +502,7 @@ impl Owner {
 
 /// Takes in a part of an input; whole, it goes to the CLI unless that has it already. False when it
 /// is past all limits.
-fn take_input(
-    st: &mut St,
-    client: u64,
-    s: u64,
-    after: u64,
-    note: Option<Value>,
-    part: &str,
-    end: bool,
-) -> bool {
+fn take_input(st: &mut St, client: u64, s: u64, part: &str, end: bool) -> bool {
     if !st.owner.as_ref().is_some_and(|o| o.client == client) {
         return true;
     }
@@ -554,9 +518,6 @@ fn take_input(
         return true;
     }
     st.last_input = s;
-    if let Some(n) = note {
-        st.notes.push_back((s, after, n));
-    }
     if let Some(tx) = st.input.as_ref().filter(|_| !line.is_empty()) {
         line.push(b'\n');
         let _ = tx.send(line);
