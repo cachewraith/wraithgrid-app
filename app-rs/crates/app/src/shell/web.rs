@@ -983,7 +983,7 @@ impl Shell {
     }
 
     /// The chat view of a pane (made if it isn't drawn yet), None when it isn't a local chat.
-    fn web_chat_view(
+    pub(super) fn web_chat_view(
         &mut self,
         pane_id: &str,
         window: &mut Window,

@@ -70,7 +70,7 @@ impl Shell {
             60,
         );
         let id = new_id("p");
-        let next = Pane {
+        let mut next = Pane {
             id: id.clone(),
             account_id: Some(to.id.clone()),
             args: vec![],
@@ -81,6 +81,8 @@ impl Shell {
             model: None,
             effort: None,
             chat_mode: None,
+            // The search over all chats shows the two as one (#278).
+            extra: wraithgrid_core::chat_list::continues(&pane),
             ..pane.clone()
         };
         // The old chat keeps its saved view and session under its own id, in History.
@@ -91,7 +93,10 @@ impl Shell {
             });
         }
         let now = wraithgrid_usage::now_ms();
-        let (old, fresh) = (pane.clone(), next.clone());
+        let mut old = pane.clone();
+        // `wraithgrid` commands go on naming the chat by the id it had (#283).
+        wraithgrid_core::chats::carry_id(&mut old, &mut next);
+        let fresh = next.clone();
         self.update(cx, |c| {
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws_id) {
                 if let Some(p) = w.panes.iter_mut().find(|p| p.id == old.id) {
@@ -107,6 +112,7 @@ impl Shell {
                 );
                 w.history.truncate(HISTORY_MAX);
             }
+            wraithgrid_core::chats::claim_id(c, &fresh.id);
         });
         if self.focused.as_deref() == Some(pane_id) {
             self.focused = Some(id.clone());

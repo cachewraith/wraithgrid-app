@@ -71,6 +71,7 @@ pub(crate) fn shortcut_group(id: ShortcutId) -> &'static str {
     use ShortcutId as I;
     match id {
         I::Palette
+        | I::SearchChats
         | I::NewPane
         | I::NewChat
         | I::ClosePane
@@ -97,6 +98,7 @@ pub(crate) fn shortcut_group(id: ShortcutId) -> &'static str {
 /// The order commands are listed in (`COMMANDS`).
 pub(crate) const SHORTCUT_ORDER: &[ShortcutId] = &[
     ShortcutId::Palette,
+    ShortcutId::SearchChats,
     ShortcutId::NewPane,
     ShortcutId::NewChat,
     ShortcutId::ClosePane,

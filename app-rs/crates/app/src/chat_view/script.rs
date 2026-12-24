@@ -1,7 +1,7 @@
 //! Debug builds only: `WRAITHGRID_CHAT_SCRIPT` drives a chat for headless screenshots, as
 //! `seconds:command` steps split by `;` (e.g. `6:find=orders;7:next;9:files`), in the chat
 //! named by `WRAITHGRID_CHAT_SCRIPT_PANE` (every chat when unset). Commands: `find=<text>`,
-//! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
+//! `next`, `prev`, `continue=<account id>` (Continue as…), `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
 //! saved as a document, `docx`/`md` too), `quote=<text>`, `files` (the last
 //! turn's files open), `viewdiff` (its View diff), `approve`, `deny`, `focus` (the box), `learn` ("Save what
 //! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer),
@@ -76,6 +76,7 @@ impl ChatView {
                 self.open_find(window, cx);
                 self.debug_find(arg, window, cx);
             }
+            "continue" => cx.emit(super::ChatViewEvent::ContinueAs(arg.clone())),
             "next" => self.find_step(true, cx),
             "prev" => self.find_step(false, cx),
             "type" => self.type_text(arg, window, cx),

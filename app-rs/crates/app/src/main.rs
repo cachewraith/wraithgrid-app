@@ -251,6 +251,7 @@ pub fn open_main_window(shell: Entity<Shell>, cx: &mut App) {
 
 /// `wraithgrid <command>`: talks to the host and exits, without opening a window.
 fn run_command_line(argv: &[String]) -> i32 {
+    cli_tty::join_console();
     let user_data = current_user_data_dir();
     let paths = current_host_paths(&user_data);
     let (socket, token) = (paths.socket.clone(), paths.token.clone());
@@ -266,6 +267,7 @@ fn run_command_line(argv: &[String]) -> i32 {
             }),
             app_version: runtime::APP_VERSION.into(),
             cwd: std::env::current_dir().unwrap_or_default(),
+            pane: std::env::var("WRAITHGRID_PANE").ok(),
             out: Box::new(|t| println!("{t}")),
             err: Box::new(|t| eprintln!("{t}")),
             sleep: Box::new(std::thread::sleep),

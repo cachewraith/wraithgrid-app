@@ -7,6 +7,8 @@ pub mod add_account;
 pub mod agent_cli;
 pub mod agent_tools;
 pub mod args;
+pub mod chat_list;
+pub mod chats;
 pub mod cli;
 pub mod cli_install;
 pub mod config;

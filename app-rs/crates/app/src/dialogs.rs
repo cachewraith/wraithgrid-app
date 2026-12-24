@@ -30,8 +30,10 @@ use wraithgrid_git::{
 use crate::a11y::A11y as _;
 use crate::folder_picker::Picking;
 
+mod chat_search;
 mod race;
 mod switcher;
+pub use chat_search::{ChatSearch, ChatSearchEvent};
 pub use race::{RaceDialog, RaceDialogEvent, RaceTarget};
 pub use switcher::{SwitcherEvent, WorkspaceSwitcher};
 
@@ -1476,6 +1478,8 @@ pub enum PaletteCommand {
     ForceStop(String),
     /// "Switch project…": the project switcher (`WorkspaceSwitcher`, #223).
     SwitchProject,
+    /// "Search in all chats…" (`dialogs/chat_search.rs`, #278).
+    SearchChats,
     /// "Layout: 3×2 grid": the active project's panes into a preset (#227).
     Layout(wraithgrid_core::layout::Preset),
     /// "Run action: {name}": a project action in a new terminal (#226).
@@ -1615,6 +1619,7 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::StopProcess(_) | PaletteCommand::ForceStop(_) => "Stop",
             PaletteCommand::Layout(p) => preset_icon(*p),
             PaletteCommand::SwitchProject => "Sidebar",
+            PaletteCommand::SearchChats => "Search",
             PaletteCommand::RunAction { .. } => "Terminal",
             PaletteCommand::Running => "Activity",
             PaletteCommand::SidebarStyle(_) => "Sidebar",
@@ -1636,6 +1641,7 @@ fn hint_for(action: &Does, keys: &[(ShortcutId, String)]) -> String {
         Does::Run(PaletteAction::ToggleZoom) => ShortcutId::ToggleZoom,
         Does::Run(PaletteAction::ClosePane) => ShortcutId::ClosePane,
         Does::Command(PaletteCommand::ToggleSidebar) => ShortcutId::ToggleSidebar,
+        Does::Command(PaletteCommand::SearchChats) => ShortcutId::SearchChats,
         _ => return String::new(),
     };
     keys.iter()
@@ -1873,6 +1879,10 @@ impl Palette {
                 Does::Command(PaletteCommand::CliSessions),
             ));
         }
+        items.push(cmd(
+            "Search in all chats…",
+            Does::Command(PaletteCommand::SearchChats),
+        ));
         items.push(cmd(
             "New project…",
             Does::Command(PaletteCommand::NewProject),

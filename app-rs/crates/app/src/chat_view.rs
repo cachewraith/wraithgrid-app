@@ -50,6 +50,7 @@ mod announce;
 mod attachments;
 mod box_fold;
 mod cards;
+mod cli;
 pub(crate) use cards::step_verb;
 pub(crate) use ic::tool_icon;
 pub(crate) use steps::in_running_turn;

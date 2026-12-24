@@ -300,25 +300,31 @@ after asking. The background process exits by itself 10 minutes after its last p
 ### Command line
 
 Turn on **Settings → Command line** first; it is off by default. Then the `wraithgrid`
-command, or an agent in one of your panes, can drive panes while Wraithgrid runs (the window
-may be closed):
+command, or an agent in one of your panes, can drive panes and chats while Wraithgrid runs
+(terminals also with the window closed; chats need it open, and `list` names those out of reach):
 
 ```sh
-wraithgrid list                        # panes: id, title, workspace, account, state
+wraithgrid list                        # id, kind (terminal, chat), title, workspace, account, state
 wraithgrid send alpha "fix the failing test"
 wraithgrid wait alpha --until idle     # also: running, blocked (asking for approval), exited
 wraithgrid read alpha --lines 50
+wraithgrid new --chat "plan the API"   # a chat with its first message; prints its id
+wraithgrid read planner --last 1       # a chat's last message, text only
 wraithgrid new --account work --cwd ~/proj/api -- --model opus
 wraithgrid split alpha                 # beside alpha, same account and folder
 wraithgrid attach alpha                # the pane in this terminal; Ctrl+] leaves it running
 wraithgrid stop                        # stop every agent
 ```
 
+Every command but `attach` takes `--json`; `wraithgrid help` lists the exit codes. A chat keeps
+its id when it continues as another account or CLI. Tools are allowed by you, in the window.
+
 Name a pane by its id or its title. Inside a pane, `$WRAITHGRID_PANE` holds its own id, so an
 agent can split itself or prompt another pane. `attach` works over ssh with `ssh -t`.
 `new` and `split` need the window open. The command is the app's own binary: `wraithgrid` on
 Linux packages, the AppImage itself, or `/Applications/Wraithgrid.app/Contents/MacOS/Wraithgrid`
-on macOS. On Windows the output does not appear in a console yet.
+on macOS. On Windows a shell doesn't wait for it by itself: `wraithgrid … | Out-Host` in
+PowerShell, `start /wait wraithgrid …` at cmd.exe's prompt.
 
 ### Machines
 

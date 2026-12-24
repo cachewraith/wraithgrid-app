@@ -55,8 +55,8 @@ pub fn save_view(dir: &Path, pane_id: &str, data: &str) -> io::Result<()> {
     })
 }
 
-/// Deletes the saved view (a closed pane that is not kept) and its saved images; a missing
-/// file is fine.
+/// Deletes the saved view (a closed pane that is not kept) and its saved images, and what the
+/// search over all chats knew of it (#278); a missing file is fine.
 pub fn delete_view(dir: &Path, pane_id: &str) -> io::Result<()> {
     let Some(file) = view_file(dir, pane_id) else {
         return Ok(());
@@ -68,7 +68,10 @@ pub fn delete_view(dir: &Path, pane_id: &str) -> io::Result<()> {
         }
     }
     match fs::remove_file(file) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
     }
+    // After the file: an index being read at this moment looks for it once more.
+    crate::search::index().forget(pane_id);
+    Ok(())
 }
