@@ -17,6 +17,7 @@ mod chat_view;
 mod cli_tty;
 mod cloud;
 mod dialogs;
+mod files_view;
 mod folder_picker;
 mod fonts;
 mod icons;

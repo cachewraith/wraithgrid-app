@@ -93,6 +93,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("diffColors", One(&["red-green", "blue-orange"])),
     ("diffCollapsed", Bool(false)),
     ("openChangesAfterTurn", Bool(false)),
+    ("filesAutosave", Bool(false)),
     ("newChatWhere", One(&["folder", "worktree"])),
     ("worktreeFromRemote", Bool(false)),
     ("worktreeSubmodules", One(&["none", "recursive", "top"])),

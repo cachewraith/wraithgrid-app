@@ -559,7 +559,8 @@ impl ChatView {
     ) -> AnyElement {
         // Streaming: a word at a time (#240); the thread keeps all of it.
         let shown = self.paced(id, text, streaming, cx);
-        let state = self.markdown(id, shown, cx);
+        let linked = super::file_links::with_links(shown, text, streaming);
+        let state = self.markdown(id, &linked, cx);
         self.mark_markdown(ix, 0, id, &state, cx);
         let size = super::prefs::chat_size(cx);
         let theme = cx.theme().clone();
@@ -579,20 +580,17 @@ impl ChatView {
                 div()
                     .relative()
                     .child(
-                        super::ic::md(TextView::new(&state), text, cx)
-                            .selectable(true)
-                            .code_block_actions({
-                                let (hover, w) = (group.clone(), width.get());
-                                move |block, _, cx| {
-                                    code_copy(
-                                        block.code(),
-                                        block.lang(),
-                                        Some(hover.clone()),
-                                        w,
-                                        cx,
-                                    )
-                                }
-                            }),
+                        super::file_links::on_links(
+                            super::ic::md(TextView::new(&state), text, cx),
+                            cx,
+                        )
+                        .selectable(true)
+                        .code_block_actions({
+                            let (hover, w) = (group.clone(), width.get());
+                            move |block, _, cx| {
+                                code_copy(block.code(), block.lang(), Some(hover.clone()), w, cx)
+                            }
+                        }),
                     )
                     .child(measure_width(width)),
             )
@@ -840,6 +838,14 @@ impl super::cards::CardHost for ChatView {
     }
     fn card_width(&self) -> f32 {
         self.box_w.get()
+    }
+    fn open_file(
+        &mut self,
+        target: wraithgrid_files::link::Target,
+        near: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(super::ChatViewEvent::OpenFile { target, near });
     }
 }
 

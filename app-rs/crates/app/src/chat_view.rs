@@ -58,6 +58,8 @@ mod denied;
 mod drafts;
 mod export;
 mod extras;
+mod file_links;
+pub(crate) use file_links::{file_page, mention_of};
 mod files;
 mod find;
 mod first;
@@ -189,6 +191,12 @@ pub enum ChatViewEvent {
     /// A finished turn's "View diff" or one of its files (`TurnFiles`): the Changes panel on
     /// this chat's Last turn (`openDiffSource(paneId, 'turn')`).
     ShowTurnChanges,
+    /// A file named in the chat (a link, a tool card, a turn's file): the Files tab, at its
+    /// line, else where `near` (what an edit wrote) is.
+    OpenFile {
+        target: wraithgrid_files::link::Target,
+        near: Option<String>,
+    },
 }
 
 /// The `/`, `$` or `@` menu over the composer (`SlashMenu`): its items, the sigil that opened
@@ -235,8 +243,8 @@ fn fallback_models(cli: &str) -> Vec<ChatModel> {
         .collect()
 }
 
-/// Files for the `@` menu, one lister for every chat (each folder's list is cached).
-fn file_lister() -> &'static FileLister {
+/// Files for the `@` menu and the Files tab's filter, one lister for every chat (each folder's list is cached).
+pub(crate) fn file_lister() -> &'static FileLister {
     static LISTER: std::sync::OnceLock<FileLister> = std::sync::OnceLock::new();
     LISTER.get_or_init(|| FileLister::new(system_git(4 * 1024 * 1024)))
 }
@@ -2069,6 +2077,12 @@ impl Render for ChatView {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.attach_paths(paths.paths(), cx)
             }))
+            // A file of the Files tab is mentioned (#277).
+            .on_drop(
+                cx.listener(|this, f: &crate::files_view::DraggedFile, window, cx| {
+                    this.mention_path(&f.path, window, cx)
+                }),
+            )
             .child(self.drop_veil(cx))
             .children(self.rewind_dialog(cx))
             .children(self.popover_scrim(window, cx))
@@ -2371,6 +2385,9 @@ impl ChatView {
                     // Files dragged over the box: its ring in `--fa` (`.cc.drop .cc-box`); the
                     // whole chat takes the drop.
                     .drag_over::<ExternalPaths>(move |d, _, _, _| d.border_color(fa))
+                    .drag_over::<crate::files_view::DraggedFile>(move |d, _, _, _| {
+                        d.border_color(fa)
+                    })
                     .children(self.quote_cards(cx))
                     .children(self.note_chips(cx))
                     .children(self.file_chips(cx))

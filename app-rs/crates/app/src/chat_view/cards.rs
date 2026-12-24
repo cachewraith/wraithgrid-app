@@ -121,6 +121,14 @@ pub(super) trait CardHost: Sized + 'static {
         cx.notify();
     }
 
+    /// Opens a file the chat names in the Files tab (`file_links.rs`).
+    fn open_file(
+        &mut self,
+        target: wraithgrid_files::link::Target,
+        near: Option<String>,
+        cx: &mut Context<Self>,
+    );
+
     fn toggle_opened(&mut self, id: &str, cx: &mut Context<Self>) {
         let opened = &mut self.cards_mut().opened;
         if !opened.remove(id) {
@@ -587,7 +595,10 @@ pub(super) fn tool_card<V: CardHost>(
                         } else {
                             theme.muted_foreground
                         })
-                        .child(this.card_marked(ix, TOOL_SUBTITLE, subtitle, cx)),
+                        .child({
+                            let label = this.card_marked(ix, TOOL_SUBTITLE, subtitle, cx);
+                            super::file_links::step_path(t, &words.full, label, cx)
+                        }),
                 )
                 // `.ct-dir`: 12px `--fa`, at most 45% of the row.
                 .when(!dir.is_empty(), |d| {

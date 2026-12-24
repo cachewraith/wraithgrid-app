@@ -75,6 +75,8 @@ static C runtime).
   `tool`, a key per pane; by hand: `tests/fixtures/{preview-form,fake-agent-preview}.py`. A host from before this must be restarted.
 - ACP chats (#286): `chat/src/acp.rs` + `acp/{clis,settings,tools}.rs`; ask `Config::opens_chat(cli)` (pref `cursorChat`), not `spec().chat`,
   whether a new pane is a chat; a handoff target asks `spec().chat`
+- `crates/files`: tree, path, encoding, save and link rules of the Files tab (#277); `FilesView` is one entity per folder, ready for #291;
+  unsaved text in `<userData>/files-unsaved.json` (0600); pref `filesAutosave`
 - Event jobs (#284): `schedule/src/events`, `git/src/events.rs`, `shell/events.rs`; state in `<userData>/schedule-events.json` (0600, holds webhook secrets)
 - `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex

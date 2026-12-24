@@ -1,0 +1,28 @@
+[package]
+name = "wraithgrid-files"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The Files tab's tree, viewer and editor without the drawing (#277)"
+
+[dependencies]
+wraithgrid-git = { path = "../git" }
+dunce = "=1.0.5"
+serde.workspace = true
+serde_json.workspace = true
+# .gitignore rules one folder at a time (ripgrep's own; already in the lock through GPUI).
+ignore = "=0.4.35"
+# An image's size from its header, before anything decodes it (as in wraithgrid-docs).
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+# Lines between two versions of a file (already in the lock through GPUI's components).
+similar = "=2.7.0"
+# Syntax colours without a C toolchain: Sublime's grammars, and bat's collection of them.
+syntect = { version = "=5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "=0.5.3", default-features = false, features = ["syntect-fancy"] }
+# The system trash on each OS (freedesktop, Finder, Recycle Bin). Its author ended the project
+# with this release; it is small, MIT, and only `ops::system_trash` calls it.
+trash = { version = "=5.4.2", default-features = false, features = ["freedesktop", "jiff", "coinit_apartmentthreaded"] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"

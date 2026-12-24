@@ -26,6 +26,7 @@ wraithgrid-cloud = { path = "../cloud" }
 wraithgrid-core = { path = "../core" }
 wraithgrid-docs = { path = "../docs" }
 wraithgrid-chat = { path = "../chat" }
+wraithgrid-files = { path = "../files" }
 wraithgrid-git = { path = "../git" }
 wraithgrid-i18n = { path = "../i18n" }
 wraithgrid-mods = { path = "../mods" }
