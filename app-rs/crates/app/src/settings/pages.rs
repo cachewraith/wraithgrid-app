@@ -535,9 +535,9 @@ pub(crate) const PAGES: &[Page] = &[
     },
     Page {
         id: PageId::Bots, group: "Connections", label: "Bots", icon: PageIcon::Chat, cloud: false, view: false,
-        desc: "Reach your agents from Telegram.",
+        desc: "Reach your agents from Telegram or Slack.",
         sections: &[sec(None, &[
-            hand("Messengers", Hand::Bots, "telegram bot token messenger phone message allow list"),
+            hand("Messengers", Hand::Bots, "telegram slack bot token messenger phone message allow list"),
         ])],
     },
     Page {

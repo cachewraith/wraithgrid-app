@@ -136,7 +136,7 @@ fn read(u: &Value) -> Option<Arrived> {
         text,
         forwarded: m.get("forward_origin").is_some(),
         files,
-        press: None,
+        ..Arrived::default()
     })
 }
 
@@ -230,10 +230,12 @@ impl Messenger for Telegram {
             .collect();
         // Only a help for typing; without it the commands work as well.
         let _ = self.ask("setMyCommands", json!({ "commands": menu }));
+        // The first one answers at once: then it is known that it works.
+        let mut hold = 0;
         while !stop.stopped() {
             let (next, last_at, confirmed) = book.read(|s| (s.next, s.last_at, s.confirmed));
             let mut ask = json!({
-                "timeout": HOLD_S,
+                "timeout": hold,
                 "limit": 50,
                 "allowed_updates": ["message", "callback_query"],
             });
@@ -244,12 +246,13 @@ impl Messenger for Telegram {
             let got = self.call(
                 "getUpdates",
                 Body::Json(ask.to_string()),
-                Duration::from_secs(HOLD_S + 15),
+                Duration::from_secs(hold + 15),
             )?;
             if !confirmed {
                 book.change(|s| s.confirmed = true).map_err(Fail::Said)?;
             }
             heard.up();
+            hold = HOLD_S;
             let list = got.as_array().cloned().unwrap_or_default();
             let Some(last) = list.iter().filter_map(|u| u["update_id"].as_i64()).max() else {
                 continue;

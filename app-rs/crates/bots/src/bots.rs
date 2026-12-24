@@ -73,8 +73,10 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn secret_name(p: Platform) -> String {
-    format!("{}-bot", p.id())
+/// The secrets' names: the bot's token and, for Slack, the app's own.
+fn secret_names(p: Platform) -> (String, Option<String>) {
+    let app = (p == Platform::Slack).then(|| format!("{}-app", p.id()));
+    (format!("{}-bot", p.id()), app)
 }
 
 impl Bots {
@@ -151,9 +153,35 @@ impl Bots {
 
     fn tokens(&self, p: Platform) -> Result<Option<Tokens>, String> {
         let store = (self.store)();
-        Ok(store
-            .get(&secret_name(p))?
-            .map(|bot| Tokens { bot, app: None }))
+        let (bot, app) = secret_names(p);
+        let Some(bot) = store.get(&bot)? else {
+            return Ok(None);
+        };
+        let app = match app {
+            None => None,
+            Some(name) => match store.get(&name)? {
+                None => return Ok(None),
+                app => app,
+            },
+        };
+        Ok(Some(Tokens { bot, app }))
+    }
+
+    fn forget(&self, p: Platform) -> Result<(), String> {
+        let store = (self.store)();
+        let (bot, app) = secret_names(p);
+        let app = app.map_or(Ok(()), |name| store.delete(&name));
+        store.delete(&bot).and(app)
+    }
+
+    /// Both or none; the place of the bot's.
+    fn keep(&self, p: Platform, tokens: &Tokens) -> Result<TokenPlace, String> {
+        let store = (self.store)();
+        let (bot, app) = secret_names(p);
+        if let (Some(name), Some(t)) = (app, &tokens.app) {
+            store.set(&name, t)?;
+        }
+        store.set(&bot, &tokens.bot)
     }
 
     /// Tries the token, keeps it, and starts the bot. Nobody may use it until the user says who.
@@ -161,8 +189,9 @@ impl Bots {
         let wire = (self.make)(p, &tokens);
         let who = wire.check().map_err(|e| e.say(p.label()))?;
         self.disconnect(p)?;
-        let store = (self.store)();
-        let place = store.set(&secret_name(p), &tokens.bot)?;
+        let place = self.keep(p, &tokens).inspect_err(|_| {
+            let _ = self.forget(p);
+        })?;
         let book = Book::create(&self.file(p), who, setup, now_ms()).and_then(|b| {
             b.change(|s| s.token_in_file = place == TokenPlace::File)?;
             Ok(b)
@@ -173,7 +202,7 @@ impl Bots {
                 Ok(())
             }
             Err(e) => {
-                let _ = store.delete(&secret_name(p));
+                let _ = self.forget(p);
                 Err(e)
             }
         }
@@ -206,7 +235,7 @@ impl Bots {
                 _ => {}
             }
         }
-        (self.store)().delete(&secret_name(p))
+        self.forget(p)
     }
 
     /// Changes who may use it and what it starts.
@@ -341,6 +370,12 @@ fn real(p: Platform, t: &Tokens) -> Arc<dyn Messenger> {
         Platform::Telegram => Arc::new(crate::Telegram::new(
             t.bot.clone(),
             &base("WRAITHGRID_TELEGRAM_API", crate::telegram::API),
+            http,
+        )),
+        Platform::Slack => Arc::new(crate::Slack::new(
+            t.bot.clone(),
+            t.app.clone().unwrap_or_else(|| t.bot.clone()),
+            &base("WRAITHGRID_SLACK_API", crate::slack::API),
             http,
         )),
     }

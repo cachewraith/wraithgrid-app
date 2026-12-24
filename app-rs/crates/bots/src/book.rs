@@ -120,6 +120,8 @@ pub struct Arrived {
     pub forwarded: bool,
     pub files: Vec<Attached>,
     pub press: Option<Press>,
+    /// Slack: everything up to this one was heard in the conversation; '' when it isn't known.
+    pub mark: String,
 }
 
 /// What `Messenger::listen` tells.
@@ -300,6 +302,9 @@ impl Saved {
     /// Takes one in. What comes from someone not on the list is forgotten but for the attempt;
     /// Some when it is their first.
     pub fn take(&mut self, a: Arrived) -> Option<Attempt> {
+        if !a.mark.is_empty() && self.setup.person(&a.from.id).is_some() {
+            self.marks.insert(a.place.id.clone(), a.mark.clone());
+        }
         if self.seen.contains(&a.key) {
             return None;
         }

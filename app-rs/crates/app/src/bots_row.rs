@@ -1,7 +1,7 @@
-//! Settings → Bots (#288): the user's own Telegram bot, connected with its token, tried, set up
-//! (project, account, model, mode, who may use it) and disconnected. The token goes to the
-//! system keyring as the issue trackers' do; who may use it stays with the bot
-//! (`wraithgrid-bots`), never in exported settings.
+//! Settings → Bots (#288): the user's own Telegram bot and Slack app, each connected with its
+//! token, tried, set up (project, account, model, mode, who may use it) and disconnected. The
+//! token goes to the system keyring as the issue trackers' do; who may use it stays with the
+//! bot (`wraithgrid-bots`), never in exported settings.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,19 +29,33 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 struct Kind {
     platform: Platform,
     how: &'static str,
-    page: (&'static str, &'static str),
+    /// The page where it is made.
+    page: (&'static str, fn() -> String),
     token: &'static str,
+    /// Slack's second token.
+    app: Option<&'static str>,
     /// The allow list's field, and how to find what goes in it.
     who: (&'static str, &'static str),
 }
 
-const KINDS: [Kind; 1] = [Kind {
-    platform: Platform::Telegram,
-    how: "In Telegram, send /newbot to @BotFather, answer its two questions and paste the token it gives you. Use a bot made for this: another program that reads the same bot takes its messages away.",
-    page: ("Open BotFather", "https://t.me/BotFather"),
-    token: "Bot token",
-    who: ("Telegram user ID", "Write to the bot from your own account: the attempt shows up here, to allow with one click. Or type the number of the account."),
-}];
+const KINDS: [Kind; 2] = [
+    Kind {
+        platform: Platform::Telegram,
+        how: "In Telegram, send /newbot to @BotFather, answer its two questions and paste the token it gives you. Use a bot made for this: another program that reads the same bot takes its messages away.",
+        page: ("Open BotFather", || "https://t.me/BotFather".into()),
+        token: "Bot token",
+        app: None,
+        who: ("Telegram user ID", "Write to the bot from your own account: the attempt shows up here, to allow with one click. Or type the number of the account."),
+    },
+    Kind {
+        platform: Platform::Slack,
+        how: "Make an app of your own in your workspace: the button opens Slack with everything filled in. Install it there, then copy two tokens: the bot token under OAuth & Permissions, and an app-level token you make under Basic Information with the scope connections:write.",
+        page: ("Make the Slack app", wraithgrid_bots::new_app_url),
+        token: "Bot token (xoxb-)",
+        app: Some("App-level token (xapp-)"),
+        who: ("Slack member ID", "Write to the app from your own account: the attempt shows up here, to allow with one click. Or paste the member ID from your Slack profile. Only private messages to the app are heard."),
+    },
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pick {
@@ -66,6 +80,7 @@ pub struct BotsRow {
     accounts: Vec<(String, String)>,
     form: Option<Platform>,
     token: Entity<InputState>,
+    app_token: Entity<InputState>,
     who: Vec<Entity<InputState>>,
     busy: Option<Platform>,
     note: Option<Note>,
@@ -100,19 +115,24 @@ const APPROVALS: [(Approvals, &str, &str); 3] = [
 impl BotsRow {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let token = cx.new(|cx| InputState::new(window, cx).masked(true));
+        let app_token = cx.new(|cx| InputState::new(window, cx).masked(true));
         let who: Vec<_> = KINDS
             .iter()
             .map(|_| cx.new(|cx| InputState::new(window, cx)))
             .collect();
-        let mut subs = vec![cx.subscribe_in(
-            &token,
-            window,
-            |this, _, e: &InputEvent, window, cx| match e {
-                InputEvent::PressEnter { .. } => this.connect(window, cx),
-                InputEvent::Change => cx.notify(),
-                _ => {}
-            },
-        )];
+        let mut subs: Vec<Subscription> = [&token, &app_token]
+            .map(|input| {
+                cx.subscribe_in(
+                    input,
+                    window,
+                    |this, _, e: &InputEvent, window, cx| match e {
+                        InputEvent::PressEnter { .. } => this.connect(window, cx),
+                        InputEvent::Change => cx.notify(),
+                        _ => {}
+                    },
+                )
+            })
+            .into();
         for (i, input) in who.iter().enumerate() {
             subs.push(cx.subscribe_in(
                 input,
@@ -152,6 +172,7 @@ impl BotsRow {
             accounts: vec![],
             form: None,
             token,
+            app_token,
             who,
             busy: None,
             note: None,
@@ -216,20 +237,27 @@ impl BotsRow {
     }
 
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The token never stays in a field longer than needed.
-        self.token.update(cx, |i, cx| i.set_value("", window, cx));
+        // A token never stays in a field longer than needed.
+        for input in [&self.token, &self.app_token] {
+            input.update(cx, |i, cx| i.set_value("", window, cx));
+        }
     }
 
     fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(platform) = self.form else { return };
-        let bot = match Secret::parse(&self.token.read(cx).value()) {
+        let second = KINDS
+            .iter()
+            .any(|k| k.platform == platform && k.app.is_some());
+        let app = second.then(|| Secret::parse(&self.app_token.read(cx).value()));
+        let tokens = Secret::parse(&self.token.read(cx).value())
+            .and_then(|bot| app.transpose().map(|app| Tokens { bot, app }));
+        let tokens = match tokens {
             Ok(t) => t,
             Err(e) => {
                 self.say(platform, e, true);
                 return cx.notify();
             }
         };
-        let tokens = Tokens { bot, app: None };
         // With one project there is nothing to choose.
         let project = match &self.projects[..] {
             [one] => one.0.clone(),
@@ -347,7 +375,8 @@ impl BotsRow {
     fn form_view(&mut self, kind: &'static Kind, cx: &mut Context<Self>) -> Div {
         let p = pal(cx);
         let busy = self.busy == Some(kind.platform);
-        let ready = !busy && !self.token.read(cx).value().trim().is_empty();
+        let filled = |i: &Entity<InputState>| !i.read(cx).value().trim().is_empty();
+        let ready = !busy && filled(&self.token) && (kind.app.is_none() || filled(&self.app_token));
         let label = if busy {
             "Connecting\u{2026}"
         } else {
@@ -367,7 +396,7 @@ impl BotsRow {
                 }))
             });
         let make = btn("bot-make", kind.page.0, None, Btn::Ghost, true, true, cx)
-            .on_click(|_, _, cx| cx.open_url(kind.page.1));
+            .on_click(|_, _, cx| cx.open_url(&(kind.page.1)()));
         div()
             .flex()
             .flex_col()
@@ -386,6 +415,10 @@ impl BotsRow {
                 field(&self.token, true, false, cx),
                 cx,
             ))
+            .children(
+                kind.app
+                    .map(|name| labeled(name, None, field(&self.app_token, true, false, cx), cx)),
+            )
             .child(
                 div()
                     .flex()
@@ -742,9 +775,14 @@ impl BotsRow {
             None if self.views.is_none() => (String::new(), false),
             None => ("Not connected".into(), false),
             Some(v) => {
+                let sign = if platform == Platform::Telegram {
+                    "@"
+                } else {
+                    ""
+                };
                 let who = match v.who.at.as_str() {
                     "" => v.who.name.clone(),
-                    at => format!("{} \u{b7} @{at}", v.who.name),
+                    at => format!("{} \u{b7} {sign}{at}", v.who.name),
                 };
                 match &v.problem {
                     Some(e) if who.is_empty() => (e.clone(), true),

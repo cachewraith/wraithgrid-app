@@ -9885,6 +9885,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tungstenite",
  "ureq",
  "url",
  "wraithgrid-chat",

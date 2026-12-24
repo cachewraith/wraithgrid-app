@@ -26,6 +26,7 @@ mod commands;
 mod files;
 mod net;
 mod news;
+mod slack;
 mod stop;
 mod telegram;
 mod text;
@@ -35,6 +36,7 @@ pub use book::{
 };
 pub use bots::{Bots, Tokens, View};
 pub use net::{ureq_http, Body, Fail, Http, NoAnswer, Request, Response};
+pub use slack::{new_app_url, Slack};
 pub use stop::Stop;
 pub use telegram::Telegram;
 
@@ -45,21 +47,24 @@ pub const FILE_MAX: u64 = 20 * 1024 * 1024;
 #[serde(rename_all = "lowercase")]
 pub enum Platform {
     Telegram,
+    Slack,
 }
 
 impl Platform {
-    pub const ALL: [Platform; 1] = [Platform::Telegram];
+    pub const ALL: [Platform; 2] = [Platform::Telegram, Platform::Slack];
 
     /// As in file names and secrets' names.
     pub fn id(self) -> &'static str {
         match self {
             Platform::Telegram => "telegram",
+            Platform::Slack => "slack",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Platform::Telegram => "Telegram",
+            Platform::Slack => "Slack",
         }
     }
 
@@ -67,6 +72,8 @@ impl Platform {
     pub(crate) fn bang(self) -> char {
         match self {
             Platform::Telegram => '/',
+            // Slack keeps `/` for its own.
+            Platform::Slack => '!',
         }
     }
 
@@ -74,6 +81,8 @@ impl Platform {
     pub(crate) fn text_max(self) -> usize {
         match self {
             Platform::Telegram => 4096,
+            // It takes 12,000.
+            Platform::Slack => 11_000,
         }
     }
 
@@ -86,6 +95,10 @@ impl Platform {
                 .then(|| t.trim_start_matches('0').to_string())
                 .filter(|t| !t.is_empty())
                 .ok_or_else(|| "A Telegram user ID is a number, like 123456789. A username won\u{2019}t do: it can change hands.".into()),
+            Platform::Slack => Some(t.to_ascii_uppercase())
+                .filter(|t| t.len() >= 8 && t.len() <= 16 && t.starts_with(['U', 'W']))
+                .filter(|t| t.bytes().all(|b| b.is_ascii_alphanumeric()))
+                .ok_or_else(|| "A Slack member ID looks like U012AB3CD. A display name won\u{2019}t do: anyone can take one.".into()),
         }
     }
 }
