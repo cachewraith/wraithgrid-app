@@ -200,7 +200,7 @@ static COPILOT: AgentCliSpec = AgentCliSpec {
     new_line: None,
     resume_args: Some(&["--continue"]),
     approval: GENERIC_APPROVAL,
-    chat: false,
+    chat: true,
     reports_limits: false,
     note: "Panes run copilot with COPILOT_HOME set to this config dir. Copilot may keep its GitHub token in the system keychain, so accounts may share one login; use /login in a pane to check.",
     install_unix: "curl -fsSL https://gh.io/copilot-install | bash",

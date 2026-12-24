@@ -408,3 +408,20 @@ fn opencode() {
         assert_eq!(step(&steps, "say OUTSIDE").result(), ("Exit code 3", true));
     }
 }
+
+#[test]
+fn copilot() {
+    let steps = replay("copilot", include_str!("fixtures/acp-copilot.txt"));
+    check_common(&steps);
+    check_modes(&steps);
+    assert_eq!(models(&steps), ["default", "auto", "gpt-4o"]);
+    assert!(commands(&steps).contains(&("allow-all", "[on|off|show]")));
+    assert_eq!(step(&steps, "say OUTSIDE").result(), ("Exit code 3", true));
+    // Its log lines are not answers.
+    assert!(steps.iter().all(|s| !s.text().contains("Info:")));
+    check_unsigned(
+        "copilot",
+        include_str!("fixtures/acp-copilot-unsigned.txt"),
+        "Copilot CLI",
+    );
+}
