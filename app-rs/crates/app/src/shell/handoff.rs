@@ -81,6 +81,8 @@ impl Shell {
             model: None,
             effort: None,
             chat_mode: None,
+            // The search over all chats shows the two as one (#278).
+            extra: wraithgrid_core::chat_list::continues(&pane),
             ..pane.clone()
         };
         // The old chat keeps its saved view and session under its own id, in History.

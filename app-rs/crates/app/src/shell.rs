@@ -57,6 +57,7 @@ mod alerts;
 mod areas;
 mod auto_switch;
 mod bench;
+mod chat_search;
 mod drawer;
 mod empty;
 mod first;
@@ -1152,6 +1153,9 @@ impl Shell {
                     }
                     PaletteCommand::Layout(p) => this.apply_preset(p, cx),
                     PaletteCommand::SwitchProject => return this.open_switcher(window, cx),
+                    PaletteCommand::SearchChats => {
+                        return this.open_chat_search("", window, cx);
+                    }
                     PaletteCommand::RunAction { workspace, action } => {
                         this.run_project_action(&workspace, &action, window, cx)
                     }
@@ -1243,6 +1247,10 @@ impl Shell {
             }
             Ok("quit") => self.request_close(window, cx),
             Ok("new-project") => self.open_new_project(window, cx),
+            Ok(what) if what.starts_with("search-chats") => {
+                let q = what.split_once(':').map_or("", |(_, q)| q).to_string();
+                self.open_chat_search(&q, window, cx)
+            }
             Ok("switch-project") => self.open_switcher(window, cx),
             Ok("accounts") => self.open_accounts(window, cx),
             Ok("changes") => self.toggle_changes(window, cx),
@@ -4574,6 +4582,9 @@ impl Shell {
             ) | (
                 Action::Shortcut(ShortcutId::Palette),
                 Some(Modal::Palette(_))
+            ) | (
+                Action::Shortcut(ShortcutId::SearchChats),
+                Some(Modal::ChatSearch(_))
             )
         );
         if self.modal.is_some() && !toggles {
@@ -4609,6 +4620,13 @@ impl Shell {
                     self.close_modal(window, cx)
                 } else {
                     self.open_palette(window, cx)
+                }
+            }
+            Action::Shortcut(ShortcutId::SearchChats) => {
+                if self.modal.is_some() {
+                    self.close_modal(window, cx)
+                } else {
+                    self.open_chat_search("", window, cx)
                 }
             }
             Action::Shortcut(ShortcutId::ClosePane) => {
@@ -5721,6 +5739,7 @@ impl Render for Shell {
             Modal::Folder(p) => p.clone().into_any_element(),
             Modal::Race(d) => d.clone().into_any_element(),
             Modal::Projects(d) => d.clone().into_any_element(),
+            Modal::ChatSearch(d) => d.clone().into_any_element(),
             Modal::Quit(q) => q.clone().into_any_element(),
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
@@ -6309,6 +6328,8 @@ enum Modal {
     Race(Entity<crate::dialogs::RaceDialog>),
     /// Switch project (`dialogs/switcher.rs`, #223).
     Projects(Entity<crate::dialogs::WorkspaceSwitcher>),
+    /// Search in all chats (`dialogs/chat_search.rs`, #278).
+    ChatSearch(Entity<crate::dialogs::ChatSearch>),
 }
 
 /// Where the in-app update is (`update-install.ts` phases); About shows it.
