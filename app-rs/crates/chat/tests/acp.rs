@@ -394,3 +394,17 @@ fn gemini() {
         "Gemini CLI",
     );
 }
+
+#[test]
+fn opencode() {
+    for recording in [
+        include_str!("fixtures/acp-opencode-1.txt"),
+        include_str!("fixtures/acp-opencode-2.txt"),
+    ] {
+        let steps = replay("opencode", recording);
+        check_common(&steps);
+        check_modes(&steps);
+        assert_eq!(models(&steps), ["default", "mock/mock-1", "mock/mock-2"]);
+        assert_eq!(step(&steps, "say OUTSIDE").result(), ("Exit code 3", true));
+    }
+}

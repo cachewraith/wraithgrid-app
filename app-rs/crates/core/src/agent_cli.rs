@@ -164,7 +164,7 @@ static OPENCODE: AgentCliSpec = AgentCliSpec {
     new_line: None,
     resume_args: Some(&["--continue"]),
     approval: GENERIC_APPROVAL,
-    chat: false,
+    chat: true,
     reports_limits: false,
     note: "Panes run opencode. It keeps provider keys in one place for your user (~/.local/share/opencode), so every opencode account on this machine shares them.",
     install_unix: "curl -fsSL https://opencode.ai/v2/install | bash",
