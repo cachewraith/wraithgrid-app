@@ -38,8 +38,17 @@ fn why(error: &str) -> String {
 }
 
 /// One request to the window about chats: its reply, or the refusal.
-fn ask(c: &HostConnection, op: &str, mut fields: Value) -> Result<Value, (Refusal, String)> {
-    fields["kind"] = json!(CHAT_ACTION);
+fn ask(c: &HostConnection, op: &str, fields: Value) -> Result<Value, (Refusal, String)> {
+    ask_window(c, CHAT_ACTION, op, fields)
+}
+
+pub(super) fn ask_window(
+    c: &HostConnection,
+    kind: &str,
+    op: &str,
+    mut fields: Value,
+) -> Result<Value, (Refusal, String)> {
+    fields["kind"] = json!(kind);
     fields["op"] = json!(op);
     let r = c.request(|id| ClientFrame::Gui { id, action: fields });
     if !r.ok() {

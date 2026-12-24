@@ -5,6 +5,7 @@
 //! everything about chats from the window (`cli/chat.rs`).
 
 mod chat;
+mod team;
 
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -21,10 +22,14 @@ use crate::host::client::{HostConnection, Reader, Writer};
 use crate::host::protocol::{ClientFrame, HostFrame, PaneSummary};
 use crate::types::PaneView;
 
+pub use self::team::{TEAM_ACTION, TEAM_ENV};
+
 pub const CLI_COMMANDS: &[&str] = &[
-    "list", "read", "send", "wait", "new", "split", "attach", "stop", "help",
+    "list", "read", "send", "wait", "new", "split", "attach", "stop", "team", "help",
 ];
 const PANE_STATES: &[&str] = &["running", "idle", "blocked", "exited"];
+
+const OFF: &str = "Command-line access is off. Turn it on in Wraithgrid: Settings → Command line.";
 
 /// Exit codes, the same for every command (documented in the help).
 pub const EXIT_FAILED: i32 = 1;
@@ -74,6 +79,9 @@ with it closed, only terminals answer. Tools are allowed by the user in the wind
   attach <pane>                     shows the terminal in this one and types into it;
                                     Ctrl+] leaves, the pane keeps running (ssh -t works)
   stop                              stops every terminal agent and the background host
+  team <list|give|read|answer|done|fail>
+                                    the coordinator of a running team hands out its tasks;
+                                    works only in its chat, also with this setting off
 
 --json works with every command but attach and prints one JSON value: list an array of
 {id, kind, title, workspace, account, cli, state, pid}; read {id, kind, state, text} for a
@@ -107,6 +115,8 @@ pub struct CliDeps {
     pub cwd: std::path::PathBuf,
     /// The pane or chat the command runs in ($WRAITHGRID_PANE).
     pub pane: Option<String>,
+    /// The running team's secret, in its coordinator's chat only ($WRAITHGRID_TEAM_RUN).
+    pub team: Option<String>,
     pub out: Box<dyn FnMut(&str)>,
     pub err: Box<dyn FnMut(&str)>,
     pub sleep: Box<dyn Fn(Duration)>,
@@ -496,13 +506,11 @@ fn run(
     frames_tx: mpsc::Sender<Option<HostFrame>>,
     frames_rx: mpsc::Receiver<Option<HostFrame>>,
 ) -> Result<i32, CliError> {
-    let p = parse(args)?;
-    let json = p.has("--json");
     let config = (deps.read_config)();
-    let stream = (deps.connect)().map_err(|_| nothing_runs(config.as_ref()))?;
-    let token = (deps.read_token)().map_err(|e| CliError::Unreachable(e.to_string()))?;
     let close_tx = frames_tx.clone();
-    let c = Arc::new(
+    let connect = |deps: &CliDeps| -> Result<HostConnection, CliError> {
+        let stream = (deps.connect)().map_err(|_| nothing_runs(config.as_ref()))?;
+        let token = (deps.read_token)().map_err(|e| CliError::Unreachable(e.to_string()))?;
         HostConnection::open(
             stream,
             token.trim(),
@@ -516,8 +524,20 @@ fn run(
             }),
             Duration::from_secs(5),
         )
-        .map_err(CliError::Unreachable)?,
-    );
+        .map_err(CliError::Unreachable)
+    };
+    if command == "team" {
+        return team::run(connect, args, deps);
+    }
+    let p = parse(args)?;
+    let json = p.has("--json");
+    let c = Arc::new(connect(deps)?);
+    // While a team's run is on the host lets commands in, for its coordinator's (#282): the
+    // user's setting still decides about all others.
+    if !config.as_ref().is_some_and(|c| c.settings.cli_access) {
+        c.close();
+        return Err(CliError::Unreachable(OFF.into()));
+    }
     let host_panes = || -> Result<Vec<PaneSummary>, CliError> {
         let r = c.request(|id| ClientFrame::List { id });
         if !r.ok() {
@@ -1017,7 +1037,7 @@ mod tests {
                     "wait" => {
                         json!({ "t": "reply", "id": v["id"], "reply": { "ok": true, "state": "idle" } })
                     }
-                    "gui" if v["action"]["kind"] == "chat" => {
+                    "gui" if v["action"]["kind"] == "chat" || v["action"]["kind"] == "team" => {
                         let reply = match window(&v["action"]) {
                             Some(r) => json!({ "ok": true, "result": r }),
                             None => {
@@ -1079,6 +1099,15 @@ mod tests {
     }
 
     fn run_in(window: Window, args: &[&str]) -> (i32, String, String, Vec<Value>) {
+        run_as(config, None, window, args)
+    }
+
+    fn run_as(
+        config: fn() -> Config,
+        team: Option<&str>,
+        window: Window,
+        args: &[&str],
+    ) -> (i32, String, String, Vec<Value>) {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let (out, err) = (
             Arc::new(Mutex::new(String::new())),
@@ -1088,10 +1117,11 @@ mod tests {
         let deps = CliDeps {
             connect: Box::new(move || Ok(fake_host(s.clone(), window))),
             read_token: Box::new(|| Ok("t".into())),
-            read_config: Box::new(|| Some(config())),
+            read_config: Box::new(move || Some(config())),
             app_version: "2.0.0".into(),
             cwd: "/work".into(),
             pane: Some("c1".into()),
+            team: team.map(String::from),
             out: Box::new(move |t| o.lock().unwrap().push_str(t)),
             err: Box::new(move |t| e.lock().unwrap().push_str(t)),
             sleep: Box::new(|_| {}),
@@ -1328,6 +1358,43 @@ mod tests {
         }
     }
 
+    /// With the setting off the host still lets commands in while a team's run is on.
+    #[test]
+    fn without_the_setting_only_the_coordinator_gets_through() {
+        let off = || {
+            let mut c = config();
+            c.settings.cli_access = false;
+            c
+        };
+        let answers: Window = |a| {
+            assert_eq!(a["kind"], "team");
+            Some(match a["key"] == "s3cret" && a["from"] == "c1" {
+                true => json!({ "ok": true, "id": "t1" }),
+                false => crate::chats::Refusal::Failed.reply("not yours"),
+            })
+        };
+        for command in [
+            &["list"][..],
+            &["read", "p1"],
+            &["send", "p1", "x"],
+            &["stop"],
+        ] {
+            let (code, out, err, sent) = run_as(off, Some("s3cret"), answers, command);
+            assert_eq!((code, out.as_str()), (EXIT_UNREACHABLE, ""));
+            assert!(err.contains("access is off"));
+            assert!(sent.iter().all(|f| f["t"] == "hello"), "{sent:?}");
+        }
+        let give = &["team", "give", "Builder", "go"];
+        let (code, out, _, _) = run_as(off, Some("s3cret"), answers, give);
+        assert_eq!((code, out.as_str()), (0, "t1"));
+        let (code, _, err, _) = run_as(off, Some("guess"), answers, give);
+        assert_eq!((code, err.as_str()), (EXIT_FAILED, "wraithgrid: not yours"));
+        // Any other chat or terminal has no secret: nothing is even asked.
+        let (code, _, err, sent) = run_as(off, None, answers, give);
+        assert_eq!((code, sent.len()), (EXIT_FAILED, 0));
+        assert!(err.contains("only in the chat of a running team's coordinator"));
+    }
+
     #[test]
     fn no_host() {
         let deps = CliDeps {
@@ -1337,6 +1404,7 @@ mod tests {
             app_version: "x".into(),
             cwd: "/".into(),
             pane: None,
+            team: None,
             out: Box::new(|_| {}),
             err: Box::new(|e| {
                 assert!(e.contains("not running any agents"));
