@@ -364,7 +364,7 @@ fn stop_all_and_a_quit_end_every_task() {
         }]
     );
     assert!(p.b.tasks.iter().all(|t| t.state == State::Failed));
-    assert!(p.b.step(p.now, &p.room).is_empty() && p.b.key_for("lead").is_none());
+    assert!(p.b.step(p.now, &p.room).is_empty() && p.b.hand_key("lead").is_none());
     // The same, read back after the app quit in the middle of it.
     let mut b: Board = serde_json::from_str(&text).unwrap();
     b.cut_off();
@@ -385,6 +385,11 @@ fn only_the_coordinators_chat_with_the_runs_key_may_ask() {
     assert!(!p.b.allows(&json!({ "op": "list", "from": "lead" })));
     let other = Play::new(Limits::default());
     assert!(!other.b.allows(&ask(&key, "lead")));
+    // Handed out again, to a chat opened again under its id, the one before is worth nothing.
+    assert!(p.b.hand_key("chat-b").is_none() && p.b.allows(&ask(&key, "lead")));
+    let later = p.b.hand_key("lead").unwrap();
+    assert!(!p.b.allows(&ask(&key, "lead")) && p.b.allows(&ask(&later, "lead")));
+    let key = later;
     p.b.end(End::Finished);
     assert!(!p.b.allows(&ask(&key, "lead")));
 }

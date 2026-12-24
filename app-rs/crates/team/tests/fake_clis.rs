@@ -249,7 +249,7 @@ mod play {
             let env = vec![
                 (SOCKET.into(), dir.join("s").display().to_string()),
                 ("WRAITHGRID_PANE".into(), "lead".into()),
-                (TEAM_ENV.into(), board.key_for("lead").unwrap().into()),
+                (TEAM_ENV.into(), board.hand_key("lead").unwrap()),
             ];
             let mut lead = Chat::start("claude", &dir.join("lead"), env);
             lead.send(&brief);

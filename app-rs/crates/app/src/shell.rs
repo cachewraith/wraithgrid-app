@@ -734,7 +734,7 @@ impl Shell {
         let shown = wraithgrid_core::chats::shown_id(&config, pane);
         // A running team's coordinator, and nobody else, may hand out its tasks (#282).
         pane_env.remove(wraithgrid_core::agent_tools::team::TEAM_ENV);
-        if let Some(key) = self.teams.key_for(&shown) {
+        if let Some(key) = self.teams.hand_key(&shown) {
             pane_env.insert(wraithgrid_core::agent_tools::team::TEAM_ENV.into(), key);
         }
         pane_env.insert("WRAITHGRID_PANE".into(), shown);

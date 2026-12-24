@@ -237,15 +237,25 @@ impl Board {
         self.ended.is_none()
     }
 
-    /// The secret for chat `id`'s environment: only the coordinator's, only while the run is on.
-    pub fn key_for(&self, id: &str) -> Option<&str> {
-        (self.on() && !id.is_empty() && id == self.coordinator).then(|| self.key.text())
+    fn leads(&self, id: &str) -> bool {
+        self.on() && !id.is_empty() && id == self.coordinator
+    }
+
+    /// A secret for chat `id`'s environment: only the coordinator's, only while the run is on.
+    /// A new one each time, so of two chats that go by its id (one was opened again from
+    /// History) only the later can command.
+    pub fn hand_key(&mut self, id: &str) -> Option<String> {
+        if !self.leads(id) {
+            return None;
+        }
+        self.key = Key::new().ok()?;
+        Some(self.key.text().into())
     }
 
     /// Whether a command's `key` and `from` (its chat) are this run's coordinator.
     pub fn allows(&self, action: &Value) -> bool {
         let text = |k: &str| action[k].as_str().unwrap_or_default();
-        self.key.opens(text("key")) && self.key_for(text("from")).is_some()
+        self.key.opens(text("key")) && self.leads(text("from"))
     }
 
     pub fn task(&self, id: &str) -> Option<&Task> {

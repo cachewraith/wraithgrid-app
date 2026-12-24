@@ -35,6 +35,8 @@ pub(super) struct Teams {
     /// As last shown and saved.
     shown: BTreeMap<String, Arc<Board>>,
     tick: Option<Task<()>>,
+    /// Keeps the host joined during a run.
+    host: Option<Task<()>>,
     /// Saves go one after another.
     save: Option<Task<()>>,
 }
@@ -45,11 +47,9 @@ impl Teams {
         self.boards.values().any(Board::on)
     }
 
-    /// The secret for this chat's environment: only a running coordinator's.
-    pub(super) fn key_for(&self, chat: &str) -> Option<String> {
-        self.boards
-            .values()
-            .find_map(|b| b.key_for(chat).map(String::from))
+    /// A secret for this chat's environment: only a running coordinator's.
+    pub(super) fn hand_key(&mut self, chat: &str) -> Option<String> {
+        self.boards.values_mut().find_map(|b| b.hand_key(chat))
     }
 
     pub(super) fn busy_in(&self, ws: &str) -> bool {
@@ -535,6 +535,18 @@ impl Shell {
 
     /// Looks after the runs once a second until none is on.
     fn watch_teams(&mut self, cx: &mut Context<Self>) {
+        // The coordinator's commands come through the host, which chats alone don't keep.
+        let host = self.host.clone();
+        self.teams.host = Some(cx.spawn(async move |this, cx| {
+            while this.update(cx, |s, _| s.teams.on()).unwrap_or(false) {
+                let host = host.clone();
+                let joined = cx.background_spawn(async move { host.connect() });
+                if let Err(e) = joined.await {
+                    eprintln!("[wraithgrid] host: {e}");
+                }
+                cx.background_executor().timer(TICK * 2).await;
+            }
+        }));
         self.teams.tick = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
             let on = with_window(&this, cx, |s, window, cx| s.team_tick(window, cx));

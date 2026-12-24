@@ -17,7 +17,7 @@
 ## Who may command
 
 - A run has a random secret, only in the environment of the coordinator's own process
-  (`WRAITHGRID_TEAM_RUN`), and never saved. The window takes a team command only with that secret, from
+  (`WRAITHGRID_TEAM_RUN`), and never saved. A chat that takes the coordinator's place gets a new one. The window takes a team command only with that secret, from
   that chat, while the run is on; it reaches that run's tasks and nothing else.
 - The command is a client of role `tool`, which the host lets send an `ask` and nothing else; the ask is
   named `team`. A run leaves Settings → Command line as it is, so with it off the host itself refuses

@@ -776,6 +776,11 @@ fn a_teams_commands_pass_without_command_line_access_which_stays_shut_meanwhile(
     let r = gui.request(sh("p1", &format!("cat > \"{}\"", typed.display())));
     assert_eq!(r["ok"], true, "{r}");
 
+    let size = "trap 'stty size' WINCH; echo up; while :; do sleep 0.1; done";
+    let r = gui.request(sh("p2", size));
+    assert_eq!(r["ok"], true, "{r}");
+    until(5000, "p2", || gui.output("p2").contains("up").then_some(()));
+
     let mut lead = Client::open_as(&h, "tool");
     let give = json!({ "op": "give", "key": "s", "from": "c1", "agent": "B", "text": "go" });
     let pending = lead.send_with_id(json!({ "t": "ask", "name": "team", "body": give }));
@@ -821,7 +826,7 @@ fn a_teams_commands_pass_without_command_line_access_which_stays_shut_meanwhile(
         );
     }
     lead.send(write);
-    lead.send(json!({ "t": "resize", "paneId": "p1", "cols": 9, "rows": 9 }));
+    lead.send(json!({ "t": "resize", "paneId": "p2", "cols": 9, "rows": 9 }));
     lead.send(json!({ "t": "kill", "paneId": "p1" }));
     lead.send(json!({ "t": "config", "cliAccess": true }));
     // The last one was handled once this is answered.
@@ -830,7 +835,12 @@ fn a_teams_commands_pass_without_command_line_access_which_stays_shut_meanwhile(
     let mut cli = Client::connect(&h);
     cli.send(json!({ "t": "hello", "protocol": 1, "appVersion": "1.0.0", "token": h.token, "role": "cli" }));
     assert_eq!(cli.frame(5000, |_| true)["t"], "refused");
-    // The window can still type: only its words are there.
+    // The window can still resize and type: only its size and words are there.
+    gui.send(json!({ "t": "resize", "paneId": "p2", "cols": 50, "rows": 20 }));
+    until(5000, "the window's size", || {
+        gui.output("p2").contains("20 50").then_some(())
+    });
+    assert!(!gui.output("p2").contains("9 9"));
     gui.send(json!({ "t": "write", "paneId": "p1", "data": "mine\n" }));
     until(5000, "the window's words", || {
         let text = std::fs::read_to_string(&typed).ok()?;
