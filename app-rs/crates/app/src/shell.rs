@@ -59,6 +59,7 @@ mod auto_switch;
 mod bench;
 mod drawer;
 mod empty;
+mod files;
 mod first;
 mod fork;
 mod git_button;
@@ -874,6 +875,9 @@ impl Shell {
                     this.start_fresh(&pane_id, cx);
                 }
                 ChatViewEvent::ShowTurnChanges => this.show_turn_changes(&pane_id, window, cx),
+                ChatViewEvent::OpenFile { target, near } => {
+                    this.open_chat_file(&pane_id, target, near.clone(), window, cx)
+                }
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
@@ -1251,6 +1255,9 @@ impl Shell {
                 if let Some(panel) = self.changes.clone() {
                     panel.update(cx, |p, cx| p.show_history(cx));
                 }
+            }
+            Ok(what) if what == "files" || what.starts_with("files:") => {
+                self.open_files_from_env(what, window, cx)
             }
             Ok("usage") => self.open_usage(window, cx),
             Ok("mods") => self.open_mods(window, cx),

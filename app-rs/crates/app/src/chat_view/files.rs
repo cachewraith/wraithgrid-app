@@ -393,7 +393,7 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .children(edits.files.iter().map(|f| {
-                    let tip: SharedString = format!("{}: show in Changes", f.path).into();
+                    let tip: SharedString = format!("{}: open the file", f.path).into();
                     div()
                         .id(SharedString::from(format!("cfile-{id}-{}", f.path)))
                         .a11y_button(tip.clone())
@@ -417,9 +417,18 @@ impl ChatView {
                         .when(f.counted && f.add + f.del > 0, |d| {
                             d.child(counts(f.add, f.del))
                         })
-                        .on_click(
-                            cx.listener(|_, _, _, cx| cx.emit(ChatViewEvent::ShowTurnChanges)),
-                        )
+                        .on_click({
+                            let target = wraithgrid_files::link::Target {
+                                path: f.path.clone(),
+                                line: None,
+                            };
+                            cx.listener(move |_, _, _, cx| {
+                                cx.emit(ChatViewEvent::OpenFile {
+                                    target: target.clone(),
+                                    near: None,
+                                })
+                            })
+                        })
                 }))
         });
         Some(

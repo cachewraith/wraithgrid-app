@@ -1,4 +1,4 @@
-//! The Changes panel (`DiffPanel.tsx`, 2.16): the focused pane's repository in four tabs.
+//! The Changes panel (`DiffPanel.tsx`, 2.16): the focused pane's repository in five tabs.
 //! Changes shows what changed since the last commit file by file (unified or split, with line
 //! numbers), each file can be left out of the commit or its changes thrown away (after a
 //! confirm); it can also show, read-only, the chat's last turn, the whole branch, or a commit
@@ -12,6 +12,7 @@
 //! are GPUI `list`s, so only the rows on screen are laid out.
 
 pub(crate) mod diff;
+mod files_tab;
 mod footer;
 pub(crate) use footer::known_pr;
 mod history;
@@ -104,13 +105,16 @@ impl Default for Prefs {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tab {
     Changes,
+    /// The folder's files (`files_tab.rs`, #277).
+    Files,
     History,
     Pr,
     Issues,
 }
 
-const TABS: [(Tab, &str, &str); 4] = [
+const TABS: [(Tab, &str, &str); 5] = [
     (Tab::Changes, "Changes", "Changes"),
+    (Tab::Files, "Files", "Files"),
     (Tab::History, "History", "History"),
     (Tab::Pr, "PR", "Pull request"),
     (Tab::Issues, "Issues", "Issues"),
@@ -266,6 +270,7 @@ pub struct ChangesPanel {
     review: review::Review,
     foot: footer::Footer,
     markdown: HashMap<String, Entity<TextViewState>>,
+    files: files_tab::Files,
     _poll: Task<()>,
     _subs: Vec<Subscription>,
 }
@@ -319,6 +324,7 @@ impl ChangesPanel {
             review,
             foot,
             markdown: HashMap::new(),
+            files: None,
             _poll: poll,
             _subs: foot_subs.into_iter().chain(review_subs).collect(),
         }
@@ -424,6 +430,7 @@ impl ChangesPanel {
         if snap.cwd != self.cwd {
             return;
         }
+        self.poll_files(cx);
         let mut changed = !self.loaded || self.refreshing;
         self.loaded = true;
         self.refreshing = false;
@@ -506,6 +513,7 @@ impl ChangesPanel {
         }
         match self.tab {
             Tab::Changes => self.ensure_source(cx),
+            Tab::Files => {}
             Tab::History => self.ensure_history(cx),
             Tab::Pr | Tab::Issues => self.ensure_review(cx),
         }
@@ -922,7 +930,9 @@ impl Render for ChangesPanel {
         });
         let shows_repo = repo && (!self.loaded || self.status.repo);
         let src_bar = (self.tab == Tab::Changes && shows_repo).then(|| self.source_bar(&p, cx));
-        let body = if !shows_repo || self.tab == Tab::Changes {
+        let body = if let Some(files) = self.files_body(&p, window, cx) {
+            files
+        } else if !shows_repo || self.tab == Tab::Changes {
             self.changes_body(&p, cx)
         } else {
             match self.tab {
@@ -931,7 +941,8 @@ impl Render for ChangesPanel {
                 _ => self.issues_body(&p, window, cx),
             }
         };
-        let footer = (self.pane.is_some() && self.repo()).then(|| self.footer(&p, window, cx));
+        let footer = (self.pane.is_some() && self.repo() && self.tab != Tab::Files)
+            .then(|| self.footer(&p, window, cx));
         div()
             .id("changes")
             .role(Role::Complementary)
@@ -991,7 +1002,7 @@ impl ChangesPanel {
                         SharedString::from(format!("dp-tab-{label}")),
                         *label,
                         self.tab == tab,
-                        10.,
+                        8.,
                         12.5,
                         p,
                     )

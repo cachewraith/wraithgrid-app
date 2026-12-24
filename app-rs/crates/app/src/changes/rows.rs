@@ -138,7 +138,7 @@ impl ChangesPanel {
                     .get(i)
                     .map(|f| unified_line(f, l, p))
                     .unwrap_or_else(|| div().into_any_element());
-                card(row, p)
+                self.line_opens(card(row, p), src, i, l, cx)
                     .child(inner)
                     .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
                         this.scroll_sideways(src, i, e, window, cx)
@@ -151,7 +151,10 @@ impl ChangesPanel {
                     .get(i)
                     .map(|f| split_row(f, r, p))
                     .unwrap_or_else(|| div().into_any_element());
-                card(row, p).child(inner).into_any_element()
+                let l = self.files_of(src).get(i).and_then(|f| pair_line(f, r));
+                self.line_opens(card(row, p), src, i, l.unwrap_or(usize::MAX), cx)
+                    .child(inner)
+                    .into_any_element()
             }
             RowKind::PlainHead(kind) => {
                 let (title, n) = match kind {
@@ -472,6 +475,7 @@ impl ChangesPanel {
                 )
             })
             .child(head)
+            .children(self.open_file_button(src, i, &group, p, cx))
             .when_some(change.filter(can_discard), |d, c| {
                 d.child(self.discard_button(&c, &group, i, p, cx))
             })
@@ -560,6 +564,7 @@ impl ChangesPanel {
                     .text_color(p.mu)
                     .child(c.path.clone()),
             )
+            .children(self.plain_open_button(&c, &group, p, cx))
             .when(editable && can_discard(&c), |d| {
                 d.child(self.discard_button(&c, &group, i, p, cx))
             })
@@ -704,6 +709,14 @@ pub(crate) fn unified_line(f: &FileView, l: usize, p: &Pal) -> AnyElement {
                 .child(div().flex_none().pr(z(12.)).child(text)),
         )
         .into_any_element()
+}
+
+/// The line a split row stands for: the new side's, else the old one's.
+fn pair_line(f: &FileView, r: usize) -> Option<usize> {
+    match f.split.get(r)? {
+        SplitRow::Pair { left, right } => right.or(*left).map(|s| s.line),
+        SplitRow::Full(l) => Some(*l),
+    }
 }
 
 /// One side of a split row; None is the side that has no line there (`.dl-gap`).

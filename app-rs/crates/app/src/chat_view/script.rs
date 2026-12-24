@@ -3,7 +3,7 @@
 //! named by `WRAITHGRID_CHAT_SCRIPT_PANE` (every chat when unset). Commands: `find=<text>`,
 //! `next`, `prev`, `type=<text>` (`+` for a space), `send=<text>`, `stash`, `save=pdf:<path>` (the chat
 //! saved as a document, `docx`/`md` too), `quote=<text>`, `files` (the last
-//! turn's files open), `viewdiff` (its View diff), `approve`, `deny`, `focus` (the box), `learn` ("Save what
+//! turn's files open), `viewdiff` (its View diff), `openfile=<path:line>`, `continue=<account id>`, `approve`, `deny`, `focus` (the box), `learn` ("Save what
 //! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer),
 //! `thread` (the transcript takes the keys), `side=<text>` (the side chat asks it),
 //! `side-approve` (Allow in the side chat), `stop` / `side-stop`, `mode=<mode>`, `new`, `close-cli`, `allow-denied` /
@@ -136,6 +136,14 @@ impl ChatView {
                 }
             }
             // The last turn's View diff: the Changes panel on Last turn.
+            // The account chip's "Continue as…": `continue=<account id>`.
+            "continue" => cx.emit(super::ChatViewEvent::ContinueAs(arg.clone())),
+            // A file named in the chat, clicked: `openfile=src/a.rs:12`.
+            "openfile" => {
+                if let Some(target) = wraithgrid_files::link::target(arg) {
+                    cx.emit(super::ChatViewEvent::OpenFile { target, near: None });
+                }
+            }
             "viewdiff" => cx.emit(super::ChatViewEvent::ShowTurnChanges),
             "voice" => self.debug_voice(arg, cx),
             "learn" => self.save_learned(false, window, cx),
