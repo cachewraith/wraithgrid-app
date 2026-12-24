@@ -3674,6 +3674,7 @@ impl Shell {
             Box::new(move |cols, rows, cx: &mut App| {
                 cx.background_spawn(async move {
                     if let Some(attached) = host.attach(&spec.pane_id, cols, rows) {
+                        core.reattached();
                         if let Some(exit) = attached.exit {
                             core.end(format!(
                                 "Exited with code {} while Wraithgrid was closed.",

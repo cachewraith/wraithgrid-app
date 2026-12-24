@@ -522,8 +522,13 @@ impl Fill {
             .filter_map(|n| match (self.known(&n), self.item.kind) {
                 (Some(_), SavedKind::Prompt) => None,
                 (v, _) => {
+                    // Only what a terminal can't take changes: a file's own spaces stay.
                     let v = v.unwrap_or_default();
-                    Some((n, v.split_whitespace().collect::<Vec<_>>().join(" ")))
+                    let lines: Vec<&str> = v
+                        .split(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+                        .filter(|l| !l.is_empty())
+                        .collect();
+                    Some((n, lines.join(" ")))
                 }
             })
             .collect()
@@ -751,6 +756,9 @@ mod tests {
         let f = fill(item(SavedKind::Command, "grep {{selection}}", true), two);
         assert!(f.ready().is_err());
         assert_eq!(f.fields(), [("selection".to_string(), "a b".to_string())]);
+        let file = &[("file", "a  b.txt")];
+        let f = fill(item(SavedKind::Command, "cp {{file}} {{to}}", false), file);
+        assert_eq!(f.fields()[0].1, "a  b.txt");
         let f = fill(item(SavedKind::Command, "git log {{branch}}", true), two);
         assert_eq!(f.ready().unwrap(), "git log main\r");
     }

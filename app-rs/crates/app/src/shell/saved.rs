@@ -3,6 +3,7 @@
 //! message box and types a command in a terminal. Everything goes by the pane, never by its
 //! account or CLI, so the same items work in every chat and after a switch.
 
+use gpui_kit::base::TextSelection;
 use gpui_kit::*;
 use wraithgrid_core::config::{drawer_pane_id, Pane, Settings};
 use wraithgrid_core::pane_env::Os;
@@ -121,7 +122,7 @@ impl Shell {
             local_shell(&self.config().settings)
         };
         let fill = Fill {
-            known: self.saved_values(&item, pane.as_ref(), cx),
+            known: self.saved_values(&item, pane.as_ref(), window, cx),
             item,
             shell,
         };
@@ -156,10 +157,12 @@ impl Shell {
         &self,
         item: &SavedItem,
         pane: Option<&Pane>,
-        cx: &App,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Vec<(String, String)> {
         let Some(pane) = pane else { return vec![] };
         let chat = self.chats.get(&pane.id).map(|c| c.read(cx));
+        let chat_open = chat.is_some();
         let branch = self
             .git_heads
             .get(&pane.cwd)
@@ -173,10 +176,15 @@ impl Shell {
                 f
             }
         });
-        let selection = chat.and_then(|c| c.selected_text()).or_else(|| {
+        let selected = chat.and_then(|c| c.selected_text()).or_else(|| {
             [pane.id.clone(), drawer_pane_id(&pane.id)]
                 .iter()
                 .find_map(|id| self.terminals.get(id)?.read(cx).selected_text())
+        });
+        // Still selected in the chat after a scroll took its Reply button away.
+        let selection = selected.or_else(|| {
+            let on = chat_open && TextSelection::has_selection(window, cx);
+            on.then(|| TextSelection::selected_text(window, cx))
         });
         [("branch", branch), ("file", file), ("selection", selection)]
             .into_iter()
@@ -195,12 +203,14 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_modal(window, cx);
         // The pane may have closed while the values were asked for.
         let pane = pane.filter(|p| self.pane_is_open(&p.id));
         match item.kind {
             SavedKind::Prompt => self.insert_prompt(item, text, pane, window, cx),
-            SavedKind::Command => self.type_command(item, text, pane, window, cx),
+            SavedKind::Command => {
+                self.close_modal(window, cx);
+                self.type_command(item, text, pane, window, cx)
+            }
         }
     }
 
@@ -232,7 +242,10 @@ impl Shell {
             text: text.clone(),
             how: HandAs::Text,
         };
-        match self.hand_over(&to, window, cx) {
+        let done = self.hand_over(&to, window, cx);
+        // After it: the keyboard goes to the chat that took the text, not back to a terminal.
+        self.close_modal(window, cx);
+        match done {
             Ok(id) => {
                 if let Some(chat) = self.chats.get(&id).cloned().filter(|_| item.send) {
                     chat.update(cx, |c, cx| c.send_if_only(&text, window, cx));
@@ -242,8 +255,27 @@ impl Shell {
         }
     }
 
+    /// Whether a saved command can go to this terminal: no program there would get it instead,
+    /// and one that runs at once finds an empty prompt, so it never enters what was only typed.
+    /// Where that can't be told, one that runs at once doesn't.
+    fn terminal_is_free(&mut self, pty: &str, run: bool, cx: &App) -> bool {
+        if self.job_of(pty).is_some() {
+            return false;
+        }
+        let Some(view) = self.terminals.get(pty).cloned() else {
+            // Not shown yet: a new shell, or one from before whose prompt isn't known.
+            return !run || !self.states.contains_key(pty);
+        };
+        let view = view.read(cx);
+        if view.ended().is_some() {
+            return true;
+        }
+        let known = super::drawer::CAN_TELL && self.pids.contains_key(pty);
+        !view.full_screen() && (!run || (known && !view.line_open()))
+    }
+
     /// In the focused terminal, or a chat's own terminal under it; a new one in that folder when
-    /// there is none, it ended, or a program runs in it (which would get the text instead).
+    /// there is none or it isn't free.
     fn type_command(
         &mut self,
         item: &SavedItem,
@@ -258,25 +290,22 @@ impl Shell {
             (None, Some(p)) if p.shell => Some(p.id.clone()),
             _ => None,
         };
-        let free = pty.filter(|id| self.job_of(id).is_none());
+        let free = pty.filter(|id| self.terminal_is_free(id, item.send, cx));
         let view = free.as_ref().and_then(|id| self.terminals.get(id)).cloned();
-        let ended = view.as_ref().is_some_and(|v| v.read(cx).ended().is_some());
-        match (free, chat) {
-            (Some(pty), Some(chat)) => {
-                if ended {
+        let live = view.filter(|v| v.read(cx).ended().is_none());
+        match (free, chat, live) {
+            (Some(pty), Some(chat), live) => {
+                if live.is_none() {
                     self.states.remove(&pty);
                 }
                 self.show_drawer(chat, window, cx);
                 self.focus_pty(pty.clone(), window, cx);
-                if view.is_some() && !ended {
-                    self.host_for(&pty).write(&pty, &input);
-                } else {
-                    self.type_when_ready(pty, input, cx);
+                match live {
+                    Some(view) => view.update(cx, |v, _| v.type_input(&input)),
+                    None => self.type_when_ready(pty, input, cx),
                 }
             }
-            (Some(pty), None) if view.is_some() && !ended => {
-                self.host_for(&pty).write(&pty, &input);
-            }
+            (Some(_), None, Some(view)) => view.update(cx, |v, _| v.type_input(&input)),
             _ => {
                 let cwd = self.folder_for_saved(pane);
                 let ws = pane

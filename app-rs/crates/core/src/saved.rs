@@ -125,12 +125,18 @@ pub fn upsert(list: &mut Vec<SavedItem>, item: SavedItem) -> bool {
     true
 }
 
-/// An import: its items over the ones with the same id, the others here kept.
-pub fn merge(mut here: Vec<SavedItem>, imported: Vec<SavedItem>) -> Vec<SavedItem> {
+/// An import: its items over the ones with the same id, the others here kept. An error when they
+/// don't all fit, so none is lost unsaid.
+pub fn merge(mut here: Vec<SavedItem>, imported: Vec<SavedItem>) -> Result<Vec<SavedItem>, String> {
     for item in imported {
-        upsert(&mut here, item);
+        if !upsert(&mut here, item) {
+            return Err(format!(
+                "There is room for {SAVED_MAX} saved prompts and commands, and that file brings \
+                 too many. Delete some first."
+            ));
+        }
     }
-    here
+    Ok(here)
 }
 
 // ---- Placeholders --------------------------------------------------------------------------
@@ -637,8 +643,14 @@ mod tests {
                 item("a", SavedKind::Prompt, "new"),
                 item("c", SavedKind::Command, "ls"),
             ],
-        );
+        )
+        .unwrap();
         let got: Vec<(&str, &str)> = next.iter().map(|i| (&*i.id, &*i.text)).collect();
         assert_eq!(got, [("a", "new"), ("b", "mine"), ("c", "ls")]);
+        let full: Vec<SavedItem> = (0..SAVED_MAX)
+            .map(|i| item(&format!("f{i}"), SavedKind::Prompt, "x"))
+            .collect();
+        assert!(merge(full.clone(), full.clone()).is_ok());
+        assert!(merge(full, vec![item("a", SavedKind::Prompt, "x")]).is_err());
     }
 }

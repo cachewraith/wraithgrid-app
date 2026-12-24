@@ -100,9 +100,16 @@ impl ChatView {
     }
 
     /// Sends what is in the box when it is `text` alone (a saved prompt set to send at once):
-    /// a draft it was added to is left for the user.
+    /// a draft it was added to, or with quotes, images or files of its own, is left for the
+    /// user. A file `text` names (`{{file}}`) goes along.
     pub fn send_if_only(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.composer.read(cx).value().trim() == text.trim() {
+        let alone = self.composer.read(cx).value().trim() == text.trim()
+            && self.images.is_empty()
+            && !self.attaching()
+            && self.x.quotes.is_empty()
+            && self.x.notes.is_empty()
+            && self.x.files.iter().all(|f| text.contains(f.as_str()));
+        if alone {
             self.send(window, cx);
         }
     }

@@ -82,7 +82,7 @@ pub(super) fn foreground_job(_shell_pid: i64) -> Option<i32> {
 }
 
 /// Whether "something runs" can be told for a pty on this computer.
-const CAN_TELL: bool = cfg!(unix);
+pub(super) const CAN_TELL: bool = cfg!(unix);
 
 /// SIGTERM to the job's group, SIGKILL if it is still there a moment later. The shell is in
 /// its own group, so it stays.

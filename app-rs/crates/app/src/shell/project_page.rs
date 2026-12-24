@@ -147,7 +147,10 @@ impl Shell {
             cx.background_executor()
                 .timer(Duration::from_millis(400))
                 .await;
-            let _ = this.update(cx, |this, _| this.host_for(&id).write(&id, &input));
+            let _ = this.update(cx, |this, cx| match this.terminals.get(&id) {
+                Some(view) => view.update(cx, |v, _| v.type_input(&input)),
+                None => this.host_for(&id).write(&id, &input),
+            });
         })
         .detach();
     }

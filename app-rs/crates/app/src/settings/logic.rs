@@ -296,7 +296,7 @@ pub(crate) fn import_settings(text: &str, current: &Settings) -> Result<Settings
     let mut next = parse_settings(&Value::Object(next))
         .map_err(|_| "Some settings in that file are not valid.".to_string())?;
     let imported = std::mem::take(&mut next.saved_prompts);
-    next.saved_prompts = wraithgrid_core::saved::merge(current.saved_prompts.clone(), imported);
+    next.saved_prompts = wraithgrid_core::saved::merge(current.saved_prompts.clone(), imported)?;
     Ok(next)
 }
 
