@@ -184,7 +184,7 @@ impl Shell {
                 let may = crate::sounds::may_notify_update(
                     &prefs,
                     crate::sounds::local_minutes(),
-                    this.window_active,
+                    this.in_front(),
                 );
                 if let (Some(a), true) = (newest, may) {
                     let (title, body) = live::announcement_notice(&a);

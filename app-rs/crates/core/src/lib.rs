@@ -41,3 +41,4 @@ pub mod ui_fonts;
 pub mod update;
 pub mod update_mac;
 pub mod window_buttons;
+pub mod windows;

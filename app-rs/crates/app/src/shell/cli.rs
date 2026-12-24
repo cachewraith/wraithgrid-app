@@ -25,9 +25,34 @@ fn text<'a>(action: &'a Value, key: &str) -> Option<&'a str> {
     action.get(key).and_then(Value::as_str)
 }
 
+/// The window a request is for: the one with the chat it names or comes from, else the one that
+/// shows the project it names, else the one used last.
+pub(super) fn window_for(lead: &super::Lead, action: &Value, cx: &mut AsyncApp) -> super::Lead {
+    let Some(shell) = lead.upgrade() else {
+        return lead.clone();
+    };
+    let (pane, project) = cx.update(|cx| {
+        let c = shell.read(cx).config();
+        let named = ["id", "from", "paneId"].iter();
+        let pane = (named.filter_map(|k| text(action, k)))
+            .find_map(|id| find(c, id))
+            .map(|(_, p)| p.id.clone());
+        let new = about_chats(action) || action.get("workspace").is_some();
+        let project = (new.then(|| project_for(c, action).ok())).flatten();
+        (pane, project.map(|w| w.id.clone()))
+    });
+    let project = project.filter(|_| pane.is_none() || text(action, "workspace").is_some());
+    match (project, pane) {
+        (Some(ws), _) => lead.clone().showing(&ws),
+        (None, Some(pane)) => lead.clone().holding(&pane),
+        (None, None) => lead.clone(),
+    }
+}
+
 /// Answers one request. Sending and opening need the window, so with it closed (the app may
 /// still run in the tray) chats can't be reached at all, rather than half.
 pub(super) async fn answer(this: &super::Lead, action: &Value, cx: &mut AsyncApp) -> Value {
+    let this = window_for(this, action, cx);
     let closed = || Refusal::Unreachable.reply("the Wraithgrid window is closed; open it");
     let done = cx.update(|cx| {
         let (shell, window) = this.open()?;

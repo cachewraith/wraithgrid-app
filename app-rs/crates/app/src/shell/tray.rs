@@ -183,9 +183,14 @@ impl Shell {
         self.start_events(cx);
         self.take_reveal(window, cx);
         self.take_link(window, cx);
+        self.window_opened(window, cx);
         if !self.opened.replace(true) {
             self.open_host_chats(window, cx);
             return self.open_from_env(window, cx);
+        }
+        // Another window beside the ones open: nothing comes back from the tray.
+        if self.open_windows() > 1 {
+            return cx.notify();
         }
         // Idle chats are made again from their saved views (they resume on the next message);
         // busy ones keep their turn going and are listened to here.
@@ -199,6 +204,7 @@ impl Shell {
             view.update(cx, |v, cx| v.attach_window(window, cx));
             self.subscribe_chat(&view, id, window, cx);
         }
+        // Terminals and previews follow as they are drawn (`settle_panes`).
         cx.notify();
     }
 

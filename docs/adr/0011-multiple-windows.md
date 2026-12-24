@@ -33,3 +33,37 @@ round, so a loop goes on when its window closes, and rests while no window is op
 
 `ConfigStore` is in `AppState`; `Shell::update` changes it by closure and tells every window. A window
 reads its own snapshot. No window ever writes a copy back.
+
+### 4. The main window keeps the old fields, the others are records
+
+- `windows` in config.json is optional. The main window keeps `activeWorkspace`, each project's
+  `layout` and `sidebarCollapsed`; its record holds only its place. Every other window is a record:
+  place, open project, layouts by project, sidebar. 2.19 keeps the unknown key and shows the main
+  window's part.
+- A window reads the config as *it* sees it: `windows::seen_from` puts its layouts where the main
+  window's are, `windows::change_from` takes a change back into its record. The rest of the code reads
+  `workspace.layout` and knows nothing of windows. `windows::repair` runs on every load and change.
+
+### 5. A pane is in one window
+
+- Its view (`ChatView`, a terminal, a preview) stays one entity in `AppState`. `homes` says which
+  window hears its events. A window that draws a view of another one takes it over: the boxes are made
+  again with what was typed, the CLI is not touched. A web preview loads its page again.
+- Opening a chat that is in another window brings that window forward. "Move to this window", a drag
+  or "Bring them here" moves it. A window whose last chat is moved away closes.
+- Notifications, links, the `wraithgrid` command and agent tools go through `Lead::holding(pane)`.
+
+### 6. Closing and coming back
+
+- One of several windows closes without a question. A project the main window shows nothing of returns
+  to it as it was laid out; otherwise its chats stay in the sidebar, still running. When the main
+  window closes, the one used last becomes the main one. The last window behaves as before.
+- Quitting keeps all records. At the next start each window opens at its place, or in the middle of the
+  main display when its own is gone.
+
+## Consequences
+
+- Wayland tells no window positions: size and layout come back, the place is the compositor's, and a
+  pane let go over another Wraithgrid window opens a new one.
+- A window manager that closes the windows one by one at logout looks like the user doing it: only the
+  last one comes back.

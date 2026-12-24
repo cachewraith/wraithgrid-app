@@ -35,6 +35,9 @@ pub struct Config {
     /// Scheduled chats (#77).
     #[serde(flatten, serialize_with = "schedule_keys")]
     pub schedules: Vec<ScheduledJob>,
+    /// The open windows' places, and what the ones beside the main show (#280, `windows.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<crate::windows::SavedWindow>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -939,7 +942,7 @@ fn string_list(v: &Value, max_items: usize, ok: impl Fn(&str) -> bool) -> Option
 
 // ---- The schema ---------------------------------------------------------------------------
 
-fn parse_layout(v: &Value, at: &str) -> Res<LayoutNode> {
+pub(crate) fn parse_layout(v: &Value, at: &str) -> Res<LayoutNode> {
     let o = Obj::new(v, at)?;
     match o.get("type").and_then(Value::as_str) {
         Some("pane") => Ok(LayoutNode::Pane {
@@ -1562,6 +1565,7 @@ const CONFIG_KEYS: &[&str] = &[
     "settings",
     "schedules",
     EVENT_JOBS_KEY,
+    "windows",
 ];
 
 fn parse_list<T>(
@@ -1620,6 +1624,7 @@ fn parse_current(v: &Value) -> Res<Config> {
                 })
             })
             .collect(),
+        windows: crate::windows::parse_windows(o.get("windows")),
         extra: o.extra(CONFIG_KEYS),
     })
 }
@@ -1670,6 +1675,7 @@ pub fn default_config() -> Config {
             ..Settings::default()
         },
         schedules: vec![],
+        windows: vec![],
         extra: Extra::new(),
     }
 }
@@ -1856,6 +1862,7 @@ pub fn sanitize_config(mut cfg: Config) -> Config {
         cfg.settings.default_account_id = None;
     }
     cfg.settings.chat_only_migrated = true;
+    crate::windows::repair(&mut cfg);
     cfg
 }
 

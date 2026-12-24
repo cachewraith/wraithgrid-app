@@ -40,9 +40,21 @@ impl Shell {
             v.set_agent(agent, cx);
             v
         });
-        let id = pane.id.clone();
-        cx.subscribe_in(
-            &view,
+        self.subscribe_preview(&view, &pane.id, window, cx);
+        self.previews.insert(pane.id.clone(), view.clone());
+        view
+    }
+
+    pub(super) fn subscribe_preview(
+        &self,
+        view: &Entity<PreviewView>,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (id, key) = (id.to_string(), id);
+        let heard = cx.subscribe_in(
+            view,
             window,
             move |this, view, e: &PreviewViewEvent, window, cx| match e {
                 PreviewViewEvent::Save { command, url } => {
@@ -76,10 +88,8 @@ impl Shell {
                 PreviewViewEvent::Agent(on) => this.set_preview_agent(&id, *on, cx),
                 PreviewViewEvent::Close => this.close_pane(id.clone(), cx),
             },
-        )
-        .detach();
-        self.previews.insert(pane.id.clone(), view.clone());
-        view
+        );
+        self.heard(key, vec![heard]);
     }
 
     /// `previewAttach`: the report goes into the project's last chat (a new one when it has
@@ -238,6 +248,9 @@ impl Shell {
             || self.utility_menu.is_some()
             || self.closing.is_some();
         for (id, v) in self.previews.entries() {
+            if !self.lives_here(&id) {
+                continue;
+            }
             let visible = !covered && shown.contains(&id);
             v.update(cx, |v, cx| v.set_visible(visible, cx));
         }

@@ -69,6 +69,13 @@ impl<T: Default> Shared<T> {
     }
 }
 
+impl Shared<bool> {
+    /// True the first time only, whichever window asks.
+    pub fn once(&self) -> bool {
+        !self.replace(true)
+    }
+}
+
 /// Lookups hand out clones (a view is a handle), so nothing stays borrowed.
 impl<V: Clone> Shared<HashMap<String, V>> {
     pub fn get(&self, key: &str) -> Option<V> {
@@ -152,6 +159,11 @@ pub struct AppState {
     pub(super) chat_states: ById<wraithgrid_chat::ChatStatus>,
     /// Web preview panes' views (#74), made when first shown.
     pub(super) previews: ById<Entity<crate::preview_view::PreviewView>>,
+    /// Which window each of these views is live in, and what that window hears of it
+    /// (`windows.rs`), by the view's key.
+    pub(super) homes: ById<Rc<super::windows::Home>>,
+    /// Quitting: windows that close now are not closed by the user, and come back.
+    pub(super) leaving: Shared<bool>,
     /// Shown while no window is open but the app keeps running (`keepInTray`).
     pub(super) tray: Shared<Option<crate::tray::Tray>>,
     pub(super) _tray_tasks: Shared<Vec<Task<()>>>,
@@ -230,8 +242,13 @@ pub struct AppState {
 
 /// A window's shell, and the window while there is one.
 struct Open {
+    /// Its record in the config (`wraithgrid_core::windows`).
+    id: String,
     shell: Entity<Shell>,
     window: Option<AnyWindowHandle>,
+    /// In front, and the panes that can be seen in it.
+    active: bool,
+    watched: Vec<String>,
 }
 
 impl AppState {
@@ -267,6 +284,8 @@ impl AppState {
             chats: empty!(),
             chat_states: empty!(),
             previews: empty!(),
+            homes: empty!(),
+            leaving: empty!(),
             tray: empty!(),
             _tray_tasks: empty!(),
             _second_launch: empty!(),
@@ -329,6 +348,7 @@ impl AppState {
     /// A new shell joins the app. When it changed something of everybody's and is redrawn, the
     /// other windows are too.
     pub fn join(&self, shell: Entity<Shell>, cx: &mut App) {
+        let id = shell.read(cx).id.clone();
         let app = self.clone();
         cx.observe(&shell, move |shell, cx| {
             if app.changed.take() {
@@ -339,8 +359,11 @@ impl AppState {
         self.windows.borrow_mut().insert(
             0,
             Open {
+                id,
                 shell,
                 window: None,
+                active: true,
+                watched: vec![],
             },
         );
     }
@@ -393,29 +416,121 @@ impl AppState {
         }
     }
 
+    /// How many windows are open.
+    pub fn open_windows(&self) -> usize {
+        (self.windows.borrow().iter())
+            .filter(|w| w.window.is_some())
+            .count()
+    }
+
+    /// The open window with this record.
+    pub fn window_named(&self, id: &str) -> Option<(Entity<Shell>, AnyWindowHandle)> {
+        let windows = self.windows.borrow();
+        let w = windows.iter().find(|w| w.id == id)?;
+        Some((w.shell.clone(), w.window?))
+    }
+
+    /// The shell shown in the platform window `at`, and its record's id.
+    pub fn shell_in(&self, at: WindowId) -> Option<(Entity<Shell>, String)> {
+        let windows = self.windows.borrow();
+        let w = (windows.iter()).find(|w| w.window.is_some_and(|w| w.window_id() == at))?;
+        Some((w.shell.clone(), w.id.clone()))
+    }
+
+    /// The window closed for good.
+    pub fn forget(&self, shell: &Entity<Shell>) {
+        self.windows.borrow_mut().retain(|w| w.shell != *shell);
+    }
+
+    /// The window goes on under another record: the main one closed.
+    pub fn rename(&self, shell: &Entity<Shell>, id: &str) {
+        for w in self.windows.borrow_mut().iter_mut() {
+            if w.shell == *shell {
+                w.id = id.to_string();
+            }
+        }
+    }
+
+    pub fn active(&self, id: &str, active: bool) {
+        for w in self.windows.borrow_mut().iter_mut() {
+            if w.id == id {
+                w.active = active;
+            }
+        }
+    }
+
+    pub fn watched(&self, id: &str, panes: Vec<String>) {
+        for w in self.windows.borrow_mut().iter_mut() {
+            if w.id == id {
+                w.watched = panes;
+                return;
+            }
+        }
+    }
+
+    /// A window other than `me` is in front, and with `pane` that pane can be seen in it.
+    pub fn other_in_front(&self, me: &str, pane: Option<&str>) -> bool {
+        self.windows.borrow().iter().any(|w| {
+            let seen = pane.is_none_or(|p| w.watched.iter().any(|x| x == p));
+            w.id != me && w.window.is_some() && w.active && seen
+        })
+    }
+
+    /// The window other than `me` that is in front.
+    pub fn other_active(&self, me: &str) -> Option<Entity<Shell>> {
+        (self.windows.borrow().iter())
+            .find(|w| w.id != me && w.window.is_some() && w.active)
+            .map(|w| w.shell.clone())
+    }
+
     /// The window that acts for the app.
     pub fn lead(&self) -> Lead {
-        Lead(self.windows.clone())
+        Lead {
+            windows: self.windows.clone(),
+            store: self.store.clone(),
+            at: None,
+        }
     }
 }
 
 /// The window used last: background work, a command, a link or a click on a notification acts
 /// in it. Stands where a `WeakEntity<Shell>` would, but goes on when that window closes.
 #[derive(Clone)]
-pub struct Lead(Rc<RefCell<Vec<Open>>>);
+pub struct Lead {
+    windows: Rc<RefCell<Vec<Open>>>,
+    store: Shared<ConfigStore>,
+    at: Option<String>,
+}
 
 impl Lead {
+    /// The window that has this pane, while there is one; else the one used last.
+    pub fn holding(self, pane: &str) -> Self {
+        let at = wraithgrid_core::windows::window_of(self.store.read().get(), pane);
+        Lead { at, ..self }
+    }
+
+    /// The window that shows this project's panes: the one used last if it does.
+    pub fn showing(self, ws: &str) -> Self {
+        let holders = wraithgrid_core::windows::holders(self.store.read().get(), ws);
+        let first = |w: &&Open| holders.contains(&w.id);
+        let at = (self.windows.borrow().iter().find(first)).map(|w| w.id.clone());
+        Lead { at, ..self }
+    }
+
+    fn ordered<R>(&self, f: impl FnMut(&Open) -> Option<R> + Copy) -> Option<R> {
+        let windows = self.windows.borrow();
+        let named = windows.iter().find(|w| Some(&w.id) == self.at.as_ref());
+        named.and_then(f).or_else(|| windows.iter().find_map(f))
+    }
+
     /// Its shell, also without a window (in the tray).
     pub fn upgrade(&self) -> Option<Entity<Shell>> {
-        self.0.borrow().first().map(|w| w.shell.clone())
+        self.ordered(|w| Some(w.shell.clone()))
     }
 
     /// Its shell and window; None while no window is open.
     pub fn open(&self) -> Option<(Entity<Shell>, AnyWindowHandle)> {
-        let windows = self.0.borrow();
-        windows
-            .iter()
-            .find_map(|w| Some((w.shell.clone(), w.window?)))
+        self.ordered(|w| Some((w.shell.clone(), w.window?)))
     }
 
     pub fn update<R>(
@@ -459,5 +574,13 @@ mod tests {
         assert_eq!(twin.remove("a"), Some(1));
         assert!(!map.contains_key("a"));
         assert!(changed.take());
+    }
+
+    #[test]
+    fn the_loops_start_with_the_first_window_only() {
+        let polling = Shared::new(&Rc::default(), false);
+        let windows = [polling.clone(), polling.clone(), polling];
+        let started: Vec<bool> = windows.iter().map(Shared::once).collect();
+        assert_eq!(started, [true, false, false]);
     }
 }

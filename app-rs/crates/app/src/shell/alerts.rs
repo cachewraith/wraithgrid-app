@@ -47,7 +47,7 @@ impl Shell {
             return;
         }
         // Looking at another chat: a note in the window as well, when Settings asks for one.
-        if sounds::may_toast(kind, &p, now, self.window_active) {
+        if sounds::may_toast(kind, &p, now, self.in_front()) {
             let what = if kind == NotifyKind::Approval {
                 "needs approval"
             } else {
@@ -55,7 +55,7 @@ impl Shell {
             };
             let title = format!("{} {what}", super::pane_label(c, pane));
             let body = ws.name.clone();
-            self.show_toast(pane_id, title, body, cx);
+            self.toast_in_front(pane_id, title, body, cx);
         }
         let c = self.config();
         let on = c.settings.notify_panes;
@@ -68,7 +68,7 @@ impl Shell {
             SoundEvent::Ask
         };
         sounds::play(text(&p, "notifySound"), event, number(&p, "notifyVolume"));
-        if sounds::may_notify(kind, on, &p, now, self.window_active) {
+        if sounds::may_notify(kind, on, &p, now, self.in_front()) {
             self.notify_pane(pane_id, kind, cx);
         }
     }
@@ -133,11 +133,11 @@ impl Shell {
                 continue;
             };
             let title = format!("{} is at {}%", account.name, after.unwrap_or(0));
-            if sounds::may_toast(NotifyKind::Limit, &p, minutes, self.window_active)
+            if sounds::may_toast(NotifyKind::Limit, &p, minutes, self.in_front())
                 && !self.attending(&pane.id)
             {
                 let pane = pane.id.clone();
-                self.show_toast(
+                self.toast_in_front(
                     &pane,
                     title.clone(),
                     "It nears one of its limits.".into(),
@@ -154,7 +154,7 @@ impl Shell {
                 SoundEvent::Limit,
                 number(&p, "notifyVolume"),
             );
-            if sounds::may_notify(NotifyKind::Limit, on, &p, minutes, self.window_active) {
+            if sounds::may_notify(NotifyKind::Limit, on, &p, minutes, self.in_front()) {
                 cx.show_system_notification(SystemNotification {
                     tag: format!("limit-{id}").into(),
                     title: title.into(),
@@ -251,8 +251,9 @@ impl Shell {
         }
         let lead = self.lead();
         cx.defer(move |cx| {
-            if let Some((shell, w)) = lead.open() {
+            if let Some((shell, w)) = lead.holding(&pane).open() {
                 let _ = w.update(cx, |_, window, cx| {
+                    window.activate_window();
                     shell.update(cx, |this, cx| this.reveal_pane(&pane, window, cx))
                 });
             }

@@ -90,6 +90,18 @@ impl Shell {
         }) else {
             return Err("That chat is closed.".into());
         };
+        // The chat is open in another window: it takes the text there.
+        if let Some((shell, w)) = self.elsewhere(&id).and_then(|w| self.window_named(&w)) {
+            let h = HandOver {
+                pane: Some(id),
+                ..h.clone()
+            };
+            let done = w.update(cx, |_, window, cx| {
+                window.activate_window();
+                shell.update(cx, |s, cx| s.hand_over(&h, window, cx))
+            });
+            return done.unwrap_or_else(|_| Err("That chat is closed.".into()));
+        }
         if config.active_workspace != ws {
             self.update(cx, |c| c.active_workspace = ws);
         }

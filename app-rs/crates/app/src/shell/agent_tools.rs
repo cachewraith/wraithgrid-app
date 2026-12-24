@@ -29,6 +29,20 @@ fn computer_off(view: PaneView) -> String {
         .into()
 }
 
+/// The window a tool call is for: the one with the page it drives, else with the chat it comes
+/// from.
+fn window_for(lead: &super::Lead, body: &serde_json::Value, cx: &mut AsyncApp) -> super::Lead {
+    let (Some(shell), Some(call)) = (lead.upgrade(), ToolCall::parse(body)) else {
+        return lead.clone();
+    };
+    let page = cx.update(|cx| {
+        let caller = access::caller(shell.read(cx).config(), &call.pane)?;
+        let page = access::preview_pane(&caller).filter(|_| call.set == "preview");
+        Some(page.unwrap_or(caller.pane).id.clone())
+    });
+    page.map_or(lead.clone(), |p| lead.clone().holding(&p))
+}
+
 impl Shell {
     /// Answers the named requests other processes make of the window, each on its own.
     pub(super) fn listen_for_asks(&mut self, cx: &mut Context<Self>) {
@@ -48,7 +62,7 @@ impl Shell {
                     host.ask_reply(ask.id, ToolReply::fail(error).to_value());
                     continue;
                 }
-                let task = this
+                let task = window_for(&this, &ask.body, cx)
                     .update_in(cx, |this, window, cx| {
                         this.agent_tool(&ask.body, window, cx)
                     })

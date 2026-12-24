@@ -136,6 +136,7 @@ struct Picker {
 #[derive(Clone)]
 pub(super) enum Act {
     NewChat(String),
+    NewWindow(String),
     Preview(String),
     /// Run a project action (project, action) in a new terminal (#226).
     RunAction(String, String),
@@ -2438,6 +2439,10 @@ impl Shell {
         let g = |g: Glyph| glyph(g, 14., p.mu, p.panel);
         let mut items =
             vec![MenuItem::new("New chat", Act::NewChat(ws.into())).icon(g(Glyph::Compose))];
+        items.push(MenuItem::new(
+            "Open in new window",
+            Act::NewWindow(ws.into()),
+        ));
         if !w.team.is_empty() {
             items.push(if team_pane_ids(&w.team, &w.panes).is_empty() {
                 MenuItem::new("Start team", Act::StartTeam(ws.into())).icon(g(Glyph::Play))
@@ -2767,6 +2772,10 @@ impl Shell {
             Act::RunAction(ws, id) => self.run_project_action(&ws, &id, window, cx),
             Act::StartTeam(ws) => self.start_team(ws, None, false, window, cx),
             Act::StopTeam(ws) => self.stop_team(ws, false, window, cx),
+            Act::NewWindow(ws) => {
+                let what = super::windows::Carry::Project(ws);
+                self.open_in_new_window(what, None, window, cx)
+            }
             Act::Rename(ws) => self.start_rename(ws, window, cx),
             Act::Icon(ws) => self.open_icon_picker(ws, window, cx),
             Act::RunOn(ws, machine) => self.update(cx, |c| {

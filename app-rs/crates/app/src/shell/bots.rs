@@ -294,7 +294,7 @@ impl Shell {
             &who.name
         };
         let body = format!("{name} got no answer. Settings, Bots lists it.");
-        if self.window_active {
+        if self.in_front() {
             return self.show_toast(NOTICE, title, body, cx);
         }
         let c = self.config();

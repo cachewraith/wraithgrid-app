@@ -294,10 +294,16 @@ impl Shell {
 
     /// Shows the oldest question when no other dialog is open; stale ones are dropped.
     pub(super) fn show_switch_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        while self.modal.is_none() && !self.switch_asks.read().is_empty() {
-            let ask = self.switch_asks.read()[0].clone();
+        while self.modal.is_none() {
+            // The window that has the chat asks.
+            let mine = |a: &&SwitchAsk| self.elsewhere(&a.pane_id).is_none();
+            let Some(ask) = self.switch_asks.read().iter().find(mine).cloned() else {
+                break;
+            };
             if self.pane_account(&ask.pane_id).as_ref() != Some(&ask.from_id) {
-                self.switch_asks.write().remove(0);
+                self.switch_asks
+                    .write()
+                    .retain(|a| a.pane_id != ask.pane_id);
                 continue;
             }
             let dialog = self.switch_dialog(&ask, cx);
