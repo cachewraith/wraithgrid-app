@@ -3,7 +3,7 @@
 //! clone for a new project, pull requests through `gh` (pr.rs), the Changes panel's branch diff
 //! and its pull request / issues reading through `gh` (review.rs), checkpoints to rewind a chat
 //! turn (and its Last turn diff), what a new worktree is set up
-//! with and races across worktrees (#168), plus the pure parsing the Changes panel draws from. No UI here;
+//! with and races across worktrees (#168), what an agent drafts a commit message from (draft.rs), plus the pure parsing the Changes panel draws from. No UI here;
 //! every git call is blocking, so callers run it off the UI thread.
 
 pub mod checkpoint;
@@ -11,6 +11,7 @@ mod cleanup;
 mod clone;
 pub mod commit_graph;
 pub mod diff;
+pub mod draft;
 mod files;
 mod folder;
 mod git;

@@ -40,6 +40,7 @@ use crate::themes_gallery::ThemesGallery;
 
 mod account;
 mod agents;
+mod draft;
 pub(crate) mod icons;
 mod keys;
 pub(crate) mod logic;
@@ -96,6 +97,8 @@ enum Field {
     /// `prefs` text options.
     BranchPrefix,
     WorktreeFolder,
+    DraftModel,
+    DraftStyle,
     Snooze,
     CliArgs(AgentCli),
     QuietFrom,
@@ -290,6 +293,12 @@ impl SettingsView {
                 Field::WorktreeFolder,
                 text("worktreeFolder"),
                 "~/.wraithgrid/worktrees",
+            ),
+            (Field::DraftModel, text("draftModel"), "a small one"),
+            (
+                Field::DraftStyle,
+                text("draftStyle"),
+                "Conventional Commits, in English",
             ),
             (Field::Snooze, text("snoozePresets"), ""),
             (Field::QuietFrom, text("quietFrom"), "22:00"),
@@ -784,6 +793,8 @@ impl SettingsView {
                     .unwrap_or_default(),
                 Field::BranchPrefix => text("branchPrefix"),
                 Field::WorktreeFolder => text("worktreeFolder"),
+                Field::DraftModel => text("draftModel"),
+                Field::DraftStyle => text("draftStyle"),
                 Field::Snooze => text("snoozePresets"),
                 Field::CliArgs(cli) => wraithgrid_chat::extra_args::pref_key(cli.as_str())
                     .map(text)
@@ -1516,6 +1527,8 @@ impl SettingsView {
     }
 }
 
+const BAD_MODEL: &str = "A model name is letters, digits and . _ - [ ] only, up to 100 characters.";
+
 /// What a typed value saves, or why it can't be saved.
 fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
     let pref = |key: &'static str, v: String| -> Result<SettingsPatch, String> {
@@ -1538,6 +1551,14 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
             )
         }
         Field::WorktreeFolder => return pref("worktreeFolder", value.to_string()),
+        Field::DraftModel => {
+            let v = value.trim();
+            if !v.is_empty() && !wraithgrid_core::config::is_chat_model(v) {
+                return Err(BAD_MODEL.into());
+            }
+            return pref("draftModel", v.to_string());
+        }
+        Field::DraftStyle => return pref("draftStyle", value.replace(['\r', '\n'], " ")),
         Field::Snooze => return pref("snoozePresets", value.to_string()),
         Field::CliArgs(cli) => {
             let key =
@@ -1570,11 +1591,7 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
         Field::ChatModel if wraithgrid_core::config::is_chat_model(&v) => {
             Arc::new(move |c| c.settings.chat_model = Some(v.clone()))
         }
-        Field::ChatModel => {
-            return Err(
-                "A model name is letters, digits and . _ - [ ] only, up to 100 characters.".into(),
-            )
-        }
+        Field::ChatModel => return Err(BAD_MODEL.into()),
         Field::ClaudePath => Arc::new(move |c| c.claude_path = v.clone()),
         Field::ShellPath => Arc::new(move |c| c.settings.shell_path = v.clone()),
         Field::ShellArgs => {
@@ -1589,6 +1606,8 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
         }),
         Field::BranchPrefix
         | Field::WorktreeFolder
+        | Field::DraftModel
+        | Field::DraftStyle
         | Field::Snooze
         | Field::CliArgs(_)
         | Field::QuietFrom
@@ -1607,6 +1626,8 @@ fn field_label(field: Field) -> String {
         Field::CliPath(c) => format!("{} binary path", c.spec().label),
         Field::BranchPrefix => "Branch prefix".into(),
         Field::WorktreeFolder => "Worktree folder".into(),
+        Field::DraftModel => "Draft model".into(),
+        Field::DraftStyle => "Style note".into(),
         Field::Snooze => "Snooze menu".into(),
         Field::CliArgs(c) => format!("{} extra arguments", c.spec().label),
         Field::QuietFrom => "Quiet hours from".into(),
@@ -1629,6 +1650,8 @@ fn field_key(field: Field) -> String {
         Field::CliPath(c) => format!("cli-{}", c.as_str()),
         Field::BranchPrefix => "branchprefix".into(),
         Field::WorktreeFolder => "worktreefolder".into(),
+        Field::DraftModel => "draftmodel".into(),
+        Field::DraftStyle => "draftstyle".into(),
         Field::Snooze => "snooze".into(),
         Field::CliArgs(c) => format!("args-{}", c.as_str()),
         Field::QuietFrom => "quietfrom".into(),

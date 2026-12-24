@@ -13,11 +13,13 @@ use gpui_kit::component::{IndexPath, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use wraithgrid_git::draft::{DraftKind, DraftText};
 use wraithgrid_git::{
     commit_all, commit_files, create_pull_request, pr_draft, pull_branch, pull_request_link,
     push_branch, GhState, GitCli, PrDraft, PrRequest, PrState, PR_TITLE_MAX,
 };
 
+use super::draft::Drafts;
 use super::review::gh;
 use super::ui::{self, z, Btn, Pal};
 use super::{ChangesPanel, GitAsk};
@@ -159,7 +161,7 @@ impl SelectItem for Base {
 }
 
 /// The pull request form, while it is open.
-struct PrForm {
+pub(super) struct PrForm {
     draft: PrDraft,
     title: Entity<InputState>,
     body: Entity<TextareaState>,
@@ -167,14 +169,41 @@ struct PrForm {
     is_draft: bool,
 }
 
+impl PrForm {
+    /// What its two fields hold.
+    pub(super) fn text(&self, cx: &App) -> DraftText {
+        DraftText {
+            title: self.title.read(cx).value().to_string(),
+            body: self.body.read(cx).value().to_string(),
+        }
+    }
+
+    pub(super) fn set_text(&self, t: &DraftText, window: &mut Window, cx: &mut App) {
+        self.title
+            .update(cx, |s, cx| s.set_value(t.title.clone(), window, cx));
+        self.body
+            .update(cx, |s, cx| s.set_value(t.body.clone(), window, cx));
+    }
+
+    /// The branch chosen to merge into; empty with none.
+    pub(super) fn base(&self, cx: &App) -> String {
+        self.base
+            .as_ref()
+            .and_then(|b| b.read(cx).selected_value().map(|v| v.to_string()))
+            .unwrap_or_default()
+    }
+}
+
 pub struct Footer {
-    message: Entity<TextareaState>,
+    pub(super) message: Entity<TextareaState>,
     /// The placeholder shown now: whether there is something to commit.
     placeholder_for: Option<bool>,
     asking: Option<Act>,
-    busy: Option<Act>,
+    pub(super) busy: Option<Act>,
     result: Option<(bool, String)>,
-    pr: Option<PrForm>,
+    pub(super) pr: Option<PrForm>,
+    /// What an agent drafts for the message and the form (#275).
+    pub(super) drafts: Drafts,
     note: Option<&'static str>,
     made: Option<(String, bool)>,
     copied: bool,
@@ -208,6 +237,7 @@ impl Footer {
                 busy: None,
                 result: None,
                 pr: None,
+                drafts: Drafts::default(),
                 note: None,
                 made: None,
                 copied: false,
@@ -223,6 +253,7 @@ impl Footer {
         self.busy = None;
         self.result = None;
         self.pr = None;
+        self.drafts.reset();
         self.note = None;
         self.made = None;
         let _ = cx;
@@ -251,6 +282,9 @@ impl ChangesPanel {
                 || files.as_ref().is_some_and(Vec::is_empty))
         {
             return;
+        }
+        if what == Act::Commit {
+            self.foot.drafts.stop(DraftKind::Commit);
         }
         self.foot.asking = None;
         self.foot.busy = Some(what);
@@ -285,6 +319,7 @@ impl ChangesPanel {
                         if what == Act::Commit {
                             this.foot.placeholder_for = None;
                             this.foot.clear_message = true;
+                            this.foot.drafts.committed();
                         }
                         let out = out.trim();
                         (
@@ -369,6 +404,7 @@ impl ChangesPanel {
             })
         });
         title.update(cx, |s, cx| s.focus(window, cx));
+        self.foot.drafts.open_pr(&draft.title, &draft.body);
         self.foot.pr = Some(PrForm {
             draft,
             title,
@@ -394,11 +430,7 @@ impl ChangesPanel {
             .take(PR_TITLE_MAX)
             .collect();
         let body = f.body.read(cx).value().to_string();
-        let base = f
-            .base
-            .as_ref()
-            .and_then(|b| b.read(cx).selected_value().map(|v| v.to_string()))
-            .unwrap_or_default();
+        let base = f.base(cx);
         if title.is_empty() || !f.draft.bases.contains(&base) {
             return;
         }
@@ -409,6 +441,7 @@ impl ChangesPanel {
             draft: f.is_draft,
         };
         let branch = f.draft.branch.clone();
+        self.foot.drafts.stop(DraftKind::Pr);
         self.foot.busy = Some(Act::Pr);
         self.foot.result = None;
         let cwd = self.cwd.clone();
@@ -426,6 +459,7 @@ impl ChangesPanel {
                     Ok(c) => {
                         made_pr(&key_cwd, &branch, &c.url);
                         this.foot.pr = None;
+                        this.foot.drafts.close_pr();
                         this.foot.copied = false;
                         this.foot.made = Some((c.url, c.existed));
                         // The branch may have been pushed, and a sidebar card shows the number.
@@ -494,7 +528,8 @@ impl ChangesPanel {
                         .aria_label("Commit message")
                         .disabled(!has || busy.is_some()),
                 ),
-            );
+            )
+            .child(self.draft_row(DraftKind::Commit, can_commit, p, cx));
         if let Some(f) = self.foot.pr.as_ref() {
             let title_ok = !f.title.read(cx).value().trim().is_empty();
             let base_ok = f
@@ -518,6 +553,7 @@ impl ChangesPanel {
                             .aria_label("Pull request description")
                             .disabled(busy.is_some()),
                     )
+                    .child(self.draft_row(DraftKind::Pr, base_ok, p, cx))
                     .child(
                         div()
                             .flex()
@@ -557,6 +593,7 @@ impl ChangesPanel {
                                 ui::btn("dp-pr-cancel", "Cancel", Btn::Ghost, true, p).on_click(
                                     cx.listener(|this, _, _, cx| {
                                         this.foot.pr = None;
+                                        this.foot.drafts.close_pr();
                                         cx.notify();
                                     }),
                                 ),

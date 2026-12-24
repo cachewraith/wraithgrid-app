@@ -23,6 +23,7 @@ pub mod context;
 pub mod extra_args;
 pub mod files;
 mod json;
+pub mod one_off;
 pub mod pace;
 pub mod present;
 pub mod qwen;

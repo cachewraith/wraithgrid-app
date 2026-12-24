@@ -81,9 +81,9 @@ fn file_stamp(file: &Path) -> String {
 }
 
 pub(crate) struct Listed {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     /// No commit yet.
-    unborn: bool,
+    pub(crate) unborn: bool,
     pub(crate) changes: Vec<GitChange>,
 }
 
@@ -142,7 +142,7 @@ pub(crate) fn list_changes(run: &dyn GitRunner, cwd: &Path) -> Result<Listed, Gi
 
 /// Exactly this path from the repo's top: no globs. Not `--literal-pathspecs`, which hooks
 /// inherit.
-fn literal(path: &str) -> String {
+pub(crate) fn literal(path: &str) -> String {
     format!(":(top,literal){}", path.strip_suffix('/').unwrap_or(path))
 }
 
@@ -216,7 +216,7 @@ pub fn commit_files(
 }
 
 /// No symlink (or file) on the way to `rel` under `root`, and no way out of it.
-fn plain_path(root: &Path, rel: &str) -> bool {
+pub(crate) fn plain_path(root: &Path, rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
     if Path::new(rel).is_absolute()
         || parts

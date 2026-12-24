@@ -591,6 +591,7 @@ impl ChatView {
             memory_file: None,
             allow: self.access.allow(),
             own_server: denied::own_server(s, &launch.program),
+            one_off: false,
         };
         // Project memory (Settings → Chat): claude takes it on every start (its system prompt
         // is the process's), codex and agy only for a new conversation (the adapters decide).

@@ -41,6 +41,9 @@ pub struct ArgsOptions {
     pub allow: Vec<String>,
     /// Keep off a server shared with other sessions (agy's `--no-server`, #267).
     pub own_server: bool,
+    /// One short answer outside any chat (`one_off`, #275): no tools, no MCP servers, nothing
+    /// saved to resume. Only claude and codex know it.
+    pub one_off: bool,
 }
 
 impl ArgsOptions {

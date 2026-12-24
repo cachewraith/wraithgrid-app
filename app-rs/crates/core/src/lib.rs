@@ -10,6 +10,7 @@ pub mod cli;
 pub mod cli_install;
 pub mod config;
 pub mod deep_link;
+pub mod draft;
 pub mod focus_cycle;
 pub mod folders;
 pub mod git_url;

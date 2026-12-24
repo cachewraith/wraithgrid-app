@@ -5,13 +5,15 @@
 //! picked in History. History draws the commit graph a page at a time and opens any commit's
 //! files. Pull request and Issues read GitHub through `gh` (`GitReview.tsx`). The footer
 //! commits, pulls, pushes and makes a pull request, each only on a click (push and a pull over
-//! uncommitted changes after a confirm; the Git menu asks here too, #162).
+//! uncommitted changes after a confirm; the Git menu asks here too, #162); an agent can draft
+//! the message and the pull request's text (draft.rs, #275).
 //!
 //! Git runs off the UI thread through the `wraithgrid-git` crate (the Tauri backend's calls);
 //! the status and diff are polled every 5 s while the panel is open. Long diffs and histories
 //! are GPUI `list`s, so only the rows on screen are laid out.
 
 pub(crate) mod diff;
+mod draft;
 mod footer;
 pub(crate) use footer::known_pr;
 mod history;

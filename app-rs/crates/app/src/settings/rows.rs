@@ -404,6 +404,9 @@ impl SettingsView {
                 div().w(z(220.)).child(self.field_row(Field::BranchPrefix, None, cx)),
                 cx,
             ),
+            Hand::DraftAccount | Hand::DraftModel | Hand::DraftStyle => {
+                self.draft_row(h, window, cx)
+            }
             Hand::WorktreeFolder => set_row(
                 "Worktree folder",
                 Some("Where new worktrees are made. The ones there now stay.".into()),

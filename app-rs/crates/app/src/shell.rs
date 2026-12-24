@@ -57,6 +57,7 @@ mod alerts;
 mod areas;
 mod auto_switch;
 mod bench;
+pub(crate) mod draft;
 mod drawer;
 mod empty;
 mod first;
@@ -2647,8 +2648,13 @@ impl Shell {
     ) {
         let mut store = self.usage.lock().unwrap();
         store.on_chat_event(pane_id, e);
-        self.limits = store.get().limits;
         drop(store);
+        self.usage_changed(cx);
+    }
+
+    /// The limits as they are now, and usage.json saved a moment later.
+    fn usage_changed(&mut self, cx: &mut Context<Self>) {
+        self.limits = self.usage.lock().unwrap().get().limits;
         self.refresh_chat_later(cx);
         let usage = self.usage.clone();
         self._usage_save = Some(cx.spawn(async move |_, cx| {

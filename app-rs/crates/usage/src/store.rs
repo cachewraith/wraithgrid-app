@@ -123,19 +123,30 @@ impl UsageStore {
                     Some(o) => (o.account_id, o.workspace_id, o.title),
                     None => (None, None, String::new()),
                 };
-                let turn = Turn {
-                    at: (self.deps.now)(),
+                let owner = PaneOwner {
                     account_id,
                     workspace_id,
-                    pane_id: pane_id.to_owned(),
                     title,
-                    usage: usage.clone(),
                 };
-                add_turn(&mut self.data, &turn);
-                self.schedule_save();
+                self.add_turn(pane_id, owner, usage);
             }
             UsageEvent::TurnEnd(None) => {}
         }
+    }
+
+    /// A turn whose owner is known: a pane's, or one outside any pane (a drafted commit
+    /// message, #275) under an id of its own.
+    pub fn add_turn(&mut self, pane_id: &str, owner: PaneOwner, usage: &TurnUsage) {
+        let turn = Turn {
+            at: (self.deps.now)(),
+            account_id: owner.account_id,
+            workspace_id: owner.workspace_id,
+            pane_id: pane_id.to_owned(),
+            title: owner.title,
+            usage: usage.clone(),
+        };
+        add_turn(&mut self.data, &turn);
+        self.schedule_save();
     }
 
     /// When the pending save is due (ms), for an app that sets a one-shot timer.

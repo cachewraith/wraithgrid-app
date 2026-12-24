@@ -663,6 +663,20 @@ impl ChatSession {
         });
     }
 
+    /// [`ChatSession::stop`] for the whole tree, whatever the CLI: a one-off answer (#275)
+    /// leaves nothing running behind it.
+    pub fn stop_tree(&self) {
+        {
+            let mut s = self.shared.lock();
+            if s.stopping || s.exited {
+                return;
+            }
+            s.stopping = true;
+            s.tree_until = Some(Instant::now() + self.shared.stop_grace);
+        }
+        end_tree(&self.shared);
+    }
+
     /// For quitting: [`ChatSession::stop`] for a CLI whose tree is ended (agy), with less time
     /// to end by itself, and what to wait for (blocking, off the UI thread) so nothing of it
     /// outlives the app. None for the others, and when it is over already.
