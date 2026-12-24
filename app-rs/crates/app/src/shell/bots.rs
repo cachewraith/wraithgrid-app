@@ -521,7 +521,7 @@ mod tests {
                     account("a2", "Work", "codex", true),
                     account("a3", "Out", "claude", false),
                     account("a4", "Home", "claude", true),
-                    account("a5", "Cop", "copilot", true)
+                    account("a5", "Cur", "cursor", true)
                 ],
                 "workspaces": [{ "id": "w1", "name": "App", "folder": "/src", "layout": null, "panes": [
                     { "id": "p1", "accountId": "a1", "cwd": "/src", "view": "chat" }
@@ -549,7 +549,9 @@ mod tests {
             "Home".into(),
         ];
         assert_eq!(ids(None), all);
-        assert_eq!(ids(Some(&c.workspaces[0].panes[0])), all);
+        // Cursor's chat is off for new chats, but a chat can be handed to it.
+        let on = ids(Some(&c.workspaces[0].panes[0]));
+        assert_eq!((&on[..3], on[3..].join(",").as_str()), (&all[..], "Cur"));
     }
 
     #[test]
