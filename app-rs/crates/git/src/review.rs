@@ -201,7 +201,7 @@ pub struct IssueView {
 }
 
 /// At most `max` characters of `s`, control characters other than newlines and tabs dropped.
-fn clean(s: &str, max: usize) -> String {
+pub(crate) fn clean(s: &str, max: usize) -> String {
     s.chars()
         .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
         .take(max)
@@ -209,7 +209,7 @@ fn clean(s: &str, max: usize) -> String {
 }
 
 /// One line: newlines and tabs become spaces too.
-fn line(s: &str, max: usize) -> String {
+pub(crate) fn line(s: &str, max: usize) -> String {
     clean(s, max)
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
@@ -218,7 +218,7 @@ fn line(s: &str, max: usize) -> String {
         .to_string()
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+pub(crate) fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
@@ -235,12 +235,12 @@ pub fn safe_url(s: &str, github: bool) -> Option<String> {
     ok.then(|| s.to_string())
 }
 
-fn login(v: &Value) -> String {
+pub(crate) fn login(v: &Value) -> String {
     line(text(&v["author"], "login"), GH_NAME_MAX)
 }
 
 /// An ISO time as gh prints it (`2026-12-01T10:00:00Z`), or empty for anything else.
-fn time(v: &Value, key: &str) -> String {
+pub(crate) fn time(v: &Value, key: &str) -> String {
     let t = text(v, key);
     let ok = t.len() <= 40
         && t.bytes()
@@ -313,6 +313,18 @@ pub fn parse_check(v: &Value) -> PrCheck {
     }
 }
 
+/// A run GitHub cancelled because a later one of the same workflow took over: not a failure.
+fn was_replaced(c: &Value, all: &Value) -> bool {
+    text(c, "conclusion") == "CANCELLED"
+        && all.as_array().is_some_and(|all| {
+            all.iter().any(|d| {
+                text(d, "name") == text(c, "name")
+                    && text(d, "workflowName") == text(c, "workflowName")
+                    && text(d, "startedAt") > text(c, "startedAt")
+            })
+        })
+}
+
 /// `gh pr view --json …` output.
 pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
     let v: Value = serde_json::from_str(json).map_err(|_| "gh's answer could not be read.")?;
@@ -340,6 +352,7 @@ pub fn parse_pr_view(json: &str) -> Result<PrView, String> {
         mergeable,
         checks: last_rows(&v["statusCheckRollup"], GH_ROWS_MAX)
             .iter()
+            .filter(|c| !was_replaced(c, &v["statusCheckRollup"]))
             .map(parse_check)
             .collect(),
         reviews: last_rows(&v["reviews"], GH_ROWS_MAX)
@@ -400,7 +413,7 @@ pub fn github_repo(remote_url: &str) -> Option<String> {
 }
 
 /// gh's error as one line: its last line says what failed (earlier ones are warnings).
-fn gh_error(e: &GitError) -> String {
+pub(crate) fn gh_error(e: &GitError) -> String {
     if e.spawn_failed() {
         return "gh is not installed.".into();
     }
@@ -418,7 +431,7 @@ fn gh_error(e: &GitError) -> String {
 }
 
 /// The `--repo` gh is pointed at (our remote's, on github.com), or why gh can't be asked.
-fn gh_repo(
+pub(crate) fn gh_repo(
     run: &dyn GitRunner,
     gh: &dyn GitRunner,
     cwd: &Path,
@@ -605,6 +618,23 @@ mod tests {
         assert_eq!(pr.reviews[1].author, "bob");
         assert_eq!(pr.reviews[1].at, "", "an odd time is dropped");
         assert_eq!(pr.comments[0].body, "Looks good");
+    }
+
+    #[test]
+    fn a_cancelled_run_with_a_later_one_is_left_out() {
+        let j = |later: &str| {
+            format!(
+                r#"{{"number":1,"statusCheckRollup":[
+                {{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-01-01T00:00:01Z"}},
+                {{"name":"test","workflowName":"{later}","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-01-01T00:00:02Z"}}]}}"#
+            )
+        };
+        let states = |j: &str| -> Vec<CheckState> {
+            let pr = parse_pr_view(j).unwrap();
+            pr.checks.iter().map(|c| c.state).collect()
+        };
+        assert_eq!(states(&j("ci")), [CheckState::Pending]);
+        assert_eq!(states(&j("x")), [CheckState::Fail, CheckState::Pending]);
     }
 
     #[test]

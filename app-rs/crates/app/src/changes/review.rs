@@ -12,8 +12,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use wraithgrid_git::{
-    gh_cli, issue_list, issue_view, pr_view, CheckState, GhComment, GhState, GitCli, IssueList,
-    IssueRow, IssueView, PrLookup, PrState, PrView,
+    gh_cli, issue_list, issue_view, CheckState, GhComment, GhState, GitCli, IssueList, IssueRow,
+    IssueView, PrLookup, PrState, PrView,
 };
 
 use super::ui::{self, z, Btn, Pal};
@@ -134,9 +134,12 @@ pub struct Review {
     open: Option<u64>,
     closed: bool,
     query: Entity<InputState>,
-    /// Bumped by the pull request's own Refresh.
-    pr_nonce: u64,
+    /// Bumped by the pull request's own Refresh, and by a change to it.
+    pub(super) pr_nonce: u64,
     start_error: Option<String>,
+    pub(super) fix: super::checks::Fix,
+    pub(super) threads: super::threads::Threads,
+    pub(super) merge: super::merge::Merge,
 }
 
 impl Review {
@@ -158,6 +161,9 @@ impl Review {
                 query,
                 pr_nonce: 0,
                 start_error: None,
+                fix: Default::default(),
+                threads: Default::default(),
+                merge: Default::default(),
             },
             vec![sub],
         )
@@ -169,11 +175,28 @@ impl Review {
         self.issue = None;
         self.open = None;
         self.start_error = None;
+        self.fix.reset();
+        self.threads.reset();
+        self.merge.reset();
+    }
+
+    /// The pull request on screen and the key it was asked under.
+    pub(super) fn shown_pr(&self) -> Option<(&str, &PrView)> {
+        let l = self.pr.as_ref()?;
+        let pr = l.value.as_ref()?.as_ref().ok()?.pr.as_ref()?;
+        Some((&l.key, pr))
+    }
+
+    /// A newer answer to the same question.
+    pub(super) fn show_pr(&mut self, found: Result<PrLookup, String>) {
+        if let Some(l) = self.pr.as_mut() {
+            l.value = Some(found);
+        }
     }
 }
 
 /// Starts `job` for `key` unless that key is already loaded or loading in `slot`.
-fn fetch<T: Send + 'static>(
+pub(super) fn fetch<T: Send + 'static>(
     this: &mut ChangesPanel,
     key: String,
     slot: fn(&mut ChangesPanel) -> &mut Option<Load<T>>,
@@ -190,8 +213,12 @@ fn fetch<T: Send + 'static>(
     cx.spawn(async move |this, cx| {
         let v = cx.background_spawn(async move { job() }).await;
         let _ = this.update(cx, |this, cx| {
-            if let Some(l) = slot(this).as_mut().filter(|l| l.key == key) {
+            // A later read may have filled it already (`reload_pr`).
+            let ours = |l: &&mut Load<T>| l.key == key && l.value.is_none();
+            if let Some(l) = slot(this).as_mut().filter(ours) {
                 l.value = Some(v);
+                // The pull request is followed by its threads and merge state.
+                this.ensure_loads(cx);
                 cx.notify();
             }
         });
@@ -216,20 +243,8 @@ impl ChangesPanel {
         match self.tab {
             super::Tab::Pr => {
                 let key = format!("{base}:{:?}:{}", self.status.branch, self.review.pr_nonce);
-                fetch(
-                    self,
-                    key,
-                    pr_slot,
-                    move || {
-                        let found = pr_view(&GitCli::default(), &gh(), &cwd);
-                        // For the sidebar's cards (#266).
-                        if let Ok(PrLookup { pr: Some(pr), .. }) = &found {
-                            super::footer::remember_pr(&cwd, &pr.head, pr.number, pr.state);
-                        }
-                        found
-                    },
-                    cx,
-                );
+                fetch(self, key, pr_slot, move || super::merge::read_pr(&cwd), cx);
+                self.ensure_work(cx);
             }
             super::Tab::Issues => match self.review.open {
                 Some(n) => {
@@ -260,9 +275,14 @@ impl ChangesPanel {
 
     /// A markdown block, its state kept per text.
     fn md(&mut self, text: &str, cx: &mut Context<Self>) -> TextView {
+        self.md_at("", text, cx)
+    }
+
+    /// The same for text that may be on the page twice: `place` tells them apart.
+    pub(super) fn md_at(&mut self, place: &str, text: &str, cx: &mut Context<Self>) -> TextView {
         let state = self
             .markdown
-            .entry(text.to_string())
+            .entry(format!("{place}{text}"))
             .or_insert_with(|| cx.new(|cx| TextViewState::markdown(text, cx)))
             .clone();
         TextView::new(&state).selectable(true)
@@ -340,6 +360,7 @@ impl ChangesPanel {
         };
         let checks = (!pr.checks.is_empty()).then(|| {
             let states: Vec<CheckState> = pr.checks.iter().map(|c| c.state).collect();
+            let fix = self.fix_all(pr, p, cx);
             let rows = pr.checks.iter().enumerate().map(|(i, c)| {
                 let color = match c.state {
                     CheckState::Pass => p.ok,
@@ -380,6 +401,7 @@ impl ChangesPanel {
                             )
                             .child(check_label(c.state)),
                     )
+                    .children(self.fix_one(i, pr, p, cx))
                     .when_some(url, |d, url| {
                         d.child(
                             ui::btn(
@@ -399,6 +421,7 @@ impl ChangesPanel {
             });
             section("Checks", pr.checks.len(), p)
                 .child(ui::hint(check_summary(&states), false, p))
+                .child(fix)
                 .child(div().flex().flex_col().children(rows))
         });
         let decision_color = match pr.review_decision.as_deref() {
@@ -438,6 +461,7 @@ impl ChangesPanel {
             })
             .collect();
         let comments = self.comments(&pr.comments, now, p, cx);
+        let threads = self.threads_section(p, cx);
         let refresh = ui::icon_btn("gr-refresh", "Restart", "Refresh", true, p).on_click(
             cx.listener(|this, _, _, cx| {
                 this.review.pr_nonce += 1;
@@ -490,12 +514,19 @@ impl ChangesPanel {
                 div()
                     .flex()
                     .items_center()
+                    .flex_wrap()
                     .gap(z(6.))
                     .children(self.open_button("gr-open", &pr.url, p))
+                    .children(self.state_buttons(p, cx))
                     .child(refresh),
             )
+            .children(self.merge_section(p, cx))
             .child(section("Description", 0, p).child(desc))
-            .children(checks)
+            .child(checks.unwrap_or_else(|| {
+                let none = ui::hint("No checks on this pull request.", false, p);
+                section("Checks", 0, p).child(none)
+            }))
+            .children(threads)
             .child(
                 section("Reviews", pr.reviews.len(), p)
                     .child(
@@ -782,7 +813,7 @@ impl ChangesPanel {
 }
 
 /// `.gr-sec`: a hairline, a small heading with its count, then the content.
-fn section(title: &'static str, n: usize, p: &Pal) -> Div {
+pub(super) fn section(title: &'static str, n: usize, p: &Pal) -> Div {
     div()
         .flex()
         .flex_col()
@@ -828,7 +859,7 @@ fn full_time(at: i64) -> String {
 }
 
 /// `.gr-meta`: the author in bold, then how long ago (the full date as its tooltip).
-fn meta_line(
+pub(super) fn meta_line(
     id: String,
     author: &str,
     state: Option<Div>,

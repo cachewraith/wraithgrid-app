@@ -11,12 +11,15 @@
 //! the status and diff are polled every 5 s while the panel is open. Long diffs and histories
 //! are GPUI `list`s, so only the rows on screen are laid out.
 
+mod checks;
 pub(crate) mod diff;
 mod footer;
 pub(crate) use footer::known_pr;
 mod history;
+mod merge;
 mod review;
 pub(crate) mod rows;
+mod threads;
 pub(crate) mod ui;
 
 use std::collections::{HashMap, HashSet};
