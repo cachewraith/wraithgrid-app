@@ -27,6 +27,7 @@ wraithgrid-core = { path = "../core" }
 wraithgrid-docs = { path = "../docs" }
 wraithgrid-chat = { path = "../chat" }
 wraithgrid-git = { path = "../git" }
+wraithgrid-i18n = { path = "../i18n" }
 wraithgrid-mods = { path = "../mods" }
 wraithgrid-process = { path = "../process" }
 wraithgrid-relay = { path = "../relay" }
@@ -42,6 +43,8 @@ tungstenite = { version = "=0.30.0", default-features = false, features = ["hand
 [dev-dependencies]
 # The icon test parses every icon as GPUI will (already in the lock through GPUI).
 usvg = "=0.46.0"
+# The letters the bundled fonts have (already in the lock through GPUI).
+ttf-parser = "=0.25.1"
 
 # Windows icon resource (build.rs); already in the lock file through GPUI's manifest.
 [build-dependencies]

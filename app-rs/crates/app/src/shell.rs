@@ -666,6 +666,7 @@ impl Shell {
         crate::motion::sync(&self.store.get().settings.prefs);
         crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
         crate::terminal::sync_prefs(&self.store.get().settings.prefs);
+        crate::lang::sync(&self.store.get().settings.prefs, cx);
         cx.notify();
         if self.store.is_dirty() {
             self.save_task = Some(cx.spawn(async move |this, cx| {
@@ -5849,6 +5850,7 @@ impl Render for Shell {
             .bg(p.side)
             .text_color(p.tx)
             .font_family(crate::fonts::UI)
+            .map(|d| crate::lang::fallbacks(d, cx))
             .text_sm()
             .child(strip)
             .child(

@@ -22,6 +22,7 @@ mod icons;
 mod icons_svg;
 mod keymap;
 mod keys;
+mod lang;
 mod login_dialog;
 #[cfg(target_os = "macos")]
 mod mac_menu;
@@ -156,6 +157,7 @@ fn main() {
     app.run(move |cx| {
         gpui_kit::init(cx);
         fonts::load(cx);
+        lang::sync(&store.get().settings.prefs, cx);
         cx.set_app_identity(
             if cfg!(windows) { WINDOWS_AUMID } else { APP_ID },
             "Wraithgrid",

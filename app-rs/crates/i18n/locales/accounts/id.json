@@ -1,0 +1,30 @@
+{
+  "Continues this chat": "Melanjutkan chat ini",
+  "Starts a new chat with a handoff": "Chat baru, percakapan dibawa",
+  "Opens in a terminal, without a handoff": "Membuka di terminal, tanpa membawa percakapan",
+  "Continue this chat as {account}?": "Lanjutkan chat ini sebagai {account}?",
+  "Start a new {provider} chat as {account}? The conversation is handed off.": "Mulai chat {provider} baru sebagai {account}? Percakapan ikut dibawa.",
+  "Open {provider} in a terminal as {account}? The conversation is not handed off.": "Buka {provider} di terminal sebagai {account}? Percakapan tidak ikut dibawa.",
+  "Not checked yet": "Belum diperiksa",
+  "Limit · resets {time}": "Limit · reset {time}",
+  "Limit reached": "Limit tercapai",
+  "Not signed in, choose to sign in": "Belum masuk, pilih untuk masuk",
+  "Limit reached, resets {time}": "Limit tercapai, reset pukul {time}",
+  "{number} percent of 5-hour limit used": "{number} persen dari limit 5 jam terpakai",
+  "Search accounts": "Cari akun",
+  "Account: {name}. Continue as another account": "Akun: {name}. Lanjutkan dengan akun lain",
+  "5-hour use": "Per 5 jam",
+  "No accounts here yet.": "Belum ada akun di sini.",
+  "No accounts match “{query}”.": "Tidak ada akun yang cocok dengan “{query}”.",
+  "Wait for the answer to finish, or stop it first.": "Tunggu jawabannya selesai, atau hentikan dulu.",
+  "Providers": "Penyedia",
+  "{n} account | {n} accounts": {
+    "other": "{n} akun"
+  },
+  "Clear the search": "Bersihkan pencarian",
+  "move": "pindah",
+  "choose": "pilih",
+  "provider": "penyedia",
+  "close": "tutup",
+  "Continue as": "Lanjutkan sebagai"
+}

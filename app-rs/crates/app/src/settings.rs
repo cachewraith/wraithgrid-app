@@ -27,6 +27,7 @@ use wraithgrid_core::config::{Config, Settings};
 use wraithgrid_core::paths::{contract_home, home_dir, themes_root};
 use wraithgrid_core::platform::{BinaryCheck, ShellOption};
 use wraithgrid_core::types::*;
+use wraithgrid_i18n::{t, tr};
 use wraithgrid_mods::shared_config::SharedReportEntry;
 use wraithgrid_themes::{AppTheme, ThemeProblem};
 
@@ -42,6 +43,7 @@ mod account;
 mod agents;
 pub(crate) mod icons;
 mod keys;
+mod language;
 pub(crate) mod logic;
 mod look;
 pub(crate) mod pages;
@@ -507,10 +509,10 @@ impl SettingsView {
     /// What the top bar calls this screen (`TopBar.tsx`): a page of its own by its name.
     pub fn title(&self) -> &'static str {
         match &self.screen {
-            Some(Screen::Accounts(_)) => "Accounts",
-            Some(Screen::Mods(_)) => "Mods",
-            Some(Screen::Mcp(_)) => "MCP servers",
-            None => "Settings",
+            Some(Screen::Accounts(_)) => t!("Accounts"),
+            Some(Screen::Mods(_)) => t!("Mods"),
+            Some(Screen::Mcp(_)) => t!("MCP servers"),
+            None => t!("Settings"),
         }
     }
 
@@ -842,7 +844,7 @@ impl SettingsView {
                         d.child(
                             small_button(
                                 SharedString::from(format!("browse-{}", field_key(field))),
-                                "Browse…",
+                                t!("Browse…"),
                                 true,
                                 cx,
                             )
@@ -1149,12 +1151,13 @@ impl SettingsView {
     /// One `prefs` row: a switch, a pick or a stepper, drawn the same way for every option.
     fn pref_row(&mut self, item: &Item, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let off = item.needs_notify && !self.config.settings.notify_panes;
-        let desc = item.desc.map(SharedString::from);
+        let title = tr(item.title);
+        let desc = item.desc.map(|d| SharedString::from(tr(d)));
         match item.row {
             Row::Switch(key) => {
                 let on = self.pref(key).as_bool().unwrap_or(false);
                 set_row(
-                    item.title,
+                    title,
                     desc,
                     off,
                     false,
@@ -1176,7 +1179,7 @@ impl SettingsView {
                 let at = values.iter().position(|v| *v == current);
                 let pick = self.select(
                     format!("pick-{key}"),
-                    item.title,
+                    title,
                     options,
                     at,
                     !off,
@@ -1188,14 +1191,14 @@ impl SettingsView {
                     window,
                     cx,
                 );
-                set_row(item.title, desc, off, false, pick, cx)
+                set_row(title, desc, off, false, pick, cx)
             }
             Row::Step(key, by, show) => {
                 let (min, max) = logic::pref_range(key).unwrap_or((0, 0));
                 let value = self.pref(key).as_i64().unwrap_or(min);
                 let control = stepper_el(
                     key,
-                    item.title,
+                    title,
                     show.text(value),
                     value <= min,
                     value >= max,
@@ -1205,7 +1208,7 @@ impl SettingsView {
                     },
                     cx,
                 );
-                set_row(item.title, desc, off, false, control, cx)
+                set_row(title, desc, off, false, control, cx)
             }
             Row::Hand(h) => self.hand_row(h, window, cx),
         }
@@ -1241,17 +1244,17 @@ impl SettingsView {
                 .text_size(z(13.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .mb(z(6.))
-                .child(t)
+                .child(tr(t))
         };
         if !query.is_empty() {
             let hits = pages::search(&query, &self.pages());
             if hits.is_empty() {
                 return (
-                    "Search".into(),
+                    t!("Search").into(),
                     vec![div()
                         .my(z(40.))
                         .text_color(faint(cx))
-                        .child("No setting matches. Try “font”, “limit” or “shell”.")
+                        .child(t!("No setting matches. Try “font”, “limit” or “shell”."))
                         .into_any_element()],
                 );
             }
@@ -1262,7 +1265,7 @@ impl SettingsView {
                     div()
                         .id(SharedString::from(format!("hits-{}", id.as_str())))
                         .role(Role::Group)
-                        .aria_label(page.label)
+                        .aria_label(tr(page.label))
                         // `.set-sec`: 28 down.
                         .mt(z(28.))
                         .flex()
@@ -1276,7 +1279,7 @@ impl SettingsView {
                                 .child(
                                     ghost_button(
                                         SharedString::from(format!("hits-open-{}", id.as_str())),
-                                        "Open",
+                                        t!("Open"),
                                         cx,
                                     )
                                     .on_click(cx.listener(
@@ -1292,16 +1295,16 @@ impl SettingsView {
                         .into_any_element()
                 })
                 .collect();
-            return ("Search".into(), out);
+            return (t!("Search").into(), out);
         }
         let page = pages::page(self.page);
         // `.set-lead`: 4 under the title, 13.5px `--fa`, 1.5.
         let mut out = vec![div()
             .mt(z(4.))
-            .line_height(relative(1.5))
+            .line_height(crate::lang::line_height(1.5))
             .text_size(z(13.5))
             .text_color(faint(cx))
-            .child(page.desc)
+            .child(tr(page.desc))
             .into_any_element()];
         for s in page.sections {
             out.push(
@@ -1315,7 +1318,7 @@ impl SettingsView {
             );
         }
         let _ = theme;
-        (page.label.into(), out)
+        (tr(page.label).into(), out)
     }
 
     /// Narrow (`@container main (max-width: 760px)`): the search and a page picker in a row
@@ -1339,8 +1342,8 @@ impl SettingsView {
         let ids: Vec<PageId> = pages.iter().map(|p| p.id).collect();
         let pick = self.select_sized(
             "settings-pick",
-            "Settings section",
-            pages.iter().map(|p| p.label.to_string()).collect(),
+            t!("Settings section"),
+            pages.iter().map(|p| tr(p.label).to_string()).collect(),
             ids.iter().position(|id| *id == self.page),
             true,
             // `.inpt`: 34px × density.
@@ -1381,7 +1384,7 @@ impl SettingsView {
                         .text_size(z(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(faint(cx))
-                        .child(p.group)
+                        .child(tr(p.group))
                         .into_any_element(),
                 );
             }
@@ -1397,7 +1400,7 @@ impl SettingsView {
                 div()
                     .id(SharedString::from(format!("settings-tab-{}", id.as_str())))
                     .role(Role::Tab)
-                    .aria_label(p.label)
+                    .aria_label(tr(p.label))
                     .aria_selected(on)
                     // `.set-tab`: 30px × density, radius 6 (`refresh.css`), `--mu` words
                     // that turn `--tx` under the pointer, 500 when chosen (`polish.css`).
@@ -1426,7 +1429,7 @@ impl SettingsView {
                         },
                         theme.sidebar,
                     ))
-                    .child(p.label)
+                    .child(tr(p.label))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.search.update(cx, |i, cx| i.set_value("", window, cx));
                         window.focus(&this.nav_focus, cx);
@@ -1493,7 +1496,7 @@ impl SettingsView {
                                 .appearance(false)
                                 .cleanable(true)
                                 .small()
-                                .aria_label("Search settings"),
+                                .aria_label(t!("Search settings")),
                         ),
                     ),
             )
@@ -1504,7 +1507,7 @@ impl SettingsView {
                         .id("settings-tabs")
                         .track_focus(&self.nav_focus)
                         .role(Role::TabList)
-                        .aria_label("Settings sections")
+                        .aria_label(t!("Settings sections"))
                         .flex()
                         .flex_col()
                         .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
@@ -1521,7 +1524,7 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
     let pref = |key: &'static str, v: String| -> Result<SettingsPatch, String> {
         let max = logic::pref_max_text(key);
         if v.encode_utf16().count() > max {
-            return Err(format!("Too long: {max} characters at most."));
+            return Err(t!("Too long: {max} characters at most.", max = max));
         }
         Ok(Arc::new(move |c: &mut Config| {
             c.settings
@@ -1559,11 +1562,11 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
     }
     let v = value.trim().to_string();
     if v.chars().count() > 4096 {
-        return Err("Too long: 4096 characters at most.".into());
+        return Err(t!("Too long: {max} characters at most.", max = 4096));
     }
     Ok(match field {
         Field::DefaultCwd if v.is_empty() => {
-            return Err("Type a folder, or pick one with Browse….".into())
+            return Err(t!("Type a folder, or pick one with Browse….").into())
         }
         Field::DefaultCwd => Arc::new(move |c| c.settings.default_cwd = v.clone()),
         Field::ChatModel if v.is_empty() => Arc::new(|c| c.settings.chat_model = None),
@@ -1599,7 +1602,7 @@ fn field_patch(field: Field, value: &str) -> Result<SettingsPatch, String> {
 /// What a screen reader calls a text field (the 2.16 inputs' `aria-label`s).
 fn field_label(field: Field) -> String {
     match field {
-        Field::DefaultCwd => "Default working directory".into(),
+        Field::DefaultCwd => t!("Default working directory").into(),
         Field::ChatModel => "Model".into(),
         Field::ClaudePath => "claude binary path".into(),
         Field::ShellPath => "Shell path".into(),
@@ -1651,6 +1654,8 @@ impl Render for SettingsView {
         if pages::page(self.page).cloud && !self.signed_in() {
             self.page = PageId::General;
         }
+        let search = self.search.clone();
+        crate::lang::placeholder(&search, t!("Search settings"), window, cx);
         let nav = self.nav(window, cx);
         let narrow = self.narrow();
         let searching = !self.query(cx).is_empty();
@@ -1663,7 +1668,7 @@ impl Render for SettingsView {
                 div()
                     .id("settings-panel")
                     .role(Role::TabPanel)
-                    .aria_label(pages::page(self.page).label)
+                    .aria_label(tr(pages::page(self.page).label))
                     .flex_1()
                     .min_w(px(0.))
                     .min_h(px(0.))
@@ -1743,7 +1748,7 @@ impl Render for SettingsView {
                         .id("settings-panel")
                         .role(Role::TabPanel)
                         .aria_label(if searching {
-                            SharedString::from("Search results")
+                            SharedString::from(t!("Search results"))
                         } else {
                             title.clone()
                         })
@@ -1805,7 +1810,7 @@ fn set_row(
             d.child(
                 div()
                     .text_size(z(13.))
-                    .line_height(relative(1.45))
+                    .line_height(crate::lang::line_height(1.45))
                     .text_color(faint(cx))
                     .child(desc),
             )

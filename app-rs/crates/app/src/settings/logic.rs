@@ -45,10 +45,10 @@ pub(crate) fn pref_max_text(key: &str) -> usize {
 }
 
 /// What a pick shows for value `i`: its label, else the value itself.
-pub(crate) fn pick_label(labels: &[&str], values: &[Value], i: usize) -> String {
+pub(crate) fn pick_label(labels: &[&'static str], values: &[Value], i: usize) -> String {
     labels
         .get(i)
-        .map(|l| l.to_string())
+        .map(|l| wraithgrid_i18n::tr(l).to_string())
         .unwrap_or_else(|| match &values[i] {
             Value::String(s) => s.clone(),
             v => v.to_string(),
