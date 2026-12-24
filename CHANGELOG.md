@@ -2,6 +2,8 @@
 
 ## 2026-12-24
 
+- [team] A team can have a coordinator that hands out tasks, collects results and never merges by itself (#282) (files: crates/team, shell/coordinator.rs, core/agent_tools/team.rs, team_section.rs, ADR 0009)
+- [fix] A failed merge no longer drops the user's own unfinished merge (teams and races); quotes in sent messages keep their width
 - [files] Files tab beside Changes: browse, view, edit and save the folder's files; paths in chats and diffs open at their line; PDFs open in the system app (#277) (files: crates/files, app/files_view*, changes/files_tab.rs, shell/files.rs)
 - [chat] Gemini, opencode and Copilot accounts open as chats over one ACP adapter, with handoff both ways; Cursor can too (Settings → Agent CLIs, off: not tried signed in) (#286) (files: chat/acp.rs, chat/acp/{clis,settings,tools}.rs, core/agent_cli.rs, core/config.rs, shell/handoff.rs)
 - [preview] Agents can use a project's preview page (read, click, fill, press, screenshot, errors) through `wraithgrid mcp` or `wraithgrid preview`; off by default, this computer only; on Wayland the page opens in its own window (#281) (files: core/agent_tools, shell/agent_tools.rs, preview_view/{agent,world,page_window}.rs, host-rs server/protocol, ADR 0008)

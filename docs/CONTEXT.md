@@ -77,6 +77,7 @@ static C runtime).
   whether a new pane is a chat; a handoff target asks `spec().chat`
 - `crates/files`: tree, path, encoding, save and link rules of the Files tab (#277); `FilesView` is one entity per folder, ready for #291;
   unsaved text in `<userData>/files-unsaved.json` (0600); pref `filesAutosave`
+- Team coordinator (ADR 0009, #282): `crates/team` = the task board (pure), `shell/coordinator.rs` runs it, `core/agent_tools/team.rs` = `wraithgrid team`
 - Event jobs (#284): `schedule/src/events`, `git/src/events.rs`, `shell/events.rs`; state in `<userData>/schedule-events.json` (0600, holds webhook secrets)
 - `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
@@ -97,7 +98,7 @@ static C runtime).
   stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, fake-codex (device sign-in), raw-keys)
 - `build/`: app icon (`icon.png`, used by tray.rs and the packages). `docs/`: `WHATS-NEW.md` (user notes; bundled in the app; release body), `THEMES.md`,
   `PROVIDER-LOGOS.md`, `REQUIREMENTS.md`, `adr/` (0001 host, 0002 chat, 0003 preview, 0004 Rust
-  host, 0005 GPUI, 0007 plugins: proposed, 0008 agent tools), `TODO.md`, `DECISIONS.md`
+  host, 0005 GPUI, 0007 plugins: proposed, 0008 agent tools, 0009 team coordinator), `TODO.md`, `DECISIONS.md`
 - `.claude/agents/`: wraithgrid-engineer (build), wraithgrid-reviewer (review), wraithgrid-bug-hunter
 
 ## Conventions
