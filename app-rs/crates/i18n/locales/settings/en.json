@@ -12,6 +12,7 @@
   "Terminal": "Settings page",
   "Git and worktrees": "Settings page; worktree is git's word",
   "Web access": "Settings page: using this computer's chats from a browser",
+  "Integrations": "Settings page: connecting issue trackers (Linear, Jira) to the app",
   "Machines and CLI": "Settings page: other computers over ssh, and the wraithgrid command",
   "Data and storage": "Settings page: export, import, reset",
   "Updates and about": "Settings page: new versions and information about the app. At most about 24 letters fit",
