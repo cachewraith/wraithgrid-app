@@ -1182,6 +1182,8 @@ impl ChatView {
             setup.session_id = None;
             let key = side_pane_id(&self.pane_id);
             setup.env.insert("WRAITHGRID_PANE".into(), key.clone());
+            // The coordinator's own chat only (#282).
+            setup.env.remove(wraithgrid_core::cli::TEAM_ENV);
             let label = self.cli_label();
             let logo = cards::CardHost::card_cli(self, cx);
             let side =

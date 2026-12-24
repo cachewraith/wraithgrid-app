@@ -4,6 +4,7 @@
 //! here too; the window runs it (`shell/team.rs`).
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::ActiveTheme as _;
@@ -15,6 +16,7 @@ use wraithgrid_core::config::{is_chat_model, Account, Config, Pane, TeamAgent};
 use wraithgrid_core::ids::new_id;
 use wraithgrid_core::paths::{slugify, worktree_root_label};
 use wraithgrid_core::types::{ChatEffort, ChatMode, TEAM_MAX};
+use wraithgrid_team::{Board, Setup};
 use wraithgrid_usage::auto_switch::peak_use;
 use wraithgrid_usage::format::fmt_until;
 use wraithgrid_usage::model::{live_window, AccountLimits, UsageWindow};
@@ -176,6 +178,12 @@ pub enum TeamEvent {
     /// Start the team, or one agent of it: (project, only).
     Start(String, Option<String>),
     Stop(String),
+    /// Make this agent the project's coordinator, or none: (project, agent id).
+    Coordinator(String, Option<String>),
+    /// Show a chat of the run, by its stable id.
+    Reveal(String),
+    /// Ask to merge a branch: (project, branch).
+    Merge(String, String),
 }
 
 /// The agent being edited in place, or a new one.
@@ -197,6 +205,8 @@ pub struct TeamSection {
     menu: Option<(String, Point<Pixels>)>,
     /// The form's select whose list is open (Account, Effort or Mode).
     open_pick: Option<&'static str>,
+    /// The coordinated run (#282), the last one once it ended.
+    board: Option<Arc<Board>>,
 }
 
 impl TeamSection {
@@ -209,7 +219,25 @@ impl TeamSection {
             form: None,
             menu: None,
             open_pick: None,
+            board: None,
         }
+    }
+
+    pub fn project(&self) -> &str {
+        &self.ws_id
+    }
+
+    pub fn set_board(&mut self, ws: &str, board: Option<Arc<Board>>, cx: &mut Context<Self>) {
+        if self.ws_id == ws {
+            self.board = board;
+            cx.notify();
+        }
+    }
+
+    /// The team agent that coordinates, when one is set.
+    fn coordinator(&self) -> Option<String> {
+        let ws = self.config.workspaces.iter().find(|w| w.id == self.ws_id)?;
+        Setup::of(&ws.extra).map(|s| s.agent)
     }
 
     pub fn set_data(
@@ -341,6 +369,8 @@ impl TeamSection {
                 .child(label)
         };
         let (edit, start, remove) = (id.to_string(), id.to_string(), id.to_string());
+        let leads = self.coordinator().as_deref() == Some(id);
+        let lead = (!leads).then(|| id.to_string());
         div()
             .id("team-menu")
             .absolute()
@@ -377,6 +407,21 @@ impl TeamSection {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.menu = None;
                     cx.emit(TeamEvent::Start(this.ws_id.clone(), Some(start.clone())));
+                    cx.notify();
+                })),
+            )
+            .child(
+                item(
+                    "team-menu-lead",
+                    match leads {
+                        true => "Stop coordinating",
+                        false => "Make coordinator",
+                    },
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.menu = None;
+                    cx.emit(TeamEvent::Coordinator(this.ws_id.clone(), lead.clone()));
                     cx.notify();
                 })),
             )
@@ -795,6 +840,7 @@ impl Render for TeamSection {
                 .child(div().min_w(px(0.)).truncate().child(t))
         };
 
+        let leads = self.coordinator();
         let mut rows: Vec<AnyElement> = vec![];
         for a in team {
             let account = a.account_id.as_ref().and_then(|id| self.config.account(id));
@@ -853,9 +899,15 @@ impl Render for TeamSection {
                         div()
                             .w(px(130.))
                             .flex_none()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(a.role.clone()),
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(a.role.clone()),
+                            )
+                            .when(leads.as_ref() == Some(&a.id), |d| {
+                                d.child(meta("coordinator".into()))
+                            }),
                     )
                     .child(div().flex_1().min_w(px(0.)).child(acct))
                     .child(div().flex_1().min_w(px(0.)).child(meta(settings_line(a))))
@@ -960,12 +1012,14 @@ impl Render for TeamSection {
             )
         };
         let ws_id = ws.id.clone();
-        let action = (!team.is_empty()).then(|| {
+        let board = self.board.clone();
+        let on = board.as_ref().is_some_and(|b| b.on());
+        let action = (!team.is_empty() || on).then(|| {
             use crate::page::{btn, Btn};
-            if running > 0 {
+            if running > 0 || on {
                 btn(
                     "team-start",
-                    "Stop team",
+                    if on { "Stop all" } else { "Stop team" },
                     Some("Stop"),
                     Btn::Ghost,
                     false,
@@ -989,6 +1043,15 @@ impl Render for TeamSection {
                 )
                 .into_any_element()
             }
+        });
+        // A run that ended stays to be read until the next one.
+        let tasks = board.map(|b| {
+            let still = |chat: &str| {
+                let (_, pane) = wraithgrid_core::chats::find(&self.config, chat)?;
+                let status = self.statuses.get(&pane.id);
+                Some(status.is_none_or(|s| state_word(Some(s)) == "idle"))
+            };
+            crate::team_tasks::tasks_view(&ws.id, &b, still, cx)
         });
         let viewport = window.viewport_size();
         let menu = self
@@ -1015,6 +1078,7 @@ impl Render for TeamSection {
                     .children(new_form)
                     .children(add),
             )
+            .children(tasks)
             .when_some(menu, |d, menu| {
                 // A scrim over the window closes the menu on any click outside it.
                 d.child(

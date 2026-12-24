@@ -53,6 +53,7 @@ mod speech;
 mod sticky;
 mod switch;
 mod team_section;
+mod team_tasks;
 mod terminal;
 mod theme;
 mod theme_editor;
@@ -264,6 +265,7 @@ fn run_command_line(argv: &[String]) -> i32 {
             app_version: runtime::APP_VERSION.into(),
             cwd: std::env::current_dir().unwrap_or_default(),
             pane: std::env::var("WRAITHGRID_PANE").ok(),
+            team: std::env::var(wraithgrid_core::cli::TEAM_ENV).ok(),
             out: Box::new(|t| println!("{t}")),
             err: Box::new(|t| eprintln!("{t}")),
             sleep: Box::new(std::thread::sleep),

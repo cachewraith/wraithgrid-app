@@ -59,6 +59,8 @@ mod auto_switch;
 mod bench;
 mod chat_search;
 mod cli;
+mod coordinator;
+mod coordinator_dialog;
 mod drawer;
 mod empty;
 mod first;
@@ -268,6 +270,8 @@ pub struct Shell {
     drawer_grips: HashMap<String, FocusHandle>,
     /// In-app notes in the window's corner (#222, `toasts.rs`).
     toasts: toasts::Toasts,
+    /// Teams with a coordinator (#282, `coordinator.rs`).
+    teams: coordinator::Teams,
     /// Sign-in alerts, notification clicks, the terminal bell, Start in tray (#259).
     notices: alerts::Notices,
 }
@@ -401,6 +405,7 @@ impl Shell {
             drawer_drag: None,
             drawer_grips: HashMap::new(),
             toasts: Default::default(),
+            teams: Default::default(),
             notices: Default::default(),
         }
     }
@@ -716,6 +721,11 @@ impl Shell {
                 os: Os::current(),
             });
         let shown = wraithgrid_core::chats::shown_id(&config, pane);
+        // A running team's coordinator, and nobody else, may hand out its tasks (#282).
+        pane_env.remove(wraithgrid_core::cli::TEAM_ENV);
+        if let Some(key) = self.teams.key_for(&shown) {
+            pane_env.insert(wraithgrid_core::cli::TEAM_ENV.into(), key);
+        }
         pane_env.insert("WRAITHGRID_PANE".into(), shown);
         crate::runtime::keep_cli_paths(&config);
         let setup = ChatSetup {
@@ -1272,6 +1282,10 @@ impl Shell {
                 self.open_project_page(ws, window, cx)
             }
             Ok("shortcuts") => self.toggle_shortcuts(window, cx),
+            Ok(what) if what.starts_with("team-run") => {
+                let what = what.to_string();
+                self.open_team_from_env(&what, window, cx)
+            }
             Ok("actions-menu") => self.open_actions_from_env(window, cx),
             Ok(what @ ("web" | "web-pair")) => {
                 self.open_web_from_env(what == "web-pair", window, cx)
@@ -1353,7 +1367,7 @@ impl Shell {
                     this.update(cx, |c| patch(c));
                     let config = this.config().clone();
                     let s = &config.settings;
-                    this.host.set_cli_access(s.cli_access);
+                    this.let_commands_in();
                     let look = |s: &wraithgrid_core::config::Settings| {
                         (
                             s.theme,
@@ -2865,8 +2879,9 @@ impl Shell {
         // The chat view is made again for the new account, then the refused message goes again.
         if let Some(text) = resend {
             let pane = id.clone();
-            cx.on_next_frame(window, move |this, window, cx| {
-                if let Some(chat) = this.chats.get(&pane).cloned() {
+            // Also for a chat that isn't on screen (a team's worker, #282): it has no view yet.
+            cx.defer_in(window, move |this, window, cx| {
+                if let Some(chat) = this.web_chat_view(&pane, window, cx) {
                     chat.update(cx, |c, cx| c.resend(&text, window, cx));
                 }
             });
@@ -3248,12 +3263,15 @@ impl Shell {
         if self.blocked.is_some() {
             return;
         }
-        self.host.set_cli_access(self.config().settings.cli_access);
+        self.let_commands_in();
+        self.load_teams(cx);
         let mut rx = self.router.gui_commands();
         self.gui_task = Some(cx.spawn(async move |this, cx| {
             while let Some((id, action)) = rx.next().await {
                 let reply = if cli::about_chats(&action) {
                     cli::answer(&this, &action, cx).await
+                } else if coordinator::about_teams(&action) {
+                    coordinator::answer(&this, &action, cx).await
                 } else {
                     this
                     .update(cx, |this, cx| this.cli_action(&action, cx))
@@ -3278,6 +3296,10 @@ impl Shell {
         let fail = |e: String| json!({ "ok": false, "error": e });
         let text = |k: &str| action.get(k).and_then(|v| v.as_str()).map(String::from);
         let kind = text("kind").unwrap_or_default();
+        // The host lets commands in for a team's coordinator too (`shell/coordinator.rs`).
+        if !self.config().settings.cli_access {
+            return fail("Command-line access is off (Settings → Command line).".into());
+        }
         if kind == "sent" {
             let pane_id = text("paneId").unwrap_or_default();
             if !self
