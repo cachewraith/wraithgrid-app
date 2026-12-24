@@ -150,6 +150,7 @@ impl ChatView {
         adapter: Box<dyn wraithgrid_chat::ChatAdapter>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        self.hosted.last_sent = None;
         let (wake, wakes) = wakes();
         let host = self.setup.host.clone();
         let session = ChatSession::open(host, &self.pane_id, launch, adapter, wake)
@@ -231,10 +232,11 @@ impl ChatView {
         };
         self.halt.close_gate(id);
         cx.emit(ChatViewEvent::Status(self.thread.status()));
-        let ended = self.hosted.ended.take();
+        // Busy still: claude may have taken a message into the turn that ended (#189), which
+        // shows in a moment (`end_heard_late`).
         if !self.thread.busy {
             // The window decides on switching at the limit, as it does at any turn's end.
-            if let Some(error) = ended {
+            if let Some(error) = self.hosted.ended.take() {
                 cx.emit(ChatViewEvent::TurnEnded { error });
             }
             self.went_idle(cx);
@@ -246,6 +248,26 @@ impl ChatView {
         let _ = done.send(());
         self.save();
         cx.notify();
+    }
+
+    /// The end of a turn that came before the chat was known to be idle, once it is. Another
+    /// turn's end is told by itself.
+    pub(super) fn end_heard_late(&mut self, e: &ChatEvent, was_busy: bool, cx: &mut Context<Self>) {
+        if self.catching_up() {
+            return;
+        }
+        if matches!(e, ChatEvent::TurnEnd { .. }) {
+            self.hosted.ended = None;
+        } else if super::waiting::became_idle(was_busy, &self.thread) {
+            if let Some(error) = self.hosted.ended.take() {
+                cx.emit(ChatViewEvent::TurnEnded { error });
+            }
+        }
+    }
+
+    /// The app quits and the chat is the host's: nothing starts here any more.
+    pub(super) fn has_left(&self) -> bool {
+        self.hosted.left
     }
 
     /// What was written while the view caught up goes as it would have, had it been live.
@@ -260,9 +282,12 @@ impl ChatView {
     /// The host doesn't have the chat any more (the computer or the host was restarted): the
     /// conversation starts its CLI again.
     fn gone(&mut self, cx: &mut Context<Self>) {
-        self.session = None;
+        let missed = self.session.take().is_some_and(|s| s.may_have_missed());
         self.hosted.ended = None;
         self.hosted.stop = false;
+        if missed {
+            self.take_back_last();
+        }
         self.cut_off(cx);
         let gate = self.hosted.gate.take();
         if let Some((id, _)) = &gate {
@@ -362,11 +387,41 @@ impl ChatView {
         if self.hosted.on_way.iter().any(|u| u.id.as_ref() == Some(id)) {
             return;
         }
+        let sent = self.hosted.last_sent.take();
+        let Some(sent) = sent.filter(|u| u.id.as_deref() == Some(id)) else {
+            return;
+        };
         let (id, text) = (id.clone(), text.clone());
-        let kept = self.hosted.last_sent.take();
-        let mut back = kept
-            .filter(|u| u.id.as_deref() == Some(&id))
-            .unwrap_or_default();
+        self.take_back_row(id, text, sent);
+    }
+
+    /// Opened again with nothing there to have got the last message: it is the user's to send.
+    fn take_back_last(&mut self) {
+        let Some(ChatItem::User { id, text, .. }) = self.thread.items.last() else {
+            return;
+        };
+        let (id, text) = (id.clone(), text.clone());
+        let sent = Unsent {
+            images: self
+                .thread
+                .image_paths
+                .get(&id)
+                .cloned()
+                .unwrap_or_default(),
+            ..Unsent::default()
+        };
+        self.take_back_row(id, text, sent);
+        // Nothing ran but for it, unless it was sent into a turn.
+        if matches!(
+            self.thread.items.last(),
+            None | Some(ChatItem::Turn { .. } | ChatItem::Notice { .. })
+        ) {
+            self.thread
+                .update(&ChatEvent::Busy { busy: false }, now_ms());
+        }
+    }
+
+    fn take_back_row(&mut self, id: String, text: String, mut back: Unsent) {
         self.thread.items.pop();
         self.thread.image_paths.remove(&id);
         self.x.sent.remove(&id);
@@ -479,6 +534,10 @@ impl ChatView {
         }
         self.save();
         self.hosted.left = true;
+        // A message still being made ready is saved as not sent. It must not start another CLI,
+        // which would end the one that goes on.
+        self.halt.cancel();
+        self.close_catch_up();
         if let Some(s) = self.session.take() {
             if let Some(w) = s.drain_for_quit() {
                 waits.push(Box::new(w));

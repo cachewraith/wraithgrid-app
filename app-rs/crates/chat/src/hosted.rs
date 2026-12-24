@@ -12,7 +12,7 @@
 //! child of this process, as before.
 
 use std::collections::VecDeque;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -92,6 +92,8 @@ pub(crate) struct Fold {
     /// Bytes folded since the last ack.
     bytes: usize,
     wire: Sender<Cmd>,
+    /// It was stopped, maybe before the host had it.
+    off: Arc<AtomicBool>,
 }
 
 impl Fold {
@@ -108,6 +110,7 @@ impl Fold {
             saved: 0,
             bytes: 0,
             wire,
+            off: Arc::default(),
         }
     }
 
@@ -146,6 +149,7 @@ impl Fold {
     }
 
     pub(crate) fn kill(&self, tree: bool) {
+        self.off.store(true, Ordering::Relaxed);
         let _ = self.wire.send(Cmd::Kill { tree });
     }
 
@@ -236,7 +240,9 @@ impl ChatSession {
             random_token()
         );
         let mut state = State::new(adapter);
-        state.fold = Some(Fold::new(chat.clone(), Phase::Live, tx));
+        let fold = Fold::new(chat.clone(), Phase::Live, tx);
+        let off = fold.off.clone();
+        state.fold = Some(fold);
         for line in &hello {
             write_reply(&mut state, line);
         }
@@ -258,22 +264,28 @@ impl ChatSession {
         let me = Arc::downgrade(&shared);
         std::thread::spawn(move || {
             let opened = match &open {
-                Some(o) => host.chat_open(o, sink(&me)),
+                Some(o) => host.chat_open(o, sink(&me), || !off.load(Ordering::Relaxed)),
                 None => Err(ChatRefused::NoHost("not a UTF-8 path".into())),
             };
-            let Some(sh) = me.upgrade() else { return };
+            let sh = me.upgrade();
+            if let Ok(pid) = opened {
+                if let Some(sh) = sh {
+                    sh.pid.store(pid, Ordering::Relaxed);
+                }
+                // Also for a session that is gone: what it said last (a stop, a message before
+                // a quit) is still to be done.
+                return wire(&host, &chat, &me, rx);
+            }
+            let Some(sh) = sh else { return };
             match opened {
-                Ok(pid) => sh.pid.store(pid, Ordering::Relaxed),
                 Err(ChatRefused::Failed(e)) => {
                     let mut s = sh.lock();
                     s.no_start = true;
                     s.stderr = e;
-                    return ended(&sh, &mut s, None, None, now_ms());
+                    ended(&sh, &mut s, None, None, now_ms());
                 }
-                Err(_) => return run_here(&sh, &launch, &args, &env, &rx),
+                _ => run_here(&sh, &launch, &args, &env, &rx),
             }
-            drop(sh);
-            wire(&host, &chat, &me, rx);
         });
         Ok(ChatSession { shared })
     }
@@ -421,6 +433,12 @@ impl ChatSession {
         self.shared.lock().fold.is_some()
     }
 
+    /// The host has no such chat, and what the user said last may never have got to its CLI.
+    pub fn may_have_missed(&self) -> bool {
+        let s = self.shared.lock();
+        (s.fold.as_ref()).is_some_and(|f| f.phase == Phase::Gone && !f.out.is_empty())
+    }
+
     /// The CLI could not be started (its exit came with why).
     pub fn failed_to_start(&self) -> bool {
         self.shared.lock().no_start
@@ -429,7 +447,8 @@ impl ChatSession {
     /// Everything is about to be stopped in the host: this session says nothing more.
     pub fn let_go(&self) {
         let mut s = self.shared.lock();
-        if s.fold.is_some() {
+        if let Some(f) = &s.fold {
+            f.kill(true);
             s.stopping = true;
         }
     }
@@ -585,7 +604,8 @@ fn next(s: &mut State, n: u64, size: usize) -> bool {
         return false;
     };
     f.n = n;
-    f.bytes += size;
+    // As the host counts it: many short lines are not free.
+    f.bytes += size + 64;
     true
 }
 

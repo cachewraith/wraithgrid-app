@@ -567,7 +567,7 @@ impl ChatView {
                 self.setup.cli
             )
         })?;
-        if self.attach(cx) {
+        if self.has_left() || self.attach(cx) {
             return Ok(());
         }
         // Looked up on every start, so "Try again" sees a path or an install made since.
@@ -667,9 +667,7 @@ impl ChatView {
         let was_busy = self.thread.busy;
         if no_start {
             // The bar over the box says why; the conversation has nothing of it.
-            if was_busy {
-                self.take_back();
-            }
+            self.take_back();
             self.thread.update(&ChatEvent::Busy { busy: false }, at);
         } else {
             self.thread.update(e, at);
@@ -682,6 +680,7 @@ impl ChatView {
         if self.thread.status() != before.1 && !self.catching_up() {
             cx.emit(ChatViewEvent::Status(self.thread.status()));
         }
+        self.end_heard_late(e, was_busy, cx);
         if let ChatEvent::TurnEnd { error, .. } = e {
             self.learned(error.as_deref(), cx);
         }

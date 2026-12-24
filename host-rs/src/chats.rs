@@ -322,8 +322,10 @@ impl Chats {
                 Ok(got) if !got.is_empty() => got,
                 Ok(_) => return,
                 Err(e) => {
-                    // Not sent and not skipped: an attach tries again from there.
+                    // Not skipped: an attach tries again from there. The window has to know.
                     eprintln!("chat {}: its log: {e}", c.id);
+                    (self.send)(o.client, &frames::ended(&c.id, false));
+                    st.owner = None;
                     return;
                 }
             };
@@ -696,7 +698,9 @@ mod os {
                 return;
             }
         }
-        let _ = Command::new("taskkill")
+        let mut kill = Command::new("taskkill");
+        std::os::windows::process::CommandExt::creation_flags(&mut kill, 0x0800_0000);
+        let _ = kill
             .args(["/PID", &c.pid.to_string(), "/T", "/F"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())

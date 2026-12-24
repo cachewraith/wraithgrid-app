@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::client::{HostConnection, PaneHost};
+use super::client::{DialError, HostConnection, PaneHost};
 use super::protocol::Reply;
 
 /// The first protocol version with chats.
@@ -18,6 +18,9 @@ pub const CHATS_PROTOCOL: i64 = 2;
 const PART: usize = 512 * 1024;
 /// After a host that didn't start, chats don't wait for another try this long.
 const NO_HOST_FOR: Duration = Duration::from_secs(30);
+/// How often an attach asks a host that doesn't answer.
+const ATTACH_TRIES: usize = 3;
+const ATTACH_PAUSE: Duration = Duration::from_millis(500);
 
 /// What the host tells about one chat, in order, on the connection's reader thread.
 #[derive(Clone, Debug, PartialEq)]
@@ -223,9 +226,18 @@ impl PaneHost {
     }
 
     /// Starts a chat's CLI in the host (blocking). Its output goes to `sink`, maybe before this
-    /// returns the pid.
-    pub fn chat_open(self: &Arc<Self>, o: &ChatOpen, sink: ChatSink) -> Result<u32, ChatRefused> {
+    /// returns the pid. `wanted` is asked once there is a host, which can take a while: a chat
+    /// stopped meanwhile is [`ChatRefused::Missing`].
+    pub fn chat_open(
+        self: &Arc<Self>,
+        o: &ChatOpen,
+        sink: ChatSink,
+        wanted: impl Fn() -> bool,
+    ) -> Result<u32, ChatRefused> {
         let conn = self.chat_host()?;
+        if !wanted() {
+            return Err(ChatRefused::Missing);
+        }
         lock(&conn.chats.map).insert(o.chat.clone(), sink);
         let r = conn.ask(|id| {
             json!({ "t": "chatOpen", "id": id, "req": {
@@ -251,22 +263,41 @@ impl PaneHost {
         from: u64,
         sink: ChatSink,
     ) -> Result<(), ChatRefused> {
-        let conn = match self.existing_or_why() {
-            Ok(c) => c,
-            Err(Some(kept)) => return Err(ChatRefused::Kept(kept)),
-            Err(None) => return Err(ChatRefused::Missing),
-        };
-        if conn.welcome.protocol < CHATS_PROTOCOL {
-            return Err(ChatRefused::Missing);
+        let mut why = String::new();
+        // A host that is only slow has the chat still: calling it gone would start a second CLI,
+        // and end the one at work.
+        for again in 0..ATTACH_TRIES {
+            if again > 0 {
+                std::thread::sleep(ATTACH_PAUSE);
+            }
+            let conn = match self.existing_or_why() {
+                Ok(c) => c,
+                Err(DialError::Kept(kept)) => return Err(ChatRefused::Kept(kept)),
+                Err(DialError::NoneThere(_)) => return Err(ChatRefused::Missing),
+                Err(DialError::Other(e)) => {
+                    why = e;
+                    continue;
+                }
+            };
+            if conn.welcome.protocol < CHATS_PROTOCOL {
+                return Err(ChatRefused::Missing);
+            }
+            lock(&conn.chats.map).insert(chat.to_string(), sink.clone());
+            let r = conn.ask(
+                |id| json!({ "t": "chatAttach", "id": id, "chat": chat, "from": from.max(1) }),
+            );
+            if r.ok() {
+                return Ok(());
+            }
+            lock(&conn.chats.map).remove(chat);
+            if r.0["missing"] == true {
+                return Err(ChatRefused::Missing);
+            }
+            why = r.error();
         }
-        lock(&conn.chats.map).insert(chat.to_string(), sink);
-        let r = conn
-            .ask(|id| json!({ "t": "chatAttach", "id": id, "chat": chat, "from": from.max(1) }));
-        if r.ok() {
-            return Ok(());
-        }
-        lock(&conn.chats.map).remove(chat);
-        Err(ChatRefused::Missing)
+        Err(ChatRefused::Kept(format!(
+            "The background host doesn't answer: {why}"
+        )))
     }
 
     /// Input number `s` for the CLI: one line, without its end.

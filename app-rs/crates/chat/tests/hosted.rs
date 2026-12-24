@@ -848,3 +848,34 @@ fn a_cli_that_cannot_start_says_why() {
     assert!(why.unwrap().contains("No such file"));
     assert!(s.failed_to_start() && !s.is_running());
 }
+
+/// The host takes its time to come up, and the window is done with the chat before it has.
+#[test]
+fn a_chat_stopped_before_the_host_was_there_never_starts_and_one_left_gets_its_message() {
+    let f = Fake::new("early");
+    let open = || {
+        let host = f.server.link(Arc::default());
+        ChatSession::open(host, "p1", f.launch(), play::adapter_new("claude"), || {}).unwrap()
+    };
+    for stop in [true, false] {
+        let starting = f.server.up.lock().unwrap();
+        let s = open();
+        assert!(s.send("early bird", &[], &[]));
+        if stop {
+            s.stop();
+        } else {
+            s.flush();
+        }
+        drop(s);
+        drop(starting);
+        if stop {
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(f.server.chats.list().is_empty() && !f.tmp.0.join("sent").exists());
+        } else {
+            until("the message", || {
+                f.tmp.0.join("sent").exists().then_some(())?;
+                (f.sent("early bird") == 1).then_some(())
+            });
+        }
+    }
+}

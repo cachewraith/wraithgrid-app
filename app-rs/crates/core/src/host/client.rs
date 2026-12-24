@@ -3,7 +3,7 @@
 //! reader thread: callers run requests off the UI thread and get frames through a callback.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -60,6 +60,9 @@ pub struct Welcome {
 }
 
 type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<Reply>>>>;
+
+/// How long an older host gets to be gone after it was told to stop.
+const MAKE_WAY: Duration = Duration::from_secs(1);
 
 /// One authenticated connection to a host.
 pub struct HostConnection {
@@ -495,8 +498,8 @@ impl PaneHost {
         self.existing_or_why().ok()
     }
 
-    /// The same; the error is Some when a host runs that is left alone, and why.
-    pub(super) fn existing_or_why(self: &Arc<Self>) -> Result<Arc<HostConnection>, Option<String>> {
+    /// The same, with why there is none.
+    pub(super) fn existing_or_why(self: &Arc<Self>) -> Result<Arc<HostConnection>, DialError> {
         if let Some(c) = self.live() {
             return Ok(c);
         }
@@ -505,14 +508,9 @@ impl PaneHost {
         if let Some(c) = self.live() {
             return Ok(c);
         }
-        match self.dial() {
-            Ok(c) => {
-                *self.conn.lock().unwrap() = Some(c.clone());
-                Ok(c)
-            }
-            Err(DialError::Kept(why)) => Err(Some(why)),
-            Err(DialError::Other(_)) => Err(None),
-        }
+        let c = self.dial()?;
+        *self.conn.lock().unwrap() = Some(c.clone());
+        Ok(c)
     }
 
     pub(super) fn connection(self: &Arc<Self>) -> Result<Arc<HostConnection>, String> {
@@ -533,7 +531,7 @@ impl PaneHost {
             Ok(c) => return Ok(c),
             Err(DialError::Kept(msg)) => return Err(msg),
             // Nothing listens (or an older host was just stopped): start one below.
-            Err(DialError::Other(_)) => {}
+            Err(_) => {}
         }
         (self.deps.start)()?;
         let deadline = Instant::now() + self.deps.start_timeout;
@@ -543,7 +541,7 @@ impl PaneHost {
             match self.dial() {
                 Ok(c) => return Ok(c),
                 Err(DialError::Kept(msg)) => return Err(msg),
-                Err(DialError::Other(msg)) => last = msg,
+                Err(DialError::NoneThere(msg) | DialError::Other(msg)) => last = msg,
             }
         }
         Err(last)
@@ -555,7 +553,12 @@ impl PaneHost {
 
     /// `quiet`: a host of another protocol is left alone (closed, no question, no restart).
     fn dial_with(self: &Arc<Self>, quiet: bool) -> Result<Arc<HostConnection>, DialError> {
-        let stream = (self.deps.connect)().map_err(|e| DialError::Other(e.to_string()))?;
+        let stream = (self.deps.connect)().map_err(|e| match e.kind() {
+            ErrorKind::NotFound | ErrorKind::ConnectionRefused => {
+                DialError::NoneThere(e.to_string())
+            }
+            _ => DialError::Other(e.to_string()),
+        })?;
         let token = (self.deps.read_token)().map_err(|e| DialError::Other(e.to_string()))?;
         let weak = Arc::downgrade(self);
         let on_event = self.deps.on_event.clone();
@@ -657,14 +660,23 @@ impl PaneHost {
         }
         *self.stopped.lock().unwrap() = Some(conn.welcome.pid);
         conn.request(|id| ClientFrame::Shutdown { id, exit: true });
-        // open() starts a new one.
+        // open() starts a new one, which gives up while this one still holds the socket's lock:
+        // its link closes when it is gone.
+        let end = Instant::now() + MAKE_WAY;
+        while !conn.is_closed() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         DialError::Other("Stopped an older background host.".into())
     }
 }
 
-enum DialError {
+#[derive(Debug)]
+pub(super) enum DialError {
     /// The user chose to leave an older host's agents running; no host is started over it.
     Kept(String),
+    /// Nothing listens.
+    NoneThere(String),
+    /// It listens, and didn't answer or was told to make way.
     Other(String),
 }
 
@@ -919,7 +931,7 @@ mod tests {
             cwd: "/".into(),
             env: Default::default(),
         };
-        let r = old.chat_open(&chat, Arc::new(|_| {}));
+        let r = old.chat_open(&chat, Arc::new(|_| {}), || true);
         assert!(matches!(r, Err(ChatRefused::NoHost(_))), "{r:?}");
         let r = old.chat_attach("c1", 1, Arc::new(|_| {}));
         assert_eq!(r, Err(ChatRefused::Missing));
@@ -929,6 +941,34 @@ mod tests {
             host("").connect().unwrap_err(),
             "Stopped an older background host."
         );
+    }
+
+    /// Taking a slow host's chat for gone would start a second CLI and end the one at work.
+    #[test]
+    fn a_host_that_does_not_answer_is_not_one_without_the_chat() {
+        use super::super::chats::ChatRefused;
+        for (kinds, gone) in [
+            ([ErrorKind::TimedOut, ErrorKind::ConnectionRefused], true),
+            ([ErrorKind::TimedOut, ErrorKind::TimedOut], false),
+        ] {
+            let dials = AtomicU64::new(0);
+            let host = PaneHost::new(PaneHostDeps {
+                connect: Box::new(move || {
+                    let n = dials.fetch_add(1, Ordering::Relaxed) as usize;
+                    Err(kinds[n.min(1)].into())
+                }),
+                start: Box::new(|| panic!("started")),
+                read_token: Box::new(|| Ok("tok\n".into())),
+                app_version: "2.0.0".into(),
+                on_event: Arc::new(|_| {}),
+                on_mismatch: Box::new(|_, _| panic!("asked")),
+                start_timeout: Duration::from_millis(300),
+                hello_timeout: Duration::from_secs(2),
+            });
+            let r = host.chat_attach("c1", 1, Arc::new(|_| {})).unwrap_err();
+            assert_eq!(r == ChatRefused::Missing, gone, "{r:?}");
+            assert_eq!(matches!(r, ChatRefused::Kept(_)), !gone);
+        }
     }
 
     /// A machine with only an older Wraithgrid on it: its terminals work as before.
