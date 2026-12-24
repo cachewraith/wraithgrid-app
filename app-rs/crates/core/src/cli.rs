@@ -50,6 +50,8 @@ A pane is named by its id or its title; inside a pane, $WRAITHGRID_PANE is its o
   attach <pane>                     shows the pane in this terminal and types into it;
                                     Ctrl+] leaves, the pane keeps running (ssh -t works)
   stop                              stops every agent and the background host
+  preview <action>                  for agents in a pane: uses the project's preview page
+                                    (its own switch, in the preview); preview help has more
 
 Exit status: 0 done, 1 failed or timed out, 2 wrong usage.";
 

@@ -63,9 +63,9 @@ png = "=0.17.16"
 objc2 = "=0.6.5"
 raw-window-handle = "=0.6.2"
 block2 = "=0.6.2"
-objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "objc2-app-kit", "block2", "WKWebView", "WKSnapshotConfiguration"] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "objc2-app-kit", "block2", "WKWebView", "WKSnapshotConfiguration", "WKContentWorld", "WKFrameInfo"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString"] }
 
 # The preview's screenshot (#230): WebView2's CapturePreview into an in-memory stream, through
 # the crates (and versions) wry itself uses.
@@ -76,6 +76,10 @@ windows = { version = "=0.61.3", features = ["Win32_System_Com", "Win32_UI_Shell
 [target.'cfg(target_os = "linux")'.dependencies]
 # The preview's screenshot for Annotate (#195): the system webview wry builds on.
 webkit2gtk = "=2.0.1"
+# The agent tools' script answers (#281), and the preview's own window on Wayland: the crates
+# (and versions) wry itself uses.
+javascriptcore-rs = "=1.1.2"
+gtk = "=0.18.2"
 cairo-rs = { version = "=0.18.5", features = ["png"] }
 gio = "=0.18.4"
 # The tray icon (StatusNotifierItem over D-Bus), as Electron's Linux tray.

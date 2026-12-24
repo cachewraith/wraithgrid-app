@@ -220,6 +220,9 @@ pub enum LayoutNode {
 pub struct Preview {
     pub command: String,
     pub url: String,
+    /// The project's agents may use the page (#281). Written only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub agent: bool,
 }
 
 /// A closed chat, kept so it can be reopened and carry on.
@@ -1123,6 +1126,7 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
         Preview {
             command: String::new(),
             url: String::new(),
+            agent: false,
         },
         |v| {
             let p = v.as_object()?;
@@ -1133,6 +1137,7 @@ fn parse_workspace(v: &Value, at: &str) -> Res<Workspace> {
             Some(Preview {
                 command: field("command", 1000)?,
                 url: field("url", 2048)?,
+                agent: p.get("agent") == Some(&Value::Bool(true)),
             })
         },
     );
@@ -1577,6 +1582,7 @@ pub fn default_workspace() -> Workspace {
         preview: Preview {
             command: String::new(),
             url: String::new(),
+            agent: false,
         },
         account_id: None,
         history: vec![],

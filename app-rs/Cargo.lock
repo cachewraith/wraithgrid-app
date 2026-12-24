@@ -9837,6 +9837,8 @@ dependencies = [
  "gio",
  "gpui-kit",
  "gpui-webview",
+ "gtk",
+ "javascriptcore-rs",
  "ksni",
  "lb-wry",
  "libc",
@@ -9906,6 +9908,8 @@ name = "wraithgrid-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
  "image",
  "libc",
  "regex",
