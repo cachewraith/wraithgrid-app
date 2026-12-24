@@ -219,7 +219,10 @@ fn key(text: &str) -> Result<Key, String> {
     let mut k = Key::default();
     let mut rest = text;
     // A lone "+" or a trailing one is the key itself.
-    while let Some((m, r)) = rest.split_once('+').filter(|(m, r)| !m.is_empty() && !r.is_empty()) {
+    while let Some((m, r)) = rest
+        .split_once('+')
+        .filter(|(m, r)| !m.is_empty() && !r.is_empty())
+    {
         match m.to_ascii_lowercase().as_str() {
             "control" | "ctrl" => k.ctrl = true,
             "shift" => k.shift = true,
@@ -275,7 +278,10 @@ pub fn parse(tool: &str, args: &Value) -> Result<Action, String> {
     let at = || {
         let r = need("ref")?;
         reference(&r).ok_or_else(|| {
-            format!("ref is one that read printed, like e12, not {:?}.", cut(&r, 40))
+            format!(
+                "ref is one that read printed, like e12, not {:?}.",
+                cut(&r, 40)
+            )
         })
     };
     Ok(match tool {
@@ -667,7 +673,10 @@ mod tests {
         assert_eq!(r("/login?x=1").unwrap(), "http://localhost:3000/login?x=1");
         assert_eq!(r("localhost:5173").unwrap(), "http://localhost:5173");
         assert_eq!(r("http://[::1]:80/").unwrap(), "http://[::1]:80/");
-        assert_eq!(r("https://app.localhost/").unwrap(), "https://app.localhost/");
+        assert_eq!(
+            r("https://app.localhost/").unwrap(),
+            "https://app.localhost/"
+        );
         for bad in [
             "https://example.com",
             "example.com",
@@ -701,7 +710,9 @@ mod tests {
         drop(l);
         assert!(check_answers(&url).unwrap_err().contains("Nothing answers"));
         // A name that leads elsewhere is refused whatever it is called.
-        assert!(check_answers("http://192.0.2.1/").unwrap_err().contains("another computer"));
+        assert!(check_answers("http://192.0.2.1/")
+            .unwrap_err()
+            .contains("another computer"));
     }
 
     #[test]
@@ -735,7 +746,10 @@ mod tests {
             "red",
         )
         .unwrap();
-        assert_eq!((c["do"].as_str(), c["next"].as_u64()), (Some("fill"), Some(7)));
+        assert_eq!(
+            (c["do"].as_str(), c["next"].as_u64()),
+            (Some("fill"), Some(7))
+        );
         assert_eq!(
             command(&Action::Scroll("e3".into()), 1, "").unwrap()["ref"],
             "e3"

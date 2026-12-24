@@ -193,7 +193,12 @@ impl Shell {
         self.add_preview(ws, cwd, cx);
     }
 
-    pub(super) fn add_preview(&mut self, ws: String, cwd: String, cx: &mut Context<Self>) -> String {
+    pub(super) fn add_preview(
+        &mut self,
+        ws: String,
+        cwd: String,
+        cx: &mut Context<Self>,
+    ) -> String {
         let id = self.add_pane(Some(ws), None, cwd, vec![], true, false, cx);
         self.update(cx, |c| {
             if let Some(p) = c

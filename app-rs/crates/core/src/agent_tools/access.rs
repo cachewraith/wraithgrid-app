@@ -1,10 +1,12 @@
 //! Who may use what (#281): a call names its pane, and reaches only that pane's own project,
 //! when the user turned the tools on for it.
 
+use crate::chats;
 use crate::config::{pane_owner, Config, Pane, Workspace};
 use crate::types::PaneView;
 
-/// The pane a call comes from and its project. A side chat's or a drawer's id stands for the
+/// The pane a call comes from and its project. A chat goes by the id it keeps when it continues
+/// as another account or CLI (`chats.rs`): that is the one its process is given. A side chat's or a drawer's id stands for the
 /// chat it belongs to; a closed chat (in History) is no caller.
 pub struct Caller<'a> {
     pub project: &'a Workspace,
@@ -12,11 +14,8 @@ pub struct Caller<'a> {
 }
 
 pub fn caller<'a>(config: &'a Config, pane_id: &str) -> Option<Caller<'a>> {
-    let id = pane_owner(pane_id);
-    config.workspaces.iter().find_map(|project| {
-        let pane = project.panes.iter().find(|p| p.id == id)?;
-        Some(Caller { project, pane })
-    })
+    let (project, pane) = chats::find(config, pane_owner(pane_id))?;
+    Some(Caller { project, pane })
 }
 
 /// The tool sets the project has on. Previews run on this computer only.
@@ -95,21 +94,26 @@ mod tests {
     }
 
     /// Continue as… in another CLI puts a new pane in the old one's place (`shell/handoff.rs`)
-    /// and moves the old one to History; the new agent goes on with the same page.
+    /// and moves the old one to History; the new agent, started under the id the chat keeps,
+    /// goes on with the same page. A closed chat is nobody.
     #[test]
-    fn after_an_account_switch_the_new_pane_has_the_page_and_the_old_one_nothing() {
+    fn after_an_account_switch_the_chat_goes_on_with_the_same_page() {
         let mut c = config();
-        let secret = [3u8; 32];
-        let old_key = super::super::key::pane_key(&secret, "p-1");
-        let mut next = c.workspaces[0].panes[0].clone();
+        let mut old = c.workspaces[0].panes[0].clone();
+        let mut next = old.clone();
         next.id = "p-new".into();
         next.account_id = Some("other".into());
-        c.workspaces[0].panes[0] = next;
+        chats::carry_id(&mut old, &mut next);
+        c.workspaces[0].panes[0] = next.clone();
+        let id = chats::shown_id(&c, &next);
+        assert_eq!(id, "p-1");
+        for id in ["p-1", "p-new", "p-1-side"] {
+            let now = caller(&c, id).unwrap();
+            assert_eq!(now.pane.id, "p-new");
+            assert_eq!(preview_pane(&now).unwrap().id, "v-1");
+            assert_eq!(sets_on(now.project), ["preview"]);
+        }
+        c.workspaces[0].panes.remove(0);
         assert!(caller(&c, "p-1").is_none());
-        let now = caller(&c, "p-new").unwrap();
-        assert_eq!(preview_pane(&now).unwrap().id, "v-1");
-        assert_eq!(sets_on(now.project), ["preview"]);
-        // The old pane's key says nothing about the new one.
-        assert!(!super::super::key::fits(&secret, "p-new", &old_key));
     }
 }

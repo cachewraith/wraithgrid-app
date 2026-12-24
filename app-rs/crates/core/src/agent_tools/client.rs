@@ -14,10 +14,13 @@ use crate::cli::Connect;
 use crate::host::client::HostConnection;
 use crate::host::protocol::ClientFrame;
 
+/// Reads an environment variable.
+type Env = Box<dyn Fn(&str) -> Option<String>>;
+
 pub struct ClientDeps {
     pub connect: Connect,
     pub read_token: Box<dyn Fn() -> std::io::Result<String>>,
-    pub env: Box<dyn Fn(&str) -> Option<String>>,
+    pub env: Env,
     pub app_version: String,
 }
 

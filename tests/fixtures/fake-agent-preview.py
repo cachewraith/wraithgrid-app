@@ -2,8 +2,8 @@
 """A stand-in for the claude CLI that uses the preview's agent tools (#281) as a real one would:
 it starts the MCP server its --mcp-config names, opens the page of preview-form.py, fills in the
 form, submits it and reads the result; then what must be refused. No model, no network.
-Prints one line per check and writes them to agent-<pane>.log in its folder; `FAKE_AGENT=wait`
-only starts (the tools off), `FAKE_AGENT=goon` goes on with the page as it is."""
+Prints one line per check and writes them to agent-<pane>.log in its folder; `FAKE_AGENT=form`
+stops after the form, `FAKE_AGENT=goon` goes on with the page as it is (another account)."""
 import json
 import os
 import re
@@ -98,6 +98,7 @@ else:
     check("it opens a local page", not err and "Sign up" in text, text)
     fill_in("Ada")
 
+if os.environ.get("FAKE_AGENT") is None:
     _, err, pictures = m.tool("screenshot")
     check("it gets a picture", not err and len(pictures) == 1)
     if pictures:

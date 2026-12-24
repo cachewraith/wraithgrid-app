@@ -14,7 +14,7 @@ pub use linux::PageWindow;
 /// Where the page is: in the pane, or in its own window.
 pub enum Page {
     Pane(Entity<WebView>),
-    Own(PageWindow),
+    Own(Box<PageWindow>),
 }
 
 impl Page {

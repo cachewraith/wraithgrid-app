@@ -6,9 +6,9 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::switch::Switch;
 use futures::future::{select, Either};
 use futures::lock::Mutex;
-use crate::switch::Switch;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -333,7 +333,9 @@ impl Run {
 
     async fn act(&self, action: &Action, cx: &mut Cx) -> Result<Value, String> {
         let next = self.view(cx, |t, _, _| t.agent.next_ref.max(1))?;
-        let color = self.view(cx, |_, _, cx| super::annotate::css(crate::theme::accent(cx)))?;
+        let color = self.view(cx, |_, _, cx| {
+            super::annotate::css(crate::theme::accent(cx))
+        })?;
         self.page(command(action, next, &color).unwrap_or_default(), cx)
             .await
     }
@@ -349,16 +351,15 @@ impl Run {
             })?
             .ok_or("No page is open in the preview yet. Open one first.")?;
         let timer = cx.background_executor().timer(EVAL_WAIT);
-        let text = match select(answer, Box::pin(timer)).await {
-            Either::Left((r, _)) => r.ok().flatten(),
-            Either::Right(_) => {
-                return Err(
+        let text =
+            match select(answer, Box::pin(timer)).await {
+                Either::Left((r, _)) => r.ok().flatten(),
+                Either::Right(_) => return Err(
                     "The page does not answer: it is busy, or shows a message box the user has \
                      to close."
                         .into(),
-                )
-            }
-        };
+                ),
+            };
         let v: Value = text
             .and_then(|t| serde_json::from_str(&t).ok())
             .ok_or("The page went away or can't run scripts. Read it again.")?;
@@ -424,7 +425,9 @@ impl Run {
             }
         })??;
         self.settle(cx).await?;
-        let left = self.view(cx, |t, _, _| t.agent.outside.clone().filter(|_| !t.agent.began))?;
+        let left = self.view(cx, |t, _, _| {
+            t.agent.outside.clone().filter(|_| !t.agent.began)
+        })?;
         if let Some(to) = left {
             return Err(format!(
                 "It leads to {to}: refused, only addresses on this computer open here."
@@ -520,7 +523,9 @@ impl Run {
         } else {
             "The page could not be photographed. Read it instead."
         })?;
-        let (did, mut reply) = self.state("The visible part of the page.".into(), None, cx).await?;
+        let (did, mut reply) = self
+            .state("The visible part of the page.".into(), None, cx)
+            .await?;
         reply.picture = Some(shot);
         Ok((did, reply))
     }
@@ -543,7 +548,9 @@ impl Run {
             return self.state(none.into(), None, cx).await;
         };
         // Without what the page's password fields hold.
-        let v = self.page(json!({ "do": "scrub", "texts": texts }), cx).await?;
+        let v = self
+            .page(json!({ "do": "scrub", "texts": texts }), cx)
+            .await?;
         let lines: Vec<&str> = v["texts"]
             .as_array()
             .map(|a| a.iter().filter_map(Value::as_str).collect())
@@ -564,20 +571,20 @@ impl PreviewView {
     pub(super) fn agent_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let on = self.agent.on;
-        crate::page::btn(
+        let color = if on {
+            theme.foreground
+        } else {
+            theme.muted_foreground
+        };
+        super::tool_btn(
             "pv-agent",
-            "Agent",
-            Some("Sparkle"),
-            crate::page::Btn::Ghost,
-            false,
+            "Agent: let this project's agents use this page",
+            crate::icons::react("Sparkle", px(14.), color).unwrap_or_else(svg),
             true,
             cx,
         )
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .when(on, |d| d.bg(theme.list_active).text_color(theme.foreground))
-        .tooltip(super::tip(
-            "Let this project's agents use this page: read it, click, fill in, take a screenshot",
-        ))
+        .when(on, |d| d.bg(theme.list_active))
         .on_click(cx.listener(|this, _, _, cx| cx.emit(PreviewViewEvent::Agent(!this.agent.on))))
         .into_any_element()
     }
@@ -614,7 +621,9 @@ impl PreviewView {
         let last = a.log.last();
         let words: SharedString = match (&a.now, a.hold, last) {
             (Some(now), _, _) => format!("{now}…").into(),
-            (_, Hold::Taken, _) => "You have the page. Agents wait until you hand it back.".into(),
+            (_, Hold::Taken, _) => {
+                "You have the page. Agents can’t use it until you hand it back.".into()
+            }
             (_, Hold::Paused, _) => "Paused. The next action waits for Resume.".into(),
             (_, _, Some(d)) => d.text.clone().into(),
             _ => "Agents in this project can use this page. Chats started from now on have it as \

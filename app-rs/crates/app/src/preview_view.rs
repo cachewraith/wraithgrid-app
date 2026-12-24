@@ -443,7 +443,7 @@ impl PreviewView {
             let shut = move || {
                 let _ = shut.unbounded_send(PageMsg::Shut);
             };
-            PageWindow::open(builder, &title, shut, cx).map(Page::Own)
+            PageWindow::open(builder, &title, shut, cx).map(|w| Page::Own(Box::new(w)))
         } else {
             WebView::build(builder, window, cx)
                 .map(|w| {
@@ -637,6 +637,8 @@ impl PreviewView {
     /// The pane header's word for the dev server (`PREVIEW_WORD`), and whether it warns.
     pub fn state_word(&self) -> (&'static str, bool) {
         match self.state {
+            // An address opened by an agent, without the project's server.
+            State::Idle if self.url.is_some() => ("Open", false),
             State::Idle => ("Not started", false),
             State::Starting => ("Starting", false),
             State::Running => ("Running", false),
@@ -728,7 +730,8 @@ impl Render for PreviewView {
         let theme = cx.theme().clone();
         let muted = |t: String| div().text_xs().text_color(theme.muted_foreground).child(t);
         let mono = crate::terminal::mono(cx);
-        if self.editing || (self.state == State::Idle && self.command.is_empty() && self.url.is_none())
+        if self.editing
+            || (self.state == State::Idle && self.command.is_empty() && self.url.is_none())
         {
             if !self.form_focused {
                 self.form_focused = true;

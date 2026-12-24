@@ -123,7 +123,10 @@ mod tests {
     #[test]
     fn the_server_is_a_program_that_stays() {
         let exe = Path::new("/tmp/.mount_x/wraithgrid");
-        assert_eq!(server_exe(exe, Some("/a.AppImage")), Path::new("/a.AppImage"));
+        assert_eq!(
+            server_exe(exe, Some("/a.AppImage")),
+            Path::new("/a.AppImage")
+        );
         assert_eq!(server_exe(exe, Some("")), exe);
         assert_eq!(
             server_exe(Path::new("/usr/bin/wraithgrid (deleted)"), None),

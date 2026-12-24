@@ -101,10 +101,24 @@ pub fn force_gdk_x11() {
         USER_GDK_BACKEND.get_or_init(|| std::env::var("GDK_BACKEND").ok());
         // SAFETY: called first thing in main, before any thread starts.
         unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+        // Over XWayland WebKitGTK's GPU buffers fail on some drivers (NVIDIA) and the preview's
+        // own window (#281) stays blank: it draws through shared memory there.
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os(NO_DMABUF).is_none() {
+            SET_NO_DMABUF.store(true, std::sync::atomic::Ordering::Relaxed);
+            // SAFETY: as above.
+            unsafe { std::env::set_var(NO_DMABUF, "1") };
+        }
     }
 }
 
+const NO_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+/// It was set here, for this process only.
+static SET_NO_DMABUF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn restore_gdk_backend(env: &mut BTreeMap<String, String>) {
+    if SET_NO_DMABUF.load(std::sync::atomic::Ordering::Relaxed) {
+        env.remove(NO_DMABUF);
+    }
     match USER_GDK_BACKEND.get() {
         Some(Some(v)) => {
             env.insert("GDK_BACKEND".into(), v.clone());

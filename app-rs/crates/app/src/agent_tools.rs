@@ -10,6 +10,7 @@ use std::sync::{OnceLock, RwLock};
 use wraithgrid_chat::ChatLaunch;
 use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::agent_tools::{access, key, register, KEY_VAR, PANE_VAR};
+use wraithgrid_core::chats::shown_id;
 use wraithgrid_core::config::{pane_owner, Config};
 use wraithgrid_core::paths::current_user_data_dir;
 
@@ -21,7 +22,8 @@ pub fn keep(config: &Config) {
         .workspaces
         .iter()
         .filter(|w| !access::sets_on(w).is_empty())
-        .flat_map(|w| w.panes.iter().map(|p| p.id.clone()))
+        .flat_map(|w| &w.panes)
+        .flat_map(|p| [p.id.clone(), shown_id(config, p)])
         .collect();
     *ON.write().unwrap() = Some(on);
 }
