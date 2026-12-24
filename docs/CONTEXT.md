@@ -69,6 +69,8 @@ static C runtime).
   folder's chat, unsent; `chat/search.rs` + `core/chat_list.rs`: search over all chats, one row per chat (`continuedFrom`)
 - `crates/i18n`: the interface's texts, plurals, dates and numbers (English text is the key); `app/lang.rs`: live switch and fonts;
   `docs/i18n/README.md`: how to add texts and translate; `cargo run -q -p wraithgrid-i18n --bin i18n -- list|add|todo`
+- `crates/tasks`: Linear/Jira clients and the issue model; `Pane.task` = the linked issue, `Workspace.taskScopes` = the remembered team or project.
+  `crates/secrets`: named tokens in the system keyring, else a 0600 file (a custom `WRAITHGRID_USER_DATA_DIR` always uses files)
 - Event jobs (#284): `schedule/src/events`, `git/src/events.rs`, `shell/events.rs`; state in `<userData>/schedule-events.json` (0600, holds webhook secrets)
 - `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex

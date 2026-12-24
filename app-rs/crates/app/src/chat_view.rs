@@ -250,6 +250,8 @@ pub struct ChatView {
     /// Set while the CLI is not running because it failed to start or stopped.
     exit: Option<Stopped>,
     composer: Entity<TextareaState>,
+    /// The issue it was started from (#276).
+    task_line: Option<Entity<crate::task_line::TaskLine>>,
     markdown: HashMap<String, Entity<TextViewState>>,
     /// Sent messages' Markdown (#271).
     sent_md: sent::SentCache,
@@ -393,6 +395,7 @@ impl ChatView {
             setup,
             session: None,
             exit: None,
+            task_line: None,
             composer,
             markdown: HashMap::new(),
             sent_md: Default::default(),
@@ -1371,6 +1374,15 @@ impl ChatView {
         self.put_in_box(&crate::shell::hand_over::joined(&typed, text), window, cx);
     }
 
+    pub fn set_task_line(
+        &mut self,
+        line: Option<Entity<crate::task_line::TaskLine>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.task_line = line;
+        cx.notify();
+    }
+
     /// Debug builds only: types `text` without sending, so the menus can be looked at.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if cfg!(debug_assertions) {
@@ -2004,6 +2016,7 @@ impl Render for ChatView {
                     .children(denied::cant_ask_line(self, cx))
                     .children(self.stopped_bar(cx))
                     .children(self.memory_line(cx))
+                    .children(self.task_line.clone())
                     .child(self.composer_box(window, cx)),
             );
         let find = self.find_bar(window, cx);

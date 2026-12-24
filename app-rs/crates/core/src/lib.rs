@@ -34,6 +34,7 @@ pub mod saved;
 pub mod shortcuts;
 pub mod spawn;
 pub mod store;
+pub mod task_link;
 pub mod types;
 pub mod ui_fonts;
 pub mod update;

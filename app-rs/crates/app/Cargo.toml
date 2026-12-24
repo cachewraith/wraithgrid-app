@@ -34,6 +34,7 @@ wraithgrid-relay = { path = "../relay" }
 wraithgrid-voice = { path = "../voice" }
 wraithgrid-remote = { path = "../remote" }
 wraithgrid-schedule = { path = "../schedule" }
+wraithgrid-tasks = { path = "../tasks" }
 wraithgrid-themes = { path = "../themes" }
 wraithgrid-usage = { path = "../usage" }
 wry = { package = "lb-wry", version = "=0.53.3" }

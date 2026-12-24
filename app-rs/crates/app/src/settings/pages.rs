@@ -24,6 +24,7 @@ pub(crate) enum PageId {
     Terminal,
     Git,
     Web,
+    Integrations,
     Machines,
     Data,
     About,
@@ -47,6 +48,7 @@ impl PageId {
             PageId::Terminal => "terminal",
             PageId::Git => "git",
             PageId::Web => "web",
+            PageId::Integrations => "integrations",
             PageId::Machines => "machines",
             PageId::Data => "data",
             PageId::About => "about",
@@ -61,6 +63,7 @@ impl PageId {
 /// Rows written by hand: anything more than one `prefs` option.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Hand {
+    Integrations,
     Web,
     Profile,
     Close,
@@ -518,6 +521,13 @@ pub(crate) const PAGES: &[Page] = &[
         sections: &[sec(None, &[
             hand("Web access", Hand::Web, "browser pair relay remote phone"),
             pick("unpairIdleDays", "Unpair browsers not seen for", &["Never", "30 days", "90 days"], Some("Counted from when this computer last saw the browser.")),
+        ])],
+    },
+    Page {
+        id: PageId::Integrations, group: "Connections", label: "Integrations", icon: PageIcon::List, cloud: false, view: false,
+        desc: "Issue trackers for the Tasks list in the Changes panel.",
+        sections: &[sec(None, &[
+            hand("Issue trackers", Hand::Integrations, "linear jira atlassian issues tasks tickets token api key"),
         ])],
     },
     Page {

@@ -3,7 +3,8 @@
 //! numbers), each file can be left out of the commit or its changes thrown away (after a
 //! confirm); it can also show, read-only, the chat's last turn, the whole branch, or a commit
 //! picked in History. History draws the commit graph a page at a time and opens any commit's
-//! files. Pull request and Issues read GitHub through `gh` (`GitReview.tsx`). The footer
+//! files. Pull request reads GitHub through `gh` (`GitReview.tsx`); Tasks lists the issues of
+//! GitHub, Linear and Jira (#276). The footer
 //! commits, pulls, pushes and makes a pull request, each only on a click (push and a pull over
 //! uncommitted changes after a confirm; the Git menu asks here too, #162).
 //!
@@ -18,7 +19,9 @@ pub(crate) use footer::known_pr;
 mod history;
 mod merge;
 mod review;
+pub(crate) use review::gh;
 pub(crate) mod rows;
+pub(crate) mod tasks;
 mod threads;
 pub(crate) mod ui;
 
@@ -65,6 +68,8 @@ pub struct PaneInfo {
     pub remote: bool,
     /// `running`, `idle` …: a turn starting or ending moves Last turn.
     pub status: String,
+    /// Its project's Linear team and Jira projects (Tasks).
+    pub scopes: Vec<wraithgrid_core::task_link::TaskScope>,
 }
 
 /// The panel's options from Settings (`usePref`).
@@ -109,14 +114,14 @@ enum Tab {
     Changes,
     History,
     Pr,
-    Issues,
+    Tasks,
 }
 
 const TABS: [(Tab, &str, &str); 4] = [
     (Tab::Changes, "Changes", "Changes"),
     (Tab::History, "History", "History"),
     (Tab::Pr, "PR", "Pull request"),
-    (Tab::Issues, "Issues", "Issues"),
+    (Tab::Tasks, "Tasks", "Tasks"),
 ];
 
 /// What the Changes tab shows: today's uncommitted files, or one of the read-only sources.
@@ -267,6 +272,7 @@ pub struct ChangesPanel {
 
     hist: history::History,
     review: review::Review,
+    tasks: tasks::Tasks,
     foot: footer::Footer,
     markdown: HashMap<String, Entity<TextViewState>>,
     _poll: Task<()>,
@@ -276,7 +282,7 @@ pub struct ChangesPanel {
 impl ChangesPanel {
     pub fn new(cwd: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (foot, foot_subs) = footer::Footer::new(window, cx);
-        let (review, review_subs) = review::Review::new(window, cx);
+        let (tasks, tasks_subs) = tasks::Tasks::new(window, cx);
         let poll = cx.spawn(async move |this, cx| loop {
             let Ok((cwd, prefs)) = this.update(cx, |this, _| (this.cwd.clone(), this.prefs)) else {
                 break;
@@ -319,11 +325,12 @@ impl ChangesPanel {
             gen: 1,
             built: 0,
             hist: history::History::new(),
-            review,
+            review: review::Review::new(),
+            tasks,
             foot,
             markdown: HashMap::new(),
             _poll: poll,
-            _subs: foot_subs.into_iter().chain(review_subs).collect(),
+            _subs: foot_subs.into_iter().chain(tasks_subs).collect(),
         }
     }
 
@@ -399,6 +406,7 @@ impl ChangesPanel {
         self.src = None;
         self.hist = history::History::new();
         self.review.reset();
+        self.tasks.reset();
         self.foot.reset(cx);
     }
 
@@ -504,13 +512,14 @@ impl ChangesPanel {
 
     /// Starts what the shown tab needs that isn't loaded or loading for the current stamp.
     fn ensure_loads(&mut self, cx: &mut Context<Self>) {
-        if !self.repo() {
+        // Linear and Jira need no repository.
+        if !self.repo() && self.tab != Tab::Tasks {
             return;
         }
         match self.tab {
             Tab::Changes => self.ensure_source(cx),
             Tab::History => self.ensure_history(cx),
-            Tab::Pr | Tab::Issues => self.ensure_review(cx),
+            Tab::Pr | Tab::Tasks => self.ensure_review(cx),
         }
     }
 
@@ -674,6 +683,10 @@ impl ChangesPanel {
 
     pub fn show_history(&mut self, cx: &mut Context<Self>) {
         self.set_tab(Tab::History, cx);
+    }
+
+    pub fn show_tasks(&mut self, cx: &mut Context<Self>) {
+        self.set_tab(Tab::Tasks, cx);
     }
 
     /// Commit focuses the message; pull and push wait for their confirm (`gitAsk`).
@@ -925,13 +938,14 @@ impl Render for ChangesPanel {
         });
         let shows_repo = repo && (!self.loaded || self.status.repo);
         let src_bar = (self.tab == Tab::Changes && shows_repo).then(|| self.source_bar(&p, cx));
-        let body = if !shows_repo || self.tab == Tab::Changes {
+        let body = if repo && self.tab == Tab::Tasks {
+            self.tasks_body(&p, window, cx)
+        } else if !shows_repo || self.tab == Tab::Changes {
             self.changes_body(&p, cx)
         } else {
             match self.tab {
                 Tab::History => self.history_body(&p, window, cx),
-                Tab::Pr => self.pr_body(&p, window, cx),
-                _ => self.issues_body(&p, window, cx),
+                _ => self.pr_body(&p, window, cx),
             }
         };
         let footer = (self.pane.is_some() && self.repo()).then(|| self.footer(&p, window, cx));
@@ -1174,6 +1188,7 @@ impl ChangesPanel {
                 dir: self.cwd.clone(),
                 remote: false,
                 status: String::new(),
+                scopes: vec![],
             })
         }) else {
             return note("Focus a pane to see its changes.".into());

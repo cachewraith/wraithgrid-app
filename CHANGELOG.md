@@ -2,6 +2,7 @@
 
 ## 2026-12-24
 
+- [tasks] Linear, Jira Cloud and self-hosted Jira issues beside GitHub's in the Changes panel's Tasks tab; start a chat from one, also on its own branch; tokens in the system keyring (#276) (files: crates/secrets, crates/tasks, changes/tasks.rs, shell/tasks.rs, settings/*)
 - [schedule] Jobs can start from a pull request, a failed check, an issue or a local webhook: filters, check command, runs-per-hour limit (#284) (files: schedule/events/*, git/events.rs, core/event_job.rs, shell/events.rs, scheduled_view/events.rs)
 - [i18n] Settings → General → Language: ten languages in Beta, live switch, fonts; General and the account picker so far (#287 phase 1) (files: crates/i18n, app/lang.rs, app/fonts.rs, settings/*, chat_view/accounts.rs, docs/i18n, scripts/build-ui-fonts.py)
 - [pr] Review threads (reply, resolve, send to agent), ready/close/reopen, merge with the repository's methods (#274) (files: git/{threads,merge}.rs, changes/{threads,merge,review}.rs)
