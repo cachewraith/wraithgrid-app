@@ -108,7 +108,7 @@ static GEMINI: AgentCliSpec = AgentCliSpec {
     new_line: None,
     resume_args: Some(&["--resume", "latest"]),
     approval: GEMINI_APPROVAL,
-    chat: false,
+    chat: true,
     reports_limits: false,
     note: "Panes run gemini with GEMINI_CLI_HOME set to this config dir; it asks you to sign in on first launch.",
     install_unix: "npm install -g @google/gemini-cli",
