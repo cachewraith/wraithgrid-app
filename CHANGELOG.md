@@ -2,6 +2,8 @@
 
 ## 2026-12-24
 
+- [pr] Review threads (reply, resolve, send to agent), ready/close/reopen, merge with the repository's methods (#274) (files: git/{threads,merge}.rs, changes/{threads,merge,review}.rs)
+- [pr] Fix failing checks: the job, step and log end go to the chat, unsent (#273) (files: git/checks.rs, changes/checks.rs)
 - [saved] Saved prompts and commands with placeholders: `/` menu, palette, bookmark by the message box, export and import (#279) (files: core/saved.rs, {chat_view,dialogs,shell}/saved.rs, chat/slash.rs, terminal.rs)
 - [cli] `wraithgrid list/send/read/wait/new` work with chats, `--json`, fixed exit codes, Windows console output (unchecked on Windows) (#283) (files: core/cli.rs, core/cli/chat.rs, core/chats.rs, chat/said.rs, shell/cli.rs, chat_view/cli.rs)
 - [search] Search titles and messages of all chats, Ctrl+Shift+H (#278) (files: chat/search.rs, chat/plain.rs, core/chat_list.rs, dialogs/chat_search.rs, shell/chat_search.rs, chat_view/find.rs)

@@ -9,6 +9,7 @@
 | Sidebar cards | The Cards style is more compact: each chat shows its state, branch, pull request and provider on two short lines |
 | Message box | It opens and folds smoothly as you move between chats, and its buttons stay in place |
 | Mac menu bar | Wraithgrid, Edit and Window menus, with ⌘Q, ⌘H, ⌘M and ⌃⌘F |
+| Pull requests | Send failing checks and review comments to your agent, answer and resolve threads, and merge, all from the Pull request tab |
 | Search every chat | Find what was said in any chat, in all projects, with Ctrl+Shift+H (⌘⇧H on a Mac) |
 | Saved prompts and commands | Save them once, for one project or all, and use them in any chat or terminal: from `/`, the palette or the bookmark by the message box |
 | Command line for chats | `wraithgrid list`, `send`, `read` and `wait` reach chats too, and `wraithgrid new --chat "…"` starts one (Settings → Command line) |

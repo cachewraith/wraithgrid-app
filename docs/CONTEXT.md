@@ -149,6 +149,8 @@ static C runtime).
   none; codex/agy turns have no cost (bucket `unpriced`).
 - MCP (#172): `claude mcp list` health-checks every server (slow); never show a CLI's raw add error
   (`scrub`: the CLIs echo the args).
+- `gh run view --log-failed` often says UNKNOWN STEP and prints the whole job (`git/checks.rs` picks by time); text for
+  `gh api graphql` goes with `-f`, never `-F` (it reads `@file`).
 - git runs with `GIT_OPTIONAL_LOCKS=0`; checkpoint temp indexes keep the real index's mtime.
   Worktree PORT (#168) is only an env var: Vite needs `--port $PORT`.
 - `agy` and opencode have no per-account dir (shared sign-in); codex/cursor/copilot may keep the
