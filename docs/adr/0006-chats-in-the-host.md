@@ -31,6 +31,7 @@ as the messages:
 - `chat` (which process), `n` (last line folded) and `s` (last input numbered);
 - the adapter's state (request ids, open approvals, streamed blocks…) and the turn count;
 - the thread's unsaved parts (busy, background work, mode, commands…);
+- `out`: lines for the CLI that the host hasn't said it took;
 - `queue`: events already decoded but not yet drawn. Decoding happens on the host's reader thread and
   drawing on the UI thread, so at the moment of a save they are apart by a few events; with the
   queue in the file the two halves always belong to the same N.
@@ -39,17 +40,24 @@ After the file is written the app tells the host "saved up to N", and only then 
 those lines. A crash between any two steps only means more lines are folded again from the older save
 point. An older Wraithgrid ignores the field.
 
-### 3. What the app sends is numbered too
+### 3. What the app sends is numbered too, and saved first
 
-Every line to the CLI has a number `s`, counted by the app, and says after which output line it was
-made. What the user did (a message, an approval, a stop, a mode) also carries a small **note**, opaque
-to the host, that describes it. The host drops an `s` it has already seen.
+Every line to the CLI has a number `s`, counted by the app; the host drops one it has already seen and
+answers each with `chatTook`.
 
-A window that comes back without having saved gets the notes since its save point and folds them in at
-the same place. The adapters are deterministic, so the same lines and notes give the same request ids
-and the same writes with the same `s`: those the CLI already got are dropped by the host, one it
-never got (the app died before answering a handshake) goes out now. That is why codex's JSON-RPC ids
-still match after a reattach.
+- What the **user** did (a message, an answer, a Stop, a mode) goes out only after the view was saved
+  with it: the thread, the adapter's state and the line itself (`out`). If the save fails it goes out
+  all the same.
+- What the **adapter** answers by itself (a handshake, an id) goes at once. It needs no save: the same
+  lines folded again give the same answer with the same `s`.
+
+A line stays in `out`, on disk too, until the host says it took it. On a reattach the host says the last
+`s` it has; what is above goes again, the rest is dropped on either side. So a crash at any point
+between Enter and the CLI's stdin sends a message once or shows it as "not sent", never twice and never
+nowhere. That is also why codex's JSON-RPC ids still match after a reattach.
+
+Until it has caught up a reopened chat takes nothing from the user: a message typed meanwhile waits
+above the box, a Stop or a mode is done right after.
 
 ### 4. Bounds
 
@@ -57,7 +65,7 @@ still match after a reattach.
   (folder 0700, file 0600), deleted with the chat. What a dead host left there is removed by the next.
 - When the file can't be written, or passes 2 GB, the host stops reading that CLI's output until the
   app has caught up. The CLI waits on its pipe; nothing is thrown away.
-- Lines go to the window with a credit of 4 MB, returned as the window has taken them in, so a long
+- Lines go to the window with a credit of 1 MB, returned as the window has taken them in, so a long
   backlog never piles up in a socket queue or holds up terminals.
 - A line over 16 MB is skipped, as before.
 
@@ -73,6 +81,8 @@ still match after a reattach.
 - **The limit.** The CLI reports it in the turn's end, and the app decides on that. With the window
   closed the decision is made when it opens: lines are folded first, and the turn's end is
   handed to auto-switch only once the chat has caught up, so a switch never cuts a replay short.
+- **At the next launch** every chat the host has gets its view at once, shown or not, so an approval or a
+  limit is noticed without opening that chat.
 - **Closing with "keep running"** stops chats that are idle (the next start resumes them, as today) and
   leaves the working ones.
 
@@ -94,7 +104,7 @@ still match after a reattach.
 
 - **Older host, new app**: with nothing running it is replaced, silently. With terminals running it is
   kept and used: version 1 serves them fully. Chats then run as children of the app, the old way,
-  until that host is gone. Asking or refusing (the old rule) would have cut people off from running
+  until that host is gone. A machine that starts an older one again has no newer: it is used. Asking or refusing (the old rule) would have cut people off from running
   terminals on the first update.
 - **Newer host, older app**: the old app asks the host for `panes` before replacing it. A client that says
   version 1 also gets the chats in that list, so it never takes a host with only chats for an empty one.
@@ -118,10 +128,10 @@ If only the link broke, the app attaches again before it says anything.
 ## Consequences
 
 - An adapter's state must be serializable and its output a function of its input. Clock and random
-  parts are drawn once and saved. Two adapter tests per CLI hold this: save/restore at every line of a
-  recording, and a replay with notes.
+  parts are drawn once and saved. Two tests per CLI hold this: save/restore at every line of a
+  recording, and the recording played through a host with a crash of the window every few events.
 - Chats are in the host's `list` as `chats`, apart from `panes`: the close dialog, tray and update count
-  both; `wraithgrid read/write/wait` still only know terminals.
+  both. A chat counts while it works, not while it waits for the next message; `wraithgrid read/write/wait` still only know terminals.
 
 ## Alternatives rejected
 
