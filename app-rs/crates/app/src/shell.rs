@@ -2735,7 +2735,7 @@ impl Shell {
                     (true, Some((l, _))) => l,
                     (true, None) => String::new(),
                 };
-                if a.cli != from.cli {
+                if a.cli != from.cli || !a.cli.can_continue_as() {
                     let how = if a.cli.spec().chat {
                         format!("new {} chat", a.cli.spec().provider_label)
                     } else {
@@ -2797,7 +2797,8 @@ impl Shell {
                 .and_then(|id| c.account(id))
                 .map(|a| a.cli);
             let to = c.account(to_id).map(|a| a.cli);
-            matches!((from, to), (Some(f), Some(t)) if f != t)
+            // Nor can another account of a CLI whose conversations can't be copied.
+            matches!((from, to), (Some(f), Some(t)) if f != t || !f.can_continue_as())
         };
         if other_cli {
             return self.continue_in_cli(pane_id, to_id, window, cx);
@@ -3198,7 +3199,7 @@ impl Shell {
         let view = if !shell
             && chat
             && !remote
-            && acct.is_some_and(|a| a.cli.spec().chat && a.signed_in)
+            && acct.is_some_and(|a| self.config().opens_chat(a.cli) && a.signed_in)
         {
             PaneView::Chat
         } else {
@@ -6162,7 +6163,11 @@ impl Shell {
             .or(ws.account_id.as_deref())
             .or(c.settings.default_account_id.as_deref())
             .and_then(|id| c.account(id))
-            .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))
+            .or_else(|| {
+                c.accounts
+                    .iter()
+                    .find(|a| c.opens_chat(a.cli) && a.signed_in)
+            })
             .map(|a| a.id.clone());
         let account = account.ok_or("Add an account to chat with first.")?;
         Ok((ws.id.clone(), account, pane.cwd.clone()))

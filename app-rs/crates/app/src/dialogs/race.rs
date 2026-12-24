@@ -99,7 +99,7 @@ impl RaceDialog {
     ) -> Self {
         let accounts: Vec<AccountChoice> = account_choices(config)
             .into_iter()
-            .filter(|a| a.signed_in && a.cli.spec().chat)
+            .filter(|a| a.signed_in && config.opens_chat(a.cli))
             .collect();
         let first = from
             .filter(|f| accounts.iter().any(|a| &a.id == f))

@@ -49,9 +49,15 @@ fn provider(cli: &str) -> &'static str {
     AgentCli::parse(cli).map_or("", |c| c.spec().provider_label)
 }
 
+/// Another account of the same CLI carries on the conversation itself, where the CLI's can be
+/// copied; else a new chat starts from its text.
+fn continues(cli: &str, from: &str) -> bool {
+    cli == from && AgentCli::parse(cli).is_some_and(AgentCli::can_continue_as)
+}
+
 /// What switching to an account of `cli` does, from a chat of `from` (the list heading).
 fn switch_hint(cli: &str, from: &str) -> &'static str {
-    if cli == from {
+    if continues(cli, from) {
         t!("Continues this chat")
     } else if AgentCli::parse(cli).is_some_and(|c| c.spec().chat) {
         t!("Starts a new chat with a handoff")
@@ -62,7 +68,7 @@ fn switch_hint(cli: &str, from: &str) -> &'static str {
 
 /// What the footer asks before a chat of `from` goes on as `a`, with the names to set in bold.
 fn switch_question(a: &AccountChoice, from: &str) -> wraithgrid_i18n::Rich {
-    if a.cli == from {
+    if continues(&a.cli, from) {
         return t_rich!("Continue this chat as {account}?", account = a.name);
     }
     let cli = provider(&a.cli);
@@ -935,16 +941,29 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
+    fn every_chat_cli_has_an_adapter() {
+        for cli in AgentCli::ALL {
+            let adapter = wraithgrid_chat::chat_adapter_for(cli.as_str());
+            assert_eq!(adapter.is_some(), cli.spec().chat, "{}", cli.as_str());
+            // The account's folder reaches it by the same variable as a terminal's.
+            if let Some(a) = adapter {
+                assert_eq!(a.config_dir_var(), cli.spec().config_dir_var);
+            }
+        }
+    }
+
+    #[test]
     fn says_what_a_switch_does() {
         assert_eq!(switch_hint("claude", "claude"), "Continues this chat");
         assert_eq!(
             switch_hint("codex", "claude"),
             "Starts a new chat with a handoff"
         );
-        assert_eq!(
-            switch_hint("cursor", "claude"),
-            "Opens in a terminal, without a handoff"
-        );
+        for other in ["cursor", "copilot", "opencode", "gemini"] {
+            for (to, from) in [(other, "claude"), ("claude", other), (other, other)] {
+                assert_eq!(switch_hint(to, from), "Starts a new chat with a handoff");
+            }
+        }
     }
 
     #[test]

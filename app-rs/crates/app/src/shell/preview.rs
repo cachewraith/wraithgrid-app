@@ -118,7 +118,11 @@ impl Shell {
                     .as_deref()
                     .or(c.settings.default_account_id.as_deref())
                     .and_then(|id| c.account(id))
-                    .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))?;
+                    .or_else(|| {
+                        c.accounts
+                            .iter()
+                            .find(|a| c.opens_chat(a.cli) && a.signed_in)
+                    })?;
                 let cwd = ws.project_folder().unwrap_or_else(|| {
                     ws.panes
                         .iter()

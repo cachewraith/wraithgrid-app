@@ -110,6 +110,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("cliArgsCodex", Text(1000, "")),
     ("cliArgsAgy", Text(1000, "")),
     ("cliArgsQwen", Text(1000, "")),
+    ("cursorChat", Bool(false)),
     ("unpairIdleDays", Num(0, &[0, 30, 90])),
     ("usageKeepDays", Num(90, &[0, 30, 90, 365])),
     ("checkpointKeepDays", Num(0, &[0, 7, 30])),
@@ -154,9 +155,10 @@ pub fn parse_prefs(raw: Option<&Value>) -> Map<String, Value> {
                 .unwrap_or_else(|| pref.default_value());
             ((*key).to_string(), v)
         })
-        // Unset, they aren't written: config files without them stay as they were.
+        // Unset, these aren't written: config files without them stay as they were.
         .filter(|(k, v)| k != "cliArgsQwen" || v.as_str() != Some(""))
         .filter(|(k, v)| k != "language" || v.as_str() != Some("system"))
+        .filter(|(k, v)| k != "cursorChat" || *v == Value::Bool(true))
         .collect()
 }
 

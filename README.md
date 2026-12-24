@@ -202,8 +202,8 @@ curl -fsSL https://raw.githubusercontent.com/cachewraith/wraithgrid/main/scripts
    Enter. **More options** has launch args (`--resume`, `-c`), a plain shell, and **Work on a
    new branch (git worktree)**, which gives the pane its own checkout under
    `~/.wraithgrid/worktrees` so panes in the same repo don't edit each other's files.
-   Agents with a chat view always open as chats; a plain shell and CLIs without one are
-   terminals.
+   Agents open as chats; a plain shell is a terminal, and so is Cursor Agent unless **Settings →
+   Agent CLIs → Open Cursor accounts as chats** is on.
 5. **Arrange them.**
    - Drag the dividers to resize.
    - Pick a preset: 1, 2 side by side, 2×2, or 3 columns.
@@ -268,8 +268,10 @@ A chat pane runs the same `claude` without its terminal screen:
   another claude account and carries on there; the original stays.
 - **Usage** in the sidebar (or `/usage`) shows each account's limits and spend; the top-bar
   pill follows the focused pane's account.
-- Chat works with Claude Code, Codex CLI and Antigravity (`agy`); other CLIs open as
-  terminals. codex chats run `codex app-server` (approvals, Stop, model, effort and mode all
+- Every agent CLI has a chat; Cursor Agent opens as a terminal unless its chat is turned on in
+  **Settings → Agent CLIs**. Gemini CLI, Copilot CLI, opencode and Cursor Agent chats use the
+  Agent Client Protocol (approvals, Stop, model and mode; opencode restarts on the same
+  conversation to change its mode). codex chats run `codex app-server` (approvals, Stop, model, effort and mode all
   live). agy
   can't ask for approval in a chat: a tool that needs one is skipped and the chat says so
   (pick Bypass permissions, or allow it in agy's settings), and Stop or a model/mode switch

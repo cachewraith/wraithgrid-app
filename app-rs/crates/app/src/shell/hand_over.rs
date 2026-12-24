@@ -109,7 +109,7 @@ impl Shell {
         let ws = c.active();
         let usable = |id: &str| {
             c.account(id)
-                .filter(|a| a.cli.spec().chat && a.signed_in)
+                .filter(|a| c.opens_chat(a.cli) && a.signed_in)
                 .map(|a| a.id.clone())
         };
         let account = ws

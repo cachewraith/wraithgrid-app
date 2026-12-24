@@ -2,6 +2,7 @@
 
 ## 2026-12-24
 
+- [chat] Gemini, opencode and Copilot accounts open as chats over one ACP adapter, with handoff both ways; Cursor can too (Settings → Agent CLIs, off: not tried signed in) (#286) (files: chat/acp.rs, chat/acp/{clis,settings,tools}.rs, core/agent_cli.rs, core/config.rs, shell/handoff.rs)
 - [preview] Agents can use a project's preview page (read, click, fill, press, screenshot, errors) through `wraithgrid mcp` or `wraithgrid preview`; off by default, this computer only; on Wayland the page opens in its own window (#281) (files: core/agent_tools, shell/agent_tools.rs, preview_view/{agent,world,page_window}.rs, host-rs server/protocol, ADR 0008)
 - [tasks] Linear, Jira Cloud and self-hosted Jira issues beside GitHub's in the Changes panel's Tasks tab; start a chat from one, also on its own branch; tokens in the system keyring (#276) (files: crates/secrets, crates/tasks, changes/tasks.rs, shell/tasks.rs, settings/*)
 - [schedule] Jobs can start from a pull request, a failed check, an issue or a local webhook: filters, check command, runs-per-hour limit (#284) (files: schedule/events/*, git/events.rs, core/event_job.rs, shell/events.rs, scheduled_view/events.rs)
