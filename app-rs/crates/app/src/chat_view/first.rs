@@ -603,6 +603,11 @@ impl ChatView {
         cx.notify();
     }
 
+    /// The first message waits for its worktree.
+    pub(super) fn making_worktree(&self) -> bool {
+        self.first.making
+    }
+
     /// Sending with "Use a separate worktree" on: the window makes it, moves the chat there and
     /// sends the message in it. True when the message went that way.
     pub(super) fn send_in_worktree(

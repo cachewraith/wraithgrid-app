@@ -1,7 +1,10 @@
 //! `wraithgrid <command>` (H6, `src/main/cli.ts`): a client of the background host, so a
-//! script, or an agent in a pane, can list panes, read their screens, type into them, wait for
+//! script, or an agent in a pane, can list panes and chats, read them, type into them, wait for
 //! them and open new ones. Runs in the app's own binary before any window exists, and exits.
-//! Pane titles and accounts come from config.json (read only); live state from the host.
+//! Pane titles and accounts come from config.json (read only); live state from the host, and
+//! everything about chats from the window (`cli/chat.rs`).
+
+mod chat;
 
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -10,15 +13,25 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use self::chat::Chats;
 use crate::agent_cli::AgentCli;
+use crate::chats::shown_id;
 use crate::config::Config;
 use crate::host::client::{HostConnection, Reader, Writer};
 use crate::host::protocol::{ClientFrame, HostFrame, PaneSummary};
+use crate::types::PaneView;
 
 pub const CLI_COMMANDS: &[&str] = &[
     "list", "read", "send", "wait", "new", "split", "attach", "stop", "help",
 ];
 const PANE_STATES: &[&str] = &["running", "idle", "blocked", "exited"];
+
+/// Exit codes, the same for every command (documented in the help).
+pub const EXIT_FAILED: i32 = 1;
+pub const EXIT_USAGE: i32 = 2;
+pub const EXIT_NOT_FOUND: i32 = 3;
+pub const EXIT_UNREACHABLE: i32 = 4;
+pub const EXIT_TIMEOUT: i32 = 5;
 
 /// True when the app was started as `wraithgrid <command>` rather than to open its window.
 pub fn is_cli_command(arg: Option<&str>) -> bool {
@@ -35,23 +48,42 @@ const TTY_RESET: &str =
 pub const CLI_HELP: &str = "Usage: wraithgrid <command> [options]
 
 Talks to the agents Wraithgrid runs. Turn it on first: Settings → Command line.
-A pane is named by its id or its title; inside a pane, $WRAITHGRID_PANE is its own id.
+A pane or chat is named by its id or its title; inside one, $WRAITHGRID_PANE is its own id.
+A chat keeps its id when it continues as another account or CLI. Chats live in the window:
+with it closed, only terminals answer. Tools are allowed by the user in the window, never here.
 
-  list [--json]                     panes with their state (running, idle, blocked, exited)
-  read <pane> [--lines N]           the pane's screen as text (N: last N lines, scrollback too)
-  send <pane> <text…> [--no-enter]  types the text into the pane, then Enter
+  list                              panes and chats: kind (terminal, chat), account, state
+                                    (running, idle, blocked, exited; stopped, unreachable)
+  read <pane> [--lines N]           a terminal's screen as text (N: last N lines, scrollback too)
+  read <chat> [--last N]            a chat's last N messages (10) as text; with 1, only its text
+  send <pane> <text…> [--no-enter]  types the text into the terminal, then Enter
+  send <chat> <text…>               sends the message; while the chat works it follows
+                                    Settings → Chats → Message sent while it works
   wait <pane> [--until STATE] [--quiet MS] [--timeout S]
-                                    waits until the pane is idle (default; quiet for MS,
-                                    1500), running, blocked (asking for approval) or exited
+                                    waits until it is idle (default; quiet for MS, 1500),
+                                    running, blocked (asking for approval) or exited
+                                    (S: seconds, 600)
   new [--account A] [--cwd DIR] [--workspace W] [--shell] [-- ARGS…]
-                                    opens a pane in the window and prints its id
+                                    opens a terminal in the window and prints its id
+  new --chat [--account A] [--cwd DIR] [--workspace W] [TEXT…]
+                                    opens a chat, sends TEXT as its first message and
+                                    prints its id
   split <pane> [--account A] [--cwd DIR] [--shell] [-- ARGS…]
-                                    opens a pane beside another, same account and folder
-  attach <pane>                     shows the pane in this terminal and types into it;
+                                    opens a terminal beside another, same account and folder
+  attach <pane>                     shows the terminal in this one and types into it;
                                     Ctrl+] leaves, the pane keeps running (ssh -t works)
-  stop                              stops every agent and the background host
+  stop                              stops every terminal agent and the background host
 
-Exit status: 0 done, 1 failed or timed out, 2 wrong usage.";
+--json works with every command but attach and prints one JSON value: list an array of
+{id, kind, title, workspace, account, cli, state, pid}; read {id, kind, state, text} for a
+terminal or {id, kind, state, messages: [{role, text, at, steps}]} for a chat; send {id, kind,
+queued}; wait {id, kind, state}; new and split {id, kind}; stop {stopped}; a failure
+{error: {code, message}}. Put -- before text that starts with --.
+
+Exit status: 0 done, 1 failed, 2 wrong usage, 3 no such pane, chat, account or workspace (or a
+title several have), 4 can't be reached (Wraithgrid or its window is closed, or command-line
+access is off), 5 timed out.
+On Windows cmd.exe's prompt doesn't wait for the command: use start /wait, or a .cmd file.";
 
 /// The local terminal, for `wraithgrid attach` (H7).
 pub trait Tty: Send {
@@ -71,6 +103,8 @@ pub struct CliDeps {
     pub read_config: Box<dyn Fn() -> Option<Config>>,
     pub app_version: String,
     pub cwd: std::path::PathBuf,
+    /// The pane or chat the command runs in ($WRAITHGRID_PANE).
+    pub pane: Option<String>,
     pub out: Box<dyn FnMut(&str)>,
     pub err: Box<dyn FnMut(&str)>,
     pub sleep: Box<dyn Fn(Duration)>,
@@ -80,7 +114,19 @@ pub struct CliDeps {
 
 enum CliError {
     Usage(String),
-    Failed(String),
+    /// With its exit code.
+    Failed(i32, String),
+    Unreachable(String),
+}
+
+impl CliError {
+    fn parts(&self) -> (i32, &str) {
+        match self {
+            CliError::Usage(m) => (EXIT_USAGE, m),
+            CliError::Failed(code, m) => (*code, m),
+            CliError::Unreachable(m) => (EXIT_UNREACHABLE, m),
+        }
+    }
 }
 
 fn usage<T>(msg: impl Into<String>) -> Result<T, CliError> {
@@ -88,11 +134,13 @@ fn usage<T>(msg: impl Into<String>) -> Result<T, CliError> {
 }
 
 fn failed<T>(msg: impl Into<String>) -> Result<T, CliError> {
-    Err(CliError::Failed(msg.into()))
+    Err(CliError::Failed(EXIT_FAILED, msg.into()))
 }
 
+const FLAGS: &[&str] = &["--json", "--no-enter", "--shell", "--chat"];
 const VALUE_FLAGS: &[&str] = &[
     "--lines",
+    "--last",
     "--until",
     "--quiet",
     "--timeout",
@@ -105,7 +153,7 @@ const VALUE_FLAGS: &[&str] = &[
 struct Parsed {
     positional: Vec<String>,
     flags: Vec<(String, Option<String>)>,
-    /// Everything after `--`: the new pane's launch args.
+    /// Everything after `--`: the new pane's launch args, or more of a message.
     rest: Vec<String>,
 }
 
@@ -159,8 +207,13 @@ fn parse(args: &[String]) -> Result<Parsed, CliError> {
                     }
                 };
                 p.flags.push((name, Some(value)));
-            } else {
+            } else if FLAGS.contains(&a.as_str()) {
                 p.flags.push((name, None));
+            } else {
+                // Not dropped quietly: it may be a word of the message.
+                return usage(format!(
+                    "Unknown option {a} (put -- before text that starts with --)"
+                ));
             }
         } else {
             p.positional.push(a.clone());
@@ -173,20 +226,70 @@ fn parse(args: &[String]) -> Result<Parsed, CliError> {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PaneRow {
     pub id: String,
+    /// terminal, chat or preview.
+    pub kind: &'static str,
     pub title: String,
     pub workspace: String,
     pub account: String,
     pub cli: String,
-    /// running, idle, blocked, exited, or stopped (in the config but not in the host).
+    /// running, idle, blocked, exited, stopped (in the config but not in the host), or
+    /// unreachable (a chat, with the window closed).
     pub state: String,
     pub pid: Option<i64>,
+    /// A chat: what waits for the user in the window.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
+    /// An idle chat with a background task still running.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
+    /// The pane itself: `id` stays with a chat that continued in another CLI, this doesn't.
+    #[serde(skip)]
+    pub pane: String,
 }
 
-pub fn rows(config: Option<&Config>, live: &[PaneSummary]) -> Vec<PaneRow> {
+impl PaneRow {
+    fn is_chat(&self) -> bool {
+        self.kind == "chat"
+    }
+}
+
+fn chat_row(c: &crate::chats::ChatRow) -> PaneRow {
+    PaneRow {
+        id: c.id.clone(),
+        kind: "chat",
+        title: c.title.clone(),
+        workspace: c.workspace.clone(),
+        account: c.account.clone(),
+        cli: c.cli.clone(),
+        state: c.state.clone(),
+        pid: None,
+        waiting: c.waiting.clone(),
+        background: c.background,
+        pane: c.pane_id.clone(),
+    }
+}
+
+/// The config's panes in order with their live state. The window knows which panes are chats;
+/// without it the config says, and those are unreachable.
+fn rows(config: Option<&Config>, live: &[PaneSummary], chats: &Chats) -> Vec<PaneRow> {
     let mut remaining: Vec<&PaneSummary> = live.iter().collect();
+    let mut chats_left: Vec<&crate::chats::ChatRow> = match chats {
+        Chats::Live(l) => l.iter().collect(),
+        Chats::Unreachable(_) => vec![],
+    };
     let mut out = Vec::new();
     for ws in config.map(|c| c.workspaces.as_slice()).unwrap_or_default() {
         for pane in &ws.panes {
+            if let Some(i) = chats_left.iter().position(|c| c.pane_id == pane.id) {
+                out.push(chat_row(chats_left.remove(i)));
+                continue;
+            }
+            let in_host = remaining.iter().any(|l| l.pane_id == pane.id);
+            let chat = pane.view == PaneView::Chat && !in_host && ws.machine_id.is_none();
+            if chat && matches!(chats, Chats::Live(_)) {
+                // Closed a moment ago: the window is ahead of the saved config.
+                continue;
+            }
             let account =
                 config.and_then(|c| pane.account_id.as_deref().and_then(|id| c.account(id)));
             let l = remaining
@@ -194,7 +297,12 @@ pub fn rows(config: Option<&Config>, live: &[PaneSummary]) -> Vec<PaneRow> {
                 .position(|l| l.pane_id == pane.id)
                 .map(|i| remaining.remove(i));
             out.push(PaneRow {
-                id: pane.id.clone(),
+                id: config.map_or(pane.id.clone(), |c| shown_id(c, pane)),
+                kind: match pane.view {
+                    _ if chat => "chat",
+                    PaneView::Preview => "preview",
+                    _ => "terminal",
+                },
                 title: pane.title.clone(),
                 workspace: ws.name.clone(),
                 account: if pane.shell {
@@ -207,33 +315,56 @@ pub fn rows(config: Option<&Config>, live: &[PaneSummary]) -> Vec<PaneRow> {
                 } else {
                     account.map_or(AgentCli::Claude, |a| a.cli).as_str().into()
                 },
-                state: l.map_or("stopped".into(), |l| l.state.clone()),
+                state: match l {
+                    Some(l) => l.state.clone(),
+                    None if chat => chat::UNREACHABLE.into(),
+                    None => "stopped".into(),
+                },
                 pid: l.map(|l| l.pid),
+                waiting: None,
+                background: false,
+                pane: pane.id.clone(),
             });
         }
     }
+    // Opened a moment ago: not in the saved config yet.
+    out.extend(chats_left.into_iter().map(chat_row));
     // Running in the host but not in the config (e.g. a pane closed from another window).
     for l in remaining {
         out.push(PaneRow {
             id: l.pane_id.clone(),
+            kind: "terminal",
             title: String::new(),
             workspace: String::new(),
             account: String::new(),
             cli: String::new(),
             state: l.state.clone(),
             pid: Some(l.pid),
+            waiting: None,
+            background: false,
+            pane: l.pane_id.clone(),
         });
     }
     out
 }
 
 pub fn table(list: &[PaneRow]) -> String {
-    let head = ["ID", "TITLE", "WORKSPACE", "ACCOUNT", "CLI", "STATE", "PID"];
+    let head = [
+        "ID",
+        "KIND",
+        "TITLE",
+        "WORKSPACE",
+        "ACCOUNT",
+        "CLI",
+        "STATE",
+        "PID",
+    ];
     let cells: Vec<Vec<String>> = list
         .iter()
         .map(|r| {
             vec![
                 r.id.clone(),
+                r.kind.into(),
                 r.title.clone(),
                 r.workspace.clone(),
                 r.account.clone(),
@@ -275,19 +406,23 @@ pub fn table(list: &[PaneRow]) -> String {
         .join("\n")
 }
 
-/// A pane by id, else by a title only one pane has (case-insensitive).
+/// A pane or chat by id, else by a title only one has (case-insensitive).
 fn resolve_pane<'a>(r: &str, list: &'a [PaneRow]) -> Result<&'a PaneRow, CliError> {
-    if let Some(exact) = list.iter().find(|p| p.id == r) {
-        return Ok(exact);
+    let exact = |p: &&PaneRow| p.id == r;
+    if let Some(row) = (list.iter().find(exact)).or_else(|| list.iter().find(|p| p.pane == r)) {
+        return Ok(row);
     }
     let titled: Vec<&PaneRow> = list
         .iter()
         .filter(|p| p.title.to_lowercase() == r.to_lowercase())
         .collect();
+    let no = |msg: String| Err(CliError::Failed(EXIT_NOT_FOUND, msg));
     match titled.len() {
         1 => Ok(titled[0]),
-        0 => failed(format!("No pane \"{r}\" (wraithgrid list shows them).")),
-        n => failed(format!(
+        0 => no(format!(
+            "No pane or chat \"{r}\" (wraithgrid list shows them)."
+        )),
+        n => no(format!(
             "{n} panes are titled \"{r}\"; use an id (wraithgrid list)."
         )),
     }
@@ -301,17 +436,49 @@ pub fn run_cli(argv: &[String], mut deps: CliDeps) -> i32 {
     };
     let (frames_tx, frames_rx) = mpsc::channel::<Option<HostFrame>>();
     let result = run(command, &argv[1..], &mut deps, frames_tx, frames_rx);
-    match result {
-        Ok(code) => code,
-        Err(CliError::Usage(msg)) => {
-            (deps.err)(&format!("wraithgrid: {msg}\n\n{CLI_HELP}"));
-            2
-        }
-        Err(CliError::Failed(msg)) => {
-            (deps.err)(&format!("wraithgrid: {msg}"));
-            1
-        }
+    let error = match result {
+        Ok(code) => return code,
+        Err(e) => e,
+    };
+    let (code, msg) = error.parts();
+    // Before any `--`: what follows it is a message or another program's arguments.
+    let json = argv
+        .iter()
+        .take_while(|a| *a != "--")
+        .any(|a| a == "--json");
+    if json {
+        (deps.out)(&json!({ "error": { "code": code, "message": msg } }).to_string());
+    } else if code == EXIT_USAGE {
+        (deps.err)(&format!("wraithgrid: {msg}\n\n{CLI_HELP}"));
+    } else {
+        (deps.err)(&format!("wraithgrid: {msg}"));
     }
+    code
+}
+
+/// No host at all: what that leaves out of reach, when the user lets commands in.
+fn nothing_runs(config: Option<&Config>) -> CliError {
+    let mut msg =
+        "Wraithgrid is not running any agents (no background host). Open Wraithgrid first."
+            .to_string();
+    let list = config
+        .filter(|c| c.settings.cli_access)
+        .map(|c| rows(Some(c), &[], &Chats::Unreachable(String::new())))
+        .unwrap_or_default();
+    if let Some(chats) = chat_names(&list) {
+        msg += &format!(" Chats it can't reach until then: {chats}.");
+    }
+    CliError::Unreachable(msg)
+}
+
+/// The unreachable chats in `list` by name; None when there are none.
+fn chat_names(list: &[PaneRow]) -> Option<String> {
+    let names: Vec<String> = list
+        .iter()
+        .filter(|r| r.state == chat::UNREACHABLE)
+        .map(|r| chat::named(&r.id, &r.title))
+        .collect();
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 fn run(
@@ -322,13 +489,10 @@ fn run(
     frames_rx: mpsc::Receiver<Option<HostFrame>>,
 ) -> Result<i32, CliError> {
     let p = parse(args)?;
-    let stream = (deps.connect)().map_err(|_| {
-        CliError::Failed(
-            "Wraithgrid is not running any agents (no background host). Open Wraithgrid first."
-                .into(),
-        )
-    })?;
-    let token = (deps.read_token)().map_err(|e| CliError::Failed(e.to_string()))?;
+    let json = p.has("--json");
+    let config = (deps.read_config)();
+    let stream = (deps.connect)().map_err(|_| nothing_runs(config.as_ref()))?;
+    let token = (deps.read_token)().map_err(|e| CliError::Unreachable(e.to_string()))?;
     let close_tx = frames_tx.clone();
     let c = Arc::new(
         HostConnection::open(
@@ -344,19 +508,22 @@ fn run(
             }),
             Duration::from_secs(5),
         )
-        .map_err(CliError::Failed)?,
+        .map_err(CliError::Unreachable)?,
     );
-    let config = (deps.read_config)();
-    let list_panes = || -> Result<Vec<PaneRow>, CliError> {
+    let host_panes = || -> Result<Vec<PaneSummary>, CliError> {
         let r = c.request(|id| ClientFrame::List { id });
         if !r.ok() {
             return failed(r.error());
         }
-        let live: Vec<PaneSummary> =
-            r.0.get("panes")
-                .and_then(|p| serde_json::from_value(p.clone()).ok())
-                .unwrap_or_default();
-        Ok(rows(config.as_ref(), &live))
+        Ok(r.0
+            .get("panes")
+            .and_then(|p| serde_json::from_value(p.clone()).ok())
+            .unwrap_or_default())
+    };
+    let list_all = || -> Result<(Vec<PaneRow>, Chats), CliError> {
+        let live = host_panes()?;
+        let chats = chat::list(&c);
+        Ok((rows(config.as_ref(), &live, &chats), chats))
     };
     let need = |i: usize, what: &str| -> Result<String, CliError> {
         match p.positional.get(i) {
@@ -364,40 +531,114 @@ fn run(
             None => usage(format!("{command} needs {what}")),
         }
     };
+    // The pane or chat a command names. One the host runs under that id needs no window.
+    let target = || -> Result<PaneRow, CliError> {
+        let name = need(0, "a pane")?;
+        let live = host_panes()?;
+        if live.iter().any(|l| l.pane_id == name) {
+            let list = rows(config.as_ref(), &live, &Chats::Unreachable(String::new()));
+            return resolve_pane(&name, &list).cloned();
+        }
+        let chats = chat::list(&c);
+        let list = rows(config.as_ref(), &live, &chats);
+        let row = resolve_pane(&name, &list)?.clone();
+        match chats {
+            Chats::Unreachable(why) if row.is_chat() => Err(chat::out_of_reach(&row, &why)),
+            _ => Ok(row),
+        }
+    };
+    let terminal = |row: &PaneRow| match row.is_chat() {
+        true => usage(format!(
+            "{command} is for terminals; {} is a chat",
+            chat::named(&row.id, &row.title)
+        )),
+        false => Ok(()),
+    };
+    // The text after the name, with what stands after `--`.
+    let text_from = |at: usize| -> String {
+        let words = p.positional.iter().skip(at).chain(&p.rest);
+        words.cloned().collect::<Vec<_>>().join(" ")
+    };
     let code = match command {
         "list" => {
-            let list = list_panes()?;
-            let text = if p.has("--json") {
+            let (list, chats) = list_all()?;
+            let text = if json {
                 serde_json::to_string_pretty(&list).unwrap()
             } else {
                 table(&list)
             };
             (deps.out)(&text);
+            if let (Chats::Unreachable(why), Some(names), false) = (chats, chat_names(&list), json)
+            {
+                (deps.err)(&format!(
+                    "wraithgrid: Chats that can't be reached ({why}): {names}."
+                ));
+            }
             0
         }
         "read" => {
-            let list = list_panes()?;
-            let pane = resolve_pane(&need(0, "a pane")?, &list)?;
+            let pane = target()?;
             let lines = if p.has("--lines") {
                 Some(p.num("--lines", 0.0)? as u32).filter(|n| *n > 0)
             } else {
                 None
             };
+            if pane.is_chat() {
+                if lines.is_some() {
+                    return usage("--lines is for terminals; a chat takes --last");
+                }
+                let last = (p.num("--last", chat::LAST.into())? as u32).max(1);
+                let r = chat::read(&c, &pane, last, json)?;
+                let messages = r["messages"].as_array().cloned().unwrap_or_default();
+                let text = if json {
+                    json!({
+                        "id": pane.id, "kind": pane.kind, "state": r["state"], "messages": messages
+                    })
+                    .to_string()
+                } else {
+                    chat::plain(&messages, last)
+                };
+                (deps.out)(&text);
+                return Ok(0);
+            }
+            if p.has("--last") {
+                return usage("--last is for chats; a terminal takes --lines");
+            }
             let r = c.request(|id| ClientFrame::Read {
                 id,
-                pane_id: pane.id.clone(),
+                pane_id: pane.pane.clone(),
                 lines,
             });
             if !r.ok() {
                 return failed(r.error());
             }
-            (deps.out)(r.0.get("text").and_then(Value::as_str).unwrap_or(""));
+            let text = r.0.get("text").and_then(Value::as_str).unwrap_or("");
+            if json {
+                (deps.out)(
+                    &json!({ "id": pane.id, "kind": pane.kind, "state": pane.state, "text": text })
+                        .to_string(),
+                );
+            } else {
+                (deps.out)(text);
+            }
             0
         }
         "send" => {
-            let list = list_panes()?;
-            let pane = resolve_pane(&need(0, "a pane")?, &list)?;
-            let text = p.positional[1..].join(" ");
+            let pane = target()?;
+            let text = text_from(1);
+            let sent = |queued: bool| {
+                json!({ "id": pane.id, "kind": pane.kind, "queued": queued }).to_string()
+            };
+            if pane.is_chat() {
+                if p.has("--no-enter") {
+                    return usage("--no-enter is for terminals; a chat's message is always sent");
+                }
+                let queued = chat::send(&c, &pane, &text)?;
+                if json {
+                    (deps.out)(&sent(queued));
+                }
+                return Ok(0);
+            }
             if text.is_empty() && p.has("--no-enter") {
                 return usage("send needs text");
             }
@@ -412,7 +653,7 @@ fn run(
             };
             if !typed.is_empty() {
                 c.send(&ClientFrame::Write {
-                    pane_id: pane.id.clone(),
+                    pane_id: pane.pane.clone(),
                     data: typed,
                 });
             }
@@ -420,7 +661,7 @@ fn run(
                 // Text and Enter in one chunk would read as a paste to some CLIs, and not submit.
                 (deps.sleep)(Duration::from_millis(120));
                 c.send(&ClientFrame::Write {
-                    pane_id: pane.id.clone(),
+                    pane_id: pane.pane.clone(),
                     data: "\r".into(),
                 });
             }
@@ -430,40 +671,92 @@ fn run(
             if !p.has("--no-enter") {
                 c.request(|id| ClientFrame::Gui {
                     id,
-                    action: json!({ "kind": "sent", "paneId": pane.id }),
+                    action: json!({ "kind": "sent", "paneId": pane.pane }),
                 });
+            }
+            if json {
+                (deps.out)(&sent(false));
             }
             0
         }
         "wait" => {
-            let list = list_panes()?;
-            let pane = resolve_pane(&need(0, "a pane")?, &list)?;
+            need(0, "a pane")?;
             let until = p.str("--until").unwrap_or_else(|| "idle".into());
             if !PANE_STATES.contains(&until.as_str()) {
                 return usage(format!("--until is one of {}", PANE_STATES.join(", ")));
             }
             let quiet_ms = p.num("--quiet", 1500.0)?.round() as u64;
             let timeout_ms = ((p.num("--timeout", 600.0)? * 1000.0).round() as u64).max(1);
+            let pane = target()?;
+            let print = |state: &str| match json {
+                true => json!({ "id": pane.id, "kind": pane.kind, "state": state }).to_string(),
+                false => state.to_string(),
+            };
+            if pane.is_chat() {
+                let (quiet, timeout) = (
+                    Duration::from_millis(quiet_ms),
+                    Duration::from_millis(timeout_ms),
+                );
+                chat::wait(&c, deps, &pane, &until, quiet, timeout)?;
+                (deps.out)(&print(&until));
+                return Ok(0);
+            }
             let r = c.request(|id| ClientFrame::Wait {
                 id,
-                pane_id: pane.id.clone(),
+                pane_id: pane.pane.clone(),
                 until: until.clone(),
                 quiet_ms,
                 timeout_ms,
             });
             if !r.ok() {
-                return failed(r.error());
+                let (code, e) = (EXIT_TIMEOUT, r.error());
+                return match e.starts_with("Timed out") {
+                    true => Err(CliError::Failed(code, e)),
+                    false => failed(e),
+                };
             }
-            (deps.out)(r.0.get("state").and_then(Value::as_str).unwrap_or(&until));
+            let state = r.0.get("state").and_then(Value::as_str);
+            (deps.out)(&print(state.unwrap_or(&until)));
+            0
+        }
+        "new" if p.has("--chat") => {
+            if p.has("--shell") {
+                return usage("--shell and --chat don't go together");
+            }
+            let mut fields = json!({ "text": text_from(0) });
+            for (flag, key) in [("--account", "account"), ("--workspace", "workspace")] {
+                if let Some(v) = p.str(flag) {
+                    fields[key] = json!(v);
+                }
+            }
+            // Without a folder: the project's, found by the caller's chat or this folder.
+            match p.str("--cwd") {
+                Some(d) => fields["cwd"] = json!(deps.cwd.join(d).to_string_lossy()),
+                None => fields["here"] = json!(deps.cwd.to_string_lossy()),
+            }
+            if let Some(from) = &deps.pane {
+                fields["from"] = json!(from);
+            }
+            let id = chat::open(&c, fields)?;
+            if json {
+                (deps.out)(&json!({ "id": id, "kind": "chat" }).to_string());
+            } else {
+                (deps.out)(&id);
+            }
             0
         }
         "new" | "split" => {
+            if command == "split" && p.has("--chat") {
+                return usage("split opens a terminal; use new --chat");
+            }
+            if command == "new" && !p.positional.is_empty() {
+                return usage("a first message needs a chat: new --chat <text>");
+            }
             let mut action = serde_json::Map::new();
             if command == "split" {
-                let list = list_panes()?;
-                let pane = resolve_pane(&need(0, "a pane")?, &list)?;
+                let pane = target()?;
                 action.insert("kind".into(), json!("split"));
-                action.insert("paneId".into(), json!(pane.id));
+                action.insert("paneId".into(), json!(pane.pane));
             } else {
                 action.insert("kind".into(), json!("new"));
             }
@@ -491,7 +784,12 @@ fn run(
                 action: Value::Object(action),
             });
             if !r.ok() {
-                return failed(r.error());
+                let e = r.error();
+                return match e.starts_with("No account") || e.starts_with("No workspace") {
+                    true => Err(CliError::Failed(EXIT_NOT_FOUND, e)),
+                    false if e.contains("not open") => Err(CliError::Unreachable(e)),
+                    false => failed(e),
+                };
             }
             let pane_id =
                 r.0.pointer("/result/paneId")
@@ -513,33 +811,35 @@ fn run(
                 }
                 (deps.sleep)(Duration::from_millis(100));
             }
-            (deps.out)(&pane_id);
+            if json {
+                (deps.out)(&json!({ "id": pane_id, "kind": "terminal" }).to_string());
+            } else {
+                (deps.out)(&pane_id);
+            }
             0
         }
         "attach" => {
-            let list = list_panes()?;
-            let pane = resolve_pane(&need(0, "a pane")?, &list)?.clone();
+            let pane = target()?;
+            terminal(&pane)?;
             let Some(tty) = deps.tty.as_mut() else {
                 return failed("attach needs a terminal (over ssh, use ssh -t).");
             };
             if pane.state == "stopped" {
                 return failed(format!("Pane {} is not running.", pane.id));
             }
-            attach(&c, &pane.id, tty.as_mut(), frames_rx)?
+            attach(&c, &pane.pane, tty.as_mut(), frames_rx)?
         }
         "stop" => {
-            let live = list_panes()?
-                .iter()
-                .filter(|r| r.state != "stopped" && r.state != "exited")
-                .count();
+            let live = host_panes()?.iter().filter(|l| l.state != "exited").count();
             let r = c.request(|id| ClientFrame::Shutdown { id, exit: true });
             if !r.ok() {
                 return failed(r.error());
             }
-            (deps.out)(&format!(
-                "Stopped {live} agent{}.",
-                if live == 1 { "" } else { "s" }
-            ));
+            let text = match json {
+                true => json!({ "stopped": live }).to_string(),
+                false => format!("Stopped {live} agent{}.", if live == 1 { "" } else { "s" }),
+            };
+            (deps.out)(&text);
             0
         }
         other => return usage(format!("Unknown command \"{other}\"")),
@@ -679,8 +979,11 @@ mod tests {
     use std::os::unix::net::UnixStream;
     use std::sync::Mutex;
 
+    /// The window's answer to a `gui` frame about chats: None is no window.
+    type Window = fn(&Value) -> Option<Value>;
+
     /// A host that answers `list` with one running pane and records what it was sent.
-    fn fake_host(sent: Arc<Mutex<Vec<Value>>>) -> (Reader, Writer) {
+    fn fake_host(sent: Arc<Mutex<Vec<Value>>>, window: Window) -> (Reader, Writer) {
         let (client, server) = UnixStream::pair().unwrap();
         std::thread::spawn(move || {
             let mut out = server.try_clone().unwrap();
@@ -706,6 +1009,15 @@ mod tests {
                     "wait" => {
                         json!({ "t": "reply", "id": v["id"], "reply": { "ok": true, "state": "idle" } })
                     }
+                    "gui" if v["action"]["kind"] == "chat" => {
+                        let reply = match window(&v["action"]) {
+                            Some(r) => json!({ "ok": true, "result": r }),
+                            None => {
+                                json!({ "ok": false, "error": "Wraithgrid is not open. Start it to add panes." })
+                            }
+                        };
+                        json!({ "t": "reply", "id": v["id"], "reply": reply })
+                    }
                     "gui" => {
                         json!({ "t": "reply", "id": v["id"], "reply": { "ok": true, "result": { "paneId": "p1" } } })
                     }
@@ -721,12 +1033,44 @@ mod tests {
         parse_config(&json!({
             "version": 1,
             "accounts": [{ "id": "a1", "name": "Work", "configDir": "~/a", "color": "#7c5cff" }],
-            "workspaces": [{ "id": "w", "name": "proj", "panes": [{ "id": "p1", "accountId": "a1", "cwd": "~", "title": "builder" }], "layout": null }],
-            "activeWorkspace": "w"
+            "workspaces": [{ "id": "w", "name": "proj", "panes": [
+                { "id": "p1", "accountId": "a1", "cwd": "~", "title": "builder" },
+                // Was `c1`, continued in another CLI as pane `c2` (#78).
+                { "id": "c2", "accountId": "a1", "cwd": "~", "title": "Planner", "view": "chat", "chatId": "c1" }
+            ], "layout": null }],
+            "activeWorkspace": "w",
+            "settings": { "cliAccess": true, "chatOnlyMigrated": true }
         }), true).unwrap()
     }
 
+    /// A window with the chat of `config()`, idle, and one just opened.
+    fn window(a: &Value) -> Option<Value> {
+        let row = json!({
+            "id": "c1", "paneId": "c2", "title": "Planner", "workspace": "proj",
+            "account": "Codex home", "cli": "codex", "state": "idle"
+        });
+        Some(match a["op"].as_str().unwrap() {
+            "list" => json!({ "ok": true, "chats": [
+                row,
+                { "id": "new1", "paneId": "new1", "title": "Fresh", "state": "blocked", "waiting": "Bash: ls" }
+            ] }),
+            "read" => json!({ "ok": true, "state": "idle", "messages": [
+                { "role": "user", "text": "hi" }, { "role": "assistant", "text": "done" }
+            ] }),
+            "send" => json!({ "ok": true, "queued": true }),
+            "new" => json!({ "ok": true, "id": "c9" }),
+            "state" if a["id"] == "new1" => {
+                json!({ "ok": true, "chat": { "id": "new1", "state": "blocked", "waiting": "Bash: ls" } })
+            }
+            _ => json!({ "ok": true, "chat": row }),
+        })
+    }
+
     fn run_with(args: &[&str]) -> (i32, String, String, Vec<Value>) {
+        run_in(window, args)
+    }
+
+    fn run_in(window: Window, args: &[&str]) -> (i32, String, String, Vec<Value>) {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let (out, err) = (
             Arc::new(Mutex::new(String::new())),
@@ -734,11 +1078,12 @@ mod tests {
         );
         let (o, e, s) = (out.clone(), err.clone(), sent.clone());
         let deps = CliDeps {
-            connect: Box::new(move || Ok(fake_host(s.clone()))),
+            connect: Box::new(move || Ok(fake_host(s.clone(), window))),
             read_token: Box::new(|| Ok("t".into())),
             read_config: Box::new(|| Some(config())),
             app_version: "2.0.0".into(),
             cwd: "/work".into(),
+            pane: Some("c1".into()),
             out: Box::new(move |t| o.lock().unwrap().push_str(t)),
             err: Box::new(move |t| e.lock().unwrap().push_str(t)),
             sleep: Box::new(|_| {}),
@@ -757,10 +1102,14 @@ mod tests {
         let (code, out, _, sent) = run_with(&["list"]);
         assert_eq!(code, 0);
         assert!(
-            out.starts_with("ID      TITLE    WORKSPACE  ACCOUNT  CLI     STATE    PID"),
+            out.starts_with(
+                "ID      KIND      TITLE    WORKSPACE  ACCOUNT     CLI     STATE    PID"
+            ),
             "{out}"
         );
-        assert!(out.contains("p1      builder  proj       Work     claude  idle     42"));
+        assert!(
+            out.contains("p1      terminal  builder  proj       Work        claude  idle     42")
+        );
         assert!(out.contains("orphan"));
         assert_eq!(sent[0]["role"], "cli");
     }
@@ -783,10 +1132,10 @@ mod tests {
         assert_eq!(code, 2);
         assert!(err.starts_with("wraithgrid: read needs a pane\n\nUsage:"));
         let (code, _, err, _) = run_with(&["read", "nope"]);
-        assert_eq!(code, 1);
+        assert_eq!(code, EXIT_NOT_FOUND);
         assert_eq!(
             err,
-            "wraithgrid: No pane \"nope\" (wraithgrid list shows them)."
+            "wraithgrid: No pane or chat \"nope\" (wraithgrid list shows them)."
         );
         let (code, _, err, _) = run_with(&["wait", "p1", "--until", "soon"]);
         assert_eq!(code, 2);
@@ -806,19 +1155,179 @@ mod tests {
         );
     }
 
+    fn json_of(out: &str) -> Value {
+        serde_json::from_str(out).unwrap_or_else(|e| panic!("{e}: {out}"))
+    }
+
+    #[test]
+    fn list_shows_chats_under_the_id_they_began_with() {
+        let (code, out, err, _) = run_with(&["list", "--json"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        let list = json_of(&out);
+        let ids: Vec<&str> = (list.as_array().unwrap().iter())
+            .map(|r| r["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["p1", "c1", "new1", "orphan"]);
+        // The account it continued as, though the saved config still says the old one.
+        assert_eq!(list[1]["account"], "Codex home");
+        assert_eq!(
+            (&list[1]["kind"], &list[0]["kind"]),
+            (&json!("chat"), &json!("terminal"))
+        );
+        assert_eq!(list[2]["waiting"], "Bash: ls");
+    }
+
+    #[test]
+    fn a_chat_is_driven_through_the_window() {
+        // By its first id, its pane's own and its title.
+        for name in ["c1", "c2", "planner"] {
+            let (code, out, err, sent) = run_with(&["send", name, "do", "it", "--", "--now"]);
+            assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""));
+            let asked = sent.iter().find(|v| v["action"]["op"] == "send").unwrap();
+            assert_eq!(
+                asked["action"],
+                json!({ "kind": "chat", "op": "send", "id": "c1", "text": "do it --now" })
+            );
+            assert!(!sent.iter().any(|v| v["t"] == "write"));
+        }
+        let (_, out, _, _) = run_with(&["send", "c1", "x", "--json"]);
+        assert_eq!(
+            json_of(&out),
+            json!({ "id": "c1", "kind": "chat", "queued": true })
+        );
+        let (code, out, _, _) = run_with(&["wait", "c1", "--quiet", "0"]);
+        assert_eq!((code, out.as_str()), (0, "idle"));
+        let (_, out, _, _) = run_with(&["read", "c1"]);
+        assert_eq!(out, "user: hi\n\nassistant: done");
+        let (_, out, _, sent) = run_with(&["read", "c1", "--last", "1"]);
+        assert_eq!(out, "done");
+        let asked = sent.iter().find(|v| v["action"]["op"] == "read").unwrap();
+        assert_eq!(asked["action"]["steps"], false);
+        let (_, out, _, _) = run_with(&["read", "c1", "--json"]);
+        assert_eq!(json_of(&out)["messages"][1]["role"], "assistant");
+    }
+
+    #[test]
+    fn a_blocked_chat_times_out_naming_what_waits() {
+        let (code, out, _, _) = run_with(&["wait", "new1", "--until", "blocked"]);
+        assert_eq!((code, out.as_str()), (0, "blocked"));
+        let (code, _, err, _) = run_with(&["wait", "new1", "--timeout", "0"]);
+        assert_eq!(code, EXIT_TIMEOUT);
+        assert!(
+            err.contains("the chat is blocked") && err.contains("Bash: ls"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn new_opens_a_chat_with_a_first_message() {
+        let (code, out, _, sent) = run_with(&["new", "--chat", "--account", "Work", "fix", "it"]);
+        assert_eq!((code, out.as_str()), (0, "c9"));
+        let gui = sent.iter().find(|v| v["t"] == "gui").unwrap();
+        assert_eq!(
+            gui["action"],
+            json!({
+                "kind": "chat", "op": "new", "text": "fix it", "account": "Work",
+                "here": "/work", "from": "c1"
+            })
+        );
+        // Without --chat the message would be lost.
+        assert_eq!(run_with(&["new", "fix it"]).0, EXIT_USAGE);
+    }
+
+    #[test]
+    fn with_the_window_closed_chats_are_named_and_terminals_still_work() {
+        let (code, out, err, _) = run_in(|_| None, &["list"]);
+        assert_eq!(code, 0);
+        assert!(
+            out.contains("Planner") && out.contains("unreachable"),
+            "{out}"
+        );
+        assert!(
+            err.contains("window is closed") && err.contains("c1 \"Planner\""),
+            "{err}"
+        );
+        for args in [
+            &["send", "c1", "x"][..],
+            &["read", "planner"],
+            &["wait", "c2"],
+        ] {
+            let (code, _, err, _) = run_in(|_| None, args);
+            assert_eq!(code, EXIT_UNREACHABLE, "{args:?}");
+            assert!(
+                err.contains("Chat c1 \"Planner\" can't be reached"),
+                "{err}"
+            );
+        }
+        assert_eq!(
+            run_in(|_| None, &["new", "--chat", "x"]).0,
+            EXIT_UNREACHABLE
+        );
+        // A terminal is not the window's business.
+        let (code, out, _, sent) = run_in(|_| None, &["read", "p1"]);
+        assert_eq!((code, out.as_str()), (0, "screen"));
+        assert!(!sent.iter().any(|v| v["t"] == "gui"));
+    }
+
+    #[test]
+    fn json_says_every_answer_and_failure() {
+        let get = |args: &[&str]| {
+            let (code, out, err, _) = run_with(args);
+            assert_eq!(err, "", "{args:?}");
+            (code, json_of(&out))
+        };
+        assert_eq!(
+            get(&["read", "p1", "--json"]).1,
+            json!({ "id": "p1", "kind": "terminal", "state": "idle", "text": "screen" })
+        );
+        assert_eq!(
+            get(&["wait", "p1", "--json"]).1,
+            json!({ "id": "p1", "kind": "terminal", "state": "idle" })
+        );
+        assert_eq!(get(&["send", "p1", "x", "--json"]).1["queued"], false);
+        assert_eq!(get(&["new", "--shell", "--json"]).1["id"], "p1");
+        let (code, v) = get(&["read", "nope", "--json"]);
+        assert_eq!((code, &v["error"]["code"]), (3, &json!(3)));
+        assert_eq!(get(&["read", "--json"]).0, EXIT_USAGE);
+        // In a message it is text.
+        let (_, out, _, _) = run_with(&["send", "p1", "--", "--json"]);
+        assert_eq!(out, "");
+    }
+
+    #[test]
+    fn wrong_options_are_refused_not_dropped() {
+        for args in [
+            &["send", "c1", "add", "--force"][..],
+            &["send", "c1"],
+            &["send", "c1", "x", "--no-enter"],
+            &["read", "c1", "--lines", "3"],
+            &["read", "p1", "--last", "3"],
+            &["attach", "c1"],
+        ] {
+            assert_eq!(run_with(args).0, EXIT_USAGE, "{args:?}");
+        }
+    }
+
     #[test]
     fn no_host() {
         let deps = CliDeps {
             connect: Box::new(|| Err(std::io::Error::other("nope"))),
             read_token: Box::new(|| Ok("t".into())),
-            read_config: Box::new(|| None),
+            read_config: Box::new(|| Some(config())),
             app_version: "x".into(),
             cwd: "/".into(),
+            pane: None,
             out: Box::new(|_| {}),
-            err: Box::new(|e| assert!(e.contains("not running any agents"))),
+            err: Box::new(|e| {
+                assert!(e.contains("not running any agents"));
+                assert!(
+                    e.contains("Chats it can't reach until then: c1 \"Planner\""),
+                    "{e}"
+                );
+            }),
             sleep: Box::new(|_| {}),
             tty: None,
         };
-        assert_eq!(run_cli(&["list".into()], deps), 1);
+        assert_eq!(run_cli(&["list".into()], deps), EXIT_UNREACHABLE);
     }
 }

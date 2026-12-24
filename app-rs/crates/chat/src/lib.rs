@@ -26,6 +26,7 @@ mod json;
 pub mod pace;
 pub mod present;
 pub mod qwen;
+pub mod said;
 pub mod sent;
 pub mod session;
 pub mod slash;

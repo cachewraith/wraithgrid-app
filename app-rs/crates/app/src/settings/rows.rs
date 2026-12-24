@@ -620,7 +620,7 @@ impl SettingsView {
             }
             Hand::Cli => row(
                 "Command line",
-                "Lets the wraithgrid command, and agents in your panes, list panes, read their screens, type into them, wait for them and open new ones. Only your user can connect; nothing listens on the network.",
+                "Lets the wraithgrid command, and agents in your panes, list panes and chats, read them, send them messages, wait for them and open new ones. Allowing a tool stays with you, in the window. Only your user can connect; nothing listens on the network.",
                 cx,
             )
             .child(switch(
@@ -631,7 +631,7 @@ impl SettingsView {
                 cx,
             ))
             .child(hint(
-                "wraithgrid list, read <pane>, send <pane> <text>, wait <pane> --until idle, new, split <pane>, stop. Run wraithgrid help for details.",
+                "wraithgrid list, read <pane or chat>, send <pane or chat> <text>, wait <pane or chat> --until idle, new, new --chat <text>, split <pane>, stop. Run wraithgrid help for details.",
                 cx,
             ))
             .into_any_element(),
