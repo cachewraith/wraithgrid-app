@@ -51,6 +51,7 @@ pub fn refresh_path() {
 static CLI_PATHS: RwLock<Vec<(AgentCli, String)>> = RwLock::new(Vec::new());
 
 pub fn keep_cli_paths(config: &Config) {
+    crate::agent_tools::keep(config);
     *CLI_PATHS.write().unwrap() = AgentCli::ALL
         .iter()
         .map(|c| (*c, set_path_of(config, *c).to_string()))
@@ -147,6 +148,17 @@ pub struct Router {
     pending: Mutex<HashMap<String, Vec<HostEvent>>>,
     /// `wraithgrid new|split|send` commands the host relays to the window.
     gui: Mutex<Option<futures::channel::mpsc::UnboundedSender<(u64, serde_json::Value)>>>,
+    /// Named requests other clients make of the window (agent tools, #281).
+    asks: Mutex<Option<futures::channel::mpsc::UnboundedSender<Ask>>>,
+}
+
+/// A request relayed by the host; the window answers with `PaneHost::ask_reply`.
+pub struct Ask {
+    pub id: u64,
+    pub name: String,
+    /// The asking client's role: `tool` for an agent's tools, `cli` for a command.
+    pub from: String,
+    pub body: serde_json::Value,
 }
 
 impl Router {
@@ -175,12 +187,36 @@ impl Router {
         rx
     }
 
+    /// Where relayed `ask` requests go.
+    pub fn asks(&self) -> futures::channel::mpsc::UnboundedReceiver<Ask> {
+        let (tx, rx) = futures::channel::mpsc::unbounded();
+        *self.asks.lock().unwrap() = Some(tx);
+        rx
+    }
+
     pub fn unregister(&self, pane_id: &str) {
         self.cores.lock().unwrap().remove(pane_id);
         self.pending.lock().unwrap().remove(pane_id);
     }
 
     pub fn event(&self, event: HostEvent) {
+        if let HostEvent::Ask {
+            id,
+            name,
+            from,
+            body,
+        } = event
+        {
+            if let Some(tx) = self.asks.lock().unwrap().as_ref() {
+                let _ = tx.unbounded_send(Ask {
+                    id,
+                    name,
+                    from,
+                    body,
+                });
+            }
+            return;
+        }
         let pane_id = match &event {
             HostEvent::Data { pane_id, .. } | HostEvent::Exit { pane_id, .. } => pane_id.clone(),
             HostEvent::Gui { id, action } => {
@@ -189,6 +225,7 @@ impl Router {
                 }
                 return;
             }
+            HostEvent::Ask { .. } => return,
         };
         let core = self.cores.lock().unwrap().get(&pane_id).cloned();
         match core {
@@ -217,7 +254,7 @@ fn deliver(core: &TermCore, event: HostEvent) {
             (None, Some(signal)) if signal != 0 => format!("Stopped by signal {signal}."),
             (None, _) => format!("Exited with code {exit_code}."),
         }),
-        HostEvent::Gui { .. } => {}
+        HostEvent::Gui { .. } | HostEvent::Ask { .. } => {}
     }
 }
 

@@ -26,7 +26,7 @@ use wraithgrid_core::pane_env::Os;
 use wraithgrid_core::paths::{base_name, home_dir};
 use wraithgrid_core::platform::{detect_desktop, Chrome};
 use wraithgrid_core::shortcuts::{match_shortcut, Action, Context as KeyContext, Direction, Press};
-use wraithgrid_core::spawn::{resolve_spawn, ResolveContext, SpawnSpec};
+use wraithgrid_core::spawn::{resolve_spawn_with, ResolveContext, SpawnSpec};
 use wraithgrid_core::store::ConfigStore;
 use wraithgrid_core::types::{step_zoom, CloseMode, PaneView, ShortcutId, SplitDir};
 use wraithgrid_core::update;
@@ -53,6 +53,7 @@ use icons::{glyph, small, z, Glyph};
 
 mod account;
 mod actions_button;
+mod agent_tools;
 mod alerts;
 mod areas;
 mod auto_switch;
@@ -3239,6 +3240,7 @@ impl Shell {
             return;
         }
         self.host.set_cli_access(self.config().settings.cli_access);
+        self.listen_for_asks(cx);
         let mut rx = self.router.gui_commands();
         self.gui_task = Some(cx.spawn(async move |this, cx| {
             while let Some((id, action)) = rx.next().await {
@@ -3661,6 +3663,7 @@ impl Shell {
         let spec = self.spawn_spec(pane);
         let account_id = pane.account_id.clone();
         let cfg = self.config().clone();
+        crate::agent_tools::keep(&cfg);
         let starter: PaneStarter = {
             let core = core.clone();
             Box::new(move |cols, rows, cx: &mut App| {
@@ -3698,8 +3701,14 @@ impl Shell {
                         shell_args: &s.shell_args,
                         mod_dirs: &s.mod_dirs,
                     };
-                    if let Err(error) = resolve_spawn(&spec, &ctx).and_then(|req| host.create(req))
-                    {
+                    // The agent tools' key and server (#281).
+                    let cli = (!spec.shell).then_some(spec.cli);
+                    let (key, first) = crate::agent_tools::for_start(cli, &spec.pane_id);
+                    let req = resolve_spawn_with(&spec, &ctx, &first).map(|mut req| {
+                        crate::agent_tools::give_key(&mut req.env, key);
+                        req
+                    });
+                    if let Err(error) = req.and_then(|req| host.create(req)) {
                         core.end(error);
                     }
                 })

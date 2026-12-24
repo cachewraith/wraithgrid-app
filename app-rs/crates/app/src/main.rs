@@ -8,6 +8,7 @@
 mod a11y;
 mod about_view;
 mod accounts_view;
+mod agent_tools;
 mod auth_gate;
 mod branch_picker;
 mod changes;
@@ -90,6 +91,9 @@ fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if is_cli_command(argv.first().map(String::as_str)) {
         std::process::exit(run_command_line(&argv));
+    }
+    if wraithgrid_core::agent_tools::client::is_tool_command(argv.first().map(String::as_str)) {
+        std::process::exit(run_agent_tools(&argv));
     }
     let user_data = current_user_data_dir();
     let blocked = electron_running(&user_data).map(|pid| {
@@ -267,6 +271,25 @@ fn run_command_line(argv: &[String]) -> i32 {
             sleep: Box::new(std::thread::sleep),
             tty: cli_tty::local_tty(),
         },
+    )
+}
+
+/// `wraithgrid mcp` and `wraithgrid preview …` (#281): an agent's tools, from inside its pane.
+fn run_agent_tools(argv: &[String]) -> i32 {
+    let paths = current_host_paths(&current_user_data_dir());
+    let (socket, token) = (paths.socket.clone(), paths.token.clone());
+    let deps = wraithgrid_core::agent_tools::client::ClientDeps {
+        connect: Box::new(move || connect_socket(&socket)),
+        read_token: Box::new(move || std::fs::read_to_string(&token)),
+        env: Box::new(|k| std::env::var(k).ok()),
+        app_version: runtime::APP_VERSION.into(),
+    };
+    wraithgrid_core::agent_tools::client::run(
+        argv,
+        &deps,
+        std::io::stdin().lock(),
+        &mut std::io::stdout().lock(),
+        &mut std::io::stderr().lock(),
     )
 }
 

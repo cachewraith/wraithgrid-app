@@ -288,6 +288,7 @@ impl SideChat {
         }
         launch.env = s.env.clone();
         launch.config_dir = s.config_dir.clone();
+        crate::agent_tools::attach(&mut launch, cli);
         launch.options = ArgsOptions {
             // None at first; its own conversation when it starts again (a Stop, #267).
             session_id: self.thread.session_id.clone(),
