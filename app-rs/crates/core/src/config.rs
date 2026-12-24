@@ -516,6 +516,8 @@ pub struct Settings {
     /// Changed keys only: a chord string (the form before `when`) or `{ chord, when }`.
     #[serde(serialize_with = "ordered_map")]
     pub shortcuts: Vec<(ShortcutId, ShortcutSetting)>,
+    /// Saved prompts and commands (#279), see saved.rs. 2.19 and before keep the key unread.
+    pub saved_prompts: Vec<crate::saved::SavedItem>,
     /// The settings screen's options (#174), see prefs.rs.
     pub prefs: serde_json::Map<String, Value>,
     #[serde(flatten)]
@@ -558,6 +560,7 @@ impl Default for Settings {
             chat_mode: None,
             cli_paths: vec![],
             shortcuts: vec![],
+            saved_prompts: vec![],
             prefs: crate::prefs::parse_prefs(None),
             extra: Extra::new(),
         }
@@ -1245,6 +1248,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "cliPaths",
     "qwenCliPath",
     "shortcuts",
+    "savedPrompts",
     "prefs",
     // Dropped by zod as unknown after migrate_settings has read it.
     "autoSwitchAtLimit",
@@ -1363,6 +1367,7 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
                     .collect(),
             )
         }),
+        saved_prompts: catch(o.get("savedPrompts"), vec![], crate::saved::parse_saved),
         prefs: crate::prefs::parse_prefs(o.get("prefs")),
         extra: o
             .extra(SETTINGS_KEYS)
@@ -2450,6 +2455,30 @@ mod tests {
             .contains("\"uiZoom\": 1,"));
         // Round trip is stable.
         assert_eq!(parse_config(&back, false).unwrap(), c);
+    }
+
+    #[test]
+    fn saved_prompts_round_trip_and_never_reject_the_file() {
+        let mut v = minimal();
+        assert!(parse_config(&v, true)
+            .unwrap()
+            .settings
+            .saved_prompts
+            .is_empty());
+        v["settings"] = json!({ "savedPrompts": [
+            { "id": "s-1", "name": "Review", "kind": "prompt", "text": "Look at {{branch}}" },
+            { "id": "s-2" },
+        ] });
+        let c = parse_config(&v, true).unwrap();
+        assert_eq!(c.settings.saved_prompts.len(), 1);
+        let back: Value = serde_json::from_str(&c.to_json()).unwrap();
+        assert_eq!(
+            back["settings"]["savedPrompts"][0]["text"],
+            "Look at {{branch}}"
+        );
+        assert_eq!(parse_config(&back, false).unwrap(), c);
+        v["settings"] = json!({ "savedPrompts": "no" });
+        assert!(parse_config(&v, true).is_ok());
     }
 
     #[test]

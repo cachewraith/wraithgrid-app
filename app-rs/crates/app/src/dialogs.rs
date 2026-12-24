@@ -32,9 +32,12 @@ use crate::folder_picker::Picking;
 
 mod chat_search;
 mod race;
+mod saved;
 mod switcher;
 pub use chat_search::{ChatSearch, ChatSearchEvent};
 pub use race::{RaceDialog, RaceDialogEvent, RaceTarget};
+pub(crate) use saved::new_item as new_saved_item;
+pub use saved::{Fill, FillEvent, SavedDialog, SavedEvent, SavedFill};
 pub use switcher::{SwitcherEvent, WorkspaceSwitcher};
 
 // ---- Shared pieces -------------------------------------------------------------------------
@@ -1487,6 +1490,9 @@ pub enum PaletteCommand {
         workspace: String,
         action: String,
     },
+    /// A saved prompt or command by its id, and the list of them (#279, `saved.rs`).
+    RunSaved(String),
+    Saved,
     /// "Running processes…": the Running screen.
     Running,
     /// "Sidebar style: Cards" (`sidebarStyle`: list, cards or compact).
@@ -1541,6 +1547,7 @@ pub enum PaletteEvent {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Group {
     Panes,
+    Saved,
     Commands,
     Projects,
     Accounts,
@@ -1550,6 +1557,7 @@ impl Group {
     fn label(self) -> &'static str {
         match self {
             Group::Panes => "Panes",
+            Group::Saved => "Saved",
             Group::Commands => "Commands",
             Group::Projects => "Projects",
             Group::Accounts => "Accounts",
@@ -1621,6 +1629,7 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::SwitchProject => "Sidebar",
             PaletteCommand::SearchChats => "Search",
             PaletteCommand::RunAction { .. } => "Terminal",
+            PaletteCommand::RunSaved(_) | PaletteCommand::Saved => "Bookmark",
             PaletteCommand::Running => "Activity",
             PaletteCommand::SidebarStyle(_) => "Sidebar",
             PaletteCommand::CliSessions => "Import",

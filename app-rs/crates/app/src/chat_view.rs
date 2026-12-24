@@ -25,7 +25,7 @@ use gpui_kit::*;
 use wraithgrid_chat::files::{rank_paths, system_git, FileLister};
 use wraithgrid_chat::slash::{
     build_slash_items, file_item, file_query, leading_command, mention_query, rank_slash,
-    slash_query, split_mentions, SlashGroup, SlashItem, SLASH_LIMIT,
+    rank_with_saved, slash_query, split_mentions, SlashGroup, SlashItem, SLASH_LIMIT,
 };
 use wraithgrid_chat::views::{load_view, save_view};
 use wraithgrid_chat::{
@@ -72,6 +72,7 @@ mod plan;
 pub mod prefs;
 mod quotes;
 mod rewind;
+pub mod saved;
 mod script;
 mod sent;
 mod side;
@@ -180,6 +181,8 @@ pub enum ChatViewEvent {
     Rewound,
     /// "Race this prompt" with what is in the box.
     Race(String),
+    /// A saved prompt or command picked, or text to save as one (`saved.rs`, #279).
+    Saved(saved::SavedAsk),
     /// "Start fresh with memory": a new chat in this chat's folder and account (after what
     /// this one learned was saved).
     StartFresh,
@@ -299,6 +302,8 @@ pub struct ChatView {
     error: Option<String>,
     menu: Option<Menu>,
     picker: Option<Picker>,
+    /// The box's Saved menu is open (`saved.rs`).
+    saved_menu: bool,
     /// The account chip's picker (#160), and what it offers.
     account_picker: Option<accounts::AccountPicker>,
     account_choices: Vec<AccountChoice>,
@@ -416,6 +421,7 @@ impl ChatView {
             error: None,
             menu: None,
             picker: None,
+            saved_menu: false,
             account_picker: None,
             account_choices: Vec::new(),
             current_account: None,
@@ -809,6 +815,7 @@ impl ChatView {
                 group: wraithgrid_chat::slash::SlashGroup::App,
                 source: None,
                 sigil: '/',
+                saved: None,
             },
         );
         all.insert(
@@ -821,6 +828,7 @@ impl ChatView {
                 group: wraithgrid_chat::slash::SlashGroup::App,
                 source: None,
                 sigil: '/',
+                saved: None,
             },
         );
         let mentions: Vec<SlashItem> = all.iter().filter(|c| c.sigil == '$').cloned().collect();
@@ -830,7 +838,11 @@ impl ChatView {
         }
         let next = if let Some(q) = slash_query(&text, caret) {
             // Shown even when nothing matches: "No command matches".
-            Some(('/', q.to_string(), 0, rank_slash(&all, q, SLASH_LIMIT)))
+            let (known, term) = (!self.thread.commands.is_empty(), &self.thread.terminal_only);
+            let items = rank_with_saved(&all, self.saved_slash(), q, |n| {
+                !known || term.iter().any(|t| t.eq_ignore_ascii_case(n))
+            });
+            Some(('/', q.to_string(), 0, items))
         } else if let Some(w) = (!mentions.is_empty())
             .then(|| mention_query(&text, caret))
             .flatten()
@@ -897,6 +909,9 @@ impl ChatView {
             return;
         };
         let (text, caret) = self.box_state(cx);
+        if let Some(id) = item.saved {
+            return self.pick_saved(id, &text[caret..], window, cx);
+        }
         // Only a command that takes nothing runs at once; `/side <question>` goes in the box.
         if item.group == SlashGroup::App && item.argument_hint.is_empty() {
             self.set_box(String::new(), None, window, cx);
@@ -946,6 +961,7 @@ impl ChatView {
     /// Any of the chips' lists is open.
     fn popover_open(&self) -> bool {
         self.picker.is_some()
+            || self.saved_menu
             || self.account_picker.is_some()
             || self.x.later_open()
             || self.drafts.stash.is_some()
@@ -954,6 +970,7 @@ impl ChatView {
     /// Closes the chips' lists (a click outside, Esc).
     fn close_popovers(&mut self, cx: &mut Context<Self>) {
         self.picker = None;
+        self.saved_menu = false;
         self.model_tab = None;
         self.account_picker = None;
         self.x.close_later();
@@ -2388,6 +2405,7 @@ impl ChatView {
                             .when(collapsed, |d| d.flex_none())
                             .when(!collapsed, |d| {
                                 let extras = [
+                                    Some(self.saved_button(cx)),
                                     Some(self.later_button(cx)),
                                     self.race_button(cx),
                                     Some(self.mic_button(cx)),
@@ -2505,7 +2523,11 @@ impl ChatView {
         for (i, item) in menu.items.iter().enumerate() {
             let head = (menu.query.is_empty() && (i == 0 || menu.items[i - 1].group != item.group))
                 .then(|| item.group.label());
-            want += if item.source.is_some() { 50. } else { 32. };
+            want += if item.source.is_some() || item.saved.is_some() {
+                50.
+            } else {
+                32.
+            };
             if let Some(head) = head {
                 want += 26.;
                 // `.slash-hd`: 8px 10px 4px, 11.5px `--fa` at 500.
@@ -2529,7 +2551,7 @@ impl ChatView {
                 div()
                     .id(SharedString::from(format!("menu-{i}")))
                     .role(Role::ListItem)
-                    .aria_label(format!("{}{}", item.sigil, item.name))
+                    .aria_label(item.shown())
                     .aria_selected(on)
                     .when(on, |d| d.aria_active_descendant())
                     // `.slash-it`: 7px 10px, radius 9, 13px; the current one on `--sel` with
@@ -2550,7 +2572,7 @@ impl ChatView {
                             .whitespace_nowrap()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if on { theme.link } else { theme.foreground })
-                            .child(format!("{}{}", item.sigil, item.name))
+                            .child(item.shown())
                             .when(!item.argument_hint.is_empty(), |d| {
                                 d.child(
                                     div()

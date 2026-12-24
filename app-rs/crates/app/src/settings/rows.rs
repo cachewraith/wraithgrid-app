@@ -546,7 +546,7 @@ impl SettingsView {
                 Some(
                     self.export_note
                         .clone()
-                        .unwrap_or_else(|| "Looks, options and shortcuts. Never logins.".into())
+                        .unwrap_or_else(|| "Looks, options, shortcuts and saved prompts. Never logins.".into())
                         .into(),
                 ),
                 false,
