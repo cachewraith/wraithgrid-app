@@ -817,7 +817,7 @@ impl Shell {
                     if from != Some(*status) {
                         this.chat_status_alert(&pane_id, from, *status, cx);
                         if *status == wraithgrid_chat::ChatStatus::Idle {
-                            this.computer_note(&pane_id, cx);
+                            this.computer_idle(&pane_id, cx);
                         }
                     }
                     // Other first screens say who is working in their folder.

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use wraithgrid_computer::engine::{Done, Engine};
-use wraithgrid_computer::flow::Flow;
+use wraithgrid_computer::flow::{Call, Flow};
 use wraithgrid_computer::grants::{Grants, Who};
 use wraithgrid_computer::linux::{self, procs, Place, X11};
 use wraithgrid_computer::Painted;
@@ -301,9 +301,9 @@ fn agent(p: &Private) -> Agent {
 impl Agent {
     fn run(&mut self, tool: &str, args: serde_json::Value) -> Done {
         let grant = self.grants.of(&self.who);
-        let stops = self.flow.stops();
+        let call = Call::new(&self.flow, Arc::default());
         let a = parse(tool, &args).unwrap();
-        self.engine.run(&a, &grant, &self.flow, stops)
+        self.engine.run(&a, &grant, &self.flow, call)
     }
 
     fn ok(&mut self, tool: &str, args: serde_json::Value) -> String {
@@ -661,7 +661,7 @@ fn type_long(a: &mut Agent) -> (usize, Result<(), String>) {
     let grant = a.grants.of(&a.who);
     let w = a.engine.desk.windows().unwrap().remove(0);
     let (procs, me) = (procs::Procs, procs::me());
-    let leave = Leave::new(&a.flow, &grant, a.flow.stops(), true);
+    let leave = Leave::new(&a.flow, &grant, Call::new(&a.flow, Arc::default()), true);
     let guard = Guard::new(leave, &procs, &me);
     let keys: Vec<Key> = std::iter::repeat_with(|| Key {
         sym: 'a' as u32,

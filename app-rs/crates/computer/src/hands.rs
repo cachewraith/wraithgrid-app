@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use wraithgrid_core::agent_tools::computer::Action;
 
 use crate::engine::Done;
-use crate::flow::Flow;
+use crate::flow::{Call, Flow};
 use crate::grants::Grant;
 use crate::policy::App;
 use crate::Painter;
@@ -71,8 +71,8 @@ impl Hands {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn run(&self, action: &Action, grant: &Grant, stops: u64) -> Result<Done, String> {
-        self.with(|d| d.run(action, grant, &self.flow, stops))
+    pub fn run(&self, action: &Action, grant: &Grant, call: Call) -> Result<Done, String> {
+        self.with(|d| d.run(action, grant, &self.flow, call))
     }
 
     /// Lets go of the desktop, once what runs has ended.
@@ -88,7 +88,7 @@ impl Hands {
     }
 
     #[cfg(not(target_os = "linux"))]
-    pub fn run(&self, _: &Action, _: &Grant, _: u64) -> Result<Done, String> {
+    pub fn run(&self, _: &Action, _: &Grant, _: Call) -> Result<Done, String> {
         Err(not_here())
     }
 

@@ -200,9 +200,9 @@ impl World {
 
     fn run(&mut self, tool: &str, args: serde_json::Value) -> Done {
         let grant = self.grants.of(&self.who);
-        let stops = self.flow.stops();
+        let call = Call::new(&self.flow, Arc::default());
         let action = parse(tool, &args).unwrap();
-        self.engine.run(&action, &grant, &self.flow, stops)
+        self.engine.run(&action, &grant, &self.flow, call)
     }
 
     fn ok(&mut self, tool: &str, args: serde_json::Value) -> String {
@@ -369,14 +369,15 @@ fn stop_and_the_user_end_an_action_in_the_middle() {
 #[test]
 fn an_action_asked_for_before_a_stop_does_not_begin_after_it() {
     let mut w = World::ready();
-    let (grant, stops) = (w.grants.of(&w.who), w.flow.stops());
+    let (grant, before) = (w.grants.of(&w.who), Call::new(&w.flow, Arc::default()));
     w.flow.stop();
     let a = parse("click", &json!({ "ref": "e1" })).unwrap();
-    let d = w.engine.run(&a, &grant, &w.flow, stops);
+    let d = w.engine.run(&a, &grant, &w.flow, before);
     assert_eq!(d.reply, ToolReply::fail(Halt::Stopped.why()));
     // Stop also ends the access itself.
     w.grants.end_all();
-    let d = w.engine.run(&a, &grant, &w.flow, w.flow.stops());
+    let after = Call::new(&w.flow, Arc::default());
+    let d = w.engine.run(&a, &grant, &w.flow, after);
     assert_eq!(d.reply, ToolReply::fail(Halt::Ended.why()));
     assert!(w.did().is_empty());
 }
@@ -439,4 +440,37 @@ fn old_refs_and_windows_are_told_not_guessed() {
         .no("click", json!({ "window": "w1", "at": "500,5" }))
         .contains("closed"));
     assert!(w.did().is_empty());
+}
+
+#[test]
+fn a_password_shown_as_plain_text_can_not_be_copied_out() {
+    let mut w = World::ready();
+    let menu = node("copy", "menu item", "Copy");
+    w.engine.desk.tree.nodes.push(menu);
+    let n = &mut w.engine.desk.tree.nodes[2];
+    (n.password, n.role, n.text) = (false, "text".into(), Some("hunter2".into()));
+    let t = w.ok("read", json!({ "window": "w1" }));
+    assert!(!t.contains("hunter2"), "{t}");
+    for (tool, args) in [
+        ("press", json!({ "window": "w1", "key": "Control+c" })),
+        ("click", json!({ "window": "w1", "at": "50,50" })),
+        (
+            "drag",
+            json!({ "window": "w1", "from": "11,11", "to": "29,11" }),
+        ),
+        ("click", json!({ "ref": "e3" })),
+        ("click", json!({ "ref": "e1", "double": true })),
+        ("click", json!({ "ref": "e5" })),
+        ("type", json!({ "ref": "e4", "text": "abc" })),
+    ] {
+        let e = w.no(tool, args.clone());
+        assert!(e.contains("plain text"), "{tool} {args}: {e}");
+    }
+    assert!(w.did().is_empty());
+    // Its buttons and fields still work, so the agent can hide it.
+    w.ok("click", json!({ "ref": "e1" }));
+    w.ok("type", json!({ "ref": "e2", "text": "Bo" }));
+    let n = &mut w.engine.desk.tree.nodes[2];
+    (n.password, n.role, n.text) = (true, "password text".into(), None);
+    w.ok("press", json!({ "window": "w1", "key": "Enter" }));
 }

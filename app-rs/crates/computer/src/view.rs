@@ -17,6 +17,8 @@ pub struct Node {
     /// "checked", "focused", "disabled"…
     pub states: Vec<&'static str>,
     pub password: bool,
+    /// A password field with something in it that isn't hidden: it could be copied.
+    pub shown: bool,
     pub editable: bool,
     /// Has an action of its own, or takes the keyboard.
     pub usable: bool,
@@ -74,6 +76,10 @@ pub fn is_masked(text: &str) -> bool {
 }
 
 impl Tree {
+    pub fn shows_a_password(&self) -> bool {
+        self.nodes.iter().any(|n| n.shown)
+    }
+
     /// The places a picture must not show, a little larger than the fields: a frame may be
     /// drawn between looking and taking it. Err when one has no place, or some may be missing.
     pub fn hidden(&self) -> Result<Vec<Rect>, String> {

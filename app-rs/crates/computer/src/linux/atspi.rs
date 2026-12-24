@@ -369,7 +369,13 @@ impl Walk<'_> {
         let ifaces: Vec<String> = a.call(r, ACCESSIBLE, "GetInterfaces", &())?;
         let has = |i: &str| ifaces.iter().any(|x| x == i);
         let id = format!("{}{}", r.0, r.1.as_str());
-        let mut name = a.text_prop(r, "Name");
+        let named = a.prop(r, ACCESSIBLE, "Name");
+        // It may have said that it takes a password.
+        let unsure = named.is_err();
+        let mut name = named
+            .ok()
+            .and_then(|v| String::try_from(v).ok())
+            .unwrap_or_default();
         let editable = has(EDITABLE) && (states.has(EDITABLE_STATE) || role == ROLE_PASSWORD);
         if editable && name.is_empty() {
             name = self.label(r);
@@ -387,7 +393,9 @@ impl Walk<'_> {
         // Known before its text is asked for: a password is not even read.
         let mut password = role == ROLE_PASSWORD
             || role_name == "password text"
-            || editable && (names_a_secret(&name) || names_a_secret(&hint));
+            || editable && (unsure || names_a_secret(&name) || names_a_secret(&hint));
+        let hides = role == ROLE_PASSWORD || role_name == "password text";
+        let shown = password && !hides && a.number(r, TEXT, "CharacterCount") > 0;
         let mut text = None;
         if !password && has(TEXT) {
             let n = a.number(r, TEXT, "CharacterCount").min(VALUE_MAX);
@@ -442,6 +450,7 @@ impl Walk<'_> {
                 text,
                 states: said,
                 password,
+                shown,
                 editable,
                 usable: usable || password,
                 at,

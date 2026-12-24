@@ -35,16 +35,22 @@ fn read(pid: u32, (_, tty, started): (u32, i32, u64)) -> Option<Process> {
         pid,
         started,
         exe: exe.map(|e| e.to_string_lossy().into_owned()),
-        args: args
-            .strip_suffix(b"\0")
-            .unwrap_or(&args)
-            .split(|b| *b == 0)
-            .skip(1)
-            .map(|a| String::from_utf8_lossy(a).into_owned())
-            .collect(),
+        args: arguments(&args),
         uid: std::fs::metadata(&dir).ok()?.uid(),
         tty,
     })
+}
+
+/// From `/proc/<pid>/cmdline`, without the program. Wine puts the Windows program there, while
+/// the program file is Wine's for all of them.
+fn arguments(cmdline: &[u8]) -> Vec<String> {
+    let all = cmdline.strip_suffix(b"\0").unwrap_or(cmdline);
+    let mut all = all
+        .split(|b| *b == 0)
+        .map(|a| String::from_utf8_lossy(a).into_owned());
+    let first = all.next().unwrap_or_default();
+    let windows = first.to_lowercase().ends_with(".exe");
+    windows.then_some(first).into_iter().chain(all).collect()
 }
 
 impl Processes for Procs {
@@ -87,6 +93,31 @@ pub fn me() -> Me {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_programs_are_told_apart() {
+        let args = |s: &str| arguments(s.as_bytes());
+        assert_eq!(args("/usr/bin/gedit\0a.txt\0"), ["a.txt"]);
+        assert_eq!(args("/usr/bin/gedit\0"), [""; 0]);
+        let app = |s: &str| {
+            let p = Process {
+                exe: Some("/usr/lib/wine/x86_64-unix/wine64-preloader".into()),
+                args: args(s),
+                uid: 1000,
+                pid: 5,
+                ..Process::default()
+            };
+            let me = Me {
+                uid: 1000,
+                ..Me::default()
+            };
+            crate::policy::judge(&p, &[], "", &me)
+        };
+        let (a, b) = (app("C:\\windows\\notepad.exe\0"), app("Z:\\x\\Tax.EXE\0"));
+        assert_eq!(a.as_ref().unwrap().name, "notepad");
+        assert_ne!(a.unwrap().id, b.unwrap().id);
+        assert!(app("C:\\KeePass\\KeePass.exe\0").is_err());
+    }
 
     #[test]
     fn a_name_with_brackets_does_not_shift_the_rest() {

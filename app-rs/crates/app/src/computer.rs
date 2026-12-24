@@ -3,10 +3,12 @@
 //! and done is the `computer` crate's and `shell/computer.rs`'s; this draws it.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_computer::flow::Flow;
 use wraithgrid_computer::grants::Who;
 use wraithgrid_computer::policy::{short_path, App as Program};
 
@@ -52,7 +54,8 @@ pub struct ComputerLine {
     pub question: Option<Question>,
     /// Names of the apps the chat may use now.
     pub apps: Vec<String>,
-    pub paused: bool,
+    /// Pause is for every chat at once: asked there, not kept here too.
+    flow: Arc<Flow>,
     shortcut: Option<&'static str>,
     now: Vec<String>,
     log: Vec<Entry>,
@@ -64,11 +67,14 @@ pub struct ComputerLine {
 }
 
 impl ComputerLine {
-    pub fn new(on: impl Fn(Said, &mut Window, &mut App) + 'static) -> ComputerLine {
+    pub fn new(
+        flow: Arc<Flow>,
+        on: impl Fn(Said, &mut Window, &mut App) + 'static,
+    ) -> ComputerLine {
         ComputerLine {
             question: None,
             apps: vec![],
-            paused: false,
+            flow,
             shortcut: None,
             now: vec![],
             log: vec![],
@@ -116,7 +122,6 @@ impl ComputerLine {
     pub fn over(&mut self, why: Ended, cx: &mut Context<Self>) {
         self.apps.clear();
         self.question = None;
-        self.paused = false;
         self.ended = Some(why);
         cx.notify();
     }
@@ -214,7 +219,7 @@ impl ComputerLine {
 
     fn words(&self) -> Option<String> {
         if let Some(now) = self.now.last() {
-            return Some(if self.paused {
+            return Some(if self.flow.is_paused() {
                 format!("Paused before: {now}")
             } else {
                 format!("{now}…")
@@ -227,7 +232,7 @@ impl ComputerLine {
             return None;
         }
         let apps = self.apps.join(", ");
-        if self.paused {
+        if self.flow.is_paused() {
             return Some(format!(
                 "Paused. This chat’s agent can’t use {apps} until you resume."
             ));
@@ -279,7 +284,7 @@ impl Render for ComputerLine {
                 .text_size(px(12.5))
                 .text_color(p.mu)
                 .map(|d| {
-                    if busy && !self.paused {
+                    if busy && !self.flow.is_paused() {
                         d.child(crate::motion::orbit(
                             "computer-now",
                             12.,
@@ -309,10 +314,10 @@ impl Render for ComputerLine {
                             })),
                     )
                 })
-                .when(live && self.paused, |d| {
+                .when(live && self.flow.is_paused(), |d| {
                     d.child(self.button("computer-resume", "Resume", Said::Resume, cx))
                 })
-                .when(live && !self.paused, |d| {
+                .when(live && !self.flow.is_paused(), |d| {
                     d.child(self.button("computer-pause", "Pause", Said::Pause, cx))
                 })
                 .when(live, |d| {

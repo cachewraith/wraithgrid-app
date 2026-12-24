@@ -15,7 +15,7 @@ pub struct Process {
     pub started: u64,
     /// The program file; None when the system won't say (another user's process).
     pub exe: Option<String>,
-    /// Its arguments, without the program itself.
+    /// Its arguments, without the program itself; with it for a Windows one, which Wine runs.
     pub args: Vec<String>,
     pub uid: u32,
     /// Its controlling terminal, 0 for none.
@@ -103,8 +103,11 @@ const PASSWORDS: &[&str] = &[
     "gnome-authenticator",
     "gnome-keyring",
     "gnome-passwordsafe",
+    "gopass-ui",
+    "gopassui",
     "gorilla",
     "gpa",
+    "gpass",
     "keepass",
     "keepass2",
     "keepassx",
@@ -123,11 +126,17 @@ const PASSWORDS: &[&str] = &[
     "nordpass",
     "otpclient",
     "padloc",
+    "pasaffe",
+    "passbolt",
     "passky",
     "proton-pass",
     "protonpass",
+    "psono",
+    "pwsafe",
     "qtpass",
+    "revelation",
     "roboform",
+    "safeincloud",
     "seahorse",
     "secrets",
     "strongbox",
@@ -416,6 +425,15 @@ fn named(name: &str) -> Option<Never> {
         .map(|(_, why)| *why)
 }
 
+/// A program or window by what it is called: a password manager nobody listed says so mostly.
+fn called(name: &str) -> Option<Never> {
+    let says = ["password", "passwd", "keyring", "keychain"];
+    named(name).or_else(|| {
+        let it = says.iter().any(|w| name.contains(w));
+        it.then_some(Never::PasswordManager)
+    })
+}
+
 fn runs_another(exe: &str) -> bool {
     listed(&base(exe), RUNNERS)
 }
@@ -482,7 +500,7 @@ pub fn judge(p: &Process, below: &[Process], class: &str, me: &Me) -> Result<App
     if !me.exe.is_empty() && exe == me.exe {
         return Err(Never::Wraithgrid);
     }
-    if let Some(why) = named(&base(exe)) {
+    if let Some(why) = called(&base(exe)) {
         return Err(why);
     }
     let mut id = exe.to_string();
@@ -510,7 +528,7 @@ pub fn judge(p: &Process, below: &[Process], class: &str, me: &Me) -> Result<App
                 return Err(why);
             }
         }
-        if let Some(why) = script(p).as_deref().and_then(named) {
+        if let Some(why) = script(p).as_deref().and_then(called) {
             return Err(why);
         }
         for a in &p.args {
@@ -519,11 +537,11 @@ pub fn judge(p: &Process, below: &[Process], class: &str, me: &Me) -> Result<App
         }
     }
     for word in class.split('\0').filter(|w| !w.is_empty()) {
-        if let Some(why) = named(&base(word)) {
+        if let Some(why) = called(&base(word)) {
             return Err(why);
         }
         // `org.keepassxc.KeePassXC`
-        if let Some(why) = word.rsplit('.').next().and_then(|w| named(&base(w))) {
+        if let Some(why) = word.rsplit('.').next().and_then(|w| called(&base(w))) {
             return Err(why);
         }
     }
@@ -602,6 +620,11 @@ mod tests {
             ("/tmp/.mount_BitwarX/bitwarden-app", Never::PasswordManager),
             ("/usr/bin/kwalletmanager5", Never::PasswordManager),
             ("/usr/bin/seahorse", Never::PasswordManager),
+            ("/usr/bin/revelation", Never::PasswordManager),
+            ("/usr/bin/pwsafe", Never::PasswordManager),
+            ("/usr/bin/pasaffe", Never::PasswordManager),
+            ("/usr/bin/password-gorilla", Never::PasswordManager),
+            ("/opt/x/MyPasswords", Never::PasswordManager),
             ("/usr/bin/gnome-control-center", Never::Security),
             ("/usr/bin/systemsettings", Never::Security),
             (

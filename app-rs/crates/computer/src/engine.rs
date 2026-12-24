@@ -10,7 +10,7 @@ use wraithgrid_core::agent_tools::computer::{keysym, Action, At, Button, Key, Ta
 use wraithgrid_core::agent_tools::picture::picture;
 use wraithgrid_core::agent_tools::ToolReply;
 
-use crate::flow::{Flow, Leave, IDLE, TURN_WAIT};
+use crate::flow::{Call, Flow, Leave, IDLE, TURN_WAIT};
 use crate::grants::Grant;
 use crate::guard::Guard;
 use crate::policy::{judge_pid, program, App, Me, Never, Processes};
@@ -58,6 +58,9 @@ pub struct Done {
 
 /// A window, and the app the user can allow for it.
 type Judged = (Window, Result<App, Never>);
+const SHOWN: &str = "Refused: the window shows a password as plain text, which keys, the mouse \
+    or a menu could copy. Use its buttons and fields by their refs, or ask the user to hide it.";
+
 type Outcome = Result<(String, ToolReply), String>;
 
 impl<D: Desktop> Engine<D> {
@@ -235,17 +238,26 @@ impl<D: Desktop> Engine<D> {
                 self.secret.insert(n.id.clone());
             } else if self.secret.contains(&n.id) {
                 n.password = true;
-                n.text = None;
+                n.shown = n.text.take().is_some();
             }
         }
         Ok(t)
     }
 
-    /// Does the action. `grant` is the chat's, `stops` the flow's count when the agent asked.
-    pub fn run(&mut self, action: &Action, grant: &Grant, flow: &Flow, stops: u64) -> Done {
+    /// Refuses what could copy a password that the window shows as plain text: from there it could
+    /// be pasted where the agent reads it.
+    fn no_copy(&mut self, w: &Window, guard: &Guard) -> Result<(), String> {
+        if self.tree(w, guard)?.shows_a_password() {
+            return Err(SHOWN.into());
+        }
+        Ok(())
+    }
+
+    /// Does the action. `grant` is the chat's.
+    pub fn run(&mut self, action: &Action, grant: &Grant, flow: &Flow, call: Call) -> Done {
         let (procs, me) = (self.procs.clone(), self.me.clone());
         let input = action.is_input();
-        let mut leave = Leave::new(flow, grant, stops, input);
+        let mut leave = Leave::new(flow, grant, call, input);
         let r = match leave.wait_turn(self.idle, self.turn) {
             Err(h) => Err(h.why().to_string()),
             Ok(()) => {
@@ -285,6 +297,7 @@ impl<D: Desktop> Engine<D> {
                 Target::Place(n, at) => {
                     let w = self.checked(*n, guard)?;
                     let at = self.pixel(&w, *n, *at)?;
+                    self.no_copy(&w, guard)?;
                     self.click_at(&w, at, *button, *double, guard)?;
                     let app = guard.app();
                     self.after(format!("Clicked at {},{} in {app}", at.0, at.1), guard)
@@ -297,6 +310,7 @@ impl<D: Desktop> Engine<D> {
             } => self.type_into(*into, text, *replace, guard),
             Action::Press { window, key } => {
                 let w = self.checked(*window, guard)?;
+                self.no_copy(&w, guard)?;
                 self.desk.activate(&w, guard)?;
                 self.desk.keys(&w, std::slice::from_ref(key), guard).1?;
                 let app = guard.app();
@@ -325,6 +339,7 @@ impl<D: Desktop> Engine<D> {
                     self.pixel(&w, *window, *from)?,
                     self.pixel(&w, *window, *to)?,
                 );
+                self.no_copy(&w, guard)?;
                 self.desk.activate(&w, guard)?;
                 self.desk.pointer(&w, &drag(a, b), guard)?;
                 let app = guard.app();
@@ -444,7 +459,8 @@ impl<D: Desktop> Engine<D> {
     }
 
     /// An element of the last reading, with its window, when it is still what it was.
-    fn element(&mut self, e: u64, guard: &Guard) -> Result<(Window, u32, Node), String> {
+    /// Also whether its window shows a password.
+    fn element(&mut self, e: u64, guard: &Guard) -> Result<(Window, bool, Node), String> {
         let known = self
             .elements
             .get(&e)
@@ -452,6 +468,7 @@ impl<D: Desktop> Engine<D> {
         let (n, id, role) = (known.window, known.node.id.clone(), known.node.role.clone());
         let w = self.checked(n, guard)?;
         let tree = self.tree(&w, guard)?;
+        let shown = tree.shows_a_password();
         let node = tree
             .nodes
             .into_iter()
@@ -461,7 +478,7 @@ impl<D: Desktop> Engine<D> {
         if node.states.contains(&"disabled") {
             return Err(format!("{} is disabled now.", called(&node)));
         }
-        Ok((w, n, node))
+        Ok((w, shown, node))
     }
 
     fn click_at(
@@ -481,13 +498,20 @@ impl<D: Desktop> Engine<D> {
     }
 
     fn click_element(&mut self, e: u64, button: Button, double: bool, guard: &Guard) -> Outcome {
-        let (w, _, node) = self.element(e, guard)?;
+        let (w, shown, node) = self.element(e, guard)?;
+        // Taking the keyboard selects a field's text, and with it copies it on X11.
+        if shown && (node.shown || node.role.contains("menu")) {
+            return Err(SHOWN.into());
+        }
         let what = called(&node);
         // Asked of the element itself where it can be: that can't land anywhere else.
         let plain = button == Button::Left && !double;
         let ask = if node.editable { Ask::Focus } else { Ask::Act };
         let done = plain && self.desk.element(&w, &node.id, &ask, guard)?;
         if !done {
+            if shown {
+                return Err(SHOWN.into());
+            }
             let at = node
                 .at
                 .filter(|r| r.within(w.at.w, w.at.h).as_ref() == Some(r));
@@ -501,7 +525,7 @@ impl<D: Desktop> Engine<D> {
     }
 
     fn type_into(&mut self, e: u64, text: &str, replace: bool, guard: &Guard) -> Outcome {
-        let (w, _, node) = self.element(e, guard)?;
+        let (w, shown, node) = self.element(e, guard)?;
         let (what, app) = (called(&node), guard.app());
         if !node.editable && !node.usable {
             return Err(format!("{what} takes no text."));
@@ -520,6 +544,9 @@ impl<D: Desktop> Engine<D> {
             return Err(format!(
                 "{what} doesn't let its text be replaced. Select it with Control+a, then type."
             ));
+        }
+        if shown {
+            return Err(SHOWN.into());
         }
         if !self.desk.element(&w, &node.id, &Ask::Focus, guard)? {
             return Err(format!("{what} doesn't take the keyboard. Click it first."));

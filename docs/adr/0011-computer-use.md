@@ -43,7 +43,8 @@ connection hears the stop shortcut (Ctrl+Alt+Esc, or the next free one; with non
 doesn't start), the user's own mouse and keyboard (XInput raw events not from XTEST), and keeps the
 sign on the screen; without the sign nothing is done. After the user's hand an action breaks off and
 the next waits for 3 s of quiet. Another program's XTEST input counts as the user's, unless it is
-mixed into a step of ours.
+mixed into a step of ours. An action also ends with the turn that asked for it (the chat's own Stop)
+and after 110 s, before the host tells the agent that it failed.
 
 ## Password fields
 
@@ -52,6 +53,10 @@ app shows it as plain text, and they are black in pictures; an agent can type in
 every password field has a place; an app without AT-SPI is therefore not usable. We don't switch
 accessibility on for the desktop, so Qt and Chromium apps may describe nothing until the user does.
 What an app draws without saying it is a password can't be known.
+
+While a window shows a password as plain text, keys, the mouse and menus are refused in it: they
+could copy it to where the agent reads. The clipboard itself is not guarded: an agent that pastes
+into an allowed app reads what the user copied last, and an app's own "copy password" button works.
 
 ## Wayland
 

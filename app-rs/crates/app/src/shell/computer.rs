@@ -4,6 +4,7 @@
 //! is kept here only, and ends with the chat, a switch of account, or Stop.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use futures::StreamExt as _;
 use gpui_kit::*;
 use wraithgrid_chat::{ChatStatus, ItemLevel};
 use wraithgrid_computer::engine::{doing, Done};
-use wraithgrid_computer::flow::Halt;
+use wraithgrid_computer::flow::{Call, Halt};
 use wraithgrid_computer::grants::{Grants, Who};
 use wraithgrid_computer::hands::Hands;
 use wraithgrid_computer::policy::App as Program;
@@ -43,6 +44,8 @@ pub(super) struct Computer {
     grants: Grants,
     /// By pane.
     lines: HashMap<String, Entity<ComputerLine>>,
+    /// By pane: set when the turn that made the calls so far ends.
+    turns: HashMap<String, Arc<AtomicBool>>,
     _stops: Task<()>,
 }
 
@@ -75,6 +78,7 @@ impl Shell {
                 hands: Arc::new(Hands::new(Arc::new(crate::computer::paint_sign), on_stop)),
                 grants: Grants::default(),
                 lines: HashMap::new(),
+                turns: HashMap::new(),
                 _stops: cx.spawn(async move |this, cx| {
                     while rx.next().await.is_some() {
                         let _ = this.update(cx, |this, cx| this.computer_stopped(cx));
@@ -102,7 +106,9 @@ impl Shell {
             return Ok(self.computer_ask(who, name, line, cx));
         }
         let c = self.computer(cx);
-        let (hands, grant, stops) = (c.hands.clone(), c.grants.of(&who), c.hands.flow.stops());
+        let over = c.turns.entry(pane.id.clone()).or_default().clone();
+        let call = Call::new(&c.hands.flow, over);
+        let (hands, grant) = (c.hands.clone(), c.grants.of(&who));
         // Between two actions a stop leaves nothing to end: this is where the agent hears of it.
         if grant.apps.is_empty() && action != Action::Apps {
             return Err(line.read(cx).ended().unwrap_or(NONE).into());
@@ -110,7 +116,7 @@ impl Shell {
         let what = doing(&action);
         line.update(cx, |l, cx| l.begin(what.clone(), cx));
         Ok(cx.spawn(async move |this, cx| {
-            let done = apart(move || hands.run(&action, &grant, stops)).await;
+            let done = apart(move || hands.run(&action, &grant, call)).await;
             let done = match done {
                 Ok(Ok(d)) => d,
                 Ok(Err(e)) => Done {
@@ -149,6 +155,7 @@ impl Shell {
                 Ok(Err(e)) => Err(e),
                 Err(_) => Err("Computer use broke off. Try again.".into()),
             };
+            let shown = matches!(asked, Ok(Some(_)));
             let reply = match asked {
                 Err(e) => Err(e),
                 Ok(None) => Ok("This chat may use it already. See apps for its windows."),
@@ -173,7 +180,10 @@ impl Shell {
             };
             let _ = this.update(cx, |this, cx| {
                 line.update(cx, |l, cx| {
-                    l.question = None;
+                    // Another call's question stays.
+                    if shown {
+                        l.question = None;
+                    }
                     let (said, failed) = match &reply {
                         Ok(_) => (what.clone(), false),
                         Err(e) => (format!("{what}: {e}"), true),
@@ -256,10 +266,7 @@ impl Shell {
                 let c = self.computer(cx);
                 c.hands.flow.pause(on);
                 for l in c.lines.values() {
-                    l.update(cx, |l, cx| {
-                        l.paused = on;
-                        cx.notify();
-                    });
+                    l.update(cx, |_, cx| cx.notify());
                 }
             }
             Said::Stop => {
@@ -281,7 +288,7 @@ impl Shell {
                 if ended.contains(id) || l.question.is_some() || l.is_busy() {
                     l.over(STOPPED, cx);
                 }
-                l.paused = false;
+                cx.notify();
             });
         }
         self.computer_rest(cx);
@@ -319,6 +326,10 @@ impl Shell {
     /// Lets go of the desktop and the stop shortcut when no chat may use an app or is asking to.
     fn computer_rest(&mut self, cx: &mut Context<Self>) {
         let Some(c) = &self.computer else { return };
+        if c.grants.is_empty() {
+            // Nothing is left that a pause could hold.
+            c.hands.flow.pause(false);
+        }
         let wanted = |l: &Entity<ComputerLine>| {
             let l = l.read(cx);
             l.question.is_some() || l.is_busy()
@@ -340,9 +351,26 @@ impl Shell {
         self.computer_rest(cx);
     }
 
+    /// The chat's turn ended, or the user stopped it: what it asked for and has not happened yet
+    /// doesn't any more.
+    pub(super) fn computer_idle(&mut self, pane_id: &str, cx: &mut Context<Self>) {
+        let turn = self.computer.as_mut().and_then(|c| c.turns.remove(pane_id));
+        if let Some(over) = turn {
+            over.store(true, Ordering::SeqCst);
+        }
+        if let Some(line) = self.computer.as_ref().and_then(|c| c.lines.get(pane_id)) {
+            // Dropped, so whoever still waits for the answer is told.
+            line.update(cx, |l, cx| {
+                l.question = None;
+                cx.notify();
+            });
+        }
+        self.computer_note(pane_id, cx);
+    }
+
     /// Writes what was done since the last time into the chat, so it is there after the line is
     /// gone. At the end of a turn: between two steps it would tear the turn apart.
-    pub(super) fn computer_note(&mut self, pane_id: &str, cx: &mut Context<Self>) {
+    fn computer_note(&mut self, pane_id: &str, cx: &mut Context<Self>) {
         let line = self.computer.as_ref().and_then(|c| c.lines.get(pane_id));
         let (Some(line), Some(chat)) = (line.cloned(), self.chats.get(pane_id).cloned()) else {
             return;
@@ -363,8 +391,8 @@ impl Shell {
                 let _ = shell.update(cx, |s, cx| s.computer_said(&id, said, cx));
             });
         };
-        let line = cx.new(|_| ComputerLine::new(on));
         let c = self.computer(cx);
+        let line = cx.new(|_| ComputerLine::new(c.hands.flow.clone(), on));
         c.lines.insert(pane_id.to_string(), line.clone());
         self.show_computer_line(pane_id, cx);
         line
