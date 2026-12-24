@@ -5,6 +5,7 @@
 //! adapter must still write the same lines, and what it shows is checked per step.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::path::Path;
 
 use serde_json::Value;
 use wraithgrid_chat::{
@@ -96,10 +97,48 @@ fn options(said: &str) -> ArgsOptions {
     }
 }
 
-/// Plays a recording: an answer follows the step it belongs to.
+/// Plays a recording: as it is, then with the adapter saved and read back after every line and
+/// everything the user did (ADR 0006), which must show the same.
 fn replay(cli: &str, recording: &str) -> Vec<Step> {
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().canonicalize().unwrap();
+    let steps = replay_with(cli, recording, &work, |a| a);
+    let again = replay_with(cli, recording, &work, |a| {
+        let saved: Value = serde_json::from_str(&a.save().to_string()).unwrap();
+        let mut b = chat_adapter_for(cli).unwrap();
+        assert!(!b.restore(&Value::Null));
+        assert!(b.restore(&saved), "{saved}");
+        b
+    });
+    let shown = |steps: &[Step]| -> Vec<String> {
+        let events = steps.iter().flat_map(|s| &s.events);
+        events.map(|e| timeless(e.clone())).collect()
+    };
+    assert_eq!(shown(&steps), shown(&again));
+    steps
+}
+
+/// Without how long it took and the random part of its ids.
+fn timeless(mut e: ChatEvent) -> String {
+    if let ChatEvent::TurnEnd { duration_ms, .. } = &mut e {
+        *duration_ms = None;
+    }
+    let mut v = serde_json::to_value(&e).unwrap();
+    for key in ["id", "reqId"] {
+        if let Some(id) = v[key].as_str().and_then(|id| id.rsplit_once('-')) {
+            v[key] = id.1.into();
+        }
+    }
+    v.to_string()
+}
+
+/// An answer follows the step it belongs to.
+fn replay_with(
+    cli: &str,
+    recording: &str,
+    work: &Path,
+    each: impl Fn(Box<dyn ChatAdapter>) -> Box<dyn ChatAdapter>,
+) -> Vec<Step> {
     let mut steps: Vec<Step> = Vec::new();
     let mut a: Box<dyn ChatAdapter> = chat_adapter_for(cli).unwrap();
     let mut written: VecDeque<Value> = VecDeque::new();
@@ -146,7 +185,7 @@ fn replay(cli: &str, recording: &str) -> Vec<Step> {
                         assert!(written.is_empty(), "left over: {written:?}");
                         a = chat_adapter_for(cli).unwrap();
                         a.args(&options(with));
-                        a.prepare(&work, &mut BTreeMap::new());
+                        a.prepare(work, &mut BTreeMap::new());
                         written.extend(a.hello());
                     }
                     "say" => write(&mut written, a.user(with, &[])),
@@ -176,6 +215,7 @@ fn replay(cli: &str, recording: &str) -> Vec<Step> {
                 }
             }
         }
+        a = each(a);
     }
     assert!(written.is_empty(), "left over: {written:?}");
     steps

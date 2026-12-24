@@ -4,8 +4,9 @@
 //! for new ones, only while the GUI has command-line access turned on.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -13,6 +14,8 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::chat_frames::{is_chat_frame, CHATS_PROTOCOL};
+use crate::chats::Chats;
 use crate::protocol::{self, ClientFrame, PaneState, Role};
 use crate::pty::{self, Pty, PtyEvent};
 use crate::screen::Screen;
@@ -42,6 +45,8 @@ pub struct Config {
     pub token: String,
     pub app_version: String,
     pub pid: u32,
+    /// Where a chat's output goes once it outgrows memory (ADR 0006).
+    pub chat_logs: PathBuf,
     pub log: fn(&str),
     /// Called once the host should exit (idle, or a `shutdown` with `exit`).
     pub on_exit: Box<dyn Fn() + Send + Sync>,
@@ -50,6 +55,7 @@ pub struct Config {
 struct ClientState {
     authed: bool,
     role: Role,
+    protocol: i64,
     attached: HashSet<String>,
     out: mpsc::UnboundedSender<String>,
     backlog: Arc<AtomicUsize>,
@@ -121,15 +127,35 @@ pub struct Host {
     cfg: Config,
     state: Mutex<State>,
     events: mpsc::Sender<PtyEvent>,
+    chats: Arc<Chats>,
 }
 
 impl Host {
     pub fn new(cfg: Config) -> Arc<Self> {
         let (events, mut rx) = mpsc::channel(crate::pty::EVENT_QUEUE);
-        let host = Arc::new(Self {
-            cfg,
-            state: Mutex::new(State::default()),
-            events,
+        let rt = tokio::runtime::Handle::current();
+        let host = Arc::new_cyclic(|me: &Weak<Self>| {
+            let (to, idle) = (me.clone(), me.clone());
+            Self {
+                chats: Chats::new(
+                    cfg.chat_logs.clone(),
+                    Box::new(move |client, frame| {
+                        if let Some(h) = to.upgrade() {
+                            h.send(client, frame);
+                        }
+                    }),
+                    Box::new(move || {
+                        // From a chat's own thread, which is not one of the runtime's.
+                        let _rt = rt.enter();
+                        if let Some(h) = idle.upgrade() {
+                            h.check_idle();
+                        }
+                    }),
+                ),
+                cfg,
+                state: Mutex::new(State::default()),
+                events,
+            }
         });
         let h = Arc::clone(&host);
         tokio::spawn(async move {
@@ -179,6 +205,7 @@ impl Host {
                 ClientState {
                     authed: false,
                     role: Role::Gui,
+                    protocol: 0,
                     attached: HashSet::new(),
                     out,
                     backlog: Arc::clone(&backlog),
@@ -296,6 +323,7 @@ impl Host {
             }
         }
         drop(s);
+        self.chats.disconnected(id);
         self.check_idle();
     }
 
@@ -311,6 +339,9 @@ impl Host {
 
     /// Handles one frame; false drops the client.
     async fn handle(self: Arc<Self>, client: u64, raw: Value) -> bool {
+        if is_chat_frame(&raw) {
+            return self.chat_frame(client, &raw);
+        }
         let Some(f) = protocol::parse_client_frame(&raw) else {
             self.log("client dropped: invalid frame");
             return false;
@@ -323,7 +354,12 @@ impl Host {
             }
         };
         if !authed {
-            let ClientFrame::Hello { token, role, .. } = &f else {
+            let ClientFrame::Hello {
+                protocol,
+                token,
+                role,
+            } = &f
+            else {
                 self.send(client, &protocol::refused("bad token"));
                 return false;
             };
@@ -341,6 +377,7 @@ impl Host {
             if let Some(c) = s.clients.get_mut(&client) {
                 c.authed = true;
                 c.role = *role;
+                c.protocol = *protocol;
                 c.send(&protocol::welcome(&self.cfg.app_version, self.cfg.pid));
             }
             return true;
@@ -440,6 +477,30 @@ impl Host {
             }
         }
         true
+    }
+
+    /// Chats are the window's alone (ADR 0006); false drops the client.
+    fn chat_frame(self: &Arc<Self>, client: u64, raw: &Value) -> bool {
+        let known = self.lock().clients.get(&client).map(|c| (c.authed, c.role));
+        match known {
+            Some((true, Role::Gui)) => {}
+            Some((true, Role::Cli)) => {
+                if let Some(id) = raw.get("id").and_then(Value::as_u64) {
+                    self.reply(client, id, protocol::err(GUI_ONLY));
+                }
+                return true;
+            }
+            _ => {
+                self.send(client, &protocol::refused("bad token"));
+                return false;
+            }
+        }
+        let ok = self.chats.handle(client, raw);
+        if !ok {
+            self.log("client dropped: invalid chat frame");
+        }
+        self.check_idle();
+        ok
     }
 
     async fn request(self: Arc<Self>, client: u64, f: ClientFrame) -> Option<Value> {
@@ -546,6 +607,7 @@ impl Host {
                 None
             }
             ClientFrame::List { .. } => {
+                let chats = self.chats.list();
                 let mut s = self.lock();
                 let now = Instant::now();
                 let mut panes = Vec::new();
@@ -558,7 +620,17 @@ impl Host {
                         "state": state.as_str(),
                     }));
                 }
-                Some(json!({ "ok": true, "panes": panes }))
+                // A window from before chats lived here would replace a host with no panes: to it
+                // they are panes (its question and its count are then right).
+                if s.clients
+                    .get(&client)
+                    .is_some_and(|c| c.protocol < CHATS_PROTOCOL)
+                {
+                    panes.extend(chats.iter().filter(|c| c["exited"] == false).map(|c| {
+                        json!({ "paneId": c["paneId"], "pid": c["pid"], "exit": null, "state": "running" })
+                    }));
+                }
+                Some(json!({ "ok": true, "panes": panes, "chats": chats }))
             }
             ClientFrame::Read { pane_id, lines, .. } => {
                 let mut s = self.lock();
@@ -662,6 +734,7 @@ impl Host {
                     (self.cfg.on_exit)();
                 } else {
                     self.lock().stopping = false;
+                    self.chats.resume();
                 }
                 None
             }
@@ -712,8 +785,10 @@ impl Host {
         }
     }
 
-    /// Stops every pane (signal, quit, shutdown).
+    /// Stops every pane and chat, with all they started (signal, quit, shutdown).
     pub async fn stop_all(&self) {
+        let chats = Arc::clone(&self.chats);
+        let chats = tokio::task::spawn_blocking(move || chats.stop_all());
         let ptys: Vec<Pty> = {
             let mut s = self.lock();
             s.stopping = true;
@@ -724,6 +799,7 @@ impl Host {
         for k in kills {
             let _ = k.await;
         }
+        let _ = chats.await;
     }
 
     fn on_data(&self, pane_id: &str, gen: u64, data: &str) {
@@ -856,11 +932,13 @@ impl Host {
         false
     }
 
-    /// No pane and no client for ten minutes: the host exits.
+    /// No pane, no chat and no client for ten minutes: the host exits. A chat that ended while no
+    /// window was open still counts: its last lines are only here.
     fn check_idle(self: &Arc<Self>) {
+        let chats = !self.chats.is_empty();
         let mut s = self.lock();
         s.idle_gen += 1;
-        if !(s.clients.is_empty() && s.ptys.is_empty()) {
+        if chats || !(s.clients.is_empty() && s.ptys.is_empty()) {
             return;
         }
         let gen = s.idle_gen;
@@ -869,6 +947,9 @@ impl Host {
         tokio::spawn(async move {
             tokio::time::sleep(IDLE_EXIT).await;
             let Some(h) = weak.upgrade() else { return };
+            if !h.chats.is_empty() {
+                return;
+            }
             let s = h.lock();
             if s.idle_gen == gen && s.clients.is_empty() && s.ptys.is_empty() {
                 drop(s);

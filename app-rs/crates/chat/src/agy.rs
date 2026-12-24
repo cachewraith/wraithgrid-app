@@ -8,10 +8,12 @@
 //! it, SIGINT is ignored: its process is ended) and can't switch model or mode: the view
 //! restarts it for those, resuming by `--conversation <id>` (the `controls` event says so).
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::adapter::{ArgsOptions, ChatAdapter, Decoded, ListModels};
@@ -193,10 +195,11 @@ pub fn usage_of(u: &Value, model: Option<&str>) -> Option<TurnUsage> {
 }
 
 /// A tool step that ended.
+#[derive(Serialize, Deserialize)]
 struct Ended {
     id: String,
     /// The permission it needs, as `denied_actions` names it.
-    action: &'static str,
+    action: Cow<'static, str>,
     /// Neither output nor error.
     silent: bool,
     kind: ToolKind,
@@ -204,6 +207,8 @@ struct Ended {
 }
 
 /// The agy adapter for one process.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 pub struct AgyAdapter {
     /// Step ids are this process's own: a view can hold several processes' turns.
     run: String,
@@ -283,7 +288,7 @@ impl AgyAdapter {
                     if let Some(action) = action {
                         self.batch.push(Ended {
                             id: id.clone(),
-                            action,
+                            action: action.into(),
                             silent: state == "DONE" && output.is_empty(),
                             kind: d.kind,
                             target: d.subtitle.clone(),
@@ -567,5 +572,13 @@ impl ChatAdapter for AgyAdapter {
             args: vec!["models".into()],
             parse: parse_agy_models,
         })
+    }
+
+    fn save(&self) -> Value {
+        serde_json::to_value(self).unwrap_or_default()
+    }
+
+    fn restore(&mut self, saved: &Value) -> bool {
+        Self::deserialize(saved).map(|a| *self = a).is_ok()
     }
 }

@@ -4,7 +4,7 @@
 > [`react-reference-2.16`](https://github.com/cachewraith/wraithgrid-app/tree/react-reference-2.16).
 
 - Status: **Accepted** (2026-10-21). Supersedes the 2026-10-05 decision "keep the claude TUI
-  in panes, no chat renderer".
+  in panes, no chat renderer". Where the CLI runs (decision 2) is replaced by ADR 0006.
 
 ## Context
 

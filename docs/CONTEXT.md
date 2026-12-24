@@ -81,6 +81,8 @@ static C runtime).
 - `crates/bots` (#288): `Messenger` per service, `Desk` for the window (`shell/bots.rs`), `Book` on disk (`<userData>/bots/`); debug builds take
   `WRAITHGRID_TELEGRAM_API` / `WRAITHGRID_SLACK_API` on loopback
 - `crates/computer` (ADR 0010, #289): computer-use rules, X11 and AT-SPI; window side in `shell/computer.rs`. Its tests start their own display
+- Chat CLIs are children of `wraithgrid-host` (ADR 0006, #285; protocol 2): it stores numbered lines, only the app reads them (`chat_view/hosted.rs`);
+  an adapter needs `save`/`restore`; user input is saved before it is sent; `catching_up()` counts as busy
 - Event jobs (#284): `schedule/src/events`, `git/src/events.rs`, `shell/events.rs`; state in `<userData>/schedule-events.json` (0600, holds webhook secrets)
 - `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
@@ -101,7 +103,7 @@ static C runtime).
   stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, fake-codex (device sign-in), raw-keys)
 - `build/`: app icon (`icon.png`, used by tray.rs and the packages). `docs/`: `WHATS-NEW.md` (user notes; bundled in the app; release body), `THEMES.md`,
   `PROVIDER-LOGOS.md`, `REQUIREMENTS.md`, `adr/` (0001 host, 0002 chat, 0003 preview, 0004 Rust
-  host, 0005 GPUI, 0007 plugins: proposed, 0008 agent tools, 0009 team coordinator, 0010 computer use), `TODO.md`, `DECISIONS.md`
+  host, 0005 GPUI, 0006 chats in the host, 0007 plugins: proposed, 0008 agent tools, 0009 team coordinator, 0010 computer use), `TODO.md`, `DECISIONS.md`
 - `.claude/agents/`: wraithgrid-engineer (build), wraithgrid-reviewer (review), wraithgrid-bug-hunter
 
 ## Conventions

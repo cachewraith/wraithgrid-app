@@ -2,6 +2,7 @@
 
 ## 2026-12-24
 
+- [host] Chats run in the background host and go on when the window closes or the app quits; approvals wait; host protocol 2 (#285) (files: host-rs/src/*, core/host/*, chat/session.rs, chat_view/hosted.rs, shell/tray.rs, ADR 0006)
 - [computer] Experimental: agents can use a desktop app the user allows, on Linux with X11; off by default (#289) (files: crates/computer, shell/computer.rs, core/agent_tools/computer.rs, ADR 0010)
 - [bots] Reach your agents from Telegram and Slack: Settings → Bots, allow list, account switch, files (#288) (files: crates/bots, shell/bots.rs, bots_row.rs)
 - [team] A team can have a coordinator that hands out tasks, collects results and never merges by itself (#282) (files: crates/team, shell/coordinator.rs, core/agent_tools/team.rs, team_section.rs, ADR 0009)

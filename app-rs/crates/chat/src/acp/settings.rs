@@ -5,12 +5,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::json::{get, objects, s};
 use crate::types::{is_valid_model, ChatEvent, ChatMode, ChatModel, NoticeLevel, CHAT_EFFORTS};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 enum Kind {
     Model,
     Effort,
@@ -24,7 +25,7 @@ enum Kind {
 const ORDER: [Kind; 4] = [Kind::Model, Kind::Effort, Kind::AllowAll, Kind::Mode];
 
 /// How it is set.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum Via {
     /// `session/set_config_option` with this id.
     Option(String),
@@ -33,7 +34,7 @@ enum Via {
 }
 
 /// One setting as the agent has it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Pick {
     via: Via,
     current: String,
@@ -48,13 +49,13 @@ impl Pick {
 }
 
 /// A request that sets something.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
     kind: Kind,
     value: String,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct Settings {
     picks: HashMap<Kind, Pick>,
     model: Option<String>,
@@ -68,6 +69,7 @@ pub struct Settings {
     tried: HashSet<Kind>,
     waiting: bool,
     /// The CLI, for notices.
+    #[serde(skip)]
     label: &'static str,
     /// The session is open: until then the agent tells how it starts, not what changed.
     opened: bool,
@@ -75,7 +77,7 @@ pub struct Settings {
 }
 
 /// [`ChatMode`] has no default of its own.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 struct ChatModeOrDefault(ChatMode);
 
 impl Default for ChatModeOrDefault {
@@ -115,6 +117,11 @@ impl Settings {
             }),
             ..Settings::default()
         }
+    }
+
+    /// After reading them back: the name isn't saved.
+    pub fn of_cli(&mut self, label: &'static str) {
+        self.label = label;
     }
 
     pub fn mode(&self) -> ChatMode {

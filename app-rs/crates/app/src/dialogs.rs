@@ -2456,18 +2456,49 @@ pub enum QuitEvent {
 /// "N agents are running": keep them, stop them and quit, or cancel (`chooseOnClose`).
 pub struct QuitDialog {
     live: usize,
+    /// Those that can't be kept: they run in this app (side chats, no host for chats). By name.
+    tied: Vec<String>,
+    /// The host is an older version's, which takes no chats.
+    older: bool,
     remember: bool,
     focus: ModalFocus,
 }
 
 impl QuitDialog {
-    pub fn new(live: usize) -> Self {
+    pub fn new(live: usize, tied: Vec<String>, older: bool) -> Self {
         QuitDialog {
             live,
+            tied,
+            older,
             remember: false,
             focus: ModalFocus::new(),
         }
     }
+}
+
+/// Which agents stop with the app: the first few by name.
+fn tied_line(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let (shown, more) = names.split_at(names.len().min(SHOWN));
+    let mut parts = shown.to_vec();
+    if !more.is_empty() {
+        parts.push(format!("{} more", more.len()));
+    }
+    let last = parts.pop().unwrap_or_default();
+    let list = match parts.is_empty() {
+        true => last,
+        false => format!("{} and {last}", parts.join(", ")),
+    };
+    let (run, stop) = match names.len() {
+        1 => ("runs", "stops"),
+        _ => ("run", "stop"),
+    };
+    let list = list.replacen(
+        "the side",
+        "The side",
+        usize::from(list.starts_with("the side")),
+    );
+    format!("{list} {run} in this window, not in the background, and {stop} when Wraithgrid quits.")
 }
 
 impl EventEmitter<QuitEvent> for QuitDialog {}
@@ -2499,6 +2530,20 @@ impl Render for QuitDialog {
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 "Keep them running in the background, and Wraithgrid shows them again, screen and all, next time it opens. Or stop them now.",
             ))
+            .when(!self.tied.is_empty(), |d| {
+                let why = if self.older {
+                    "The background host is from an older Wraithgrid: Stop agents and quit replaces it."
+                } else {
+                    ""
+                };
+                let text = format!("{} {why}", tied_line(&self.tied));
+                d.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(text.trim_end().to_string()),
+                )
+            })
             .child(
                 div()
                     .id("remember")
@@ -3945,5 +3990,20 @@ mod tests {
         assert!(wraithgrid_git::valid_branch_name(&super::suggest_branch(
             chrono::Local::now()
         )));
+    }
+
+    #[test]
+    fn the_close_dialog_names_what_stops_with_the_window() {
+        let line = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            super::tied_line(&names)
+        };
+        assert_eq!(
+            line(&["the side chat of “A”"]),
+            "The side chat of “A” runs in this window, not in the background, and stops when \
+             Wraithgrid quits."
+        );
+        assert!(line(&["“A”", "“B”"]).starts_with("“A” and “B” run in"));
+        assert!(line(&["1", "2", "3", "4", "5"]).starts_with("1, 2, 3 and 2 more run in"));
     }
 }

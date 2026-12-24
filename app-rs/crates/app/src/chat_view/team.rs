@@ -9,6 +9,7 @@ use super::ChatView;
 impl ChatView {
     pub fn team_now(&self) -> Now {
         match self.status() {
+            _ if self.catching_up() => Now::Working,
             ChatStatus::Approval => {
                 Now::NeedsYou(self.cli_waiting().unwrap_or_else(|| "a question".into()))
             }

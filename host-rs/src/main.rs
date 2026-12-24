@@ -6,12 +6,19 @@
 
 #[cfg(unix)]
 mod bridge;
+mod chat_frames;
+mod chat_log;
+mod chats;
 #[cfg(unix)]
 mod plan;
 mod protocol;
 mod pty;
 mod screen;
 mod server;
+/// The app's own walk over a CLI's processes (#267): one set of rules on who is ended with it.
+#[cfg(unix)]
+#[path = "../../app-rs/crates/chat/src/tree.rs"]
+mod tree;
 mod utf8;
 
 use std::fs;
@@ -53,6 +60,7 @@ fn exit(code: i32) -> ! {
         log(&format!("host exiting ({code})"));
         if code == 0 {
             quiet_unlink(&p.log);
+            let _ = fs::remove_dir(p.dir.join("chat-logs"));
             let _ = fs::remove_dir(&p.dir);
         }
     }
@@ -102,7 +110,15 @@ fn random_token() -> std::io::Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn settings() -> Option<(Paths, String, i32)> {
+struct Settings {
+    paths: Paths,
+    app_version: String,
+    masked_fds: i32,
+    /// `chatLogs`; beside the socket for a host started without it (a remote machine's: no chats).
+    chat_logs: PathBuf,
+}
+
+fn settings() -> Option<Settings> {
     let raw = std::env::var("WRAITHGRID_HOST").ok()?;
     let v: Value = serde_json::from_str(&raw).ok()?;
     let p = v.get("paths")?;
@@ -114,9 +130,13 @@ fn settings() -> Option<(Paths, String, i32)> {
         lock: path("lock")?,
         log: path("log")?,
     };
-    let version = v.get("appVersion")?.as_str()?.to_string();
-    let masked = v.get("maskedFds").and_then(Value::as_i64).unwrap_or(0) as i32;
-    Some((paths, version, masked))
+    let logs = v.get("chatLogs").and_then(Value::as_str);
+    Some(Settings {
+        app_version: v.get("appVersion")?.as_str()?.to_string(),
+        masked_fds: v.get("maskedFds").and_then(Value::as_i64).unwrap_or(0) as i32,
+        chat_logs: logs.map_or_else(|| paths.dir.join("chat-logs"), PathBuf::from),
+        paths,
+    })
 }
 
 fn main() {
@@ -134,14 +154,14 @@ fn main() {
             std::process::exit(2);
         }
     }
-    let Some((paths, app_version, masked)) = settings() else {
+    let Some(set) = settings() else {
         eprintln!("wraithgrid-host: started without settings");
         std::process::exit(2);
     };
     // Pane envs are built by the GUI; nothing of the host's own launch leaks into them anyway.
     std::env::remove_var("WRAITHGRID_HOST");
     std::env::remove_var("ELECTRON_RUN_AS_NODE");
-    os::close_masked_fds(masked);
+    os::close_masked_fds(set.masked_fds);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -150,13 +170,19 @@ fn main() {
             log(&format!("host failed: {e}"));
             std::process::exit(1)
         });
-    if let Err(e) = rt.block_on(run(paths, app_version)) {
+    if let Err(e) = rt.block_on(run(set)) {
         log(&format!("host failed: {e}"));
         exit(1);
     }
 }
 
-async fn run(paths: Paths, app_version: String) -> Result<(), String> {
+async fn run(set: Settings) -> Result<(), String> {
+    let Settings {
+        paths,
+        app_version,
+        chat_logs,
+        ..
+    } = set;
     ensure_dir(&paths.dir)?;
     if !take_lock(&paths.lock).map_err(|e| e.to_string())? {
         log("another host owns this socket; exiting");
@@ -190,6 +216,7 @@ async fn run(paths: Paths, app_version: String) -> Result<(), String> {
         token,
         app_version: app_version.clone(),
         pid: std::process::id(),
+        chat_logs,
         log,
         on_exit: Box::new(|| exit(0)),
     });

@@ -6,7 +6,7 @@
 //! turn's files open), `viewdiff` (its View diff), `openfile=<path:line>`, `close-window`, `approve`, `deny`, `focus` (the box), `learn` ("Save what
 //! this chat learned"), `fresh` (Start fresh with memory), `remember` (the last answer),
 //! `thread` (the transcript takes the keys), `side=<text>` (the side chat asks it),
-//! `side-approve` (Allow in the side chat), `stop` / `side-stop`, `mode=<mode>`, `new`, `close-cli`, `allow-denied` /
+//! `side-approve` (Allow in the side chat), `stop` / `side-stop`, `mode=<mode>`, `continue=<account id>` (Continue as…), `new`, `close-cli`, `allow-denied` /
 //! `side-allow-denied` / `full-denied` (the card for what agy skipped), and `key=<keystroke>` (`ctrl-f`, `enter`,
 //! `escape`, `pageup`: pressed in the window), `drag=<x>,<y>,<path>` / `drop=<x>,<y>` (a file
 //! dragged over the window, then dropped), `press=<x>,<y>` / `move=` / `release=` (the mouse), `saved` (the
@@ -77,7 +77,6 @@ impl ChatView {
                 self.open_find(window, cx);
                 self.debug_find(arg, window, cx);
             }
-            "continue" => cx.emit(super::ChatViewEvent::ContinueAs(arg.clone())),
             "next" => self.find_step(true, cx),
             "prev" => self.find_step(false, cx),
             "type" => self.type_text(arg, window, cx),
@@ -107,6 +106,7 @@ impl ChatView {
                 }
             }
             "new" => self.new_conversation(window, cx),
+            "continue" => cx.emit(super::ChatViewEvent::ContinueAs(arg.clone())),
             "close-cli" => self.stop_from_page(cx),
             "allow-denied" => super::denied::allow_and_retry(self, cx),
             "full-denied" => super::denied::full_access(self, cx),

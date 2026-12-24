@@ -780,6 +780,9 @@ impl super::cards::CardHost for ChatView {
     fn card_session(&self) -> Option<&wraithgrid_chat::ChatSession> {
         self.session.as_ref()
     }
+    fn answered(&mut self) {
+        self.save();
+    }
     fn card_cwd(&self) -> String {
         self.setup.cwd.to_string_lossy().into_owned()
     }

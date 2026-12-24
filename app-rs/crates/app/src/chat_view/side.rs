@@ -273,7 +273,12 @@ impl SideChat {
         cx.notify();
     }
 
-    /// See [`ChatView::stop_for_quit`].
+    /// Its turn runs, in a child of this process.
+    pub(super) fn works(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.is_busy())
+    }
+
+    /// See [`ChatView::leave`].
     pub(super) fn stop_for_quit(&self) -> Option<Box<dyn FnOnce() + Send>> {
         let wait = self.session.as_ref()?.stop_for_quit()?;
         Some(Box::new(wait))

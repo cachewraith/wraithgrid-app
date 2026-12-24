@@ -23,7 +23,9 @@ pub mod composer;
 pub mod context;
 pub mod extra_args;
 pub mod files;
+pub mod hosted;
 mod json;
+pub mod live;
 pub mod pace;
 pub mod plain;
 pub mod present;
@@ -48,6 +50,7 @@ pub use claude::{describe_claude_tool, ClaudeAdapter, ToolDescription};
 pub use codex::{
     describe_codex_item, parse_codex_models, parse_codex_skills, CodexAdapter, CodexSkill,
 };
+pub use hosted::{Batch, Checkpoint, Joined};
 pub use json::now_ms;
 pub use qwen::QwenAdapter;
 pub use session::{interrupted_events, ChatLaunch, ChatSession, StartError, TurnState};

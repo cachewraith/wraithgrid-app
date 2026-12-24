@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::{set_of, team, ToolCall, ToolReply, ASK_NAME, KEY_VAR, PANE_VAR};
 use crate::cli::Connect;
 use crate::host::client::HostConnection;
-use crate::host::protocol::ClientFrame;
+use crate::host::protocol::{ClientFrame, OLDER_HOST};
 
 /// Reads an environment variable.
 type Env = Box<dyn Fn(&str) -> Option<String>>;
@@ -131,9 +131,7 @@ pub(super) fn ask(deps: &ClientDeps, name: &str, body: Value) -> Result<Value, S
     .map_err(|e| {
         // A host from before the tools drops the role it doesn't know without a word.
         if e.ends_with("closed the connection.") {
-            "The background host is from an older Wraithgrid. Quit Wraithgrid, stopping its \
-             agents, and open it again."
-                .into()
+            OLDER_HOST.into()
         } else {
             e
         }

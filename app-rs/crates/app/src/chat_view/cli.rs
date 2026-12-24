@@ -39,6 +39,8 @@ impl ChatView {
     /// The state, as the command line names it.
     pub fn cli_state(&self) -> &'static str {
         match self.status() {
+            // What it did without a window isn't all read yet.
+            _ if self.catching_up() => "running",
             ChatStatus::Approval => "blocked",
             ChatStatus::Running => "running",
             _ if self.crashed() => "exited",
@@ -49,7 +51,7 @@ impl ChatView {
 
     /// What waits for the user: the tool and what it wants to do.
     pub fn cli_waiting(&self) -> Option<String> {
-        if self.status() != ChatStatus::Approval {
+        if self.status() != ChatStatus::Approval || self.catching_up() {
             return None;
         }
         let t = self.thread.pending_approval()?;
@@ -62,7 +64,7 @@ impl ChatView {
     /// Why an idle chat may not have done what it was sent: messages held after a turn that
     /// failed or was stopped (only the user sends those), or the last turn's failure.
     pub fn cli_problem(&self) -> Option<String> {
-        if self.thread.busy {
+        if self.is_busy() {
             return None;
         }
         if !self.waiting.is_empty() {
@@ -109,12 +111,14 @@ impl ChatView {
         if self.starts_worktree() {
             return Err("The user set this chat to start in a new worktree. Send its first message in the window, or open another with new --chat.".into());
         }
-        if self.waits_its_turn() && !queue {
+        // A chat that still catches up with its CLI in the host takes nothing yet either (#285).
+        let later = self.waits_its_turn() || self.catching_up();
+        if later && !queue {
             return Ok(None);
         }
         self.first_leave(cx);
-        if self.waits_its_turn() {
-            self.waiting.push(text.to_string(), images, files);
+        if later {
+            self.keep_waiting(text.to_string(), images, files, cx);
             cx.notify();
             return Ok(None);
         }

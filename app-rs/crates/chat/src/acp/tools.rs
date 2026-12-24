@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::json::{get, objects, s};
@@ -15,7 +16,7 @@ use crate::types::{clip, TodoItem, TodoStatus, ToolKind, ToolPreview, CLIP_MAX};
 const DIFF_MAX: usize = 6000;
 
 /// A tool call so far.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AcpTool {
     call: Value,
     /// Its result was shown.
@@ -23,7 +24,7 @@ pub struct AcpTool {
 }
 
 /// How it is drawn.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AcpCard {
     pub name: String,
     pub kind: ToolKind,

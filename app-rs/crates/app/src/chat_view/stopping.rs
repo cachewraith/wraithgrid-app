@@ -61,7 +61,7 @@ pub(super) struct Stopping {
 }
 
 impl Stopping {
-    fn open_gate(&mut self) -> (u64, oneshot::Sender<()>) {
+    pub(super) fn open_gate(&mut self) -> (u64, oneshot::Sender<()>) {
         let (done, wait) = oneshot::channel::<()>();
         self.gates += 1;
         self.gate = Some((self.gates, wait.shared()));
@@ -69,7 +69,7 @@ impl Stopping {
     }
 
     /// Opens gate `id`, unless a later one took its place.
-    fn close_gate(&mut self, id: u64) {
+    pub(super) fn close_gate(&mut self, id: u64) {
         if self.gate.as_ref().is_some_and(|(g, _)| *g == id) {
             self.gate = None;
         }
@@ -211,7 +211,7 @@ impl ChatView {
             }
             return;
         };
-        let (pid, gone) = (session.pid(), session.exit_waiter());
+        let (serial, gone) = (session.serial(), session.exit_waiter());
         let (id, done) = self.halt.open_gate();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -220,7 +220,7 @@ impl ChatView {
             let _ = this.update(cx, |this, cx| {
                 this.halt.close_gate(id);
                 // Unless a restart, a new conversation or a close came first.
-                if this.session.as_ref().is_some_and(|s| s.pid() == pid) {
+                if this.session.as_ref().is_some_and(|s| s.serial() == serial) {
                     this.session = None;
                     this.start_or_report(cx);
                 }

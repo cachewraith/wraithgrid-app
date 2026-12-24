@@ -1,12 +1,17 @@
-//! Wire format between the pty host and its clients (`src/host/protocol.ts`, PROTOCOL_VERSION
-//! 1): newline-delimited JSON. The host is `host-rs`, unchanged, so the new app attaches to the
-//! same background agents the Electron app started.
+//! Wire format between the pty host and its clients: newline-delimited JSON. The host is
+//! `host-rs`. The chat frames of version 2 are in chats.rs.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Bump on any change a client of the previous version would not understand.
-pub const PROTOCOL_VERSION: i64 = 1;
+pub const PROTOCOL_VERSION: i64 = 2;
+/// What the user is told where an older host can't do something: run a chat (ADR 0006), or pass
+/// on what an agent asks the window (ADR 0008).
+pub const OLDER_HOST: &str = "The background host is from an older Wraithgrid. Quit Wraithgrid, \
+     stopping its agents, and open it again.";
+/// An older version with the same pane frames, but no chats (ADR 0006).
+pub const PANES_PROTOCOL: i64 = 1;
 
 /// Largest frame accepted; a write is capped at 1 MB of text, JSON escaping can triple it.
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;

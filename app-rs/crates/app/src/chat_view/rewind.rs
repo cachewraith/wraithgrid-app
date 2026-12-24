@@ -364,9 +364,7 @@ impl ChatView {
         let Some(at) = self.thread.items.iter().position(|it| it.id() == item) else {
             return;
         };
-        if let Some(s) = self.session.take() {
-            s.stop();
-        }
+        self.end_cli();
         self.halt.cancel();
         self.waiting.hold();
         let seed = super::fork::seed(&self.thread.items[..at], REWIND_SEED_HEADER);

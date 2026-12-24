@@ -13,8 +13,8 @@ pub mod tools;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Value};
 
 use crate::adapter::{ArgsOptions, ChatAdapter, Decoded};
@@ -35,6 +35,7 @@ const AUTH_REQUIRED: i64 = -32000;
 const NO_METHOD: i64 = -32601;
 
 /// What a request of ours was, for its answer.
+#[derive(Serialize, Deserialize)]
 enum Asked {
     Initialize,
     New,
@@ -44,13 +45,16 @@ enum Asked {
 }
 
 /// A message not sent yet.
+#[derive(Serialize, Deserialize)]
 struct Message {
     text: String,
     images: Vec<ChatImage>,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Turn {
-    began: Instant,
+    /// When, in ms: a window opened later can end it.
+    began: i64,
     /// Stop was asked.
     stopped: bool,
     /// The error its log lines told.
@@ -58,6 +62,7 @@ struct Turn {
 }
 
 /// A permission request the agent waits on.
+#[derive(Serialize, Deserialize)]
 struct Pending {
     id: Value,
     allow: Option<String>,
@@ -71,7 +76,9 @@ struct Pending {
 type Tokens = [u64; 4];
 
 /// The adapter for one process.
+#[derive(Serialize, Deserialize)]
 pub struct AcpAdapter {
+    #[serde(serialize_with = "cli_name", deserialize_with = "cli_named")]
     cli: &'static AcpCli,
     cwd: PathBuf,
     /// Ids of ours differ between processes, as a thread outlives them.
@@ -101,6 +108,15 @@ pub struct AcpAdapter {
     commands: Vec<ChatCommand>,
     /// The process's count so far, for a CLI that adds up.
     used: Tokens,
+}
+
+fn cli_name<S: Serializer>(cli: &&'static AcpCli, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(cli.cli)
+}
+
+fn cli_named<'de, D: Deserializer<'de>>(d: D) -> Result<&'static AcpCli, D::Error> {
+    let name = String::deserialize(d)?;
+    clis::acp_cli(&name).ok_or_else(|| serde::de::Error::custom("no such CLI"))
 }
 
 impl AcpAdapter {
@@ -185,7 +201,7 @@ impl AcpAdapter {
         let m = self.queue.pop_front()?;
         let prompt = self.prompt(m);
         self.turn = Some(Turn {
-            began: Instant::now(),
+            began: now_ms(),
             stopped: false,
             error: None,
         });
@@ -387,7 +403,7 @@ impl AcpAdapter {
             })
         });
         let usage = self.usage(get(r, "usage"));
-        let took = turn.began.elapsed().as_millis() as f64;
+        let took = (now_ms() - turn.began).max(0) as f64;
         // A stop that shows as an error ("aborted") is still a stop.
         let error = error.filter(|_| !turn.stopped);
         self.turn_end(out, error, Some(took), usage);
@@ -869,6 +885,27 @@ impl ChatAdapter for AcpAdapter {
         }
         self.go_on(&mut out);
         out
+    }
+
+    fn holds_message(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    fn save(&self) -> Value {
+        serde_json::to_value(self).unwrap_or_default()
+    }
+
+    fn restore(&mut self, saved: &Value) -> bool {
+        let Ok(mut a) = Self::deserialize(saved) else {
+            return false;
+        };
+        // Another CLI's state: this process isn't it.
+        if a.cli.cli != self.cli.cli {
+            return false;
+        }
+        a.settings.of_cli(a.cli.label);
+        *self = a;
+        true
     }
 }
 

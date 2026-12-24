@@ -15,7 +15,8 @@ Both go through the background host as an `ask` (a name, a body, an answer passe
 a client of role `tool`, which may do nothing else. It doesn't use the `gui` frame of the
 `wraithgrid` command: that needs command-line access, which also lets the caller list, read and
 write every pane, and its answers end after 30 s; an action may wait for the user or a page.
-Additive: the protocol version stays 1, and an older host still running answers with how to restart.
+These frames are part of protocol 2 (ADR 0006); with an older host still running a call answers with how
+to replace it.
 
 ## Who may do what
 
