@@ -3,7 +3,10 @@
 //! drawn the same way for every option) or one written by hand (`Hand`). Search looks at every
 //! row's title, its extra words and its page's name.
 
+// i18n: tables
+
 use super::icons::PageIcon;
+use wraithgrid_i18n::{lang, mark, tr, Lang};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PageId {
@@ -101,6 +104,7 @@ pub(crate) enum Hand {
     SystemDetails,
     Snooze,
     ReadVoice,
+    Language,
 }
 
 /// How a stepper shows its number.
@@ -176,6 +180,19 @@ impl Item {
                 }
             }
             Row::Hand(_) => {}
+        }
+        // The English words still find it, and so do the ones shown.
+        if lang() != Lang::En {
+            let labels = match self.row {
+                Row::Pick(_, labels) => labels,
+                _ => &[],
+            };
+            let shown = [self.title, page.label, self.desc.unwrap_or("")];
+            for word in shown.into_iter().chain(labels.iter().copied()) {
+                text.push(' ');
+                // Khmer's line breaks are no letters anyone types.
+                text.push_str(&tr(word).replace('\u{200b}', ""));
+            }
         }
         text.to_lowercase()
     }
@@ -266,6 +283,9 @@ pub(crate) const PAGES: &[Page] = &[
         id: PageId::General, group: "App", label: "General", icon: PageIcon::Settings, cloud: false, view: false,
         desc: "Starting, quitting, the sidebar and folders.",
         sections: &[
+            sec(None, &[
+                hand(super::language::TITLE, Hand::Language, "language locale translation english khmer portuguese indonesian vietnamese spanish french german japanese korean chinese ខ្មែរ português bahasa tiếng việt español français deutsch 日本語 한국어 中文"),
+            ]),
             sec(Some("Starting"), &[
                 sw("openAtLogin", "Open at login", Some("Starts Wraithgrid when you sign in.")),
                 sw("startInTray", "Start in the tray", Some("The tray icon opens the window. Where there is no tray, the window opens.")),
@@ -381,8 +401,8 @@ pub(crate) const PAGES: &[Page] = &[
             ]),
             sec(Some("Conversation"), &[
                 pick("chatTextSize", "Text size", &["From theme", "13 px", "14 px", "15 px", "16 px", "17 px"], None),
-                pick("thinkingView", "Thinking", &["Collapsed", "Hidden", "Open"], None),
-                pick("toolView", "Tool calls", &["Collapsed", "Open"], None),
+                pick("thinkingView", "Thinking", &["Collapsed", "Hidden", mark!("state", "Open")], None),
+                pick("toolView", "Tool calls", &["Collapsed", mark!("state", "Open")], None),
                 pick("chatToolCalls", "Tool calls shown", &["All", "Hide successful", "Zen", "Hide all"], Some("Zen keeps only the answers, questions, failures and the files changed. Hide all keeps a line per run.")),
                 sw("wrapCode", "Wrap long code lines", None),
                 sw("showTimes", "Show message times", Some("For messages from now on.")),
@@ -557,7 +577,8 @@ pub(crate) fn page(id: PageId) -> &'static Page {
 /// A search's hits: per page, its matching rows in place (`Results`), and pages of their own
 /// (Accounts, Mods) whose name or line match.
 pub(crate) fn search(query: &str, pages: &[&'static Page]) -> Vec<(&'static Page, Vec<Item>)> {
-    let q = query.trim().to_lowercase();
+    // The Khmer keyboard types a zero-width space between words.
+    let q = query.trim().to_lowercase().replace('\u{200b}', "");
     pages
         .iter()
         .filter_map(|page| {
@@ -569,7 +590,9 @@ pub(crate) fn search(query: &str, pages: &[&'static Page]) -> Vec<(&'static Page
                 .copied()
                 .collect();
             let own = page.view
-                && format!("{} {}", page.label, page.desc)
+                && [page.label, page.desc, tr(page.label), tr(page.desc)]
+                    .join(" ")
+                    .replace('\u{200b}', "")
                     .to_lowercase()
                     .contains(&q);
             (!items.is_empty() || own).then_some((*page, items))
@@ -621,6 +644,64 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every text of a const table is drawn with `tr`, which the scan of the source can't see:
+    /// here the General page and the page list (#287). Phase 2 takes the `filter` out.
+    #[test]
+    fn the_general_page_is_listed_for_translation() {
+        let mut texts = vec![];
+        for p in PAGES {
+            texts.extend([p.label, p.group]);
+        }
+        for p in PAGES.iter().filter(|p| p.id == PageId::General) {
+            texts.push(p.desc);
+            for s in p.sections {
+                texts.extend(s.title);
+                for i in s.items {
+                    texts.push(i.title);
+                    texts.extend(i.desc);
+                    if let Row::Pick(_, labels) = i.row {
+                        texts.extend(labels);
+                    }
+                }
+            }
+        }
+        // Both systems' wordings, whichever this one is.
+        texts.extend(["Quit with ⌘Q", "Quit with Ctrl+Q"]);
+        texts.retain(|t| !t.is_empty() && !wraithgrid_i18n::has(t));
+        assert!(texts.is_empty(), "in no en.json: {texts:?}");
+    }
+
+    #[test]
+    fn search_finds_a_row_in_the_language_shown_and_in_english() {
+        use wraithgrid_i18n::with;
+        let all = pages(false);
+        let found = |q: &str| {
+            search(q, &all)
+                .iter()
+                .any(|(_, i)| i.iter().any(|i| i.title == "Clock"))
+        };
+        with(Lang::Id, || {
+            assert!(found("clock"));
+            assert!(found(&tr("Clock").to_lowercase()));
+        });
+        with(Lang::Km, || {
+            let typed = tr("Clock").replace('\u{200b}', "");
+            assert!(found(&typed));
+            // As the Khmer keyboard types it.
+            let (a, b) = typed.split_at(typed.char_indices().nth(4).unwrap().0);
+            assert!(found(&format!("{a}\u{200b}{b}")));
+        });
+        // A page of its own (Accounts) by the name the list gives it.
+        with(Lang::De, || {
+            let hits = search("konten", &all);
+            assert!(hits.iter().any(|(p, _)| p.id == PageId::Accounts));
+        });
+        with(Lang::Es, || {
+            assert_eq!(tr(mark!("state", "Open")), "Abierto")
+        });
+        assert_eq!(tr(mark!("state", "Open")), "Open");
     }
 
     #[test]

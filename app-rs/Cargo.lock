@@ -3765,6 +3765,7 @@ version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61b195dc605f81aa181bec9b3bd14e26cc71b903e4644f6af578ca9772c7a710"
 dependencies = [
+ "core_maths",
  "icu_collections",
  "icu_locale_fallback",
  "icu_provider",
@@ -9850,6 +9851,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tray-icon",
+ "ttf-parser",
  "tungstenite",
  "url",
  "usvg 0.46.0",
@@ -9861,6 +9863,7 @@ dependencies = [
  "wraithgrid-core",
  "wraithgrid-docs",
  "wraithgrid-git",
+ "wraithgrid-i18n",
  "wraithgrid-mods",
  "wraithgrid-process",
  "wraithgrid-relay",
@@ -9914,6 +9917,7 @@ dependencies = [
  "sha2 0.11.1",
  "tokio",
  "ureq",
+ "wraithgrid-i18n",
  "wraithgrid-process",
 ]
 
@@ -9940,6 +9944,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "wraithgrid-core",
+]
+
+[[package]]
+name = "wraithgrid-i18n"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "icu_segmenter",
+ "serde_json",
+ "sys-locale",
 ]
 
 [[package]]

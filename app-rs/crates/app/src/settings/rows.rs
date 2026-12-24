@@ -17,6 +17,7 @@ use super::{
 use crate::a11y::A11y as _;
 use wraithgrid_core::paths::{config_file_path, contract_home, current_user_data_dir, home_dir};
 use wraithgrid_core::types::*;
+use wraithgrid_i18n::{mark, t, tr};
 
 const PINS_MAX: usize = 20;
 const BACKUP_MAX: u64 = 256 * 1024;
@@ -60,16 +61,17 @@ impl SettingsView {
             Hand::Shared => self.shared_row(cx),
             Hand::Shell => self.shell_row(cx),
             Hand::Keymap => self.keymap(window, cx),
+            Hand::Language => self.language_row(window, cx),
             Hand::Close => {
                 const CLOSE: [(CloseMode, &str); 3] = [
-                    (CloseMode::Ask, "Ask each time"),
-                    (CloseMode::Keep, "Keep agents running"),
-                    (CloseMode::Stop, "Stop agents and quit"),
+                    (CloseMode::Ask, mark!("Ask each time")),
+                    (CloseMode::Keep, mark!("Keep agents running")),
+                    (CloseMode::Stop, mark!("Stop agents and quit")),
                 ];
                 let pick = self.select(
                     "pick-close",
-                    "When the window closes",
-                    CLOSE.iter().map(|(_, l)| l.to_string()).collect(),
+                    t!("When the window closes"),
+                    CLOSE.iter().map(|(_, l)| tr(l).to_string()).collect(),
                     CLOSE.iter().position(|(m, _)| *m == s.on_window_close),
                     true,
                     |this, i, _, cx| {
@@ -80,8 +82,8 @@ impl SettingsView {
                     cx,
                 );
                 set_row(
-                    "When the window closes",
-                    Some("Kept agents go on using CPU and your plan. The tray icon brings them back.".into()),
+                    t!("When the window closes"),
+                    Some(t!("Kept agents go on using CPU and your plan. The tray icon brings them back.").into()),
                     false,
                     false,
                     pick,
@@ -89,8 +91,8 @@ impl SettingsView {
                 )
             }
             Hand::Folder => set_row(
-                "Default working directory",
-                Some("Where the folder picker opens.".into()),
+                t!("Default working directory"),
+                Some(t!("Where the folder picker opens.").into()),
                 false,
                 false,
                 div()
@@ -689,7 +691,7 @@ impl SettingsView {
                 .child(
                     div()
                         .id(SharedString::from(format!("unpin-{i}")))
-                        .a11y_button(format!("Unpin {p}"))
+                        .a11y_button(t!("Unpin {path}", path = p))
                         .size(z(24.))
                         .flex()
                         .items_center()
@@ -706,8 +708,8 @@ impl SettingsView {
         });
         let full = pins.len() >= PINS_MAX;
         set_row(
-            "Pinned folders",
-            Some("Shown first in the New chat folder picker.".into()),
+            t!("Pinned folders"),
+            Some(t!("Shown first in the New chat folder picker.").into()),
             false,
             true,
             div()
@@ -717,7 +719,7 @@ impl SettingsView {
                 .gap(z(6.))
                 .children(list)
                 .child(div().child(
-                    small_button("pin-folder", "Pin a folder…", !full, cx).when(!full, |d| {
+                    small_button("pin-folder", t!("Pin a folder…"), !full, cx).when(!full, |d| {
                         d.on_click(cx.listener(|this, _, window, cx| this.pin_folder(window, cx)))
                     }),
                 )),

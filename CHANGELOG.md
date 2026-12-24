@@ -2,6 +2,7 @@
 
 ## 2026-12-24
 
+- [i18n] Settings → General → Language: ten languages in Beta, live switch, fonts; General and the account picker so far (#287 phase 1) (files: crates/i18n, app/lang.rs, app/fonts.rs, settings/*, chat_view/accounts.rs, docs/i18n, scripts/build-ui-fonts.py)
 - [pr] Review threads (reply, resolve, send to agent), ready/close/reopen, merge with the repository's methods (#274) (files: git/{threads,merge}.rs, changes/{threads,merge,review}.rs)
 - [pr] Fix failing checks: the job, step and log end go to the chat, unsent (#273) (files: git/checks.rs, changes/checks.rs)
 - [saved] Saved prompts and commands with placeholders: `/` menu, palette, bookmark by the message box, export and import (#279) (files: core/saved.rs, {chat_view,dialogs,shell}/saved.rs, chat/slash.rs, terminal.rs)

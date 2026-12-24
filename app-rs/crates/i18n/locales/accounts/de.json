@@ -1,0 +1,31 @@
+{
+  "Continues this chat": "Führt diesen Chat fort",
+  "Starts a new chat with a handoff": "Neuer Chat mit Übergabe",
+  "Opens in a terminal, without a handoff": "Öffnet sich im Terminal, ohne Übergabe",
+  "Continue this chat as {account}?": "Diesen Chat als {account} fortführen?",
+  "Start a new {provider} chat as {account}? The conversation is handed off.": "Neuen {provider}-Chat als {account} starten? Die Unterhaltung wird übergeben.",
+  "Open {provider} in a terminal as {account}? The conversation is not handed off.": "{provider} als {account} im Terminal öffnen? Die Unterhaltung wird nicht übergeben.",
+  "Not checked yet": "Noch nicht geprüft",
+  "Limit · resets {time}": "Limit · wieder ab {time}",
+  "Limit reached": "Limit erreicht",
+  "Not signed in, choose to sign in": "Nicht angemeldet; auswählen, um dich anzumelden",
+  "Limit reached, resets {time}": "Limit erreicht, wieder frei ab {time}",
+  "{number} percent of 5-hour limit used": "{number} Prozent des 5-Stunden-Limits verbraucht",
+  "Search accounts": "Konten suchen",
+  "Account: {name}. Continue as another account": "Konto: {name}. Mit einem anderen Konto fortfahren",
+  "5-hour use": "5-Std.-Nutzung",
+  "No accounts here yet.": "Hier gibt es noch keine Konten.",
+  "No accounts match “{query}”.": "Kein Konto passt zu „{query}“.",
+  "Wait for the answer to finish, or stop it first.": "Warte, bis die Antwort fertig ist, oder stoppe sie zuerst.",
+  "Providers": "Anbieter",
+  "{n} account | {n} accounts": {
+    "one": "{n} Konto",
+    "other": "{n} Konten"
+  },
+  "Clear the search": "Suche leeren",
+  "move": "bewegen",
+  "choose": "wählen",
+  "provider": "Anbieter",
+  "close": "schließen",
+  "Continue as": "Fortfahren als"
+}

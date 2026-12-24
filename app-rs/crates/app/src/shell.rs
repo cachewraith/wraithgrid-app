@@ -664,11 +664,13 @@ impl Shell {
                 v.set_panes(cols, hint, cx);
             });
         }
+        // Before the views: they write times by the Clock and Language options.
+        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
+        crate::lang::sync(&self.store.get().settings.prefs, cx);
         self.refresh_project_view(cx);
         self.refresh_chat_later(cx);
         self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
-        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
         crate::chat_view::saved::sync(&self.store.get().settings.saved_prompts);
         crate::terminal::sync_prefs(&self.store.get().settings.prefs);
         cx.notify();
@@ -5883,6 +5885,7 @@ impl Render for Shell {
             .bg(p.side)
             .text_color(p.tx)
             .font_family(crate::fonts::UI)
+            .map(|d| crate::lang::fallbacks(d, cx))
             .text_sm()
             .child(strip)
             .child(
