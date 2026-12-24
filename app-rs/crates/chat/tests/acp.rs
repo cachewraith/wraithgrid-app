@@ -425,3 +425,53 @@ fn copilot() {
         "Copilot CLI",
     );
 }
+
+/// Hand-written from its shipped code, but for the handshake: see the fixture's head.
+#[test]
+fn cursor() {
+    let steps = replay("cursor", include_str!("fixtures/acp-cursor.txt"));
+    assert_eq!(models(&steps), ["default", "auto", "composer-2"]);
+    assert_eq!(commands(&steps), [("review", "")]);
+    let edit = step(&steps, "say edit it");
+    assert!(edit.asked() && edit.text() == "On it.");
+    assert_eq!(edit.tool().1, ToolKind::Edit);
+    assert!(matches!(edit.tool().3, Some(ToolPreview::Diff { .. })));
+
+    // Several ways to say yes are a question; an answer of the user's own becomes a message.
+    let asked = step(&steps, "say ask me");
+    let questions: Vec<_> = asked
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            ChatEvent::Approval {
+                questions: Some(q),
+                can_always: false,
+                ..
+            } => Some(&q[0]),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(questions[0].question, "Which colour?");
+    let labels: Vec<_> = questions[0]
+        .options
+        .iter()
+        .map(|o| o.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Red", "Blue"]);
+    assert_eq!(questions[1].question, "Which size?");
+
+    // It left plan mode by itself: the chat says so.
+    let plan = step(&steps, "say plan it");
+    assert_eq!(plan.tool().1, ToolKind::Todo);
+    assert!(plan.has(|e| matches!(
+        e,
+        ChatEvent::Mode {
+            mode: ChatMode::Default
+        }
+    )));
+    check_unsigned(
+        "cursor",
+        include_str!("fixtures/acp-cursor-unsigned.txt"),
+        "Cursor Agent",
+    );
+}

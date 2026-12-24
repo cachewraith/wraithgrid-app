@@ -933,21 +933,29 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
+    fn every_chat_cli_has_an_adapter() {
+        for cli in AgentCli::ALL {
+            let adapter = wraithgrid_chat::chat_adapter_for(cli.as_str());
+            assert_eq!(adapter.is_some(), cli.spec().chat, "{}", cli.as_str());
+            // The account's folder reaches it by the same variable as a terminal's.
+            if let Some(a) = adapter {
+                assert_eq!(a.config_dir_var(), cli.spec().config_dir_var);
+            }
+        }
+    }
+
+    #[test]
     fn says_what_a_switch_does() {
         assert_eq!(switch_hint("claude", "claude"), "Continues this chat");
         assert_eq!(
             switch_hint("codex", "claude"),
             "Starts a new chat with a handoff"
         );
-        assert_eq!(
-            switch_hint("cursor", "claude"),
-            "Opens in a terminal, without a handoff"
-        );
-        // Its conversations can't be copied: a handoff.
-        assert_eq!(
-            switch_hint("agy", "agy"),
-            "Starts a new chat with a handoff"
-        );
+        for other in ["cursor", "copilot", "opencode", "gemini"] {
+            for (to, from) in [(other, "claude"), ("claude", other), (other, other)] {
+                assert_eq!(switch_hint(to, from), "Starts a new chat with a handoff");
+            }
+        }
     }
 
     #[test]

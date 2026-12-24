@@ -435,6 +435,7 @@ pub(crate) const PAGES: &[Page] = &[
             sec(None, &[
                 hand("claude binary", Hand::ClaudeBinary, "path override"),
                 hand("Other agent CLIs", Hand::CliPaths, "codex gemini agy opencode cursor copilot qwen path"),
+                sw("cursorChat", "Open Cursor accounts as chats", Some("Off, they open in a terminal. Cursor's chat view is new and not yet tried with a real account.")),
                 hand("Extra arguments for chats", Hand::CliArgs, "flags options launch args claude codex agy qwen"),
                 hand("Shared instructions and skills", Hand::Shared, "CLAUDE.md AGENTS.md brain"),
             ]),

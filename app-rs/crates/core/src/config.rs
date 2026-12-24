@@ -1742,8 +1742,14 @@ pub fn sanitize_config(mut cfg: Config) -> Config {
     // Chat-capable agent panes show as chats (#110): a saved terminal turns into one, once;
     // terminals made later stay terminals.
     let migrated = cfg.settings.chat_only_migrated;
+    let chats: Vec<AgentCli> = AgentCli::ALL
+        .iter()
+        .copied()
+        .filter(|cli| cfg.opens_chat(*cli))
+        .collect();
     let to_chat = |p: &mut Pane, remote: bool, cli: AgentCli| {
-        if !migrated && !remote && !p.shell && p.view == PaneView::Terminal && cli.spec().chat {
+        if !migrated && !remote && !p.shell && p.view == PaneView::Terminal && chats.contains(&cli)
+        {
             p.view = PaneView::Chat;
         }
     };
@@ -1844,6 +1850,13 @@ impl Config {
 
     pub fn account(&self, id: &str) -> Option<&Account> {
         self.accounts.iter().find(|a| a.id == id)
+    }
+
+    /// Whether a new pane of `cli` is a chat. Cursor's chat is a choice (Settings → Agent
+    /// CLIs), as it was never tried with a real account; a handoff to it opens one either way.
+    pub fn opens_chat(&self, cli: AgentCli) -> bool {
+        cli.spec().chat
+            && (cli != AgentCli::Cursor || crate::prefs::flag(&self.settings.prefs, "cursorChat"))
     }
 
     /// The PORT a pane on a Wraithgrid worktree gets (#168), from its saved folder.
@@ -1974,6 +1987,19 @@ mod tests {
         assert!(c.workspaces[0].worktree_ports.is_empty());
         assert!(valid_copy_pattern(".env*") && !valid_copy_pattern(".git/config"));
         assert!(!valid_copy_pattern("/etc/passwd") && !valid_copy_pattern("a//b"));
+    }
+
+    #[test]
+    fn cursor_opens_as_a_chat_only_when_asked() {
+        let mut c = parse_config(&minimal(), false).unwrap();
+        assert!(c.opens_chat(AgentCli::Claude) && c.opens_chat(AgentCli::Gemini));
+        assert!(!c.opens_chat(AgentCli::Cursor));
+        // Unset, the file is as an older version wrote it.
+        assert!(!c.to_json().contains("cursorChat"));
+        c.settings.prefs.insert("cursorChat".into(), json!(true));
+        let raw: Value = serde_json::from_str(&c.to_json()).unwrap();
+        let back = parse_config(&raw, false).unwrap();
+        assert!(back.opens_chat(AgentCli::Cursor));
     }
 
     #[test]

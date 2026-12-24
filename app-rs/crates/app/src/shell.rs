@@ -3166,7 +3166,7 @@ impl Shell {
         let view = if !shell
             && chat
             && !remote
-            && acct.is_some_and(|a| a.cli.spec().chat && a.signed_in)
+            && acct.is_some_and(|a| self.config().opens_chat(a.cli) && a.signed_in)
         {
             PaneView::Chat
         } else {
@@ -6081,7 +6081,11 @@ impl Shell {
             .or(ws.account_id.as_deref())
             .or(c.settings.default_account_id.as_deref())
             .and_then(|id| c.account(id))
-            .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))
+            .or_else(|| {
+                c.accounts
+                    .iter()
+                    .find(|a| c.opens_chat(a.cli) && a.signed_in)
+            })
             .map(|a| a.id.clone());
         let Some(account) = account else {
             return Some("Add an account to chat with first.".into());

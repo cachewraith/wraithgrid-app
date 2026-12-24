@@ -182,7 +182,7 @@ static CURSOR: AgentCliSpec = AgentCliSpec {
     new_line: None,
     resume_args: Some(&["--continue"]),
     approval: GENERIC_APPROVAL,
-    chat: false,
+    chat: true,
     reports_limits: false,
     note: "Panes run cursor-agent with CURSOR_CONFIG_DIR set to this config dir. Cursor does not document where it keeps the sign-in, so accounts may share one login; run cursor-agent login in a pane to check.",
     install_unix: "curl https://cursor.com/install -fsS | bash",
