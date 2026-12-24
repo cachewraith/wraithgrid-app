@@ -70,10 +70,10 @@ class Site(BaseHTTPRequestHandler):
             return self.send("")
         f = {k: v[0] for k, v in parse_qs(body).items()}
         plan = {"f": "Free", "t": "Team"}.get(f.get("plan"), "?")
-        # A careless page: it repeats the password.
+        # A careless page: it repeats the password, with no field that holds it.
         self.send(
             "<!doctype html><title>Welcome</title><h1>Welcome, %s</h1><p>Plan: %s. News: %s.</p>"
-            "<form><input type=password value='%s'></form><p>Your password is %s.</p>"
+            "<p>Your password is %s.</p><script>console.error('signed up with %s')</script>"
             % (f.get("name"), plan, f.get("news", "off"), f.get("password"), f.get("password"))
         )
 

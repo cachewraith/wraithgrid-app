@@ -76,7 +76,22 @@ pub struct Agent {
     /// An address on another computer the page asked for, since the current action began.
     outside: Option<String>,
     last: Option<Instant>,
+    /// Errors and failed requests the pages reported so far.
+    problems: usize,
+    /// What the pages' password fields held, to leave out of every answer, also on a later
+    /// page. Kept here only, while the switch is on.
+    secrets: Vec<String>,
+    watch: Option<Task<()>>,
     turn: Rc<Mutex<()>>,
+}
+
+/// What was typed into the page's password fields, without going through the page again.
+const TYPED: &str = "JSON.stringify({ secrets: Object.hasOwn(window, '__wgAgent') ? \
+                     [...window.__wgAgent.values.values()].flat() : [] })";
+const SECRETS_MAX: usize = 100;
+
+fn script(cmd: &Value) -> String {
+    format!("{}({cmd})", PAGE.trim_end())
 }
 
 type Cx = AsyncWindowContext;
@@ -88,15 +103,88 @@ impl PreviewView {
         if self.agent.on != on {
             self.agent.on = on;
             self.agent.hold = Hold::None;
-            if !on {
+            if on {
+                self.agent_watch(cx);
+            } else {
                 self.agent.epoch += 1;
+                self.agent.secrets.clear();
+                self.agent.watch = None;
             }
             cx.notify();
         }
     }
 
-    pub(super) fn agent_load_asked(&mut self) {
+    /// Notes what the user types in the page's password fields, as it could show up in the
+    /// page's text or errors later: a listener in the page, asked every second.
+    pub(super) fn agent_watch(&mut self, cx: &mut Context<Self>) {
+        if !self.agent.on || self.page.is_none() {
+            return;
+        }
+        let first = script(&json!({ "do": "look" }));
+        self.agent.watch = Some(cx.spawn(async move |this, cx| {
+            let mut js = first;
+            loop {
+                let asked = this.update(cx, |t, cx| {
+                    let raw = t.page.as_ref()?.raw(cx)?;
+                    t.on_screen().then(|| super::world::eval(raw, &js))
+                });
+                let Ok(asked) = asked else { return };
+                if let Some(rx) = asked {
+                    let v: Value = match rx.await {
+                        Ok(Some(t)) => serde_json::from_str(&t).unwrap_or_default(),
+                        _ => Value::Null,
+                    };
+                    let _ = this.update(cx, |t, _| t.agent_secrets(&v["secrets"]));
+                    js = TYPED.into();
+                }
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
+        }));
+    }
+
+    fn agent_secrets(&mut self, found: &Value) {
+        for s in found.as_array().into_iter().flatten() {
+            let Some(s) = s.as_str() else { continue };
+            let kept = &mut self.agent.secrets;
+            if self.agent.on && !kept.iter().any(|k| k == s) {
+                // Longer now than when it was half typed.
+                kept.retain(|k| !s.starts_with(k.as_str()));
+                kept.push(s.into());
+                let over = kept.len().saturating_sub(SECRETS_MAX);
+                kept.drain(..over);
+            }
+        }
+    }
+
+    /// `text` without what the pages' password fields held.
+    fn agent_clean(&self, text: &str) -> String {
+        let mut secrets: Vec<&String> = self.agent.secrets.iter().collect();
+        secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        let mut out = text.to_string();
+        for s in secrets {
+            out = out.replace(s.as_str(), "••••");
+        }
+        out
+    }
+
+    pub(super) fn agent_problem(&mut self) {
+        self.agent.problems += 1;
+    }
+
+    pub(super) fn agent_load_asked(&mut self, cx: &mut Context<Self>) {
         self.agent.asked = Some(Instant::now());
+        // The last chance to hear what was typed in this page.
+        let raw = self.page.as_ref().and_then(|p| p.raw(cx));
+        if let Some(raw) = raw.filter(|_| self.agent.on) {
+            let rx = super::world::eval(raw, TYPED);
+            cx.spawn(async move |this, cx| {
+                if let Ok(Some(t)) = rx.await {
+                    let v: Value = serde_json::from_str(&t).unwrap_or_default();
+                    let _ = this.update(cx, |t, _| t.agent_secrets(&v["secrets"]));
+                }
+            })
+            .detach();
+        }
     }
 
     pub(super) fn agent_load(&mut self, begun: bool) {
@@ -108,13 +196,17 @@ impl PreviewView {
     /// The page asks for an address on another computer. While the agent drives, it is refused
     /// and told, not handed to the user's browser: that has their own sessions.
     pub(super) fn agent_refuses(&mut self, url: &str, cx: &mut Context<Self>) -> bool {
-        let a = &mut self.agent;
+        let a = &self.agent;
         let drives =
             a.now.is_some() || a.hold != Hold::Taken && a.last.is_some_and(|t| t.elapsed() < WAKE);
         if !(a.on && drives) {
             return false;
         }
-        let url: String = clean_url(url).chars().take(200).collect();
+        let url: String = self
+            .agent_clean(&clean_url(url))
+            .chars()
+            .take(200)
+            .collect();
         self.agent_done(format!("Refused: the page asked for {url}"), true);
         self.agent.outside = Some(url);
         cx.notify();
@@ -289,10 +381,9 @@ impl Run {
                 self.settle(cx).await?;
                 let after = self.problem_count(cx)?;
                 if after > before {
-                    said.push_str(&format!(
-                        " The page has {} new console errors or failed requests (see problems).",
-                        after - before
-                    ));
+                    said.push_str(
+                        " The page has new console errors or failed requests (see problems).",
+                    );
                 }
                 self.state(said, Some(did), cx).await
             }
@@ -300,7 +391,7 @@ impl Run {
     }
 
     fn problem_count(&self, cx: &mut Cx) -> Result<usize, String> {
-        self.view(cx, |t, _, _| t.errors.len() + t.failed.len())
+        self.view(cx, |t, _, _| t.agent.problems)
     }
 
     /// `said` with where the page is now, and what it was refused.
@@ -341,11 +432,12 @@ impl Run {
     }
 
     /// Runs one command in the page.
-    async fn page(&self, cmd: Value, cx: &mut Cx) -> Result<Value, String> {
+    async fn page(&self, mut cmd: Value, cx: &mut Cx) -> Result<Value, String> {
         self.at_home(cx)?;
-        let js = format!("{}({cmd})", PAGE.trim_end());
         let answer = self
             .view(cx, |t, _, cx| {
+                cmd["secrets"] = json!(t.agent.secrets);
+                let js = script(&cmd);
                 let raw = t.page.as_ref()?.raw(cx)?;
                 Some(super::world::eval(raw, &js))
             })?
@@ -360,9 +452,12 @@ impl Run {
                         .into(),
                 ),
             };
-        let v: Value = text
+        let mut v: Value = text
             .and_then(|t| serde_json::from_str(&t).ok())
             .ok_or("The page went away or can't run scripts. Read it again.")?;
+        // Taken out first, whatever else is wrong with the answer.
+        let secrets = v["secrets"].take();
+        let _ = self.this.update(cx, |t, _| t.agent_secrets(&secrets));
         let url = v["url"].as_str().unwrap_or_default();
         if !(is_local_url(url) || url.starts_with("about:")) {
             return Err("The preview shows a page of another computer: refused.".into());
@@ -407,7 +502,7 @@ impl Run {
         self.view(cx, move |t, window, cx| {
             t.agent.loading = false;
             t.agent.began = false;
-            t.agent_load_asked();
+            t.agent_load_asked(cx);
             match t.page.as_ref().and_then(|p| p.raw(cx)) {
                 Some(raw) => raw
                     .load_url(&went)
@@ -460,7 +555,7 @@ impl Run {
                 (
                     t.server_url.clone(),
                     matches!(t.state, State::Stopped { .. }),
-                    t.log[from..].join("\n"),
+                    t.agent_clean(&t.log[from..].join("\n")),
                 )
             })?;
             // Its port may open a little after it says so.
@@ -489,12 +584,15 @@ impl Run {
     }
 
     async fn screenshot(&self, cx: &mut Cx) -> Outcome {
-        self.page(json!({ "do": "cover" }), cx).await?;
+        let covered = self.page(json!({ "do": "cover" }), cx).await;
         // The page draws once with the password fields blank first.
         self.sleep(Duration::from_millis(150), cx).await;
-        let shot = self.view(cx, |t, _, cx| {
-            super::shot::capture(t.page.as_ref()?.raw(cx)?)
-        });
+        let shot = match &covered {
+            Ok(_) => self.view(cx, |t, _, cx| {
+                super::shot::capture(t.page.as_ref()?.raw(cx)?)
+            }),
+            Err(_) => Ok(None),
+        };
         let png = match shot {
             Ok(Some(rx)) => {
                 let timer = cx.background_executor().timer(SHOT_WAIT);
@@ -505,13 +603,14 @@ impl Run {
             }
             _ => None,
         };
-        // Also when the page was taken over meanwhile: it must not stay blank.
-        let js = format!("{}({})", PAGE.trim_end(), json!({ "do": "uncover" }));
+        // Also when the page was taken over or did not answer: it must not stay blank.
+        let js = script(&json!({ "do": "uncover" }));
         let _ = self.this.update(cx, |t, cx| {
             if let Some(raw) = t.page.as_ref().and_then(|p| p.raw(cx)) {
                 drop(super::world::eval(raw, &js));
             }
         });
+        covered?;
         let hidden = self.view(cx, |t, _, _| !t.on_screen())?;
         let shot = match png {
             Some(png) => cx.background_spawn(async move { picture(&png) }).await,

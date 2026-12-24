@@ -87,7 +87,13 @@ impl Shell {
                     }
                     _ => return Err("No page is open in the preview yet. Open one first.".into()),
                 };
+                let new = !self.previews.contains_key(&pane.id);
                 let view: Entity<PreviewView> = self.preview(&pane, window, cx);
+                if new {
+                    // Until the window's next draw says otherwise: its project may not be shown.
+                    view.update(cx, |v, cx| v.set_visible(false, cx));
+                    cx.notify();
+                }
                 Ok(view.update(cx, |v, cx| v.agent_call(action, window, cx)))
             }
             _ => Err("This Wraithgrid does not have that tool.".into()),

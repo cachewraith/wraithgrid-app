@@ -100,7 +100,7 @@ enum PageMsg {
     Ipc(String),
     /// A load was let through (redirects and frames too); then the page itself begins.
     Asked,
-    Began(String),
+    Began,
     Loaded(String),
     /// A link for a new window, to an address on this computer: it opens here.
     Here(String),
@@ -126,6 +126,8 @@ pub struct PreviewView {
     server: Option<DevServer>,
     page: Option<Page>,
     page_error: Option<String>,
+    /// The page's address, put in the bar at the next draw.
+    pending_address: Option<String>,
     /// Shown in its pane, nothing drawn over it: a native webview covers whatever is above it.
     visible: bool,
     address: Entity<InputState>,
@@ -217,6 +219,7 @@ impl PreviewView {
             server: None,
             page: None,
             page_error: None,
+            pending_address: None,
             visible: true,
             address,
             at: String::new(),
@@ -415,7 +418,7 @@ impl PreviewView {
             })
             .with_on_page_load_handler(move |event, url| {
                 let _ = nav.unbounded_send(match event {
-                    wry::PageLoadEvent::Started => PageMsg::Began(url),
+                    wry::PageLoadEvent::Started => PageMsg::Began,
                     wry::PageLoadEvent::Finished => PageMsg::Loaded(url),
                 });
             })
@@ -433,8 +436,11 @@ impl PreviewView {
             .with_new_window_req_handler(move |url, _| {
                 let _ = new.unbounded_send(if is_local_url(&url) {
                     PageMsg::Here(url)
-                } else {
+                } else if url.starts_with("http") {
                     PageMsg::External(url)
+                } else {
+                    // `window.open()` with nothing in it, or an address the browser can't open.
+                    return wry::NewWindowResponse::Deny;
                 });
                 wry::NewWindowResponse::Deny
             });
@@ -474,28 +480,25 @@ impl PreviewView {
         self.at = url.clone();
         self.address
             .update(cx, |i, cx| i.set_value(url, window, cx));
-        self._page_rx = Some(cx.spawn_in(window, async move |this, cx| {
+        // Not bound to this window: the page in its own goes on while the app is in the tray.
+        self._page_rx = Some(cx.spawn(async move |this, cx| {
             while let Some(m) = rx.next().await {
-                if this
-                    .update_in(cx, |this, window, cx| this.page_msg(m, window, cx))
-                    .is_err()
-                {
+                if this.update(cx, |this, cx| this.page_msg(m, cx)).is_err() {
                     break;
                 }
             }
         }));
     }
 
-    fn page_msg(&mut self, m: PageMsg, window: &mut Window, cx: &mut Context<Self>) {
+    fn page_msg(&mut self, m: PageMsg, cx: &mut Context<Self>) {
         match m {
-            PageMsg::Asked => return self.agent_load_asked(),
-            PageMsg::Began(url) => {
+            PageMsg::Asked => return self.agent_load_asked(cx),
+            PageMsg::Began => {
                 self.agent_load(true);
-                // A new page starts a new report, with what goes wrong while it loads.
-                if url != self.at {
-                    self.errors.clear();
-                    self.failed.clear();
-                }
+                // A new page (or the same one again) starts a new report, with what goes wrong
+                // while it loads.
+                self.errors.clear();
+                self.failed.clear();
             }
             PageMsg::Shut => {}
             PageMsg::Here(url) => {
@@ -511,8 +514,8 @@ impl PreviewView {
                 if self.ann.on {
                     self.annotate_begin(cx);
                 }
-                self.address
-                    .update(cx, |i, cx| i.set_value(url, window, cx));
+                self.pending_address = Some(url);
+                self.agent_watch(cx);
             }
             PageMsg::External(url) => {
                 if !self.agent_refuses(&url, cx) {
@@ -525,6 +528,9 @@ impl PreviewView {
                     return self.annotate_msg(&v["wgAnnotate"], cx);
                 }
                 let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                if matches!(v["kind"].as_str(), Some("error" | "request")) {
+                    self.agent_problem();
+                }
                 match v["kind"].as_str() {
                     Some("error") => self.errors.push(s("message")),
                     Some("request") => self.failed.push(PreviewFailure {
@@ -726,6 +732,10 @@ impl Render for PreviewView {
         if let Some(command) = self.pending_command.take() {
             self.form_command
                 .update(cx, |i, cx| i.set_value(command, window, cx));
+        }
+        if let Some(url) = self.pending_address.take() {
+            self.address
+                .update(cx, |i, cx| i.set_value(url, window, cx));
         }
         let theme = cx.theme().clone();
         let muted = |t: String| div().text_xs().text_color(theme.muted_foreground).child(t);

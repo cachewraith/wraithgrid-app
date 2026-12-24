@@ -37,6 +37,8 @@ Additive: the protocol version stays 1, and an older host still running answers 
 `Page.createIsolatedWorld`): it shares the page's DOM, not its globals. Answers come back to the
 caller, not over `window.ipc`, which the page can write to. Values of password fields (also ones
 shown as text later) are left out, replaced where the page repeats them, and blank in screenshots.
+The window remembers them, in memory while the switch is on, so an emptied form or the next page
+doesn't give them away. A page that repeats one in another form (reversed, in a picture) still can.
 
 One action at a time, each named under the toolbar while it happens and listed after. **Pause**
 holds the next one, **Take over** refuses them and stops the one that runs.

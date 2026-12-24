@@ -15,7 +15,10 @@
   // ---- What stays between calls, for this document ----------------------------------------
 
   // Its own property only: an element with that id would answer to the bare name.
-  const state = Object.hasOwn(window, '__wgAgent') ? window.__wgAgent : (window.__wgAgent = { byRef: new Map(), refOf: new WeakMap(), secret: new WeakSet(), watched: new WeakSet(), covered: [], ring: null });
+  const state = Object.hasOwn(window, '__wgAgent') ? window.__wgAgent : (window.__wgAgent = { byRef: new Map(), refOf: new WeakMap(), secret: new WeakSet(), values: new Map(), next: 1, watched: new WeakSet(), covered: [], ring: null });
+
+  // Also when an answer got lost on its way: a number is given once.
+  cmd.next = Math.max(cmd.next || 1, state.next);
 
   const isInput = (el) => el && el.localName === 'input';
   // A field that was a password once stays one: "Show password" turns it into a text field.
@@ -75,10 +78,27 @@
     return !!style.webkitTextSecurity && style.webkitTextSecurity !== 'none';
   };
 
+  // What a password field held stays a secret when the page empties or removes it, and on the
+  // next page: Rust keeps these (`secrets` in the answer, never passed on) and gives them back.
+  const remember = (el) => {
+    const v = el.value;
+    if (!v || v.trim().length < 3) return;
+    const had = state.values.get(el) || [];
+    const last = had[had.length - 1] || '';
+    if (last.startsWith(v)) return;
+    if (v.startsWith(last)) had.pop();
+    had.push(v);
+    state.values.set(el, had.slice(-5));
+  };
+  if (!state.listens) {
+    state.listens = true;
+    window.addEventListener('input', (e) => { const el = e.composedPath()[0]; if (el && /^(input|textarea)$/.test(el.localName) && isSecret(el)) remember(el); }, true);
+  }
+
   const all = roots();
   const secretFields = [];
-  for (const root of all) for (const el of root.querySelectorAll('input,textarea')) if (isSecret(el)) secretFields.push(el);
-  const secrets = [...new Set(secretFields.map((el) => el.value).filter((v) => v && v.trim().length >= 3))].sort((a, b) => b.length - a.length);
+  for (const root of all) for (const el of root.querySelectorAll('input,textarea')) if (isSecret(el)) { secretFields.push(el); remember(el); }
+  const secrets = [...new Set([...state.values.values()].flat().concat(cmd.secrets || []))].sort((a, b) => b.length - a.length);
   const clean = (text) => {
     let out = String(text);
     for (const s of secrets) for (const form of [s, encodeURIComponent(s)]) out = out.split(form).join(HIDDEN);
@@ -135,7 +155,7 @@
 
   const refFor = (el) => {
     let ref = state.refOf.get(el);
-    if (!ref) { ref = 'e' + cmd.next++; state.refOf.set(el, ref); state.byRef.set(ref, new WeakRef(el)); }
+    if (!ref) { ref = 'e' + cmd.next++; state.refOf.set(el, ref); state.byRef.set(ref, new WeakRef(el)); state.next = cmd.next; }
     return ref;
   };
 
@@ -459,5 +479,7 @@
   out.title = line(document.title, 120);
   out.ready = document.readyState;
   out.next = cmd.next;
+  // Filled in by the command itself just now, too.
+  out.secrets = [...new Set([...state.values.values()].flat())];
   return JSON.stringify(out);
 })

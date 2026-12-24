@@ -88,6 +88,9 @@ def fill_in(name):
     check("the form was sent", not err, text)
     text, _, _ = m.tool("read")
     check("the result is read", "Plan: Team. News: on." in text, text)
+    check("the password the page repeats is not", "Your password is ••••." in text, text)
+    text, _, _ = m.tool("problems")
+    check("nor the one in its errors", "signed up with ••••" in text, text)
 
 
 if os.environ.get("FAKE_AGENT") == "goon":
