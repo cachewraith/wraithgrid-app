@@ -10,6 +10,7 @@
 | Message box | It opens and folds smoothly as you move between chats, and its buttons stay in place |
 | Mac menu bar | Wraithgrid, Edit and Window menus, with ⌘Q, ⌘H, ⌘M and ⌃⌘F |
 | Search every chat | Find what was said in any chat, in all projects, with Ctrl+Shift+H (⌘⇧H on a Mac) |
+| Saved prompts and commands | Save them once, for one project or all, and use them in any chat or terminal: from `/`, the palette or the bookmark by the message box |
 | Command line for chats | `wraithgrid list`, `send`, `read` and `wait` reach chats too, and `wraithgrid new --chat "…"` starts one (Settings → Command line) |
 
 | Fix | What changed |

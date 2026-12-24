@@ -67,6 +67,7 @@ static C runtime).
   (`memory.rs`: store, `/remember` and learned-bullets parsers)
 - `shell/cli.rs` answers `wraithgrid` chat commands (ids via `core::chats`, never `pane.id`); `shell/hand_over.rs` puts text in a
   folder's chat, unsent; `chat/search.rs` + `core/chat_list.rs`: search over all chats, one row per chat (`continuedFrom`)
+- `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
   app-server, agy, qwen), sessions, thread reducer, slash/@ menus, attachments, transcripts, CLI sessions,
   extra args, context meter maths (`context.rs`), pop-up placement (`composer.rs`), stream pacing + announcements (`pace.rs`, `announce.rs`); `tests/fixtures/*.ndjson` = real CLI output; `testdata/cli-args-cases.json`
