@@ -208,18 +208,7 @@ pub fn keep_runner(
     };
     match how {
         KeepHow::Merge => {
-            let msg = format!("Merge {race}");
-            if let Err(e) = run.run(
-                &["merge", "--no-ff", "--no-edit", "-m", &msg, &race],
-                target,
-                true,
-            ) {
-                let _ = run.run(&["merge", "--abort"], target, false);
-                return Err(format!(
-                    "Could not merge {race} into {branch} ({}); nothing was changed.",
-                    e.first_line()
-                ));
-            }
+            merge_into(run, target, &race, branch)?;
             Ok(format!("Merged {race} into {branch} ({commits})"))
         }
         KeepHow::CherryPick => {
@@ -233,6 +222,25 @@ pub fn keep_runner(
             Ok(format!("Cherry-picked {commits} of {race} onto {branch}"))
         }
     }
+}
+
+/// Merges branch `from` into `into`, checked out in `target`; a conflict is undone.
+pub(crate) fn merge_into(
+    run: &dyn GitRunner,
+    target: &Path,
+    from: &str,
+    into: &str,
+) -> Result<(), String> {
+    let msg = format!("Merge {from}");
+    let args = ["merge", "--no-ff", "--no-edit", "-m", &msg, from];
+    if let Err(e) = run.run(&args, target, true) {
+        let _ = run.run(&["merge", "--abort"], target, false);
+        return Err(format!(
+            "Could not merge {from} into {into} ({}); nothing was changed.",
+            e.first_line()
+        ));
+    }
+    Ok(())
 }
 
 /// Removes a runner's worktree and deletes its `race/…` branch. Uncommitted files are only

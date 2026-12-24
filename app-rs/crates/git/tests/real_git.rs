@@ -1306,3 +1306,42 @@ fn cleanup_removes_only_idle_clean_worktrees_with_nothing_only_there() {
     assert_eq!(cleanup_worktree(run, &pushed, wt, 0, now), Ok(()));
     assert!(!pushed.exists());
 }
+
+#[test]
+fn a_team_branch_is_merged_with_what_its_agent_left_uncommitted() {
+    let Repo { git, dir, wt, .. } = &repo();
+    let run = &git.cli;
+    let one = add_worktree(run, dir, "team/one", wt, true, WorktreeFrom::New).unwrap();
+    assert_eq!(team_work(run, dir, "team/one").unwrap().commits, 0);
+    let e = merge_team_branch(run, dir, "team/one", "main").unwrap_err();
+    assert_eq!(e, "team/one has nothing that main doesn't.");
+    fs::write(one.join("one.txt"), "1\n").unwrap();
+    commit_all(run, &one, "one").unwrap();
+    fs::write(one.join("left.txt"), "left\n").unwrap();
+    let work = team_work(run, dir, "team/one").unwrap();
+    assert_eq!(
+        (work.into.as_str(), work.commits, work.changed),
+        ("main", 1, 1)
+    );
+    // The user saw another branch than the folder is on now.
+    let e = merge_team_branch(run, dir, "team/one", "develop").unwrap_err();
+    assert_eq!(e, "The project folder is on main now, not develop.");
+    let done = merge_team_branch(run, dir, "team/one", "main").unwrap();
+    assert_eq!(done, "Merged into main");
+    assert!(dir.join("one.txt").exists() && dir.join("left.txt").exists());
+
+    // A conflict leaves the project as it was.
+    fs::write(one.join("one.txt"), "theirs\n").unwrap();
+    fs::write(dir.join("one.txt"), "ours\n").unwrap();
+    commit_all(run, dir, "ours").unwrap();
+    let e = merge_team_branch(run, dir, "team/one", "main").unwrap_err();
+    assert!(e.contains("nothing was changed"), "{e}");
+    assert_eq!(git_status(run, dir).changed, 0);
+    assert_eq!(fs::read_to_string(dir.join("one.txt")).unwrap(), "ours\n");
+    // Its worktree gone, the branch's commits can still be merged.
+    fs::write(dir.join("one.txt"), "theirs\n").unwrap();
+    commit_all(run, dir, "as theirs").unwrap();
+    remove_worktree(run, &one, true).unwrap();
+    assert_eq!(team_work(run, dir, "team/one").unwrap().changed, 0);
+    merge_team_branch(run, dir, "team/one", "main").unwrap();
+}
