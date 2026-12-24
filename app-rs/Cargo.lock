@@ -9866,6 +9866,7 @@ dependencies = [
  "wraithgrid-relay",
  "wraithgrid-remote",
  "wraithgrid-schedule",
+ "wraithgrid-team",
  "wraithgrid-themes",
  "wraithgrid-usage",
  "wraithgrid-voice",
@@ -9996,6 +9997,17 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "serde_json",
+ "wraithgrid-core",
+]
+
+[[package]]
+name = "wraithgrid-team"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "wraithgrid-chat",
  "wraithgrid-core",
 ]
 
