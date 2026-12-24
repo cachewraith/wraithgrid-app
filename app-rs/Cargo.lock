@@ -10000,6 +10000,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wraithgrid-secrets"
+version = "0.1.0"
+dependencies = [
+ "async-io",
+ "futures-lite",
+ "oo7",
+ "security-framework",
+ "tempfile",
+ "windows 0.61.3",
+ "wraithgrid-core",
+]
+
+[[package]]
 name = "wraithgrid-themes"
 version = "0.1.0"
 dependencies = [
