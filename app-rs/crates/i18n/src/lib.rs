@@ -104,9 +104,13 @@ macro_rules! t_rich {
     }};
 }
 
-/// A text kept in a const table and drawn with [`tr`]: itself, but listed for translation.
+/// A text kept in a const table and drawn with [`tr`]: itself, but listed for translation. With a
+/// context, like [`tc!`]: `mark!("state", "Open")`.
 #[macro_export]
 macro_rules! mark {
+    ($context:literal, $text:literal) => {
+        concat!($text, " @", $context)
+    };
     ($text:literal) => {
         $text
     };

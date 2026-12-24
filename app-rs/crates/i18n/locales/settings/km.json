@@ -91,5 +91,6 @@
   "Balanced": "មធ្យម",
   "Performance": "លឿន",
   "Battery saver": "សន្សំថ្ម",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "កំណត់ថាត្រូវពិនិត្យ git និងការប្រើប្រាស់ញឹកញាប់ប៉ុនណា។ «សន្សំថ្ម» ពិនិត្យតិចជាង ហើយមិនពិនិត្យទេពេលលាក់បង្អួច។"
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "កំណត់ថាត្រូវពិនិត្យ git និងការប្រើប្រាស់ញឹកញាប់ប៉ុនណា។ «សន្សំថ្ម» ពិនិត្យតិចជាង ហើយមិនពិនិត្យទេពេលលាក់បង្អួច។",
+  "Open @state": "បើកលាត"
 }

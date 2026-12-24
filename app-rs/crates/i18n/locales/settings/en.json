@@ -14,14 +14,14 @@
   "Web access": "Settings page: using this computer's chats from a browser",
   "Machines and CLI": "Settings page: other computers over ssh, and the wraithgrid command",
   "Data and storage": "Settings page: export, import, reset",
-  "Updates and about": "Settings page: new versions and information about the app",
+  "Updates and about": "Settings page: new versions and information about the app. At most about 24 letters fit",
   "App": "Heading over a group of settings pages: the app itself",
   "Agents": "Heading over a group of settings pages: the AI agents",
   "Workspace": "Heading over a group of settings pages: terminal, git",
   "Connections": "Heading over a group of settings pages: web access, machines",
   "Settings section": "Screen reader: the drop-down that picks a settings page (narrow window)",
   "Settings sections": "Screen reader: the list of settings pages",
-  "Search settings": "Grey text and screen-reader name of the search box",
+  "Search settings": "Grey text and screen-reader name of the search box. At most about 21 letters fit",
   "Search results": "Screen reader: the list of settings found",
   "No setting matches. Try “font”, “limit” or “shell”.": "Nothing found. Keep the three English words: they always find something",
   "Too long: {max} characters at most.": "Error under a text box",
@@ -91,5 +91,6 @@
   "Balanced": "Choice for Background activity",
   "Performance": "Choice for Background activity: checks more often",
   "Battery saver": "Choice for Background activity",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Under Background activity"
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Under Background activity",
+  "Open @state": "Choice (state, not a verb): the thinking or tool call is shown opened; the others are Collapsed and Hidden"
 }

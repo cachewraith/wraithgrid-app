@@ -91,5 +91,6 @@
   "Balanced": "Équilibré",
   "Performance": "Performances",
   "Battery saver": "Économie de batterie",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Fréquence de vérification de git et de l’utilisation. Économie de batterie vérifie moins souvent, et jamais quand la fenêtre est masquée."
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Fréquence de vérification de git et de l’utilisation. Économie de batterie vérifie moins souvent, et jamais quand la fenêtre est masquée.",
+  "Open @state": "Ouvert"
 }

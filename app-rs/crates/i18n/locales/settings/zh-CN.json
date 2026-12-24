@@ -91,5 +91,6 @@
   "Balanced": "均衡",
   "Performance": "性能",
   "Battery saver": "省电",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "检查 Git 和用量的频率。“省电”会减少检查，窗口隐藏时不检查。"
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "检查 Git 和用量的频率。“省电”会减少检查，窗口隐藏时不检查。",
+  "Open @state": "展开"
 }

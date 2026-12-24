@@ -660,13 +660,14 @@ impl Shell {
                 v.set_panes(cols, hint, cx);
             });
         }
+        // Before the views: they write times by the Clock and Language options.
+        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
+        crate::lang::sync(&self.store.get().settings.prefs, cx);
         self.refresh_project_view(cx);
         self.refresh_chat_later(cx);
         self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
-        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
         crate::terminal::sync_prefs(&self.store.get().settings.prefs);
-        crate::lang::sync(&self.store.get().settings.prefs, cx);
         cx.notify();
         if self.store.is_dirty() {
             self.save_task = Some(cx.spawn(async move |this, cx| {

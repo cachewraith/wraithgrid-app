@@ -91,5 +91,6 @@
   "Balanced": "Cân bằng",
   "Performance": "Hiệu năng",
   "Battery saver": "Tiết kiệm pin",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Tần suất kiểm tra git và mức dùng. Tiết kiệm pin kiểm tra ít hơn, và ngừng khi cửa sổ bị ẩn."
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Tần suất kiểm tra git và mức dùng. Tiết kiệm pin kiểm tra ít hơn, và ngừng khi cửa sổ bị ẩn.",
+  "Open @state": "Mở sẵn"
 }

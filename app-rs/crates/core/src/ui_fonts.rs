@@ -18,7 +18,8 @@ pub struct FontFile {
 }
 
 pub struct LangFont {
-    /// Families that have the language's letters, the systems' own first.
+    /// Families that have the language's letters, the systems' own first. Windows and macOS give
+    /// some by the name in the system's language.
     pub families: &'static [&'static str],
     /// The family of `files`.
     pub family: &'static str,
@@ -49,8 +50,10 @@ macro_rules! noto {
 static JA: LangFont = LangFont {
     families: &[
         "Hiragino Sans",
+        "ヒラギノ角ゴシック",
         "Yu Gothic UI",
         "Meiryo",
+        "メイリオ",
         "Noto Sans JP",
         "Noto Sans CJK JP",
         "Source Han Sans JP",
@@ -80,7 +83,9 @@ static JA: LangFont = LangFont {
 static KO: LangFont = LangFont {
     families: &[
         "Apple SD Gothic Neo",
+        "Apple SD 산돌고딕 Neo",
         "Malgun Gothic",
+        "맑은 고딕",
         "Noto Sans KR",
         "Noto Sans CJK KR",
         "Source Han Sans KR",
@@ -108,8 +113,10 @@ static KO: LangFont = LangFont {
 static ZH: LangFont = LangFont {
     families: &[
         "PingFang SC",
+        "苹方-简",
         "Microsoft YaHei UI",
         "Microsoft YaHei",
+        "微软雅黑",
         "Noto Sans SC",
         "Noto Sans CJK SC",
         "Source Han Sans SC",

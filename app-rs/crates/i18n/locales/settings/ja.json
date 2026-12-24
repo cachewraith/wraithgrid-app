@@ -91,5 +91,6 @@
   "Balanced": "バランス",
   "Performance": "パフォーマンス",
   "Battery saver": "バッテリー節約",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Git と使用量を確認する頻度。「バッテリー節約」は確認の回数を減らし、ウィンドウが隠れている間は確認しません。"
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Git と使用量を確認する頻度。「バッテリー節約」は確認の回数を減らし、ウィンドウが隠れている間は確認しません。",
+  "Open @state": "開いた状態"
 }

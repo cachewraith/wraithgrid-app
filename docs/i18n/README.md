@@ -27,10 +27,10 @@ A system in any other language, Thai and Traditional Chinese included, gets Engl
 | `tn!(n, "{n} account", "{n} accounts")` | a count; `{n}` is filled in and grouped |
 | `tc!("button", "Open")` | an English word with two meanings; key `Open @button` |
 | `t_rich!("Continue as {name}?", name = n)` | also where each value is, to style it |
-| `mark!("Ask each time")`, then `tr(text)` | const tables: listed here, looked up when drawn |
+| `mark!("Ask each time")`, then `tr(text)` | const tables: listed here, looked up when drawn; `mark!("state", "Open")` for two meanings |
 | `num(n)`, `decimal(x, 1)`, `percent(n)` | numbers |
 | `time(&t, clock)`, `day`, `date`, `long_date`, `day_time`, `weekday` | dates; `Clock::parse(pref)` |
-| `crate::lang::placeholder(&input, t!("…"), window, cx)` | a text box's grey text, in `render` |
+| `crate::lang::placeholder(&input, t!("…"), window, cx)` | a text box's grey text, in `render`; takes a `String` too |
 | `crate::lang::line_height(1.45)` | text of several lines: Khmer needs more |
 | `crate::lang::fallbacks(div, cx)` | the outermost element of a window (Japanese, Korean, Chinese letters) |
 
@@ -40,7 +40,9 @@ A system in any other language, Thai and Traditional Chinese included, gets Engl
 - What agents read stays English: prompts, the handoff, project memory, race and review requests.
   So do commands, CLI output, logs, names (Wraithgrid, Claude, Codex, plan names) and
   `wraithgrid` command-line answers.
-- Take the scan's guess off the list with `// i18n: no` at the end of the line.
+- Take the scan's guess off the list with `// i18n: no` at the end of the line. In a file whose
+  const tables are drawn with `tr`, a line `// i18n: tables` leaves out the texts that are in
+  `en.json` already; anywhere else a bare text is listed even when another file uses it.
 
 ## The tool
 

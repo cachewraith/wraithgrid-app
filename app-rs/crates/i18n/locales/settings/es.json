@@ -14,14 +14,14 @@
   "Web access": "Acceso web",
   "Machines and CLI": "Equipos y CLI",
   "Data and storage": "Datos y almacenamiento",
-  "Updates and about": "Actualizaciones e información",
+  "Updates and about": "Versión e información",
   "App": "Aplicación",
   "Agents": "Agentes",
   "Workspace": "Espacio de trabajo",
   "Connections": "Conexiones",
   "Settings section": "Sección de los ajustes",
   "Settings sections": "Secciones de los ajustes",
-  "Search settings": "Buscar en los ajustes",
+  "Search settings": "Buscar ajustes",
   "Search results": "Resultados de la búsqueda",
   "No setting matches. Try “font”, “limit” or “shell”.": "Ningún ajuste coincide. Prueba con “font”, “limit” o “shell”.",
   "Too long: {max} characters at most.": "Demasiado largo: {max} caracteres como máximo.",
@@ -91,5 +91,6 @@
   "Balanced": "Equilibrado",
   "Performance": "Rendimiento",
   "Battery saver": "Ahorro de batería",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Con qué frecuencia se comprueban git y el uso. Ahorro de batería comprueba menos, y nunca con la ventana oculta."
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Con qué frecuencia se comprueban git y el uso. Ahorro de batería comprueba menos, y nunca con la ventana oculta.",
+  "Open @state": "Abierto"
 }

@@ -91,5 +91,6 @@
   "Balanced": "Seimbang",
   "Performance": "Performa",
   "Battery saver": "Hemat baterai",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Seberapa sering git dan pemakaian diperiksa. Hemat baterai lebih jarang memeriksa, dan berhenti saat jendela disembunyikan."
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Seberapa sering git dan pemakaian diperiksa. Hemat baterai lebih jarang memeriksa, dan berhenti saat jendela disembunyikan.",
+  "Open @state": "Terbuka"
 }

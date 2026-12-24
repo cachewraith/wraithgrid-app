@@ -21,7 +21,7 @@
   "Connections": "Conexões",
   "Settings section": "Seção das configurações",
   "Settings sections": "Seções das configurações",
-  "Search settings": "Buscar nas configurações",
+  "Search settings": "Buscar configurações",
   "Search results": "Resultados da busca",
   "No setting matches. Try “font”, “limit” or “shell”.": "Nenhuma configuração encontrada. Tente “font”, “limit” ou “shell”.",
   "Too long: {max} characters at most.": "Longo demais: no máximo {max} caracteres.",
@@ -91,5 +91,6 @@
   "Balanced": "Equilibrado",
   "Performance": "Desempenho",
   "Battery saver": "Economia de bateria",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Com que frequência o git e o uso são verificados. Economia de bateria verifica menos, e nunca com a janela oculta."
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Com que frequência o git e o uso são verificados. Economia de bateria verifica menos, e nunca com a janela oculta.",
+  "Open @state": "Aberto"
 }

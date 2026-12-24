@@ -113,10 +113,12 @@ pub fn text_n(at: usize, n: i64, one: &'static str, other: &'static str) -> &'st
 
 /// A text from a const table ([`mark!`](crate::mark)), looked up as it is drawn.
 pub fn tr(english: &'static str) -> &'static str {
+    // `mark!("state", "Open")` is "Open @state".
+    let plain = english.rsplit_once(" @").map_or(english, |(t, _)| t);
     if lang() == Lang::En {
-        return english;
+        return plain;
     }
-    text(find(english), english)
+    text(find(english), plain)
 }
 
 /// Whether the files list this English text.

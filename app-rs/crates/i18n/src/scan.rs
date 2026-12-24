@@ -256,7 +256,8 @@ pub fn keys(src: &str) -> Vec<Use> {
             })
         };
         let key = match (l.call.as_str(), l.arg) {
-            ("t!" | "t_rich!" | "mark!", 0) => Some(l.text.clone()),
+            ("t!" | "t_rich!", 0) => Some(l.text.clone()),
+            ("mark!", 0) => pair(" @", true).or_else(|| Some(l.text.clone())),
             ("tc!", 0) => pair(" @", true),
             ("tn!", 1) => pair(" | ", false),
             _ => None,
@@ -367,10 +368,15 @@ fn like_text(text: &str) -> bool {
             .any(|c| c.is_uppercase() || matches!(c, '_' | '/' | '=' | '-'))
 }
 
-/// Literals that look like interface text and are neither in a macro of this crate nor `known`
-/// (a key already, as in a const table drawn with `tr`).
+/// Says that a file's const tables are drawn with `tr`: a bare text there is no mistake.
+const TABLES: &str = "// i18n: tables";
+
+/// Literals that look like interface text and are in no macro of this crate. In a file with
+/// [`TABLES`] the ones that are `known` (a key already) are left out.
 pub fn untranslated(src: &str, known: impl Fn(&str) -> bool) -> Vec<Literal> {
     let lines: Vec<&str> = src.lines().collect();
+    let tables = lines.iter().any(|l| l.trim() == TABLES);
+    let known = |t: &str| tables && known(t);
     literals(src)
         .into_iter()
         .filter(|l| !l.skip && !known(&l.text))
@@ -407,9 +413,10 @@ fn a<'a>(x: &'a str) {
     tn!(n, "{n} account", "{n} accounts");
     tc!("button", "Open");
     t_rich!("Continue as {name}?", name = a("x y"));
-    const C: [(&str, &str); 1] = [("ask", mark!("Ask each time"))];
+    const C: [(&str, &str); 2] = [("ask", mark!("Ask each time")), ("o", mark!("state", "Open"))];
     eprintln!("Not shown"); if x != "Shown as text" {}
-    e("It\u{2019}s a \"quote\""); let k = "Known table text"; f("Codex Pro"); // i18n: no
+    let k = "Known table text";
+    e("It\u{2019}s a \"quote\""); f("Codex Pro"); // i18n: no
 }
 #[cfg(test)]
 mod tests {
@@ -427,16 +434,22 @@ fn after() { c("After the tests"); }
             ("Open @button", 12),
             ("Continue as {name}?", 13),
             ("Ask each time", 14),
+            ("Open @state", 14),
         ];
         assert_eq!(got, want.map(|(k, l)| (k.to_string(), l)));
     }
 
     #[test]
     fn lists_what_looks_like_text_and_is_not_translated() {
-        let got: Vec<String> = untranslated(SRC, |t| t == "Known table text")
-            .into_iter()
-            .map(|l| l.text)
-            .collect();
+        let list = |src: &str| -> Vec<String> {
+            untranslated(src, |t| t == "Known table text")
+                .into_iter()
+                .map(|l| l.text)
+                .collect()
+        };
+        // A text that is a key already still has to be wrapped, but in a table drawn with `tr`.
+        assert!(list(SRC).contains(&"Known table text".to_string()));
+        let got = list(&format!("{SRC}\n// i18n: tables\n"));
         assert_eq!(
             got,
             [

@@ -21,7 +21,7 @@
   "Connections": "Verbindungen",
   "Settings section": "Einstellungsbereich",
   "Settings sections": "Einstellungsbereiche",
-  "Search settings": "Einstellungen durchsuchen",
+  "Search settings": "Einstellungen suchen",
   "Search results": "Suchergebnisse",
   "No setting matches. Try “font”, “limit” or “shell”.": "Keine passende Einstellung. Versuch es mit „font“, „limit“ oder „shell“.",
   "Too long: {max} characters at most.": "Zu lang: höchstens {max} Zeichen.",
@@ -91,5 +91,6 @@
   "Balanced": "Ausgewogen",
   "Performance": "Leistung",
   "Battery saver": "Akku sparen",
-  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Wie oft Git und Nutzung geprüft werden. Akku sparen prüft seltener und bei ausgeblendetem Fenster gar nicht."
+  "How often git and usage are checked. Battery saver checks less, and not while the window is hidden.": "Wie oft Git und Nutzung geprüft werden. Akku sparen prüft seltener und bei ausgeblendetem Fenster gar nicht.",
+  "Open @state": "Offen"
 }

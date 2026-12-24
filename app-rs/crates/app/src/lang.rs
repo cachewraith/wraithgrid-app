@@ -35,7 +35,8 @@ struct Current {
     family: Option<&'static str>,
     /// Languages whose downloaded font was added to this run.
     added: Vec<Lang>,
-    loading: Option<(Lang, u8)>,
+    /// Downloads under way, with their percent.
+    loading: Vec<(Lang, u8)>,
     failed: Option<(Lang, String)>,
 }
 
@@ -55,7 +56,7 @@ pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>, cx: &mut App) {
             chosen,
             family: None,
             added: vec![],
-            loading: None,
+            loading: vec![],
             failed: None,
         }),
     }
@@ -108,11 +109,11 @@ pub fn state(cx: &App) -> (Lang, FontState) {
     let Some(c) = cx.try_global::<Current>() else {
         return (Lang::En, FontState::Ready);
     };
-    let of = |l: Lang| l == c.chosen;
-    let state = match (&c.loading, &c.failed) {
+    let loading = c.loading.iter().find(|(l, _)| *l == c.chosen);
+    let state = match (loading, &c.failed) {
         _ if c.family.is_some() || for_lang(c.chosen).is_none() => FontState::Ready,
-        (Some((l, percent)), _) if of(*l) => FontState::Loading(*percent),
-        (_, Some((l, e))) if of(*l) => FontState::Failed(e.clone()),
+        (Some((_, percent)), _) => FontState::Loading(*percent),
+        (_, Some((l, e))) if *l == c.chosen => FontState::Failed(e.clone()),
         _ => FontState::Missing,
     };
     (c.chosen, state)
@@ -124,13 +125,14 @@ pub fn get_font(lang: Lang, cx: &mut App) {
     let Some(font) = for_lang(lang) else { return };
     if font.installed(&cx.text_system().all_font_names()).is_some()
         || font.downloaded(&fonts_dir()).is_some()
-        || !cx.has_global::<Current>()
-        || cx.global::<Current>().loading.is_some()
+        || cx
+            .try_global::<Current>()
+            .is_none_or(|c| c.loading.iter().any(|(l, _)| *l == lang))
     {
         return;
     }
     let c = cx.global_mut::<Current>();
-    c.loading = Some((lang, 0));
+    c.loading.push((lang, 0));
     c.failed = None;
     cx.refresh_windows();
     let percent = Arc::new(AtomicU8::new(0));
@@ -150,7 +152,10 @@ pub fn get_font(lang: Lang, cx: &mut App) {
         let over = result.is_some();
         cx.update(|cx| {
             let c = cx.global_mut::<Current>();
-            c.loading = (!over).then(|| (lang, percent.load(Ordering::Relaxed)));
+            c.loading.retain(|(l, _)| *l != lang);
+            if !over {
+                c.loading.push((lang, percent.load(Ordering::Relaxed)));
+            }
             if let Some(Err(e)) = result {
                 c.failed = Some((lang, e));
             }
@@ -192,7 +197,7 @@ fn with_fallbacks(list: Vec<String>) -> Font {
 
 /// The grey text last given to each box by [`placeholder`] (the box doesn't tell).
 #[derive(Default)]
-struct Placeholders(HashMap<EntityId, &'static str>);
+struct Placeholders(HashMap<EntityId, SharedString>);
 
 impl Global for Placeholders {}
 
@@ -200,13 +205,14 @@ impl Global for Placeholders {}
 /// the language.
 pub fn placeholder(
     input: &Entity<InputState>,
-    text: &'static str,
+    text: impl Into<SharedString>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let id = input.entity_id();
-    let was = cx.default_global::<Placeholders>().0.insert(id, text);
-    if was != Some(text) {
+    let (id, text) = (input.entity_id(), text.into());
+    let known = &mut cx.default_global::<Placeholders>().0;
+    let was = known.insert(id, text.clone());
+    if was.as_ref() != Some(&text) {
         input.update(cx, |i, cx| i.set_placeholder(text, window, cx));
     }
     if was.is_none() {
