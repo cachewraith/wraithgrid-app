@@ -71,7 +71,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = ["
 # the crates (and versions) wry itself uses.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.38.2"
-windows = { version = "=0.61.3", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "=0.61.3", features = ["Win32_System_Com", "Win32_System_Console", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The preview's screenshot for Annotate (#195): the system webview wry builds on.

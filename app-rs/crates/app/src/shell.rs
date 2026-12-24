@@ -58,6 +58,7 @@ mod areas;
 mod auto_switch;
 mod bench;
 mod chat_search;
+mod cli;
 mod drawer;
 mod empty;
 mod first;
@@ -714,7 +715,8 @@ impl Shell {
                 mod_dirs: &config.settings.mod_dirs,
                 os: Os::current(),
             });
-        pane_env.insert("WRAITHGRID_PANE".into(), pane.id.clone());
+        let shown = wraithgrid_core::chats::shown_id(&config, pane);
+        pane_env.insert("WRAITHGRID_PANE".into(), shown);
         crate::runtime::keep_cli_paths(&config);
         let setup = ChatSetup {
             cli: cli.as_str().into(),
@@ -3250,9 +3252,13 @@ impl Shell {
         let mut rx = self.router.gui_commands();
         self.gui_task = Some(cx.spawn(async move |this, cx| {
             while let Some((id, action)) = rx.next().await {
-                let reply = this
+                let reply = if cli::about_chats(&action) {
+                    cli::answer(&this, &action, cx).await
+                } else {
+                    this
                     .update(cx, |this, cx| this.cli_action(&action, cx))
-                    .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": "The Wraithgrid window is closed. Open it to add panes." }));
+                    .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": "The Wraithgrid window is closed. Open it to add panes." }))
+                };
                 let host = this.update(cx, |this, _| this.host.clone());
                 if let Ok(host) = host {
                     host.gui_reply(id, reply);

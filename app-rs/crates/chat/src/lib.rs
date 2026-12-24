@@ -27,6 +27,7 @@ pub mod pace;
 pub mod plain;
 pub mod present;
 pub mod qwen;
+pub mod said;
 pub mod search;
 pub mod sent;
 pub mod session;
