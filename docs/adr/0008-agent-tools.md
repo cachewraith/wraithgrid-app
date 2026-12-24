@@ -1,4 +1,4 @@
-# ADR 0006: agent tools, first the preview page
+# ADR 0008: agent tools, first the preview page
 
 Date: 2026-12-24. Issue #281; #289 (computer use) builds on it.
 

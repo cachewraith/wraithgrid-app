@@ -5,7 +5,7 @@
 //! system webview) for "Attach to chat".
 //!
 //! WebKitGTK embeds only into an X11 window: on native Wayland the page opens in a window of its
-//! own (`page_window.rs`, ADR 0006); without XWayland the pane offers the browser.
+//! own (`page_window.rs`, ADR 0008); without XWayland the pane offers the browser.
 
 use std::path::PathBuf;
 

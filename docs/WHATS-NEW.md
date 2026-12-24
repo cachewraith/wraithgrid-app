@@ -12,6 +12,8 @@
 | Pull requests | Send failing checks and review comments to your agent, answer and resolve threads, and merge, all from the Pull request tab |
 | Jobs that start themselves | A scheduled job can start when a pull request opens, a check fails, an issue opens or gets a label, or a webhook on this computer calls |
 | Linear and Jira | Connect them in Settings → Integrations, then start a chat from an issue, on its own branch if you like |
+| Agents in the preview | Let your agent try the app it builds: open Preview and turn on Agent. You see each step and can pause it or take over |
+| Preview on Wayland | The preview page now shows on Wayland, in a window of its own |
 | Search every chat | Find what was said in any chat, in all projects, with Ctrl+Shift+H (⌘⇧H on a Mac) |
 | Saved prompts and commands | Save them once, for one project or all, and use them in any chat or terminal: from `/`, the palette or the bookmark by the message box |
 | Command line for chats | `wraithgrid list`, `send`, `read` and `wait` reach chats too, and `wraithgrid new --chat "…"` starts one (Settings → Command line) |
