@@ -1,6 +1,6 @@
 //! The connected bots: made from their files and tokens at a start, connected and disconnected
-//! in Settings. Each has three threads of its own: one listens, one sends (and fetches files),
-//! one is the `Brain`. The network's troubles stay in the first two.
+//! in Settings. Each has four threads of its own: one listens, one sends, one fetches files,
+//! one is the `Brain`. The network's troubles stay out of that one.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ use wraithgrid_secrets::{Place as TokenPlace, Secret, Store};
 
 use crate::book::{Arrived, Attempt, Book, Heard, Out, Setup, What};
 use crate::brain::Brain;
-use crate::net::Fail;
+use crate::net::{Fail, NoAnswer};
 use crate::{backoff, files, now_ms, Desk, Messenger, Platform, Stop, Who, FILE_MAX};
 
 /// Chats are looked at this often while a conversation has one.
@@ -21,6 +21,8 @@ const IDLE: Duration = Duration::from_secs(30);
 const KEYRING_AGAIN: Duration = Duration::from_secs(30);
 /// Tries again what only the user can put right.
 const USERS_TURN: Duration = Duration::from_secs(60);
+/// A file too slow this often is given up.
+const SLOW_TRIES: u32 = 3;
 
 /// What the user pasted to connect.
 #[derive(Clone, Debug)]
@@ -315,20 +317,47 @@ impl Bots {
             r.state.clone(),
             r.wire.clone(),
         );
-        let (dir, typed) = (self.files(p), typing.clone());
+        let typed = typing.clone();
         thread(
             "out",
             Box::new(move || {
-                Sender {
+                let mut sender = Sender {
                     book: &book,
-                    stop: &stop,
                     state: &state,
                     wire: &*wire,
-                    dir: &dir,
-                    typing: &typed,
                     sent: None,
-                }
-                .run()
+                    slow: 0,
+                };
+                work(&stop, || {
+                    if sender.send()? {
+                        return Ok(true);
+                    }
+                    for place in std::mem::take(&mut *lock(&typed)) {
+                        wire.typing(&place);
+                    }
+                    Ok(false)
+                });
+            }),
+        );
+        // On its own, so a large file holds no answer back.
+        let (book, stop, state, wire) = (
+            r.book.clone(),
+            r.stop.clone(),
+            r.state.clone(),
+            r.wire.clone(),
+        );
+        let dir = self.files(p);
+        thread(
+            "files",
+            Box::new(move || {
+                let mut slow = 0;
+                work(&stop, || {
+                    let got = fetch(&book, &*wire, &state, &dir, &mut slow)?;
+                    if got {
+                        stop.ring();
+                    }
+                    Ok(got)
+                });
             }),
         );
         let (book, stop) = (r.book.clone(), r.stop.clone());
@@ -461,88 +490,104 @@ fn think(mut brain: Brain, stop: &Stop) {
     }
 }
 
+/// Does `step` until it says there is nothing (false), then waits for a ring; after a failure
+/// it waits as that asks.
+fn work(stop: &Stop, mut step: impl FnMut() -> Result<bool, Fail>) {
+    let mut tries = 0;
+    while !stop.stopped() {
+        let seen = stop.rings();
+        let wait = match step() {
+            Ok(true) => {
+                tries = 0;
+                continue;
+            }
+            Ok(false) => {
+                stop.rest(IDLE, seen);
+                continue;
+            }
+            Err(Fail::Busy(s)) => Duration::from_secs(s.clamp(1, 3600)),
+            Err(Fail::Token | Fail::Scope(_)) => USERS_TURN,
+            Err(_) => backoff(tries),
+        };
+        tries += 1;
+        stop.sleep(wait);
+    }
+}
+
+/// Whether a file that failed with `e` is tried again: a connection too slow for it is, but not
+/// for ever.
+fn again(e: &Fail, slow: &mut u32) -> bool {
+    if *e == Fail::Network(NoAnswer::Slow) {
+        *slow += 1;
+        return *slow < SLOW_TRIES;
+    }
+    e.passes()
+}
+
+/// Fetches the next file someone sent; false when there is none.
+fn fetch(
+    book: &Book,
+    wire: &dyn Messenger,
+    state: &Mutex<State>,
+    dir: &Path,
+    slow: &mut u32,
+) -> Result<bool, Fail> {
+    let next = book.read(|s| {
+        (s.inbox.iter()).find_map(|l| {
+            let f = (l.files.iter()).find(|f| f.path.is_none() && f.problem.is_none())?;
+            Some((l.key.clone(), f.clone()))
+        })
+    });
+    let Some((key, f)) = next else {
+        return Ok(false);
+    };
+    let service = wire.platform().label();
+    let large = || Err("it is over 20 MB".to_string());
+    let got = if f.size.is_some_and(|s| s > FILE_MAX) {
+        large()
+    } else {
+        match wire.fetch(&f.id) {
+            Ok(b) => {
+                files::keep(dir, &f.name, &b).map_err(|e| format!("it could not be saved ({e})"))
+            }
+            Err(e) if crate::telegram::too_large(&e) => large(),
+            Err(e) if again(&e, slow) => {
+                lock(state).sending = Some(e.say(service));
+                return Err(e);
+            }
+            Err(e) => Err(e.say(service)),
+        }
+    };
+    *slow = 0;
+    lock(state).sending = None;
+    let saved = book.change(|s| {
+        let file = (s.inbox.iter_mut())
+            .filter(|l| l.key == key)
+            .flat_map(|l| l.files.iter_mut())
+            .find(|x| x.id == f.id && x.path.is_none() && x.problem.is_none());
+        if let Some(x) = file {
+            match got {
+                Ok(p) => x.path = Some(p),
+                Err(e) => x.problem = Some(e),
+            }
+        }
+    });
+    saved.map(|_| true).map_err(Fail::Said)
+}
+
 struct Sender<'a> {
     book: &'a Book,
-    stop: &'a Stop,
     state: &'a Mutex<State>,
     wire: &'a dyn Messenger,
-    dir: &'a Path,
-    typing: &'a Mutex<BTreeSet<String>>,
     /// Sent, but the disk didn't take that it was: not sent again.
     sent: Option<u64>,
+    /// How often the file at the front was too slow.
+    slow: u32,
 }
 
 impl Sender<'_> {
-    fn run(&mut self) {
-        let mut tries = 0;
-        while !self.stop.stopped() {
-            let seen = self.stop.rings();
-            let end = self.fetch().and_then(|a| Ok(self.send()? || a));
-            let wait = match end {
-                Ok(true) => {
-                    tries = 0;
-                    continue;
-                }
-                Ok(false) => {
-                    for place in std::mem::take(&mut *lock(self.typing)) {
-                        self.wire.typing(&place);
-                    }
-                    self.stop.rest(IDLE, seen);
-                    continue;
-                }
-                Err(Fail::Busy(s)) => Duration::from_secs(s.clamp(1, 3600)),
-                Err(Fail::Token | Fail::Scope(_)) => USERS_TURN,
-                Err(_) => backoff(tries),
-            };
-            tries += 1;
-            self.stop.sleep(wait);
-        }
-    }
-
     fn note(&self, e: Option<String>) {
         lock(self.state).sending = e;
-    }
-
-    /// Fetches the next file someone sent; false when there is none.
-    fn fetch(&self) -> Result<bool, Fail> {
-        let next = self.book.read(|s| {
-            (s.inbox.iter()).find_map(|l| {
-                let f = (l.files.iter()).find(|f| f.path.is_none() && f.problem.is_none())?;
-                Some((l.key.clone(), f.clone()))
-            })
-        });
-        let Some((key, f)) = next else {
-            return Ok(false);
-        };
-        let large = || Err("it is over 20 MB".to_string());
-        let got = if f.size.is_some_and(|s| s > FILE_MAX) {
-            large()
-        } else {
-            match self.wire.fetch(&f.id) {
-                Ok(b) => files::keep(self.dir, &f.name, &b)
-                    .map_err(|e| format!("it could not be saved ({e})")),
-                Err(e) if crate::telegram::too_large(&e) => large(),
-                Err(e) if e.passes() => {
-                    self.note(Some(e.say(self.wire.platform().label())));
-                    return Err(e);
-                }
-                Err(e) => Err(e.say(self.wire.platform().label())),
-            }
-        };
-        let saved = self.book.change(|s| {
-            let file = (s.inbox.iter_mut())
-                .filter(|l| l.key == key)
-                .flat_map(|l| l.files.iter_mut())
-                .find(|x| x.id == f.id && x.path.is_none() && x.problem.is_none());
-            if let Some(x) = file {
-                match got {
-                    Ok(p) => x.path = Some(p),
-                    Err(e) => x.problem = Some(e),
-                }
-            }
-        });
-        self.stop.ring();
-        saved.map(|_| true).map_err(Fail::Said)
     }
 
     /// Sends the next message; false when there is none.
@@ -552,20 +597,37 @@ impl Sender<'_> {
         let Some((o, may)) = next else {
             return Ok(false);
         };
+        let mut left_out = None;
         if may && self.sent != Some(o.id) {
             match self.one(&o) {
                 Ok(()) => self.note(None),
                 Err(e) => {
-                    self.note(Some(e.say(self.wire.platform().label())));
-                    if e.passes() {
+                    let why = e.say(self.wire.platform().label());
+                    self.note(Some(why.clone()));
+                    let more = match &o.what {
+                        What::File { .. } => again(&e, &mut self.slow),
+                        _ => e.passes(),
+                    };
+                    if more {
                         return Err(e);
+                    }
+                    if let What::File { path } = &o.what {
+                        let name = files::safe_name(&path.to_string_lossy());
+                        left_out = Some(format!("The file {name} was not sent. {why}"));
                     }
                 }
             }
             self.sent = Some(o.id);
+            self.slow = 0;
         }
         self.book
-            .change(|s| s.outbox.retain(|x| x.id != o.id))
+            .change(|s| {
+                s.outbox.retain(|x| x.id != o.id);
+                if let Some(text) = left_out {
+                    let buttons = vec![];
+                    s.put(&o.place, What::Text { text, buttons });
+                }
+            })
             .map(|()| true)
             .map_err(Fail::Said)
     }

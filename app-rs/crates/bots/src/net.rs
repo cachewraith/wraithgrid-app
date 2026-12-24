@@ -70,6 +70,11 @@ pub enum Fail {
     Said(String),
 }
 
+/// Time for a file of `bytes`: also at 32 KB a second.
+pub(crate) fn time_for(bytes: u64) -> Duration {
+    Duration::from_secs(60 + bytes / (32 * 1024))
+}
+
 impl Fail {
     /// Worth sending again later as it is.
     pub fn passes(&self) -> bool {

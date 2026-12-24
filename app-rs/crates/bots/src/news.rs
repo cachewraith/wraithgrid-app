@@ -66,7 +66,8 @@ pub fn news(items: &[ChatItem], busy: bool, open: bool) -> News<'_> {
         }
     }
     if busy {
-        out.open = true;
+        // A chat may stay busy for a moment after its turn's end, which was all there was.
+        out.open = any || (open && out.turns.is_empty());
         out.waiting = items.iter().rev().find_map(|i| match i {
             ChatItem::Tool(t) if t.approval.as_ref().is_some_and(|a| a.decided.is_none()) => {
                 Some(t)
@@ -226,6 +227,22 @@ pub(crate) mod tests {
         // A line of the app's own is no turn.
         let line = [note("n2", ItemLevel::Divider, "Continued as home")];
         assert!(news(&line, false, false).turns.is_empty());
+    }
+
+    #[test]
+    fn a_chat_still_busy_after_its_turns_end_has_no_turn_cut_off() {
+        let items = [
+            user("u1", "hi"),
+            user("u2", "and"),
+            says("a", "Done."),
+            end("t", None),
+        ];
+        let n = news(&items, true, true);
+        assert_eq!((n.turns.len(), n.open), (1, false));
+        assert!(!news(&[], true, false).open);
+        assert_eq!(news(&[], false, false), News::default());
+        // The next message's turn has said nothing yet.
+        assert!(news(&[], true, true).open);
     }
 
     #[test]

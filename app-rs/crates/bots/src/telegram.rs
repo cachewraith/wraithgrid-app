@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use wraithgrid_secrets::Secret;
 
 use crate::book::{Arrived, Attached, Book, Heard};
-use crate::net::{Body, Fail, Http, NoAnswer, Request};
+use crate::net::{time_for, Body, Fail, Http, NoAnswer, Request};
 use crate::text::{line, scrub};
 use crate::{Button, Messenger, Place, Platform, Press, Stop, Who, FILE_MAX};
 
@@ -19,7 +19,6 @@ pub const API: &str = "https://api.telegram.org";
 /// How long the server holds a `getUpdates` that has nothing.
 const HOLD_S: u64 = 30;
 const QUICK: Duration = Duration::from_secs(20);
-const SLOW: Duration = Duration::from_secs(120);
 const ANSWER_MAX: u64 = 8 * 1024 * 1024;
 /// After a week without updates their numbers start again at random; asking from the old number
 /// would then throw new ones away. Before that, everything up to it is confirmed and the number
@@ -285,7 +284,8 @@ impl Messenger for Telegram {
                 name,
                 bytes,
             };
-            self.call(method, body, SLOW).map(|_| ())
+            self.call(method, body, time_for(bytes.len() as u64))
+                .map(|_| ())
         };
         let photo = crate::files::is_image(name)
             && !name.to_lowercase().ends_with(".gif")
@@ -329,7 +329,7 @@ impl Messenger for Telegram {
             url: &url,
             bearer: None,
             body: Body::None,
-            timeout: SLOW,
+            timeout: time_for(FILE_MAX),
             max: FILE_MAX,
         })
         .map_err(Fail::Network)?;

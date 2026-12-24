@@ -23,6 +23,8 @@ const APP: &str = "xapp-SECRET-APP";
 struct Server {
     /// What was written in the conversation, oldest first.
     history: Vec<Value>,
+    /// Answers in threads, which the conversation itself doesn't list.
+    replies: Vec<Value>,
     /// Envelopes to hand over, and which were acknowledged.
     push: Vec<Value>,
     acked: Vec<String>,
@@ -146,9 +148,8 @@ fn answer(r: &Req, st: &Mutex<Server>, (base, ws): &(String, String)) -> Option<
         "apps.connections.open" => ok(json!({ "url": ws })),
         "conversations.open" => ok(json!({ "channel": { "id": "D1" } })),
         "conversations.history" => {
-            // Newest first, two a page, after `oldest`.
-            let newer = |m: &&Value| m["ts"].as_str().unwrap() > field("oldest").as_str();
-            let all: Vec<Value> = s.history.iter().rev().filter(newer).cloned().collect();
+            // Newest first, two a page.
+            let all: Vec<Value> = s.history.iter().rev().cloned().collect();
             let from: usize = field("cursor").parse().unwrap_or(0);
             let page: Vec<Value> = all.iter().skip(from).take(2).cloned().collect();
             let more = all.len() > from + 2;
@@ -160,6 +161,16 @@ fn answer(r: &Req, st: &Mutex<Server>, (base, ws): &(String, String)) -> Option<
             ok(
                 json!({ "messages": page, "has_more": more, "response_metadata": { "next_cursor": next } }),
             )
+        }
+        "conversations.replies" => {
+            // The message it hangs on comes first.
+            let mut all: Vec<Value> = (s.history.iter())
+                .filter(|m| m["ts"].as_str() == Some(&field("ts")))
+                .cloned()
+                .collect();
+            let newer = |m: &&Value| m["ts"].as_str().unwrap() > field("oldest").as_str();
+            all.extend(s.replies.iter().filter(newer).cloned());
+            ok(json!({ "messages": all }))
         }
         "chat.postMessage" => {
             s.sent.push(v);
@@ -344,16 +355,31 @@ fn a_network_that_drops_loses_nothing_and_repeats_nothing() {
     for text in ["two", "three", "four"] {
         f.writes("U0ANN000", json!({ "text": text }), false);
     }
-    f.writes("U0BOT000", json!({ "text": "mine", "bot_id": "B1" }), false);
+    f.writes(
+        "U0BOT000",
+        json!({ "text": "mine", "bot_id": "B1", "reply_count": 1 }),
+        false,
+    );
+    // And one in a thread under that.
+    f.writes(
+        "U0ANN000",
+        json!({ "text": "five", "thread_ts": "x" }),
+        false,
+    );
+    {
+        let mut s = f.s.lock().unwrap();
+        let reply = s.history.pop().unwrap();
+        s.replies.push(reply);
+    }
     settle();
     f.down.store(false, Ordering::SeqCst);
     until("the rest", || {
-        (f.heard("Answer to: four") == 1).then_some(())
+        (f.heard("Answer to: five") == 1).then_some(())
     });
-    f.says("five");
-    until("five", || (f.heard("Answer to: five") == 1).then_some(()));
+    f.says("six");
+    until("six", || (f.heard("Answer to: six") == 1).then_some(()));
     settle();
-    let all = ["one", "two", "three", "four", "five"];
+    let all = ["one", "two", "three", "four", "five", "six"];
     assert_eq!(prompts(&w), all);
     assert_eq!(f.texts(), all.map(|t| format!("Answer to: {t}")));
 }

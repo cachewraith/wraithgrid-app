@@ -22,6 +22,8 @@ use crate::{Button, Place, Press, Who};
 const SEEN_MAX: usize = 2000;
 const ATTEMPTS_MAX: usize = 20;
 const NAME_MAX: usize = 80;
+/// How far this computer's clock and the service's may be apart.
+const CLOCKS_MS: i64 = 2 * 60 * 1000;
 
 /// Which tool approvals may be answered from the messenger, as for web access.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,16 +277,25 @@ impl Setup {
 /// What a message is, by the allow list.
 enum Entry {
     Open,
+    /// Written before its writer, or the group, was allowed.
+    Early,
     Closed(Attempt),
 }
 
 impl Saved {
     fn entry(&self, a: &Arrived) -> Entry {
-        let known = self.setup.person(&a.from.id).is_some();
-        if known && (a.place.private || self.setup.group(&a.place.id).is_some()) {
-            return Entry::Open;
+        let since = self.setup.person(&a.from.id).map(|p| p.since);
+        let place = match a.place.private {
+            true => Some(0),
+            false => self.setup.group(&a.place.id).map(|g| g.since),
+        };
+        if let (Some(person), Some(place)) = (since, place) {
+            return match a.at + CLOCKS_MS < person.max(place) {
+                true => Entry::Early,
+                false => Entry::Open,
+            };
         }
-        let person = !known;
+        let person = since.is_none();
         Entry::Closed(Attempt {
             kind: if person {
                 AttemptKind::Person
@@ -313,6 +324,7 @@ impl Saved {
             self.seen.pop_front();
         }
         match self.entry(&a) {
+            Entry::Early => None,
             Entry::Open => {
                 self.inbox.push(Letter {
                     key: a.key,
@@ -608,6 +620,21 @@ pub(crate) mod tests {
             (t.kind, t.id.as_str(), t.group.as_str()),
             (AttemptKind::Person, "9", "Team")
         );
+        assert_eq!(b.read(|s| s.inbox.len()), 1);
+    }
+
+    #[test]
+    fn what_someone_wrote_before_they_were_allowed_is_not_acted_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = book(dir.path());
+        b.set_up(|s| s.people[0].since = 10 * CLOCKS_MS).unwrap();
+        let at = |key: &str, at: i64| Arrived {
+            at,
+            ..arrived(key, "7", "hi")
+        };
+        b.change(|s| s.take(at("u1", 8 * CLOCKS_MS))).unwrap();
+        assert!(b.read(|s| s.inbox.is_empty() && s.attempts.is_empty()));
+        b.change(|s| s.take(at("u2", 10 * CLOCKS_MS))).unwrap();
         assert_eq!(b.read(|s| s.inbox.len()), 1);
     }
 

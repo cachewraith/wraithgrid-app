@@ -16,13 +16,12 @@ use tungstenite::{Message, WebSocket};
 use wraithgrid_secrets::Secret;
 
 use crate::book::{Arrived, Attached, Book, Heard};
-use crate::net::{local, Body, Fail, Http, NoAnswer, Request};
+use crate::net::{local, time_for, Body, Fail, Http, NoAnswer, Request};
 use crate::text::{chunks, line, quoted, scrub};
 use crate::{Button, Messenger, Place, Platform, Press, Stop, Who, FILE_MAX};
 
 pub const API: &str = "https://slack.com/api";
 const QUICK: Duration = Duration::from_secs(20);
-const SLOW: Duration = Duration::from_secs(120);
 const ANSWER_MAX: u64 = 8 * 1024 * 1024;
 const FRAME_MAX: usize = 4 * 1024 * 1024;
 const PING_EVERY: Duration = Duration::from_secs(25);
@@ -33,6 +32,8 @@ const READ_WAIT: Duration = Duration::from_millis(500);
 const CATCH_UP_AGAIN: Duration = Duration::from_secs(30);
 /// Pages of 200 messages read to catch up.
 const PAGES_MAX: usize = 10;
+/// Threads looked into for answers that were missed, the newest.
+const THREADS_MAX: usize = 10;
 /// Slack takes 3000 characters in a section and 25 buttons in a row.
 const SECTION_MAX: usize = 2900;
 const ROW_MAX: usize = 25;
@@ -380,25 +381,53 @@ impl Slack {
             let mark = book.read(|s| s.marks.get(&channel).cloned().unwrap_or_default());
             // Nothing they wrote before they were allowed.
             let from = micros(&mark).max(p.since * 1000);
-            let oldest = format!("{}.{:06}", from / 1_000_000, from % 1_000_000);
+            let new = |m: &Value| micros(s(m, "ts")) > from;
             let mut missed: Vec<Arrived> = vec![];
+            let mut threads: Vec<String> = vec![];
             let mut cursor = String::new();
             for _ in 0..PAGES_MAX {
-                let mut ask = vec![
-                    ("channel", channel.clone()),
-                    ("oldest", oldest.clone()),
-                    ("limit", "200".into()),
-                ];
+                let mut ask = vec![("channel", channel.clone()), ("limit", "200".into())];
                 if !cursor.is_empty() {
                     ask.push(("cursor", cursor));
                 }
                 let v = self.call("conversations.history", &self.bot, Body::Form(ask))?;
+                // Newest first.
                 let page = v["messages"].as_array().cloned().unwrap_or_default();
-                missed.extend(page.iter().filter_map(|m| message(m, &channel)));
+                missed.extend(
+                    (page.iter())
+                        .filter(|m| new(m))
+                        .filter_map(|m| message(m, &channel)),
+                );
+                // Answers in a thread aren't in this list, only that there are some; the time of
+                // the last one isn't always given.
+                let answered = |m: &&Value| {
+                    let last = s(m, "latest_reply");
+                    m["reply_count"].as_u64() > Some(0) && (last.is_empty() || micros(last) > from)
+                };
+                threads.extend(page.iter().filter(answered).map(|m| s(m, "ts").into()));
                 cursor = s(&v["response_metadata"], "next_cursor").into();
-                if v["has_more"] != true || cursor.is_empty() {
+                let more = v["has_more"] == true && !cursor.is_empty();
+                if !more || !page.last().is_some_and(new) {
                     break;
                 }
+            }
+            for ts in threads.into_iter().take(THREADS_MAX) {
+                let ask = vec![
+                    ("channel", channel.clone()),
+                    ("ts", ts),
+                    (
+                        "oldest",
+                        format!("{}.{:06}", from / 1_000_000, from % 1_000_000),
+                    ),
+                    ("limit", "200".into()),
+                ];
+                let v = self.call("conversations.replies", &self.bot, Body::Form(ask))?;
+                let list = v["messages"].as_array().cloned().unwrap_or_default();
+                missed.extend(
+                    (list.iter())
+                        .filter(|m| new(m))
+                        .filter_map(|m| message(m, &channel)),
+                );
             }
             missed.sort_by_key(|a| micros(&a.mark));
             if !missed.is_empty() {
@@ -561,7 +590,7 @@ impl Messenger for Slack {
             url: to,
             bearer: None,
             body: Body::Bytes(bytes),
-            timeout: SLOW,
+            timeout: time_for(bytes.len() as u64),
             max: ANSWER_MAX,
         })
         .map_err(Fail::Network)?;
@@ -594,7 +623,7 @@ impl Messenger for Slack {
             url: file,
             bearer: Some(self.bot.expose()),
             body: Body::None,
-            timeout: SLOW,
+            timeout: time_for(FILE_MAX),
             max: FILE_MAX,
         })
         .map_err(Fail::Network)?;

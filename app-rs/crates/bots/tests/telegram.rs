@@ -164,6 +164,20 @@ fn bots(dir: &Path, base: &str) -> Bots {
     )
 }
 
+/// As `bots`, but no file ever gets out in time.
+fn slow_bots(dir: &Path, base: &str) -> Bots {
+    let (home, base) = (dir.to_path_buf(), base.to_string());
+    let http: Http = Arc::new(|r| match r.url.ends_with("/sendDocument") {
+        true => Err(NoAnswer::Slow),
+        false => ureq_http(r),
+    });
+    Bots::with(
+        dir,
+        Box::new(move || Store::with(&home, None)),
+        Box::new(move |_, t| Arc::new(Telegram::new(t.bot.clone(), &base, http.clone()))),
+    )
+}
+
 fn tokens() -> Tokens {
     Tokens {
         bot: Secret::parse(TOKEN).unwrap(),
@@ -177,7 +191,10 @@ fn start(b: &Bots, w: &Arc<Window>) {
 
 /// Connected, for user 7, in project App.
 fn connected(dir: &Path, f: &Fake, w: &Arc<Window>) -> Bots {
-    let b = bots(dir, &f.base);
+    connect(bots(dir, &f.base), w)
+}
+
+fn connect(b: Bots, w: &Arc<Window>) -> Bots {
     start(&b, w);
     let setup = Setup {
         project: "w1".into(),
@@ -482,6 +499,52 @@ fn files_go_both_ways() {
         ("sendDocument", "sendPhoto")
     );
     assert!(String::from_utf8_lossy(&s.files[0].1).contains("the plan"));
+}
+
+#[test]
+fn a_file_too_slow_to_send_is_given_up_and_holds_nothing_back_for_ever() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("plan.txt"), b"the plan").unwrap();
+    let (f, w) = (fake(), window(&project.to_string_lossy()));
+    let _b = connect(slow_bots(dir.path(), &f.base), &w);
+    f.says(7, "one");
+    until("one", || (f.heard("Answer to: one") == 1).then_some(()));
+    f.says(7, "/file plan.txt");
+    f.says(7, "two");
+    until("two", || (f.heard("Answer to: two") == 1).then_some(()));
+    until("the file's end", || {
+        (f.heard("plan.txt was not sent") == 1).then_some(())
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_full_disk_never_gives_the_agent_a_message_twice() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let (f, w) = (fake(), window("/"));
+    let b = connected(dir.path(), &f, &w);
+    let folder = dir.path().join("bots");
+    let writable = |on: bool| {
+        let mode = if on { 0o700 } else { 0o500 };
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    // From the moment the agent gets it, nothing can be written down.
+    let at = folder.clone();
+    *w.on_send.lock().unwrap() = Some(Box::new(move || {
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o500)).unwrap();
+    }));
+    f.says(7, "deploy it");
+    until("the agent", || (!prompts(&w).is_empty()).then_some(()));
+    std::thread::sleep(Duration::from_secs(3));
+    *w.on_send.lock().unwrap() = None;
+    writable(true);
+    until("the answer", || (f.heard("Answer to") == 1).then_some(()));
+    assert_eq!(prompts(&w), ["deploy it"]);
+    assert_eq!(w.w.lock().unwrap().chats.len(), 1);
+    drop(b);
 }
 
 #[test]

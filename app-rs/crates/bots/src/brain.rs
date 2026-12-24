@@ -5,6 +5,7 @@
 //! Wraithgrid stop right then, nobody can know if the agent got it, so the sender is told instead
 //! of the agent maybe doing it twice.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
@@ -29,6 +30,10 @@ pub(crate) struct Brain<'a> {
     pub desk: &'a dyn Desk,
     pub typing: &'a (dyn Fn(&str) + Sync),
     typed_at: BTreeMap<String, i64>,
+    /// By message: the chat opened for it, and its item once the agent has it. When the disk
+    /// doesn't take that, only the writing down is tried again.
+    opened: RefCell<BTreeMap<String, String>>,
+    given: RefCell<BTreeMap<String, String>>,
 }
 
 /// Stop for now: the window can't, or the disk didn't take it.
@@ -73,6 +78,8 @@ impl<'a> Brain<'a> {
             desk,
             typing,
             typed_at: BTreeMap::new(),
+            opened: RefCell::default(),
+            given: RefCell::default(),
         }
     }
 
@@ -138,6 +145,9 @@ impl<'a> Brain<'a> {
 
     fn act(&self) -> Go {
         let letters = self.book.read(|s| s.inbox.clone());
+        for kept in [&self.opened, &self.given] {
+            (kept.borrow_mut()).retain(|key, _| letters.iter().any(|l| l.key == *key));
+        }
         // Conversations where a message waits: the ones after it wait behind it.
         let mut waits: HashSet<String> = HashSet::new();
         for l in &letters {
@@ -420,6 +430,10 @@ impl<'a> Brain<'a> {
                 Some(format!("{}: {why}", line(&f.name, 80)))
             })
             .collect();
+        if let Some(item) = self.given.borrow().get(&l.key).cloned() {
+            self.arrived(l, item, &failed)?;
+            return Ok(true);
+        }
         let (text, paths) = compose(l, &words);
         if text.trim().is_empty() && paths.is_empty() {
             let text = match failed.is_empty() {
@@ -445,45 +459,33 @@ impl<'a> Brain<'a> {
         let id = match there {
             Some(id) => id,
             None => {
-                let setup = self.book.read(|s| s.setup.clone());
-                let project = talk.project.clone().unwrap_or(setup.project.clone());
-                let account = talk.account.clone().or(setup.account.clone());
-                match self.desk.open(&project, account.as_deref(), &setup) {
+                let opened = self.opened.borrow().get(&l.key).cloned();
+                let id = match opened.map_or_else(|| self.open(&talk), Ok) {
+                    Ok(id) => id,
                     Err(e) => {
                         let e = no(e)?;
                         self.done(l, &e)?;
                         return Ok(true);
                     }
-                    Ok(id) => {
-                        self.change(|s| {
-                            let t = talk_of(s, l);
-                            forget_chat(t);
-                            t.chat = Some(id.clone());
-                            if !note.is_empty() {
-                                self.say_in(s, &l.place, &note, vec![]);
-                            }
-                        })?;
-                        id
+                };
+                self.opened.borrow_mut().insert(l.key.clone(), id.clone());
+                self.change(|s| {
+                    let t = talk_of(s, l);
+                    forget_chat(t);
+                    t.chat = Some(id.clone());
+                    if !note.is_empty() {
+                        self.say_in(s, &l.place, &note, vec![]);
                     }
-                }
+                })?;
+                id
             }
         };
         self.set_step(l, Step::Handing)?;
-        let sent = self.desk.send(&id, &text, &paths);
-        match sent {
-            Ok(item) => self.change(|s| {
-                s.inbox.retain(|x| x.key != l.key);
-                let t = talk_of(s, l);
-                t.open = true;
-                t.mine.push(item);
-                if t.mine.len() > MINE_MAX {
-                    t.mine.remove(0);
-                }
-                if !failed.is_empty() {
-                    let text = format!("Sent, but without: {}", failed.join("\n"));
-                    self.say_in(s, &l.place, &text, vec![]);
-                }
-            })?,
+        match self.desk.send(&id, &text, &paths) {
+            Ok(item) => {
+                self.given.borrow_mut().insert(l.key.clone(), item.clone());
+                self.arrived(l, item, &failed)?;
+            }
             Err(Refused::No(e)) => self.done(l, &e)?,
             Err(why) => {
                 self.set_step(l, Step::Waiting)?;
@@ -511,6 +513,30 @@ impl<'a> Brain<'a> {
             }
         }
         Ok(true)
+    }
+
+    fn open(&self, talk: &Talk) -> Result<String, Refused> {
+        let setup = self.book.read(|s| s.setup.clone());
+        let project = talk.project.as_ref().unwrap_or(&setup.project);
+        let account = talk.account.as_ref().or(setup.account.as_ref());
+        self.desk.open(project, account.map(String::as_str), &setup)
+    }
+
+    /// The agent has the letter, as `item` of the chat.
+    fn arrived(&self, l: &Letter, item: String, failed: &[String]) -> Go {
+        self.change(|s| {
+            s.inbox.retain(|x| x.key != l.key);
+            let t = talk_of(s, l);
+            t.open = true;
+            t.mine.push(item);
+            if t.mine.len() > MINE_MAX {
+                t.mine.remove(0);
+            }
+            if !failed.is_empty() {
+                let text = format!("Sent, but without: {}", failed.join("\n"));
+                self.say_in(s, &l.place, &text, vec![]);
+            }
+        })
     }
 
     fn set_step(&self, l: &Letter, step: Step) -> Go {
@@ -877,7 +903,7 @@ fn compose(l: &Letter, words: &str) -> (String, Vec<std::path::PathBuf>) {
             Some(body) => {
                 text += &format!(
                     "\n\nThe attached file {}:\n\n{}",
-                    line(&f.name, 120),
+                    files::safe_name(&f.name),
                     quoted(&body)
                 );
             }
