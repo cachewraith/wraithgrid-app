@@ -2,7 +2,7 @@
 //! workers a fake qwen and a fake agy (`tests/fixtures/fake-team.sh`), driven by the app's chat
 //! engine. The coordinator gives its orders with the real `wraithgrid team` command: this file
 //! runs as that command when its first argument is `team`. Only the window and the host are
-//! stand-ins: the loop below, and a socket that passes `gui` frames on as the host does.
+//! stand-ins: the loop below, and a socket that passes each `ask` on as the host does.
 
 #[cfg(not(unix))]
 fn main() {}
@@ -52,32 +52,25 @@ mod play {
     use wraithgrid_chat::composer::turn_failed;
     use wraithgrid_chat::said::said;
     use wraithgrid_chat::{chat_adapter_for, ChatEvent, ChatLaunch, ChatSession, ChatThread};
+    use wraithgrid_core::agent_tools::client::{run, ClientDeps};
+    use wraithgrid_core::agent_tools::team::{TEAM_ASK, TEAM_ENV};
     use wraithgrid_core::chats::Refusal;
-    use wraithgrid_core::cli::{run_cli, CliDeps, TEAM_ACTION, TEAM_ENV};
     use wraithgrid_core::host::client::connect_socket;
     use wraithgrid_team::*;
 
     const SOCKET: &str = "WG_TEST_SOCKET";
 
-    /// `wraithgrid team …`, with command-line access off, as it is by default.
+    /// `wraithgrid team …`.
     pub fn command(args: &[String]) -> i32 {
         let socket = PathBuf::from(std::env::var(SOCKET).expect("a socket"));
-        run_cli(
-            args,
-            CliDeps {
-                connect: Box::new(move || connect_socket(&socket)),
-                read_token: Box::new(|| Ok("t".into())),
-                read_config: Box::new(|| None),
-                app_version: "test".into(),
-                cwd: "/".into(),
-                pane: std::env::var("WRAITHGRID_PANE").ok(),
-                team: std::env::var(TEAM_ENV).ok(),
-                out: Box::new(|t| println!("{t}")),
-                err: Box::new(|t| eprintln!("{t}")),
-                sleep: Box::new(std::thread::sleep),
-                tty: None,
-            },
-        )
+        let deps = ClientDeps {
+            connect: Box::new(move || connect_socket(&socket)),
+            read_token: Box::new(|| Ok("t".into())),
+            env: Box::new(|k| std::env::var(k).ok()),
+            app_version: "test".into(),
+        };
+        let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+        run(args, &deps, std::io::empty(), &mut out, &mut err)
     }
 
     fn now() -> i64 {
@@ -153,7 +146,7 @@ mod play {
 
     type Asked = (Value, Sender<Value>);
 
-    /// The host's part: a socket that passes each `gui` action to the window and its reply back.
+    /// The host's part: a socket that passes each `ask` to the window and its reply back.
     fn host(socket: &Path) -> Receiver<Asked> {
         let listener = UnixListener::bind(socket).unwrap();
         let (tx, rx) = channel::<Asked>();
@@ -166,14 +159,15 @@ mod play {
                         let f: Value = serde_json::from_str(&line).unwrap();
                         let answer = match f["t"].as_str() {
                             Some("hello") => {
-                                assert_eq!(f["role"], "cli");
+                                assert_eq!(f["role"], "tool");
                                 json!({ "t": "welcome", "protocol": 1, "appVersion": "x", "pid": 1 })
                             }
-                            Some("gui") => {
+                            Some("ask") => {
+                                assert_eq!(f["name"], TEAM_ASK);
                                 let (reply, got) = channel();
-                                tx.send((f["action"].clone(), reply)).unwrap();
+                                tx.send((f["body"].clone(), reply)).unwrap();
                                 let result = got.recv().unwrap();
-                                json!({ "t": "reply", "id": f["id"], "reply": { "ok": true, "result": result } })
+                                json!({ "t": "reply", "id": f["id"], "reply": result })
                             }
                             _ => continue,
                         };
@@ -275,7 +269,6 @@ mod play {
                 c.take_events();
             }
             while let Ok((action, reply)) = self.asked.try_recv() {
-                assert_eq!(action["kind"], TEAM_ACTION);
                 let (r, acts) = match self.board.allows(&action) {
                     true => self.board.order(&action),
                     false => (Refusal::Failed.reply("no"), vec![]),

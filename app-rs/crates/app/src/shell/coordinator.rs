@@ -4,8 +4,8 @@
 //! (`core::chats`), so a chat continued as another account stays in the run.
 //!
 //! Commands need the run's secret, which only the coordinator's process gets, in its
-//! environment. The host lets commands in while a run is on; without Settings → Command line
-//! every other one is still refused, by the command itself and by the window.
+//! environment. They come as a named request of the agent tools' channel (`agent_tools.rs`),
+//! so a run never turns Settings → Command line on, nor needs it.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 use serde_json::Value;
 use wraithgrid_core::chats::{find, Refusal};
-use wraithgrid_core::cli::TEAM_ACTION;
 use wraithgrid_core::config::{Config, TeamAgent, Workspace};
 use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
 use wraithgrid_core::types::{AutoSwitchMode, PaneView};
@@ -73,10 +72,6 @@ fn dir() -> PathBuf {
     wraithgrid_core::paths::current_user_data_dir().join("team")
 }
 
-pub(super) fn about_teams(action: &Value) -> bool {
-    action["kind"] == TEAM_ACTION
-}
-
 /// How the coordinator types the command: its name when that finds this very program, else
 /// this program's path, quoted.
 fn command_name(path: Option<&std::ffi::OsStr>, exe: &std::path::Path, windows: bool) -> String {
@@ -122,7 +117,7 @@ fn cast(c: &Config, ws: &Workspace) -> Option<(TeamAgent, Setup, Vec<Worker>)> {
     let mut workers = vec![];
     for a in ws.team.iter().filter(|a| a.id != lead.id) {
         let account = a.account_id.as_deref().and_then(|id| c.account(id));
-        let Some(account) = account.filter(|a| a.signed_in && a.cli.spec().chat) else {
+        let Some(account) = account.filter(|a| a.signed_in && c.opens_chat(a.cli)) else {
             continue;
         };
         let role = unique(a.role.clone(), &roles, " ");
@@ -243,12 +238,6 @@ pub(super) async fn answer(this: &WeakEntity<Shell>, action: &Value, cx: &mut As
 }
 
 impl Shell {
-    /// Commands reach the host with the user's setting, and while a team's run is on.
-    pub(super) fn let_commands_in(&self) {
-        let on = self.config().settings.cli_access || self.teams.on();
-        self.host.set_cli_access(on);
-    }
-
     /// The last runs, for the project pages; what a quit cut off is shown as ended.
     pub(super) fn load_teams(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
@@ -340,7 +329,7 @@ impl Shell {
         let now = wraithgrid_usage::now_ms();
         let row = |agent: &TeamAgent, lead: bool| {
             let account = agent.account_id.as_deref().and_then(|id| c.account(id));
-            let usable = account.is_some_and(|a| a.signed_in && a.cli.spec().chat);
+            let usable = account.is_some_and(|a| a.signed_in && c.opens_chat(a.cli));
             RunRow {
                 role: agent.role.clone(),
                 lead,
@@ -502,7 +491,6 @@ impl Shell {
         }
         // Before the chat's view is made: its environment gets the secret from the board.
         self.teams.boards.insert(ws_id.to_string(), board);
-        self.let_commands_in();
         let sent = match self.web_chat_view(&id, window, cx) {
             Some(view) => view.update(cx, |v, cx| v.cli_send(&brief, cx)),
             None => Err("The coordinator's chat could not be opened.".into()),
@@ -582,9 +570,6 @@ impl Shell {
             self.team_act(ws, acts, window.as_deref_mut(), cx);
         }
         self.team_changed(true, cx);
-        if on.iter().any(|ws| !self.teams.is_on(ws)) {
-            self.let_commands_in();
-        }
         self.teams.on()
     }
 
@@ -740,7 +725,7 @@ impl Shell {
             let board = self.teams.boards.get_mut(&ws)?;
             Some((ws, board))
         }) else {
-            let why = "Only the coordinator of a running team can do this; this run is over.";
+            let why = "Only the coordinator of a team can do this, while its run is on.";
             return Refusal::Failed.reply(why);
         };
         let (reply, acts) = board.order(action);
@@ -759,7 +744,6 @@ impl Shell {
         let chats = board.chats();
         self.team_act(ws, acts, None, cx);
         self.team_changed(true, cx);
-        self.let_commands_in();
         let c = self.config();
         let pane = |id: &String| find(c, id).map(|(_, p)| p.id.clone());
         chats.iter().filter_map(pane).collect()
@@ -856,7 +840,7 @@ mod tests {
             &json!({
                 "version": 1,
                 "accounts": [account("a1", "claude", true), account("a2", "codex", true),
-                             account("a3", "claude", false), account("a4", "copilot", true)],
+                             account("a3", "claude", false), account("a4", "cursor", true)],
                 "workspaces": [{
                     "id": "w1", "name": "App", "folder": "/src/app", "panes": [], "layout": null,
                     "team": [agent("t1", "Lead", "a1"), agent("t2", "Builder", "a2"),
@@ -880,6 +864,11 @@ mod tests {
             .map(|w| (w.agent.as_str(), w.branch.as_str()))
             .collect();
         assert_eq!(got, [("t2", "team/builder"), ("t3", "team/builder-2")]);
+        // Cursor works too once the user turned its chat on (#286).
+        let mut on = c.clone();
+        on.settings.prefs.insert("cursorChat".into(), json!(true));
+        let (_, _, workers) = cast(&on, &on.workspaces[0]).unwrap();
+        assert_eq!(workers.last().unwrap().agent, "t5");
         // Off by default, and off again once its agent left the team.
         c.workspaces[0].team.remove(0);
         assert!(cast(&c, &c.workspaces[0]).is_none());

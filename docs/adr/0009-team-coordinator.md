@@ -1,4 +1,4 @@
-# ADR 0008: A team's coordinator
+# ADR 0009: A team's coordinator
 
 - Status: accepted (2026-12-24), issue #282.
 
@@ -6,7 +6,7 @@
 
 - One team agent can be the project's **coordinator** (`Workspace.extra["coordinator"]`: its agent
   and the run's limits; none set: the team starts as before). It hands out work with
-  `wraithgrid team <list|give|read|answer|done|fail>` over the `gui` frames #283 uses.
+  `wraithgrid team <list|give|read|answer|done|fail>`, over the channel of the agent tools (ADR 0008).
 - The run is a pure state machine in `crates/team`: tasks, what waits for what, limits, timeouts.
   The window looks at the chats once a second, asks the board what to do and does it. A bad worker is
   a failed task, never a wait. It is saved in `<user data>/team/<project>.json` for the page; a run
@@ -19,11 +19,16 @@
 - A run has a random secret, only in the environment of the coordinator's own process
   (`WRAITHGRID_TEAM_RUN`), and never saved. The window takes a team command only with that secret, from
   that chat, while the run is on; it reaches that run's tasks and nothing else.
-- The host knows one switch, `cli_access`. While a run is on the app sets it, also with Settings →
-  Command line off; then every other command is refused twice: by `wraithgrid` itself and by the window.
-- Left over: during a run, a program that reads the host's 0600 token and speaks its protocol by hand
-  could use the host's own terminal frames as role `cli`. With that token it could already claim role
-  `gui`, so nothing new is open. A narrower switch needs a host change.
+- The command is a client of role `tool`, which the host lets send an `ask` and nothing else; the ask is
+  named `team`. A run leaves Settings → Command line as it is, so with it off the host itself refuses
+  `list`, `send` and every terminal frame, during a run too. The `gui` frame was turned down: it needs
+  that setting, which opens every pane.
+- The pane key of ADR 0008 is not asked for: it only says which pane calls, while the run's secret also
+  says which run, and ends with it.
+- A host still running from before the `ask` frame drops the client; the command says to restart
+  Wraithgrid.
+- As for the tools, this guards against other agents and pages, not against a program that runs as the
+  user and reads their files: with the host's token it could claim role `gui`.
 
 ## Text and approvals
 

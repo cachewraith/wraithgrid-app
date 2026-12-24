@@ -8,6 +8,7 @@
 mod a11y;
 mod about_view;
 mod accounts_view;
+mod agent_tools;
 mod auth_gate;
 mod branch_picker;
 mod changes;
@@ -20,8 +21,10 @@ mod folder_picker;
 mod fonts;
 mod icons;
 mod icons_svg;
+mod integrations_row;
 mod keymap;
 mod keys;
+mod lang;
 mod login_dialog;
 #[cfg(target_os = "macos")]
 mod mac_menu;
@@ -52,6 +55,7 @@ mod sounds;
 mod speech;
 mod sticky;
 mod switch;
+mod task_line;
 mod team_section;
 mod team_tasks;
 mod terminal;
@@ -91,6 +95,9 @@ fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if is_cli_command(argv.first().map(String::as_str)) {
         std::process::exit(run_command_line(&argv));
+    }
+    if wraithgrid_core::agent_tools::client::is_tool_command(argv.first().map(String::as_str)) {
+        std::process::exit(run_agent_tools(&argv));
     }
     let user_data = current_user_data_dir();
     let blocked = electron_running(&user_data).map(|pid| {
@@ -157,6 +164,7 @@ fn main() {
     app.run(move |cx| {
         gpui_kit::init(cx);
         fonts::load(cx);
+        lang::sync(&store.get().settings.prefs, cx);
         cx.set_app_identity(
             if cfg!(windows) { WINDOWS_AUMID } else { APP_ID },
             "Wraithgrid",
@@ -265,12 +273,31 @@ fn run_command_line(argv: &[String]) -> i32 {
             app_version: runtime::APP_VERSION.into(),
             cwd: std::env::current_dir().unwrap_or_default(),
             pane: std::env::var("WRAITHGRID_PANE").ok(),
-            team: std::env::var(wraithgrid_core::cli::TEAM_ENV).ok(),
             out: Box::new(|t| println!("{t}")),
             err: Box::new(|t| eprintln!("{t}")),
             sleep: Box::new(std::thread::sleep),
             tty: cli_tty::local_tty(),
         },
+    )
+}
+
+/// `wraithgrid mcp`, `wraithgrid preview …` (#281) and `wraithgrid team …` (#282): an agent's
+/// tools, from inside its pane.
+fn run_agent_tools(argv: &[String]) -> i32 {
+    let paths = current_host_paths(&current_user_data_dir());
+    let (socket, token) = (paths.socket.clone(), paths.token.clone());
+    let deps = wraithgrid_core::agent_tools::client::ClientDeps {
+        connect: Box::new(move || connect_socket(&socket)),
+        read_token: Box::new(move || std::fs::read_to_string(&token)),
+        env: Box::new(|k| std::env::var(k).ok()),
+        app_version: runtime::APP_VERSION.into(),
+    };
+    wraithgrid_core::agent_tools::client::run(
+        argv,
+        &deps,
+        std::io::stdin().lock(),
+        &mut std::io::stdout().lock(),
+        &mut std::io::stderr().lock(),
     )
 }
 

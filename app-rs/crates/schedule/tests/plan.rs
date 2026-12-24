@@ -352,12 +352,14 @@ fn after_a_run_the_job_waits_is_deleted_or_plans_its_next() {
     assert_eq!((o.enabled, o.next_at, o.runs.len()), (false, None, 1));
     // Run now: a sent queued message goes; anything else is recorded, the schedule kept.
     assert_eq!(after_run_now(one, sent.clone()), JobChange::Delete);
+    let sent_at = sent.at;
     let JobChange::Update(r) = after_run_now(job("j"), sent) else {
         panic!("expected an update")
     };
     assert_eq!(r.runs[0].pane_id.as_deref(), Some("p1"));
     let s = settled(
         r,
+        sent_at,
         &Settle {
             result: RunResult::Done,
             note: "ok".into(),

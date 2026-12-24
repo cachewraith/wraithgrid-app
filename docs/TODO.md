@@ -72,6 +72,7 @@
 - Claude mascot ("pet") not animating in panes: needs a repro from the user (which animation, when)
 
 ## Next
+- "Extra arguments for chats" (Settings → Agent CLIs) is saved but nothing uses it; model ids with `@` are missing from the ACP model picker (#286)
 - Whole-app redesign #291: rail + list, tabs in panes, right tool panel, shared tokens, frame targets; the mockup needs the user's approval before any code
 - Feature plan (2026-12-24): #272–#275 review and GitHub, #276 Linear/Jira, #277–#280 workspace, #281–#286 agents and automation, #287 languages (no Thai), #288–#290 bots, computer use, plugins. Every one must keep switching account/provider inside a chat (#29, #78)
 - Add account follow-ups: mark CLIs not on PATH in the provider step (needs a detect IPC in main + desktop-rs); move/rename the account folder when the account is renamed (it keeps the provider name, e.g. `accounts/claude`); reuse login for gemini/copilot/cursor once their home dirs are checked

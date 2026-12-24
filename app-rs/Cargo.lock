@@ -3765,6 +3765,7 @@ version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61b195dc605f81aa181bec9b3bd14e26cc71b903e4644f6af578ca9772c7a710"
 dependencies = [
+ "core_maths",
  "icu_collections",
  "icu_locale_fallback",
  "icu_provider",
@@ -9837,6 +9838,8 @@ dependencies = [
  "gio",
  "gpui-kit",
  "gpui-webview",
+ "gtk",
+ "javascriptcore-rs",
  "ksni",
  "lb-wry",
  "libc",
@@ -9850,6 +9853,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tray-icon",
+ "ttf-parser",
  "tungstenite",
  "url",
  "usvg 0.46.0",
@@ -9861,11 +9865,13 @@ dependencies = [
  "wraithgrid-core",
  "wraithgrid-docs",
  "wraithgrid-git",
+ "wraithgrid-i18n",
  "wraithgrid-mods",
  "wraithgrid-process",
  "wraithgrid-relay",
  "wraithgrid-remote",
  "wraithgrid-schedule",
+ "wraithgrid-tasks",
  "wraithgrid-team",
  "wraithgrid-themes",
  "wraithgrid-usage",
@@ -9907,6 +9913,8 @@ name = "wraithgrid-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
  "image",
  "libc",
  "regex",
@@ -9915,6 +9923,7 @@ dependencies = [
  "sha2 0.11.1",
  "tokio",
  "ureq",
+ "wraithgrid-i18n",
  "wraithgrid-process",
 ]
 
@@ -9941,6 +9950,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "wraithgrid-core",
+]
+
+[[package]]
+name = "wraithgrid-i18n"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "icu_segmenter",
+ "serde_json",
+ "sys-locale",
 ]
 
 [[package]]
@@ -9996,8 +10015,44 @@ name = "wraithgrid-schedule"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "getrandom 0.3.4",
+ "hmac 0.13.0",
+ "serde",
  "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
  "wraithgrid-core",
+ "wraithgrid-git",
+]
+
+[[package]]
+name = "wraithgrid-secrets"
+version = "0.1.0"
+dependencies = [
+ "async-io",
+ "futures-lite",
+ "oo7",
+ "security-framework",
+ "tempfile",
+ "windows 0.61.3",
+ "wraithgrid-core",
+]
+
+[[package]]
+name = "wraithgrid-tasks"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "url",
+ "wraithgrid-core",
+ "wraithgrid-git",
+ "wraithgrid-secrets",
 ]
 
 [[package]]

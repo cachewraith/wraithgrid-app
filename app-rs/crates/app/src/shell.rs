@@ -26,7 +26,7 @@ use wraithgrid_core::pane_env::Os;
 use wraithgrid_core::paths::{base_name, home_dir};
 use wraithgrid_core::platform::{detect_desktop, Chrome};
 use wraithgrid_core::shortcuts::{match_shortcut, Action, Context as KeyContext, Direction, Press};
-use wraithgrid_core::spawn::{resolve_spawn, ResolveContext, SpawnSpec};
+use wraithgrid_core::spawn::{resolve_spawn_with, ResolveContext, SpawnSpec};
 use wraithgrid_core::store::ConfigStore;
 use wraithgrid_core::types::{step_zoom, CloseMode, PaneView, ShortcutId, SplitDir};
 use wraithgrid_core::update;
@@ -53,6 +53,7 @@ use icons::{glyph, small, z, Glyph};
 
 mod account;
 mod actions_button;
+mod agent_tools;
 mod alerts;
 mod areas;
 mod auto_switch;
@@ -63,6 +64,7 @@ mod coordinator;
 mod coordinator_dialog;
 mod drawer;
 mod empty;
+mod events;
 mod first;
 mod fork;
 mod git_button;
@@ -83,8 +85,10 @@ mod preview;
 mod project_page;
 mod race;
 mod running;
+mod saved;
 mod sidebar;
 mod status_bar;
+pub(crate) mod tasks;
 mod team;
 mod team_dialog;
 mod toasts;
@@ -146,6 +150,8 @@ pub struct Shell {
     remotes: HashMap<String, (String, Arc<wraithgrid_remote::RemoteHost>)>,
     /// Scheduled runs started by this launch (`live_key`); others left running are stale.
     live_runs: std::collections::HashSet<String>,
+    /// Jobs that wait for a pull request, a check, an issue or a webhook (#284).
+    events: events::Events,
     /// Chat panes opened as terminals this session (until the chat view is ported).
     as_terminal: Vec<String>,
     /// Panes whose sign-in banner was closed, and those where /login was run.
@@ -299,6 +305,7 @@ impl Shell {
             Arc::new(std::sync::Mutex::new(pane_owners(store.get())));
         crate::motion::sync(&store.get().settings.prefs);
         crate::chat_view::prefs::sync(&store.get().settings.prefs);
+        crate::chat_view::saved::sync(&store.get().settings.saved_prompts);
         crate::terminal::sync_prefs(&store.get().settings.prefs);
         Shell {
             cloud: crate::cloud::Cloud::load(),
@@ -319,6 +326,7 @@ impl Shell {
             opened: false,
             remotes: HashMap::new(),
             live_runs: Default::default(),
+            events: Default::default(),
             as_terminal: Vec::new(),
             banner_hidden: vec![],
             login_started: vec![],
@@ -667,11 +675,14 @@ impl Shell {
                 v.set_panes(cols, hint, cx);
             });
         }
+        // Before the views: they write times by the Clock and Language options.
+        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
+        crate::lang::sync(&self.store.get().settings.prefs, cx);
         self.refresh_project_view(cx);
         self.refresh_chat_later(cx);
         self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
-        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
+        crate::chat_view::saved::sync(&self.store.get().settings.saved_prompts);
         crate::terminal::sync_prefs(&self.store.get().settings.prefs);
         cx.notify();
         if self.store.is_dirty() {
@@ -722,9 +733,9 @@ impl Shell {
             });
         let shown = wraithgrid_core::chats::shown_id(&config, pane);
         // A running team's coordinator, and nobody else, may hand out its tasks (#282).
-        pane_env.remove(wraithgrid_core::cli::TEAM_ENV);
+        pane_env.remove(wraithgrid_core::agent_tools::team::TEAM_ENV);
         if let Some(key) = self.teams.key_for(&shown) {
-            pane_env.insert(wraithgrid_core::cli::TEAM_ENV.into(), key);
+            pane_env.insert(wraithgrid_core::agent_tools::team::TEAM_ENV.into(), key);
         }
         pane_env.insert("WRAITHGRID_PANE".into(), shown);
         crate::runtime::keep_cli_paths(&config);
@@ -758,6 +769,7 @@ impl Shell {
         self.chats.insert(pane.id.clone(), view.clone());
         let ctx = self.first_ctx(&pane_id, wraithgrid_usage::now_ms());
         view.update(cx, |v, cx| v.set_first_ctx(ctx, cx));
+        self.show_task_link(&pane.id, cx);
         view
     }
 
@@ -889,6 +901,7 @@ impl Shell {
                 ChatViewEvent::ShowTurnChanges => this.show_turn_changes(&pane_id, window, cx),
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
+                ChatViewEvent::Saved(ask) => this.saved_ask(&pane_id, ask, window, cx),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
                 ChatViewEvent::Rewound => {
                     // A new session from here: nothing to resume.
@@ -1054,6 +1067,7 @@ impl Shell {
                 p.add_chat_commands(chat);
             }
             p.add_races(raceable, races);
+            p.add_saved(&config);
             if let Some((pty, name, force)) = stop {
                 p.add_stop_commands(pty, name, force);
             }
@@ -1171,6 +1185,8 @@ impl Shell {
                     PaletteCommand::RunAction { workspace, action } => {
                         this.run_project_action(&workspace, &action, window, cx)
                     }
+                    PaletteCommand::RunSaved(id) => return this.run_saved(&id, None, window, cx),
+                    PaletteCommand::Saved => return this.open_saved(None, window, cx),
                     PaletteCommand::Running => return this.open_running(window, cx),
                     PaletteCommand::SidebarStyle(style) => this.update(cx, |c| {
                         c.settings.prefs.insert("sidebarStyle".into(), style.into());
@@ -1266,10 +1282,13 @@ impl Shell {
             Ok("switch-project") => self.open_switcher(window, cx),
             Ok("accounts") => self.open_accounts(window, cx),
             Ok("changes") => self.toggle_changes(window, cx),
-            Ok("history") => {
+            Ok(what @ ("history" | "tasks")) => {
                 self.toggle_changes(window, cx);
                 if let Some(panel) = self.changes.clone() {
-                    panel.update(cx, |p, cx| p.show_history(cx));
+                    panel.update(cx, |p, cx| match what {
+                        "tasks" => p.show_tasks(cx),
+                        _ => p.show_history(cx),
+                    });
                 }
             }
             Ok("usage") => self.open_usage(window, cx),
@@ -1286,6 +1305,7 @@ impl Shell {
                 let what = what.to_string();
                 self.open_team_from_env(&what, window, cx)
             }
+            Ok(what @ ("saved" | "saved-new")) => self.open_saved_from_env(what, window, cx),
             Ok("actions-menu") => self.open_actions_from_env(window, cx),
             Ok(what @ ("web" | "web-pair")) => {
                 self.open_web_from_env(what == "web-pair", window, cx)
@@ -1367,7 +1387,7 @@ impl Shell {
                     this.update(cx, |c| patch(c));
                     let config = this.config().clone();
                     let s = &config.settings;
-                    this.let_commands_in();
+                    this.host.set_cli_access(s.cli_access);
                     let look = |s: &wraithgrid_core::config::Settings| {
                         (
                             s.theme,
@@ -2137,7 +2157,8 @@ impl Shell {
         self.mods_view = None;
         self.project_view = None;
         let config = self.config().clone();
-        let view = cx.new(|cx| ScheduledView::new(config, cx));
+        let engine = self.event_engine();
+        let view = cx.new(|cx| ScheduledView::new(config, engine, cx));
         cx.subscribe_in(
             &view,
             window,
@@ -2151,6 +2172,8 @@ impl Shell {
                     }
                     ScheduledEvent::Save(job, folder) => {
                         let limits = this.job_limits(&job.account_id);
+                        // Another account may not be at its limit.
+                        this.event_engine().hold(&job.id, now);
                         this.update(cx, |c| {
                             if let Some(folder) = folder {
                                 if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == job.ws_id)
@@ -2726,7 +2749,7 @@ impl Shell {
                     (true, Some((l, _))) => l,
                     (true, None) => String::new(),
                 };
-                if a.cli != from.cli {
+                if a.cli != from.cli || !a.cli.can_continue_as() {
                     let how = if a.cli.spec().chat {
                         format!("new {} chat", a.cli.spec().provider_label)
                     } else {
@@ -2788,7 +2811,8 @@ impl Shell {
                 .and_then(|id| c.account(id))
                 .map(|a| a.cli);
             let to = c.account(to_id).map(|a| a.cli);
-            matches!((from, to), (Some(f), Some(t)) if f != t)
+            // Nor can another account of a CLI whose conversations can't be copied.
+            matches!((from, to), (Some(f), Some(t)) if f != t || !f.can_continue_as())
         };
         if other_cli {
             return self.continue_in_cli(pane_id, to_id, window, cx);
@@ -3190,7 +3214,7 @@ impl Shell {
         let view = if !shell
             && chat
             && !remote
-            && acct.is_some_and(|a| a.cli.spec().chat && a.signed_in)
+            && acct.is_some_and(|a| self.config().opens_chat(a.cli) && a.signed_in)
         {
             PaneView::Chat
         } else {
@@ -3216,6 +3240,7 @@ impl Shell {
             settled: false,
             snooze_until: None,
             last_turn_at: None,
+            task: None,
             extra: Default::default(),
         };
         let pane_id = pane.id.clone();
@@ -3263,15 +3288,14 @@ impl Shell {
         if self.blocked.is_some() {
             return;
         }
-        self.let_commands_in();
+        self.host.set_cli_access(self.config().settings.cli_access);
+        self.listen_for_asks(cx);
         self.load_teams(cx);
         let mut rx = self.router.gui_commands();
         self.gui_task = Some(cx.spawn(async move |this, cx| {
             while let Some((id, action)) = rx.next().await {
                 let reply = if cli::about_chats(&action) {
                     cli::answer(&this, &action, cx).await
-                } else if coordinator::about_teams(&action) {
-                    coordinator::answer(&this, &action, cx).await
                 } else {
                     this
                     .update(cx, |this, cx| this.cli_action(&action, cx))
@@ -3296,10 +3320,6 @@ impl Shell {
         let fail = |e: String| json!({ "ok": false, "error": e });
         let text = |k: &str| action.get(k).and_then(|v| v.as_str()).map(String::from);
         let kind = text("kind").unwrap_or_default();
-        // The host lets commands in for a team's coordinator too (`shell/coordinator.rs`).
-        if !self.config().settings.cli_access {
-            return fail("Command-line access is off (Settings → Command line).".into());
-        }
         if kind == "sent" {
             let pane_id = text("paneId").unwrap_or_default();
             if !self
@@ -3697,11 +3717,13 @@ impl Shell {
         let spec = self.spawn_spec(pane);
         let account_id = pane.account_id.clone();
         let cfg = self.config().clone();
+        crate::agent_tools::keep(&cfg);
         let starter: PaneStarter = {
             let core = core.clone();
             Box::new(move |cols, rows, cx: &mut App| {
                 cx.background_spawn(async move {
                     if let Some(attached) = host.attach(&spec.pane_id, cols, rows) {
+                        core.reattached();
                         if let Some(exit) = attached.exit {
                             core.end(format!(
                                 "Exited with code {} while Wraithgrid was closed.",
@@ -3734,8 +3756,14 @@ impl Shell {
                         shell_args: &s.shell_args,
                         mod_dirs: &s.mod_dirs,
                     };
-                    if let Err(error) = resolve_spawn(&spec, &ctx).and_then(|req| host.create(req))
-                    {
+                    // The agent tools' key and server (#281).
+                    let cli = (!spec.shell).then_some(spec.cli);
+                    let (key, first) = crate::agent_tools::for_start(cli, &spec.pane_id);
+                    let req = resolve_spawn_with(&spec, &ctx, &first).map(|mut req| {
+                        crate::agent_tools::give_key(&mut req.env, key);
+                        req
+                    });
+                    if let Err(error) = req.and_then(|req| host.create(req)) {
                         core.end(error);
                     }
                 })
@@ -5896,6 +5924,7 @@ impl Render for Shell {
             .bg(p.side)
             .text_color(p.tx)
             .font_family(crate::fonts::UI)
+            .map(|d| crate::lang::fallbacks(d, cx))
             .text_sm()
             .child(strip)
             .child(
@@ -6072,6 +6101,7 @@ impl Shell {
             dir: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home_dir()),
             remote: ws.machine_id.is_some(),
             status: self.pane_status(&pane.id).unwrap_or_default().to_string(),
+            scopes: ws.task_scopes.clone(),
         })
     }
 
@@ -6107,32 +6137,18 @@ impl Shell {
         );
     }
 
-    /// Start a chat (Issues): a new chat in the pane's project, the prompt in its box, not
-    /// sent. Some(why) when there is no account to chat with.
+    /// Start a chat (Tasks): a new chat in the pane's project, in `dir` or the pane's own folder,
+    /// the prompt in its box, not sent. Its id, or why not: there is no account to chat with.
     pub(crate) fn changes_start_chat(
         &mut self,
         pane_id: &str,
+        dir: Option<String>,
         prompt: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
-        let c = self.config();
-        let (ws, pane) = c
-            .workspaces
-            .iter()
-            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))?;
-        let account = pane
-            .account_id
-            .as_deref()
-            .or(ws.account_id.as_deref())
-            .or(c.settings.default_account_id.as_deref())
-            .and_then(|id| c.account(id))
-            .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))
-            .map(|a| a.id.clone());
-        let Some(account) = account else {
-            return Some("Add an account to chat with first.".into());
-        };
-        let (ws_id, cwd) = (ws.id.clone(), pane.cwd.clone());
+    ) -> Result<String, String> {
+        let (ws_id, account, cwd) = self.new_chat_beside(pane_id)?;
+        let cwd = dir.unwrap_or(cwd);
         let id = self.add_pane(Some(ws_id), Some(account), cwd, vec![], false, true, cx);
         let pane = self
             .config()
@@ -6140,12 +6156,37 @@ impl Shell {
             .iter()
             .flat_map(|w| &w.panes)
             .find(|p| p.id == id)
-            .cloned()?;
+            .cloned()
+            .ok_or("The chat could not be opened.")?;
         let chat = self.chat(&pane, window, cx);
-        chat.update(cx, |v, cx| v.add_to_draft(prompt, window, cx));
-        self.focused = Some(id);
+        chat.update(cx, |v, cx| v.append_to_box(prompt, window, cx));
+        self.focused = Some(id.clone());
         cx.notify();
-        None
+        Ok(id)
+    }
+
+    /// The project, account and folder a chat started from pane `pane_id` gets, or why it can't.
+    fn new_chat_beside(&self, pane_id: &str) -> Result<(String, String, String), String> {
+        let c = self.config();
+        let (ws, pane) = c
+            .workspaces
+            .iter()
+            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))
+            .ok_or("That chat is closed.")?;
+        let account = pane
+            .account_id
+            .as_deref()
+            .or(ws.account_id.as_deref())
+            .or(c.settings.default_account_id.as_deref())
+            .and_then(|id| c.account(id))
+            .or_else(|| {
+                c.accounts
+                    .iter()
+                    .find(|a| c.opens_chat(a.cli) && a.signed_in)
+            })
+            .map(|a| a.id.clone());
+        let account = account.ok_or("Add an account to chat with first.")?;
+        Ok((ws.id.clone(), account, pane.cwd.clone()))
     }
 }
 
@@ -6462,7 +6503,7 @@ impl Shell {
             return;
         };
         let now = wraithgrid_usage::now_ms();
-        let run = self.start_job(&job, now, window, cx);
+        let run = self.start_job(&events::by_hand(&job), now, window, cx);
         self.mark_live(&job.id, &run);
         let change = wraithgrid_schedule::after_run_now(job, run);
         self.apply_job_change(id, change, cx);
@@ -6520,15 +6561,13 @@ impl Shell {
         }
     }
 
-    /// Starts one run: the prompt into the job's chat, or a new chat in its project.
-    fn start_job(
-        &mut self,
+    /// How a run of this job would start now.
+    fn job_start(
+        &self,
         job: &wraithgrid_core::config::ScheduledJob,
         now: i64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> wraithgrid_core::config::ScheduleRun {
-        let c = self.config().clone();
+    ) -> wraithgrid_schedule::RunStart {
+        let c = self.config();
         let account = c.account(&job.account_id);
         let accounts = self.usage_accounts();
         let from = accounts.iter().find(|a| a.id == job.account_id);
@@ -6540,7 +6579,7 @@ impl Shell {
         let at_limit =
             wraithgrid_usage::auto_switch::peak_use(self.limits.get(&job.account_id), now)
                 .is_some_and(|p| p.pct >= 100);
-        let last_pane = job.runs.first().and_then(|r| r.pane_id.clone());
+        let last_pane = wraithgrid_schedule::last_run(job).and_then(|r| r.pane_id.clone());
         let last_status = last_pane
             .as_ref()
             .and_then(|p| self.chat_states.get(p))
@@ -6566,7 +6605,19 @@ impl Shell {
                 name: &a.name,
             }),
         };
-        match wraithgrid_schedule::start_run(job, &ctx) {
+        wraithgrid_schedule::start_run(job, &ctx)
+    }
+
+    /// Starts one run: the prompt into the job's chat, or a new chat in its project.
+    fn start_job(
+        &mut self,
+        job: &wraithgrid_core::config::ScheduledJob,
+        now: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> wraithgrid_core::config::ScheduleRun {
+        let c = self.config().clone();
+        match self.job_start(job, now) {
             wraithgrid_schedule::RunStart::Record(run) => run,
             wraithgrid_schedule::RunStart::Chat { pane_id } => match {
                 self.reopen_chat(&job.ws_id, &pane_id, false, cx);
@@ -6581,7 +6632,13 @@ impl Shell {
                 Some(pane) => {
                     let chat = self.chat(&pane, window, cx);
                     let prompt = job.prompt.clone();
-                    chat.update(cx, |v, cx| v.resend(&prompt, window, cx));
+                    let mode = events::event_mode(job);
+                    chat.update(cx, |v, cx| {
+                        if let Some(m) = mode {
+                            v.set_mode_for_run(m, cx);
+                        }
+                        v.resend(&prompt, window, cx)
+                    });
                     wraithgrid_schedule::running(now, &pane_id, "")
                 }
                 None => wraithgrid_schedule::chat_gone(now),
@@ -6644,10 +6701,10 @@ impl Shell {
     fn settle_runs(&mut self, cx: &mut Context<Self>) {
         let now = wraithgrid_usage::now_ms();
         let mut ends = vec![];
-        for job in &self.config().schedules {
-            let Some(run) = job.runs.first().filter(|r| r.result == "running") else {
-                continue;
-            };
+        // Not only the newest: an event's run may start while an earlier one waits (#284).
+        let jobs = self.config().schedules.iter();
+        let runs = jobs.flat_map(|j| j.runs.iter().map(move |r| (j, r)));
+        for (job, run) in runs.filter(|(_, r)| r.result == "running") {
             let Some(pane_id) = run.pane_id.as_deref() else {
                 continue;
             };
@@ -6692,7 +6749,7 @@ impl Shell {
             self.live_runs
                 .remove(&wraithgrid_schedule::live_key(&id, at));
             if let Some(job) = self.config().schedules.iter().find(|j| j.id == id).cloned() {
-                self.replace_job(wraithgrid_schedule::settled(job, &end), cx);
+                self.replace_job(wraithgrid_schedule::settled(job, at, &end), cx);
             }
             let rules = &self.config().settings;
             let (p, minutes) = (

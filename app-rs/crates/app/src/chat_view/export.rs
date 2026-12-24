@@ -59,6 +59,7 @@ pub(super) struct ExportState {
 fn cli_name(cli: &str) -> String {
     match cli {
         "agy" => "Antigravity".into(),
+        "opencode" => "OpenCode".into(),
         c => {
             let mut s = c.to_string();
             if let Some(f) = s.get_mut(..1) {

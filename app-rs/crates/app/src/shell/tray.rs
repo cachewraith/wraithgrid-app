@@ -118,6 +118,9 @@ impl Shell {
                 let busy = this.chats.values().filter(|c| c.read(cx).is_busy()).count();
                 let live = live + busy;
                 tray.set_live(live);
+                if this.event_wants_window(cx) {
+                    return this.reopen_window(cx);
+                }
                 let jobs = &this.config().schedules;
                 let now = wraithgrid_usage::now_ms();
                 // Electron opens a hidden window for it; GPUI can't hide one on Linux.
@@ -172,6 +175,7 @@ impl Shell {
         crate::theme::apply(&resolved, Some(window), cx);
         self.start_polling(window, cx);
         self.start_schedules(window, cx);
+        self.start_events(window, cx);
         self.take_reveal(window, cx);
         self.take_link(window, cx);
         if !self.opened {

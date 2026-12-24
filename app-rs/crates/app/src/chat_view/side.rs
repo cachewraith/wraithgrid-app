@@ -249,10 +249,13 @@ impl SideChat {
         true
     }
 
-    /// The chat left Full access: its side chat does too. agy takes a mode only as it starts,
-    /// so it starts again, a busy one when its turn ends; the others keep their own mode.
+    /// The chat left Full access: its side chat does too. agy and opencode take a mode only as
+    /// they start, so it starts again, a busy one when its turn ends; the others keep their own
+    /// mode.
     pub(super) fn leave_full_access(&mut self, mode: ChatMode, cx: &mut Context<Self>) {
-        if self.setup.cli != "agy" || self.setup.mode != Some(ChatMode::BypassPermissions) {
+        if !matches!(self.setup.cli.as_str(), "agy" | "opencode")
+            || self.setup.mode != Some(ChatMode::BypassPermissions)
+        {
             return;
         }
         self.setup.mode = Some(mode);
@@ -288,6 +291,7 @@ impl SideChat {
         }
         launch.env = s.env.clone();
         launch.config_dir = s.config_dir.clone();
+        crate::agent_tools::attach(&mut launch, cli);
         launch.options = ArgsOptions {
             // None at first; its own conversation when it starts again (a Stop, #267).
             session_id: self.thread.session_id.clone(),
@@ -1183,7 +1187,9 @@ impl ChatView {
             let key = side_pane_id(&self.pane_id);
             setup.env.insert("WRAITHGRID_PANE".into(), key.clone());
             // The coordinator's own chat only (#282).
-            setup.env.remove(wraithgrid_core::cli::TEAM_ENV);
+            setup
+                .env
+                .remove(wraithgrid_core::agent_tools::team::TEAM_ENV);
             let label = self.cli_label();
             let logo = cards::CardHost::card_cli(self, cx);
             let side =

@@ -294,6 +294,16 @@ pub struct TermCore {
     /// OSC 9 / 777 / 99 found in the output, and notices waiting for the view.
     scanner: Mutex<osc::OscScanner>,
     notices: Mutex<Vec<osc::TermNotice>>,
+    /// Something may be typed at the prompt and not entered (#279).
+    line_open: AtomicBool,
+}
+
+/// Whether a prompt line holds text after `data` was typed; `was`: it did before.
+fn line_left_open(was: bool, data: &str) -> bool {
+    match data.rfind(['\r', '\x03']) {
+        Some(at) => at + 1 < data.len(),
+        None => was || !data.is_empty(),
+    }
 }
 
 impl TermCore {
@@ -327,6 +337,7 @@ impl TermCore {
             bell,
             scanner: Mutex::default(),
             notices: Mutex::default(),
+            line_open: AtomicBool::new(false),
         })
     }
 
@@ -359,6 +370,11 @@ impl TermCore {
     pub fn end(&self, message: String) {
         *self.ended.lock().unwrap() = Some(message);
         self.wake();
+    }
+
+    /// Reattached to a shell that ran before: what stands at its prompt isn't known.
+    pub fn reattached(&self) {
+        self.line_open.store(true, Ordering::Relaxed);
     }
 
     fn wake(&self) {
@@ -566,13 +582,39 @@ impl TerminalView {
             term.selection = None;
         }
         // Valid UTF-8 (every key) passes as is; only a stray byte is replaced.
-        (self.writer)(&String::from_utf8_lossy(bytes));
+        let data = String::from_utf8_lossy(bytes);
+        let open = &self.core.line_open;
+        open.store(
+            line_left_open(open.load(Ordering::Relaxed), &data),
+            Ordering::Relaxed,
+        );
+        (self.writer)(&data);
         if *TIMING {
             let mut probe = self.core.probe.lock().unwrap();
             if probe.key.is_some() && probe.sent.is_none() {
                 probe.sent = Some(Instant::now());
             }
         }
+    }
+
+    /// Types `input` as if from the keyboard (a saved command, #279).
+    pub fn type_input(&mut self, input: &str) {
+        self.write(input.as_bytes());
+    }
+
+    /// Something may stand at the prompt, typed and not entered.
+    pub fn line_open(&self) -> bool {
+        self.core.line_open.load(Ordering::Relaxed)
+    }
+
+    /// A full-screen program (an editor, a pager) has the terminal.
+    pub fn full_screen(&self) -> bool {
+        let term = self.core.term.lock();
+        term.mode().contains(TermMode::ALT_SCREEN)
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        self.core.term.lock().selection_to_string()
     }
 
     fn copy(&self, cx: &mut App) {
@@ -1638,6 +1680,17 @@ mod tests {
     use super::*;
     // `gpui_kit::*` has a `test` of its own.
     use core::prelude::v1::test;
+
+    #[test]
+    fn a_line_typed_and_not_entered_is_known() {
+        assert!(line_left_open(false, "rm -rf build"));
+        assert!(line_left_open(true, ""));
+        assert!(!line_left_open(false, ""));
+        assert!(!line_left_open(true, "\r"));
+        assert!(!line_left_open(true, "\x03"));
+        assert!(line_left_open(false, "a\rb"));
+        assert!(!line_left_open(false, "ls\r"));
+    }
 
     #[test]
     fn the_terminal_options_and_their_defaults() {

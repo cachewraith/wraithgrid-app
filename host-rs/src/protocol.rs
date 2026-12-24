@@ -11,6 +11,19 @@ pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 pub enum Role {
     Gui,
     Cli,
+    /// An agent's tools (`wraithgrid mcp`, `wraithgrid preview`, #281): only `ask`, whose
+    /// answer is the window's to allow, so it needs no command-line access.
+    Tool,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Gui => "gui",
+            Self::Cli => "cli",
+            Self::Tool => "tool",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,6 +135,16 @@ pub enum ClientFrame {
     Config {
         cli_access: bool,
     },
+    /// A named request for the window with an opaque body, relayed as is (#281).
+    Ask {
+        id: u64,
+        name: String,
+        body: Map<String, Value>,
+    },
+    AskReply {
+        id: u64,
+        reply: Map<String, Value>,
+    },
 }
 
 impl ClientFrame {
@@ -141,6 +164,8 @@ impl ClientFrame {
             Self::Gui { .. } => "gui",
             Self::GuiReply { .. } => "guiReply",
             Self::Config { .. } => "config",
+            Self::Ask { .. } => "ask",
+            Self::AskReply { .. } => "askReply",
         }
     }
 
@@ -155,7 +180,9 @@ impl ClientFrame {
             | Self::Read { id, .. }
             | Self::Wait { id, .. }
             | Self::Gui { id, .. }
-            | Self::GuiReply { id, .. } => Some(*id),
+            | Self::GuiReply { id, .. }
+            | Self::Ask { id, .. }
+            | Self::AskReply { id, .. } => Some(*id),
             _ => None,
         }
     }
@@ -263,6 +290,7 @@ pub fn parse_client_frame(v: &Value) -> Option<ClientFrame> {
                 Some(r) => match r.as_str()? {
                     "gui" => Role::Gui,
                     "cli" => Role::Cli,
+                    "tool" => Role::Tool,
                     _ => return None,
                 },
             },
@@ -331,6 +359,15 @@ pub fn parse_client_frame(v: &Value) -> Option<ClientFrame> {
         },
         "config" => ClientFrame::Config {
             cli_access: o.get("cliAccess")?.as_bool()?,
+        },
+        "ask" => ClientFrame::Ask {
+            id: id(o)?,
+            name: pane_id(o, "name")?,
+            body: record(o, "body")?,
+        },
+        "askReply" => ClientFrame::AskReply {
+            id: id(o)?,
+            reply: record(o, "reply")?,
         },
         _ => return None,
     })
@@ -453,6 +490,11 @@ pub fn gui(id: u64, action: &Map<String, Value>) -> Value {
     json!({ "t": "gui", "id": id, "action": action })
 }
 
+/// `from`: the asking client's role, so the window can tell an agent's tools from a command.
+pub fn ask(id: u64, name: &str, from: Role, body: &Map<String, Value>) -> Value {
+    json!({ "t": "ask", "id": id, "name": name, "from": from.as_str(), "body": body })
+}
+
 pub fn err(error: &str) -> Value {
     json!({ "ok": false, "error": error })
 }
@@ -497,6 +539,15 @@ mod tests {
             Some(ClientFrame::Wait { quiet_ms: 1500, .. }) => {}
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn an_ask_has_a_plain_name_and_an_object_body() {
+        assert!(parse(r#"{"t":"ask","id":1,"name":"agentTool","body":{}}"#).is_some());
+        assert!(parse(r#"{"t":"ask","id":1,"name":"a b","body":{}}"#).is_none());
+        assert!(parse(r#"{"t":"ask","id":1,"name":"","body":{}}"#).is_none());
+        assert!(parse(r#"{"t":"ask","id":1,"name":"x","body":[]}"#).is_none());
+        assert!(parse(r#"{"t":"askReply","id":1,"reply":{"ok":true}}"#).is_some());
     }
 
     #[test]

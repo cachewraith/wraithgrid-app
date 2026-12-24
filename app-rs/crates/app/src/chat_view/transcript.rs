@@ -511,12 +511,17 @@ impl ChatView {
             }));
         // `.cmsg.user`: Rewind at the bubble's foot, 4px from it; the time (#234) before it.
         div()
-            .group(group)
+            .group(group.clone())
             .flex()
             .justify_end()
             .items_end()
             .gap_1()
             .children(message_time_el(id, at, cx))
+            .child(
+                div()
+                    .mb(px(2.))
+                    .child(self.save_prompt_button(id, text, group, cx)),
+            )
             .child(div().mb(px(2.)).child(rewind))
             .child(
                 // `.cmsg-col`: max-width min(85%, 600px).

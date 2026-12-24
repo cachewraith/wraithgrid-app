@@ -93,7 +93,7 @@ fn project_for<'a>(c: &'a Config, action: &Value) -> Result<&'a Workspace, Refus
 fn account_for(c: &Config, ws: &Workspace, named: Option<&str>) -> Result<String, Refused> {
     let usable = |id: &str| {
         c.account(id)
-            .is_some_and(|a| a.signed_in && a.cli.spec().chat)
+            .is_some_and(|a| a.signed_in && c.opens_chat(a.cli))
     };
     if let Some(q) = named {
         let a = (c.accounts.iter().find(|a| a.id == q))
@@ -282,7 +282,7 @@ mod tests {
                     account("a1", "Work", "claude", true),
                     account("a2", "Codex", "codex", true),
                     account("a3", "Out", "claude", false),
-                    account("a4", "Cop", "copilot", true)
+                    account("a4", "Cur", "cursor", true)
                 ],
                 "workspaces": [
                     ws("w1", "App", "/src/app", json!([])),
@@ -326,6 +326,6 @@ mod tests {
         assert_eq!(get(Some("codex")).unwrap(), "a2");
         assert_eq!(get(Some("nope")).unwrap_err().0, Refusal::NotFound);
         assert!(get(Some("Out")).unwrap_err().1.contains("not signed in"));
-        assert!(get(Some("Cop")).unwrap_err().1.contains("no chat view"));
+        assert!(get(Some("Cur")).unwrap_err().1.contains("no chat view"));
     }
 }

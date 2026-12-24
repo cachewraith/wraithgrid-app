@@ -26,6 +26,7 @@ impl Shell {
             .workspaces
             .iter()
             .find(|w| w.panes.iter().any(|p| p.id == pane.id));
+        let agent = ws.is_some_and(|w| w.preview.agent);
         let (name, command, url) = ws.map_or_else(Default::default, |w| {
             (
                 w.name.clone(),
@@ -34,7 +35,11 @@ impl Shell {
             )
         });
         let cwd = resolve_user_path(&pane.cwd, &home_dir());
-        let view = cx.new(|cx| PreviewView::new(name, cwd, command, url, window, cx));
+        let view = cx.new(|cx| {
+            let mut v = PreviewView::new(name, cwd, command, url, window, cx);
+            v.set_agent(agent, cx);
+            v
+        });
         let id = pane.id.clone();
         cx.subscribe_in(
             &view,
@@ -68,6 +73,7 @@ impl Shell {
                     );
                     view.update(cx, |v, cx| v.set_attach_error(error, cx));
                 }
+                PreviewViewEvent::Agent(on) => this.set_preview_agent(&id, *on, cx),
                 PreviewViewEvent::Close => this.close_pane(id.clone(), cx),
             },
         )
@@ -112,7 +118,11 @@ impl Shell {
                     .as_deref()
                     .or(c.settings.default_account_id.as_deref())
                     .and_then(|id| c.account(id))
-                    .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))?;
+                    .or_else(|| {
+                        c.accounts
+                            .iter()
+                            .find(|a| c.opens_chat(a.cli) && a.signed_in)
+                    })?;
                 let cwd = ws.project_folder().unwrap_or_else(|| {
                     ws.panes
                         .iter()
@@ -184,6 +194,15 @@ impl Shell {
         if self.config().active_workspace != ws {
             self.select_workspace(ws.clone(), cx);
         }
+        self.add_preview(ws, cwd, cx);
+    }
+
+    pub(super) fn add_preview(
+        &mut self,
+        ws: String,
+        cwd: String,
+        cx: &mut Context<Self>,
+    ) -> String {
         let id = self.add_pane(Some(ws), None, cwd, vec![], true, false, cx);
         self.update(cx, |c| {
             if let Some(p) = c
@@ -196,6 +215,7 @@ impl Shell {
                 p.title = "Preview".into();
             }
         });
+        id
     }
 
     /// A native page draws over whatever is above it: shown only while its pane is in the

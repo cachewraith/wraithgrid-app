@@ -2,6 +2,18 @@
 
 ## 2026-12-24
 
+- [chat] Gemini, opencode and Copilot accounts open as chats over one ACP adapter, with handoff both ways; Cursor can too (Settings → Agent CLIs, off: not tried signed in) (#286) (files: chat/acp.rs, chat/acp/{clis,settings,tools}.rs, core/agent_cli.rs, core/config.rs, shell/handoff.rs)
+- [preview] Agents can use a project's preview page (read, click, fill, press, screenshot, errors) through `wraithgrid mcp` or `wraithgrid preview`; off by default, this computer only; on Wayland the page opens in its own window (#281) (files: core/agent_tools, shell/agent_tools.rs, preview_view/{agent,world,page_window}.rs, host-rs server/protocol, ADR 0008)
+- [tasks] Linear, Jira Cloud and self-hosted Jira issues beside GitHub's in the Changes panel's Tasks tab; start a chat from one, also on its own branch; tokens in the system keyring (#276) (files: crates/secrets, crates/tasks, changes/tasks.rs, shell/tasks.rs, settings/*)
+- [schedule] Jobs can start from a pull request, a failed check, an issue or a local webhook: filters, check command, runs-per-hour limit (#284) (files: schedule/events/*, git/events.rs, core/event_job.rs, shell/events.rs, scheduled_view/events.rs)
+- [i18n] Settings → General → Language: ten languages in Beta, live switch, fonts; General and the account picker so far (#287 phase 1) (files: crates/i18n, app/lang.rs, app/fonts.rs, settings/*, chat_view/accounts.rs, docs/i18n, scripts/build-ui-fonts.py)
+- [pr] Review threads (reply, resolve, send to agent), ready/close/reopen, merge with the repository's methods (#274) (files: git/{threads,merge}.rs, changes/{threads,merge,review}.rs)
+- [pr] Fix failing checks: the job, step and log end go to the chat, unsent (#273) (files: git/checks.rs, changes/checks.rs)
+- [saved] Saved prompts and commands with placeholders: `/` menu, palette, bookmark by the message box, export and import (#279) (files: core/saved.rs, {chat_view,dialogs,shell}/saved.rs, chat/slash.rs, terminal.rs)
+- [cli] `wraithgrid list/send/read/wait/new` work with chats, `--json`, fixed exit codes, Windows console output (unchecked on Windows) (#283) (files: core/cli.rs, core/cli/chat.rs, core/chats.rs, chat/said.rs, shell/cli.rs, chat_view/cli.rs)
+- [search] Search titles and messages of all chats, Ctrl+Shift+H (#278) (files: chat/search.rs, chat/plain.rs, core/chat_list.rs, dialogs/chat_search.rs, shell/chat_search.rs, chat_view/find.rs)
+- [shell] Text from another panel goes to the folder's chat, unsent, through one place (files: shell/hand_over.rs)
+- [docs] ADR 0007 proposes plugins: wasmi, one broker, pinned catalog (#290) (files: docs/adr/0007-plugins.md)
 - [docs] Whole-app redesign filed as #291; no code changed (files: docs/TODO.md)
 - [docs] Feature plan filed as #272–#290 (review and GitHub, workspace, agents and automation, languages, bots, computer use, plugins); no code changed (files: docs/TODO.md)
 

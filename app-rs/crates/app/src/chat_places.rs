@@ -545,6 +545,7 @@ pub(crate) mod tests {
             settled: false,
             snooze_until: None,
             last_turn_at: None,
+            task: None,
             extra: Default::default(),
         }
     }

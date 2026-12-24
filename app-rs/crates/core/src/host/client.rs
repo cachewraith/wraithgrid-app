@@ -32,6 +32,13 @@ pub enum HostEvent {
     },
     /// A `wraithgrid new|split` command for the window; answer with `PaneHost::gui_reply`.
     Gui { id: u64, action: Value },
+    /// A named request from another client (#281); answer with `PaneHost::ask_reply`.
+    Ask {
+        id: u64,
+        name: String,
+        from: String,
+        body: Value,
+    },
 }
 
 pub type Reader = Box<dyn Read + Send>;
@@ -369,6 +376,13 @@ impl PaneHost {
         }
     }
 
+    /// The window's answer to an `ask` (an object with `ok`).
+    pub fn ask_reply(&self, id: u64, reply: Value) {
+        if let Some(c) = self.live() {
+            c.send(&ClientFrame::AskReply { id, reply });
+        }
+    }
+
     /// Screen text of a pane: the visible rows, or the last `lines` with scrollback.
     pub fn read(self: &Arc<Self>, pane_id: &str, lines: Option<u32>) -> Result<String, String> {
         let conn = self.connection()?;
@@ -544,6 +558,17 @@ impl PaneHost {
                 });
             }
             HostFrame::Gui { id, action } => on_event(HostEvent::Gui { id, action }),
+            HostFrame::Ask {
+                id,
+                name,
+                from,
+                body,
+            } => on_event(HostEvent::Ask {
+                id,
+                name,
+                from,
+                body,
+            }),
             _ => {}
         });
         let (mine, on_event) = (self.mine.clone(), self.deps.on_event.clone());

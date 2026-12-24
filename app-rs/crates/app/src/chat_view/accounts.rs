@@ -12,6 +12,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::agent_cli::AgentCli;
+use wraithgrid_i18n::{num, percent, t, t_rich, tn, Clock};
 
 use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
@@ -48,14 +49,41 @@ fn provider(cli: &str) -> &'static str {
     AgentCli::parse(cli).map_or("", |c| c.spec().provider_label)
 }
 
+/// Another account of the same CLI carries on the conversation itself, where the CLI's can be
+/// copied; else a new chat starts from its text.
+fn continues(cli: &str, from: &str) -> bool {
+    cli == from && AgentCli::parse(cli).is_some_and(AgentCli::can_continue_as)
+}
+
 /// What switching to an account of `cli` does, from a chat of `from` (the list heading).
 fn switch_hint(cli: &str, from: &str) -> &'static str {
-    if cli == from {
-        "Continues this chat"
+    if continues(cli, from) {
+        t!("Continues this chat")
     } else if AgentCli::parse(cli).is_some_and(|c| c.spec().chat) {
-        "Starts a new chat with a handoff"
+        t!("Starts a new chat with a handoff")
     } else {
-        "Opens in a terminal, without a handoff"
+        t!("Opens in a terminal, without a handoff")
+    }
+}
+
+/// What the footer asks before a chat of `from` goes on as `a`, with the names to set in bold.
+fn switch_question(a: &AccountChoice, from: &str) -> wraithgrid_i18n::Rich {
+    if continues(&a.cli, from) {
+        return t_rich!("Continue this chat as {account}?", account = a.name);
+    }
+    let cli = provider(&a.cli);
+    if AgentCli::parse(&a.cli).is_some_and(|c| c.spec().chat) {
+        t_rich!(
+            "Start a new {provider} chat as {account}? The conversation is handed off.",
+            provider = cli,
+            account = a.name
+        )
+    } else {
+        t_rich!(
+            "Open {provider} in a terminal as {account}? The conversation is not handed off.",
+            provider = cli,
+            account = a.name
+        )
     }
 }
 
@@ -81,17 +109,20 @@ pub(crate) fn plan_label(raw: &str) -> Option<&'static str> {
     })
 }
 
-/// A reset time as the Clock setting has it: "15:20" for `24h`, else "3:20 PM".
+/// A reset time as the Clock setting has it: "15:20" for `24h`, "3:20 PM" for `12h`, else as
+/// the interface's language writes it.
 pub fn clock_text<Tz: chrono::TimeZone>(tz: &Tz, ms: i64, h24: bool) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
+    let clock = if h24 {
+        Clock::H24
+    } else {
+        Clock::parse(&super::prefs::clock())
+    };
     tz.timestamp_millis_opt(ms)
         .single()
-        .map_or_else(String::new, |t| {
-            t.format(if h24 { "%H:%M" } else { "%-I:%M %p" })
-                .to_string()
-        })
+        .map_or_else(String::new, |t| wraithgrid_i18n::time(&t, clock))
 }
 
 /// What the usage cell says, and how a screen reader reads it.
@@ -115,21 +146,21 @@ impl Use {
 
     fn text(&self) -> String {
         match self {
-            Use::SignIn => "Sign in".into(),
-            Use::Unknown => "Not checked yet".into(),
-            Use::Limit(Some(at)) => format!("Limit · resets {at}"),
-            Use::Limit(None) => "Limit reached".into(),
-            Use::Pct(p) => format!("{p}%"),
+            Use::SignIn => t!("Sign in").into(),
+            Use::Unknown => t!("Not checked yet").into(),
+            Use::Limit(Some(at)) => t!("Limit · resets {time}", time = at),
+            Use::Limit(None) => t!("Limit reached").into(),
+            Use::Pct(p) => percent(*p),
         }
     }
 
     fn spoken(&self) -> String {
         match self {
-            Use::SignIn => "Not signed in, choose to sign in".into(),
-            Use::Unknown => "Not checked yet".into(),
-            Use::Limit(Some(at)) => format!("Limit reached, resets {at}"),
-            Use::Limit(None) => "Limit reached".into(),
-            Use::Pct(p) => format!("{p} percent of 5-hour limit used"),
+            Use::SignIn => t!("Not signed in, choose to sign in").into(),
+            Use::Unknown => t!("Not checked yet").into(),
+            Use::Limit(Some(at)) => t!("Limit reached, resets {time}", time = at),
+            Use::Limit(None) => t!("Limit reached").into(),
+            Use::Pct(p) => t!("{number} percent of 5-hour limit used", number = p),
         }
     }
 }
@@ -201,7 +232,7 @@ impl ChatView {
         };
         self.picker = None;
         self.x.close_later();
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search accounts"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search accounts")));
         let sub = cx.subscribe(&query, |this, _, e: &InputEvent, cx| {
             if let InputEvent::Change = e {
                 if let Some(p) = &mut this.account_picker {
@@ -354,7 +385,7 @@ impl ChatView {
                 cli: cli.into(),
                 name: name.into(),
                 session_pct: pct,
-                session_resets: Some("3:20 PM".into()),
+                session_resets: Some(clock_text(&chrono::Utc, 1_800_026_400_000, false)),
                 signed_in: ok,
                 plan: (!plan.is_empty()).then(|| plan.into()),
             }
@@ -401,9 +432,9 @@ impl ChatView {
                 .relative()
                 .flex_none()
                 .role(Role::Button)
-                .aria_label(format!(
-                    "Account: {}. Continue as another account",
-                    cur.name
+                .aria_label(t!(
+                    "Account: {name}. Continue as another account",
+                    name = cur.name
                 ))
                 .aria_expanded(open)
                 .px_2()
@@ -582,10 +613,15 @@ impl ChatView {
                         .text_color(pal.mu)
                         .child(provider(t)),
                 )
-                .child(format!("· {}", switch_hint(t, &cur.cli)))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .child(format!("· {}", switch_hint(t, &cur.cli))),
+                )
                 .when(first, |d| {
                     d.child(div().flex_1())
-                        .child(div().flex_none().pr(px(22.)).child("5-hour use"))
+                        .child(div().flex_none().pr(px(22.)).child(t!("5-hour use")))
                 })
                 .into_any_element()
         };
@@ -614,9 +650,12 @@ impl ChatView {
                     .py(px(22.))
                     .text_color(pal.fa)
                     .child(if q.is_empty() {
-                        "No accounts here yet.".to_string()
+                        t!("No accounts here yet.").to_string()
                     } else {
-                        format!("No accounts match “{}”.", p.query.read(cx).value().trim())
+                        t!(
+                            "No accounts match “{query}”.",
+                            query = p.query.read(cx).value().trim()
+                        )
                     })
                     .into_any_element(),
             );
@@ -628,7 +667,7 @@ impl ChatView {
                     .pt(px(6.))
                     .text_size(px(11.5))
                     .text_color(pal.fa)
-                    .child("Wait for the answer to finish, or stop it first.")
+                    .child(t!("Wait for the answer to finish, or stop it first."))
                     .into_any_element(),
             );
         }
@@ -636,7 +675,7 @@ impl ChatView {
             div()
                 .id("acct-rail")
                 .role(Role::TabList)
-                .aria_label("Providers")
+                .aria_label(t!("Providers"))
                 .w(px(132.))
                 .flex_none()
                 .flex()
@@ -652,7 +691,11 @@ impl ChatView {
                     let el = div()
                         .id(SharedString::from(format!("acct-tab-{t}")))
                         .role(Role::Tab)
-                        .aria_label(format!("{}, {n} accounts", provider(t)))
+                        .aria_label(format!(
+                            "{}, {}",
+                            provider(t),
+                            tn!(n, "{n} account", "{n} accounts")
+                        ))
                         .aria_selected(on)
                         .h(px(30.))
                         .flex_none()
@@ -677,7 +720,7 @@ impl ChatView {
                                 .text_size(px(11.5))
                                 .text_color(pal.fa)
                                 .font_features(tabular())
-                                .child(n.to_string()),
+                                .child(num(n as i64)),
                         )
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if let Some(p) = &mut this.account_picker {
@@ -707,20 +750,20 @@ impl ChatView {
                         .appearance(false)
                         .px_0()
                         .text_size(px(13.))
-                        .aria_label("Search accounts"),
+                        .aria_label(t!("Search accounts")),
                 ),
             )
             .when(typed, |d| {
                 d.child(
                     div()
                         .id("acct-clear")
-                        .a11y_button("Clear the search")
+                        .a11y_button(t!("Clear the search"))
                         .flex_none()
                         .text_size(px(11.5))
                         .text_color(pal.fa)
                         .cursor_pointer()
                         .hover(|d| d.text_color(pal.tx))
-                        .child("Clear")
+                        .child(t!("Clear"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             if let Some(p) = &mut this.account_picker {
                                 p.query.update(cx, |q, cx| {
@@ -758,38 +801,9 @@ impl ChatView {
                     font_weight: Some(FontWeight::MEDIUM),
                     ..Default::default()
                 };
-                let (text, bold): (String, Vec<(std::ops::Range<usize>, HighlightStyle)>) =
-                    if a.cli == cur.cli {
-                        let head = "Continue this chat as ";
-                        (
-                            format!("{head}{}?", a.name),
-                            vec![(head.len()..head.len() + a.name.len(), strong)],
-                        )
-                    } else {
-                        let chat = AgentCli::parse(&a.cli).is_some_and(|c| c.spec().chat);
-                        let (head, mid, tail) = if chat {
-                            (
-                                "Start a new ",
-                                " chat as ",
-                                "? The conversation is handed off.",
-                            )
-                        } else {
-                            (
-                                "Open ",
-                                " in a terminal as ",
-                                "? The conversation is not handed off.",
-                            )
-                        };
-                        let name = provider(&a.cli);
-                        let at = head.len() + name.len() + mid.len();
-                        (
-                            format!("{head}{name}{mid}{}{tail}", a.name),
-                            vec![
-                                (head.len()..head.len() + name.len(), strong),
-                                (at..at + a.name.len(), strong),
-                            ],
-                        )
-                    };
+                let asked = switch_question(&a, &cur.cli);
+                let bold: Vec<_> = asked.ranges().map(|r| (r, strong)).collect();
+                let text = asked.text;
                 let btn = |id: &'static str, label: &'static str| {
                     div()
                         .id(id)
@@ -827,7 +841,7 @@ impl ChatView {
                     )
                     .child(
                         crate::motion::hover_fill(
-                            btn("acct-confirm-no", "Cancel"),
+                            btn("acct-confirm-no", t!("Cancel")),
                             "acct-no",
                             None,
                             hover,
@@ -842,7 +856,7 @@ impl ChatView {
                         })),
                     )
                     .child(
-                        btn("acct-confirm-yes", "Continue")
+                        btn("acct-confirm-yes", t!("Continue"))
                             .bg(pal.solid)
                             .text_color(pal.on_solid)
                             .hover(|d| d.bg(pal.solid_hover))
@@ -863,10 +877,10 @@ impl ChatView {
                 .border_color(hair)
                 .text_size(px(11.5))
                 .text_color(pal.fa)
-                .child(kbd("↑↓", "move"))
-                .child(kbd("↵", "choose"))
-                .when(tabs.len() > 1, |d| d.child(kbd("Tab", "provider")))
-                .child(kbd("Esc", "close"))
+                .child(kbd("↑↓", t!("move")))
+                .child(kbd("↵", t!("choose")))
+                .when(tabs.len() > 1, |d| d.child(kbd("Tab", t!("provider"))))
+                .child(kbd("Esc", t!("close")))
                 .into_any_element(),
         };
         let width = if tabs.len() > 1 { 468. } else { 360. };
@@ -874,7 +888,7 @@ impl ChatView {
             div()
                 .id("acct-picker")
                 .role(Role::Dialog)
-                .aria_label("Continue as")
+                .aria_label(t!("Continue as"))
                 .occlude()
                 .w(px(width))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -905,7 +919,7 @@ impl ChatView {
                             div()
                                 .id("acct-list")
                                 .role(Role::ListBox)
-                                .aria_label("Accounts")
+                                .aria_label(t!("Accounts"))
                                 .flex_1()
                                 .min_w_0()
                                 .p(px(6.))
@@ -927,16 +941,64 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
+    fn every_chat_cli_has_an_adapter() {
+        for cli in AgentCli::ALL {
+            let adapter = wraithgrid_chat::chat_adapter_for(cli.as_str());
+            assert_eq!(adapter.is_some(), cli.spec().chat, "{}", cli.as_str());
+            // The account's folder reaches it by the same variable as a terminal's.
+            if let Some(a) = adapter {
+                assert_eq!(a.config_dir_var(), cli.spec().config_dir_var);
+            }
+        }
+    }
+
+    #[test]
     fn says_what_a_switch_does() {
         assert_eq!(switch_hint("claude", "claude"), "Continues this chat");
         assert_eq!(
             switch_hint("codex", "claude"),
             "Starts a new chat with a handoff"
         );
+        for other in ["cursor", "copilot", "opencode", "gemini"] {
+            for (to, from) in [(other, "claude"), ("claude", other), (other, other)] {
+                assert_eq!(switch_hint(to, from), "Starts a new chat with a handoff");
+            }
+        }
+    }
+
+    #[test]
+    fn the_switch_is_asked_in_every_language_with_the_names_in_it() {
+        use wraithgrid_i18n::{with, Lang};
+        let to = |cli: &str| AccountChoice {
+            id: "a".into(),
+            cli: cli.into(),
+            name: "org-info".into(),
+            session_pct: None,
+            session_resets: None,
+            signed_in: true,
+            plan: None,
+        };
+        let en = with(Lang::En, || switch_question(&to("codex"), "claude"));
         assert_eq!(
-            switch_hint("cursor", "claude"),
-            "Opens in a terminal, without a handoff"
+            en.text,
+            "Start a new Codex chat as org-info? The conversation is handed off."
         );
+        for l in Lang::ALL {
+            for (cli, names) in [
+                ("claude", vec!["org-info"]),
+                ("codex", vec!["Codex", "org-info"]),
+                ("cursor", vec!["Cursor", "org-info"]),
+            ] {
+                let asked = with(l, || switch_question(&to(cli), "claude"));
+                let mut bold: Vec<&str> = asked.ranges().map(|r| &asked.text[r]).collect();
+                bold.sort();
+                assert_eq!(bold, names, "{l:?} {cli}");
+                if l != Lang::En {
+                    let english = with(Lang::En, || switch_question(&to(cli), "claude"));
+                    assert_ne!(asked.text, english.text, "{l:?} {cli}");
+                }
+            }
+        }
     }
 
     #[test]

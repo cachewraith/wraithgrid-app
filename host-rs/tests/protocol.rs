@@ -718,6 +718,131 @@ fn relays_window_commands_from_the_command_line_and_keeps_the_rest_to_the_window
     gui.send(json!({ "t": "config", "cliAccess": false }));
 }
 
+#[test]
+fn relays_an_agents_ask_without_command_line_access_and_nothing_else() {
+    let h = Host::start();
+    // Command-line access stays off: an agent's tools are the window's to allow.
+    let mut tool = Client::open_as(&h, "tool");
+    let ask = json!({ "t": "ask", "name": "agentTool", "body": { "tool": "read" } });
+    assert_eq!(
+        tool.request(ask.clone()),
+        json!({ "ok": false, "error": "Wraithgrid is not open." })
+    );
+    let mut gui = Client::open(&h);
+    for frame in [
+        json!({ "t": "list" }),
+        json!({ "t": "read", "paneId": "p1" }),
+        json!({ "t": "gui", "action": { "kind": "new" } }),
+        json!({ "t": "shutdown", "exit": true }),
+        json!({ "t": "askReply", "reply": { "ok": true } }),
+        sh("nope", "true"),
+    ] {
+        assert_eq!(
+            tool.request(frame),
+            json!({ "ok": false, "error": "Only the Wraithgrid window may do that." })
+        );
+    }
+
+    let pending = tool.send_with_id(ask);
+    let relayed = gui.frame(5000, |f| f["t"] == "ask");
+    assert_eq!(relayed["name"], "agentTool");
+    assert_eq!(relayed["from"], "tool");
+    assert_eq!(relayed["body"], json!({ "tool": "read" }));
+    // The answer comes back as the window wrote it.
+    gui.send(json!({ "t": "askReply", "id": relayed["id"], "reply": { "ok": true, "text": "x" } }));
+    assert_eq!(
+        tool.reply(pending, 10_000),
+        json!({ "ok": true, "text": "x" })
+    );
+    // The window closing answers an open ask.
+    let pending = tool.send_with_id(json!({ "t": "ask", "name": "agentTool", "body": {} }));
+    let first = relayed["id"].clone();
+    gui.frame(5000, |f| f["t"] == "ask" && f["id"] != first);
+    drop(gui);
+    assert_eq!(
+        tool.reply(pending, 10_000),
+        json!({ "ok": false, "error": "The Wraithgrid window closed." })
+    );
+}
+
+/// A team's run (#282): its coordinator's commands are asks named `team`. With command-line
+/// access off everything else stays shut meanwhile, by the host itself.
+#[test]
+fn a_teams_commands_pass_without_command_line_access_which_stays_shut_meanwhile() {
+    let h = Host::start();
+    let mut gui = Client::open(&h);
+    gui.send(json!({ "t": "config", "cliAccess": false }));
+    let typed = scratch("typed").join("typed.txt");
+    let r = gui.request(sh("p1", &format!("cat > \"{}\"", typed.display())));
+    assert_eq!(r["ok"], true, "{r}");
+
+    let mut lead = Client::open_as(&h, "tool");
+    let give = json!({ "op": "give", "key": "s", "from": "c1", "agent": "B", "text": "go" });
+    let pending = lead.send_with_id(json!({ "t": "ask", "name": "team", "body": give }));
+    let asked = gui.frame(5000, |f| f["t"] == "ask");
+    assert_eq!(
+        (&asked["name"], &asked["body"]),
+        (&json!("team"), &give),
+        "as it was sent"
+    );
+
+    // `wraithgrid list` and `send` begin as role `cli`: refused at the door.
+    let hello = json!({ "t": "hello", "protocol": 1, "appVersion": "1.0.0", "token": h.token, "role": "cli" });
+    let write = json!({ "t": "write", "paneId": "p1", "data": "hi\n" });
+    let mut cli = Client::connect(&h);
+    cli.send(hello);
+    cli.send_with_id(json!({ "t": "list" }));
+    cli.send_with_id(write.clone());
+    let first = cli.frame(5000, |_| true);
+    assert_eq!(first["t"], "refused", "{first}");
+    assert!(
+        first["error"]
+            .as_str()
+            .unwrap()
+            .contains("Command-line access is off"),
+        "{first}"
+    );
+    until(5000, "the host to hang up", || cli.closed().then_some(()));
+    assert_eq!(cli.frames().len(), 1, "nothing after the refusal");
+
+    // The coordinator's own way in reaches no terminal either, and can't open the other one.
+    for frame in [
+        json!({ "t": "list" }),
+        json!({ "t": "read", "paneId": "p1" }),
+        json!({ "t": "wait", "paneId": "p1", "until": "idle", "timeoutMs": 10 }),
+        json!({ "t": "attach", "paneId": "p1", "cols": 80, "rows": 24 }),
+        json!({ "t": "gui", "action": { "kind": "chat", "op": "send" } }),
+        json!({ "t": "shutdown", "exit": false }),
+    ] {
+        assert_eq!(
+            lead.request(frame.clone()),
+            json!({ "ok": false, "error": "Only the Wraithgrid window may do that." }),
+            "{frame}"
+        );
+    }
+    lead.send(write);
+    lead.send(json!({ "t": "resize", "paneId": "p1", "cols": 9, "rows": 9 }));
+    lead.send(json!({ "t": "kill", "paneId": "p1" }));
+    lead.send(json!({ "t": "config", "cliAccess": true }));
+    // The last one was handled once this is answered.
+    let r = lead.request(json!({ "t": "list" }));
+    assert_eq!(r["ok"], false);
+    let mut cli = Client::connect(&h);
+    cli.send(json!({ "t": "hello", "protocol": 1, "appVersion": "1.0.0", "token": h.token, "role": "cli" }));
+    assert_eq!(cli.frame(5000, |_| true)["t"], "refused");
+    // The window can still type: only its words are there.
+    gui.send(json!({ "t": "write", "paneId": "p1", "data": "mine\n" }));
+    until(5000, "the window's words", || {
+        let text = std::fs::read_to_string(&typed).ok()?;
+        text.ends_with("mine\n").then_some(text)
+    });
+    assert_eq!(std::fs::read_to_string(&typed).unwrap(), "mine\n");
+
+    let done = json!({ "ok": true, "id": "t1" });
+    gui.send(json!({ "t": "askReply", "id": asked["id"], "reply": done }));
+    assert_eq!(lead.reply(pending, 10_000), done);
+}
+
 // ---- Screens restored on attach draw the same as they did live -----------------------------
 
 fn fixtures() -> Vec<(&'static str, String)> {
