@@ -535,6 +535,8 @@ pub struct Settings {
     pub gpu_terminal: bool,
     pub on_window_close: CloseMode,
     pub cli_access: bool,
+    /// Agents may ask to use desktop apps (#289, experimental). 2.19 and before keep the key unread.
+    pub computer_use: bool,
     pub new_pane_view: PaneView,
     pub chat_only_migrated: bool,
     pub chat_model: Option<String>,
@@ -582,6 +584,7 @@ impl Default for Settings {
             gpu_terminal: false,
             on_window_close: CloseMode::Ask,
             cli_access: false,
+            computer_use: false,
             new_pane_view: PaneView::Chat,
             chat_only_migrated: false,
             chat_model: None,
@@ -1280,6 +1283,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "gpuTerminal",
     "onWindowClose",
     "cliAccess",
+    "computerUse",
     "newPaneView",
     "chatOnlyMigrated",
     "chatModel",
@@ -1387,6 +1391,7 @@ pub fn parse_settings(raw: &Value) -> Res<Settings> {
             enum_of(v, CloseMode::parse)
         }),
         cli_access: o.bool_or("cliAccess", false)?,
+        computer_use: catch(o.get("computerUse"), false, Value::as_bool),
         new_pane_view: catch(o.get("newPaneView"), PaneView::Chat, |v| {
             enum_of(v, PaneView::parse)
         }),
