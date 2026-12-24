@@ -17,12 +17,12 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if !had_window {
-            self.notices.link = Some(link);
+            self.notices.write().link = Some(link);
             return;
         }
-        let shell = cx.entity();
+        let lead = self.lead();
         cx.defer(move |cx| {
-            if let Some(w) = cx.windows().first().copied() {
+            if let Some((shell, w)) = lead.open() {
                 let _ = w.update(cx, |_, window, cx| {
                     shell.update(cx, |this, cx| this.open_clone_link(&link, window, cx))
                 });
@@ -32,7 +32,8 @@ impl Shell {
 
     /// The link a launch brought while there was no window, once there is one again.
     pub(super) fn take_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(link) = self.notices.link.take() {
+        let link = self.notices.write().link.take();
+        if let Some(link) = link {
             self.open_clone_link(&link, window, cx);
         }
     }
@@ -68,7 +69,7 @@ impl Shell {
     ) {
         cx.spawn_in(window, async move |this, cx| {
             for _ in 0..100 {
-                let Ok(chat) = this.update(cx, |this, _| this.chats.get(&pane).cloned()) else {
+                let Ok(chat) = this.update(cx, |this, _| this.chats.get(&pane)) else {
                     return;
                 };
                 if let Some(chat) = chat {

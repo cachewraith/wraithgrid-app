@@ -133,7 +133,7 @@ impl Shell {
         self.close_menus(cx);
         match act {
             Act::NewConversation => {
-                if let Some(chat) = self.chats.get(&pane_id).cloned() {
+                if let Some(chat) = self.chats.get(&pane_id) {
                     chat.update(cx, |c, cx| c.new_conversation(window, cx));
                 }
             }
@@ -164,12 +164,12 @@ impl Shell {
             Act::Close => self.request_close_pane(pane_id, cx),
             Act::Util(u) => self.run_util(u, window, cx),
             Act::Export(k) => {
-                if let Some(chat) = self.chats.get(&pane_id).cloned() {
+                if let Some(chat) = self.chats.get(&pane_id) {
                     chat.update(cx, |c, cx| c.export_chat(k, cx));
                 }
             }
             Act::Learn => {
-                if let Some(chat) = self.chats.get(&pane_id).cloned() {
+                if let Some(chat) = self.chats.get(&pane_id) {
                     chat.update(cx, |c, cx| c.save_learned(false, window, cx));
                 }
             }
@@ -268,7 +268,7 @@ impl Shell {
         let pid = self
             .pids
             .get(pane_id)
-            .filter(|p| **p > 0)
+            .filter(|p| *p > 0)
             .map_or(String::new(), |p| format!(" (pid {p})"));
         let mono = crate::terminal::mono(cx);
         let (cancel, close) = (pane_id.to_string(), pane_id.to_string());

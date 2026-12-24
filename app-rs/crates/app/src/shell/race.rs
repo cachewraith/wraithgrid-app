@@ -330,7 +330,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(chat) = self.chats.get(&pane).cloned() else {
+        let Some(chat) = self.chats.get(&pane) else {
             // Its chat view isn't made yet (a page covers the grid): try again shortly, for a
             // while, as long as the pane is there.
             cx.spawn_in(window, async move |this, cx| {

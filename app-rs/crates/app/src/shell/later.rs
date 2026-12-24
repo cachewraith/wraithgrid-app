@@ -54,7 +54,7 @@ impl Shell {
     /// Each empty chat's first-screen facts (`first.rs`).
     pub(super) fn refresh_first_screens(&mut self, cx: &mut Context<Self>) {
         for (id, ctx) in super::first::first_ctxs(self, cx) {
-            if let Some(v) = self.chats.get(&id).cloned() {
+            if let Some(v) = self.chats.get(&id) {
                 v.update(cx, |v, cx| v.set_first_ctx(ctx, cx));
             }
         }
@@ -66,12 +66,7 @@ impl Shell {
         let now = wraithgrid_usage::now_ms();
         let tz = chrono::Local;
         let c = self.config().clone();
-        let chats: Vec<(String, Entity<crate::chat_view::ChatView>)> = self
-            .chats
-            .iter()
-            .map(|(id, v)| (id.clone(), v.clone()))
-            .collect();
-        for (pane_id, view) in chats {
+        for (pane_id, view) in self.chats.entries() {
             let account = c
                 .workspaces
                 .iter()
@@ -136,7 +131,7 @@ impl Shell {
                         .filter(|w| w.resets_at > now)
                         .map(|w| crate::chat_view::clock_text(&tz, w.resets_at, h24)),
                     signed_in: a.signed_in,
-                    plan: self.plans.get(&a.id).cloned(),
+                    plan: self.plans.get(&a.id),
                 })
                 .collect();
             let current = account.map(|a| a.id.clone());

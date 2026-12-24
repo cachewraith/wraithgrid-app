@@ -114,7 +114,7 @@ impl Shell {
         for (id, l) in next {
             let c = self.config();
             // A first reading says nothing new: the app just started.
-            let Some(before) = peak_use(self.limits.get(id), at).map(|u| u.pct) else {
+            let Some(before) = peak_use(self.limits.get(id).as_ref(), at).map(|u| u.pct) else {
                 continue;
             };
             let after = peak_use(Some(l), at).map(|u| u.pct);
@@ -213,9 +213,11 @@ pub(super) fn notice_target(tag: &str) -> NoticeTarget {
 impl Shell {
     /// Clicks on the app's notifications, from now on (one handler for the app).
     pub fn listen_for_notice_clicks(&mut self, cx: &mut Context<Self>) {
-        let shell = cx.entity().downgrade();
+        let lead = self.lead();
         cx.on_system_notification_response(move |r, cx| {
-            let _ = shell.update(cx, |this, cx| this.notice_clicked(&r.tag, cx));
+            if let Some(shell) = lead.upgrade() {
+                shell.update(cx, |this, cx| this.notice_clicked(&r.tag, cx));
+            }
         });
     }
 
@@ -237,19 +239,19 @@ impl Shell {
             }
             NoticeTarget::Window => None,
         };
-        let had_window = !self.in_tray() && !self.notices.tray_waiting;
+        let had_window = !self.in_tray() && !self.notices.read().tray_waiting;
         self.bring_window_back(cx);
         let Some(pane) = pane else {
             return cx.notify();
         };
         if !had_window {
             // Shown once the window is attached (`take_reveal`).
-            self.notices.reveal = Some(pane);
+            self.notices.write().reveal = Some(pane);
             return;
         }
-        let shell = cx.entity();
+        let lead = self.lead();
         cx.defer(move |cx| {
-            if let Some(w) = cx.windows().first().copied() {
+            if let Some((shell, w)) = lead.open() {
                 let _ = w.update(cx, |_, window, cx| {
                     shell.update(cx, |this, cx| this.reveal_pane(&pane, window, cx))
                 });
@@ -259,7 +261,8 @@ impl Shell {
 
     /// The pane a click asked for while the window was closed, once there is one again.
     pub(super) fn take_reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(pane) = self.notices.reveal.take() {
+        let pane = self.notices.write().reveal.take();
+        if let Some(pane) = pane {
             self.reveal_pane(&pane, window, cx);
         }
     }
@@ -288,8 +291,11 @@ impl Shell {
             .filter(|(_, s)| *s == "login")
             .map(|(id, _)| id)
             .collect();
-        let fresh: Vec<String> = waiting.difference(&self.notices.login).cloned().collect();
-        self.notices.login = waiting;
+        let fresh: Vec<String> = waiting
+            .difference(&self.notices.read().login)
+            .cloned()
+            .collect();
+        self.notices.write().login = waiting;
         for id in fresh {
             self.alert(&id, NotifyKind::Login, cx);
         }

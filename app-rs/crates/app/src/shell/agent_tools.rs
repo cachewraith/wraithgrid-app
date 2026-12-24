@@ -34,7 +34,8 @@ impl Shell {
     pub(super) fn listen_for_asks(&mut self, cx: &mut Context<Self>) {
         let mut rx = self.router.asks();
         let host = self.host.clone();
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             while let Some(ask) = rx.next().await {
                 let host = host.clone();
                 if ask.name == TEAM_ASK {
@@ -47,16 +48,11 @@ impl Shell {
                     host.ask_reply(ask.id, ToolReply::fail(error).to_value());
                     continue;
                 }
-                let window = cx.update(|cx| cx.windows().first().copied());
-                let task = window
-                    .and_then(|w| {
-                        w.update(cx, |_, window, cx| {
-                            this.update(cx, |this, cx| this.agent_tool(&ask.body, window, cx))
-                                .ok()
-                        })
-                        .ok()?
+                let task = this
+                    .update_in(cx, |this, window, cx| {
+                        this.agent_tool(&ask.body, window, cx)
                     })
-                    .unwrap_or_else(|| Err("The Wraithgrid window is closed.".into()));
+                    .unwrap_or_else(|_| Err("The Wraithgrid window is closed.".into()));
                 match task {
                     Ok(task) => cx
                         .spawn(async move |_| host.ask_reply(ask.id, task.await.to_value()))

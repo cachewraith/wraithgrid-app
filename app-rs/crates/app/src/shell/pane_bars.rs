@@ -121,7 +121,7 @@ impl Shell {
                                 .child("Run /login")
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.host_for(&run).write(&run, "/login\r");
-                                    this.login_started.push(run.clone());
+                                    this.login_started.insert(run.clone());
                                     // Typing goes straight on to the process.
                                     this.focus_pane(&run.clone(), window, cx);
                                     cx.notify();
@@ -160,7 +160,7 @@ impl Shell {
                                 .hover(|s| s.bg(p.raise))
                                 .child(small(Glyph::Close, p.mu, p.panel))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.banner_hidden.push(hide.clone());
+                                    this.banner_hidden.insert(hide.clone());
                                     cx.notify();
                                 })),
                         ),
@@ -182,6 +182,7 @@ impl Shell {
         let p = pal(cx);
         let at = *self
             .ended_at
+            .write()
             .entry(pane.id.clone())
             .or_insert_with(wraithgrid_usage::now_ms);
         let (headline, detail) = exit_headline(command, message);

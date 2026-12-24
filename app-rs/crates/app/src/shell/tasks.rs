@@ -125,7 +125,7 @@ impl Shell {
             .iter()
             .flat_map(|w| &w.panes)
             .find(|p| p.id == pane_id);
-        let (Some(pane), Some(view)) = (pane, self.chats.get(pane_id).cloned()) else {
+        let (Some(pane), Some(view)) = (pane, self.chats.get(pane_id)) else {
             return;
         };
         let cwd = resolve_user_path(&pane.cwd, &home_dir());

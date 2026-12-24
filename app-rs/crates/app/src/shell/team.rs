@@ -30,7 +30,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let team = view.read(cx).team();
-        let limits = self.limits.clone();
+        let limits = self.limits.read().clone();
         team.update(cx, |t, cx| t.set_limits(limits, cx));
         let ws = team.read(cx).project().to_string();
         let board = self.team_board(&ws);
@@ -55,7 +55,7 @@ impl Shell {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(2)).await;
             let Some(team) = weak.upgrade() else { break };
-            let Ok(limits) = this.update(cx, |this, _| this.limits.clone()) else {
+            let Ok(limits) = this.update(cx, |this, _| this.limits.read().clone()) else {
                 break;
             };
             team.update(cx, |t, cx| t.set_limits(limits, cx));
@@ -151,7 +151,7 @@ impl Shell {
             .filter(|a| only.as_ref().is_none_or(|o| &a.id == o))
             .collect();
         let steps = plan_team(&team, &c.accounts, &ws.panes);
-        let warnings = team_warnings(&steps, &self.limits, wraithgrid_usage::now_ms());
+        let warnings = team_warnings(&steps, &self.limits.read(), wraithgrid_usage::now_ms());
         if !force && !warnings.is_empty() {
             // A row per agent that may not run (`StartTeamDialog`).
             let rows: Vec<WarnRow> = warnings
@@ -347,7 +347,7 @@ impl Shell {
             return;
         };
         let ids = team_pane_ids(&ws.team, &ws.panes);
-        let busy = self.teams.busy_in(&ws_id)
+        let busy = self.teams.read().busy_in(&ws_id)
             || ids.iter().any(|id| {
                 matches!(
                     self.pane_status(id),

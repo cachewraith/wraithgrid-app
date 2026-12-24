@@ -27,11 +27,10 @@ fn text<'a>(action: &'a Value, key: &str) -> Option<&'a str> {
 
 /// Answers one request. Sending and opening need the window, so with it closed (the app may
 /// still run in the tray) chats can't be reached at all, rather than half.
-pub(super) async fn answer(this: &WeakEntity<Shell>, action: &Value, cx: &mut AsyncApp) -> Value {
+pub(super) async fn answer(this: &super::Lead, action: &Value, cx: &mut AsyncApp) -> Value {
     let closed = || Refusal::Unreachable.reply("the Wraithgrid window is closed; open it");
     let done = cx.update(|cx| {
-        let shell = this.upgrade().filter(|s| !s.read(cx).in_tray())?;
-        let window = cx.windows().first().copied()?;
+        let (shell, window) = this.open()?;
         let run = |window: &mut Window, cx: &mut App| {
             shell.update(cx, |s, cx| s.chat_request(action, window, cx))
         };

@@ -3,6 +3,7 @@
 //! over the box while it happens (`computer.rs`), in the transcript when the turn ends. Access
 //! is kept here only, and ends with the chat, a switch of account, or Stop.
 
+use std::cell::RefMut;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -68,23 +69,26 @@ fn pane_of<'a>(c: &'a Config, id: &str) -> Option<&'a Pane> {
 }
 
 impl Shell {
-    fn computer(&mut self, cx: &mut Context<Self>) -> &mut Computer {
-        self.computer.get_or_insert_with(|| {
-            let (tx, mut rx) = mpsc::unbounded();
-            let on_stop = move || {
-                let _ = tx.unbounded_send(());
-            };
-            Computer {
-                hands: Arc::new(Hands::new(Arc::new(crate::computer::paint_sign), on_stop)),
-                grants: Grants::default(),
-                lines: HashMap::new(),
-                turns: HashMap::new(),
-                _stops: cx.spawn(async move |this, cx| {
-                    while rx.next().await.is_some() {
-                        let _ = this.update(cx, |this, cx| this.computer_stopped(cx));
-                    }
-                }),
-            }
+    fn computer(&mut self, cx: &mut Context<Self>) -> RefMut<'_, Computer> {
+        let this = self.lead();
+        RefMut::map(self.computer.write(), |c| {
+            c.get_or_insert_with(|| {
+                let (tx, mut rx) = mpsc::unbounded();
+                let on_stop = move || {
+                    let _ = tx.unbounded_send(());
+                };
+                Computer {
+                    hands: Arc::new(Hands::new(Arc::new(crate::computer::paint_sign), on_stop)),
+                    grants: Grants::default(),
+                    lines: HashMap::new(),
+                    turns: HashMap::new(),
+                    _stops: cx.spawn(async move |_, cx| {
+                        while rx.next().await.is_some() {
+                            let _ = this.update(cx, |this, cx| this.computer_stopped(cx));
+                        }
+                    }),
+                }
+            })
         })
     }
 
@@ -105,17 +109,20 @@ impl Shell {
         if let Action::Allow(name) = action {
             return Ok(self.computer_ask(who, name, line, cx));
         }
-        let c = self.computer(cx);
-        let over = c.turns.entry(pane.id.clone()).or_default().clone();
-        let call = Call::new(&c.hands.flow, over);
-        let (hands, grant) = (c.hands.clone(), c.grants.of(&who));
+        let (call, hands, grant) = {
+            let mut c = self.computer(cx);
+            let over = c.turns.entry(pane.id.clone()).or_default().clone();
+            let call = Call::new(&c.hands.flow, over);
+            (call, c.hands.clone(), c.grants.of(&who))
+        };
         // Between two actions a stop leaves nothing to end: this is where the agent hears of it.
         if grant.apps.is_empty() && action != Action::Apps {
             return Err(line.read(cx).ended().unwrap_or(NONE).into());
         }
         let what = doing(&action);
         line.update(cx, |l, cx| l.begin(what.clone(), cx));
-        Ok(cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        Ok(cx.spawn(async move |_, cx| {
             let done = apart(move || hands.run(&action, &grant, call)).await;
             let done = match done {
                 Ok(Ok(d)) => d,
@@ -146,7 +153,8 @@ impl Shell {
     ) -> Task<ToolReply> {
         let hands = self.computer(cx).hands.clone();
         let what = format!("Asking to use {name}");
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             let found = apart(move || hands.app_named(&name)).await;
             let asked = match found {
                 Ok(Ok(app)) => this
@@ -237,12 +245,15 @@ impl Shell {
         })
     }
 
+    fn line_of(&self, pane_id: &str) -> Option<Entity<ComputerLine>> {
+        self.computer.read().as_ref()?.lines.get(pane_id).cloned()
+    }
+
     /// A click on the chat's line.
     fn computer_said(&mut self, pane_id: &str, said: Said, cx: &mut Context<Self>) {
-        let Some(line) = self.computer.as_ref().and_then(|c| c.lines.get(pane_id)) else {
+        let Some(line) = self.line_of(pane_id) else {
             return;
         };
-        let line = line.clone();
         match said {
             Said::Allow | Said::Deny => {
                 let Some(q) = line.update(cx, |l, _| l.question.take()) else {
@@ -253,9 +264,11 @@ impl Shell {
                     return cx.notify();
                 }
                 if said == Said::Allow {
-                    let c = self.computer(cx);
-                    c.grants.allow(&q.who, q.app.clone());
-                    let shortcut = c.hands.shortcut();
+                    let shortcut = {
+                        let mut c = self.computer(cx);
+                        c.grants.allow(&q.who, q.app.clone());
+                        c.hands.shortcut()
+                    };
                     line.update(cx, |l, cx| l.allowed(q.app.name, shortcut, cx));
                 }
                 let _ = q.answer.send(said == Said::Allow);
@@ -280,10 +293,13 @@ impl Shell {
     /// After Stop, by the button or the shortcut: what ran has ended already; no chat may use
     /// any app until the user allows it again.
     fn computer_stopped(&mut self, cx: &mut Context<Self>) {
-        let Some(c) = &mut self.computer else { return };
-        let ended = c.grants.end_all();
-        c.hands.flow.pause(false);
-        for (id, l) in &c.lines {
+        let (ended, lines) = {
+            let mut slot = self.computer.write();
+            let Some(c) = &mut *slot else { return };
+            c.hands.flow.pause(false);
+            (c.grants.end_all(), c.lines.clone())
+        };
+        for (id, l) in &lines {
             l.update(cx, |l, cx| {
                 if ended.contains(id) || l.question.is_some() || l.is_busy() {
                     l.over(STOPPED, cx);
@@ -297,8 +313,13 @@ impl Shell {
     /// After every change of the config: access ends with its chat, its account, and the switch
     /// in Settings.
     pub(super) fn computer_keep(&mut self, cx: &mut Context<Self>) {
-        let config = self.store.get();
-        let Some(c) = &mut self.computer else { return };
+        if self.computer.read().is_none() {
+            return;
+        }
+        let conf = self.conf.clone();
+        let config = &*conf;
+        let mut slot = self.computer.write();
+        let Some(c) = &mut *slot else { return };
         let ended = c.grants.keep(config);
         if !config.settings.computer_use {
             c.hands.flow.stop();
@@ -318,6 +339,7 @@ impl Shell {
             }
             true
         });
+        drop(slot);
         if !ended.is_empty() {
             self.computer_rest(cx);
         }
@@ -325,7 +347,8 @@ impl Shell {
 
     /// Lets go of the desktop and the stop shortcut when no chat may use an app or is asking to.
     fn computer_rest(&mut self, cx: &mut Context<Self>) {
-        let Some(c) = &self.computer else { return };
+        let slot = self.computer.read();
+        let Some(c) = &*slot else { return };
         if c.grants.is_empty() {
             // Nothing is left that a pause could hold.
             c.hands.flow.pause(false);
@@ -344,7 +367,7 @@ impl Shell {
         let running = self
             .chat_states
             .get(pane_id)
-            .is_some_and(|s| *s != ChatStatus::Idle);
+            .is_some_and(|s| s != ChatStatus::Idle);
         if !running {
             self.computer_note(pane_id, cx);
         }
@@ -354,11 +377,11 @@ impl Shell {
     /// The chat's turn ended, or the user stopped it: what it asked for and has not happened yet
     /// doesn't any more.
     pub(super) fn computer_idle(&mut self, pane_id: &str, cx: &mut Context<Self>) {
-        let turn = self.computer.as_mut().and_then(|c| c.turns.remove(pane_id));
+        let turn = (self.computer.write().as_mut()).and_then(|c| c.turns.remove(pane_id));
         if let Some(over) = turn {
             over.store(true, Ordering::SeqCst);
         }
-        if let Some(line) = self.computer.as_ref().and_then(|c| c.lines.get(pane_id)) {
+        if let Some(line) = self.line_of(pane_id) {
             // Dropped, so whoever still waits for the answer is told.
             line.update(cx, |l, cx| {
                 l.question = None;
@@ -371,8 +394,7 @@ impl Shell {
     /// Writes what was done since the last time into the chat, so it is there after the line is
     /// gone. At the end of a turn: between two steps it would tear the turn apart.
     fn computer_note(&mut self, pane_id: &str, cx: &mut Context<Self>) {
-        let line = self.computer.as_ref().and_then(|c| c.lines.get(pane_id));
-        let (Some(line), Some(chat)) = (line.cloned(), self.chats.get(pane_id).cloned()) else {
+        let (Some(line), Some(chat)) = (self.line_of(pane_id), self.chats.get(pane_id)) else {
             return;
         };
         if let Some(note) = line.update(cx, |l, _| l.take_note()) {
@@ -381,8 +403,8 @@ impl Shell {
     }
 
     fn computer_line(&mut self, pane_id: &str, cx: &mut Context<Self>) -> Entity<ComputerLine> {
-        if let Some(l) = self.computer(cx).lines.get(pane_id) {
-            return l.clone();
+        if let Some(l) = self.line_of(pane_id) {
+            return l;
         }
         let (shell, id) = (cx.entity().downgrade(), pane_id.to_string());
         let on = move |said: Said, window: &mut Window, cx: &mut App| {
@@ -391,17 +413,16 @@ impl Shell {
                 let _ = shell.update(cx, |s, cx| s.computer_said(&id, said, cx));
             });
         };
-        let c = self.computer(cx);
-        let line = cx.new(|_| ComputerLine::new(c.hands.flow.clone(), on));
-        c.lines.insert(pane_id.to_string(), line.clone());
+        let flow = self.computer(cx).hands.flow.clone();
+        let line = cx.new(|_| ComputerLine::new(flow, on));
+        (self.computer(cx).lines).insert(pane_id.to_string(), line.clone());
         self.show_computer_line(pane_id, cx);
         line
     }
 
     /// Also called when a chat's view is made again (the same chat under another account).
     pub(super) fn show_computer_line(&mut self, pane_id: &str, cx: &mut Context<Self>) {
-        let line = self.computer.as_ref().and_then(|c| c.lines.get(pane_id));
-        if let (Some(line), Some(chat)) = (line.cloned(), self.chats.get(pane_id).cloned()) {
+        if let (Some(line), Some(chat)) = (self.line_of(pane_id), self.chats.get(pane_id)) {
             chat.update(cx, |v, cx| v.set_computer_line(line, cx));
         }
     }

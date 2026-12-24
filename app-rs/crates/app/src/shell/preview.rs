@@ -237,12 +237,7 @@ impl Shell {
             || self.pane_menu.is_some()
             || self.utility_menu.is_some()
             || self.closing.is_some();
-        let views: Vec<(String, Entity<PreviewView>)> = self
-            .previews
-            .iter()
-            .map(|(id, v)| (id.clone(), v.clone()))
-            .collect();
-        for (id, v) in views {
+        for (id, v) in self.previews.entries() {
             let visible = !covered && shown.contains(&id);
             v.update(cx, |v, cx| v.set_visible(visible, cx));
         }

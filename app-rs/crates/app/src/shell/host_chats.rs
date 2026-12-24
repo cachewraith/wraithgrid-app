@@ -29,7 +29,12 @@ impl Shell {
     /// Agents that run: terminals and chats together, for the close dialog and the tray. A chat
     /// that only waits for its next message is not one.
     pub(super) fn agents_running(&self, r: &Running, cx: &App) -> usize {
-        let working: usize = self.chats.values().map(|c| c.read(cx).agents(cx)).sum();
+        let working: usize = self
+            .chats
+            .values()
+            .into_iter()
+            .map(|c| c.read(cx).agents(cx))
+            .sum();
         r.panes + working + unseen(r, |p| self.chats.contains_key(p))
     }
 
@@ -82,7 +87,7 @@ impl Shell {
     /// The chats' part in quitting ([`crate::chat_view::ChatView::leave`]); run what comes back
     /// before the link to the host goes.
     pub(super) fn leave_chats(&mut self, keep: bool, cx: &mut Context<Self>) -> Waits {
-        let chats: Vec<_> = self.chats.values().cloned().collect();
+        let chats: Vec<_> = self.chats.values().into_iter().collect();
         let mut waits: Waits = chats
             .iter()
             .flat_map(|c| c.update(cx, |c, cx| c.leave(keep, cx)))

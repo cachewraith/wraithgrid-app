@@ -113,7 +113,7 @@ impl Shell {
         let decision = decide_switch_in(
             &accounts,
             from,
-            &self.limits,
+            &self.limits.read(),
             wraithgrid_usage::now_ms(),
             at,
             error.as_deref(),
@@ -142,7 +142,7 @@ impl Shell {
                         window,
                         cx,
                     );
-                } else if let Some(chat) = self.chats.get(pane_id).cloned() {
+                } else if let Some(chat) = self.chats.get(pane_id) {
                     let label = wraithgrid_core::agent_cli::AgentCli::parse(&from.cli)
                         .map_or(from.cli.as_str(), |c| c.spec().label);
                     let text = format!("{reason}, and no other {label} account has room.");
@@ -156,7 +156,7 @@ impl Shell {
                 let to_id = to.id.clone();
                 if ask {
                     // Answered Stay on this account: only again when the limit refuses a message.
-                    if self.switch_declined.get(pane_id) == Some(&from_id) && !resend {
+                    if self.switch_declined.get(pane_id).as_ref() == Some(&from_id) && !resend {
                         return;
                     }
                     self.ask_switch(
@@ -236,9 +236,10 @@ impl Shell {
     }
 
     /// The question whether this chat goes on as another account is open: why it came up.
-    pub(super) fn asks_to_switch(&self, pane_id: &str) -> Option<&str> {
-        let ask = self.switch_asks.iter().find(|a| a.pane_id == pane_id)?;
-        ask.to_id.is_some().then_some(ask.reason.as_str())
+    pub(super) fn asks_to_switch(&self, pane_id: &str) -> Option<String> {
+        let asks = self.switch_asks.read();
+        let ask = asks.iter().find(|a| a.pane_id == pane_id)?;
+        ask.to_id.is_some().then(|| ask.reason.clone())
     }
 
     fn pane_account(&self, pane_id: &str) -> Option<String> {
@@ -261,7 +262,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let chat = self.chats.get(pane_id).cloned();
+        let chat = self.chats.get(pane_id);
         let to_name = self
             .config()
             .account(to_id)
@@ -284,17 +285,19 @@ impl Shell {
 
     /// Queues a question for a pane, replacing any it already had.
     fn ask_switch(&mut self, ask: SwitchAsk, window: &mut Window, cx: &mut Context<Self>) {
-        self.switch_asks.retain(|a| a.pane_id != ask.pane_id);
-        self.switch_asks.push(ask);
+        self.switch_asks
+            .write()
+            .retain(|a| a.pane_id != ask.pane_id);
+        self.switch_asks.write().push(ask);
         self.show_switch_ask(window, cx);
     }
 
     /// Shows the oldest question when no other dialog is open; stale ones are dropped.
     pub(super) fn show_switch_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        while self.modal.is_none() && !self.switch_asks.is_empty() {
-            let ask = self.switch_asks[0].clone();
+        while self.modal.is_none() && !self.switch_asks.read().is_empty() {
+            let ask = self.switch_asks.read()[0].clone();
             if self.pane_account(&ask.pane_id).as_ref() != Some(&ask.from_id) {
-                self.switch_asks.remove(0);
+                self.switch_asks.write().remove(0);
                 continue;
             }
             let dialog = self.switch_dialog(&ask, cx);
@@ -327,10 +330,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(at) = self.switch_asks.iter().position(|a| a.pane_id == pane_id) else {
+        let at = (self.switch_asks.read().iter()).position(|a| a.pane_id == pane_id);
+        let Some(at) = at else {
             return;
         };
-        let ask = self.switch_asks.remove(at);
+        let ask = self.switch_asks.write().remove(at);
         let from_id = self.pane_account(pane_id);
         // A pane closed or switched by hand meanwhile: nothing to do.
         if from_id.as_ref() != Some(&ask.from_id) || ask.to_id.is_none() {
@@ -352,7 +356,8 @@ impl Shell {
         let now = wraithgrid_usage::now_ms();
         let accounts = self.usage_accounts();
         let room = |a: &wraithgrid_usage::UsageAccount| {
-            a.signed_in && peak_use(self.limits.get(&a.id), now).map_or(0, |p| p.pct) < threshold
+            a.signed_in
+                && peak_use(self.limits.get(&a.id).as_ref(), now).map_or(0, |p| p.pct) < threshold
         };
         let asked = accounts.iter().find(|a| Some(&a.id) == ask.to_id.as_ref());
         let to = match asked {
@@ -362,13 +367,16 @@ impl Shell {
                 .find(|a| a.id == ask.from_id)
                 .and_then(|from| {
                     let order = self.switch_order();
-                    next_account_in(&accounts, from, &self.limits, now, threshold, order)
+                    next_account_in(&accounts, from, &self.limits.read(), now, threshold, order)
                 })
                 .map(|a| a.id.clone()),
         };
         match to {
             Some(to) => self.run_switch(pane_id, &to, &ask.reason, ask.resend, window, cx),
-            None => self.switch_asks.push(SwitchAsk { to_id: None, ..ask }),
+            None => self
+                .switch_asks
+                .write()
+                .push(SwitchAsk { to_id: None, ..ask }),
         }
     }
 
@@ -378,6 +386,7 @@ impl Shell {
         let side = |id: &str, label: &'static str| -> Option<Side> {
             let a = c.account(id)?;
             let limits = self.limits.get(id);
+            let limits = limits.as_ref();
             let peak = peak_use(limits, now);
             let pct = peak.map(|p| p.pct);
             let win = match peak.map(|p| p.window) {

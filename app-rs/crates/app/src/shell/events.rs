@@ -51,8 +51,9 @@ pub(super) fn by_hand(job: &ScheduledJob) -> ScheduledJob {
 impl Shell {
     /// Opened when first needed: with no such job there is no file and no listener.
     pub(super) fn event_engine(&mut self) -> Arc<Engine> {
-        let jobs = &self.store.get().schedules;
+        let jobs = &self.conf.schedules;
         self.events
+            .write()
             .engine
             .get_or_insert_with(|| {
                 Engine::open(
@@ -66,13 +67,15 @@ impl Shell {
     }
 
     /// While a window is open: looks, and starts what is next in it.
-    pub(super) fn start_events(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_events(&mut self, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return;
         }
-        self.events._tick = Some(cx.spawn_in(window, async move |this, cx| loop {
+        let this = self.lead();
+        self.events.write()._tick = Some(cx.spawn(async move |_, cx| loop {
             cx.background_executor().timer(TICK).await;
-            let ticked = this.update_in(cx, |this, window, cx| {
+            // Without a window the tray looks (`event_wants_window`).
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.look_for_events(cx);
                 for job in this.event_jobs() {
                     if let Some(e) = this.next_event(&job, cx) {
@@ -80,9 +83,6 @@ impl Shell {
                     }
                 }
             });
-            if ticked.is_err() {
-                break;
-            }
         }));
     }
 
@@ -112,14 +112,15 @@ impl Shell {
 
     fn look_for_events(&mut self, cx: &mut Context<Self>) {
         let jobs = self.event_jobs();
-        if self.events.looking || (jobs.is_empty() && !self.events.watched) {
+        if self.events.read().looking || (jobs.is_empty() && !self.events.read().watched) {
             return;
         }
-        self.events.looking = true;
-        self.events.watched = !jobs.is_empty();
+        self.events.write().looking = true;
+        self.events.write().watched = !jobs.is_empty();
         let engine = self.event_engine();
         let here: Vec<JobHere> = jobs.into_iter().map(|j| self.job_here(j)).collect();
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             let looked = engine.clone();
             let runs = cx
                 .background_spawn(async move {
@@ -138,7 +139,7 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.events.looking = false;
+                this.events.write().looking = false;
                 for (id, run) in runs {
                     this.record_event_run(&id, run, cx);
                 }
@@ -161,7 +162,8 @@ impl Shell {
             }
             let here = self.job_here(job);
             let (engine, id) = (engine.clone(), here.job.id.clone());
-            cx.spawn(async move |this, cx| {
+            let this = self.lead();
+            cx.spawn(async move |_, cx| {
                 let skipped = cx
                     .background_spawn(async move {
                         let env = crate::runtime::spawn_env_now();
@@ -206,7 +208,7 @@ impl Shell {
     fn next_event(&mut self, job: &ScheduledJob, cx: &mut Context<Self>) -> Option<Event> {
         let now = wraithgrid_usage::now_ms();
         self.front_event(job, now, cx)?;
-        self.events.engine.as_ref()?.ready(job, now)
+        self.events.read().engine.as_ref()?.ready(job, now)
     }
 
     /// The event that is next, when nothing but its own report or check holds it back. What
@@ -218,7 +220,7 @@ impl Shell {
         now: i64,
         cx: &mut Context<Self>,
     ) -> Option<Event> {
-        let engine = self.events.engine.clone()?;
+        let engine = self.events.read().engine.clone()?;
         let e = engine.next(job, now)?;
         if !self.chat_free(job, now, cx) {
             return None;

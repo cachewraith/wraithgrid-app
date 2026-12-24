@@ -100,8 +100,7 @@ pub(super) fn maybe_start(window: &mut Window, cx: &mut Context<Shell>) {
                         .focused
                         .as_ref()
                         .and_then(|id| this.chats.get(id))
-                        .or_else(|| this.chats.values().next())
-                        .cloned();
+                        .or_else(|| this.chats.values().into_iter().next());
                     if let Some(chat) = chat {
                         chat.update(cx, |c, cx| c.send_text(&prompt, window, cx));
                     }

@@ -38,7 +38,7 @@ impl Shell {
         let mac = cfg!(target_os = "macos");
         let sheet = self.hint(ShortcutId::Shortcuts);
         let focus = if mac { "⌘⌥Arrow" } else { "Ctrl+Alt+Arrow" };
-        let available = match &self.update {
+        let available = match &*self.update.read() {
             UpdateState::Available(r) => Some(r.version.clone()),
             _ => None,
         };
@@ -70,7 +70,7 @@ impl Shell {
             .text_size(z(11.5))
             .text_color(p.mu)
             .child(div().flex_1())
-            .when_some(self.updated_to.clone(), |d, v| {
+            .when_some(self.updated_to.read().clone(), |d, v| {
                 d.child(
                     div()
                         .flex()
@@ -79,7 +79,7 @@ impl Shell {
                         .child(
                             link("sbar-updated", format!("Updated to {v} · See what’s new"))
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    this.updated_to = None;
+                                    this.updated_to.set(None);
                                     this.show_updates(window, cx);
                                 })),
                         )
@@ -95,7 +95,7 @@ impl Shell {
                                 .hover(|s| s.text_color(p.tx))
                                 .child("×")
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.updated_to = None;
+                                    this.updated_to.set(None);
                                     cx.notify();
                                 })),
                         ),

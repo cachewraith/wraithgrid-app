@@ -529,7 +529,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let heads = cx.background_spawn(async move { git_heads(folders) }).await;
             let _ = this.update(cx, |this, cx| {
-                this.git_heads.extend(heads);
+                this.git_heads.write().extend(heads);
                 cx.notify();
             });
         })

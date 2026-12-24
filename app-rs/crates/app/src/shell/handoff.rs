@@ -57,7 +57,7 @@ impl Shell {
         if !to.signed_in {
             return self.chat_notice(pane_id, &format!("{} is not signed in yet.", to.name), cx);
         }
-        let chat = self.chats.get(pane_id).cloned();
+        let chat = self.chats.get(pane_id);
         if chat.as_ref().is_some_and(|v| v.read(cx).is_busy()) {
             return self.chat_notice(
                 pane_id,
@@ -141,7 +141,7 @@ impl Shell {
     }
 
     fn chat_notice(&mut self, pane_id: &str, text: &str, cx: &mut Context<Self>) {
-        if let Some(v) = self.chats.get(pane_id).cloned() {
+        if let Some(v) = self.chats.get(pane_id) {
             v.update(cx, |v, cx| v.add_notice(ItemLevel::Error, text, cx));
         }
     }

@@ -75,7 +75,6 @@ impl Shell {
         let from = self
             .chat_from
             .get(pane_id)
-            .cloned()
             .unwrap_or_else(|| pane.cwd.clone());
         let named = pane.title != auto_title(false, &pane.cwd);
         let id = pane_id.to_string();
@@ -260,7 +259,7 @@ impl Shell {
                             let pane = id.clone();
                             let text = text.clone();
                             cx.on_next_frame(window, move |this, window, cx| {
-                                if let Some(chat) = this.chats.get(&pane).cloned() {
+                                if let Some(chat) = this.chats.get(&pane) {
                                     chat.update(cx, |c, cx| c.send_now(&text, window, cx));
                                 }
                             });
@@ -272,7 +271,7 @@ impl Shell {
                     Err(e) => Some(e),
                 };
                 if let Some(e) = failed {
-                    if let Some(chat) = this.chats.get(&id).cloned() {
+                    if let Some(chat) = this.chats.get(&id) {
                         chat.update(cx, |c, cx| c.worktree_failed(&text, e, window, cx));
                     }
                 }
@@ -345,7 +344,7 @@ impl Shell {
             })
             .collect();
         // Where it moved from; else the project's own folder when that is above it.
-        let back = self.chat_from.get(pane_id).cloned().or_else(|| {
+        let back = self.chat_from.get(pane_id).or_else(|| {
             let top = resolve_user_path(&ws.folder, &home);
             (!ws.folder.is_empty() && is_under(&here, &top) && !same_folder(&here, &top))
                 .then(|| contract_home(&top.to_string_lossy(), &home_s))
@@ -377,14 +376,15 @@ impl Shell {
         let to = wraithgrid_usage::auto_switch::next_account_in(
             &accounts,
             from,
-            &self.limits,
+            &self.limits.read(),
             now,
             c.settings.auto_switch_at,
             self.switch_order(),
         )
         .map(|t| {
-            let used = wraithgrid_usage::auto_switch::peak_use(self.limits.get(&t.id), now)
-                .map_or(0, |p| p.pct);
+            let used =
+                wraithgrid_usage::auto_switch::peak_use(self.limits.get(&t.id).as_ref(), now)
+                    .map_or(0, |p| p.pct);
             (t.id.clone(), t.name.clone(), (100 - used).max(0))
         });
         Some(LimitSay {
@@ -402,9 +402,10 @@ pub(super) fn first_ctxs(shell: &Shell, cx: &App) -> HashMap<String, FirstCtx> {
     let now = wraithgrid_usage::now_ms();
     shell
         .chats
-        .iter()
+        .entries()
+        .into_iter()
         .filter(|(_, v)| v.read(cx).items().is_empty())
-        .map(|(id, _)| (id.clone(), shell.first_ctx(id, now)))
+        .map(|(id, _)| (id.clone(), shell.first_ctx(&id, now)))
         .collect()
 }
 

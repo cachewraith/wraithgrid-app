@@ -664,7 +664,7 @@ impl Shell {
         let busy = matches!(status, Some("running" | "starting" | "background"));
         let loud = matches!(status, Some("approval" | "login"));
         let git = self.git_heads.get(&pane.cwd);
-        let branch = git.and_then(|g| g.branch.clone());
+        let branch = git.as_ref().and_then(|g| g.branch.clone());
         let changed = git.map_or(0, |g| g.changed);
         // How an exited terminal ended ("Exited with code 0."): a clean exit is "Stopped".
         let exit = self

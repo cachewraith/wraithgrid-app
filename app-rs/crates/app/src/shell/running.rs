@@ -45,7 +45,8 @@ impl Shell {
     pub(super) fn running_now(&self, cx: &App) -> RunGroups {
         let chats: Vec<AliveChat> = self
             .chats
-            .iter()
+            .entries()
+            .into_iter()
             .filter_map(|(id, chat)| {
                 let c = chat.read(cx);
                 c.alive().then(|| AliveChat {
@@ -56,16 +57,18 @@ impl Shell {
             .collect();
         let host: Vec<HostPane> = self
             .states
-            .iter()
-            .map(|(id, state)| HostPane {
-                pane_id: id.clone(),
-                state: state.clone(),
+            .entries()
+            .into_iter()
+            .map(|(pane_id, state)| HostPane {
+                pane_id,
+                state,
                 foreground: None,
             })
             .collect();
         let servers: Vec<LiveServer> = self
             .previews
-            .iter()
+            .entries()
+            .into_iter()
             .filter_map(|(id, v)| {
                 v.read(cx).server_state().map(|starting| LiveServer {
                     pane_id: id.clone(),
@@ -130,12 +133,12 @@ impl Shell {
         };
         let config = self.config();
         let mut plans: HashMap<String, String> = HashMap::new();
-        for (id, chat) in &self.chats {
+        for (id, chat) in self.chats.entries() {
             let Some(account) = config
                 .workspaces
                 .iter()
                 .flat_map(|w| &w.panes)
-                .find(|p| &p.id == id)
+                .find(|p| p.id == id)
                 .and_then(|p| p.account_id.clone())
             else {
                 continue;
@@ -269,13 +272,13 @@ impl Shell {
         for r in rows {
             match r.kind {
                 RunKind::Chat | RunKind::Side => {
-                    if let Some(chat) = self.chats.get(&r.id).cloned() {
+                    if let Some(chat) = self.chats.get(&r.id) {
                         chat.update(cx, |c, cx| c.stop_from_page(cx));
                     }
                 }
                 RunKind::Terminal => self.host.kill(&r.id),
                 RunKind::Server => {
-                    if let Some(v) = self.previews.get(&r.id).cloned() {
+                    if let Some(v) = self.previews.get(&r.id) {
                         v.update(cx, |v, cx| v.stop_now(cx));
                     }
                 }
@@ -287,7 +290,7 @@ impl Shell {
         for r in rows.iter().filter(|r| r.kind == RunKind::Terminal) {
             self.states.insert(r.id.clone(), "exited".into());
             if self.terminals.contains_key(&r.id) {
-                self.ended_at.entry(r.id.clone()).or_insert(now);
+                (self.ended_at.write()).entry(r.id.clone()).or_insert(now);
             }
         }
         self.refresh_running(cx);
