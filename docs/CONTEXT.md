@@ -65,6 +65,8 @@ static C runtime).
   spawn, host client (`host/`), layout tree, shortcuts, prefs, preview, login, folders, updater
   (`update.rs`, `update_mac.rs`), profile photo crop/encode (`photo.rs`), window buttons per platform (`window_buttons.rs`), `wraithgrid://clone` parser (`deep_link.rs`) + clone-URL/branch rules (`git_url.rs`), account names from email (`add_account.rs`), release notes (+ bin `release-notes`), live alerts, procfs, project memory
   (`memory.rs`: store, `/remember` and learned-bullets parsers)
+- `shell/cli.rs` answers `wraithgrid` chat commands (ids via `core::chats`, never `pane.id`); `shell/hand_over.rs` puts text in a
+  folder's chat, unsent; `chat/search.rs` + `core/chat_list.rs`: search over all chats, one row per chat (`continuedFrom`)
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
   app-server, agy, qwen), sessions, thread reducer, slash/@ menus, attachments, transcripts, CLI sessions,
   extra args, context meter maths (`context.rs`), pop-up placement (`composer.rs`), stream pacing + announcements (`pace.rs`, `announce.rs`); `tests/fixtures/*.ndjson` = real CLI output; `testdata/cli-args-cases.json`
@@ -83,7 +85,7 @@ static C runtime).
   stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, fake-codex (device sign-in), raw-keys)
 - `build/`: app icon (`icon.png`, used by tray.rs and the packages). `docs/`: `WHATS-NEW.md` (user notes; bundled in the app; release body), `THEMES.md`,
   `PROVIDER-LOGOS.md`, `REQUIREMENTS.md`, `adr/` (0001 host, 0002 chat, 0003 preview, 0004 Rust
-  host, 0005 GPUI), `TODO.md`, `DECISIONS.md`
+  host, 0005 GPUI, 0007 plugins: proposed), `TODO.md`, `DECISIONS.md`
 - `.claude/agents/`: wraithgrid-engineer (build), wraithgrid-reviewer (review), wraithgrid-bug-hunter
 
 ## Conventions

@@ -2,6 +2,10 @@
 
 ## 2026-12-24
 
+- [cli] `wraithgrid list/send/read/wait/new` work with chats, `--json`, fixed exit codes, Windows console output (unchecked on Windows) (#283) (files: core/cli.rs, core/cli/chat.rs, core/chats.rs, chat/said.rs, shell/cli.rs, chat_view/cli.rs)
+- [search] Search titles and messages of all chats, Ctrl+Shift+H (#278) (files: chat/search.rs, chat/plain.rs, core/chat_list.rs, dialogs/chat_search.rs, shell/chat_search.rs, chat_view/find.rs)
+- [shell] Text from another panel goes to the folder's chat, unsent, through one place (files: shell/hand_over.rs)
+- [docs] ADR 0007 proposes plugins: wasmi, one broker, pinned catalog (#290) (files: docs/adr/0007-plugins.md)
 - [docs] Whole-app redesign filed as #291; no code changed (files: docs/TODO.md)
 - [docs] Feature plan filed as #272–#290 (review and GitHub, workspace, agents and automation, languages, bots, computer use, plugins); no code changed (files: docs/TODO.md)
 
