@@ -9,7 +9,8 @@
 //! `side-approve` (Allow in the side chat), `stop` / `side-stop`, `mode=<mode>`, `new`, `close-cli`, `allow-denied` /
 //! `side-allow-denied` / `full-denied` (the card for what agy skipped), and `key=<keystroke>` (`ctrl-f`, `enter`,
 //! `escape`, `pageup`: pressed in the window), `drag=<x>,<y>,<path>` / `drop=<x>,<y>` (a file
-//! dragged over the window, then dropped), and `voice=<rec|transcribing|offer|downloading|error:…>`
+//! dragged over the window, then dropped), `saved` (the
+//! box's Saved menu), `pick` (Enter in the `/` menu), and `voice=<rec|transcribing|offer|downloading|error:…>`
 //! (the voice typing look, with a made-up waveform).
 
 use std::time::Duration;
@@ -164,6 +165,9 @@ impl ChatView {
                     self.approve(req, d, cx);
                 }
             }
+            // The box's Saved menu; Enter in the `/` menu.
+            "saved" => self.debug_saved_menu(),
+            "pick" => self.accept_menu(window, cx),
             _ => eprintln!("[wraithgrid] chat script: unknown step {cmd}"),
         }
         cx.notify();

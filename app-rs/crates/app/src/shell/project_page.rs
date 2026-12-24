@@ -125,6 +125,11 @@ impl Shell {
         self.project_view = None;
         self.reveal_chat(&ws.id, &id, window, cx);
         let input = action_input(&action.command);
+        self.type_when_ready(id, input, cx);
+    }
+
+    /// Types `input` into a terminal just opened, once its shell runs.
+    pub(super) fn type_when_ready(&mut self, id: String, input: String, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let start = std::time::Instant::now();
             loop {
@@ -142,7 +147,7 @@ impl Shell {
             cx.background_executor()
                 .timer(Duration::from_millis(400))
                 .await;
-            let _ = this.update(cx, |this, _| this.host.write(&id, &input));
+            let _ = this.update(cx, |this, _| this.host_for(&id).write(&id, &input));
         })
         .detach();
     }

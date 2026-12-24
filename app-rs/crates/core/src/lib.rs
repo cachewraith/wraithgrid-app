@@ -27,6 +27,7 @@ pub mod prefs;
 pub mod preview;
 pub mod procfs;
 pub mod release_notes;
+pub mod saved;
 pub mod shortcuts;
 pub mod spawn;
 pub mod store;

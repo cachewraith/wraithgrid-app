@@ -575,6 +575,10 @@ impl TerminalView {
         }
     }
 
+    pub fn selected_text(&self) -> Option<String> {
+        self.core.term.lock().selection_to_string()
+    }
+
     fn copy(&self, cx: &mut App) {
         if let Some(text) = self.core.term.lock().selection_to_string() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));

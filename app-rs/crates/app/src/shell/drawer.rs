@@ -124,24 +124,30 @@ impl Shell {
             return false;
         };
         let open = !chat.drawer.is_some_and(|d| d.open);
-        self.set_drawer_open(&chat.id, open, cx);
         if open {
-            let pty = drawer_pane_id(&chat.id);
-            // A shell that ended (exit, or it ended while Wraithgrid was closed) starts anew.
-            if self
-                .terminals
-                .get(&pty)
-                .is_some_and(|v| v.read(cx).ended().is_some())
-            {
-                self.end_drawer_view(&chat.id);
-            }
-            let view = self.drawer_view(&chat, cx);
-            window.focus(&view.focus_handle(cx), cx);
+            self.show_drawer(&chat, window, cx);
         } else {
+            self.set_drawer_open(&chat.id, false, cx);
             self.focus_pane_view(&chat.id, window, cx);
         }
         cx.notify();
         true
+    }
+
+    /// Shows a chat's drawer and gives its terminal the keyboard.
+    pub(super) fn show_drawer(&mut self, chat: &Pane, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_drawer_open(&chat.id, true, cx);
+        let pty = drawer_pane_id(&chat.id);
+        // A shell that ended (exit, or it ended while Wraithgrid was closed) starts anew.
+        if self
+            .terminals
+            .get(&pty)
+            .is_some_and(|v| v.read(cx).ended().is_some())
+        {
+            self.end_drawer_view(&chat.id);
+        }
+        let view = self.drawer_view(chat, cx);
+        window.focus(&view.focus_handle(cx), cx);
     }
 
     /// Saves a drawer's height (release, double-click, arrow keys).

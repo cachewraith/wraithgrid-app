@@ -79,6 +79,7 @@ mod preview;
 mod project_page;
 mod race;
 mod running;
+mod saved;
 mod sidebar;
 mod status_bar;
 mod team;
@@ -293,6 +294,7 @@ impl Shell {
             Arc::new(std::sync::Mutex::new(pane_owners(store.get())));
         crate::motion::sync(&store.get().settings.prefs);
         crate::chat_view::prefs::sync(&store.get().settings.prefs);
+        crate::chat_view::saved::sync(&store.get().settings.saved_prompts);
         crate::terminal::sync_prefs(&store.get().settings.prefs);
         Shell {
             cloud: crate::cloud::Cloud::load(),
@@ -665,6 +667,7 @@ impl Shell {
         self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
         crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
+        crate::chat_view::saved::sync(&self.store.get().settings.saved_prompts);
         crate::terminal::sync_prefs(&self.store.get().settings.prefs);
         cx.notify();
         if self.store.is_dirty() {
@@ -876,6 +879,7 @@ impl Shell {
                 ChatViewEvent::ShowTurnChanges => this.show_turn_changes(&pane_id, window, cx),
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
+                ChatViewEvent::Saved(ask) => this.saved_ask(&pane_id, ask, window, cx),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
                 ChatViewEvent::Rewound => {
                     // A new session from here: nothing to resume.
@@ -1041,6 +1045,7 @@ impl Shell {
                 p.add_chat_commands(chat);
             }
             p.add_races(raceable, races);
+            p.add_saved(&config);
             if let Some((pty, name, force)) = stop {
                 p.add_stop_commands(pty, name, force);
             }
@@ -1155,6 +1160,8 @@ impl Shell {
                     PaletteCommand::RunAction { workspace, action } => {
                         this.run_project_action(&workspace, &action, window, cx)
                     }
+                    PaletteCommand::RunSaved(id) => return this.run_saved(&id, None, window, cx),
+                    PaletteCommand::Saved => return this.open_saved(None, window, cx),
                     PaletteCommand::Running => return this.open_running(window, cx),
                     PaletteCommand::SidebarStyle(style) => this.update(cx, |c| {
                         c.settings.prefs.insert("sidebarStyle".into(), style.into());
@@ -1262,6 +1269,7 @@ impl Shell {
                 self.open_project_page(ws, window, cx)
             }
             Ok("shortcuts") => self.toggle_shortcuts(window, cx),
+            Ok(what @ ("saved" | "saved-new")) => self.open_saved_from_env(what, window, cx),
             Ok("actions-menu") => self.open_actions_from_env(window, cx),
             Ok(what @ ("web" | "web-pair")) => {
                 self.open_web_from_env(what == "web-pair", window, cx)
