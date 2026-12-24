@@ -1,9 +1,10 @@
-//! The wire format of `src/host/protocol.ts` (PROTOCOL_VERSION 1): newline-delimited JSON,
-//! every client frame checked on arrival with the same limits as the zod schemas.
+//! The wire format of `src/host/protocol.ts`: newline-delimited JSON, every client frame checked
+//! on arrival with the same limits as the zod schemas. Version 2 adds the chat frames
+//! (chat_frames.rs, ADR 0006); those of version 1 are unchanged.
 
 use serde_json::{json, Map, Value};
 
-pub const PROTOCOL_VERSION: i64 = 1;
+pub const PROTOCOL_VERSION: i64 = 2;
 /// Largest frame accepted; a write is capped at 1 MB of text, JSON escaping can triple it.
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 
@@ -62,8 +63,9 @@ pub struct SpawnRequest {
 
 #[derive(Debug, Clone)]
 pub enum ClientFrame {
-    /// `protocol` is checked to be an integer; the client compares versions, not the host.
+    /// The client compares versions; the host only says what an older one can understand.
     Hello {
+        protocol: i64,
         token: String,
         role: Role,
     },
@@ -252,9 +254,9 @@ pub fn parse_client_frame(v: &Value) -> Option<ClientFrame> {
     let o = v.as_object()?;
     Some(match o.get("t")?.as_str()? {
         "hello" => ClientFrame::Hello {
-            // protocol and appVersion are checked but not used by the host.
+            protocol: int(o, "protocol", i64::MIN, i64::MAX)?,
+            // appVersion is checked but not used by the host.
             token: {
-                int(o, "protocol", i64::MIN, i64::MAX)?;
                 string(o, "appVersion", 0, 64)?;
                 string(o, "token", 0, 256)?
             },

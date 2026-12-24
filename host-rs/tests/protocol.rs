@@ -159,7 +159,7 @@ impl Client {
 
     fn open_as(h: &Host, role: &str) -> Client {
         let mut c = Client::connect(h);
-        c.send(json!({ "t": "hello", "protocol": 1, "appVersion": "1.0.0", "token": h.token, "role": role }));
+        c.send(json!({ "t": "hello", "protocol": 2, "appVersion": "1.0.0", "token": h.token, "role": role }));
         let first = c.frame(5000, |_| true);
         assert_eq!(first["t"], "welcome", "refused: {first}");
         c
@@ -488,7 +488,7 @@ fn welcomes_the_right_token_and_refuses_others() {
     let gui = Client::open(&h);
     let welcome = &gui.frames()[0];
     assert_eq!(welcome["t"], "welcome");
-    assert_eq!(welcome["protocol"], 1);
+    assert_eq!(welcome["protocol"], 2);
     assert_eq!(welcome["appVersion"], APP_VERSION);
     assert_eq!(welcome["pid"], h.child.id());
 }
