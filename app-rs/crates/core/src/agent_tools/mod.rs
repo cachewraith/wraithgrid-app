@@ -9,6 +9,7 @@
 
 pub mod access;
 pub mod client;
+pub mod computer;
 pub mod key;
 pub mod mcp;
 pub mod picture;
@@ -54,7 +55,7 @@ pub struct CliCall {
     pub out: Option<String>,
 }
 
-pub const SETS: &[&ToolSet] = &[&preview::SET];
+pub const SETS: &[&ToolSet] = &[&preview::SET, &computer::SET];
 
 /// The set with this id.
 pub fn set_of(id: &str) -> Option<&'static ToolSet> {

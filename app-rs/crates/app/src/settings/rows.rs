@@ -637,6 +637,31 @@ impl SettingsView {
                 cx,
             ))
             .into_any_element(),
+            Hand::Computer => {
+                let here = wraithgrid_computer::support::here();
+                row(
+                    "Computer use",
+                    "Agents in chats can ask to see and control another app on this computer: read its window, click, type and scroll. You allow each app by name, for one chat; access ends with the chat or a switch of account. Password managers, system settings, permission prompts, terminals, browsers and Wraithgrid itself are never allowed. A sign shows on the screen meanwhile, moving the mouse or typing interrupts it, and Ctrl+Alt+Esc stops it.",
+                    cx,
+                )
+                .when(here.is_ok() || s.computer_use, |d| {
+                    d.child(switch(
+                        "computer-use",
+                        "Let agents ask to use other apps",
+                        s.computer_use,
+                        |s, v| s.computer_use = v,
+                        cx,
+                    ))
+                })
+                .child(match here {
+                    Ok(()) => hint(
+                        "Works with apps that describe their elements (AT-SPI), as GTK apps do. Chats started from now on have it.",
+                        cx,
+                    ),
+                    Err(why) => hint(why, cx),
+                })
+                .into_any_element()
+            }
             Hand::Web => self.web_row(window, cx),
             Hand::Integrations => row(
                 "Issue trackers",

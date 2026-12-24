@@ -6,11 +6,28 @@
 use futures::StreamExt as _;
 use gpui_kit::*;
 use wraithgrid_core::agent_tools::team::TEAM_ASK;
-use wraithgrid_core::agent_tools::{access, key, preview, ToolCall, ToolReply, ASK_NAME, META_SET};
+use wraithgrid_core::agent_tools::{
+    access, computer, key, preview, ToolCall, ToolReply, ASK_NAME, META_SET,
+};
 use wraithgrid_core::config::Pane;
+use wraithgrid_core::types::PaneView;
 
 use super::Shell;
 use crate::preview_view::PreviewView;
+
+/// Why computer use (#289) is not on for a pane.
+fn computer_off(view: PaneView) -> String {
+    if let Err(e) = wraithgrid_computer::support::here() {
+        return e.into();
+    }
+    if view != PaneView::Chat {
+        return "Computer use works only in a Wraithgrid chat, where the user sees each action."
+            .into();
+    }
+    "The user has not turned computer use on, or this project runs on another computer. They can \
+     turn it on in Settings, Agent CLIs, Computer use."
+        .into()
+}
 
 impl Shell {
     /// Answers the named requests other processes make of the window, each on its own.
@@ -63,9 +80,15 @@ impl Shell {
         }
         let caller = access::caller(self.config(), &call.pane)
             .ok_or("Refused: this pane is closed in Wraithgrid.")?;
-        let on = access::sets_on(caller.project);
+        let mut on = access::sets_on(caller.project);
+        if crate::agent_tools::computer_on(self.config(), caller.project, caller.pane) {
+            on.push(computer::SET.id);
+        }
         if call.set == META_SET {
             return Ok(Task::ready(ToolReply::ok(on.join("\n"))));
+        }
+        if call.set == computer::SET.id && !on.contains(&computer::SET.id) {
+            return Err(computer_off(caller.pane.view));
         }
         if !on.contains(&call.set.as_str()) {
             return Err(format!(
@@ -101,6 +124,11 @@ impl Shell {
                     cx.notify();
                 }
                 Ok(view.update(cx, |v, cx| v.agent_call(action, window, cx)))
+            }
+            "computer" => {
+                let action = computer::parse(&call.tool, &call.args)?;
+                let pane = caller.pane.clone();
+                self.computer_call(&pane, action, cx)
             }
             _ => Err("This Wraithgrid does not have that tool.".into()),
         }

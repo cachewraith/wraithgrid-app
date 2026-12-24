@@ -51,7 +51,7 @@ mod announce;
 mod attachments;
 mod bots;
 mod box_fold;
-mod cards;
+pub(crate) mod cards;
 mod cli;
 pub(crate) use cards::step_verb;
 pub(crate) use ic::tool_icon;
@@ -263,6 +263,8 @@ pub struct ChatView {
     composer: Entity<TextareaState>,
     /// The issue it was started from (#276).
     task_line: Option<Entity<crate::task_line::TaskLine>>,
+    /// What the agent does in other apps (#289).
+    computer_line: Option<Entity<crate::computer::ComputerLine>>,
     markdown: HashMap<String, Entity<TextViewState>>,
     /// Sent messages' Markdown (#271).
     sent_md: sent::SentCache,
@@ -407,6 +409,7 @@ impl ChatView {
             session: None,
             exit: None,
             task_line: None,
+            computer_line: None,
             composer,
             markdown: HashMap::new(),
             sent_md: Default::default(),
@@ -765,6 +768,15 @@ impl ChatView {
                 break;
             }
         }));
+    }
+
+    pub fn set_computer_line(
+        &mut self,
+        line: Entity<crate::computer::ComputerLine>,
+        cx: &mut Context<Self>,
+    ) {
+        self.computer_line = Some(line);
+        cx.notify();
     }
 
     /// Debug builds only: types `text` into the composer and sends it, for tests.
@@ -2029,6 +2041,7 @@ impl Render for ChatView {
                     .children(self.stopped_bar(cx))
                     .children(self.memory_line(cx))
                     .children(self.task_line.clone())
+                    .children(self.computer_line.clone())
                     .child(self.composer_box(window, cx)),
             );
         let find = self.find_bar(window, cx);

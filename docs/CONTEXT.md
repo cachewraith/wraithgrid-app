@@ -80,6 +80,7 @@ static C runtime).
 - Team coordinator (ADR 0009, #282): `crates/team` = the task board (pure), `shell/coordinator.rs` runs it, `core/agent_tools/team.rs` = `wraithgrid team`
 - `crates/bots` (#288): `Messenger` per service, `Desk` for the window (`shell/bots.rs`), `Book` on disk (`<userData>/bots/`); debug builds take
   `WRAITHGRID_TELEGRAM_API` / `WRAITHGRID_SLACK_API` on loopback
+- `crates/computer` (ADR 0010, #289): computer-use rules, X11 and AT-SPI; window side in `shell/computer.rs`. Its tests start their own display
 - Event jobs (#284): `schedule/src/events`, `git/src/events.rs`, `shell/events.rs`; state in `<userData>/schedule-events.json` (0600, holds webhook secrets)
 - `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
@@ -100,7 +101,7 @@ static C runtime).
   stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, fake-codex (device sign-in), raw-keys)
 - `build/`: app icon (`icon.png`, used by tray.rs and the packages). `docs/`: `WHATS-NEW.md` (user notes; bundled in the app; release body), `THEMES.md`,
   `PROVIDER-LOGOS.md`, `REQUIREMENTS.md`, `adr/` (0001 host, 0002 chat, 0003 preview, 0004 Rust
-  host, 0005 GPUI, 0007 plugins: proposed, 0008 agent tools, 0009 team coordinator), `TODO.md`, `DECISIONS.md`
+  host, 0005 GPUI, 0007 plugins: proposed, 0008 agent tools, 0009 team coordinator, 0010 computer use), `TODO.md`, `DECISIONS.md`
 - `.claude/agents/`: wraithgrid-engineer (build), wraithgrid-reviewer (review), wraithgrid-bug-hunter
 
 ## Conventions
@@ -172,6 +173,7 @@ static C runtime).
 - Project memory: `<userData>/memory/<sha256 of the normalized folder>.md` (`~` expanded with HOME: a
   scratch HOME has other memory); claude `--append-system-prompt-file` (`memory/prompt/`) every start,
   codex `developerInstructions` on `thread/start`, agy first message; user-triggered only.
+- Never `Xvfb -displayfd`: it ignores lock files and took over a running Xwayland's socket; use `xvfb-run -a`.
 - Single instance per user-data dir (`runtime::single_instance`); tests use
   `WRAITHGRID_USER_DATA_DIR`. Relay: ping every 25 s, drop after 70 s silence.
 - Linux checks don't compile `#[cfg(windows)]`/`not(unix)` code: what only a `#[cfg(unix)]` test uses is imported inside

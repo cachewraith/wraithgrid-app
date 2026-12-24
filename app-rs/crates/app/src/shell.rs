@@ -61,6 +61,7 @@ mod bench;
 pub mod bots;
 mod chat_search;
 mod cli;
+mod computer;
 mod coordinator;
 mod coordinator_dialog;
 mod drawer;
@@ -184,6 +185,8 @@ pub struct Shell {
     close_focus_pending: bool,
     /// Web preview panes' views (#74), made when first shown.
     previews: HashMap<String, Entity<crate::preview_view::PreviewView>>,
+    /// Computer use (#289), from an agent's first call on.
+    computer: Option<computer::Computer>,
     focused: Option<String>,
     /// The pane under the pointer (`hoverPaneId`): the sidebar's Usage block follows it.
     hover_pane: Option<String>,
@@ -346,6 +349,7 @@ impl Shell {
             close_focus: None,
             close_focus_pending: false,
             previews: HashMap::new(),
+            computer: None,
             focused: None,
             hover_pane: None,
             zoomed: None,
@@ -659,6 +663,7 @@ impl Shell {
         }
         self.store.update(change);
         crate::runtime::keep_cli_paths(self.store.get());
+        self.computer_keep(cx);
         *self.owners.lock().unwrap() = pane_owners(self.store.get());
         if let Some(view) = self.scheduled_view.clone() {
             let config = self.store.get().clone();
@@ -772,6 +777,7 @@ impl Shell {
         let ctx = self.first_ctx(&pane_id, wraithgrid_usage::now_ms());
         view.update(cx, |v, cx| v.set_first_ctx(ctx, cx));
         self.show_task_link(&pane.id, cx);
+        self.show_computer_line(&pane.id, cx);
         view
     }
 
@@ -822,6 +828,9 @@ impl Shell {
                     let from = this.chat_states.insert(pane_id.clone(), *status);
                     if from != Some(*status) {
                         this.chat_status_alert(&pane_id, from, *status, cx);
+                        if *status == wraithgrid_chat::ChatStatus::Idle {
+                            this.computer_idle(&pane_id, cx);
+                        }
                     }
                     // Other first screens say who is working in their folder.
                     this.refresh_first_screens(cx);

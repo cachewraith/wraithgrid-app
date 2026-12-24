@@ -754,7 +754,8 @@ impl ChatView {
                         .max_w_full()
                         .px(px(10.))
                         .py(px(3.))
-                        .rounded_full()
+                        // A pill on one line; a note of more keeps its corners.
+                        .rounded(px(13.))
                         .border_1()
                         .border_color(theme.border)
                         .bg(theme.popover)

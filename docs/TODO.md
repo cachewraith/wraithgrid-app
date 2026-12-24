@@ -72,6 +72,7 @@
 - Claude mascot ("pet") not animating in panes: needs a repro from the user (which animation, when)
 
 ## Next
+- Computer use (#289): the clipboard isn't guarded (an agent can paste and read what the user copied last); apps without AT-SPI are mostly unusable; try a compositor, GTK 4 and Wine
 - agy as a coordinator: if its `--help` probe fails it starts without `--no-server`, and a shared agy server might keep that run's team secret; check with the real agy (#282)
 - "Extra arguments for chats" (Settings → Agent CLIs) is saved but nothing uses it; model ids with `@` are missing from the ACP model picker (#286)
 - Whole-app redesign #291: rail + list, tabs in panes, right tool panel, shared tokens, frame targets; the mockup needs the user's approval before any code

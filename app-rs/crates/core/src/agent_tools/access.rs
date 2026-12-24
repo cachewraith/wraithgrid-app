@@ -27,6 +27,13 @@ pub fn sets_on(project: &Workspace) -> Vec<&'static str> {
     on
 }
 
+/// Computer use (#289): one switch for the app, since what it reaches is the user's desktop, not a
+/// project's; each app is then allowed by chat. Only a chat on this computer, where what the
+/// agent does is listed.
+pub fn computer_on(config: &Config, project: &Workspace, pane: &Pane) -> bool {
+    config.settings.computer_use && project.machine_id.is_none() && pane.view == PaneView::Chat
+}
+
 /// Which preview the caller means: the one in its own folder (a race runner's or a worktree's),
 /// else the project's.
 pub fn preview_pane<'a>(c: &Caller<'a>) -> Option<&'a Pane> {
@@ -91,6 +98,24 @@ mod tests {
         assert!(on(&c, "p-3").is_empty());
         c.workspaces[0].machine_id = Some("m".into());
         assert!(on(&c, "p-1").is_empty());
+    }
+
+    #[test]
+    fn computer_use_is_for_chats_on_this_computer_once_switched_on() {
+        let mut c = config();
+        let on = |c: &Config| {
+            let who = caller(c, "p-1").unwrap();
+            computer_on(c, who.project, who.pane)
+        };
+        c.workspaces[0].panes[0].view = PaneView::Chat;
+        assert!(!on(&c), "off by default");
+        c.settings.computer_use = true;
+        assert!(on(&c));
+        c.workspaces[0].machine_id = Some("m".into());
+        assert!(!on(&c), "another computer's");
+        c.workspaces[0].machine_id = None;
+        c.workspaces[0].panes[0].view = PaneView::Terminal;
+        assert!(!on(&c), "a terminal lists nothing");
     }
 
     /// Continue as… in another CLI puts a new pane in the old one's place (`shell/handoff.rs`)

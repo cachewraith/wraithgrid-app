@@ -9984,6 +9984,7 @@ dependencies = [
  "wraithgrid-bots",
  "wraithgrid-chat",
  "wraithgrid-cloud",
+ "wraithgrid-computer",
  "wraithgrid-core",
  "wraithgrid-docs",
  "wraithgrid-files",
@@ -10046,6 +10047,20 @@ dependencies = [
  "sha2 0.11.1",
  "ureq",
  "wraithgrid-process",
+]
+
+[[package]]
+name = "wraithgrid-computer"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "libc",
+ "serde",
+ "serde_json",
+ "wraithgrid-core",
+ "x11rb",
+ "zbus 5.19.0",
 ]
 
 [[package]]
