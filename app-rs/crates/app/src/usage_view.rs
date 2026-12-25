@@ -5,6 +5,7 @@
 //! purpose: grey until a limit gets close, color only when it matters. Redrawn every 30 s so
 //! the reset times and expired windows stay true (`useTicker(30_000)`).
 
+use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -240,109 +241,72 @@ impl UsageView {
             .map_or_else(|| "Deleted project".into(), |w| w.name.clone())
     }
 
-    /// One limit window as the headline: a big number, a thin bar, the reset beside it.
-    fn limit_row(&self, label: &'static str, w: UsageWindow, now: i64, cx: &App) -> Stateful<Div> {
-        let theme = cx.theme();
+    /// One limit window: a thin bar, how much of it is used, and when it opens again.
+    fn limit_cell(
+        &self,
+        account: &str,
+        label: &'static str,
+        w: Option<UsageWindow>,
+        now: i64,
+        cx: &App,
+    ) -> Div {
+        let p = crate::page::pal(cx);
+        let cell = div().flex_1().min_w(px(0.)).flex().flex_col().gap(z(4.));
+        let Some(w) = w else {
+            return cell.text_color(p.fa).child("–");
+        };
         let pct = (w.utilization * 100.0).round() as i64;
-        let sev = severity(w.utilization);
-        let color = match sev {
-            // `.sev-ok { --sev: var(--mu) }`.
-            Severity::Ok => theme.muted_foreground,
-            Severity::Warn => theme.warning,
-            Severity::Err => theme.danger,
+        let (color, ink) = match severity(w.utilization) {
+            Severity::Ok => (p.mu, p.tx),
+            Severity::Warn => (p.warn, p.warn),
+            Severity::Err => (p.err, p.err),
         };
-        let num = if sev == Severity::Ok {
-            theme.foreground
-        } else {
-            color
-        };
-        div()
-            .id(label)
-            .role(Role::Meter)
-            .aria_label(format!("{label}: {pct}%"))
-            .flex_1()
-            .min_w(px(0.))
-            .pt(z(8.))
-            .pb(z(16.))
-            .flex()
-            .flex_col()
-            .gap(z(12.))
-            .child(
-                div()
-                    .text_size(z(13.))
-                    .text_color(theme.muted_foreground)
-                    .child(label),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .child(
-                        // `.ul-pct`: 22px (`refresh.css` over `ui.css`'s 32), weight 400.
-                        div()
-                            .text_size(z(22.))
-                            .line_height(relative(1.))
-                            .text_color(num)
-                            .child(pct.to_string()),
-                    )
-                    .child(
-                        div()
-                            .ml(px(1.))
-                            .text_size(z(14.))
-                            .text_color(if sev == Severity::Ok {
-                                theme.muted_foreground
-                            } else {
-                                color
-                            })
-                            .child("%"),
-                    ),
-            )
-            .child(
-                // `.ul-bar`: 4px, radius 2 (`parts.css`).
-                div()
-                    .h(z(4.))
-                    .rounded(z(2.))
-                    .bg(theme.border)
-                    .overflow_hidden()
-                    // `u-grow`: the bar grows to its share.
-                    .child({
-                        let share = (w.utilization as f32).clamp(0.0, 1.0);
-                        crate::motion::animate(
-                            div().h_full().rounded(z(2.)).bg(color),
-                            SharedString::from(format!("ubar-{label}")),
-                            250,
-                            crate::motion::ui_ease(),
-                            move |d, t| d.w(relative(share * t)),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .text_size(z(12.))
-                    .text_color(theme.muted_foreground.opacity(0.8))
-                    .child(reset_label(w.resets_at, now))
-                    .when(sev == Severity::Err, |d| {
-                        d.child(div().text_color(color).child(" · almost out"))
-                    }),
-            )
+        let share = (w.utilization as f32).clamp(0.0, 1.0);
+        // The bar grows to its share.
+        let bar = crate::motion::animate(
+            div().h_full().rounded_full().bg(color),
+            SharedString::from(format!("ubar-{account}-{label}")),
+            200,
+            crate::motion::ui_ease(),
+            move |d, t| d.w(relative(share * t)),
+        );
+        cell.child(
+            div()
+                .id(SharedString::from(format!("u-{account}-{label}")))
+                .role(Role::Meter)
+                .aria_label(format!("{label}: {pct}%"))
+                .flex()
+                .items_center()
+                .gap(z(10.))
+                .child(
+                    div()
+                        .flex_1()
+                        .max_w(z(120.))
+                        .h(z(3.))
+                        .rounded_full()
+                        .bg(p.fill2)
+                        .overflow_hidden()
+                        .child(bar),
+                )
+                .child(div().flex_none().text_color(ink).child(format!("{pct}%"))),
+        )
+        .child(
+            div()
+                .truncate()
+                .text_size(z(12.))
+                .text_color(p.fa)
+                .child(reset_label(w.resets_at, now)),
+        )
     }
 
     fn section(&self, id: &'static str, title: String, cx: &App) -> Stateful<Div> {
-        let theme = cx.theme();
         div()
             .id(id)
             .role(Role::Group)
             .aria_label(title.clone())
-            .mt(z(24.))
-            .pt(z(32.))
-            .pb(z(6.))
-            .border_t_1()
-            .border_color(theme.foreground.opacity(0.08))
             .flex()
             .flex_col()
-            // `.u-sec h2` (parts.css): sentence case, the text colour, semibold.
-            .child(crate::page::heading(title, None, cx).mb(z(6.)))
+            .child(crate::page::section_head(title, None, None, cx))
     }
 
     /// A row's cells: the first takes the room, the others are right-aligned numbers.
@@ -373,7 +337,7 @@ impl UsageView {
         div()
             .flex()
             .items_center()
-            .py(z(12.))
+            .py(z(9.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.08))
             .text_size(z(12.))
@@ -394,7 +358,7 @@ impl UsageView {
             .id(id.clone())
             .flex()
             .items_center()
-            .py(z(12.))
+            .py(z(9.))
             .border_b_1()
             .border_color(theme.foreground.opacity(0.08))
             .text_size(z(13.))
@@ -421,7 +385,7 @@ impl UsageView {
         let on = cur.of(k);
         let group = SharedString::from(format!("{id}-g"));
         let chev =
-            crate::icons::react("Chevron", z(10.), if on.is_some() { tx } else { fa }).map(|svg| {
+            crate::icons::named("Chevron", z(10.), if on.is_some() { tx } else { fa }).map(|svg| {
                 crate::motion::turn(
                     SharedString::from(format!("{id}-chev")),
                     on == Some(SortDir::Asc),
@@ -527,6 +491,12 @@ impl UsageView {
 
 impl EventEmitter<UsageViewEvent> for UsageView {}
 
+/// Two shares of a row.
+fn twice(mut d: Div) -> Div {
+    d.style().flex_grow = Some(2.);
+    d
+}
+
 impl Focusable for UsageView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -576,7 +546,7 @@ impl Render for UsageView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(z(6.5))
+                .rounded(crate::tokens::radius(crate::tokens::R1))
                 .text_size(z(13.))
                 .cursor_pointer()
                 .when(on, |d| d.bg(fill2).text_color(theme.foreground))
@@ -595,16 +565,30 @@ impl Render for UsageView {
         // ---- Plan limits ----
         let in_use = panes_per_account(&self.config);
         let accounts = ordered_accounts(&self.config);
-        let mut limits = self.section("u-lim", "Plan limits".into(), cx);
+        let mut limits = self.section("u-lim", "Limits".into(), cx);
         if accounts.is_empty() {
             limits = limits.child(
                 div()
-                    .text_size(z(12.5))
+                    .py(z(10.))
+                    .text_size(z(13.))
                     .text_color(faint)
                     .child("Add an account to see its usage."),
             );
+        } else if !narrow {
+            let col = |t: &'static str| div().flex_1().min_w(px(0.)).child(t);
+            limits = limits.child(
+                div()
+                    .py(z(8.))
+                    .flex()
+                    .gap(z(24.))
+                    .text_size(z(12.))
+                    .text_color(faint)
+                    .child(col("Account").map(twice))
+                    .child(col("5 hours"))
+                    .child(col("Week")),
+            );
         }
-        for (i, a) in accounts.iter().enumerate() {
+        for a in accounts.iter() {
             let spec = a.cli.spec();
             let l = spec
                 .reports_limits
@@ -624,94 +608,115 @@ impl Render for UsageView {
             };
             let open = in_use.get(&a.id).copied().unwrap_or(0);
             let used = sum.accounts.get(&a.id).map(|u| u.totals);
-            limits = limits.child(
-                div()
-                    .id(SharedString::from(format!("u-acct-{}", a.id)))
-                    .role(Role::Group)
-                    .aria_label(format!("Account {}", a.name))
-                    .when(i > 0, |d| d.mt(z(32.)))
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .mb(z(10.))
-                            .flex()
-                            .items_center()
-                            .gap(z(8.))
-                            .text_size(z(14.))
-                            .child(crate::page::account_avatar(
-                                a.cli.as_str(),
-                                &a.name,
-                                18.,
-                                cx,
-                            ))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(a.name.clone()),
-                            )
-                            .when_some(self.plans.get(&a.id).cloned(), |d, plan| {
-                                d.child(div().text_size(z(12.)).text_color(faint).child(plan))
-                            })
-                            .child(div().flex_1())
-                            .child(
-                                div()
-                                    .text_color(if open > 0 {
-                                        theme.muted_foreground
-                                    } else {
-                                        faint
-                                    })
-                                    .child(if open > 0 {
-                                        panes_open(open)
-                                    } else {
-                                        "No panes open".into()
-                                    }),
-                            ),
-                    )
-                    .when(five.is_some() || week.is_some(), |d| {
-                        d.child(
+            let mut facts: Vec<String> = vec![];
+            if let Some(u) = used.filter(|u| u.turns > 0) {
+                facts.push(format!("{} tokens", fmt_tokens(u.tokens)));
+                facts.push(turns(u.turns));
+                if u.has_cost() {
+                    facts.push(fmt_cost(u.cost_usd));
+                }
+            }
+            if open > 0 {
+                facts.push(panes_open(open));
+            }
+            let who = div()
+                .min_w(px(0.))
+                .flex()
+                .items_center()
+                .gap(z(10.))
+                .child(crate::shell::provider_mark(
+                    a.cli.as_str(),
+                    &a.name,
+                    16.,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(
                             div()
-                                .mt(z(16.))
                                 .flex()
-                                // `.u-lims`: 32 between the limits; narrow, one column, 16.
-                                .when(narrow, |d| d.flex_col())
-                                .gap(z(if narrow { 16. } else { 32. }))
-                                .when_some(five, |d, w| {
-                                    d.child(self.limit_row("Current session", w, now, cx))
-                                })
-                                .when_some(week, |d, w| {
-                                    d.child(self.limit_row("Weekly", w, now, cx))
+                                .items_baseline()
+                                .gap(z(8.))
+                                .child(
+                                    div()
+                                        .min_w(px(0.))
+                                        .truncate()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(a.name.clone()),
+                                )
+                                .when_some(self.plans.get(&a.id).cloned(), |d, plan| {
+                                    d.child(
+                                        div()
+                                            .flex_none()
+                                            .text_size(z(12.))
+                                            .text_color(faint)
+                                            .child(plan),
+                                    )
                                 }),
                         )
-                    })
-                    .when(five.is_none() && week.is_none(), |d| {
-                        d.child(div().text_size(z(12.5)).text_color(faint).child(none))
-                    })
-                    .when_some(used.filter(|u| u.turns > 0), |d, u| {
-                        d.child(
-                            div()
-                                .mt(z(8.))
-                                .text_size(z(12.))
-                                .text_color(theme.muted_foreground)
-                                .child(format!(
-                                    "{} tokens over {} {sentence}{}",
-                                    fmt_tokens(u.tokens),
-                                    turns(u.turns),
-                                    if u.has_cost() {
-                                        format!(" · {}", fmt_cost(u.cost_usd))
-                                    } else {
-                                        String::new()
-                                    }
-                                )),
-                        )
-                    }),
+                        .when(!facts.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .truncate()
+                                    .text_size(z(12.))
+                                    .text_color(faint)
+                                    .child(facts.join(" · ")),
+                            )
+                        }),
+                );
+            let known = five.is_some() || week.is_some();
+            let row = div()
+                .id(SharedString::from(format!("u-acct-{}", a.id)))
+                .role(Role::Group)
+                .aria_label(format!("Account {}", a.name));
+            limits = limits.child(
+                div()
+                    .id(SharedString::from(format!("u-line-{}", a.id)))
+                    .child(
+                        row.min_h(z(56.))
+                            .py(z(8.))
+                            .flex()
+                            .when(narrow, |d| d.flex_col().gap(z(8.)))
+                            .when(!narrow, |d| d.items_center().gap(z(24.)))
+                            .border_b_1()
+                            .border_color(theme.foreground.opacity(0.08))
+                            .text_size(z(13.))
+                            .child(if narrow {
+                                who.w_full()
+                            } else {
+                                who.flex_1().map(twice)
+                            })
+                            .map(|d| {
+                                if !known {
+                                    return d.child(
+                                        div()
+                                            .min_w(px(0.))
+                                            .when(!narrow, |d| d.flex_1().map(twice))
+                                            .text_size(z(12.))
+                                            .text_color(faint)
+                                            .child(none),
+                                    );
+                                }
+                                let five = self.limit_cell(&a.id, "5 hours", five, now, cx);
+                                let week = self.limit_cell(&a.id, "Week", week, now, cx);
+                                if narrow {
+                                    d.child(
+                                        div().w_full().flex().gap(z(16.)).child(five).child(week),
+                                    )
+                                } else {
+                                    d.child(five).child(week)
+                                }
+                            }),
+                    ),
             );
         }
 
         // ---- Totals (2.16) ----
         let cell = |label: &'static str, value: String, note: Option<String>| {
             div()
-                .min_w(z(112.))
+                .min_w(z(96.))
                 .flex_1()
                 .pt(z(11.))
                 .pb(z(12.))
@@ -727,15 +732,15 @@ impl Render for UsageView {
                 )
                 .child(
                     div()
-                        .text_size(z(22.))
+                        .text_size(z(16.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .line_height(relative(1.15))
+                        .line_height(relative(1.3))
                         .child(value),
                 )
                 .when_some(note, |d, n| {
                     d.child(
                         div()
-                            .text_size(z(11.5))
+                            .text_size(z(12.))
                             .text_color(faint)
                             .truncate()
                             .child(n),
@@ -753,7 +758,7 @@ impl Render for UsageView {
             .when(tot.turns == 0, |d| {
                 d.child(
                     div()
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .text_color(faint)
                         .child(format!("No chat turns {sentence}.")),
                 )
@@ -775,7 +780,6 @@ impl Render for UsageView {
                         .flex()
                         .flex_wrap()
                         .gap_x(z(16.))
-                        .border_t_1()
                         .border_b_1()
                         .border_color(theme.foreground.opacity(0.08))
                         .child(cell("Cost", row_cost(&tot), cost_note))
@@ -1076,6 +1080,7 @@ impl Render for UsageView {
             .section("u-spend", "Spend".into(), cx)
             .child(
                 div()
+                    .mt(z(12.))
                     .mb(z(16.))
                     .flex()
                     .items_baseline()
@@ -1084,7 +1089,7 @@ impl Render for UsageView {
                     .text_color(theme.muted_foreground)
                     .child(
                         div()
-                            .text_size(z(19.))
+                            .text_size(z(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.foreground)
                             .child(cost_of(&sum.total)),
@@ -1117,7 +1122,7 @@ impl Render for UsageView {
                                 .when(top > 0.0, |d| {
                                     d.child(
                                         div()
-                                            .text_size(z(11.))
+                                            .text_size(z(12.))
                                             .whitespace_nowrap()
                                             .child(format!("{} top", fmt_cost(top))),
                                     )
@@ -1145,7 +1150,7 @@ impl Render for UsageView {
                                         .h(z(92.))
                                         .flex()
                                         .items_end()
-                                        .gap(px(3.))
+                                        .gap(cpx(3.))
                                         .border_b_1()
                                         .border_color(line2)
                                         .children(cols),
@@ -1156,8 +1161,8 @@ impl Render for UsageView {
                                 .mt(z(6.))
                                 .flex()
                                 .justify_between()
-                                .gap(px(3.))
-                                .text_size(z(10.5))
+                                .gap(cpx(3.))
+                                .text_size(z(12.))
                                 .text_color(faint)
                                 .children(axis.into_iter().enumerate().map(|(i, a)| {
                                     let d = div().flex_1();
@@ -1176,7 +1181,7 @@ impl Render for UsageView {
             .when(projects.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .text_color(faint)
                         .child(format!("No chat turns {sentence}.")),
                 )
@@ -1218,23 +1223,22 @@ impl Render for UsageView {
                 div()
                     .w_full()
                     .max_w(z(crate::page::PAGE_WIDTH + 2. * pad))
-                    .pt(z(30.))
+                    .pt(z(crate::page::PAGE_TOP))
                     .px(z(pad))
-                    .pb(z(64.))
+                    .pb(z(crate::page::PAGE_END))
                     .flex()
                     .flex_col()
-                    .gap(z(30.))
+                    .gap(z(crate::page::PAGE_GAP))
                     .child(
                         div()
-                            .mb(z(8.))
                             .flex()
                             .items_start()
                             .justify_between()
                             .gap(z(16.))
                             .child(
                                 div()
-                                    .text_size(z(22.))
-                                    .line_height(relative(1.25))
+                                    .text_size(z(crate::tokens::TEXT_PAGE))
+                                    .line_height(relative(1.3))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child("Usage"),
                             )
@@ -1243,10 +1247,10 @@ impl Render for UsageView {
                                     .id("u-range")
                                     .role(Role::RadioGroup)
                                     .aria_label("Range")
-                                    .p(z(3.))
+                                    .p(z(2.))
                                     .flex()
                                     .gap(z(2.))
-                                    .rounded(z(9.))
+                                    .rounded(crate::tokens::radius(crate::tokens::R2))
                                     .bg(fill)
                                     .children(ranges),
                             ),
@@ -1256,7 +1260,6 @@ impl Render for UsageView {
                     .child(spend)
                     .child(
                         div()
-                            .mt(z(8.))
                             .text_size(z(12.))
                             .line_height(relative(1.5))
                             .text_color(faint)

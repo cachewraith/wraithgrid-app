@@ -3,6 +3,7 @@
 //! The issue is on the pane (`Pane::task`), so it stays after a restart and after the chat goes
 //! on under another account or CLI.
 
+use crate::tokens::cpx;
 use std::path::PathBuf;
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -150,7 +151,7 @@ impl TaskLine {
             div()
                 .px(z(8.))
                 .py(z(6.))
-                .text_size(z(12.5))
+                .text_size(z(13.))
                 .line_height(relative(1.45))
                 .text_color(color)
                 .child(text)
@@ -167,7 +168,7 @@ impl TaskLine {
             .p(z(4.))
             .flex()
             .flex_col()
-            .rounded(z(10.))
+            .rounded(crate::tokens::r3())
             .bg(p.panel)
             .shadow(crate::page::pop_shadow(cx));
         let list = match &self.choices {
@@ -210,10 +211,10 @@ impl TaskLine {
                         .flex()
                         .items_center()
                         .gap(z(8.))
-                        .rounded(z(7.))
+                        .rounded(crate::tokens::r2())
                         .cursor_pointer()
                         .text_size(z(13.))
-                        .hover(move |d| d.bg(p.fill2))
+                        .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
                         .child(dot(m.stage, cx))
                         .child(
                             div()
@@ -254,7 +255,7 @@ impl TaskLine {
                 deferred(
                     anchored()
                         .anchor(Anchor::BottomRight)
-                        .snap_to_window_with_margin(px(8.))
+                        .snap_to_window_with_margin(cpx(8.))
                         .child(crate::motion::rise_in(list, "task-status-in", 130, 4.)),
                 )
                 .with_priority(4),
@@ -298,12 +299,13 @@ impl Render for TaskLine {
                     .flex()
                     .items_center()
                     .gap(z(6.))
-                    .rounded(z(6.))
+                    .rounded(crate::tokens::r2())
                     .cursor_pointer()
-                    .hover(move |d| d.bg(p.fill).text_color(p.tx))
+                    .child(crate::motion::glow(None, p.fill, crate::tokens::r2()))
+                    .hover(|d| d.text_color(p.tx))
                     .children(self.known.as_ref().map(|s| dot(s.stage, cx)))
                     .child(label)
-                    .children(crate::icons::react("Chevron", z(11.), p.fa).map(|i| {
+                    .children(crate::icons::named("Chevron", z(11.), p.fa).map(|i| {
                         i.with_transformation(Transformation::rotate(radians(
                             std::f32::consts::FRAC_PI_2,
                         )))
@@ -317,15 +319,15 @@ impl Render for TaskLine {
             .aria_label(format!("Linked issue {key}"))
             .mx_2()
             .mt_2()
-            .pl(px(12.))
-            .pr(px(6.))
-            .min_h(px(32.))
+            .pl(cpx(12.))
+            .pr(cpx(6.))
+            .min_h(cpx(32.))
             .flex()
             .items_center()
             .gap_2()
-            .text_size(px(12.5))
+            .text_size(cpx(13.))
             .text_color(p.mu)
-            .children(crate::icons::react("List", z(13.), p.fa))
+            .children(crate::icons::named("List", z(13.), p.fa))
             .child(
                 div()
                     .id("task-open")
@@ -334,7 +336,7 @@ impl Render for TaskLine {
                     .min_w(px(0.))
                     .truncate()
                     .cursor_pointer()
-                    .hover(move |d| d.text_color(p.tx))
+                    .hover(|d| d.text_color(p.tx))
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child(format!("{key}  {title}"))
                     .on_click(move |_, _, cx| cx.open_url(&url)),

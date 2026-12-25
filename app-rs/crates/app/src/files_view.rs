@@ -19,6 +19,7 @@ mod viewer;
 
 pub use edit::keep_unsaved;
 
+use crate::tokens::cpx;
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -73,12 +74,12 @@ impl Render for DraggedFile {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = crate::page::pal(cx);
         div()
-            .px(px(8.))
-            .py(px(3.))
-            .rounded(px(6.))
+            .px(cpx(8.))
+            .py(cpx(3.))
+            .rounded(crate::tokens::r2())
             .bg(p.panel)
             .shadow(crate::page::pop_shadow(cx))
-            .text_size(px(12.))
+            .text_size(cpx(12.))
             .text_color(p.tx)
             .child(self.name.clone())
     }

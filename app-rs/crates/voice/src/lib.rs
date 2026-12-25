@@ -5,8 +5,8 @@
 //! every user-data dir. While recording, `live` re-reads what was said so far every moment so the
 //! box shows the words as they're spoken. ipc/voice.rs is the channel side.
 
-use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
@@ -43,67 +43,123 @@ pub fn model_ready() -> bool {
 }
 
 /// Downloads the model to a `.part` file, checks its hash, then renames it into place.
-/// `progress(done, total)` is called as it goes; `cancel` stops it.
-pub fn download_model(
-    cancel: &AtomicBool,
+/// `progress(done, total)` is called as it goes. What was downloaded is kept when it stops
+/// (offline, the app quits), and the next call goes on from there.
+pub fn download_model(progress: impl FnMut(u64, u64)) -> Result<(), String> {
+    fetch(
+        &model_path(),
+        MODEL_URL,
+        MODEL_BYTES,
+        MODEL_SHA256,
+        progress,
+    )
+}
+
+fn unsaved(e: std::io::Error) -> String {
+    format!("Couldn't save the speech model: {e}")
+}
+
+fn fetch(
+    path: &Path,
+    url: &str,
+    bytes: u64,
+    sha256: &str,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<(), String> {
-    let path = model_path();
     let dir = path.parent().expect("model dir");
     std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
     let part = path.with_extension("bin.part");
-    let res = ureq::get(MODEL_URL)
-        .call()
-        .map_err(|e| format!("Couldn't download the speech model: {e}"))?;
-    let total = res
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(MODEL_BYTES);
-    let mut body = res.into_body();
-    let mut reader = body.as_reader();
-    let mut file =
-        std::fs::File::create(&part).map_err(|e| format!("Couldn't save the speech model: {e}"))?;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&part)
+        .map_err(unsaved)?;
+    // Every user-data dir shares the folder: one app writes the file at a time.
+    file.try_lock()
+        .map_err(|_| "Another Wraithgrid is downloading the speech model.".to_string())?;
+    // A connection that drops is tried again for as long as each try brings something.
+    loop {
+        let before = file.seek(SeekFrom::End(0)).map_err(unsaved)?;
+        match fetch_rest(&mut file, url, bytes, &mut progress) {
+            Ok(()) => break,
+            Err(e) if file.metadata().map_or(0, |m| m.len()) <= before => return Err(e),
+            Err(_) => {}
+        }
+    }
+    file.sync_all().map_err(unsaved)?;
+    file.rewind().map_err(unsaved)?;
     let mut hash = Sha256::new();
     let mut buf = vec![0u8; 256 * 1024];
-    let mut done = 0u64;
-    let mut last = Instant::now();
-    let result = (|| {
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                return Err("Download cancelled.".to_string());
-            }
-            let n = reader
-                .read(&mut buf)
-                .map_err(|e| format!("The download stopped: {e}"))?;
-            if n == 0 {
-                break;
-            }
-            hash.update(&buf[..n]);
-            file.write_all(&buf[..n])
-                .map_err(|e| format!("Couldn't save the speech model: {e}"))?;
-            done += n as u64;
-            if last.elapsed() >= Duration::from_millis(200) {
-                last = Instant::now();
-                progress(done, total);
-            }
+    loop {
+        match file.read(&mut buf).map_err(unsaved)? {
+            0 => break,
+            n => hash.update(&buf[..n]),
         }
-        file.sync_all()
-            .map_err(|e| format!("Couldn't save the speech model: {e}"))?;
-        let got = hex(&hash.finalize());
-        if got != MODEL_SHA256 {
-            return Err("The downloaded speech model is damaged. Try again.".to_string());
-        }
-        Ok(())
-    })();
-    drop(file);
-    if let Err(e) = result {
-        let _ = std::fs::remove_file(&part);
-        return Err(e);
     }
-    progress(done, total);
-    std::fs::rename(&part, &path).map_err(|e| format!("Couldn't save the speech model: {e}"))
+    drop(file);
+    if hex(&hash.finalize()) != sha256 {
+        let _ = std::fs::remove_file(&part);
+        return Err("The downloaded speech model is damaged. Try again.".to_string());
+    }
+    std::fs::rename(&part, path).map_err(unsaved)
+}
+
+/// One request for what `file` doesn't have yet.
+fn fetch_rest(
+    file: &mut std::fs::File,
+    url: &str,
+    bytes: u64,
+    progress: &mut impl FnMut(u64, u64),
+) -> Result<(), String> {
+    let mut done = file.seek(SeekFrom::End(0)).map_err(unsaved)?;
+    if done >= bytes {
+        return Ok(());
+    }
+    // Without limits a connection that died in sleep would be waited for forever.
+    let mut req = ureq::get(url)
+        .config()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_recv_body(Some(Duration::from_secs(600)))
+        .build();
+    if done > 0 {
+        req = req.header("Range", format!("bytes={done}-"));
+    }
+    let res = req
+        .call()
+        .map_err(|e| format!("Couldn't download the speech model: {e}"))?;
+    if done > 0 && res.status().as_u16() != 206 {
+        // The server sends it all again.
+        file.set_len(0).map_err(unsaved)?;
+        done = file.seek(SeekFrom::Start(0)).map_err(unsaved)?;
+    }
+    progress(done, bytes);
+    let mut body = res.into_body();
+    let mut reader = body.as_reader();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut last = Instant::now();
+    while done < bytes {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("The speech model's download stopped: {e}"))?;
+        if n == 0 {
+            return Err("The speech model's download stopped early.".to_string());
+        }
+        if let Err(e) = file.write_all(&buf[..n]) {
+            // A full disk gets its space back.
+            let _ = file.set_len(0);
+            return Err(unsaved(e));
+        }
+        done += n as u64;
+        if last.elapsed() >= Duration::from_millis(200) {
+            last = Instant::now();
+            progress(done, bytes);
+        }
+    }
+    progress(done, bytes);
+    Ok(())
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -678,6 +734,93 @@ pub fn clean(text: &str) -> String {
 mod tests {
     use super::*;
 
+    /// Serves `data` once per entry of `sends`: that many bytes, then the connection drops.
+    /// Answers `Range` only when `ranges`. Gives its address and each request's first byte.
+    fn serve(
+        data: Vec<u8>,
+        sends: Vec<usize>,
+        ranges: bool,
+    ) -> (String, std::thread::JoinHandle<Vec<usize>>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/model", l.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let mut asked = vec![];
+            for n in sends {
+                let (mut c, _) = l.accept().unwrap();
+                let (mut req, mut b) = (String::new(), [0u8; 1]);
+                while !req.ends_with("\r\n\r\n") {
+                    c.read_exact(&mut b).unwrap();
+                    req.push(b[0] as char);
+                }
+                let from = req
+                    .to_lowercase()
+                    .split_once("range: bytes=")
+                    .map_or(0, |(_, r)| r.split_once('-').unwrap().0.parse().unwrap());
+                asked.push(from);
+                let (status, from) = if from > 0 && ranges {
+                    ("206 Partial Content", from)
+                } else {
+                    ("200 OK", 0)
+                };
+                let rest = &data[from..];
+                let _ = write!(
+                    c,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    rest.len()
+                );
+                let _ = c.write_all(&rest[..n.min(rest.len())]);
+            }
+            asked
+        });
+        (url, served)
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("wg-voice-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn a_dropped_download_goes_on_where_it_stopped() {
+        let data: Vec<u8> = (0..900_000u32).map(|i| (i % 251) as u8).collect();
+        let sha = hex(&Sha256::digest(&data));
+        let size = data.len() as u64;
+        for ranges in [true, false] {
+            let dir = scratch(&format!("resume-{ranges}"));
+            let path = dir.join("m.bin");
+            // Three connections: nothing at all (given up), a part of it, the rest.
+            let (url, served) = serve(data.clone(), vec![0, 400_000, 900_000], ranges);
+            assert!(fetch(&path, &url, size, &sha, |_, _| {}).is_err());
+            assert!(!path.exists());
+            let mut seen = 0;
+            fetch(&path, &url, size, &sha, |done, _| seen = done).unwrap();
+            assert_eq!(seen, size);
+            assert_eq!(std::fs::read(&path).unwrap(), data);
+            assert!(!dir.join("m.bin.part").exists());
+            let asked = served.join().unwrap();
+            assert_eq!(asked[..2], [0, 0]);
+            assert!(asked[2] > 0, "the third asks only for the rest: {asked:?}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_damaged_download_is_thrown_away_and_one_app_downloads_at_a_time() {
+        let dir = scratch("damaged");
+        let path = dir.join("m.bin");
+        let (url, served) = serve(vec![7; 1000], vec![1000], true);
+        let e = fetch(&path, &url, 1000, "00", |_, _| {}).unwrap_err();
+        assert!(e.contains("damaged"), "{e}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        served.join().unwrap();
+        let other = std::fs::File::create(dir.join("m.bin.part")).unwrap();
+        other.lock().unwrap();
+        let e = fetch(&path, &url, 1000, "00", |_, _| {}).unwrap_err();
+        assert!(e.contains("Another Wraithgrid"), "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn the_model_stays_loaded_unless_an_idle_time_is_chosen() {
         assert_eq!(unload_after("never"), None);
@@ -791,7 +934,7 @@ mod tests {
             .collect();
         if !model_ready() {
             let mut calls = 0;
-            download_model(&AtomicBool::new(false), |_, _| calls += 1).unwrap();
+            download_model(|_, _| calls += 1).unwrap();
             assert!(calls > 0);
         }
         assert!(model_ready());

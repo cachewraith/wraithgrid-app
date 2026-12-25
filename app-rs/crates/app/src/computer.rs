@@ -2,6 +2,7 @@
 //! what the agent does there now, Pause and Stop, and the list of all it did. What is allowed
 //! and done is the `computer` crate's and `shell/computer.rs`'s; this draws it.
 
+use crate::tokens::cpx;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -169,7 +170,7 @@ impl ComputerLine {
             .flex()
             .flex_col()
             .gap_3()
-            .rounded(px(16.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(theme.border)
             .bg(theme.popover)
@@ -178,8 +179,8 @@ impl ComputerLine {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_sm()
-                    .children(crate::icons::react("Monitor", px(15.), theme.warning))
+                    .text_size(rems(0.8125))
+                    .children(crate::icons::named("Monitor", cpx(15.), theme.warning))
                     .child(
                         div()
                             .flex_1()
@@ -190,7 +191,7 @@ impl ComputerLine {
             )
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(cpx(13.))
                     .line_height(relative(1.45))
                     .text_color(theme.muted_foreground)
                     .child(
@@ -202,7 +203,7 @@ impl ComputerLine {
                         div()
                             .mt_1()
                             .font_family(crate::terminal::mono(cx))
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .child(short_path(&q.app).chars().take(300).collect::<String>()),
                     ),
             )
@@ -276,12 +277,12 @@ impl Render for ComputerLine {
                 .aria_label(words.clone())
                 .mx_2()
                 .mt_2()
-                .pl(px(12.))
-                .min_h(px(32.))
+                .pl(cpx(12.))
+                .min_h(cpx(32.))
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .text_size(px(12.5))
+                .gap(cpx(6.))
+                .text_size(cpx(13.))
                 .text_color(p.mu)
                 .map(|d| {
                     if busy && !self.flow.is_paused() {
@@ -293,7 +294,7 @@ impl Render for ComputerLine {
                             1100,
                         ))
                     } else {
-                        d.children(crate::icons::react("Monitor", px(13.), p.fa))
+                        d.children(crate::icons::named("Monitor", cpx(13.), p.fa))
                     }
                 })
                 .child(
@@ -333,14 +334,14 @@ impl Render for ComputerLine {
                 .role(Role::List)
                 .aria_label("What the agent did in other apps")
                 .mx_2()
-                .max_h(px(160.))
+                .max_h(cpx(160.))
                 .overflow_y_scroll()
-                .px(px(12.))
-                .py(px(6.))
+                .px(cpx(12.))
+                .py(cpx(6.))
                 .border_t_1()
                 .border_color(theme.foreground.opacity(0.08))
-                .text_size(px(12.))
-                .line_height(px(18.))
+                .text_size(cpx(12.))
+                .line_height(cpx(18.))
                 .text_color(p.mu)
                 // The newest first.
                 .children(self.log.iter().rev().map(|e| {

@@ -191,7 +191,7 @@ pub fn name_fonts<E: Styled>(el: E, cx: &App) -> E {
 fn with_fallbacks(list: Vec<String>) -> Font {
     Font {
         fallbacks: Some(FontFallbacks::from_fonts(list)),
-        ..font(crate::fonts::UI)
+        ..font(crate::fonts::ui())
     }
 }
 

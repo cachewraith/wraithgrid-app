@@ -2,6 +2,7 @@
 //! thread, a composer, and the agent CLI running headless behind it. The saved view in
 //! `<userData>/chats/<paneId>.json` is the Electron app's, so existing chats open as they were.
 
+use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,10 +11,11 @@ use std::time::Duration;
 /// How long a new row counts as arriving (its rise, 220ms, plus a frame or two).
 const FRESH: Duration = Duration::from_millis(300);
 
-/// The reading column (`--chat-col` at the default Chat width, Comfortable): the box and
-/// bars under the thread use all of it, the messages its inside (`.chat-col` pads 20px).
-const CHAT_COL: f32 = 760.;
-const TEXT_COL: f32 = CHAT_COL - 40.;
+/// The message box is this much wider than the messages over it.
+const BOX_OVER: f32 = 24.;
+/// Between two rows of the conversation; an answer's own buttons fit in it.
+const ROW_GAP: f32 = 12.;
+pub(super) const TOOLS_H: f32 = 16.;
 
 use crate::a11y::A11y as _;
 pub use bots::Attached;
@@ -67,7 +69,7 @@ mod first;
 mod fork;
 mod glide;
 mod hosted;
-mod ic;
+pub(crate) mod ic;
 mod jump;
 mod memory;
 mod moved;
@@ -381,7 +383,7 @@ impl ChatView {
         let seed = fork::seed_field(raw.as_deref());
         let composer = Self::new_box(window, cx);
         let sub = Self::composer_events(&composer, window, cx);
-        let list = ListState::new(0, ListAlignment::Top, px(1024.));
+        let list = ListState::new(0, ListAlignment::Top, cpx(1024.));
         list.set_follow_mode(FollowMode::Tail);
         let weak = cx.weak_entity();
         list.set_scroll_handler(move |e, _, cx| {
@@ -1882,7 +1884,7 @@ impl ChatView {
     }
 
     /// One list entry: an item's row, or the tail. Rows sit in the reading column
-    /// (`--chat-col`, 760px) centred in the pane, 16px apart; items that draw nothing take
+    /// (`--chat-col`, 760px) centred in the pane, 12px apart; items that draw nothing take
     /// no room.
     fn list_entry(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let plan = self.plan.rows.get(ix).cloned().unwrap_or_default();
@@ -1897,7 +1899,6 @@ impl ChatView {
             let row = (drawn && !plan.skip)
                 .then(|| self.transcript_row(ix, cx))
                 .flatten()
-                .map(|r| self.on_timeline(ix, &plan, r, cx))
                 .map(|r| self.quote_flash(ix, r, cx));
             // A run's rows come in as it opens (`useFold`, `.cstep-in`).
             let row = match plan.run {
@@ -1920,14 +1921,7 @@ impl ChatView {
                 ),
             }
         } else {
-            // The last drawn row is a run's: Working is its tip.
-            let tip = self
-                .plan
-                .rows
-                .iter()
-                .rposition(|r| !r.skip && !r.folded)
-                .is_some_and(|i| self.plan.rows[i].run.is_some());
-            let working = self.working_line(tip, cx);
+            let working = self.working_line(cx);
             let tasks = self.background_tasks(cx);
             (working.is_some() || tasks.is_some()).then(|| {
                 div()
@@ -1942,8 +1936,11 @@ impl ChatView {
         let Some(row) = row else {
             return div().into_any_element();
         };
-        // A run's rows touch, so its timeline is one line; everything else is 16px apart.
+        // A run's rows touch, so its timeline is one line; everything else is 12px apart.
         let tight = plan.joined;
+        // An answer ends with the line its buttons show on, which is its gap.
+        let answer = matches!(self.thread.items.get(ix), Some(ChatItem::Assistant { .. }));
+        let gap = if answer { 0. } else { ROW_GAP };
         // A row that just arrived rises in (`.chat-it.enter`: chat-rise 0.22s ease-out); one
         // scrolled back into view later doesn't.
         let rising = self
@@ -1958,11 +1955,16 @@ impl ChatView {
             .justify_center()
             .px_5()
             .when(ix == 0, |d| d.pt_5())
+            // Your message starts a new part of the chat.
+            .when(
+                ix > 0 && matches!(self.thread.items.get(ix), Some(ChatItem::User { .. })),
+                |d| d.pt(cpx(12.)),
+            )
             .child(
                 div()
                     .w_full()
-                    .max_w(px(TEXT_COL))
-                    .map(|d| if tight { d } else { d.pb_4() })
+                    .max_w(prefs::lane())
+                    .when(!tight, |d| d.pb(cpx(gap)))
                     .child(row),
             );
         match rising {
@@ -2028,7 +2030,7 @@ impl Render for ChatView {
             .child(
                 div()
                     .w_full()
-                    .max_w(px(CHAT_COL))
+                    .max_w(prefs::lane_box())
                     .flex()
                     .flex_col()
                     .children(self.error_bar(cx))
@@ -2036,7 +2038,7 @@ impl Render for ChatView {
                         d.child(
                             div()
                                 .id(SharedString::from(format!("queued-{}", self.pane_id)))
-                                .max_h(px(120.))
+                                .max_h(cpx(120.))
                                 .overflow_y_scroll()
                                 .children(self.queued_rows(cx))
                                 .children(self.waiting_rows(cx)),
@@ -2137,31 +2139,32 @@ impl ChatView {
                 .aria_label(e.clone())
                 .mx_2()
                 .mt_2()
-                // As `.cnote.error`: radius 10, a 35% red edge on 8%, 8px 12px.
-                .pl(px(12.))
-                .pr(px(6.))
-                .py(px(4.))
+                .px(cpx(4.))
+                .py(cpx(6.))
                 .flex()
                 .items_center()
                 .gap_2()
-                .rounded(px(10.))
-                .border_1()
-                .border_color(theme.danger.opacity(0.35))
-                .bg(theme.danger.opacity(0.08))
-                .text_size(px(12.5))
+                .border_t_1()
+                .border_color(theme.foreground.opacity(0.08))
+                .text_size(cpx(13.))
                 .text_color(theme.danger)
+                .child(ic::ic("Error", 14., theme.danger))
                 .child(div().flex_1().min_w_0().child(e))
                 .child(
                     div()
                         .id(SharedString::from(format!("error-x-{}", self.pane_id)))
                         .a11y_button("Dismiss")
-                        .size(px(24.))
+                        .size(cpx(24.))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(6.))
+                        .rounded(crate::tokens::r2())
                         .cursor_pointer()
-                        .hover(|d| d.bg(theme.secondary))
+                        .child(crate::motion::glow(
+                            None,
+                            theme.secondary,
+                            crate::tokens::r2(),
+                        ))
                         .child(ic::ic("Close", 12., theme.danger))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.error = None;
@@ -2178,27 +2181,23 @@ impl ChatView {
         let theme = cx.theme().clone();
         let pal = crate::page::pal(cx);
         let dens = crate::theme::density(cx);
-        // `.chat-bar` (refresh.css wins): no border, a 1px `--edge` ring, radius 12 (`--sheet-r`),
-        // `--panel`, 8px 10px 8px 12px, 12.5px `--mu`, gap 8; it rises in. `.err` looks the
-        // same (refresh.css sets both).
+        // A line of the chat under a hairline, not a box.
         let bar = |id: &str, _err: bool| {
             div()
                 .id(SharedString::from(format!("{id}-{}", self.pane_id)))
                 .role(Role::Status)
                 .mx_2()
                 .mt_2()
-                .pl(px(12.))
-                .pr(px(10.))
-                .py(px(8.))
+                .px(cpx(4.))
+                .pt(cpx(8.))
+                .pb(cpx(4.))
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap(px(8.))
-                .rounded(px(12.))
-                .border_1()
-                .border_color(theme.foreground.opacity(0.1))
-                .bg(theme.popover)
-                .text_size(px(12.5))
+                .gap(cpx(8.))
+                .border_t_1()
+                .border_color(theme.foreground.opacity(0.08))
+                .text_size(cpx(13.))
                 .text_color(theme.muted_foreground)
         };
         // `.btn` (parts.css): 32px × `--dens`, 0 13px, radius 8, `--fill` (hover `--fill2`),
@@ -2208,23 +2207,21 @@ impl ChatView {
                 .id(SharedString::from(format!("{id}-{}", self.pane_id)))
                 .a11y_button(label)
                 .flex_none()
-                .h(px(32. * dens))
-                .px(px(13.))
+                .h(cpx(crate::tokens::CTL * dens))
+                .px(cpx(11.))
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .rounded(px(8.))
-                .text_size(px(13.))
+                .gap(cpx(6.))
+                .rounded(crate::tokens::radius(crate::tokens::R2))
+                .text_size(cpx(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
                 .map(|d| {
                     if ghost {
                         d.text_color(pal.mu)
-                            .hover(move |d| d.bg(pal.fill).text_color(pal.tx))
+                            .hover(|d| d.bg(pal.fill).text_color(pal.tx))
                     } else {
-                        d.text_color(pal.tx)
-                            .bg(pal.fill)
-                            .hover(move |d| d.bg(pal.fill2))
+                        d.text_color(pal.tx).bg(pal.fill).hover(|d| d.bg(pal.fill2))
                     }
                 })
         };
@@ -2245,11 +2242,12 @@ impl ChatView {
                     .child(
                         div()
                             .flex_1()
-                            .min_w(px(180.))
+                            .min_w(cpx(180.))
                             .flex()
                             .flex_wrap()
                             .gap_1()
-                            .child(text)
+                            // Its own box, or a path in it runs on under the buttons.
+                            .child(div().min_w_0().max_w_full().child(text))
                             .when_some(detail, |d, m| {
                                 d.child(
                                     // A long path wraps in the room the buttons leave.
@@ -2316,16 +2314,13 @@ impl ChatView {
         // ring of `--edge` (0.5px dark, 1px light) and a soft drop shadow; focused, the ring is
         // `--ring` (the text at 50%).
         let focused = self.composer.read(cx).focus_handle(cx).is_focused(window);
-        let dark = theme.is_dark();
         let edge = theme.foreground.opacity(0.1);
         // `.cc-box.listening`: the mic's colour (45% `--err` over `--line2`) while it hears you.
         let listening = self.voice.busy();
         let ring = if listening {
             crate::motion::mix(theme.input, theme.danger, 0.45)
         } else if focused {
-            theme.foreground.opacity(0.5)
-        } else if dark {
-            theme.foreground.opacity(0.05)
+            theme.foreground.opacity(0.28)
         } else {
             edge
         };
@@ -2333,11 +2328,6 @@ impl ChatView {
         // stop and send; never with a draft, files, images, quotes or a voice note. It opens
         // and folds over a few frames (`box_fold.rs`).
         let collapsed = self.fold().folded();
-        let drop = if dark {
-            (hsla(0., 0., 0., 0.35), -16.)
-        } else {
-            (hsla(0., 0., 0., 0.18), -18.)
-        };
         let (fa, pal) = (crate::theme::faint(cx), crate::page::pal(cx));
         let busy = self.thread.busy;
         // While it works, a message joins the turn unless it waits for its end.
@@ -2350,7 +2340,6 @@ impl ChatView {
                 .map(|m| self.box_popup(m, place, false))
         });
         let images = (!self.images.is_empty()).then(|| self.image_row(cx));
-        let folder = self.folder_meta(cx);
         div()
             .relative()
             .w_full()
@@ -2362,25 +2351,16 @@ impl ChatView {
                     .w_full()
                     .map(|d| {
                         if collapsed {
-                            d.py(px(2.)).pl(px(6.)).pr(px(8.)).flex().items_center()
+                            d.py(cpx(2.)).pl(cpx(6.)).pr(cpx(8.)).flex().items_center()
                         } else {
-                            d.pt_1().pb_2().px_2().flex().flex_col()
+                            d.pt(cpx(4.)).pb(cpx(6.)).px(cpx(6.)).flex().flex_col()
                         }
                     })
                     .map(|d| self.fold_box(d, window))
                     .gap_1()
-                    .rounded(px(16.))
+                    .rounded(crate::tokens::radius(crate::tokens::R3))
                     .border_1()
                     .border_color(ring)
-                    .when(!(focused && !dark), |d| {
-                        d.shadow(vec![BoxShadow {
-                            color: drop.0,
-                            offset: point(px(0.), px(8.)),
-                            blur_radius: px(24.),
-                            spread_radius: px(drop.1),
-                            inset: false,
-                        }])
-                    })
                     .bg(theme.popover)
                     // Its width for the narrow chips (`@container ccrow`), read after layout.
                     .relative()
@@ -2389,7 +2369,7 @@ impl ChatView {
                         canvas(
                             |_, _, _| {},
                             move |bounds, _, window, _| {
-                                let now = f32::from(bounds.size.width);
+                                let now = f32::from(bounds.size.width) / crate::tokens::zoom();
                                 let was = w.replace(now);
                                 let narrow = extras::NARROW_CARD_BOX;
                                 if (was <= 640.) != (now <= 640.)
@@ -2459,7 +2439,7 @@ impl ChatView {
                             .relative()
                             .when(collapsed, |d| d.flex_1().min_w_0())
                             // `.cc textarea`: `--chat-size`.
-                            .text_size(px(prefs::chat_size(cx)))
+                            .text_size(cpx(prefs::chat_size(cx)))
                             .child(Textarea::new(&self.composer).appearance(false))
                             .child(self.geo.measure(place::Part::Text))
                             .map(|d| self.fold_text(d, window)),
@@ -2471,20 +2451,15 @@ impl ChatView {
                             .gap_1()
                             .when(collapsed, |d| d.flex_none())
                             .when(!collapsed, |d| {
-                                let extras = [
-                                    Some(self.saved_button(cx)),
-                                    Some(self.later_button(cx)),
-                                    self.race_button(cx),
-                                    Some(self.mic_button(cx)),
-                                ];
+                                let mut extras = self.more_buttons(cx);
+                                extras.push(self.mic_button(cx));
                                 d.child(self.fold_control(self.choices_row(cx), true, cx))
                                     .child(div().flex_1())
                                     .children(
                                         self.memory_meter(cx)
                                             .map(|m| self.fold_control(m, false, cx)),
                                     )
-                                    .children(folder.map(|f| self.fold_control(f, true, cx)))
-                                    .child(self.fold_extras(extras.into_iter().flatten(), cx))
+                                    .child(self.fold_extras(extras, cx))
                             })
                             // What only the open box has comes first (later, race, mic), so
                             // attach, stop and send keep their place as it opens.
@@ -2497,21 +2472,25 @@ impl ChatView {
                                         .a11y_button("Stop (Esc)")
                                         .flex_none()
                                         .self_end()
-                                        .size(px(30.))
+                                        .size(cpx(box_fold::BTN))
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .rounded_full()
                                         .bg(pal.fill2)
                                         .cursor_pointer()
-                                        .hover(|d| d.bg(theme.selection))
+                                        .child(crate::motion::glow(
+                                            None,
+                                            theme.selection,
+                                            cpx(9999.),
+                                        ))
                                         .tooltip(|window, cx| {
                                             crate::tooltip::tip("Stop (Esc)").build(window, cx)
                                         })
                                         .child(
                                             div()
-                                                .size(px(10.))
-                                                .rounded(px(2.))
+                                                .size(cpx(10.))
+                                                .rounded(cpx(2.))
                                                 .bg(theme.foreground),
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
@@ -2531,14 +2510,18 @@ impl ChatView {
                                     .a11y_button("Send (Enter)")
                                     .flex_none()
                                     .self_end()
-                                    .size(px(30.))
+                                    .size(cpx(box_fold::BTN))
                                     .rounded_full()
                                     .flex()
                                     .items_center()
                                     .justify_center()
                                     .bg(bg)
                                     .when(can_send, |d| {
-                                        d.cursor_pointer().hover(move |d| d.bg(pal.solid_hover))
+                                        d.cursor_pointer().child(crate::motion::glow(
+                                            None,
+                                            pal.solid_hover,
+                                            cpx(9999.),
+                                        ))
                                     })
                                     .tooltip(move |window, cx| {
                                         crate::tooltip::tip(if waits {
@@ -2548,7 +2531,7 @@ impl ChatView {
                                         })
                                         .build(window, cx)
                                     })
-                                    .child(ic::ic("ArrowUp", 14., fg))
+                                    .child(ic::ic("ArrowUp", 16., fg))
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.send(window, cx)),
                                     )
@@ -2580,8 +2563,8 @@ impl ChatView {
             // `.slash-none`: 10px, 12.5px `--fa`.
             rows.push(
                 div()
-                    .p(px(10.))
-                    .text_size(px(12.5))
+                    .p(cpx(10.))
+                    .text_size(cpx(13.))
                     .text_color(fa)
                     .child(format!("No {what} matches “{}{}”.", menu.sigil, menu.query))
                     .into_any_element(),
@@ -2600,10 +2583,10 @@ impl ChatView {
                 // `.slash-hd`: 8px 10px 4px, 11.5px `--fa` at 500.
                 rows.push(
                     div()
-                        .pt(px(8.))
-                        .px(px(10.))
-                        .pb(px(4.))
-                        .text_size(px(11.5))
+                        .pt(cpx(8.))
+                        .px(cpx(10.))
+                        .pb(cpx(4.))
+                        .text_size(cpx(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(fa)
                         .child(head)
@@ -2624,13 +2607,13 @@ impl ChatView {
                     // `.slash-it`: 7px 10px, radius 9, 13px; the current one on `--sel` with
                     // its name in `--acct`. The name, then the source pill (and the
                     // description under them), or the description beside the name.
-                    .py(px(7.))
-                    .px(px(10.))
+                    .py(cpx(7.))
+                    .px(cpx(10.))
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
-                    .rounded(px(9.))
-                    .text_size(px(13.))
+                    .gap(cpx(2.))
+                    .rounded(crate::tokens::r3())
+                    .text_size(cpx(13.))
                     .cursor_pointer()
                     .when(on, |d| d.bg(theme.selection))
                     .child({
@@ -2651,25 +2634,41 @@ impl ChatView {
                         let desc = div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(fa)
                             .child(item.description.clone());
-                        let line = div().flex().items_baseline().gap(px(8.)).child(name);
+                        let mark = (item.group == SlashGroup::File).then(|| {
+                            let path = item.name.trim_end_matches('/');
+                            let name = path.rsplit('/').next().unwrap_or(path);
+                            if path.len() < item.name.len() {
+                                crate::file_icons::folder(name, false, 16., fa)
+                            } else {
+                                crate::file_icons::file(name, 16., fa)
+                            }
+                        });
+                        let line = div()
+                            .flex()
+                            .map(|d| match mark {
+                                Some(m) => d.items_center().child(m),
+                                None => d.items_baseline(),
+                            })
+                            .gap(cpx(8.))
+                            .child(name);
                         match item.source.clone() {
                             // `.slash-src`: a pill on `--raise`, 0 6px, 11px/18px `--mu`.
                             Some(src) => div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.))
+                                .gap(cpx(2.))
                                 .child(
                                     line.child(
                                         div()
                                             .flex_none()
-                                            .px(px(6.))
+                                            .px(cpx(6.))
                                             .rounded_full()
                                             .bg(theme.muted)
-                                            .text_size(px(11.))
-                                            .line_height(px(18.))
+                                            .text_size(cpx(12.))
+                                            .line_height(cpx(18.))
                                             .text_color(theme.muted_foreground)
                                             .child(src),
                                     ),
@@ -2716,8 +2715,8 @@ impl ChatView {
                     .max_h(px(place.max_h))
                     .overflow_y_scroll()
                     .track_scroll(&self.menu_scroll)
-                    .p(px(6.))
-                    .rounded(px(12.))
+                    .p(cpx(6.))
+                    .rounded(crate::tokens::r3())
                     .border_1()
                     .border_color(theme.foreground.opacity(0.1))
                     .bg(theme.popover)
@@ -2739,8 +2738,8 @@ impl ChatView {
                 .a11y_button(format!("Preview image {} of {}", i + 1, self.images.len()))
                 .relative()
                 // `.cc-img` (parts.css): 56px, no border, radius 8 on `--fill`.
-                .size(px(56.))
-                .rounded(px(8.))
+                .size(cpx(56.))
+                .rounded(crate::tokens::r2())
                 .overflow_hidden()
                 .bg(theme.foreground.opacity(0.06))
                 .cursor_pointer()
@@ -2756,9 +2755,9 @@ impl ChatView {
                         .a11y_button("Remove image")
                         // `.cc-img-x`: an 18px circle 3px in, black at 65%, a white 10px ×.
                         .absolute()
-                        .top(px(3.))
-                        .right(px(3.))
-                        .size(px(18.))
+                        .top(cpx(3.))
+                        .right(cpx(3.))
+                        .size(cpx(18.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -2782,7 +2781,7 @@ impl ChatView {
             .flex()
             .flex_wrap()
             .gap_2()
-            .max_h(px(56. * 2. + 8.))
+            .max_h(cpx(56. * 2. + 8.))
             .overflow_y_scroll()
             .children(thumbs)
             .into_any_element()

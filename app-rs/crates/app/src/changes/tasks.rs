@@ -8,11 +8,12 @@
 //! Titles, descriptions and comments are other people's words: shown, never acted on. Links
 //! open in the browser.
 
+use crate::tokens::cpx;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -59,11 +60,8 @@ impl<T> Default for Slot<T> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Menu {
-    Source,
-    Scope,
-}
+/// What picking a row of one of the list's choices does.
+type Pick = Rc<dyn Fn(&mut ChangesPanel, &mut Context<ChangesPanel>)>;
 
 pub struct Tasks {
     connections: Slot<Vec<Connection>>,
@@ -79,7 +77,6 @@ pub struct Tasks {
     asked: String,
     rest: Option<Task<()>>,
     open: Option<(TaskSource, String)>,
-    menu: Option<Menu>,
     /// A worktree is being made for a chat.
     starting: bool,
     start_error: Option<String>,
@@ -105,7 +102,6 @@ impl Tasks {
             asked: String::new(),
             rest: None,
             open: None,
-            menu: None,
             starting: false,
             start_error: None,
         };
@@ -117,7 +113,6 @@ impl Tasks {
         self.lists.clear();
         self.issue = Slot::default();
         self.open = None;
-        self.menu = None;
         self.start_error = None;
     }
 
@@ -326,12 +321,7 @@ impl ChangesPanel {
         cx.notify();
     }
 
-    pub(super) fn tasks_body(
-        &mut self,
-        p: &Pal,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn tasks_body(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         // Connected or disconnected in Settings since: every part has its key, so this is
         // nothing when nothing changed.
         self.ensure_tasks(cx);
@@ -339,111 +329,91 @@ impl ChangesPanel {
             let content = self.task_page(source, &key, p, cx);
             return self.scroll_page("tk-issue", content);
         }
-        let bar = self.tasks_bar(p, window, cx);
+        let bar = self.tasks_bar(p, cx);
         let list = self.tasks_list(p, cx);
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap(z(10.))
-            .px(z(4.))
-            .py(px(2.))
-            .text_size(z(12.5))
-            .child(bar)
-            .child(list);
-        self.scroll_page("tk-issues", content)
-    }
-
-    fn tasks_bar(&mut self, p: &Pal, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let (filter, mine) = (self.tasks.filter, self.tasks.mine);
-        let search = Input::new(&self.tasks.query).small();
-        let status = FILTERS.into_iter().fold(
-            ui::seg("tk-states", p)
-                .role(Role::Group)
-                .aria_label("Status"),
-            |seg, (f, label)| {
-                seg.child(
-                    ui::seg_btn(
-                        SharedString::from(format!("tk-state-{label}")),
-                        label,
-                        filter == f,
-                        8.,
-                        12.,
-                        p,
-                    )
-                    .role(Role::Button)
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose(cx, |t| t.filter = f))),
-                )
-            },
-        );
-        let assigned = div()
-            .id("tk-mine")
-            .role(Role::CheckBox)
-            .aria_label("Assigned to me")
-            .aria_toggled(if mine { Toggled::True } else { Toggled::False })
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(z(6.))
-            .cursor_pointer()
-            .text_size(z(12.))
-            .text_color(if mine { p.tx } else { p.mu })
-            .child(ui::checkbox("tk-mine-box", "Assigned to me", mine, p))
-            .child("Assigned to me")
-            .on_click(cx.listener(move |this, _, _, cx| this.choose(cx, |t| t.mine = !mine)));
-        let mut picks: Vec<AnyElement> = vec![];
-        let sources = self.tasks.sources();
-        if sources.len() > 1 {
-            let options = std::iter::once("All sources".to_string())
-                .chain(sources.iter().map(|s| s.label().to_string()))
-                .collect();
-            let current = self
-                .tasks
-                .source
-                .and_then(|s| sources.iter().position(|x| *x == s))
-                .map_or(0, |i| i + 1);
-            picks.push(crate::select::select(
-                "tk-source",
-                "Source",
-                options,
-                Some(current),
-                self.tasks.menu == Some(Menu::Source),
-                |this: &mut Self, open, _| this.tasks.menu = open.then_some(Menu::Source),
-                move |this, i, cx| {
-                    let source = i.checked_sub(1).and_then(|i| sources.get(i).copied());
-                    this.choose(cx, |t| t.source = source)
-                },
-                window,
-                cx,
-            ));
-        }
-        picks.extend(self.scope_pick(window, cx));
         div()
+            .flex_1()
+            .min_h(px(0.))
             .flex()
             .flex_col()
-            .gap(z(8.))
-            .child(search)
-            .when(!picks.is_empty(), |d| {
-                d.child(
-                    div().flex().gap(z(8.)).children(
-                        picks
-                            .into_iter()
-                            .map(|x| div().flex_1().min_w(px(0.)).child(x)),
-                    ),
-                )
-            })
+            .child(bar)
             .child(
                 div()
+                    .id("tk-issues")
+                    .flex_1()
+                    .min_h(px(0.))
+                    .overflow_y_scroll()
+                    .px(z(8.))
+                    .pb(z(8.))
+                    .child(list),
+            )
+            .into_any_element()
+    }
+
+    fn tasks_bar(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
+        let (filter, mine) = (self.tasks.filter, self.tasks.mine);
+        let pick = |i: usize| {
+            move |this: &mut Self, cx: &mut Context<Self>| {
+                this.choose(cx, |t| t.filter = FILTERS[i].0)
+            }
+        };
+        let states = FILTERS
+            .iter()
+            .enumerate()
+            .map(|(i, (f, label))| (label.to_string(), *f == filter, Rc::new(pick(i)) as Pick));
+        let whose = [(false, "Everyone\u{2019}s"), (true, "Assigned to me")].map(|(on, label)| {
+            let run =
+                move |this: &mut Self, cx: &mut Context<Self>| this.choose(cx, |t| t.mine = on);
+            (label.to_string(), on == mine, Rc::new(run) as Pick)
+        });
+        let mut picks = vec![
+            task_chip("tk-states", "Status", states.collect(), p, cx),
+            task_chip("tk-mine", "Whose", whose.to_vec(), p, cx),
+        ];
+        let sources = self.tasks.sources();
+        if sources.len() > 1 {
+            let now = self.tasks.source;
+            let all = std::iter::once(None).chain(sources.into_iter().map(Some));
+            let rows = all.map(|s| {
+                let run = move |this: &mut Self, cx: &mut Context<Self>| {
+                    this.choose(cx, |t| t.source = s)
+                };
+                let label = s.map_or("All sources".to_string(), |s| s.label().to_string());
+                (label, s == now, Rc::new(run) as Pick)
+            });
+            picks.push(task_chip("tk-source", "Source", rows.collect(), p, cx));
+        }
+        picks.extend(self.scope_pick(p, cx));
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px(z(12.))
+                    .pt(z(2.))
+                    .flex()
+                    .items_center()
+                    .gap(z(4.))
+                    .child(ui::search(&self.tasks.query, p))
+                    .child(
+                        ui::icon_btn("tk-refresh", "Restart", "Refresh", true, p)
+                            .on_click(cx.listener(|this, _, _, cx| this.bump(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .px(z(8.))
+                    .py(z(4.))
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(z(10.))
-                    .child(status)
-                    .child(assigned),
+                    .children(picks),
             )
     }
 
     /// The Linear team or Jira project, once that source is picked; this project remembers it.
-    fn scope_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn scope_pick(&mut self, p: &Pal, cx: &mut Context<Self>) -> Option<AnyElement> {
         let source = self.tasks.source.filter(|s| *s != TaskSource::Github)?;
         self.pane.as_ref()?;
         let (what, all) = if source == TaskSource::Linear {
@@ -461,29 +431,23 @@ impl ChangesPanel {
         if let Some(n) = now.as_ref().filter(|n| scopes.iter().all(|s| s.id != n.id)) {
             scopes.insert(0, n.clone());
         }
-        let current = now
-            .and_then(|n| scopes.iter().position(|s| s.id == n.id))
-            .map_or(0, |i| i + 1);
-        let options = std::iter::once(all.to_string())
-            .chain(scopes.iter().map(|s| s.name.clone()))
-            .collect();
-        Some(crate::select::select(
-            "tk-scope",
-            what,
-            options,
-            Some(current),
-            self.tasks.menu == Some(Menu::Scope),
-            |this: &mut Self, open, _| this.tasks.menu = open.then_some(Menu::Scope),
-            move |this, i, cx| {
-                let scope = i.checked_sub(1).and_then(|i| scopes.get(i).cloned());
-                let Some(pane) = this.pane.as_ref().map(|p| p.id.clone()) else {
-                    return;
+        let now = now.map(|n| n.id);
+        let rows = std::iter::once(None)
+            .chain(scopes.into_iter().map(Some))
+            .map(|scope| {
+                let label = scope.as_ref().map_or(all.to_string(), |s| s.name.clone());
+                let on = scope.as_ref().map(|s| &s.id) == now.as_ref();
+                let run = move |this: &mut Self, cx: &mut Context<Self>| {
+                    let Some(pane) = this.pane.as_ref().map(|p| p.id.clone()) else {
+                        return;
+                    };
+                    let scope = scope.clone();
+                    this.with_shell(cx, move |s, cx| s.set_task_scope(&pane, source, scope, cx));
                 };
-                this.with_shell(cx, move |s, cx| s.set_task_scope(&pane, source, scope, cx));
-            },
-            window,
-            cx,
-        ))
+                (label, on, Rc::new(run) as Pick)
+            })
+            .collect();
+        Some(task_chip("tk-scope", what, rows, p, cx))
     }
 
     fn tasks_list(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
@@ -515,8 +479,7 @@ impl ChangesPanel {
         let now = now_ms();
         let rows: Vec<AnyElement> = rows
             .into_iter()
-            .enumerate()
-            .map(|(i, r)| task_row(i, r, several, now, p, cx))
+            .map(|r| task_row(r, several, now, p, cx))
             .collect();
         let none = (empty && errors.is_empty()).then(|| {
             ui::empty(
@@ -570,12 +533,12 @@ impl ChangesPanel {
             .items_center()
             .gap(z(4.))
             .px(z(4.))
-            .py(px(2.))
+            .py(cpx(2.))
             .text_size(z(12.))
             .text_color(mu)
             .cursor_pointer()
             .hover(move |s| s.text_color(tx))
-            .children(crate::icons::react("Chevron", z(14.), mu).map(|s| {
+            .children(crate::icons::named("Chevron", z(14.), mu).map(|s| {
                 s.with_transformation(Transformation::rotate(radians(std::f32::consts::PI)))
             }))
             .child("Tasks")
@@ -590,8 +553,8 @@ impl ChangesPanel {
             .flex_col()
             .gap(z(10.))
             .px(z(4.))
-            .py(px(2.))
-            .text_size(z(12.5))
+            .py(cpx(2.))
+            .text_size(z(13.))
             .child(div().flex().child(back));
         let t = match &self.tasks.issue.value {
             None => return frame.child(ui::empty(format!("Loading {key}\u{2026}"), p)),
@@ -754,15 +717,38 @@ impl ChangesPanel {
     }
 }
 
+/// One of the list's choices: the current row's word, opening the rest.
+fn task_chip(
+    id: &'static str,
+    label: &'static str,
+    rows: Vec<(String, bool, Pick)>,
+    p: &Pal,
+    cx: &mut Context<ChangesPanel>,
+) -> AnyElement {
+    let now = rows.iter().find(|r| r.1).or(rows.first());
+    let word = now.map_or(String::new(), |r| r.0.clone());
+    let this = cx.entity().downgrade();
+    ui::chip(id, word, label, p, move |at, keys, _, cx| {
+        let picks: Vec<Pick> = rows.iter().map(|r| r.2.clone()).collect();
+        let me = this.clone();
+        let choice = crate::shell::Choice {
+            label,
+            items: rows.iter().map(|r| (r.0.clone(), None, r.1)).collect(),
+            run: Box::new(move |i, _, cx| {
+                let _ = me.update(cx, |this, cx| (picks[i])(this, cx));
+            }),
+        };
+        let _ = this.update(cx, |this, cx| this.offer(choice, at, keys, cx));
+    })
+}
+
 fn task_row(
-    i: usize,
     r: Row,
     several: bool,
     now: i64,
     p: &Pal,
     cx: &mut Context<ChangesPanel>,
 ) -> AnyElement {
-    let hover = p.hover;
     let when = r
         .updated
         .map(|t| super::history::ago(t, now))
@@ -783,28 +769,36 @@ fn task_row(
         )))
         .role(Role::Button)
         .aria_label(format!("{} {}, {}", r.key, r.title, r.status.name))
+        .relative()
         .flex()
         .flex_col()
-        .gap(px(3.))
+        .justify_center()
+        .gap(px(1.))
         .w_full()
-        .px(z(6.))
-        .py(z(7.))
-        .when(i > 0, |d| d.border_t_1().border_color(p.hair))
+        .min_h(z(crate::tokens::ROW2))
+        .px(z(8.))
+        .rounded(crate::tokens::radius(crate::tokens::R2))
         .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .child(crate::motion::glow(
+            None,
+            p.fill,
+            crate::tokens::radius(crate::tokens::R2),
+        ))
         .child(
             div()
-                .flex()
-                .flex_wrap()
-                .child(
-                    div()
-                        .text_color(p.fa)
-                        .child(format!("{}\u{a0}\u{a0}", r.key)),
-                )
-                .child(div().min_w(px(0.)).child(r.title.clone())),
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(z(13.))
+                .child(r.title.clone()),
         )
         .child(
             meta(p)
+                .child(
+                    div()
+                        .flex_none()
+                        .font_family(crate::fonts::mono())
+                        .child(r.key.clone()),
+                )
                 .child(status(&r, p))
                 .children(labels(&r.labels, p))
                 .child(div().child(last.join(" \u{b7} "))),
@@ -863,7 +857,7 @@ fn meta(p: &Pal) -> Div {
         .flex_wrap()
         .items_center()
         .gap(z(6.))
-        .text_size(z(11.5))
+        .text_size(z(12.))
         .text_color(p.fa)
 }
 
@@ -876,7 +870,7 @@ fn labels(list: &[String], p: &Pal) -> Vec<Div> {
                 .rounded_full()
                 .border_1()
                 .border_color(p.line)
-                .text_size(z(11.))
+                .text_size(z(12.))
                 .line_height(z(16.))
                 .text_color(p.mu)
                 .child(l.clone())

@@ -61,6 +61,19 @@ impl Drafts {
         }
     }
 
+    /// The field's row has something to show: the agent at work, a question, a word, Undo.
+    pub(super) fn has_row(&self, kind: DraftKind) -> bool {
+        let field = match kind {
+            DraftKind::Commit => &self.commit,
+            DraftKind::Pr => &self.pr,
+        };
+        self.run.as_ref().is_some_and(|r| r.kind == kind)
+            || self.ask.as_ref().is_some_and(|a| a.kind == kind)
+            || self.said.as_ref().is_some_and(|s| s.0 == kind)
+            || field.can_undo()
+            || field.can_redo()
+    }
+
     /// Ends what is being written or asked for that field.
     pub(super) fn stop(&mut self, kind: DraftKind) {
         self.run.take_if(|r| r.kind == kind);
@@ -312,6 +325,24 @@ impl ChangesPanel {
         }
     }
 
+    /// The agent's button beside Commit, while there is nothing else to say about its draft.
+    pub(super) fn draft_button(&self, can: bool, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let can = can && self.foot.drafts.run.is_none() && self.foot.busy.is_none();
+        ui::icon_btn(
+            "dp-draft-write",
+            "Sparkle",
+            "Write the message with an agent. Nothing is committed.",
+            can,
+            p,
+        )
+        .when(can, |b| {
+            b.on_click(cx.listener(move |this, _, window, cx| {
+                this.start_draft(DraftKind::Commit, false, window, cx)
+            }))
+        })
+        .into_any_element()
+    }
+
     /// The row under a field: the button (`can`: there is something to write from), then the
     /// agent at work with Stop, or the question, and Undo once a draft landed.
     pub(super) fn draft_row(
@@ -329,8 +360,7 @@ impl ChangesPanel {
             })
         };
         let row = div().flex().flex_wrap().items_center().gap(z(6.));
-        let words =
-            |text: SharedString| div().flex_1().min_w(px(0.)).text_size(z(12.5)).child(text);
+        let words = |text: SharedString| div().flex_1().min_w(px(0.)).text_size(z(13.)).child(text);
         let row: AnyElement =
             if let Some(run) = d.run.as_ref().filter(|r| r.kind == kind) {
                 row.child(
@@ -341,7 +371,7 @@ impl ChangesPanel {
                         .min_w(px(0.))
                         .truncate()
                         .child(crate::motion::shimmer(
-                            div().text_size(z(12.5)),
+                            div().text_size(z(13.)),
                             id("shimmer"),
                             format!("{} is writing\u{2026}", run.who),
                             p.fa,

@@ -4,6 +4,7 @@
 //! live config, so a change made elsewhere meanwhile (zoom, pins, the sidebar's width) is never
 //! put back. The view keeps a copy to draw from; the window refreshes it.
 
+use crate::tokens::cpx;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -854,7 +855,10 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().child(field_input(&self.input(field), field)))
+                    .child(div().flex_1().child(crate::page::soft(
+                        field_input(&self.input(field), field),
+                        cx,
+                    )))
                     .when_some(browse, |d, folder| {
                         d.child(
                             small_button(
@@ -949,7 +953,7 @@ impl SettingsView {
             .items_center()
             .justify_between()
             .gap(z(12.))
-            .rounded(z(8.))
+            .rounded(crate::tokens::r2())
             .bg(if open { fill2 } else { fill })
             .text_size(z(text))
             .when(enabled, |d| {
@@ -964,7 +968,7 @@ impl SettingsView {
                         }])
                     })
                     .cursor_pointer()
-                    .hover(move |d| d.bg(fill2))
+                    .child(crate::motion::glow(None, fill2, crate::tokens::r2()))
                     .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                         // Enter and Space are the keys' own (`pick_key`).
                         if matches!(e, ClickEvent::Keyboard(_)) {
@@ -1066,7 +1070,7 @@ impl SettingsView {
                     .items_center()
                     .justify_between()
                     .gap(z(12.))
-                    .rounded(z(7.))
+                    .rounded(crate::tokens::r2())
                     .cursor_pointer()
                     .text_size(z(13.))
                     .when(on || i == active, |d| d.bg(fill2))
@@ -1114,7 +1118,7 @@ impl SettingsView {
                 .mt(z(6.))
                 .flex()
                 .flex_col()
-                .rounded(z(12.))
+                .rounded(crate::tokens::r3())
                 .bg(theme.popover)
                 .shadow(crate::page::pop_shadow(cx))
                 .children(items);
@@ -1146,7 +1150,7 @@ impl SettingsView {
                     deferred(
                         anchored()
                             .anchor(Anchor::TopRight)
-                            .snap_to_window_with_margin(px(8.))
+                            .snap_to_window_with_margin(cpx(8.))
                             // `refresh-pop` 130ms.
                             .child(crate::motion::rise_in(list, "pick-list-in", 130, 4.)),
                     )
@@ -1256,9 +1260,9 @@ impl SettingsView {
         let query = self.query(cx);
         let sec_title = |t: &'static str| {
             div()
-                .text_size(z(13.5))
+                .text_size(z(crate::tokens::TEXT_BODY))
                 .font_weight(FontWeight::SEMIBOLD)
-                .mb(z(6.))
+                .mb(z(8.))
                 .child(tr(t))
         };
         if !query.is_empty() {
@@ -1317,7 +1321,7 @@ impl SettingsView {
         let mut out = vec![div()
             .mt(z(4.))
             .line_height(crate::lang::line_height(1.5))
-            .text_size(z(13.5))
+            .text_size(z(13.))
             .text_color(faint(cx))
             .child(tr(page.desc))
             .into_any_element()];
@@ -1343,12 +1347,14 @@ impl SettingsView {
     }
 
     /// The page column's width (CSS px): the panel beside (or under) the nav less its padding,
-    /// 720 at most (`.set > *`); for grids that fill it (`grid_cols`).
+    /// 760 at most; for grids that fill it (`grid_cols`).
     fn content_width(&self) -> f32 {
-        let w = self.width.get();
-        let panel = if self.narrow() { w } else { w - 220. };
-        let pad = (w * 0.034).clamp(20., 44.);
-        (panel - 2. * pad).clamp(0., 720.)
+        (self.panel_width() - 2. * crate::page::side_pad(self.panel_width())).clamp(0., 760.)
+    }
+
+    /// The page's width beside the list of pages, or under it when narrow.
+    fn panel_width(&self) -> f32 {
+        self.width.get() - if self.narrow() { 0. } else { 220. }
     }
 
     /// `.set-pick`: a dropdown of the pages, 46% of the row.
@@ -1424,7 +1430,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(z(9.))
-                    .rounded(z(6.))
+                    .rounded(crate::tokens::r2())
                     .cursor_pointer()
                     .text_size(z(13.))
                     .text_color(if on {
@@ -1433,7 +1439,12 @@ impl SettingsView {
                         theme.muted_foreground
                     })
                     .when(on, |d| d.bg(sel).font_weight(FontWeight::MEDIUM))
-                    .hover(move |d| d.bg(if on { sel } else { hover }).text_color(tx))
+                    .child(crate::motion::glow(
+                        None,
+                        if on { sel } else { hover },
+                        z(6.),
+                    ))
+                    .hover(|d| d.text_color(tx))
                     .child(icon(
                         p.icon,
                         14.,
@@ -1495,7 +1506,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(z(2.))
-                    .rounded(z(6.))
+                    .rounded(crate::tokens::r2())
                     .bg(fill(cx))
                     .text_size(z(13.))
                     .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
@@ -1710,9 +1721,8 @@ impl Render for SettingsView {
         let about = self.page == PageId::About && !searching;
         let menu = self.theme_menu_layer(window, cx);
         let showing_screen = screen.is_some();
-        // `.set-page .set`: `clamp(20px, 3.4cqw, 44px)` at the sides, and it rises in
-        // (`refresh-rise`, 180ms) each time its page (or the search) changes.
-        let pad = (self.width.get() * 0.034).clamp(20., 44.);
+        // It rises in (180ms) each time its page (or the search) changes.
+        let pad = crate::page::side_pad(self.panel_width());
         let rise_key = if searching {
             SharedString::from("settings-rise-search")
         } else {
@@ -1787,16 +1797,16 @@ impl Render for SettingsView {
                         .child(crate::motion::rise(
                             div()
                                 .w_full()
-                                .max_w(z(if about { 1080. } else { 720. }) + z(2. * pad))
-                                .pt(z(26.))
+                                .max_w(z(if about { 1080. } else { 760. }) + z(2. * pad))
+                                .pt(z(crate::page::PAGE_TOP))
                                 .px(z(pad))
-                                .pb(z(60.))
+                                .pb(z(crate::page::PAGE_END))
                                 .flex()
                                 .flex_col()
                                 .child(
-                                    // `.set-title`: 22px, 600.
                                     div()
-                                        .text_size(z(22.))
+                                        .text_size(z(crate::tokens::TEXT_PAGE))
+                                        .line_height(relative(1.3))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(title),
                                 )
@@ -1832,12 +1842,12 @@ fn set_row(
         .min_w(px(0.))
         .flex()
         .flex_col()
-        .child(div().text_size(z(13.5)).child(title.clone()))
+        .child(div().text_size(z(13.)).child(title.clone()))
         .when_some(desc.clone(), |d, desc| {
             d.child(
                 div()
-                    .text_size(z(13.))
-                    .line_height(crate::lang::line_height(1.45))
+                    .text_size(z(12.))
+                    .line_height(crate::lang::line_height(1.5))
                     .text_color(faint(cx))
                     .child(desc),
             )
@@ -1856,8 +1866,8 @@ fn set_row(
         .role(Role::Group)
         .aria_label(title)
         .when_some(desc, |d, desc| d.aria_description(desc))
-        .min_h(z(53. * dens))
-        .py(z(8. * dens))
+        .min_h(z(46. * dens))
+        .py(z(7. * dens))
         .flex()
         .when(stack, |d| d.flex_col().gap(z(8.)))
         .when(!stack, |d| d.items_center().gap(z(20.)))
@@ -1876,17 +1886,17 @@ fn row(title: &'static str, explain: &'static str, cx: &App) -> Stateful<Div> {
         .aria_description(explain)
         .flex()
         .flex_col()
-        .gap(z(10.))
-        .py(z(16.))
+        .gap(z(8.))
+        .py(z(12.))
         .child(
             div()
                 .flex()
                 .flex_col()
-                .child(div().text_size(z(13.5)).child(title))
+                .child(div().text_size(z(13.)).child(title))
                 .child(
                     div()
-                        .text_size(z(13.))
-                        .line_height(relative(1.45))
+                        .text_size(z(12.))
+                        .line_height(relative(1.5))
                         .text_color(faint(cx))
                         .child(explain),
                 ),
@@ -1928,13 +1938,17 @@ fn chip(id: SharedString, label: impl Into<SharedString>, on: bool, cx: &App) ->
         .a11y_toggle(label.clone(), on)
         .px_3()
         .py_1()
-        .rounded_md()
+        .rounded(crate::tokens::r2())
         .border_1()
-        .text_sm()
+        .text_size(rems(0.8125))
         .cursor_pointer()
         .border_color(if on { theme.ring } else { theme.border })
         .when(on, |d| d.bg(theme.secondary))
-        .hover(|d| d.bg(theme.secondary))
+        .child(crate::motion::glow(
+            None,
+            theme.secondary,
+            crate::tokens::r2(),
+        ))
         .child(label)
 }
 
@@ -1946,42 +1960,30 @@ fn small_button(
     enabled: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let label = label.into();
-    let (fill, fill2) = (fill(cx), fill2(cx));
-    div()
-        .id(id.into())
-        .a11y_button(label.clone())
-        .h(z(30.))
-        .px(z(13.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(z(8.))
-        .bg(fill)
-        .text_size(z(13.))
-        .flex_shrink_0()
-        .when(enabled, |d| d.cursor_pointer().hover(move |d| d.bg(fill2)))
-        .when(!enabled, |d| d.opacity(0.45))
-        .child(label)
+    let kind = crate::page::Btn::Plain;
+    crate::page::btn(
+        ElementId::Name(id.into()),
+        label,
+        None,
+        kind,
+        true,
+        enabled,
+        cx,
+    )
 }
 
 /// A quiet button (`.btn.gh`): no fill until hovered.
 fn ghost_button(id: impl Into<SharedString>, label: &'static str, cx: &App) -> Stateful<Div> {
-    let theme = cx.theme().clone();
-    let fill = fill(cx);
-    div()
-        .id(id.into())
-        .a11y_button(label)
-        .h(z(30.))
-        .px(z(13.))
-        .flex()
-        .items_center()
-        .rounded(z(8.))
-        .text_size(z(13.))
-        .text_color(theme.muted_foreground)
-        .cursor_pointer()
-        .hover(move |d| d.bg(fill).text_color(theme.foreground))
-        .child(label)
+    let kind = crate::page::Btn::Ghost;
+    crate::page::btn(
+        ElementId::Name(id.into()),
+        label,
+        None,
+        kind,
+        true,
+        true,
+        cx,
+    )
 }
 
 /// An on/off setting: a switch with its label.
@@ -2032,13 +2034,14 @@ fn stepper_el(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(z(8.))
+            .rounded(crate::tokens::r2())
             .text_size(z(16.))
             .text_color(mu)
             .when(off, |d| d.opacity(0.35))
             .when(!off, |el| {
                 el.cursor_pointer()
-                    .hover(move |s| s.bg(fill2).text_color(tx))
+                    .child(crate::motion::glow(None, fill2, crate::tokens::r2()))
+                    .hover(|d| d.text_color(tx))
                     .on_click(cx.listener(move |this, _, _, cx| on_step(this, d, cx)))
             })
             .child(glyph)
@@ -2050,7 +2053,7 @@ fn stepper_el(
         .h(z(32.))
         .flex()
         .items_center()
-        .rounded(z(8.))
+        .rounded(crate::tokens::r2())
         .bg(fill(cx))
         .text_size(z(13.))
         .child(side(-1, "−", min, cx))
@@ -2088,118 +2091,6 @@ pub(crate) fn mode_hint(m: ChatMode) -> &'static str {
         ChatMode::DontAsk => "Refuses anything that is not already allowed",
         ChatMode::BypassPermissions => "Runs everything without asking",
     }
-}
-
-/// Settings → Appearance → Sidebar (`sidebarStyle`, 2.16): List, Cards or Compact, each with a
-/// small drawing of its rows (`SidebarStyleRow`, `.ss-pick` in side-styles.css).
-pub(super) fn sidebar_style_row(
-    current: crate::chat_places::SidebarStyle,
-    cx: &mut Context<SettingsView>,
-) -> AnyElement {
-    use crate::chat_places::SidebarStyle;
-    let theme = cx.theme().clone();
-    let tx = theme.foreground;
-    let bar = |w: Option<f32>, a: f32| {
-        div()
-            .h(px(3.))
-            .rounded(px(2.))
-            .bg(tx.opacity(a))
-            .map(|d| match w {
-                Some(w) => d.w(relative(w)),
-                None => d.flex_1(),
-            })
-    };
-    let mark = || {
-        div()
-            .flex_none()
-            .size(px(6.))
-            .rounded(px(2.))
-            .bg(tx.opacity(0.3))
-    };
-    let drawing = |style: SidebarStyle| -> Div {
-        let base = div()
-            .h(px(58.))
-            .p(px(6.))
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(theme.border);
-        match style {
-            SidebarStyle::List => base.gap(px(7.)).children((0..4).map(|_| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(mark())
-                    .child(bar(None, 0.22))
-            })),
-            SidebarStyle::Cards => base.gap(px(6.)).children((0..2).map(|_| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .pl(px(4.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .child(mark())
-                            .child(bar(Some(0.8), 0.22)),
-                    )
-                    .child(div().ml(px(10.)).child(bar(Some(0.45), 0.12)))
-            })),
-            SidebarStyle::Compact => base.gap(px(5.)).children((0..6).map(|_| bar(None, 0.22))),
-        }
-    };
-    let options: Vec<AnyElement> = SidebarStyle::ALL
-        .iter()
-        .map(|(style, label)| {
-            let (style, on) = (*style, *style == current);
-            let desc = match style {
-                SidebarStyle::List => "One line per chat",
-                SidebarStyle::Cards => "Title and state, then details",
-                SidebarStyle::Compact => "Short rows for many chats",
-            };
-            div()
-                .id(SharedString::from(format!("side-style-{}", style.as_str())))
-                .role(Role::RadioButton)
-                .aria_label(*label)
-                .aria_description(desc)
-                .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .w(px(112.))
-                .p(px(6.))
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .rounded(px(8.))
-                .cursor_pointer()
-                .text_xs()
-                .text_color(if on {
-                    theme.foreground
-                } else {
-                    theme.muted_foreground
-                })
-                .when(on, |d| {
-                    d.bg(tx.opacity(0.09)).font_weight(FontWeight::SEMIBOLD)
-                })
-                .when(!on, |d| d.hover(|s| s.bg(tx.opacity(0.055))))
-                .tooltip(move |window, cx| crate::tooltip::tip(desc).build(window, cx))
-                .child(drawing(style))
-                .child(*label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.update(cx, move |s| {
-                        s.prefs.insert("sidebarStyle".into(), style.as_str().into());
-                    })
-                }))
-                .into_any_element()
-        })
-        .collect();
-    row("Sidebar", "How chats are listed in the sidebar.", cx)
-        .child(div().flex().gap_2().children(options))
-        .into_any_element()
 }
 
 #[cfg(test)]

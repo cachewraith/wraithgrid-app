@@ -6,6 +6,7 @@
 //! every 10 (battery doubles both): the update check, the server's `minAppVersion` and, signed
 //! in, this user's announcements. Seen ids are kept per user in `announcements-seen.json`.
 
+use crate::tokens::cpx;
 use std::path::PathBuf;
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -67,7 +68,7 @@ pub(super) fn live_row(row: Row, buttons: Vec<AnyElement>, p: &Pal) -> AnyElemen
         .py(z(4.))
         .border_b_1()
         .border_color(p.line)
-        .text_size(z(12.5))
+        .text_size(z(13.))
         .text_color(p.mu)
         .child(
             div()
@@ -263,7 +264,7 @@ impl Shell {
     fn announcement_row(&mut self, narrow: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let a = self.alerts.read().live.important.first().cloned()?;
         let p = pal(cx);
-        let sm = |b: Stateful<Div>| b.h(z(26.)).px(z(10.)).text_size(z(12.)).tab_ring(p.acct);
+        let sm = |b: Stateful<Div>| b.tab_ring(p.acct);
         let mut text = [a.title.clone(), a.body.clone()]
             .into_iter()
             .filter(|t| !t.is_empty());
@@ -361,7 +362,7 @@ impl Shell {
             let row = div()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(cpx(2.))
                 .min_w_0()
                 .pl(z(14.))
                 .pr(z(8.))
@@ -387,11 +388,12 @@ impl Shell {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded(z(8.))
-                                .text_size(z(15.))
+                                .rounded(crate::tokens::r2())
+                                .text_size(z(16.))
                                 .text_color(p.mu)
                                 .cursor_pointer()
-                                .hover(|s| s.bg(p.hover).text_color(p.tx))
+                                .child(crate::motion::glow(None, p.hover, crate::tokens::r2()))
+                                .hover(|d| d.text_color(p.tx))
                                 .tooltip(|window, cx| {
                                     crate::tooltip::tip("Dismiss").build(window, cx)
                                 })
@@ -419,7 +421,7 @@ impl Shell {
                             .a11y_button("Open")
                             .tab_ring(p.acct)
                             .self_start()
-                            .mt(px(2.))
+                            .mt(cpx(2.))
                             .text_size(z(12.))
                             .text_color(p.acct)
                             .underline()
@@ -445,7 +447,7 @@ impl Shell {
             .w(px(w))
             .flex()
             .flex_col()
-            .rounded(z(8.))
+            .rounded(crate::tokens::r2())
             .bg(p.panel)
             .shadow(crate::page::pop_shadow(cx))
             .overflow_hidden()

@@ -2,6 +2,7 @@
 //! `FeedbackDialog.tsx`, `UserAvatar.tsx`): who is signed in, Edit profile (name and photo),
 //! the password, and Send feedback. Every server call runs on a background thread.
 
+use crate::tokens::cpx;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -247,7 +248,7 @@ fn frame(
     cx: &App,
 ) -> Stateful<Div> {
     let theme = cx.theme();
-    let room = (window.viewport_size().height - px(114.)).max(px(160.));
+    let room = (window.viewport_size().height - cpx(114.)).max(cpx(160.));
     div()
         .id(id)
         .a11y_dialog(title)
@@ -258,12 +259,12 @@ fn frame(
         .flex()
         .flex_col()
         .gap(z(14.))
-        .rounded(z(12.))
+        .rounded(crate::tokens::r3())
         .border_1()
         .border_color(theme.border)
         .bg(theme.popover)
         .shadow_lg()
-        .text_size(z(13.5))
+        .text_size(z(13.))
 }
 
 fn header(
@@ -290,10 +291,14 @@ fn header(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(z(6.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.foreground.opacity(0.06)))
-                .children(crate::icons::react("Close", z(16.), theme.muted_foreground))
+                .child(crate::motion::glow(
+                    None,
+                    theme.foreground.opacity(0.06),
+                    z(6.),
+                ))
+                .children(crate::icons::named("Close", z(16.), theme.muted_foreground))
                 .on_click(on_close),
         )
 }
@@ -313,37 +318,20 @@ pub(crate) fn btn(
     enabled: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme().clone();
-    let label = label.into();
-    let (fill, fill2) = (
-        theme.foreground.opacity(0.06),
-        theme.foreground.opacity(0.1),
-    );
-    div()
-        .id(id.into())
-        .a11y_button(label.clone())
-        .h(z(30.))
-        .px(z(13.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_none()
-        .rounded(z(6.))
-        .text_size(z(13.))
-        .map(|d| match kind {
-            Btn::Plain => d.bg(fill),
-            Btn::Primary => d.bg(theme.primary).text_color(theme.primary_foreground),
-            Btn::Ghost => d.text_color(theme.muted_foreground),
-        })
-        .when(enabled, |d| {
-            d.cursor_pointer().hover(move |d| match kind {
-                Btn::Plain => d.bg(fill2),
-                Btn::Primary => d.bg(theme.primary_hover),
-                Btn::Ghost => d.bg(fill).text_color(theme.foreground),
-            })
-        })
-        .when(!enabled, |d| d.opacity(0.45))
-        .child(label)
+    let kind = match kind {
+        Btn::Plain => crate::page::Btn::Plain,
+        Btn::Primary => crate::page::Btn::Primary,
+        Btn::Ghost => crate::page::Btn::Ghost,
+    };
+    crate::page::btn(
+        ElementId::Name(id.into()),
+        label,
+        None,
+        kind,
+        false,
+        enabled,
+        cx,
+    )
 }
 
 fn field_label(text: &'static str, cx: &App) -> Div {
@@ -358,7 +346,7 @@ fn alert(id: &'static str, text: String, cx: &App) -> Stateful<Div> {
         .id(id)
         .role(Role::Alert)
         .aria_label(text.clone())
-        .text_size(z(12.5))
+        .text_size(z(13.))
         .text_color(cx.theme().danger)
         .child(text)
 }
@@ -448,7 +436,10 @@ impl Render for PasswordForm {
                 .flex_col()
                 .gap(z(4.))
                 .child(field_label(label, cx))
-                .child(Input::new(input).disabled(self.busy).aria_label(label))
+                .child(crate::page::soft(
+                    Input::new(input).disabled(self.busy).aria_label(label),
+                    cx,
+                ))
         };
         div()
             .id("password-form")
@@ -864,7 +855,7 @@ impl Render for ProfileDialog {
                         .gap(z(16.))
                         .m(z(-6.))
                         .p(z(6.))
-                        .rounded(z(9.))
+                        .rounded(crate::tokens::r3())
                         .when(uploads && !busy, |d| {
                             d.drag_over::<ExternalPaths>(move |s, _, _, _| {
                                 s.shadow(vec![BoxShadow {
@@ -954,7 +945,10 @@ impl Render for ProfileDialog {
                     .flex_col()
                     .gap(z(4.))
                     .child(field_label("Name", cx))
-                    .child(Input::new(&self.name).disabled(busy).aria_label("Name"))
+                    .child(crate::page::soft(
+                        Input::new(&self.name).disabled(busy).aria_label("Name"),
+                        cx,
+                    ))
                     .when_some(self.error_name.clone(), |d, e| {
                         d.child(alert("name-error", e, cx))
                     }),
@@ -971,7 +965,7 @@ impl Render for ProfileDialog {
                             .px(z(10.))
                             .flex()
                             .items_center()
-                            .rounded(z(6.))
+                            .rounded(crate::tokens::r2())
                             .bg(theme.foreground.opacity(0.04))
                             .text_color(theme.muted_foreground)
                             .child(self.user.email.clone()),
@@ -1011,7 +1005,7 @@ impl Render for ProfileDialog {
                         .when(self.password_done, |d| {
                             d.child(
                                 div()
-                                    .text_size(z(12.5))
+                                    .text_size(z(13.))
                                     .text_color(theme.muted_foreground)
                                     .child("Changed. Your other computers were signed out."),
                             )
@@ -1658,7 +1652,7 @@ impl FeedbackDialog {
                     .items_center()
                     .justify_center()
                     .overflow_hidden()
-                    .rounded(z(4.))
+                    .rounded(crate::tokens::r1())
                     .bg(theme.foreground.opacity(0.06));
                 let thumb = match &f.image {
                     Some(image) => {
@@ -1673,7 +1667,7 @@ impl FeedbackDialog {
                                 cx.notify();
                             }))
                     }
-                    None => thumb.children(crate::icons::react("File", z(14.), fa)),
+                    None => thumb.children(crate::icons::named("File", z(14.), fa)),
                 };
                 div()
                     .min_h(z(40.))
@@ -1698,12 +1692,15 @@ impl FeedbackDialog {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(z(6.))
+                            .rounded(crate::tokens::r2())
                             .when(!busy, |d| {
-                                d.cursor_pointer()
-                                    .hover(|d| d.bg(theme.foreground.opacity(0.06)))
+                                d.cursor_pointer().child(crate::motion::glow(
+                                    None,
+                                    theme.foreground.opacity(0.06),
+                                    z(6.),
+                                ))
                             })
-                            .children(crate::icons::react("Close", z(12.), theme.muted_foreground))
+                            .children(crate::icons::named("Close", z(12.), theme.muted_foreground))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if !this.busy && i < this.files.len() {
                                     this.files.remove(i);
@@ -1736,15 +1733,18 @@ impl FeedbackDialog {
                             .flex_none()
                             .items_center()
                             .gap(z(6.))
-                            .rounded(z(6.))
+                            .rounded(crate::tokens::r2())
                             .text_size(z(13.))
                             .bg(theme.foreground.opacity(0.06))
                             .when(!busy, |d| {
-                                d.cursor_pointer()
-                                    .hover(|d| d.bg(theme.foreground.opacity(0.1)))
+                                d.cursor_pointer().child(crate::motion::glow(
+                                    None,
+                                    theme.foreground.opacity(0.1),
+                                    z(6.),
+                                ))
                             })
                             .when(busy, |d| d.opacity(0.45))
-                            .children(crate::icons::react("Paperclip", z(13.), theme.foreground))
+                            .children(crate::icons::named("Paperclip", z(13.), theme.foreground))
                             .child("Attach files")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if !this.busy {
@@ -1780,7 +1780,7 @@ impl FeedbackDialog {
     fn stars(&self, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let fa = theme.muted_foreground.opacity(0.72);
-        let star = crate::icons_svg::react_icon("Star").unwrap_or_default();
+        let star = crate::icons_svg::icon_body("Star").unwrap_or_default();
         let filled = star.replace("<path ", "<path fill=\"#000\" ");
         let busy = self.busy;
         div()
@@ -1848,6 +1848,7 @@ impl FeedbackDialog {
                         .id("fb-viewer")
                         .a11y_dialog("Image viewer")
                         .occlude()
+                        .cursor_pointer()
                         .w(size.width)
                         .h(size.height)
                         .bg(hsla(0., 0., 0., 0.85))
@@ -1868,7 +1869,7 @@ impl FeedbackDialog {
                         )
                         .child(
                             div()
-                                .text_sm()
+                                .text_size(rems(0.8125))
                                 .text_color(theme.muted_foreground)
                                 .child(format!(
                                     "Image {} of {} · ← → · Esc closes",
@@ -1976,7 +1977,7 @@ impl Render for FeedbackDialog {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(z(5.))
+                .rounded(crate::tokens::r1())
                 .cursor_pointer()
                 .text_size(z(13.))
                 .when(on, |d| d.bg(fill2).font_weight(FontWeight::MEDIUM))
@@ -2013,7 +2014,7 @@ impl Render for FeedbackDialog {
                     .p(z(2.))
                     .flex()
                     .gap(z(2.))
-                    .rounded(z(7.))
+                    .rounded(crate::tokens::r2())
                     .bg(fill)
                     .children(seg),
             )
@@ -2023,7 +2024,10 @@ impl Render for FeedbackDialog {
                     .flex_col()
                     .gap(z(4.))
                     .child(field_label("Summary", cx))
-                    .child(Input::new(&self.title).disabled(busy).aria_label("Summary"))
+                    .child(crate::page::soft(
+                        Input::new(&self.title).disabled(busy).aria_label("Summary"),
+                        cx,
+                    ))
                     .when_some(self.error_title.clone(), |d, e| {
                         d.child(alert("fb-title-error", e, cx))
                     }),
@@ -2110,7 +2114,7 @@ impl Render for FeedbackDialog {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(z(10.))
+                        .rounded(crate::tokens::r3())
                         .bg(theme.popover.opacity(0.94))
                         .border_1()
                         .border_color(theme.muted_foreground.opacity(0.72))

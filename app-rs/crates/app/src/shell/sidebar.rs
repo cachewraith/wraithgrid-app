@@ -6,6 +6,7 @@
 //! `ProjectIconPicker`), provider marks (`ProviderLogo`, `AccountIcon`) and the menus
 //! (`ContextMenu`). Icon sets are bundled (`assets/`), never read from config or the network.
 
+use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -24,6 +25,7 @@ use wraithgrid_core::types::{
 
 use super::icons::{glyph, hex, svg_image, z, Glyph};
 use super::menu::MenuItem;
+use super::top_bar::UtilAct;
 use super::{pane_label, Shell};
 use crate::a11y::A11y as _;
 use crate::team_section::team_pane_ids;
@@ -31,19 +33,25 @@ use crate::team_section::team_pane_ids;
 mod cards;
 mod chats;
 pub(super) use chats::UNDO_MS;
+mod rail;
 mod reorder;
+mod status;
 
 /// Below this window width (CSS px, so zoom counts) the sidebar folds to its rail.
 const NARROW_PX: f32 = 900.0;
-const RAIL_W: f32 = 52.0;
 const DEFAULT_ICON: &str = "ms:folder";
 /// Enough icons to browse; typing finds the rest.
 const PICKER_MAX: usize = 140;
 /// The icon picker's grid columns (`.pip-grid`).
 const PICKER_COLS: usize = 7;
 
-/// `--side-t`: the fold's width and its content's fade (sidebar.css).
-const SIDE_T: u64 = 120;
+/// The list's fold: its width, its fade and its slide.
+const SIDE_T: u64 = crate::tokens::MID;
+/// How far the list slides as it fades (CSS px).
+const SLIDE_PX: f32 = 12.;
+/// The list over the panes in a narrow window: this wide, and this much of the window left.
+const DRAWER_W: f32 = 280.;
+const DRAWER_REST: f32 = 96.;
 
 /// How far a fold has gone (0..1, linear); 1 at once with motion off or reduced.
 fn slide_x(at: std::time::Instant) -> f32 {
@@ -149,9 +157,9 @@ pub(super) enum Act {
     Move(String, usize),
     Delete(String),
     Accounts,
-    Usage,
-    Running,
     Settings,
+    /// Mods, MCP servers, Keyboard shortcuts.
+    Util(UtilAct),
     /// The Wraithgrid account's rows (`account.rs`).
     Cloud(super::account::CloudAct),
 }
@@ -186,10 +194,8 @@ pub(super) struct Pal {
     pub panel: Hsla,
     pub side: Hsla,
     pub bg: Hsla,
-    /// The accent fill of a primary button, its hover, and the text on it.
-    pub acc_fill: Hsla,
-    pub acc_fill_hover: Hsla,
-    pub on_acc: Hsla,
+    /// What the shell's buttons are drawn with.
+    pub btn: crate::page::Inks,
 }
 
 /// A sidebar row's hover and current fills, as alphas of the text colour: 5.5% / 9%, or in
@@ -221,15 +227,13 @@ pub(super) fn pal(cx: &App) -> Pal {
         panel: t.popover,
         side: t.sidebar,
         bg: t.background,
-        acc_fill: t.primary,
-        acc_fill_hover: t.primary_hover,
-        on_acc: t.primary_foreground,
+        btn: crate::page::inks(cx),
     }
 }
 
 // ---- Icons ------------------------------------------------------------------------------
 
-struct SvgIcon {
+pub(crate) struct SvgIcon {
     body: String,
     width: f64,
     height: f64,
@@ -244,7 +248,7 @@ fn svg_icon(i: &serde_json::Value, width: f64, height: f64) -> Option<SvgIcon> {
 }
 
 /// Iconify-style sets as `set:name` → icon.
-fn parse_icons(json: &str) -> HashMap<String, SvgIcon> {
+pub(crate) fn parse_icons(json: &str) -> HashMap<String, SvgIcon> {
     let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
     let mut out = HashMap::new();
     for (set, s) in v.as_object().into_iter().flatten() {
@@ -260,10 +264,23 @@ fn parse_icons(json: &str) -> HashMap<String, SvgIcon> {
 }
 
 /// The bundled sets (#80): `dev` devicon logos, `ms` Material Symbols, `mit` Material Icon
-/// Theme (MIT, its `folder-*` icons left out as the picker hides them).
+/// Theme (MIT, its `folder-*` icons are the Files tab's, `file_icons.rs`).
 fn project_icons() -> &'static HashMap<String, SvgIcon> {
     static ICONS: OnceLock<HashMap<String, SvgIcon>> = OnceLock::new();
     ICONS.get_or_init(|| parse_icons(include_str!("../../assets/project-icons.json")))
+}
+
+/// A Material Icon Theme file icon by its name ("rust").
+pub(crate) fn mit_icon(name: &str) -> Option<&'static SvgIcon> {
+    project_icons().get(&format!("mit:{name}"))
+}
+
+/// An icon in its own colours at `size` CSS px; `ink` for the parts without one.
+pub(crate) fn svg_icon_img(icon: &SvgIcon, ink: Hsla, size: f32) -> AnyElement {
+    img(svg_image(svg_sized(icon, ink, size)))
+        .size(z(size))
+        .flex_none()
+        .into_any_element()
 }
 
 /// Offline provider marks (`provider-logos.json`, docs/PROVIDER-LOGOS.md).
@@ -319,10 +336,7 @@ fn svg_sized(icon: &SvgIcon, color: Hsla, size: f32) -> String {
 /// when it has none or an unknown one.
 pub(super) fn project_icon(id: &str, size: f32, color: Hsla) -> AnyElement {
     match chosen_icon(id) {
-        Some(icon) => img(svg_image(svg_sized(icon, color, size)))
-            .size(z(size))
-            .flex_none()
-            .into_any_element(),
+        Some(icon) => svg_icon_img(icon, color, size),
         None => glyph(Glyph::Folder, size, color, color).into_any_element(),
     }
 }
@@ -361,6 +375,19 @@ pub(super) fn provider_logo(cli: &str, name: &str, size: f32, p: &Pal) -> AnyEle
         Some(logo) => img(svg_image(svg_of(logo, p.tx)))
             .size(z(size))
             .flex_none()
+            .into_any_element(),
+        None => initial(name, size, p).into_any_element(),
+    }
+}
+
+/// [`provider_logo`] in grey, for a chat at rest: colour is for one at work.
+fn quiet_logo(cli: &str, name: &str, size: f32, p: &Pal) -> AnyElement {
+    match provider_logos().get(cli) {
+        Some(logo) => img(svg_image(svg_of(logo, p.tx)))
+            .size(z(size))
+            .flex_none()
+            .grayscale(true)
+            .opacity(0.75)
             .into_any_element(),
         None => initial(name, size, p).into_any_element(),
     }
@@ -486,7 +513,7 @@ fn turning(
 }
 
 /// `provider_logo` turning while its chat works.
-fn turning_logo(cli: &str, name: &str, size: f32, p: &Pal, cx: &App) -> AnyElement {
+pub(super) fn turning_logo(cli: &str, name: &str, size: f32, p: &Pal, cx: &App) -> AnyElement {
     provider_logos()
         .get(cli)
         .and_then(|logo| turning(Some(logo), size, 32., p.tx, cx))
@@ -533,24 +560,9 @@ pub(super) fn chord(parts: &[&str]) -> String {
     parts.join(if mac { "" } else { "+" })
 }
 
-/// `bindingHint`: a rebindable shortcut as its keys.
+/// A rebindable shortcut as its keys.
 pub(super) fn binding_hint(b: &Binding) -> String {
-    let key = match b.code.as_str() {
-        "Slash" => "/".to_string(),
-        code => code
-            .trim_start_matches("Key")
-            .trim_start_matches("Digit")
-            .to_string(),
-    };
-    let mut parts = vec!["mod"];
-    if b.shift {
-        parts.push("shift");
-    }
-    if b.alt {
-        parts.push("alt");
-    }
-    parts.push(&key);
-    chord(&parts)
+    wraithgrid_core::shortcuts::binding_hint(b, cfg!(target_os = "macos"))
 }
 
 // ---- Small pure helpers -----------------------------------------------------------------
@@ -923,6 +935,14 @@ impl Shell {
             kept.push(id.into());
         }
         self.update(cx, |c| c.settings.sidebar_open_projects = kept);
+        if open {
+            // Its cards name their branch: read now, not at the next round.
+            let mut new = self.sidebar_folders();
+            new.retain(|f| !self.git_heads.contains_key(f));
+            if !new.is_empty() {
+                self.read_git(new, cx);
+            }
+        }
     }
 
     fn side_new_chat(&mut self, ws: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -962,11 +982,9 @@ impl Shell {
             .sidebar
             .drag_width
             .unwrap_or(self.config().settings.sidebar_width as f32);
-        // Folding slides the edge (`.side.moving`): closing shows the rail at once in the
-        // shrinking width; opening shows the full sidebar at its full width, revealed by the
-        // growing edge instead of reflowing. Either way the new content fades in
-        // (`side-fade`), the header aside. With motion off or reduced it is instant.
-        let target = if collapsed { RAIL_W } else { width };
+        // Folding moves the edge while the list, kept at its full width, fades and slides 12px
+        // under it; what is beside it never reflows twice. With motion off it is instant.
+        let target = if collapsed { 0. } else { width };
         let toggled = self
             .sidebar
             .was_collapsed
@@ -975,44 +993,43 @@ impl Shell {
         if toggled && !narrow && crate::motion::ms(SIDE_T).is_some() {
             let from = match self.sidebar.slide {
                 Some((at, a, b)) => a + (b - a) * slide_t(at),
-                None => {
-                    if collapsed {
-                        width
-                    } else {
-                        RAIL_W
-                    }
-                }
+                None => width - target,
             };
             self.sidebar.slide = Some((std::time::Instant::now(), from, target));
         }
         let sliding = self.sidebar.slide.and_then(|(at, a, b)| {
             let t = slide_t(at);
-            (t < 1.).then(|| {
-                (
-                    a + (b - a) * t,
-                    (crate::motion::css_ease_out())(slide_x(at)),
-                )
-            })
+            (t < 1.).then_some(a + (b - a) * t)
         });
         if sliding.is_none() {
             self.sidebar.slide = None;
         }
-        let panel = match sliding {
-            Some((w, fade)) => {
+        let list_w = sliding.unwrap_or(target);
+        let list = (list_w > 0.).then(|| {
+            if sliding.is_some() {
                 window.request_animation_frame();
-                div()
-                    .h_full()
-                    .w(z(w))
-                    .overflow_hidden()
-                    .child(self.side_panel(collapsed, width, narrow, fade, window, cx))
-                    .into_any_element()
             }
-            None => self
-                .side_panel(collapsed, width, narrow, 1., window, cx)
-                .into_any_element(),
-        };
-        let drawer = (narrow && self.sidebar.drawer)
-            .then(|| self.side_panel(false, width, narrow, 1., window, cx));
+            let shown = (list_w / width.max(1.)).clamp(0., 1.);
+            div()
+                .relative()
+                .flex_none()
+                .h_full()
+                .w(z(list_w))
+                .overflow_hidden()
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(z(-SLIDE_PX * (1. - shown)))
+                        .opacity(shown)
+                        .child(self.side_list(width, cx)),
+                )
+        });
+        let drawer_w = DRAWER_W.min(f32::from(viewport.width) / zoom - DRAWER_REST);
+        let drawer = (narrow && self.sidebar.drawer).then(|| self.side_list(drawer_w, cx));
+        let listed = !collapsed || drawer.is_some();
+        let rail = self.rail(narrow, listed, window, cx);
         let menu = self.side_menu_layer(viewport, window, cx);
         let chat_menu = self.chat_menu_layer(viewport, window, cx);
         let undo = self.undo_layer(viewport, window, cx);
@@ -1027,9 +1044,11 @@ impl Shell {
             .relative()
             .h_full()
             .flex_shrink_0()
+            .flex()
             .on_drag_move(
                 cx.listener(move |this, e: &DragMoveEvent<SideResize>, _, cx| {
-                    let w = f32::from(e.event.position.x - e.bounds.left()) / zoom;
+                    let w = f32::from(e.event.position.x - e.bounds.left()) / zoom
+                        - crate::tokens::RAIL;
                     this.sidebar.drag_width = Some(
                         w.clamp(SIDEBAR_WIDTH_MIN as f32, SIDEBAR_WIDTH_MAX as f32)
                             .round(),
@@ -1037,7 +1056,8 @@ impl Shell {
                     cx.notify();
                 }),
             )
-            .child(panel)
+            .child(rail)
+            .children(list)
             .when(!collapsed, |d| {
                 let commit = |this: &mut Shell, cx: &mut Context<Shell>| {
                     if let Some(w) = this.sidebar.drag_width.take() {
@@ -1050,14 +1070,11 @@ impl Shell {
                         .group("side-resize")
                         .role(Role::Splitter)
                         .aria_label("Resize sidebar")
-                        // The gap between the sidebar and main cards is the handle (#88), with
-                        // 4px more on each side: a 14px hit area (`.side-resize::before`, #232).
+                        // On the sheet's edge (#88): a 14px hit area, a hairline when hovered.
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .right(z(
-                            -super::PANEL_GAP - (super::RESIZE_HIT - super::PANEL_GAP) / 2.
-                        ))
+                        .right(z(-super::RESIZE_HIT / 2.))
                         .w(z(super::RESIZE_HIT))
                         .cursor(CursorStyle::ResizeLeftRight)
                         .tooltip(|window, cx| {
@@ -1067,14 +1084,13 @@ impl Shell {
                         .child(
                             div()
                                 .absolute()
-                                .top(px(18.))
-                                .bottom(px(18.))
+                                .top(cpx(18.))
+                                .bottom(cpx(18.))
                                 .left(z(super::RESIZE_HIT / 2. - 1.))
-                                .w(px(2.))
-                                .rounded(px(1.))
-                                .bg(p.acc)
-                                .opacity(if dragging { 0.6 } else { 0. })
-                                .group_hover("side-resize", |s| s.opacity(0.6)),
+                                .w(px(1.))
+                                .bg(p.acct)
+                                .opacity(if dragging { 1. } else { 0. })
+                                .group_hover("side-resize", |s| s.opacity(1.)),
                         )
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1099,37 +1115,54 @@ impl Shell {
                 )
             })
             .when_some(drawer, |d, drawer| {
+                // Beside the rail, which stays clickable.
+                let rail = z(crate::tokens::RAIL).to_pixels(window.rem_size());
+                let bottom = if self.status_line_on() {
+                    crate::tokens::STATUS
+                } else {
+                    super::PANEL_GAP
+                };
+                let height = viewport.height - px(top) - px(bottom * zoom);
+                let sheet = div()
+                    .id("side-drawer")
+                    .occlude()
+                    .absolute()
+                    .top_0()
+                    .h(height)
+                    .pl(z(4.))
+                    .bg(p.side)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(drawer);
+                let ease = crate::motion::ui_ease;
                 d.child(
                     deferred(
-                        anchored().position(point(px(0.), px(0.))).child(
-                            div()
-                                .id("side-drawer-scrim")
-                                .occlude()
-                                .w(viewport.width)
-                                .h(viewport.height)
-                                .bg(hsla(0., 0., 0., 0.3))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.sidebar.drawer = false;
-                                        cx.notify();
-                                    }),
-                                )
-                                .child(
-                                    div()
-                                        .id("side-drawer")
-                                        .occlude()
-                                        .absolute()
-                                        .left_0()
-                                        .top(px(top))
-                                        .h(viewport.height - px(top))
-                                        .shadow_lg()
-                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                            cx.stop_propagation()
-                                        })
-                                        .child(drawer),
-                                ),
-                        ),
+                        anchored()
+                            .position(point(rail, px(top)))
+                            .child(crate::motion::animate(
+                                div()
+                                    .id("side-drawer-scrim")
+                                    .occlude()
+                                    .w(viewport.width - rail)
+                                    .h(height)
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.sidebar.drawer = false;
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child(crate::motion::animate(
+                                        sheet,
+                                        "side-drawer-in",
+                                        SIDE_T,
+                                        ease(),
+                                        |d, t| d.left(z(-SLIDE_PX * (1. - t))).opacity(t),
+                                    )),
+                                "side-drawer-scrim-in",
+                                SIDE_T,
+                                ease(),
+                                |d, t| d.bg(hsla(0., 0., 0., 0.4 * t)),
+                            )),
                     )
                     .with_priority(1),
                 )
@@ -1143,99 +1176,23 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The sidebar itself: full, or the icon rail. `fade`: everything under the header at
-    /// this opacity (`side-fade` while it folds).
-    fn side_panel(
-        &mut self,
-        collapsed: bool,
-        width: f32,
-        narrow: bool,
-        fade: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// The list beside the rail: Search and New chat, then the pinned chats and the projects.
+    fn side_list(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
         let p = pal(cx);
-        let toggle_label = if collapsed {
-            "Expand sidebar"
-        } else {
-            "Collapse sidebar"
-        };
-        // `.side-hd` (parts.css): 52px, the name at 14px.
-        let header = div()
-            .h(z(52.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .when(collapsed, |d| d.justify_center())
-            .when(!collapsed, |d| {
-                d.pl(z(14.)).pr(z(8.)).child(
-                    div()
-                        .flex_1()
-                        .text_size(z(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Wraithgrid"),
-                )
-            })
-            .child(
-                icon_btn(
-                    "side-toggle",
-                    Glyph::Sidebar,
-                    toggle_label.into(),
-                    false,
-                    &p,
-                )
-                .size(z(28.))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_sidebar(narrow, cx))),
-            );
-        // The sidebar sits on the window itself (refresh.css): no fill, no card. The drawer of
-        // a narrow window is the exception and keeps the sidebar colour.
-        let base = div()
+        // Without the status line an update shows here.
+        let update = (!self.status_line_on())
+            .then(|| self.side_update(cx))
+            .flatten();
+        div()
             .h_full()
-            .w(z(if collapsed { RAIL_W } else { width }))
+            .w(z(width))
             .flex()
             .flex_col()
-            .when(self.sidebar.drawer && narrow && !collapsed, |d| {
-                d.bg(p.side).rounded(z(super::PANEL_R))
-            })
-            .overflow_hidden()
             .text_color(p.tx)
-            .text_size(z(13.))
-            .child(header);
-        if collapsed {
-            return base.child(self.side_rail(cx).opacity(fade)).child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .justify_center()
-                    .py(z(10.))
-                    .opacity(fade)
-                    .child(self.account_switcher(true, width, window, cx)),
-            );
-        }
-        let prefs = &self.config().settings.prefs;
-        let usage_card = prefs
-            .get("showUsageCard")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
-        let status_bar = wraithgrid_core::prefs::flag(prefs, "statusBar");
-        // Nav, then the projects (the part that scrolls), then at the bottom the usage block
-        // and the account footer (`.side-ft`); updates show there as quiet text unless the
-        // status bar is on.
-        base.child(self.side_nav(cx).opacity(fade))
-            .child(self.side_projects(cx).opacity(fade))
-            .when(usage_card, |d| d.child(self.side_usage(cx).opacity(fade)))
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(z(6.))
-                    .p(z(8.))
-                    .opacity(fade)
-                    .when(!status_bar, |d| d.children(self.side_update(cx)))
-                    .child(self.account_switcher(false, width, window, cx))
-                    .when(status_bar, |d| d.child(self.side_meta(cx))),
-            )
+            .text_size(z(crate::tokens::TEXT_UI))
+            .child(self.list_head(cx))
+            .child(self.side_projects(cx))
+            .children(update.map(|u| div().flex_none().py(z(4.)).child(u)))
     }
 
     pub(super) fn hints(&self) -> (String, String) {
@@ -1247,345 +1204,6 @@ impl Shell {
                 .unwrap_or_default()
         };
         (hint(ShortcutId::NewPane), hint(ShortcutId::Palette))
-    }
-
-    /// New chat, Search, Scheduled and Running (`.side-nav`).
-    fn side_nav(&mut self, cx: &mut Context<Self>) -> Div {
-        let p = pal(cx);
-        let (new_hint, search_hint) = self.hints();
-        let scheduled = self.side_view() == "scheduled";
-        let running_on = self.side_view() == "running";
-        let running = self.running_count(cx);
-        let lane = self.side_lane(cx);
-        let (hover_a, on_a) = row_fills(lane);
-        let row = |id: &'static str,
-                   g: Glyph,
-                   label: &'static str,
-                   kbd: Option<String>,
-                   tip: String,
-                   on: bool,
-                   first: bool| {
-            let group = SharedString::from(id);
-            // `.side-nav .nav-row`: 30px (32px in the lane layout), muted until hovered or
-            // current; New chat is bright.
-            let color = if on || first { p.tx } else { p.mu };
-            div()
-                .id(id)
-                .tab_ring(p.acct)
-                .a11y_toggle(label, on)
-                .group(group.clone())
-                .h(z(if lane { 32. } else { 30. }))
-                .px(z(10.))
-                .flex()
-                .items_center()
-                .gap(z(10.))
-                .rounded(z(if lane { 7. } else { 6. }))
-                .text_size(z(13.))
-                .text_color(color)
-                .cursor_pointer()
-                .when(on, |d| d.bg(p.tx.opacity(on_a)))
-                .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
-                .map(|d| {
-                    if on {
-                        d
-                    } else {
-                        crate::motion::hover_fill(d, id, None, p.tx.opacity(hover_a))
-                    }
-                })
-                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-                .child(glyph(g, 16., color, p.side))
-                .child(div().flex_1().whitespace_nowrap().child(label))
-                .when_some(kbd, |d, k| {
-                    d.child(
-                        kbd_el(k, &p, cx)
-                            .opacity(0.)
-                            .group_hover(group, |s| s.opacity(1.)),
-                    )
-                })
-        };
-        div()
-            .flex_none()
-            .px(z(8.))
-            .pt(z(2.))
-            .pb(z(8.))
-            .flex()
-            .flex_col()
-            .gap(px(1.))
-            .child(
-                row(
-                    "side-new-chat",
-                    Glyph::Compose,
-                    "New chat",
-                    Some(new_hint.clone()),
-                    format!("New chat ({new_hint})"),
-                    false,
-                    true,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_new_pane(window, cx))),
-            )
-            .child(
-                row(
-                    "side-search",
-                    Glyph::Search,
-                    "Search",
-                    Some(search_hint.clone()),
-                    format!("Search ({search_hint})"),
-                    false,
-                    false,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_palette(window, cx))),
-            )
-            .child(
-                row(
-                    "side-scheduled",
-                    Glyph::Clock,
-                    "Scheduled",
-                    None,
-                    "Scheduled chats".into(),
-                    scheduled,
-                    false,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_scheduled(window, cx))),
-            )
-            .child(
-                // The Running page (2.16), with its count muted at the end.
-                row(
-                    "side-running",
-                    Glyph::Activity,
-                    "Running",
-                    None,
-                    "What runs in the background, with Stop".into(),
-                    running_on,
-                    false,
-                )
-                .when(running > 0, |d| {
-                    d.child(
-                        div()
-                            .flex_none()
-                            .text_size(z(12.))
-                            .text_color(p.fa)
-                            .child(running.to_string()),
-                    )
-                })
-                .on_click(cx.listener(|this, _, window, cx| this.open_running(window, cx))),
-            )
-    }
-
-    /// The Usage block (`SidebarUsage`): the account of the chat under the pointer, else of
-    /// the focused one, else the one new chats use; a line per window with its reset, and
-    /// where auto-switch (#61) would go. Follows Usage shows and Switch order. Opens Usage.
-    fn side_usage(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
-        use wraithgrid_usage::format::{
-            session_limit_label, shown_pct, side_account, SessionLimit,
-        };
-        let p = pal(cx);
-        let c = self.config();
-        let on = self.side_view() == "usage";
-        // A chat's account, when the pane exists, runs an account (not a shell) and it is known.
-        let of = |pane: Option<&str>| -> Option<&str> {
-            let pane = c
-                .workspaces
-                .iter()
-                .flat_map(|w| &w.panes)
-                .find(|x| Some(x.id.as_str()) == pane)?;
-            let id = pane.account_id.as_deref().filter(|_| !pane.shell)?;
-            c.account(id).map(|a| a.id.as_str())
-        };
-        let default = c
-            .settings
-            .default_account_id
-            .as_deref()
-            .or(c.accounts.first().map(|a| a.id.as_str()));
-        let (id, from) = side_account(
-            of(self.hover_pane.as_deref()),
-            of(self.focused.as_deref()),
-            default,
-        );
-        let account = id.and_then(|id| c.account(id)).cloned();
-        let left = wraithgrid_core::prefs::text(&c.settings.prefs, "usageShows") == "left";
-        let now = wraithgrid_usage::now_ms();
-        let lim = account.as_ref().and_then(|a| self.limits.get(&a.id));
-        let five = wraithgrid_usage::model::live_window(lim.and_then(|l| l.five_hour), now);
-        let week = wraithgrid_usage::model::live_window(lim.and_then(|l| l.seven_day), now);
-        let at = c.settings.auto_switch_at;
-        let order = self.switch_order();
-        let next = account
-            .as_ref()
-            .filter(|_| c.settings.auto_switch_mode != AutoSwitchMode::Off)
-            .and_then(|a| {
-                let accounts = self.usage_accounts();
-                let from = accounts.iter().find(|u| u.id == a.id)?.clone();
-                wraithgrid_usage::next_account_in(
-                    &accounts,
-                    &from,
-                    &self.limits.read(),
-                    now,
-                    at,
-                    order,
-                )
-                .map(|n| n.name.clone())
-            });
-        let reports = account
-            .as_ref()
-            .is_some_and(|a| a.cli.spec().reports_limits);
-        let named = c
-            .accounts
-            .iter()
-            .filter(|a| a.cli.spec().reports_limits)
-            .count()
-            > 1;
-        let shown = five.or(week);
-        let tip = session_limit_label(
-            &SessionLimit {
-                account: account.as_ref().map(|a| a.name.as_str()),
-                named,
-                from,
-                week: five.is_none() && week.is_some(),
-                pct: shown.map(|w| (w.utilization * 100.0).round() as i64),
-            },
-            left,
-        );
-        let line = |name: &'static str, w: wraithgrid_usage::model::UsageWindow| {
-            let pct = (w.utilization * 100.0).round() as i64;
-            let (bar, text) = if pct >= 95 {
-                (p.err, p.err)
-            } else if pct >= 80 {
-                (p.warn, p.warn)
-            } else {
-                (p.mu, p.tx)
-            };
-            // Settings → Usage shows: the bar and number are what is left, the mark where that
-            // runs low.
-            let shown = shown_pct(pct, left);
-            let mark = shown_pct(at, left);
-            // `.su-win` (refresh.css): the UI font at 12px, the numbers tabular.
-            div()
-                .h(z(20.))
-                .flex()
-                .items_center()
-                .gap(z(8.))
-                .text_size(z(12.))
-                .text_color(p.fa)
-                .child(div().w(z(34.)).flex_none().child(name))
-                .child(
-                    div()
-                        .flex_1()
-                        .relative()
-                        .h(z(3.))
-                        .rounded(z(2.))
-                        .bg(p.line2)
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .bottom_0()
-                                .left_0()
-                                .w(relative(shown.clamp(0, 100) as f32 / 100.0))
-                                .rounded(z(2.))
-                                .bg(bar),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .top(z(-2.))
-                                .left(relative(mark.clamp(0, 100) as f32 / 100.0))
-                                .w(px(1.))
-                                .h(z(7.))
-                                .bg(p.fa)
-                                .opacity(0.6),
-                        ),
-                )
-                .child(
-                    div()
-                        .w(z(34.))
-                        .flex_none()
-                        .text_right()
-                        .text_color(text)
-                        .child(format!("{shown}%")),
-                )
-                .child(
-                    div()
-                        .w(z(46.))
-                        .flex_none()
-                        .text_right()
-                        .child(reset_label(w.resets_at, now)),
-                )
-        };
-        let foot = |d: Div| d.mt(z(6.)).text_size(z(12.)).text_color(p.fa);
-        // `.side-use` (refresh.css): a soft rounded block above the account footer, no rule.
-        div()
-            .id("side-usage")
-            .tab_ring(p.acct)
-            .group("side-usage")
-            .a11y_button("Usage")
-            .flex_none()
-            .flex()
-            .flex_col()
-            .mx(z(8.))
-            .px(z(10.))
-            .py(z(9.))
-            .rounded(z(8.))
-            .text_color(p.mu)
-            .cursor_pointer()
-            .when(on, |d| d.bg(p.tx.opacity(0.055)))
-            .hover(|s| s.bg(p.tx.opacity(0.055)))
-            .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-            .on_click(cx.listener(|this, _, window, cx| this.open_usage(window, cx)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(z(6.))
-                    .mb(z(8.))
-                    .text_size(z(12.))
-                    .child(match &account {
-                        Some(a) => provider_logo(a.cli.as_str(), &a.name, 12., &p),
-                        None => glyph(Glyph::Gauge, 14., p.mu, p.side).into_any_element(),
-                    })
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(account.as_ref().map_or("Usage".into(), |a| a.name.clone())),
-                    )
-                    .child(
-                        div()
-                            .ml_auto()
-                            .opacity(0.)
-                            .group_hover("side-usage", |s| s.opacity(1.))
-                            .child(glyph(Glyph::ChevronRight, 14., p.fa, p.side)),
-                    ),
-            )
-            .when_some(five, |d, w| d.child(line("5h", w)))
-            .when_some(week, |d, w| d.child(line("week", w)))
-            .when(five.is_none() && week.is_none(), |d| {
-                d.child(foot(div()).child(if account.is_some() && !reports {
-                    "no limits from this agent"
-                } else {
-                    "no limits yet"
-                }))
-            })
-            .when_some(
-                next.filter(|_| five.is_some() || week.is_some()),
-                |d, name| {
-                    d.child(
-                        foot(div())
-                            .flex()
-                            .gap(z(4.))
-                            .child(format!(
-                                "at {}%{} switches to",
-                                shown_pct(at, left),
-                                if left { " left" } else { "" }
-                            ))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(p.mu)
-                                    .child(name),
-                            ),
-                    )
-                },
-            )
     }
 
     /// The Projects list: the only part that scrolls (#67).
@@ -1605,24 +1223,22 @@ impl Shell {
             .min_h(px(0.))
             .overflow_y_scroll()
             .track_scroll(&self.sidebar.reorder.list_scroll)
-            .px(z(8.))
-            .py(z(10.))
+            .pr(z(8.))
+            .pb(z(10.))
             .flex()
             .flex_col()
             .children(pins)
             .child(
-                // `.side .sec-hd`: 26px, the label muted, + at the end.
+                // The section's head: the label faint, + at the end.
                 div()
-                    .h(z(26.))
+                    .h(z(28.))
                     .mb(px(1.))
                     .flex()
                     .items_center()
                     .justify_between()
                     .pl(z(8.))
                     .pr(z(4.))
-                    // `.sec-hd`: 12px, 500, faint (muted in the lane layout).
-                    .text_size(z(12.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(z(crate::tokens::TEXT_META))
                     .text_color(if lane { p.mu } else { p.fa })
                     .child("Projects")
                     .child(
@@ -1630,13 +1246,17 @@ impl Shell {
                             .id("side-new-project")
                             .tab_ring(p.acct)
                             .a11y_button("New project")
-                            .size(z(24.))
+                            .size(z(22.))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(z(6.))
+                            .rounded(crate::tokens::r2())
                             .cursor_pointer()
-                            .hover(|s| s.bg(p.tx.opacity(0.055)))
+                            .child(crate::motion::glow(
+                                None,
+                                p.tx.opacity(0.055),
+                                crate::tokens::r2(),
+                            ))
                             .tooltip(|window, cx| {
                                 crate::tooltip::tip("New project").build(window, cx)
                             })
@@ -1690,14 +1310,8 @@ impl Shell {
             "in background"
         };
         let count = chat_count(w);
-        // Cards also count the project's pull requests (#266).
-        let cards = crate::chat_places::SidebarStyle::of(&c.settings.prefs)
-            == crate::chat_places::SidebarStyle::Cards;
-        // A narrow sidebar keeps the plain count, so the name has room.
-        let width = self.sidebar.drag_width;
-        let roomy = width.unwrap_or(c.settings.sidebar_width as f32) >= 220.;
-        let cards = cards && roomy;
-        let prs = if cards { self.project_prs(w) } else { 0 };
+        // Also the project's pull requests (#266).
+        let prs = self.project_prs(w);
         let count = match prs {
             0 => count,
             _ => format!(
@@ -1705,7 +1319,7 @@ impl Shell {
                 plural(prs, "pull request", "pull requests")
             ),
         };
-        let (dy, held) = self.sidebar.reorder.offset(false, &w.id);
+        let (dy, held) = self.sidebar.reorder.offset(&w.id);
         let manual = self.manual_order();
         let row_focus = self
             .sidebar
@@ -1758,10 +1372,9 @@ impl Shell {
         // Renaming (`Sidebar.tsx`): the whole block is one `.ws-row.on` with the name field,
         // its chats hidden until the name is saved or Esc.
         let renaming_now = renaming.is_some();
-        // `.ws-row`: 33px, 32px in the lane layout (where the current one is 11%).
-        let lane = self.side_lane(cx);
-        let ws_h = if lane { 32. } else { 33. };
-        let on_a = row_fills(lane).1;
+        let ws_h = crate::tokens::ROW * crate::theme::density(cx);
+        let r2 = crate::tokens::radius(crate::tokens::R2);
+        let on_a = row_fills(self.side_lane(cx)).1;
         let head = match renaming {
             Some(input) => div()
                 .id(SharedString::from(format!("ws-rename-{}", w.id)))
@@ -1769,7 +1382,7 @@ impl Shell {
                 .px(z(8.))
                 .flex()
                 .items_center()
-                .rounded(z(7.))
+                .rounded(r2)
                 .bg(p.sel)
                 .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                     if e.keystroke.key == "escape" {
@@ -1794,17 +1407,17 @@ impl Shell {
                     .group(group.clone())
                     .relative()
                     .h(z(ws_h))
-                    .pl(z(4.))
+                    .pl(z(8.))
                     .flex()
                     .items_center()
-                    .gap(z(6.))
-                    .rounded(z(7.))
+                    .gap(z(8.))
+                    .rounded(r2)
                     .when(on, |d| d.bg(p.tx.opacity(on_a)))
                     .map(|d| {
                         if on || menu_open {
                             d.when(!on, |d| d.bg(p.tx.opacity(0.055)))
                         } else {
-                            crate::motion::hover_fill(
+                            crate::motion::row_fill(
                                 d,
                                 format!("ws-row-{}", w.id),
                                 None,
@@ -1826,9 +1439,38 @@ impl Shell {
                             .tooltip(move |window, cx| {
                                 crate::tooltip::tip(tg_tip.clone()).build(window, cx)
                             })
-                            .children(crate::icons::react("Chevron", z(12.), p.fa).map(|svg| {
-                                crate::motion::chevron(format!("ws-chev-{}", w.id), open, svg)
-                            }))
+                            .relative()
+                            // The project's icon; pointed at, the chevron in its place, so
+                            // every name starts at one line. A closed working project's icon
+                            // turns; open, its chats' logos do.
+                            .child(div().group_hover(group.clone(), |s| s.opacity(0.)).child(
+                                if !open && (running || background) {
+                                    turning_project_icon(&w.icon, 16., p.mu, cx)
+                                } else if chosen_icon(&w.icon).is_none() && open {
+                                    glyph(Glyph::FolderOpen, 16., p.mu, p.side).into_any_element()
+                                } else {
+                                    project_icon(&w.icon, 16., p.mu)
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .opacity(0.)
+                                    .group_hover(group.clone(), |s| s.opacity(1.))
+                                    .children(crate::icons::named("Chevron", z(14.), p.mu).map(
+                                        |svg| {
+                                            crate::motion::chevron(
+                                                format!("ws-chev-{}", w.id),
+                                                open,
+                                                svg,
+                                            )
+                                        },
+                                    )),
+                            )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_project_open(&tg_id, !open, cx)
                             })),
@@ -1837,33 +1479,28 @@ impl Shell {
                         div()
                             .id(SharedString::from(format!("ws-row-{}", w.id)))
                             .a11y_button(name.clone())
+                            .aria_expanded(open)
                             .flex_1()
                             .min_w(px(0.))
                             .h_full()
-                            .pr(z(6.))
+                            .pr(z(8.))
                             .flex()
                             .items_center()
                             .gap(z(8.))
-                            .text_size(z(13.5))
+                            .text_size(z(crate::tokens::TEXT_UI))
                             .cursor_pointer()
                             .when(!self.sidebar_popup_open(), |d| {
                                 d.tooltip(move |window, cx| {
                                     crate::tooltip::tip(tip.clone()).build(window, cx)
                                 })
                             })
-                            // A closed working project's icon turns (`.proj.working`); open,
-                            // its chats' logos do.
-                            .child(if !open && (running || background) {
-                                turning_project_icon(&w.icon, 16., p.mu, cx)
-                            } else {
-                                project_icon(&w.icon, 16., p.mu)
-                            })
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w(px(0.))
                                     .truncate()
-                                    .font_weight(FontWeight::MEDIUM)
+                                    // The heading of its cards.
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .when(empty, |d| d.text_color(p.mu))
                                     .child(name),
                             )
@@ -1874,12 +1511,8 @@ impl Shell {
                                         .flex_none()
                                         .max_w(relative(0.4))
                                         .truncate()
-                                        // `.ws-mach`: no border, `--ctl-r`, `--fill`.
-                                        .px(z(4.))
-                                        .rounded(z(8.))
-                                        .bg(p.tx.opacity(0.06))
-                                        .text_size(z(10.5))
-                                        .text_color(p.mu)
+                                        .text_size(z(crate::tokens::TEXT_META))
+                                        .text_color(p.fa)
                                         .tooltip(move |window, cx| {
                                             crate::tooltip::tip(mtip.clone()).build(window, cx)
                                         })
@@ -1889,7 +1522,9 @@ impl Shell {
                             .map(|d| {
                                 let tag = div()
                                     .flex_none()
-                                    .text_size(z(12.))
+                                    .min_w(z(9.))
+                                    .text_right()
+                                    .text_size(z(crate::tokens::TEXT_META))
                                     .group_hover(group.clone(), |s| s.opacity(0.));
                                 // A closed project says it's working; approvals show on the chat (#75).
                                 if !open && (running || background) {
@@ -1900,40 +1535,35 @@ impl Shell {
                                         format!("ws-working-{}", w.id),
                                         &p,
                                     ))
-                                } else if !empty && counts {
-                                    let n = w.panes.len();
-                                    let tag = tag.text_color(p.fa);
-                                    d.child(if cards {
-                                        cards::counts(tag, prs, n, &p)
-                                    } else {
-                                        tag.child(n.to_string())
-                                    })
+                                } else if counts && !open && w.panes.len() > 1 {
+                                    // One chat goes without saying, and open they are seen.
+                                    d.child(tag.text_color(p.fa).child(w.panes.len().to_string()))
                                 } else {
                                     d
                                 }
                             })
-                            .when(manual, |d| d.cursor(CursorStyle::OpenHand))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener({
                                     let (id, rows) = (id.clone(), self.sidebar.row_bounds.clone());
                                     move |this, e: &MouseDownEvent, window, cx| {
-                                        // The + at the row's end keeps its own press.
-                                        let add = z(30.).to_pixels(window.rem_size());
+                                        // The buttons at the row's end keep their own press.
+                                        let add = z(54.).to_pixels(window.rem_size());
                                         let on_add = rows
                                             .borrow()
                                             .get(&id)
                                             .is_some_and(|b| e.position.x > b.right() - add);
                                         if !on_add {
-                                            this.reorder_press(&id, false, e.position);
+                                            this.reorder_press(&id, e.position);
                                             cx.notify();
                                         }
                                     }
                                 }),
                             )
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                // Its page is the button beside the +, and in its menu.
                                 if !this.sidebar.reorder.eat_click() {
-                                    this.open_project_page(row_id.clone(), window, cx)
+                                    this.set_project_open(&row_id, !open, cx)
                                 }
                             }))
                             .on_mouse_down(
@@ -1967,8 +1597,8 @@ impl Shell {
                                         let at = rows
                                             .borrow()
                                             .get(&id)
-                                            .map_or(point(px(40.), px(120.)), |b| {
-                                                b.bottom_left() + point(px(12.), px(0.))
+                                            .map_or(point(cpx(40.), cpx(120.)), |b| {
+                                                b.bottom_left() + point(cpx(12.), px(0.))
                                             });
                                         this.open_project_menu(id.clone(), at, true, cx);
                                     }
@@ -1987,35 +1617,65 @@ impl Shell {
                                 .size_full()
                             }),
                     )
-                    .child(
+                    .child({
+                        let act = |key: &str, g: Glyph, tip: String| {
+                            let k = SharedString::from(format!("ws-{key}-{}", w.id));
+                            let el = div()
+                                .id(k.clone())
+                                .a11y_button(tip.clone())
+                                .size(z(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(r2)
+                                .cursor_pointer()
+                                .opacity(0.)
+                                .group_hover(group.clone(), |s| s.opacity(1.))
+                                // Shown with the ring for the keyboard.
+                                .tab_index(0)
+                                .focus_visible(move |s| {
+                                    s.opacity(1.).shadow(crate::a11y::ring_shadow(p.acct))
+                                })
+                                .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                    window.prevent_default()
+                                })
+                                .tooltip(move |window, cx| {
+                                    crate::tooltip::tip(tip.clone()).build(window, cx)
+                                })
+                                .child(glyph(
+                                    g,
+                                    14.,
+                                    crate::motion::hover_ink(k.clone(), p.fa, p.tx),
+                                    p.side,
+                                ));
+                            crate::motion::hover_fill(
+                                el,
+                                k,
+                                None,
+                                p.tx.opacity(crate::tokens::FILL2),
+                            )
+                        };
+                        let page_id = w.id.clone();
                         div()
-                            .id(SharedString::from(format!("ws-add-{}", w.id)))
-                            .a11y_button(add_tip.clone())
                             .absolute()
                             .right(z(4.))
-                            .top(z(5.5))
-                            .size(z(22.))
+                            .top_0()
+                            .bottom_0()
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .rounded(z(6.))
-                            .cursor_pointer()
-                            .opacity(0.)
-                            .group_hover(group.clone(), |s| s.opacity(1.))
-                            .hover(|s| s.bg(p.tx.opacity(0.09)))
-                            // `.ws-add:focus-visible`: shown, with the ring.
-                            .tab_ring(p.acct)
-                            .focus_visible(move |s| {
-                                s.opacity(1.).shadow(crate::a11y::ring_shadow(p.acct))
-                            })
-                            .tooltip(move |window, cx| {
-                                crate::tooltip::tip(add_tip.clone()).build(window, cx)
-                            })
-                            .child(glyph(Glyph::Plus, 14., p.fa, p.side))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.side_new_chat(add_id.clone(), window, cx)
-                            })),
-                    )
+                            .gap(z(2.))
+                            .child(
+                                act("page", Glyph::File, format!("{} project page", w.name))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_project_page(page_id.clone(), window, cx)
+                                    })),
+                            )
+                            .child(act("add", Glyph::Plus, add_tip).on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.side_new_chat(add_id.clone(), window, cx)
+                                },
+                            )))
+                    })
                     .into_any_element()
             }
         };
@@ -2038,7 +1698,7 @@ impl Shell {
                     crate::motion::reveal(fold, open, move || div().children(list))
                 })
             })
-            .child(self.sidebar.reorder.measure(false, &w.id, dy));
+            .child(self.sidebar.reorder.measure(&w.id, dy));
         if held {
             deferred(block).with_priority(1).into_any_element()
         } else {
@@ -2046,154 +1706,8 @@ impl Shell {
         }
     }
 
-    /// The collapsed sidebar: New chat, Search, Usage, then each project's icon (`RailProject`).
-    fn side_rail(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let p = pal(cx);
-        let (new_hint, search_hint) = self.hints();
-        let usage = self.side_view() == "usage";
-        let running = self.running_count(cx);
-        let running_on = self.side_view() == "running";
-        let c = self.config().clone();
-        let (rail_hover, rail_on) = row_fills(self.side_lane(cx));
-        let manual = self.manual_order();
-        let projects: Vec<AnyElement> = self
-            .ordered_projects()
-            .iter()
-            .map(|w| {
-                let (dy, held) = self.sidebar.reorder.offset(true, &w.id);
-                let working = w.panes.iter().any(|x| {
-                    matches!(
-                        self.pane_status(&x.id),
-                        Some("running" | "starting" | "background")
-                    )
-                });
-                let on = c.active_workspace == w.id;
-                let tip = if working {
-                    format!("{} · working", w.name)
-                } else {
-                    w.name.clone()
-                };
-                let id = w.id.clone();
-                let row = div()
-                    .id(SharedString::from(format!("rail-ws-{}", w.id)))
-                    .tab_ring(p.acct)
-                    .a11y_button(w.name.clone())
-                    .relative()
-                    .top(px(dy))
-                    .size(z(34.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(z(9.))
-                    .cursor_pointer()
-                    .when(manual, |d| d.cursor(CursorStyle::OpenHand))
-                    .when(on, |d| d.bg(p.tx.opacity(rail_on)))
-                    .when(held, |d| lifted(d, &p))
-                    .map(|d| {
-                        if on || held {
-                            d
-                        } else {
-                            crate::motion::hover_fill(
-                                d,
-                                format!("rail-row-{}", w.id),
-                                None,
-                                p.tx.opacity(rail_hover),
-                            )
-                        }
-                    })
-                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-                    // Working, the icon pops and turns (#121) rather than carrying a dot.
-                    .child(if working {
-                        turning_project_icon(&w.icon, 20., p.mu, cx)
-                    } else {
-                        project_icon(&w.icon, 20., p.mu)
-                    })
-                    .child(self.sidebar.reorder.measure(true, &w.id, dy))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener({
-                            let id = id.clone();
-                            move |this, e: &MouseDownEvent, _, cx| {
-                                this.reorder_press(&id, true, e.position);
-                                cx.notify();
-                            }
-                        }),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if !this.sidebar.reorder.eat_click() {
-                            this.open_project_page(id.clone(), window, cx)
-                        }
-                    }));
-                if held {
-                    deferred(row).with_priority(1).into_any_element()
-                } else {
-                    row.into_any_element()
-                }
-            })
-            .collect();
-        div()
-            .id("side-rail")
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
-            .track_scroll(&self.sidebar.reorder.rail_scroll)
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(z(4.))
-            .pt(z(4.))
-            .pb(z(8.))
-            .child(
-                icon_btn(
-                    "rail-new",
-                    Glyph::Compose,
-                    format!("New chat ({new_hint})"),
-                    false,
-                    &p,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_new_pane(window, cx))),
-            )
-            .child(
-                icon_btn(
-                    "rail-search",
-                    Glyph::Search,
-                    format!("Search ({search_hint})"),
-                    false,
-                    &p,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_palette(window, cx))),
-            )
-            .child(
-                icon_btn("rail-usage", Glyph::Gauge, "Usage".into(), usage, &p)
-                    .on_click(cx.listener(|this, _, window, cx| this.open_usage(window, cx))),
-            )
-            .child(
-                icon_btn(
-                    "rail-running",
-                    Glyph::Activity,
-                    if running == 0 {
-                        "Running".into()
-                    } else {
-                        format!("Running ({running})")
-                    },
-                    running_on,
-                    &p,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_running(window, cx))),
-            )
-            .child(div().w(z(20.)).h(px(1.)).my(z(6.)).bg(p.line))
-            .children(projects)
-    }
-
-    /// The footer: who new chats run as; its menu switches it and leads to accounts.
-    fn account_switcher(
-        &mut self,
-        compact: bool,
-        width: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    /// The rail's foot: who is signed in, or who new chats run as; its menu leads to accounts.
+    fn account_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = pal(cx);
         let c = self.config();
         let current = c
@@ -2206,52 +1720,35 @@ impl Shell {
         let label = current
             .as_ref()
             .map_or("No account".to_string(), |a| a.name.clone());
-        // Its plan when known ("Pro · new chats"), else how many accounts there are.
-        let plan = current.as_ref().and_then(|a| self.plans.get(&a.id));
-        let sub = if c.accounts.is_empty() {
-            "Add one to start".to_string()
-        } else if current.as_ref().is_some_and(|a| !a.signed_in) {
-            "Login needed".to_string()
-        } else {
-            plan.unwrap_or_else(|| plural(c.accounts.len(), "account", "accounts"))
-        };
         // Signed in: the Wraithgrid account, its name and plan (`account.rs`).
         let me = self.cloud_footer();
-        let me_avatar = self.cloud_avatar(26., cx);
+        let me_avatar = self.cloud_avatar(22., cx);
         let open = self
             .sidebar
             .menu
             .as_ref()
             .is_some_and(|m| m.kind == MenuKind::Accounts);
         let menu = open.then(|| {
-            let w = if compact {
-                240.
-            } else {
-                (width - 16.).max(240.)
-            };
-            let items = self.account_items(&p, cx);
-            self.menu_list("Accounts", items, Some(w), window, cx)
+            let items = self.account_items(&p);
+            self.menu_list("Accounts", items, Some(240.), window, cx)
         });
         let tip = match &me {
             Some((name, plan)) => format!("{name}, {plan}. Account menu"),
             None => format!("New chats use {label}"),
         };
-        let (label, sub) = me.unwrap_or((label, sub));
         div()
-            .id(if compact { "acct-sw-rail" } else { "acct-sw" })
+            .id("rail-account")
             .tab_ring(p.acct)
             .a11y_button(tip.clone())
             .relative()
             .flex()
             .items_center()
-            .gap(z(10.))
-            .when(!compact, |d| d.w_full().px(z(8.)).py(z(6.)))
-            .when(compact, |d| d.p(z(4.)))
-            .rounded(z(10.))
+            .p(z(3.))
+            .rounded_full()
             .cursor_pointer()
             .when(open, |d| d.bg(p.tx.opacity(0.055)))
-            .hover(|s| s.bg(p.tx.opacity(0.055)))
-            .when(compact, |d| {
+            .child(crate::motion::glow(None, p.tx.opacity(0.055), cpx(9999.)))
+            .when(!open, |d| {
                 d.tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2270,9 +1767,9 @@ impl Shell {
             }))
             .child(match (me_avatar, &current) {
                 (Some(me), _) => me,
-                (None, Some(a)) => avatar(a.cli.as_str(), &a.name, 26., &p).into_any_element(),
+                (None, Some(a)) => avatar(a.cli.as_str(), &a.name, 22., &p).into_any_element(),
                 (None, None) => div()
-                    .size(z(28.))
+                    .size(z(24.))
                     .flex_none()
                     .rounded_full()
                     .border_1()
@@ -2284,42 +1781,15 @@ impl Shell {
                     .child(glyph(Glyph::UserPlus, 14., p.fa, p.side))
                     .into_any_element(),
             })
-            .when(!compact, |d| {
-                d.child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(z(13.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(label),
-                        )
-                        .child(div().text_size(z(11.5)).text_color(p.fa).child(sub)),
-                )
-                // `.acct-chev`: up while closed, turned down while the menu is open.
-                .children(crate::icons::react("Chevron", z(14.), p.fa).map(|svg| {
-                    crate::motion::turn(
-                        "acct-chev",
-                        open,
-                        svg,
-                        -std::f32::consts::FRAC_PI_2,
-                        std::f32::consts::FRAC_PI_2,
-                    )
-                }))
-            })
-            // Opens upwards from the switcher, as wide as it (`ContextMenu above`).
+            // Opens upwards from the switcher, (`ContextMenu above`).
             .when_some(menu, |d, menu| {
                 d.child(
                     div().absolute().top_0().left_0().child(
                         deferred(
                             anchored()
                                 .anchor(Anchor::BottomLeft)
-                                .offset(point(px(0.), px(-6.)))
-                                .snap_to_window_with_margin(px(4.))
+                                .offset(point(px(0.), cpx(-6.)))
+                                .snap_to_window_with_margin(cpx(4.))
                                 .child(menu),
                         )
                         .with_priority(3),
@@ -2347,7 +1817,7 @@ impl Shell {
                 .items_center()
                 .gap(z(4.))
                 .px(z(8.))
-                .pt(px(2.))
+                .pt(cpx(2.))
                 .pb(z(6.))
                 .text_size(z(12.))
                 .child(
@@ -2391,42 +1861,6 @@ impl Shell {
         )
     }
 
-    /// Pane and account counts of the active project, and the version (`SidebarMeta`).
-    fn side_meta(&mut self, cx: &mut Context<Self>) -> Div {
-        let p = pal(cx);
-        let ws = self.config().active();
-        let panes = ws.panes.len();
-        let accounts = ws
-            .panes
-            .iter()
-            .filter_map(|x| x.account_id.as_ref())
-            .collect::<HashSet<_>>()
-            .len();
-        div()
-            .flex()
-            .items_center()
-            .gap(z(12.))
-            .px(z(8.))
-            .pt(z(6.))
-            .pb(z(2.))
-            .text_size(z(10.5))
-            .text_color(p.fa)
-            .child(div().flex_none().child(plural(panes, "pane", "panes")))
-            .child(
-                div()
-                    .flex_none()
-                    .child(plural(accounts, "account", "accounts")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .truncate()
-                    .text_right()
-                    .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
-            )
-    }
-
     // ---- Menus --------------------------------------------------------------------------
 
     fn project_items(&self, ws: &str, confirm: bool, p: &Pal) -> Vec<MenuItem<Act>> {
@@ -2454,7 +1888,7 @@ impl Shell {
         if w.machine_id.is_none() {
             items.push(
                 MenuItem::new("Preview", Act::Preview(ws.into()))
-                    .icon(crate::icons::react("Globe", z(14.), p.mu).unwrap_or_else(svg)),
+                    .icon(crate::icons::named("Globe", z(14.), p.mu).unwrap_or_else(svg)),
             );
         }
         // Project actions: each opens a terminal in the project's folder that runs it (#226).
@@ -2485,7 +1919,7 @@ impl Shell {
                     .map(|(_, b)| wraithgrid_core::shortcuts::binding_hint(b, crate::keymap::MAC))
                     .unwrap_or_default()
             };
-            let down = crate::icons::react("ArrowDown", z(14.), p.mu);
+            let down = crate::icons::named("ArrowDown", z(14.), p.mu);
             items.push(MenuItem {
                 divider: true,
                 disabled: at == 0,
@@ -2557,7 +1991,7 @@ impl Shell {
     /// accounts with their count (or "Login needed"), Usage, Running, Settings, Send
     /// feedback, and Sign out with the email beside it. Choosing which account new chats
     /// use is in the New chat dialog and on the Accounts page, not here.
-    fn account_items(&self, p: &Pal, cx: &mut App) -> Vec<MenuItem<Act>> {
+    fn account_items(&self, p: &Pal) -> Vec<MenuItem<Act>> {
         let c = self.config();
         let me = self.cloud_user();
         let g = |g: Glyph| glyph(g, 14., p.mu, p.panel);
@@ -2603,13 +2037,22 @@ impl Shell {
                 .icon(g(Glyph::UserPlus)),
             );
         }
-        items.push(MenuItem::new("Usage", Act::Usage).icon(g(Glyph::Gauge)));
-        let running = self.running_count(cx);
-        items.push(MenuItem {
-            note: (running > 0).then(|| running.to_string()),
-            ..MenuItem::new("Running", Act::Running).icon(g(Glyph::Activity))
-        });
+        // Usage and Running are on the rail, beside this menu.
         items.push(MenuItem::new("Settings", Act::Settings).icon(g(Glyph::Settings)));
+        let util = |label: &str, u: UtilAct| MenuItem::new(label, Act::Util(u));
+        items.push(util("Mods", UtilAct::Mods).icon(g(Glyph::Mods)));
+        items.push(
+            util("MCP servers", UtilAct::Mcp).icon(crate::icons::named_or_blank(
+                "Server",
+                z(14.),
+                p.mu,
+            )),
+        );
+        items.push(
+            util("Shortcuts", UtilAct::Shortcuts)
+                .icon(g(Glyph::Keyboard))
+                .kbd(self.hint(ShortcutId::Shortcuts)),
+        );
         items.push(
             MenuItem::new(
                 "Send feedback",
@@ -2712,7 +2155,7 @@ impl Shell {
                 deferred(
                     anchored()
                         .position(at)
-                        .snap_to_window_with_margin(px(4.))
+                        .snap_to_window_with_margin(cpx(4.))
                         .child(card),
                 )
                 .with_priority(3)
@@ -2795,9 +2238,8 @@ impl Shell {
                 self.delete_project(ws, cx);
             }
             Act::Accounts => self.open_accounts(window, cx),
-            Act::Usage => self.open_usage(window, cx),
-            Act::Running => self.open_running(window, cx),
             Act::Settings => self.open_settings(window, cx),
+            Act::Util(u) => self.run_util(u, window, cx),
             Act::Cloud(act) => self.run_cloud_act(act, window, cx),
         }
         cx.notify();
@@ -2997,11 +2439,11 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(z(8.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
                 .when(on, |d| d.bg(sel))
                 .when(at == Some(ix) && !on, |d| d.bg(hover))
-                .hover(|s| s.bg(hover))
+                .child(crate::motion::glow(None, hover, crate::tokens::r2()))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(project_icon(&id, 20., p.mu))
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_icon(pick.clone(), cx)))
@@ -3040,7 +2482,7 @@ impl Shell {
                 .pt(z(10.))
                 .pb(z(4.))
                 .px(z(14.))
-                .text_size(z(11.5))
+                .text_size(z(12.))
                 .text_color(p.fa)
                 .child(t)
                 .into_any_element()
@@ -3053,9 +2495,9 @@ impl Shell {
                 .aria_selected(on)
                 .px(z(10.))
                 .py(z(4.))
-                .rounded(z(6.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
-                .text_size(z(12.5))
+                .text_size(z(13.))
                 .text_color(if on { p.tx } else { p.fa })
                 .when(on, |d| d.bg(sel))
                 .child(label)
@@ -3094,7 +2536,7 @@ impl Shell {
                         .flex()
                         .justify_center()
                         .items_start()
-                        .pt(px(90.))
+                        .pt(cpx(90.))
                         .bg(hsla(0., 0., 0., 0.45))
                         .on_mouse_down(
                             MouseButton::Left,
@@ -3109,11 +2551,11 @@ impl Shell {
                                 .id("pip")
                                 .a11y_dialog(format!("Icon for {}", w.name))
                                 .w(z(380.))
-                                .max_w(viewport.width - px(32.))
-                                .max_h(viewport.height - px(140.))
+                                .max_w(viewport.width - cpx(32.))
+                                .max_h(viewport.height - cpx(140.))
                                 .flex()
                                 .flex_col()
-                                .rounded(z(12.))
+                                .rounded(crate::tokens::r3())
                                 .bg(p.panel)
                                 .shadow(crate::page::pop_shadow(cx))
                                 .text_size(z(13.))
@@ -3168,7 +2610,7 @@ impl Shell {
                                                 div()
                                                     .mx(z(14.))
                                                     .my(z(8.))
-                                                    .text_size(z(12.5))
+                                                    .text_size(z(13.))
                                                     .text_color(p.fa)
                                                     .child(format!(
                                                         "No icon matches “{}”.",
@@ -3197,12 +2639,17 @@ impl Shell {
                                                 .px(z(13.))
                                                 .flex()
                                                 .items_center()
-                                                .rounded(z(8.))
+                                                .rounded(crate::tokens::r2())
                                                 .text_color(p.mu)
                                                 .when(!has_icon, |d| d.opacity(0.5))
                                                 .when(has_icon, |d| {
                                                     d.cursor_pointer()
-                                                        .hover(|s| s.bg(hover).text_color(p.tx))
+                                                        .child(crate::motion::glow(
+                                                            None,
+                                                            hover,
+                                                            z(8.),
+                                                        ))
+                                                        .hover(|d| d.text_color(p.tx))
                                                         .on_click(cx.listener(|this, _, _, cx| {
                                                             this.pick_icon(String::new(), cx)
                                                         }))
@@ -3212,8 +2659,8 @@ impl Shell {
                                         .child(
                                             div()
                                                 .ml_auto()
-                                                .font_family(crate::fonts::MONO)
-                                                .text_size(z(11.))
+                                                .font_family(crate::fonts::mono())
+                                                .text_size(z(12.))
                                                 .text_color(p.fa)
                                                 .child(current),
                                         ),
@@ -3229,17 +2676,17 @@ impl Shell {
 
 /// A project row in the hand (`[data-drag]::after`): raised on the panel colour.
 fn lifted<E: Styled>(d: E, p: &Pal) -> E {
-    d.rounded(z(8.))
+    d.rounded(crate::tokens::r2())
         .bg(p.panel)
         .border_1()
         .border_color(p.line2)
         .shadow(vec![BoxShadow::new(
             px(0.),
-            px(20.),
+            cpx(20.),
             hsla(0., 0., 0., 0.45),
         )
-        .blur_radius(px(46.))
-        .spread_radius(px(-18.))])
+        .blur_radius(cpx(46.))
+        .spread_radius(cpx(-18.))])
 }
 
 /// A Working / Background word: a light sweeps across it (#75, `sch-sweep`) rather than it
@@ -3248,32 +2695,11 @@ fn working_word(el: Div, word: &'static str, id: String, p: &Pal) -> AnyElement 
     crate::motion::sweep(el, SharedString::from(id), word, p.ok, p.fa, p.mu)
 }
 
-/// A square icon button (`.icon-btn`).
-fn icon_btn(id: &'static str, g: Glyph, tip: String, on: bool, p: &Pal) -> Stateful<Div> {
-    let p = *p;
-    div()
-        .id(id)
-        .tab_ring(p.acct)
-        .a11y_button(tip.clone())
-        .size(z(30.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(z(6.))
-        .cursor_pointer()
-        .map(|d| {
-            crate::motion::hover_fill(d, id, on.then(|| p.tx.opacity(0.105)), p.tx.opacity(0.105))
-        })
-        .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-        .child(glyph(g, 16., p.mu, p.side))
-}
-
 /// A shortcut hint (`kbd` in parts.css): no box, 12px in the UI font, faint.
 fn kbd_el(text: String, p: &Pal, _: &App) -> Div {
     div()
         .flex_none()
-        .font_family(crate::fonts::UI)
+        .font_family(crate::fonts::ui())
         .text_size(z(12.))
         .text_color(p.fa)
         .child(text)

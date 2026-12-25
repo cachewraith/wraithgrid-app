@@ -272,7 +272,7 @@ impl Shell {
     /// that has it open, else here with all the others show of it.
     pub(super) fn go_to_workspace(&mut self, ws: String, cx: &mut Context<Self>) {
         let c = self.config();
-        let has = |l| !wraithgrid_core::layout::pane_ids(l).is_empty();
+        let has = |l| !wraithgrid_core::layout::tab_ids(l).is_empty();
         let mine = c.workspaces.iter().find(|w| w.id == ws);
         let mine = mine.is_some_and(|w| has(w.layout.as_ref()));
         let theirs: Vec<_> = (c.windows.iter())
@@ -407,7 +407,7 @@ impl Shell {
     pub(super) fn alone(&self, pane: &str) -> bool {
         let panes = |c: &Config| -> Vec<String> {
             (c.workspaces.iter())
-                .flat_map(|w| wraithgrid_core::layout::pane_ids(w.layout.as_ref()))
+                .flat_map(|w| wraithgrid_core::layout::tab_ids(w.layout.as_ref()))
                 .collect()
         };
         self.id != MAIN && panes(self.config()) == [pane]

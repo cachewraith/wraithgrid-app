@@ -75,12 +75,10 @@ impl ChatView {
     /// An invisible layer over the thread that takes wheel notches before the list does
     /// (capture phase) when nothing over the thread is in the way (popovers occlude it).
     pub(super) fn glide_layer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let glide = self.glide.clone();
         let view = cx.entity().downgrade();
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
             move |_, hitbox, window, _| {
-                let glide = glide.clone();
                 let view = view.clone();
                 window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                     if phase != DispatchPhase::Capture
@@ -92,19 +90,22 @@ impl ChatView {
                     }
                     let dy = e.delta.pixel_delta(px(LINE)).y;
                     // Wheel up (positive) scrolls toward the top.
-                    glide.0.set(glide.0.get() - f32::from(dy));
                     cx.stop_propagation();
                     if let Some(view) = view.upgrade() {
-                        view.update(cx, |this, cx| {
-                            this.cancel_jump();
-                            cx.notify()
-                        });
+                        view.update(cx, |this, cx| this.glide_by(-f32::from(dy), cx));
                     }
                 });
             },
         )
         .absolute()
         .size_full()
+    }
+
+    /// Adds to the glide (px, negative up).
+    pub(crate) fn glide_by(&mut self, dy: f32, cx: &mut Context<Self>) {
+        self.glide.0.set(self.glide.0.get() + dy);
+        self.cancel_jump();
+        cx.notify();
     }
 
     /// One frame of a glide: part of what is left, then the next frame. Reaching the end

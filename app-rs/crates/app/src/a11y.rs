@@ -3,6 +3,7 @@
 //! `aria-label`s. GPUI has no `aria-live`; [`live_region`] sets AccessKit's own live flag on
 //! a node, which the platform adapters read out when its name changes (#240).
 
+use crate::tokens::cpx;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -42,7 +43,7 @@ pub fn ring_shadow(ring: Hsla) -> Vec<BoxShadow> {
         color: ring,
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
-        spread_radius: px(2.),
+        spread_radius: cpx(2.),
         inset: true,
     }]
 }

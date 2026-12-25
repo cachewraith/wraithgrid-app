@@ -372,6 +372,318 @@ pub fn hover_fill(
     )
 }
 
+/// [`hover_fill`] for the rows of a list: it goes at once when the pointer does, or a sweep down
+/// the list leaves a trail of rows still lit.
+pub fn row_fill(
+    el: Stateful<Div>,
+    key: impl Into<SharedString>,
+    rest: Option<Hsla>,
+    hover: Hsla,
+) -> Stateful<Div> {
+    let key = key.into();
+    let (on, t) = fill_progress(&key, None);
+    let k = key.clone();
+    faded(el, on, t, rest.unwrap_or(hover.opacity(0.)), hover).on_hover(
+        move |hovered, window, _| {
+            if *hovered {
+                fill_progress(&k, Some(true));
+            } else {
+                let long_ago = std::time::Instant::now() - Duration::from_secs(1);
+                FILLS.with(|f| f.borrow_mut().insert(k.clone(), (false, long_ago)));
+            }
+            window.refresh();
+        },
+    )
+}
+
+/// The fill under a button's words: `rest`, fading to `lit` while the pointer is on it and
+/// back from wherever it got to. The first child of the button, which it covers; its state
+/// hangs on the button's id, so it needs no key.
+pub struct Glow {
+    rest: Hsla,
+    lit: Hsla,
+    radius: AbsoluteLength,
+}
+
+pub fn glow(rest: Option<Hsla>, lit: Hsla, radius: impl Into<AbsoluteLength>) -> Glow {
+    Glow {
+        rest: rest.unwrap_or(lit.opacity(0.)),
+        lit,
+        radius: radius.into(),
+    }
+}
+
+/// Wider than this a [`Glow`] is a row of a list, not a button (160px).
+const ROW_REMS: f32 = 10.;
+
+/// A [`Glow`]'s state: hovered or not, since when, and how lit it was then.
+#[derive(Clone, Copy)]
+struct Lit {
+    on: bool,
+    at: std::time::Instant,
+    from: f32,
+}
+
+impl Lit {
+    /// How lit it is (0–1) `ran` (0–1 of the fade's time) after the last change.
+    fn level(&self, ran: f32) -> f32 {
+        let to = if self.on { 1. } else { 0. };
+        self.from + (to - self.from) * ui_ease()(ran)
+    }
+
+    fn ran(&self) -> f32 {
+        ms(120).map_or(1., |d| {
+            (self.at.elapsed().as_secs_f32() / d.as_secs_f32()).min(1.)
+        })
+    }
+}
+
+impl IntoElement for Glow {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Glow {
+    type RequestLayoutState = ();
+    type PrepaintState = Hitbox;
+
+    fn id(&self) -> Option<ElementId> {
+        Some("glow".into())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = Style {
+            position: Position::Absolute,
+            ..Default::default()
+        };
+        style.inset = Edges::all(px(0.).into());
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) -> Hitbox {
+        window.insert_hitbox(bounds, HitboxBehavior::Normal)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Hitbox,
+        window: &mut Window,
+        _: &mut App,
+    ) {
+        let Some(id) = id else { return };
+        let on = hitbox.is_hovered(window);
+        let row = bounds.size.width > window.rem_size() * ROW_REMS;
+        let (level, moving) = window.with_element_state(id, |was: Option<Lit>, _| {
+            let now = std::time::Instant::now();
+            let mut lit = was.unwrap_or(Lit {
+                on,
+                at: now,
+                from: if on { 1. } else { 0. },
+            });
+            if lit.on != on {
+                // A row's fill goes at once (`row_fill`), a button's fades out.
+                let from = if row && !on { 0. } else { lit.level(lit.ran()) };
+                lit = Lit { on, at: now, from };
+            }
+            let ran = lit.ran();
+            let moving = ran < 1. && lit.from != if on { 1. } else { 0. };
+            ((lit.level(ran), moving), lit)
+        });
+        let radius = self.radius.to_pixels(window.rem_size());
+        let color = mix(self.rest, self.lit, level);
+        let radii = Corners::all(radius).clamp_radii_for_quad_size(bounds.size);
+        window.paint_quad(fill(bounds, color).corner_radii(radii));
+        if moving {
+            window.request_animation_frame();
+        }
+        let (hitbox, view) = (hitbox.clone(), window.current_view());
+        window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+            if phase == DispatchPhase::Capture && hitbox.is_hovered(window) != on {
+                cx.notify(view);
+            }
+        });
+    }
+}
+
+/// Where something in a row was last put (x from the row's left edge), and the move under way.
+#[derive(Clone)]
+struct Slid {
+    row: SharedString,
+    width: Pixels,
+    x: Pixels,
+    from: f32,
+    at: std::time::Instant,
+}
+
+thread_local! {
+    static SLIDES: RefCell<HashMap<SharedString, Slid>> = RefCell::new(HashMap::new());
+}
+
+/// The things now in `row`: what left it is forgotten, so it doesn't glide in from its old
+/// place when it comes back.
+pub fn in_row(row: &str, keys: &[String]) {
+    SLIDES.with(|s| {
+        s.borrow_mut()
+            .retain(|k, v| v.row.as_ref() != row || keys.iter().any(|x| x.as_str() == k.as_ref()))
+    });
+}
+
+/// `child` gliding (160ms) to its new place when the order of its row changes: tabs making
+/// room for one that opened, closed or was moved. `frame` is the row's own box, recorded
+/// before its children are placed; when the row itself changes size nothing glides.
+pub fn glide(
+    key: impl Into<SharedString>,
+    row: impl Into<SharedString>,
+    frame: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    child: impl IntoElement,
+) -> Glide {
+    Glide {
+        key: key.into(),
+        row: row.into(),
+        frame,
+        child: child.into_any_element(),
+    }
+}
+
+pub struct Glide {
+    key: SharedString,
+    row: SharedString,
+    frame: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    child: AnyElement,
+}
+
+/// How far from `to` something still is, `ran` (0-1) into its move from `from` px away.
+fn left_to_go(from: f32, ran: f32) -> f32 {
+    from * (1. - ui_ease()(ran))
+}
+
+impl Glide {
+    /// How far from its place it is drawn now, and whether it still moves.
+    fn off(&self, x: Pixels) -> (f32, bool) {
+        let (now, width) = (std::time::Instant::now(), self.frame.get().size.width);
+        let time = ms(crate::tokens::MID);
+        SLIDES.with(|s| {
+            let mut s = s.borrow_mut();
+            let ran = |v: &Slid| {
+                time.map_or(1., |d| {
+                    (v.at.elapsed().as_secs_f32() / d.as_secs_f32()).min(1.)
+                })
+            };
+            let new = Slid {
+                row: self.row.clone(),
+                width,
+                x,
+                from: 0.,
+                at: now,
+            };
+            let v = s.entry(self.key.clone()).or_insert(new.clone());
+            if v.row != self.row || v.width != width {
+                *v = new;
+            } else if v.x != x {
+                // From where it is drawn now, also in the middle of a move.
+                let from = f32::from(v.x) + left_to_go(v.from, ran(v)) - f32::from(x);
+                *v = Slid { from, ..new };
+            }
+            let t = ran(v);
+            (left_to_go(v.from, t), t < 1. && v.from != 0.)
+        })
+    }
+}
+
+impl IntoElement for Glide {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for Glide {
+    type RequestLayoutState = ();
+    type PrepaintState = bool;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        let (off, moving) = self.off(bounds.origin.x - self.frame.get().origin.x);
+        window.with_element_offset(point(px(off.round()), px(0.)), |window| {
+            self.child.prepaint(window, cx);
+        });
+        moving
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        moving: &mut bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+        if *moving {
+            window.request_animation_frame();
+        }
+    }
+}
+
+/// The ink that goes with [`hover_fill`]'s fade under `key`: `rest`, and `lit` while hovered.
+pub fn hover_ink(key: impl Into<SharedString>, rest: Hsla, lit: Hsla) -> Hsla {
+    let (on, t) = fill_progress(&key.into(), None);
+    mix(rest, lit, if on { t } else { 1. - t })
+}
+
 /// Whether the pointer is on the element [`hover_fill`] draws under `key`: for what its layout
 /// needs, as `group_hover` only changes how it paints.
 pub fn hovered(key: impl Into<SharedString>) -> bool {
@@ -443,11 +755,6 @@ pub fn ease_out() -> impl Fn(f32) -> f32 + 'static {
     bezier(0.2, 0.8, 0.2, 1.)
 }
 
-/// CSS `ease-out`: cubic-bezier(0, 0, 0.58, 1) (`side-fade`).
-pub fn css_ease_out() -> impl Fn(f32) -> f32 + 'static {
-    bezier(0., 0., 0.58, 1.)
-}
-
 /// cubic-bezier(0.22, 1, 0.36, 1): rows gliding to a new place (`useReorder`).
 pub fn glide_ease() -> impl Fn(f32) -> f32 + 'static {
     bezier(0.22, 1., 0.36, 1.)
@@ -476,11 +783,14 @@ pub fn rise_in(child: impl IntoElement, id: impl Into<ElementId>, ms: u64, dy: f
     rise(div().child(child), id, ms, dy, ease_out())
 }
 
+/// [`fade_in`] of a box the caller made, so it can say how that box is laid out.
+pub fn fade(el: Div, id: impl Into<ElementId>, ms: u64) -> AnyElement {
+    animate(el, id, ms, ease_out(), |el, t| el.opacity(t))
+}
+
 /// Wraps `child` so it fades in over `ms` (menus, the dialog scrim).
 pub fn fade_in(child: impl IntoElement, id: impl Into<ElementId>, ms: u64) -> AnyElement {
-    animate(div().child(child), id, ms, ease_out(), |el, t| {
-        el.opacity(t)
-    })
+    fade(div().child(child), id, ms)
 }
 
 /// Pops in on the spring (`chat-pop-in` 0.25s, `chat-pop`): a fade and 3px of travel, as

@@ -4,6 +4,7 @@
 //! paths kept with the message so they open full size later and a rewind attaches them again;
 //! the chooser opens in the folder last attached from, per workspace.
 
+use crate::tokens::cpx;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -189,14 +190,14 @@ impl ChatView {
         div()
             .id(SharedString::from(format!("drop-veil-{}", self.pane_id)))
             .absolute()
-            .top(px(8.))
-            .left(px(8.))
-            .right(px(8.))
-            .bottom(px(8.))
+            .top(cpx(8.))
+            .left(cpx(8.))
+            .right(cpx(8.))
+            .bottom(cpx(8.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(12.))
+            .rounded(crate::tokens::r3())
             .bg(theme.background.opacity(0.92))
             .border(px(1.5))
             .border_color(crate::theme::faint(cx))

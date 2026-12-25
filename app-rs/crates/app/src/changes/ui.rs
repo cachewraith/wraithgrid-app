@@ -3,11 +3,11 @@
 //! buttons (`.icon-btn sm`), the include box and the `+3 −1` counts. One sheet, hairlines,
 //! colour only for state.
 
+use crate::a11y::A11y as _;
+use crate::tokens::cpx;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-
-use crate::a11y::A11y as _;
 
 /// CSS px that follow the app zoom.
 pub fn z(v: f32) -> Rems {
@@ -43,6 +43,21 @@ pub struct Pal {
     pub ddel: Hsla,
 }
 
+impl Pal {
+    /// What its buttons are drawn with.
+    fn inks(&self) -> crate::page::Inks {
+        crate::page::Inks {
+            tx: self.tx,
+            mu: self.mu,
+            solid: self.solid,
+            solid_hover: self.solid.blend(self.bg.opacity(0.12)),
+            on_solid: self.on_solid,
+            danger: self.err.blend(self.tx.opacity(0.18)),
+            dens: 1.,
+        }
+    }
+}
+
 pub fn pal(cx: &App) -> Pal {
     let t = cx.theme();
     let diff = crate::theme::diff_ink(cx);
@@ -76,10 +91,108 @@ pub fn pal(cx: &App) -> Pal {
 /// A React `Icon<name>` (`icons.tsx`), `small` (14 px) or 16 px.
 pub fn icon(name: &str, small: bool, color: Hsla) -> AnyElement {
     let size = z(if small { 14. } else { 16. });
-    match crate::icons::react(name, size, color) {
+    match crate::icons::named(name, size, color) {
         Some(svg) => svg.into_any_element(),
         None => div().size(size).flex_none().into_any_element(),
     }
+}
+
+/// The one quiet line over a tab's content.
+pub fn bar() -> Div {
+    div()
+        .flex_none()
+        .min_h(z(36.))
+        .pl(z(8.))
+        .pr(z(8.))
+        .pt(z(2.))
+        .pb(z(6.))
+        .flex()
+        .items_center()
+        .gap(z(4.))
+        .text_size(z(13.))
+}
+
+/// A word with a chevron that opens a choice under itself: `open` gets its bottom left and
+/// whether a key opened it.
+pub fn chip(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    name: &str,
+    p: &Pal,
+    open: impl Fn(Point<Pixels>, bool, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let label: SharedString = label.into();
+    let r = crate::tokens::radius(crate::tokens::R2);
+    let (tx, press) = (p.tx, p.tx.opacity(crate::tokens::PRESS));
+    let drawn = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>));
+    let seen = drawn.clone();
+    div()
+        .id(id.into())
+        .a11y_button(format!("{name}: {label}"))
+        .tab_ring(p.acct)
+        .relative()
+        .flex_shrink(1.)
+        .min_w(px(0.))
+        .h(z(crate::tokens::CTL))
+        .px(z(7.))
+        .flex()
+        .items_center()
+        .gap(z(5.))
+        .rounded(r)
+        .text_size(z(13.))
+        .text_color(p.mu)
+        .cursor_pointer()
+        .hover(move |s| s.text_color(tx))
+        .active(move |s| s.bg(press))
+        .child(crate::motion::glow(None, p.fill2, r))
+        .child(
+            canvas(move |b, _, _| seen.set(Some(b)), |_, _, _, _| {})
+                .absolute()
+                .size_full(),
+        )
+        .child(div().min_w(px(0.)).truncate().child(label))
+        .child(icon("ChevronDown", true, p.mu))
+        .on_click(move |e, window, cx| {
+            let at = drawn.get().map_or(e.position(), |b| b.bottom_left());
+            open(at, e.is_keyboard(), window, cx)
+        })
+        .into_any_element()
+}
+
+/// A list's search or filter: a loupe in a quiet fill.
+pub fn search(input: &Entity<gpui_kit::component::input::InputState>, p: &Pal) -> Div {
+    div()
+        .flex_1()
+        .min_w(px(0.))
+        .h(z(crate::tokens::CTL))
+        .pl(z(8.))
+        .pr(z(4.))
+        .flex()
+        .items_center()
+        .gap(z(6.))
+        .rounded(crate::tokens::radius(crate::tokens::R2))
+        .bg(p.fill)
+        .child(icon("Search", true, p.fa))
+        .child(
+            div().flex_1().min_w(px(0.)).child(
+                gpui_kit::component::input::Input::new(input)
+                    .appearance(false)
+                    .cleanable(true)
+                    .px_0()
+                    .text_size(z(13.)),
+            ),
+        )
+}
+
+/// A text area's quiet fill.
+pub fn area(p: &Pal) -> Div {
+    div()
+        .min_h(z(58.))
+        .px(z(2.))
+        .py(z(4.))
+        .rounded(crate::tokens::radius(crate::tokens::R2))
+        .bg(p.fill)
+        .text_size(z(13.))
 }
 
 /// `.seg`: the soft track the segmented buttons sit in.
@@ -88,9 +201,9 @@ pub fn seg(id: impl Into<SharedString>, p: &Pal) -> Stateful<Div> {
         .id(id.into())
         .flex()
         .flex_none()
-        .gap(px(2.))
-        .p(z(3.))
-        .rounded(z(9.))
+        .gap(cpx(2.))
+        .p(z(2.))
+        .rounded(crate::tokens::radius(crate::tokens::R2))
         .bg(p.tx.opacity(0.06))
 }
 
@@ -110,12 +223,12 @@ pub fn seg_btn(
         .role(Role::Tab)
         .aria_label(label.clone())
         .aria_selected(on)
-        .h(z(28.))
+        .h(z(24.))
         .px(z(pad))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(z(6.5))
+        .rounded(crate::tokens::radius(crate::tokens::R1))
         .text_size(z(size))
         .cursor_pointer()
         .text_color(if on { p.tx } else { p.mu })
@@ -145,59 +258,14 @@ pub fn btn(
     enabled: bool,
     p: &Pal,
 ) -> Stateful<Div> {
-    let label = label.into();
-    let (bg, fg, hover_bg, hover_fg) = match kind {
-        Btn::Plain => (Some(p.fill), p.tx, Some(p.fill2), p.tx),
-        Btn::Pri => (
-            Some(p.solid),
-            p.on_solid,
-            Some(p.solid.blend(p.bg.opacity(0.12))),
-            p.on_solid,
-        ),
-        Btn::Ghost => (None, p.mu, Some(p.fill), p.tx),
-        Btn::Danger => (
-            Some(p.err.opacity(0.14)),
-            p.err.blend(p.tx.opacity(0.18)),
-            Some(p.err.opacity(0.22)),
-            p.err.blend(p.tx.opacity(0.18)),
-        ),
+    let kind = match kind {
+        Btn::Plain => crate::page::Btn::Plain,
+        Btn::Pri => crate::page::Btn::Primary,
+        Btn::Ghost => crate::page::Btn::Ghost,
+        Btn::Danger => crate::page::Btn::Danger,
     };
-    // A disabled button fades as one piece (CSS `opacity` on the element): GPUI would fade
-    // the fill and the text each on their own, so mix them onto the sheet here.
-    let (bg, fg) = if enabled {
-        (bg, fg)
-    } else {
-        let surface = bg.map_or(p.bg, |b| p.bg.blend(b));
-        (
-            Some(p.bg.blend(surface.opacity(0.5))),
-            p.bg.blend(surface.blend(fg).opacity(0.5)),
-        )
-    };
-    div()
-        .id(id.into())
-        .a11y_button(label.clone())
-        .flex_none()
-        .h(z(32.))
-        .px(z(9.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(z(6.))
-        .rounded(z(8.))
-        .text_size(z(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(fg)
-        .when_some(bg, |d, bg| d.bg(bg))
-        .when(enabled, |d| {
-            d.cursor_pointer().hover(move |s| {
-                let s = s.text_color(hover_fg);
-                match hover_bg {
-                    Some(b) => s.bg(b),
-                    None => s,
-                }
-            })
-        })
-        .child(label)
+    let id = ElementId::Name(id.into());
+    crate::page::inked(id, label, None, kind, true, enabled, p.inks())
 }
 
 /// `.icon-btn.sm`: 24 px, a React icon, a label for screen readers and a tooltip.
@@ -209,21 +277,10 @@ pub fn icon_btn(
     p: &Pal,
 ) -> Stateful<Div> {
     let label: SharedString = label.into();
-    let fill2 = p.fill2;
     let tip = label.clone();
-    div()
-        .id(id.into())
-        .a11y_button(label)
-        .size(z(24.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(z(8.))
-        .when(!enabled, |d| d.opacity(0.55))
-        .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(fill2)))
+    let id = ElementId::Name(id.into());
+    crate::page::icon_inked(id, label, Some(name), 24., enabled, p.inks())
         .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-        .child(icon(name, true, p.mu))
 }
 
 /// The include box (`.df-inc`, `input[type=checkbox]`): a ring when off, the solid fill with
@@ -244,12 +301,12 @@ pub fn checkbox(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(z(5.))
+        .rounded(crate::tokens::r1())
         .cursor_pointer()
         .when(on, |d| d.bg(p.solid))
         .when(!on, |d| d.border(px(1.5)).border_color(p.tx.opacity(0.32)))
         .when(on, |d| {
-            d.child(match crate::icons::react("Check", z(12.), p.on_solid) {
+            d.child(match crate::icons::named("Check", z(12.), p.on_solid) {
                 Some(svg) => svg.into_any_element(),
                 None => div().into_any_element(),
             })
@@ -281,14 +338,13 @@ pub fn comment_count(n: usize, p: &Pal) -> Div {
         .child(n.to_string())
 }
 
-/// `.dp-empty`: a centred, faint line.
+/// A quiet line where a list has nothing to show.
 pub fn empty(text: impl Into<SharedString>, p: &Pal) -> Div {
     div()
         .w_full()
         .px(z(8.))
-        .py(z(24.))
-        .text_center()
-        .text_size(z(12.5))
+        .py(z(12.))
+        .text_size(z(13.))
         .line_height(z(19.))
         .text_color(p.fa)
         .child(text.into())

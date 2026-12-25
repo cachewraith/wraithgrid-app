@@ -3,6 +3,7 @@
 //! questions one at a time. They are generic over the view drawing them (`CardHost`), so the
 //! side chat draws the very same ones rather than copies.
 
+use crate::tokens::cpx;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -227,13 +228,17 @@ pub(super) fn answer_tool(
         .id(SharedString::from(id))
         .a11y_button(label)
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .size(px(24.))
+        .size(cpx(24.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(6.))
+        .rounded(crate::tokens::r2())
         .cursor_pointer()
-        .hover(|d| d.bg(theme.secondary))
+        .child(crate::motion::glow(
+            None,
+            theme.secondary,
+            crate::tokens::r2(),
+        ))
         .tooltip(move |window, cx| {
             // The title says more than the label where 2.16's did.
             let tip = match label {
@@ -261,11 +266,11 @@ pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
     let boxed = |id: String| {
         div()
             .id(SharedString::from(id))
-            .max_h(px(320.))
+            .max_h(cpx(320.))
             .overflow_y_scroll()
-            .rounded_md()
+            .rounded(crate::tokens::r2())
             .font_family(mono.clone())
-            .text_size(px(super::ic::code_size(12.)))
+            .text_size(cpx(super::ic::code_size(12.)))
     };
     match p {
         ToolPreview::Code { text } => boxed(format!("code-{key}"))
@@ -317,19 +322,19 @@ pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
         ToolPreview::Todos { items } => {
             let fa = crate::theme::faint(cx);
             div()
-                .pt(px(2.))
-                .px(px(6.))
-                .pb(px(6.))
+                .pt(cpx(2.))
+                .px(cpx(6.))
+                .pb(cpx(6.))
                 .flex()
                 .flex_col()
-                .text_size(px(13.5))
+                .text_size(cpx(13.))
                 .children(items.iter().map(|i| {
                     use wraithgrid_chat::TodoStatus as S;
                     div()
-                        .py(px(2.5))
+                        .py(cpx(2.5))
                         .flex()
                         .items_center()
-                        .gap(px(10.))
+                        .gap(cpx(10.))
                         .map(|d| match i.status {
                             S::Done => d.text_color(fa),
                             S::Active => d
@@ -340,7 +345,7 @@ pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
                         .child(
                             div()
                                 .flex_none()
-                                .size(px(14.))
+                                .size(cpx(14.))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -348,7 +353,7 @@ pub(super) fn preview(key: &str, p: &ToolPreview, cx: &App) -> AnyElement {
                                     if i.status == S::Done {
                                         d.child(super::ic::ic("Check", 13., theme.success))
                                     } else {
-                                        d.child(div().size(px(4.)).rounded_full().bg(fa))
+                                        d.child(div().size(cpx(4.)).rounded_full().bg(fa))
                                     }
                                 }),
                         )
@@ -390,6 +395,11 @@ pub(crate) fn step_verb(kind: ToolKind, state: ToolState) -> &'static str {
 
 /// One tool call (`ToolCard`): a line (mark, verb, path, state, chevron) that opens to its
 /// input and output. Closed by default, except the task list.
+/// A step's row, how far its fill goes past its words, and its verb's column.
+pub(super) const STEP_H: f32 = 26.;
+pub(super) const STEP_PAD: f32 = 6.;
+const VERB_W: f32 = 74.;
+
 pub(super) fn tool_card<V: CardHost>(
     this: &mut V,
     ix: usize,
@@ -419,12 +429,11 @@ pub(super) fn tool_card<V: CardHost>(
         // 12px, 12px from the text, amber while it waits (`--fa` after).
         let dens = crate::theme::density(cx);
         return div()
-            .py(px(4. * dens))
-            .px(px(8.))
+            .min_h(cpx(STEP_H * dens))
             .flex()
             .items_baseline()
-            .text_size(px(13.))
-            .line_height(px(20.))
+            .text_size(cpx(13.))
+            .line_height(cpx(20.))
             .text_color(theme.muted_foreground)
             .child(div().flex_1().min_w_0().truncate().child(format!(
                 "Claude {} {asked} {}",
@@ -434,8 +443,8 @@ pub(super) fn tool_card<V: CardHost>(
             .child(
                 div()
                     .flex_none()
-                    .ml(px(12.))
-                    .text_size(px(12.))
+                    .ml(cpx(12.))
+                    .text_size(cpx(12.))
                     .text_color(if waiting {
                         theme.warning
                     } else {
@@ -443,7 +452,7 @@ pub(super) fn tool_card<V: CardHost>(
                     })
                     .child(word),
             )
-            .child(div().flex_none().w(px(18.)))
+            .child(div().flex_none().w(cpx(18.)))
             .into_any_element();
     }
     let key = format!("tool:{}", t.id);
@@ -461,6 +470,10 @@ pub(super) fn tool_card<V: CardHost>(
     // `cd` (the folder goes to "in <dir>"); all of it as the title.
     let words = step_text(t, &cwd, &home.to_string_lossy());
     let subtitle = words.text.clone();
+    // A command and a path are code; what the agent says a command does, and tasks, are words.
+    let code = t.tool_kind != ToolKind::Todo
+        && (t.tool_kind != ToolKind::Shell
+            || words.full.contains(words.text.trim_end_matches('…')));
     let verb = step_verb(t.tool_kind, state);
     let name = verb.to_string();
     let _ = tool_verb;
@@ -494,8 +507,8 @@ pub(super) fn tool_card<V: CardHost>(
         // `.ct-time`: 12px `--fa`, tabular figures, 12px from what comes before.
         div()
             .flex_none()
-            .ml(px(12.))
-            .text_size(px(12.))
+            .ml(cpx(12.))
+            .text_size(cpx(12.))
             .text_color(fa)
             .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
             .child(format_duration(took as f64))
@@ -519,8 +532,8 @@ pub(super) fn tool_card<V: CardHost>(
             .flex()
             .items_center()
             .gap_1()
-            .when(!text.is_empty(), |d| d.ml(px(12.)))
-            .text_size(px(12.))
+            .when(!text.is_empty(), |d| d.ml(cpx(12.)))
+            .text_size(cpx(12.))
             .text_color(color)
             .child(text.to_string())
     };
@@ -537,19 +550,23 @@ pub(super) fn tool_card<V: CardHost>(
         .role(Role::Button)
         .aria_label(format!("{name} {subtitle}"))
         .when(has_body, |d| d.aria_expanded(open))
-        // `.ct-h`: 4px × `--dens` 8px, 13px/20px, radius 7; hover `--fill`; the whole
-        // command or path as its title.
-        .py(px(4. * dens))
-        .px(px(8.))
-        .rounded(px(7.))
+        // The words start where the answers do; the fill goes past them.
+        .min_h(cpx(STEP_H * dens))
+        .mx(cpx(-STEP_PAD))
+        .px(cpx(STEP_PAD))
+        .rounded(crate::tokens::radius(crate::tokens::R2))
         .flex()
         .items_center()
-        .text_size(px(13.))
-        .line_height(px(20.))
+        .text_size(cpx(13.))
+        .line_height(cpx(20.))
         .tooltip(move |window, cx| crate::tooltip::tip(full.clone()).build(window, cx))
         .when(has_body, |d| {
             d.cursor_pointer()
-                .hover(move |d| d.bg(fill))
+                .child(crate::motion::glow(
+                    None,
+                    fill,
+                    crate::tokens::radius(crate::tokens::R2),
+                ))
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&head_key, cx)))
         })
         // `--verb`: the step's word in a 68px column, so the subjects line up; the
@@ -557,7 +574,7 @@ pub(super) fn tool_card<V: CardHost>(
         .child(
             div()
                 .flex_none()
-                .w(px(68.))
+                .w(cpx(VERB_W))
                 .truncate()
                 .text_color(if state == ToolState::Error {
                     theme.danger
@@ -584,14 +601,14 @@ pub(super) fn tool_card<V: CardHost>(
                 .min_w_0()
                 .flex()
                 .items_baseline()
-                .gap(px(10.))
+                .gap(cpx(10.))
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
                         // `.ct-sub`: 12px mono in `--mu`; `--tx` while it runs or is open.
-                        .when(t.tool_kind != ToolKind::Todo, |d| {
-                            d.font_family(crate::fonts::MONO).text_size(px(12.))
+                        .when(code, |d| {
+                            d.font_family(crate::fonts::mono()).text_size(cpx(12.))
                         })
                         .text_color(if open || running {
                             theme.foreground
@@ -611,74 +628,70 @@ pub(super) fn tool_card<V: CardHost>(
                             .min_w_0()
                             .max_w(relative(0.45))
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(fa)
                             .child(format!("in {dir}")),
                     )
                 })
-                // `.ct-dif`: 12px/20px mono, 6px apart; added `--dadd`, removed `--ddel`.
-                .when_some(counts, |d, (add, del)| {
+                // Something to open: the chevron, while the row is pointed at or open.
+                .when(has_body, |d| {
                     d.child(
                         div()
                             .flex_none()
-                            .flex()
-                            .gap(px(6.))
-                            .font_family(crate::fonts::MONO)
-                            .text_size(px(12.))
-                            .line_height(px(20.))
-                            .when(add > 0, |d| {
-                                d.child(div().text_color(ink.add).child(format!("+{add}")))
-                            })
-                            .when(del > 0, |d| {
-                                d.child(div().text_color(ink.del).child(format!("−{del}")))
-                            }),
+                            .self_center()
+                            .ml(cpx(-4.))
+                            .opacity(if open { 1. } else { 0. })
+                            .group_hover(head_group.clone(), |s| s.opacity(1.))
+                            .child(super::ic::chevron(
+                                format!("{}-toolchev-{}", this.card_key(), t.id),
+                                open,
+                                12.,
+                                fa,
+                            )),
                     )
                 }),
         )
+        .when_some(counts, |d, (add, del)| {
+            d.child(
+                div()
+                    .flex_none()
+                    .ml(cpx(12.))
+                    .flex()
+                    .gap(cpx(6.))
+                    .text_size(cpx(12.))
+                    .when(add > 0, |d| {
+                        d.child(div().text_color(ink.add).child(format!("+{add}")))
+                    })
+                    .when(del > 0, |d| {
+                        d.child(div().text_color(ink.del).child(format!("−{del}")))
+                    }),
+            )
+        })
         .when_some(decided, |d, s| {
             d.child(
                 div()
                     .flex_none()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
+                    .ml(cpx(12.))
+                    .text_size(cpx(12.))
+                    .text_color(fa)
                     .child(s),
             )
         })
         .child(state_el)
-        .children(time)
-        // Something to open: the chevron (`IconChevron`), turned while open.
-        // `.ct-chev`: shown while the row is pointed at or open.
-        .when(has_body, |d| {
-            d.child(
-                div()
-                    .flex_none()
-                    .ml(px(6.))
-                    .opacity(if open { 1. } else { 0. })
-                    .group_hover(head_group.clone(), |s| s.opacity(1.))
-                    .child(super::ic::chevron(
-                        format!("{}-toolchev-{}", this.card_key(), t.id),
-                        open,
-                        12.,
-                        fa,
-                    )),
-            )
-        })
-        // `.ct-nochev`: rows with nothing to open keep the chevron's 18px.
-        .when(!has_body, |d| d.child(div().flex_none().w(px(18.))));
+        .children(time);
     // `.ct-live` / `.ct-why`: under the verb column (8px + 68px), one line, while closed:
     // the running command (11.5px/18px mono `--fa`, fading in) and why a step failed
     // (12px/18px mono `--err`).
     let under = |id: String, text: String, size: f32, color: Hsla| {
         div()
             .id(SharedString::from(id))
-            .pl(px(8. + 68.))
-            .pr(px(8.))
-            .pb(px(4. * dens))
-            .mt(px(-2.))
+            .pl(cpx(VERB_W))
+            .pb(cpx(4. * dens))
+            .mt(cpx(-2.))
             .truncate()
-            .font_family(crate::fonts::MONO)
-            .text_size(px(size))
-            .line_height(px(18.))
+            .font_family(crate::fonts::mono())
+            .text_size(cpx(size))
+            .line_height(cpx(18.))
             .text_color(color)
             .child(text)
     };
@@ -700,13 +713,12 @@ pub(super) fn tool_card<V: CardHost>(
         div()
             .id(SharedString::from(format!("toolr-{}", t.id)))
             // `.ct-res`: under the verb column (8px + 68px), 12px/18px `--fa`.
-            .pl(px(8. + 68.))
-            .pr(px(8.))
-            .pb(px(4.))
-            .mt(px(-2.))
+            .pl(cpx(VERB_W))
+            .pb(cpx(4.))
+            .mt(cpx(-2.))
             .truncate()
-            .text_size(px(12.))
-            .line_height(px(18.))
+            .text_size(cpx(12.))
+            .line_height(cpx(18.))
             .cursor_pointer()
             .text_color(if r.ok {
                 crate::theme::faint(cx)
@@ -744,13 +756,14 @@ pub(super) fn tool_card<V: CardHost>(
             .map(|o| {
                 div()
                     .id(SharedString::from(format!("out-{}", t.id)))
-                    .max_h(px(320.))
+                    .max_h(cpx(320.))
                     .overflow_y_scroll()
-                    .p_2()
-                    .rounded_md()
-                    .bg(theme.secondary)
+                    .px(cpx(10.))
+                    .py(cpx(8.))
+                    .rounded(crate::tokens::radius(crate::tokens::R2))
+                    .bg(crate::theme::chat_colors(cx).code_block)
                     .font_family(crate::terminal::mono(cx))
-                    .text_size(px(super::ic::code_size(12.)))
+                    .text_size(cpx(super::ic::code_size(12.)))
                     .when(t.is_error, |d| d.text_color(theme.danger))
                     .child(this.card_marked(ix, TOOL_OUTPUT, o.clone(), cx))
             });
@@ -759,7 +772,7 @@ pub(super) fn tool_card<V: CardHost>(
             let width = this.md_width(&format!("res:{}", t.id));
             div()
                 .relative()
-                .text_sm()
+                .text_size(rems(0.8125))
                 .when(!r.ok, |d| d.text_color(theme.danger))
                 .child(
                     super::ic::md(TextView::new(&state), &r.text, cx)
@@ -782,8 +795,8 @@ pub(super) fn tool_card<V: CardHost>(
         let copy = (!copy_text.is_empty()).then(|| {
             answer_tool(format!("copystep-{}", t.id), "Copy step", "", false, cx)
                 .absolute()
-                .top(px(5.))
-                .right(px(6.))
+                .top(cpx(5.))
+                .right(cpx(6.))
                 .bg(crate::theme::chat_colors(cx).code_block)
                 .when(!copied, |d| {
                     d.opacity(0.).group_hover(group.clone(), |d| d.opacity(1.))
@@ -804,8 +817,8 @@ pub(super) fn tool_card<V: CardHost>(
         div()
             .group(group.clone())
             .relative()
-            .px_2()
-            .pb_2()
+            .pt(cpx(2.))
+            .pb(cpx(6.))
             .flex()
             .flex_col()
             .gap_2()
@@ -822,7 +835,7 @@ pub(super) fn tool_card<V: CardHost>(
         .children(why)
         .children(peek)
         .children(crate::motion::reveal(fold, open, move || {
-            div().children(body.map(|b| b.pl(px(30.))))
+            div().children(body)
         }))
         .into_any_element()
 }
@@ -834,29 +847,9 @@ pub(crate) fn card_button(
     primary: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme().clone();
-    div()
-        .id(SharedString::from(id))
-        .a11y_button(label)
-        .h(px(32.))
-        .px_3()
-        .flex()
-        .items_center()
-        .rounded_lg()
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
-        // The solid button: near-white on dark, near-black on light (`--solid`).
-        .when(primary, |d| {
-            d.bg(theme.foreground)
-                .text_color(theme.background)
-                .hover(|d| d.opacity(0.9))
-        })
-        .when(!primary, |d| {
-            d.text_color(theme.muted_foreground)
-                .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
-        })
-        .child(label)
+    use crate::page::Btn;
+    let kind = if primary { Btn::Primary } else { Btn::Ghost };
+    crate::page::btn(SharedString::from(id), label, None, kind, false, true, cx)
 }
 
 /// The question over the box while the agent waits to run a tool (`ApprovalBar`).
@@ -901,7 +894,7 @@ pub(super) fn approval_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option
             .flex()
             .flex_col()
             .gap_3()
-            .rounded(px(16.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(theme.border)
             .bg(theme.popover)
@@ -910,7 +903,7 @@ pub(super) fn approval_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_sm()
+                    .text_size(rems(0.8125))
                     .child(div().flex_none().child(super::ic::ic(
                         if is_plan {
                             "List"
@@ -1160,7 +1153,6 @@ pub(super) fn question_card<V: CardHost>(
     let (line, line2) = (p.hair, p.tx.opacity(0.13));
     let (hover, sel) = (p.fill, p.fill2);
     let acct = cx.theme().link;
-    let mono = crate::fonts::MONO;
     // `@container pane (max-width: 520px)`: the pane less the footer's 20px sides.
     let narrow = {
         let w = this.card_width();
@@ -1202,16 +1194,15 @@ pub(super) fn question_card<V: CardHost>(
     let key = move |k: usize, on: bool| {
         div()
             .flex_none()
-            .w(px(22.))
-            .h(px(18.))
+            .w(cpx(22.))
+            .h(cpx(18.))
             .flex()
             .items_center()
             .justify_center()
             .border_1()
             .border_color(if on { line2 } else { line })
-            .rounded(px(4.))
-            .font_family(mono)
-            .text_size(px(10.5))
+            .rounded(crate::tokens::r1())
+            .text_size(cpx(12.))
             .text_color(if on { p.tx } else { fa })
             .child(k.to_string())
     };
@@ -1219,12 +1210,11 @@ pub(super) fn question_card<V: CardHost>(
     let kbd = move || {
         div()
             .flex_none()
-            .px(px(4.))
+            .px(cpx(4.))
             .border_1()
             .border_color(line)
-            .rounded(px(4.))
-            .font_family(mono)
-            .text_size(px(10.5))
+            .rounded(crate::tokens::r1())
+            .text_size(cpx(12.))
     };
     let tabs = q.questions.iter().enumerate().map(|(i, x)| {
         let label = if x.header.is_empty() {
@@ -1242,13 +1232,12 @@ pub(super) fn question_card<V: CardHost>(
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(5.))
-            .min_h(px(24.))
-            .px(px(8.))
-            .py(px(3.))
-            .rounded(px(6.))
-            .font_family(mono)
-            .text_size(px(11.))
+            .gap(cpx(5.))
+            .min_h(cpx(24.))
+            .px(cpx(8.))
+            .py(cpx(3.))
+            .rounded(crate::tokens::r2())
+            .text_size(cpx(12.))
             .text_color(if on { p.tx } else { fa })
             .cursor_pointer()
             .when(on, |d| d.bg(sel))
@@ -1273,18 +1262,20 @@ pub(super) fn question_card<V: CardHost>(
             .when_some(rows.get(k), |d, h| d.track_focus(h))
             .flex()
             .items_start()
-            .gap(px(10.))
+            .gap(cpx(10.))
             // `padding: 10px 12px`, 2px of it the focus ring's (`outline-offset: -2px`).
-            .px(px(10.))
-            .py(px(8.))
+            .px(cpx(10.))
+            .py(cpx(8.))
             .border_2()
             .border_color(transparent_black())
             .focus_visible(move |s| s.border_color(acct))
-            .rounded(px(9.))
+            .rounded(crate::tokens::r3())
             .text_color(p.tx)
             .cursor_pointer()
             .when(on, |d| d.bg(sel))
-            .when(!on, |d| d.hover(move |s| s.bg(hover)))
+            .when(!on, |d| {
+                d.child(crate::motion::glow(None, hover, crate::tokens::r3()))
+            })
             .child(key(k + 1, on).mt(px(1.)))
             .child(
                 div()
@@ -1292,21 +1283,20 @@ pub(super) fn question_card<V: CardHost>(
                     .min_w(px(0.))
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(cpx(2.))
                     .child(
                         div()
                             .flex()
                             .flex_wrap()
                             .items_baseline()
-                            .text_size(px(14.))
+                            .text_size(cpx(14.))
                             .font_weight(FontWeight::MEDIUM)
                             .child(text.to_string())
                             .when(recommended, |d| {
                                 d.child(
                                     div()
-                                        .ml(px(8.))
-                                        .font_family(mono)
-                                        .text_size(px(11.))
+                                        .ml(cpx(8.))
+                                        .text_size(cpx(12.))
                                         .font_weight(FontWeight::NORMAL)
                                         .text_color(p.ok)
                                         .child("recommended"),
@@ -1316,7 +1306,7 @@ pub(super) fn question_card<V: CardHost>(
                     .when(!o.description.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(cpx(13.))
                                 .line_height(relative(1.55))
                                 .text_color(fa)
                                 .child(o.description.clone()),
@@ -1326,7 +1316,7 @@ pub(super) fn question_card<V: CardHost>(
             .child(
                 div()
                     .flex_none()
-                    .mt(px(3.))
+                    .mt(cpx(3.))
                     .when(on, |d| d.child(super::ic::ic("Check", 14., p.tx))),
             )
             .on_click(cx.listener(move |this, _, _, cx| pick_option(this, label.clone(), cx)))
@@ -1338,7 +1328,7 @@ pub(super) fn question_card<V: CardHost>(
             .flex_none()
             .items_center()
             .children(keys)
-            .child(div().ml(px(3.5)).child(word))
+            .child(div().ml(cpx(3.5)).child(word))
     };
     let hints = div()
         .flex_1()
@@ -1347,8 +1337,8 @@ pub(super) fn question_card<V: CardHost>(
         .whitespace_nowrap()
         .flex()
         .items_center()
-        .gap(px(12.))
-        .text_size(px(11.5))
+        .gap(cpx(12.))
+        .text_size(cpx(12.))
         .text_color(fa)
         // Hidden, not gone: the buttons keep their place.
         .when(narrow, |d| d.invisible())
@@ -1369,7 +1359,7 @@ pub(super) fn question_card<V: CardHost>(
         .when(at > 0, |d| {
             d.child(group(
                 vec![kbd()
-                    .px(px(2.))
+                    .px(cpx(2.))
                     .py(px(1.))
                     .flex()
                     .items_center()
@@ -1382,15 +1372,15 @@ pub(super) fn question_card<V: CardHost>(
         .id(SharedString::from(format!("cq-{}", this.card_key())))
         .a11y_dialog("Claude asks")
         .w_full()
-        .mb(px(8.))
-        .pt(px(14.))
-        .px(px(16.))
-        .pb(px(12.))
-        .rounded(px(14.))
+        .mb(cpx(8.))
+        .pt(cpx(14.))
+        .px(cpx(16.))
+        .pb(cpx(12.))
+        .rounded(crate::tokens::r3())
         .bg(crate::motion::mix(p.bg, p.tx, 0.05))
         .flex()
         .flex_col()
-        .text_size(px(13.5))
+        .text_size(cpx(13.))
         .line_height(relative(1.5))
         .text_color(p.tx)
         .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
@@ -1470,14 +1460,14 @@ pub(super) fn question_card<V: CardHost>(
             // `.cq-top`: who asks, and the questions as tabs at the right (under it when
             // the pane is narrow).
             div()
-                .mb(px(10.))
+                .mb(cpx(10.))
                 .min_w(px(0.))
                 .flex()
                 .map(|d| {
                     if narrow {
-                        d.flex_col().items_start().gap(px(6.))
+                        d.flex_col().items_start().gap(cpx(6.))
                     } else {
-                        d.items_center().gap(px(14.))
+                        d.items_center().gap(cpx(14.))
                     }
                 })
                 .child(
@@ -1485,8 +1475,8 @@ pub(super) fn question_card<V: CardHost>(
                         .flex()
                         .flex_none()
                         .items_center()
-                        .gap(px(7.))
-                        .text_size(px(12.5))
+                        .gap(cpx(7.))
+                        .text_size(cpx(13.))
                         .text_color(p.mu)
                         .child(logo)
                         .child("Claude asks"),
@@ -1502,62 +1492,61 @@ pub(super) fn question_card<V: CardHost>(
                             .min_w(px(0.))
                             .overflow_x_scroll()
                             .flex()
-                            .gap(px(2.))
+                            .gap(cpx(2.))
                             .children(tabs),
                     )
                 }),
         )
+        .child(div().text_size(cpx(12.)).text_color(fa).child(format!(
+            "{}{}",
+            if n > 1 {
+                format!("{} of {n}", at + 1)
+            } else {
+                cur.header.clone()
+            },
+            if cur.multi_select { " · pick any" } else { "" }
+        )))
         .child(
             div()
-                .font_family(mono)
-                .text_size(px(11.))
-                .text_color(fa)
-                .child(format!(
-                    "{}{}",
-                    if n > 1 {
-                        format!("{} of {n}", at + 1)
-                    } else {
-                        cur.header.clone()
-                    },
-                    if cur.multi_select { " · pick any" } else { "" }
-                )),
-        )
-        .child(
-            div()
-                .mt(px(4.))
-                .mb(px(12.))
-                .text_size(px(15.))
+                .mt(cpx(4.))
+                .mb(cpx(12.))
+                .text_size(cpx(16.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .line_height(relative(1.45))
                 .child(cur.question.clone()),
         )
         .child(
-            div().flex().flex_col().gap(px(2.)).children(options).child(
-                // `.cq-other`: the next number, and an answer of your own.
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(12.))
-                    .py(px(6.))
-                    .child(key(cur.options.len() + 1, false))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(crate::page::field(&other, false, false, cx)),
-                    ),
-            ),
+            div()
+                .flex()
+                .flex_col()
+                .gap(cpx(2.))
+                .children(options)
+                .child(
+                    // `.cq-other`: the next number, and an answer of your own.
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(cpx(10.))
+                        .px(cpx(12.))
+                        .py(cpx(6.))
+                        .child(key(cur.options.len() + 1, false))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .child(crate::page::field(&other, false, false, cx)),
+                        ),
+                ),
         )
         .child(
             div()
-                .mt(px(12.))
-                .pt(px(12.))
+                .mt(cpx(12.))
+                .pt(cpx(12.))
                 .border_t_1()
                 .border_color(line)
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(cpx(8.))
                 .child(
                     crate::page::btn("cq-skip", "Skip", None, Btn::Ghost, false, true, cx)
                         .on_click(cx.listener(|this, _, _, cx| skip_questions(this, cx))),

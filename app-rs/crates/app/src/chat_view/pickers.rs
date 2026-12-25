@@ -2,6 +2,7 @@
 //! opens a short list above it (`ChipMenu`, drawn over the window so the pane never clips it);
 //! a click outside or Esc closes it. Lists come from the CLI; nothing is hard-coded per model.
 
+use crate::tokens::cpx;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -51,7 +52,7 @@ pub(super) fn pop_at(
                         px(0.),
                         px(if place.below { dy } else { -super::place::GAP }),
                     ))
-                    .snap_to_window_with_margin(px(8.))
+                    .snap_to_window_with_margin(cpx(8.))
                     // `pol-up`: a picker rises in over 0.2s (a dropped one comes down).
                     .child(crate::motion::rise_in(
                         menu,
@@ -82,19 +83,19 @@ pub(super) fn pop_frame(id: impl Into<ElementId>, width: f32, cx: &App) -> State
         .text_color(theme.foreground)
         .font_weight(FontWeight::NORMAL)
         .w(px(width))
-        .max_h(px(420.))
+        .max_h(cpx(420.))
         .overflow_y_scroll()
         // `.mp-pop` / `.cm` (parts.css): 6px in, radius 12 (`--pop-r`), no border but an
         // `--edge` hairline, the pop shadow, on `--panel`.
-        .p(px(6.))
-        .rounded(px(12.))
+        .p(cpx(6.))
+        .rounded(crate::tokens::r3())
         .border_1()
         .border_color(theme.foreground.opacity(0.1))
         .bg(theme.popover)
         .shadow(pop_shadow(cx))
         .flex()
         .flex_col()
-        .text_sm()
+        .text_size(rems(0.8125))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
@@ -135,15 +136,19 @@ fn option(
         .role(Role::ListItem)
         .aria_label(name.clone())
         .aria_selected(on)
-        .py(px(8.))
-        .px(px(10.))
+        .py(cpx(8.))
+        .px(cpx(10.))
         .flex()
         .items_center()
-        .gap(px(10.))
-        .rounded(px(9.))
+        .gap(cpx(10.))
+        .rounded(crate::tokens::r3())
         .when(disabled, |d| d.opacity(0.5))
         .when(!disabled, |d| {
-            d.cursor_pointer().hover(|d| d.bg(theme.secondary))
+            d.cursor_pointer().child(crate::motion::glow(
+                None,
+                theme.secondary,
+                crate::tokens::r3(),
+            ))
         })
         .child(
             div()
@@ -154,19 +159,19 @@ fn option(
                 .gap(px(1.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(cpx(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .when(danger, |d| d.text_color(theme.danger))
                         .child(name),
                 )
                 .when(!hint.is_empty(), |d| {
-                    d.child(div().text_size(px(11.5)).text_color(fa).child(hint))
+                    d.child(div().text_size(cpx(12.)).text_color(fa).child(hint))
                 }),
         )
         .child(
             div()
                 .flex_none()
-                .w(px(14.))
+                .w(cpx(14.))
                 .when(on, |d| d.child(super::ic::ic("Check", 14., theme.link))),
         )
 }
@@ -364,13 +369,13 @@ impl ChatView {
                             .role(Role::TabList)
                             .aria_label("Model families")
                             .flex_none()
-                            .w(px(128.))
+                            .w(cpx(128.))
                             .flex()
                             .flex_col()
-                            .gap(px(2.))
-                            .pt(px(6.))
-                            .pb(px(6.))
-                            .pr(px(6.))
+                            .gap(cpx(2.))
+                            .pt(cpx(6.))
+                            .pb(cpx(6.))
+                            .pr(cpx(6.))
                             .border_r_1()
                             .border_color(crate::page::pal(cx).line)
                             .children(rail),
@@ -382,9 +387,9 @@ impl ChatView {
                             .aria_label("Models")
                             .flex_1()
                             .min_w_0()
-                            .pt(px(4.))
-                            .pb(px(4.))
-                            .pl(px(4.))
+                            .pt(cpx(4.))
+                            .pb(cpx(4.))
+                            .pl(cpx(4.))
                             .flex()
                             .flex_col()
                             .children(list),
@@ -412,34 +417,34 @@ impl ChatView {
             .aria_selected(on)
             .relative()
             .flex_none()
-            .px(px(8.))
-            .py(px(6.))
+            .px(cpx(8.))
+            .py(cpx(6.))
             .flex()
             .items_center()
-            .gap(px(6.))
-            .rounded(px(8.))
+            .gap(cpx(6.))
+            .rounded(crate::tokens::r2())
             .cursor_pointer()
-            .text_size(px(12.5))
+            .text_size(cpx(13.))
             .text_color(if on { p.tx } else { p.fa });
         let el = if on {
             el.bg(theme.selection).child(
                 div()
                     .absolute()
                     .left_0()
-                    .top(px(8.))
-                    .bottom(px(8.))
-                    .w(px(2.))
-                    .rounded(px(2.))
+                    .top(cpx(8.))
+                    .bottom(cpx(8.))
+                    .w(cpx(2.))
+                    .rounded(cpx(2.))
                     .bg(theme.caret),
             )
         } else {
-            el.hover(move |d| d.bg(p.fill).text_color(p.mu))
+            el.hover(|d| d.bg(p.fill).text_color(p.mu))
         };
         el.child(div().flex_1().min_w_0().truncate().child(t.label.clone()))
             .child(
                 div()
                     .flex_none()
-                    .text_size(px(10.5))
+                    .text_size(cpx(12.))
                     .text_color(p.fa)
                     .font_family(crate::terminal::mono(cx))
                     .child(t.models.len().to_string()),
@@ -459,22 +464,22 @@ impl ChatView {
         let fa = crate::theme::faint(cx);
         Some(
             div()
-                .mt(px(7.))
-                .pt(px(3.))
+                .mt(cpx(7.))
+                .pt(cpx(3.))
                 .border_t_1()
                 .border_color(p.hair)
                 .child(
                     div()
                         .id("model-several")
                         .a11y_button("Send to several models…")
-                        .py(px(8.))
-                        .px(px(10.))
+                        .py(cpx(8.))
+                        .px(cpx(10.))
                         .flex()
                         .items_center()
-                        .gap(px(10.))
-                        .rounded(px(9.))
+                        .gap(cpx(10.))
+                        .rounded(crate::tokens::r3())
                         .cursor_pointer()
-                        .hover(move |d| d.bg(p.fill))
+                        .child(crate::motion::glow(None, p.fill, crate::tokens::r3()))
                         .child(super::ic::ic("Race", 14., fa))
                         .child(
                             div()
@@ -485,11 +490,11 @@ impl ChatView {
                                 .gap(px(1.))
                                 .child(
                                     div()
-                                        .text_size(px(13.))
+                                        .text_size(cpx(13.))
                                         .font_weight(FontWeight::MEDIUM)
                                         .child("Send to several models…"),
                                 )
-                                .child(div().text_size(px(11.5)).text_color(fa).child(
+                                .child(div().text_size(cpx(12.)).text_color(fa).child(
                                     "The same message to 2–4 agents, each on its own branch",
                                 )),
                         )
@@ -616,6 +621,7 @@ impl ChatView {
     pub(super) fn choices_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let account = self.account_chip(cx);
         let theme = cx.theme().clone();
+        let faint = crate::theme::faint(cx);
         // A narrow box (a split pane, the Changes panel open): the chips go short, as
         // `.mp-short` under `@container ccrow (max-width: 640px)`; tooltips keep the words.
         let narrow = self.box_w.get() > 0. && self.box_w.get() <= 640.;
@@ -651,24 +657,32 @@ impl ChatView {
                 .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .aria_expanded(open)
                 .flex_none()
-                .px_2()
-                .h(px(28.))
+                .px(cpx(7.))
+                .h(cpx(CHIP_H))
                 .flex()
                 .items_center()
-                .rounded_md()
-                .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
+                .gap(cpx(5.))
+                .rounded(crate::tokens::radius(crate::tokens::R2))
+                .text_size(cpx(13.))
                 .cursor_pointer()
+                .hover(|s| {
+                    s.text_color(if danger {
+                        theme.danger
+                    } else {
+                        theme.foreground
+                    })
+                })
                 .text_color(if danger {
                     theme.danger
                 } else {
                     theme.muted_foreground
                 })
-                .hover(|d| d.bg(theme.secondary))
-                .when(open, |d| d.bg(theme.secondary))
+                .child(chip_fill(open, cx))
                 .map(|d| match short {
-                    Some(s) if narrow || (bars && which == Picker::Effort) => d.px(px(7.)).child(s),
-                    _ => d.child(label),
+                    Some(s) if narrow || (bars && which == Picker::Effort) => d.child(s),
+                    _ => d
+                        .child(label)
+                        .child(super::ic::ic("ChevronDown", 11., faint)),
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let was = this.picker == Some(which);
@@ -741,13 +755,26 @@ impl ChatView {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_1()
+            .gap(cpx(2.))
             .children(account)
             .child(model_chip)
             .children(effort_chip)
             .child(mode_chip)
             .into_any_element()
     }
+}
+
+/// The message box's chips.
+pub(super) const CHIP_H: f32 = 26.;
+
+/// A chip's fill: there while its list is open, fading in under the pointer.
+pub(super) fn chip_fill(open: bool, cx: &App) -> crate::motion::Glow {
+    let tx = cx.theme().foreground;
+    crate::motion::glow(
+        open.then(|| tx.opacity(crate::tokens::FILL2)),
+        tx.opacity(crate::tokens::FILL),
+        crate::tokens::radius(crate::tokens::R2),
+    )
 }
 
 /// `CHAT_EFFORTS`, low to max.
@@ -804,11 +831,11 @@ fn effort_bars(lit: usize, color: Hsla) -> AnyElement {
         .flex()
         .items_end()
         .gap(px(1.))
-        .h(px(12.))
+        .h(cpx(12.))
         .children((0..5).map(|i| {
             div()
-                .w(px(2.))
-                .h(px(2. + i as f32 * 2.))
+                .w(cpx(2.))
+                .h(cpx(2. + i as f32 * 2.))
                 .rounded(px(0.5))
                 // The unlit bars still read at 3:1: with Auto (none lit) they are the button.
                 .bg(color.opacity(if i < lit { 1. } else { 0.65 }))

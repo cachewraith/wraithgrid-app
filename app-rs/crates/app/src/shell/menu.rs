@@ -3,6 +3,7 @@
 //! shortcut and a check; headings and dividers. It takes the keyboard when it opens: ↑/↓ move,
 //! Enter picks, Esc or Tab closes; then the keyboard goes back to the focused pane.
 
+use crate::tokens::cpx;
 use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -111,6 +112,7 @@ impl Shell {
             | self.git_menu.take().is_some()
             | self.close_actions_menu()
             | self.close_layout_menu()
+            | self.close_tab_menu()
             | self.close_side_menu();
         if open {
             self.menu_nav.give_back = true;
@@ -140,6 +142,42 @@ impl Shell {
     }
 
     /// The menu card: rows from `items`, `width` CSS px (else at least 210), picks run `run`.
+    #[allow(clippy::too_many_arguments)]
+    /// An open menu at a point of the window, over a scrim that closes it.
+    pub(super) fn menu_layer(
+        &mut self,
+        id: &'static str,
+        at: Point<Pixels>,
+        card: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let size = window.viewport_size();
+        let close =
+            |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
+                this.close_menus(cx);
+            };
+        deferred(
+            anchored().position(point(px(0.), px(0.))).child(
+                div()
+                    .id(id)
+                    .occlude()
+                    .w(size.width)
+                    .h(size.height)
+                    .on_mouse_down(MouseButton::Left, cx.listener(close))
+                    .on_mouse_down(MouseButton::Right, cx.listener(close))
+                    .child(
+                        anchored()
+                            .position(at)
+                            .snap_to_window_with_margin(cpx(4.))
+                            .child(card),
+                    ),
+            ),
+        )
+        .with_priority(3)
+        .into_any_element()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn menu_card<A: Clone + 'static>(
         &mut self,
@@ -204,7 +242,8 @@ impl Shell {
         // scrolls past min(520px, the window less 80px).
         let acct = label == "Accounts";
         let max_h =
-            (window.viewport_size().height - px(80.)).min(z(520.).to_pixels(window.rem_size()));
+            (window.viewport_size().height - cpx(80.)).min(z(520.).to_pixels(window.rem_size()));
+        let icons = items.iter().any(|it| it.icon.is_some());
         let rows = items.into_iter().enumerate().map(|(i, it)| {
             let act = it.act.clone();
             let color = if it.disabled {
@@ -240,7 +279,7 @@ impl Shell {
                         .id(SharedString::from(format!("{id}-{i}")))
                         .role(Role::MenuItem)
                         .aria_label(it.label.clone())
-                        .min_h(z(if two { 44. } else { 34. }))
+                        .min_h(z(if two { 44. } else { 30. }))
                         .flex()
                         .items_center()
                         .gap(z(if acct && !two { 15. } else { 10. }))
@@ -253,8 +292,8 @@ impl Shell {
                             10.
                         }))
                         .pr(z(if two { 10. } else { 12. }))
-                        .rounded(z(7.))
-                        .text_size(z(13.5))
+                        .rounded(crate::tokens::radius(crate::tokens::R2))
+                        .text_size(z(crate::tokens::TEXT_UI))
                         .text_color(color)
                         .when(it.checked, |d| d.bg(p.sel))
                         .when(it.disabled && on, |d| d.bg(fill2))
@@ -272,15 +311,17 @@ impl Shell {
                                     run(this, act.clone(), window, cx)
                                 }))
                         })
-                        .child(
-                            div()
-                                .w(z(if two { 26. } else { 16. }))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .children(it.icon),
-                        )
+                        .when(icons, |d| {
+                            d.child(
+                                div()
+                                    .w(z(if two { 26. } else { 16. }))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .children(it.icon),
+                            )
+                        })
                         .child(if two {
                             div()
                                 .flex_1()
@@ -297,7 +338,7 @@ impl Shell {
                                 .child(
                                     div()
                                         .truncate()
-                                        .text_size(z(11.5))
+                                        .text_size(z(12.))
                                         .text_color(if it.sub_warn { p.warn } else { fa })
                                         .child(it.sub.unwrap_or_default()),
                                 )
@@ -345,7 +386,7 @@ impl Shell {
             .p(z(6.))
             .flex()
             .flex_col()
-            .rounded(z(12.))
+            .rounded(crate::tokens::r3())
             .bg(p.panel)
             .shadow(crate::page::pop_shadow(cx))
             .text_color(p.tx)

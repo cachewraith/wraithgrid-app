@@ -114,7 +114,7 @@ impl SettingsView {
                                 .flex()
                                 .items_center()
                                 .gap(z(12.))
-                                .text_size(z(13.5))
+                                .text_size(z(13.))
                                 .child(div().flex_1().min_w(px(0.)).truncate().child(label))
                                 .child(
                                     div()
@@ -129,10 +129,10 @@ impl SettingsView {
                                         .flex()
                                         .items_center()
                                         .justify_end()
-                                        .rounded(z(6.))
+                                        .rounded(crate::tokens::r2())
                                         .cursor_pointer()
                                         .when(rec, |d| d.bg(fill))
-                                        .hover(move |d| d.bg(fill))
+                                        .child(crate::motion::glow(None, fill, crate::tokens::r2()))
                                         .tooltip(|window, cx| {
                                             crate::tooltip::tip(
                                                 "Click, then press the new keys. Esc cancels, Backspace leaves it without a key.",
@@ -188,7 +188,7 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(z(12.))
-                        .text_size(z(13.5))
+                        .text_size(z(13.))
                         .child(div().flex_1().min_w(px(0.)).truncate().child(*label))
                         .child(
                             div()
@@ -236,7 +236,7 @@ impl SettingsView {
             .child(
                 div()
                     .mb(z(6.))
-                    .child(Input::new(&self.key_search).aria_label("Search shortcuts")),
+                    .child(crate::page::soft(Input::new(&self.key_search).aria_label("Search shortcuts"), cx)),
             )
             .when(groups.is_empty(), |d| {
                 d.child(

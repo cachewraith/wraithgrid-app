@@ -2,6 +2,7 @@
 //! pages draw them (`.page`, `.pg-hd`, `.btn`, `.sgrp`, `.srow`, `.inpt`, `.dlg`, `.cm`): one
 //! sheet, hairlines between rows, soft fills on controls, colour only for state.
 
+use crate::tokens::cpx;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -37,22 +38,35 @@ pub(crate) fn mu(cx: &App) -> Hsla {
 
 /// A React `Icon<name>` at `size` CSS px in `color` (an empty box for an unknown name).
 pub(crate) fn ic(name: &str, size: f32, color: Hsla) -> AnyElement {
-    match crate::icons::react(name, z(size), color) {
+    match crate::icons::named(name, z(size), color) {
         Some(svg) => svg.into_any_element(),
         None => div().size(z(size)).flex_none().into_any_element(),
     }
 }
 
-/// The page's scroller (`.set-view > .page`) with its column (`.page-in`, `.set`).
+/// The page's scroller with its column; the sides are `page::side_pad` of its width.
 pub(crate) fn page(id: &'static str, max_w: f32, column: Div) -> Stateful<Div> {
+    let side = || {
+        div()
+            .flex_none()
+            .w(relative(0.04))
+            .min_w(z(16.))
+            .max_w(z(48.))
+    };
     div()
         .id(id)
         .size_full()
         .overflow_y_scroll()
-        .pt(z(30.))
-        .px(z(40.))
-        .pb(z(64.))
-        .child(column.w_full().max_w(z(max_w)))
+        .pt(z(crate::page::PAGE_TOP))
+        .pb(z(crate::page::PAGE_END))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .child(side())
+                .child(column.flex_1().min_w(px(0.)).max_w(z(max_w)))
+                .child(side()),
+        )
 }
 
 /// `.pg-hd`: the title and its line on the left, the page's buttons on the right.
@@ -74,16 +88,16 @@ pub(crate) fn head(
                 .flex_col()
                 .child(
                     div()
-                        .text_size(z(22.))
-                        .line_height(relative(1.25))
+                        .text_size(z(crate::tokens::TEXT_PAGE))
+                        .line_height(relative(1.3))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
                 .child(
                     div()
-                        .mt(z(4.))
-                        .max_w(z(520.))
-                        .text_size(z(13.5))
+                        .mt(z(2.))
+                        .max_w(z(560.))
+                        .text_size(z(crate::tokens::TEXT_UI))
                         .line_height(relative(1.5))
                         .text_color(fa(cx))
                         .child(lead),
@@ -122,53 +136,21 @@ pub(crate) fn button(
     enabled: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme().clone();
-    let label: SharedString = label.into();
-    let (f, f2) = (fill(cx), fill2(cx));
-    let err = theme.danger;
-    let (bg, fg) = match kind {
-        Btn::Solid => (theme.primary, theme.primary_foreground),
-        Btn::Plain => (f, theme.foreground),
-        Btn::Ghost => (transparent_black(), theme.muted_foreground),
-        Btn::Danger => (err.opacity(0.14), err),
+    let kind = match kind {
+        Btn::Solid => crate::page::Btn::Primary,
+        Btn::Plain => crate::page::Btn::Plain,
+        Btn::Ghost => crate::page::Btn::Ghost,
+        Btn::Danger => crate::page::Btn::Danger,
     };
-    let hover_bg = match kind {
-        Btn::Solid => theme.primary_hover,
-        Btn::Plain => f2,
-        Btn::Ghost => f,
-        Btn::Danger => err.opacity(0.22),
-    };
-    let tx = theme.foreground;
-    div()
-        .id(id.into())
-        .a11y_button(label.clone())
-        .flex_none()
-        .h(z(if small { 26. } else { 36. }))
-        .px(z(if small { 9. } else { 13. }))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(z(6.))
-        .rounded(z(8.))
-        .bg(bg)
-        .text_color(fg)
-        .text_size(z(if small { 12. } else { 13. }))
-        .font_weight(FontWeight::MEDIUM)
-        .when_some(icon, |d, i| {
-            d.child(ic(i, if small { 13. } else { 15. }, fg))
-        })
-        .child(label)
-        .when(enabled, |d| {
-            d.cursor_pointer().hover(move |d| {
-                let d = d.bg(hover_bg);
-                if kind == Btn::Ghost {
-                    d.text_color(tx)
-                } else {
-                    d
-                }
-            })
-        })
-        .when(!enabled, |d| d.opacity(0.45))
+    crate::page::btn(
+        ElementId::Name(id.into()),
+        label,
+        icon,
+        kind,
+        small,
+        enabled,
+        cx,
+    )
 }
 
 /// A square icon button (`.icon-btn`): no fill until hovered.
@@ -179,19 +161,14 @@ pub(crate) fn icon_button(
     size: f32,
     cx: &App,
 ) -> Stateful<Div> {
-    let f2 = fill2(cx);
-    div()
-        .id(id.into())
-        .a11y_button(label.into())
-        .flex_none()
-        .size(z(size))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(z(8.))
-        .cursor_pointer()
-        .hover(move |d| d.bg(f2))
-        .child(ic(icon, if size < 26. { 13. } else { 16. }, mu(cx)))
+    crate::page::icon_shape(
+        ElementId::Name(id.into()),
+        label,
+        Some(icon),
+        size,
+        true,
+        cx,
+    )
 }
 
 /// `.sgrp`: a group's heading above its rows.
@@ -221,7 +198,7 @@ pub(crate) fn srow(title: impl Into<SharedString>, ex: Option<SharedString>, cx:
                 .flex_col()
                 .child(
                     div()
-                        .text_size(z(13.5))
+                        .text_size(z(13.))
                         .line_height(relative(1.35))
                         .child(title),
                 )
@@ -229,7 +206,7 @@ pub(crate) fn srow(title: impl Into<SharedString>, ex: Option<SharedString>, cx:
                     d.child(
                         div()
                             .mt(z(1.))
-                            .text_size(z(12.5))
+                            .text_size(z(13.))
                             .line_height(relative(1.5))
                             .text_color(fa(cx))
                             .child(ex),
@@ -273,7 +250,7 @@ pub(crate) fn field(input: &Entity<InputState>, icon: Option<&str>, h: f32, cx: 
         .flex()
         .items_center()
         .gap(z(2.))
-        .rounded(z(8.))
+        .rounded(crate::tokens::r2())
         .bg(fill(cx))
         .text_size(z(13.))
         .when_some(icon, |d, i| d.child(ic(i, 13., fa(cx))))
@@ -381,22 +358,21 @@ pub(crate) fn dialog_layer(
 ) -> AnyElement {
     let size = window.viewport_size();
     let theme = cx.theme();
-    let room = (size.height - px(128.)).max(px(160.));
+    let room = (size.height - cpx(128.)).max(cpx(160.));
     let frame = div()
         .id(id)
         .a11y_dialog(title)
         .occlude()
         .w(z(width))
+        .max_w(crate::page::fit(window))
         .max_h(room)
         .overflow_y_scroll()
         .flex()
         .flex_col()
         // `.dlg`: `--pop-r`, no border but the 10% edge ring (`parts.css` 546).
-        .rounded(z(12.))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
+        .rounded(crate::tokens::r3())
         .bg(theme.popover)
-        .shadow_lg()
+        .shadow(crate::page::pop_shadow(cx))
         .text_size(z(13.))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .children(body);
@@ -410,7 +386,7 @@ pub(crate) fn dialog_layer(
                 .flex()
                 .flex_col()
                 .items_center()
-                .pt(px(64.))
+                .pt(cpx(64.))
                 // `.scrim`: `--bg2` at 55%; light themes a soft grey (`parts.css` 685).
                 .bg(if theme.mode.is_dark() {
                     theme.background.opacity(0.55)
@@ -425,42 +401,42 @@ pub(crate) fn dialog_layer(
     .into_any_element()
 }
 
-/// `.dlg-hd`: the title (with what sits above it), padded as the React dialog is
-/// (`ui.css` 536: 24 24 8; the title 17px, -0.012em, `parts.css` 606).
+/// A dialog's title, with what sits above it.
 pub(crate) fn dialog_head(top: Option<AnyElement>, title: impl Into<SharedString>) -> Div {
     div()
-        .pt(z(24.))
-        .pb(z(8.))
-        .px(z(24.))
+        .pt(z(16.))
+        .pb(z(6.))
+        .px(z(20.))
         .flex()
         .flex_col()
         .children(top)
         .child(
             div()
-                .text_size(z(17.))
-                .line_height(relative(1.4))
+                .text_size(z(crate::tokens::TEXT_TITLE))
+                .line_height(relative(1.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title.into()),
         )
 }
 
-/// `.dlg-bd` (`ui.css` 544: 16 24 24, 24 between its parts).
+/// What is between a dialog's title and its buttons.
 pub(crate) fn dialog_body() -> Div {
     div()
-        .pt(z(16.))
-        .px(z(24.))
-        .pb(z(24.))
+        .pt(z(6.))
+        .px(z(20.))
+        .pb(z(16.))
         .flex()
         .flex_col()
-        .gap(z(24.))
+        .gap(z(16.))
 }
 
-/// `.dlg-ft`: its buttons at the right (`parts.css` 611: 4 24 18, no rule).
+/// A dialog's buttons, at the right under a hairline.
 pub(crate) fn dialog_foot() -> Div {
     div()
-        .pt(z(4.))
-        .px(z(24.))
-        .pb(z(18.))
+        .py(z(12.))
+        .px(z(20.))
+        .border_t_1()
+        .border_color(hsla(0., 0., 0.5, 0.18))
         .flex()
         .items_center()
         .justify_end()
@@ -528,7 +504,7 @@ pub(crate) fn menu_layer<V: 'static>(
                     .px(z(8.))
                     .pt(z(2.))
                     .pb(z(2.))
-                    .text_size(z(11.5))
+                    .text_size(z(12.))
                     .text_color(fa(cx))
                     .child(h)
                     .into_any_element(),
@@ -550,14 +526,16 @@ pub(crate) fn menu_layer<V: 'static>(
                 .flex()
                 .items_center()
                 .gap(z(9.))
-                .rounded(z(6.))
+                .rounded(crate::tokens::r2())
                 .text_size(z(13.))
                 .text_color(color)
+                .when(it.enabled, |d| {
+                    d.child(crate::motion::glow(None, f, crate::tokens::r2()))
+                })
                 .child(ic(it.icon, 13., if it.danger { color } else { mu(cx) }))
                 .child(div().flex_1().truncate().child(it.label))
                 .when(it.enabled, |d| {
                     d.cursor_pointer()
-                        .hover(move |d| d.bg(f))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             pick(this, i, window, cx);
                             cx.notify();
@@ -574,16 +552,14 @@ pub(crate) fn menu_layer<V: 'static>(
         .occlude()
         .absolute()
         .left(at.x.min(size.width - z(width + 8.).to_pixels(window.rem_size())))
-        .top(at.y.min(size.height - px(320.)).max(px(8.)))
+        .top(at.y.min(size.height - cpx(320.)).max(cpx(8.)))
         .w(z(width))
         .p(z(4.))
         .flex()
         .flex_col()
-        .rounded(z(10.))
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
+        .rounded(crate::tokens::r3())
         .bg(theme.popover)
-        .shadow_lg()
+        .shadow(crate::page::pop_shadow(cx))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .children(list);
     let (c1, c2) = (on_close.clone(), on_close);
@@ -621,8 +597,8 @@ pub(crate) fn seg_track(cx: &App) -> Div {
         .flex()
         .flex_none()
         .gap(z(2.))
-        .p(z(3.))
-        .rounded(z(9.))
+        .p(z(2.))
+        .rounded(crate::tokens::r3())
         .bg(fill(cx))
 }
 
@@ -648,12 +624,12 @@ pub(crate) fn seg_item(
         .items_center()
         .justify_center()
         .gap(z(6.))
-        .rounded(z(6.5))
+        .rounded(crate::tokens::r2())
         .text_size(z(13.))
         .cursor_pointer()
         .when(on, |d| d.bg(theme.foreground.opacity(0.1)))
         .text_color(if on { tx } else { theme.muted_foreground })
-        .when(!on, |d| d.hover(move |d| d.text_color(tx)))
+        .when(!on, |d| d.hover(|d| d.text_color(tx)))
         .child(label)
 }
 
@@ -675,7 +651,7 @@ pub(crate) fn seg_button(
         .flex()
         .items_center()
         .gap(z(6.))
-        .rounded(z(8.))
+        .rounded(crate::tokens::r2())
         .text_size(z(13.))
         .cursor_pointer()
         .bg(if on { f2 } else { f })
@@ -684,6 +660,8 @@ pub(crate) fn seg_button(
         } else {
             theme.muted_foreground
         })
-        .when(!on, |d| d.hover(move |d| d.bg(f2)))
+        .when(!on, |d| {
+            d.child(crate::motion::glow(None, f2, crate::tokens::r2()))
+        })
         .child(label)
 }

@@ -3,6 +3,7 @@
 //! top row, the project page's and a lone chat's header; hidden while the project has none, and
 //! the actions are edited on the project page.
 
+use crate::tokens::cpx;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -77,14 +78,13 @@ impl Shell {
             );
             anchored()
                 .position(at)
-                .snap_to_window_with_margin(px(4.))
+                .snap_to_window_with_margin(cpx(4.))
                 .child(card)
         });
         let bounds = self.actions_menu.bounds.clone();
         let tip = "Run a project action in a new terminal";
-        // A lone chat's header at 1040px or less keeps the icon; its name is in the tooltip
-        // (refresh.css `.ph.solo .top-act .top-git-b`, #232).
-        let words = !(solo && super::layout_menu::solo_parts(self.solo_width(window)).0);
+        // In a row of tabs the icon alone; its name is in the tooltip.
+        let words = !solo;
         Some(
             // `.top-git.top-act` (parts.css): as the Git button, the Terminal icon and "Actions".
             div()
@@ -96,24 +96,29 @@ impl Shell {
                 .a11y_toggle(format!("Actions: {n}"), open)
                 .occlude()
                 .flex_none()
-                .h(z(26.))
-                .px(z(9.))
+                .h(z(28.))
+                .px(z(if solo { 6. } else { 9. }))
                 .flex()
                 .items_center()
                 .gap(z(6.))
-                .rounded(z(8.))
+                .rounded(crate::tokens::radius(crate::tokens::R2))
                 .text_size(z(12.))
                 .text_color(if open { p.tx } else { p.mu })
                 .cursor_pointer()
                 .when(open, |d| d.bg(p.tx.opacity(0.06)))
-                .hover(|s| s.bg(p.tx.opacity(0.06)).text_color(p.tx))
+                .child(crate::motion::glow(
+                    None,
+                    p.tx.opacity(0.105),
+                    crate::tokens::radius(crate::tokens::R2),
+                ))
+                .hover(|d| d.text_color(p.tx))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                 .child(bounds_probe(self.actions_menu.bounds.clone()))
                 .child(small(Glyph::Terminal, p.mu, p.bg))
                 .when(words, |d| {
                     d.child(
                         div()
-                            .font_family(crate::fonts::UI)
+                            .font_family(crate::fonts::ui())
                             .text_size(z(13.))
                             .child("Actions"),
                     )
@@ -125,17 +130,17 @@ impl Shell {
                     }
                     this.close_menus(cx);
                     let b = *bounds.borrow();
-                    let (left, bottom) = b
-                        .map_or((e.position().x - px(12.), e.position().y + px(14.)), |b| {
-                            (b.left(), b.bottom())
-                        });
+                    let (left, bottom) = b.map_or(
+                        (e.position().x - cpx(12.), e.position().y + cpx(14.)),
+                        |b| (b.left(), b.bottom()),
+                    );
                     let x = left
                         .min(
                             window.viewport_size().width
                                 - z(MENU_W + 8.).to_pixels(window.rem_size()),
                         )
-                        .max(px(8.));
-                    this.actions_menu.at = Some(point(x, bottom + px(6.)));
+                        .max(cpx(8.));
+                    this.actions_menu.at = Some(point(x, bottom + cpx(6.)));
                     this.menu_opened(e.is_keyboard());
                     cx.notify();
                 }))
@@ -182,7 +187,7 @@ impl Shell {
             let _ = this.update(cx, |this, cx| {
                 let b = *this.actions_menu.bounds.borrow();
                 if let Some(b) = b {
-                    this.actions_menu.at = Some(point(b.left(), b.bottom() + px(6.)));
+                    this.actions_menu.at = Some(point(b.left(), b.bottom() + cpx(6.)));
                     this.menu_opened(true);
                     cx.notify();
                 }

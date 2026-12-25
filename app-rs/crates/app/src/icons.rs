@@ -1,5 +1,5 @@
-//! Icons, drawn crisp. Stroke icons (the React app's `icons.tsx`, 16×16 at 1.6 stroke) go
-//! through GPUI's `svg()` element: rasterized at the exact pixel size and tinted with the
+//! Icons, drawn crisp. Every interface icon comes from one set (`icons_svg.rs`, Lucide at a
+//! 1.5 stroke in 16×16, #291) and goes through GPUI's `svg()` element: rasterized at the exact pixel size and tinted with the
 //! text colour, like text. They used to be SVG *images* declared at 64px, which GPUI draws
 //! at twice that and then shrinks 8× into a 16px box: thin, jagged strokes.
 //!
@@ -26,12 +26,10 @@ fn path_of(body: &str) -> SharedString {
     let path = format!("wg/s/{:016x}.svg", h.finish());
     let mut map = bodies().lock().unwrap();
     if !map.contains_key(&path) {
-        // Knobs that React fills with the background are solid in a tinted mask.
-        let body = body.replace("{bg}", "#000").replace("var(--bg)", "#000");
         map.insert(
             path.clone(),
             format!(
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"##
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"##
             ),
         );
     }
@@ -47,10 +45,18 @@ pub fn stroke(body: &str, size: impl Into<Length> + Clone, color: Hsla) -> Svg {
         .text_color(color)
 }
 
-/// The React app's `Icon<name>` (`icons_svg.rs`), at `size`, in `color`; None for an
-/// unknown name.
-pub fn react(name: &str, size: impl Into<Length> + Clone, color: Hsla) -> Option<Svg> {
-    crate::icons_svg::react_icon(name).map(|b| stroke(b, size, color))
+/// The icon called `name` (`icons_svg.rs`), at `size`, in `color`; None for an unknown name.
+pub fn named(name: &str, size: impl Into<Length> + Clone, color: Hsla) -> Option<Svg> {
+    crate::icons_svg::icon_body(name).map(|b| stroke(b, size, color))
+}
+
+/// [`named`] for names known to be in the set (tests check them); draws nothing otherwise.
+pub fn named_or_blank(name: &str, size: impl Into<Length> + Clone, color: Hsla) -> Svg {
+    stroke(
+        crate::icons_svg::icon_body(name).unwrap_or_default(),
+        size,
+        color,
+    )
 }
 
 pub struct AppAssets(gpui_kit::assets::Assets);
@@ -80,15 +86,34 @@ mod tests {
     use super::{bodies, path_of};
 
     #[test]
-    fn every_react_icon_is_valid_svg() {
+    fn every_icon_is_valid_svg() {
         for name in crate::icons_svg::NAMES {
-            let body = crate::icons_svg::react_icon(name).unwrap();
+            let body = crate::icons_svg::icon_body(name).unwrap();
             let p = path_of(body);
             let svg = bodies().lock().unwrap().get(p.as_ref()).cloned().unwrap();
             assert!(
                 usvg::Tree::from_str(&svg, &usvg::Options::default()).is_ok(),
                 "{name}: {svg}"
             );
+        }
+    }
+
+    /// A path goes on after `z` only with a command letter: a body mangled to `z-m8 7v3` still
+    /// parses, and the rest of the icon is silently not drawn (7 icons were, before #291).
+    #[test]
+    fn no_icon_path_is_cut_short() {
+        for name in crate::icons_svg::NAMES {
+            let body = crate::icons_svg::icon_body(name).unwrap();
+            for d in body
+                .split(" d=\"")
+                .skip(1)
+                .filter_map(|x| x.split('"').next())
+            {
+                for (i, _) in d.match_indices(['z', 'Z']) {
+                    let next = d[i + 1..].trim_start().chars().next();
+                    assert!(next.is_none_or(|c| c.is_ascii_alphabetic()), "{name}: {d}");
+                }
+            }
         }
     }
 }

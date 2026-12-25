@@ -4,6 +4,7 @@
 //! list. The saved chats are read and searched off the UI thread (`wraithgrid_chat::search`);
 //! each key starts a new search and the one before it stops, so typing never waits.
 
+use crate::tokens::cpx;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -443,52 +444,52 @@ impl ChatSearch {
                 .when(on, |d| d.aria_active_descendant())
                 .h(px(ROW_H))
                 .w_full()
-                .px(px(12.))
-                .py(px(8.))
-                .rounded(px(7.))
+                .px(cpx(12.))
+                .py(cpx(8.))
+                .rounded(crate::tokens::r2())
                 .flex()
-                .gap(px(12.))
+                .gap(cpx(12.))
                 .cursor_pointer()
                 .when(on, |d| d.bg(fill2(&theme)))
-                .child(div().w(px(20.)).pt(px(2.)).flex_none().child(logo))
+                .child(div().w(cpx(20.)).pt(cpx(2.)).flex_none().child(logo))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap(px(2.))
+                        .gap(cpx(2.))
                         .child(
                             div()
                                 .flex()
                                 .items_baseline()
-                                .gap(px(10.))
-                                .line_height(px(21.))
+                                .gap(cpx(10.))
+                                .line_height(cpx(21.))
                                 .child(
                                     div()
                                         .flex_1()
                                         .min_w_0()
                                         .truncate()
-                                        .text_size(px(14.))
+                                        .text_size(cpx(14.))
                                         .text_color(fg)
                                         .child(marked(chat.title.clone(), hit.title.as_ref())),
                                 )
                                 .child(
                                     div()
                                         .flex_none()
-                                        .max_w(px(320.))
+                                        .max_w(cpx(320.))
                                         .truncate()
-                                        .text_size(px(12.))
+                                        .text_size(cpx(12.))
                                         .text_color(mu)
                                         .child(place),
                                 ),
                         )
                         .child(
                             div()
-                                .h(px(19.))
-                                .line_height(px(19.))
+                                .h(cpx(19.))
+                                .line_height(cpx(19.))
                                 .truncate()
-                                .text_size(px(13.))
+                                .text_size(cpx(13.))
                                 .text_color(mu)
                                 .child(marked(said.clone(), at)),
                         ),
@@ -554,16 +555,17 @@ impl Render for ChatSearch {
                 Some(q) => format!("No chat has “{q}”."),
             }
         });
-        let room = (window.viewport_size().height - px(114.)).clamp(px(220.), px(620.));
+        let room = (window.viewport_size().height - cpx(114.)).clamp(cpx(220.), cpx(620.));
         div()
             .id("chat-search")
             .a11y_dialog("Search in all chats")
             .track_focus(&focus)
-            .w(px(720.))
+            .w(cpx(720.))
+            .max_w(crate::page::fit(window))
             .max_h(room)
             .flex()
             .flex_col()
-            .rounded(px(12.))
+            .rounded(crate::tokens::r3())
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
             .overflow_hidden()
@@ -582,24 +584,24 @@ impl Render for ChatSearch {
             .child(
                 div()
                     .flex_none()
-                    .min_h(px(56.))
-                    .px(px(16.))
+                    .min_h(cpx(56.))
+                    .px(cpx(16.))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(cpx(10.))
                     .child(ic("Search", 16., mu))
                     .child(
                         div().flex_1().min_w_0().child(
                             Input::new(&self.query)
                                 .appearance(false)
                                 .px_0()
-                                .text_size(px(15.)),
+                                .text_size(cpx(16.)),
                         ),
                     )
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(mu)
                             .child("Esc"),
                     ),
@@ -607,10 +609,10 @@ impl Render for ChatSearch {
             .child(
                 div()
                     .flex_none()
-                    .px(px(16.))
-                    .pb(px(12.))
+                    .px(cpx(16.))
+                    .pb(cpx(12.))
                     .flex()
-                    .gap(px(8.))
+                    .gap(cpx(8.))
                     .border_b_1()
                     .border_color(hair(&theme))
                     .children(filters),
@@ -622,13 +624,13 @@ impl Render for ChatSearch {
                     .aria_label("Chats")
                     .min_h(px(0.))
                     .flex_shrink(1.)
-                    .p(px(8.))
+                    .p(cpx(8.))
                     .when(count > 0, |d| d.h(px(count as f32 * ROW_H + 16.)))
                     .children(none.map(|text| {
                         div()
-                            .px(px(12.))
-                            .py(px(8.))
-                            .text_size(px(13.))
+                            .px(cpx(12.))
+                            .py(cpx(8.))
+                            .text_size(cpx(13.))
                             .text_color(mu)
                             .child(text)
                     }))
@@ -637,13 +639,13 @@ impl Render for ChatSearch {
             .child(
                 div()
                     .flex_none()
-                    .px(px(20.))
-                    .py(px(10.))
+                    .px(cpx(20.))
+                    .py(cpx(10.))
                     .flex()
                     .justify_between()
                     .border_t_1()
                     .border_color(hair(&theme))
-                    .text_size(px(12.))
+                    .text_size(cpx(12.))
                     .text_color(mu)
                     .child("↑↓ move · Enter open")
                     .child(

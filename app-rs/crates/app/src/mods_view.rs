@@ -598,7 +598,7 @@ fn mod_name(id: String, name: &str, url: Option<String>, cx: &App) -> AnyElement
 fn version_tag(version: String, cx: &App) -> Div {
     div()
         .flex_none()
-        .text_size(z(11.))
+        .text_size(z(12.))
         .font_weight(FontWeight::NORMAL)
         .text_color(ui::fa(cx))
         .child(version)
@@ -608,7 +608,7 @@ fn version_tag(version: String, cx: &App) -> Div {
 fn badge(text: &'static str, cx: &App) -> Div {
     div()
         .flex_none()
-        .text_size(z(12.5))
+        .text_size(z(13.))
         .text_color(ui::mu(cx))
         .child(text)
 }
@@ -1054,7 +1054,7 @@ impl ModsView {
                     .when(!m.description.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(z(12.5))
+                                .text_size(z(13.))
                                 .line_height(relative(1.45))
                                 .text_color(ui::mu(cx))
                                 .line_clamp(2)
@@ -1384,7 +1384,7 @@ impl Render for ModsView {
                         .flex()
                         .items_start()
                         .gap(z(10.))
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .line_height(relative(1.5))
                         .text_color(ui::mu(cx))
                         .child(div().flex_1().child(format!(

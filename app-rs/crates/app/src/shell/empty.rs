@@ -23,17 +23,12 @@ impl Shell {
         let p = pal(cx);
         let name = self.config().active().name.clone();
         let (hint, _) = self.hints();
-        // `.btn.pri kbd`: the key hint on the button, in its text colour.
+        // The key hint on the button, quieter than its words.
         let kbd = (!hint.is_empty()).then(|| {
             div()
-                .px(z(5.))
-                .rounded(z(4.))
-                .border_1()
-                .border_color(p.on_solid.opacity(0.3))
-                .text_size(z(10.5))
-                .line_height(relative(1.5))
-                .font_family(crate::fonts::MONO)
-                .text_color(p.on_solid)
+                .text_size(z(12.))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(p.on_solid.opacity(0.65))
                 .child(hint.clone())
         });
         let new_chat = btn(
@@ -85,7 +80,7 @@ impl Shell {
                     .gap(z(4.))
                     .child(
                         div()
-                            .text_size(z(15.))
+                            .text_size(z(16.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.tx)
                             .child(format!("No chats in {name}")),

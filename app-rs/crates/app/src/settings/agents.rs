@@ -2,6 +2,7 @@
 //! shell for plain panes (`ClaudeBinaryRow`, `CliPathsRow`, `CliArgsRow`, `SharedRow`,
 //! `ShellRow`).
 
+use crate::tokens::cpx;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -131,8 +132,8 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_sm()
-                    .children(crate::icons::react("Check", px(14.), theme.success))
+                    .text_size(rems(0.8125))
+                    .children(crate::icons::named("Check", cpx(14.), theme.success))
                     .child(if c.overridden {
                         "Override:"
                     } else {
@@ -157,8 +158,8 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_sm()
-                    .children(crate::icons::react("Warn", px(14.), theme.warning))
+                    .text_size(rems(0.8125))
+                    .children(crate::icons::named("Warn", cpx(14.), theme.warning))
                     .child(match &c.path {
                         Some(p) => div()
                             .flex()
@@ -277,7 +278,10 @@ impl SettingsView {
                             .flex()
                             .flex_col()
                             .gap(z(4.))
-                            .child(super::field_input(&self.input(field), field))
+                            .child(crate::page::soft(
+                                super::field_input(&self.input(field), field),
+                                cx,
+                            ))
                             .when_some(self.error(field), |d, e| d.child(error_text(e, cx)))
                             .when_some(note, |d, n| d.child(hint_owned(n, cx))),
                     )
@@ -359,7 +363,7 @@ impl SettingsView {
                     .id("shared-report")
                     .role(Role::Status)
                     .p_2()
-                    .rounded_md()
+                    .rounded(crate::tokens::r2())
                     .bg(theme.secondary)
                     .flex()
                     .flex_col()
@@ -427,10 +431,12 @@ impl SettingsView {
                 .w_full()
                 .min_w(px(0.))
                 .p(z(12.))
-                .rounded(z(8.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
                 .when(on, |d| d.bg(fill2))
-                .when(!on, |d| d.hover(move |d| d.bg(fill)))
+                .when(!on, |d| {
+                    d.child(crate::motion::glow(None, fill, crate::tokens::r2()))
+                })
                 .flex()
                 .items_center()
                 .gap(z(10.))
@@ -458,7 +464,7 @@ impl SettingsView {
                         ),
                 )
                 .when(on, |d| {
-                    d.children(crate::icons::react("Check", z(14.), theme.foreground))
+                    d.children(crate::icons::named("Check", z(14.), theme.foreground))
                 })
         };
         let mut options: Vec<AnyElement> = vec![option(

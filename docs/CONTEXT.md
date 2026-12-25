@@ -38,8 +38,8 @@ static C runtime).
   wraithgrid-app, `gh workflow run gpui.yml -f release_tag=desktop-vX -f update_feeds=true`; then
   publish `vX` on cachewraith/wraithgrid with those files, one `SHA256SUMS.txt` and the
   release-notes body
-- Icons: `python3 scripts/gen-icons.py` regenerates `app-rs/crates/app/assets/{provider-logos,
-  project-icons}.json` from the pinned Iconify packages (docs/PROVIDER-LOGOS.md)
+- Icons: `python3 scripts/gen-icons.py` regenerates `icons_svg.rs` and `app-rs/crates/app/assets/{provider-logos,
+  project-icons,file-icons}.json` from pinned npm packages (docs/PROVIDER-LOGOS.md)
 - Account server: `WRAITHGRID_SERVER_URL=http://localhost:3000` (default
   `https://api.wraithgrid.cachewraith.com`); live test: `WRAITHGRID_TEST_SERVER=… WG_TEST_EMAIL=…
   WG_TEST_PASSWORD=… cargo test -p wraithgrid-cloud --test live_server -- --ignored`; production
@@ -47,7 +47,7 @@ static C runtime).
 - Headless runs: `env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 xvfb-run -a …` with
   `WRAITHGRID_USER_DATA_DIR=<scratch dir>` and fake CLIs (`tests/fixtures/*.sh`); bench/drive hooks:
   a fake `cloud-session.json` (0600, server = `WRAITHGRID_SERVER_URL=http://127.0.0.1:9`) passes the sign-in gate, and
-  `claudePath` (not `cliPaths.claude`) points at the fake claude; hooks: `WRAITHGRID_BENCH_SIDEBAR|BENCH_GRID|BENCH_PROMPT|OPEN|CHAT_SCRIPT|TERM_TIMING`
+  `claudePath` (not `cliPaths.claude`) points at the fake claude; hooks: `WRAITHGRID_BENCH_SIDEBAR|BENCH_GRID|BENCH_UI|BENCH_PROMPT|OPEN|CHAT_SCRIPT|TERM_TIMING`
 
 ## Directory map
 - `app-rs/crates/app/` (bin `wraithgrid`): the window. `main.rs` start-up (single instance,
@@ -114,8 +114,11 @@ static C runtime).
 ## Conventions
 - Conventional commits `type(scope): summary`; fmt + clippy `-D warnings` clean; exact dependency
   versions, Actions pinned by SHA; a short file-top `//!` comment says why a module exists.
-- The look follows the 2.16 React app (tag above): one sheet + hairlines, colour only for state,
-  icons from `icons_svg.rs` via `svg()`, CSS motion via `motion.rs`; keep the Working animation.
+- The look follows the 2.16 React app (tag above): one sheet + hairlines (the sidebar's chat cards are after Orca's, `cards.rs`), colour only for state,
+  icons from `icons_svg.rs` via `svg()`, files and folders `file_icons.rs` (in colour), CSS motion via `motion.rs`; keep the Working animation.
+  Sizes, radii and times come from `tokens.rs`; buttons are `page::btn`/`icon_shape`; what takes a
+  click sets a cursor (`ui_rules.rs` checks). The frame is `shell/sidebar/{rail,status}.rs`, tabs `shell/tabs.rs`,
+  the right panel `shell/tool_panel.rs`; pages use `page::{page_at,header,section_head,line,soft}`, dialogs `page::fit`; fonts `fonts::{ui,mono}()`.
 - The app reads and writes the same files as the Electron/Tauri apps (config.json, chats/,
   usage.json, relay.json, cloud-session.json), so old installs update in place.
 

@@ -340,43 +340,7 @@ pub fn is_working_status(st: Option<&str>) -> bool {
     matches!(st, Some("running" | "background" | "approval"))
 }
 
-// ---- Sidebar styles (Settings → Appearance → Sidebar) -------------------------------------
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SidebarStyle {
-    List,
-    Cards,
-    Compact,
-}
-
-impl SidebarStyle {
-    pub const ALL: [(SidebarStyle, &'static str); 3] = [
-        (SidebarStyle::List, "List"),
-        (SidebarStyle::Cards, "Cards"),
-        (SidebarStyle::Compact, "Compact"),
-    ];
-
-    pub fn parse(s: &str) -> Self {
-        match s {
-            "cards" => SidebarStyle::Cards,
-            "compact" => SidebarStyle::Compact,
-            _ => SidebarStyle::List,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SidebarStyle::List => "list",
-            SidebarStyle::Cards => "cards",
-            SidebarStyle::Compact => "compact",
-        }
-    }
-
-    /// From `settings.prefs.sidebarStyle`.
-    pub fn of(prefs: &serde_json::Map<String, serde_json::Value>) -> Self {
-        Self::parse(wraithgrid_core::prefs::text(prefs, "sidebarStyle"))
-    }
-}
+// ---- The rows of the sidebar ----------------------------------------------------------------
 
 /// How a state looks: its color. Always shown with its word (never color alone).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -421,8 +385,8 @@ pub fn row_state(status: Option<&str>, exit_code: Option<i64>) -> Option<RowStat
 
 // ---- The Cards row (#266) -----------------------------------------------------------------
 
-/// From this row width (CSS px) line 2 also says how many files changed.
-pub const CARD_CHANGES_W: f32 = 230.;
+/// From this row width (CSS px) a pull request also fits beside a wake time.
+pub const CARD_PR_W: f32 = 230.;
 /// From this row width a branch also fits beside a machine or project name.
 pub const CARD_BRANCH_W: f32 = 250.;
 
@@ -439,25 +403,21 @@ pub enum CardPart {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardLine2 {
-    /// Never empty.
+    /// Empty when the project's row says it all: line 2 is the account alone then.
     pub parts: Vec<CardPart>,
-    /// "3 changed".
-    pub changes: Option<String>,
 }
 
 /// What a card's line 2 says at this width. A remote chat names its machine, a chat in Pinned
-/// or Working its project, and a local one its branch (or folder), so the line is never empty.
-/// The branch beside a name and the changed files join only when there is room; the tooltip
-/// has them always. A snoozed chat's wake time takes the branch's or folder's place when
-/// there is none.
+/// or Working its project, and a local one its branch, or `folder` without one. The branch
+/// joins a name only when there is room; the tooltip has it always, and the changed files. A
+/// snoozed chat's wake time takes the branch's or folder's place when there is none.
 pub fn card_line2(
     row_px: f32,
     machine: Option<&str>,
     project: Option<&str>,
     branch: Option<&str>,
-    folder: &str,
+    folder: Option<&str>,
     wakes: Option<&str>,
-    changed: usize,
 ) -> CardLine2 {
     let branch = branch.map(str::trim).filter(|b| !b.is_empty());
     let mut parts = Vec::new();
@@ -466,20 +426,18 @@ pub fn card_line2(
     parts.extend(wakes.map(|t| CardPart::Wakes(t.to_string())));
     let named = parts.len();
     if named == 0 || (wakes.is_some() && named == 1 && row_px >= CARD_BRANCH_W) {
-        parts.push(match branch {
-            Some(b) => CardPart::Branch(b.to_string()),
-            None => CardPart::Folder(folder.to_string()),
+        parts.extend(match branch {
+            Some(b) => Some(CardPart::Branch(b.to_string())),
+            None => folder.map(|f| CardPart::Folder(f.to_string())),
         });
     } else if wakes.is_none() && named == 1 && row_px >= CARD_BRANCH_W {
         parts.extend(branch.map(|b| CardPart::Branch(b.to_string())));
     }
-    let changes = (branch.is_some() && changed > 0 && row_px >= CARD_CHANGES_W)
-        .then(|| format!("{changed} changed"));
-    CardLine2 { parts, changes }
+    CardLine2 { parts }
 }
 
 /// Under this row width a state shows its icon alone, to leave the title room.
-pub const CARD_STATE_WORD_W: f32 = 180.;
+pub const CARD_STATE_WORD_W: f32 = 150.;
 
 /// Whether a card's line 1 spells the state out. Narrow, the states with an icon drop the
 /// word, and so does the long "Background"; "Working" and "Stopped" are short and stay.
@@ -487,25 +445,15 @@ pub fn card_state_word(row_px: f32, state: &RowState) -> bool {
     row_px >= CARD_STATE_WORD_W || (state.icon.is_none() && state.word != "Background")
 }
 
-/// A card's title is dimmed once its chat is finished or idle, or set aside (settled, snoozed).
-pub fn card_dim(state: Option<&RowState>, place: ChatPlace) -> bool {
-    place != ChatPlace::Main || state.is_none_or(|s| s.tone == RowTone::Done)
-}
-
-/// How many hover buttons a row shows (`side-styles.css`' container widths): narrow cards and
-/// compact rows show fewer so the title keeps ~60% of the row; the rest stay in its menu. List
-/// shows only the first beside a state word. `list_px`: the chat list's width (CSS px).
-pub fn hover_buttons(style: SidebarStyle, list_px: f32, all: usize, has_state: bool) -> usize {
-    let n = match style {
-        SidebarStyle::List if has_state => 1,
-        SidebarStyle::List => all,
-        SidebarStyle::Cards if list_px < 161. => 1,
-        SidebarStyle::Cards if list_px < 224. => 2,
-        SidebarStyle::Compact if list_px < 228. => 1,
-        SidebarStyle::Compact if list_px < 285. => 2,
+/// How many of its `all` hover buttons a card shows: a narrow one fewer, so its details stay
+/// readable; the rest are in its menu. `list_px`: the chat list's width (CSS px).
+pub fn hover_buttons(list_px: f32, all: usize) -> usize {
+    match list_px {
+        w if w < 161. => 1,
+        w if w < 224. => 2,
         _ => all,
-    };
-    n.min(all)
+    }
+    .min(all)
 }
 
 #[cfg(test)]
@@ -702,44 +650,37 @@ pub(crate) mod tests {
         );
         assert_eq!(row_state(Some("exited"), Some(0)).unwrap().word, "Stopped");
         assert_eq!(row_state(Some("exited"), Some(2)).unwrap().word, "Failed");
-        assert_eq!(SidebarStyle::parse("cards"), SidebarStyle::Cards);
-        assert_eq!(SidebarStyle::parse("weird"), SidebarStyle::List);
     }
 
     #[test]
     fn card_second_line() {
         use CardPart::*;
-        let line = |w, m, pj, b, n| card_line2(w, m, pj, b, "app", None, n);
-        // Local: the branch, main too; else the folder. Changes only when wide, on a branch.
+        let line = |w, m, pj, b| card_line2(w, m, pj, b, Some("app"), None).parts;
+        // Local: the branch, main too; else the folder.
         assert_eq!(
-            line(180., None, None, Some("main"), 3),
-            CardLine2 {
-                parts: vec![Branch("main".into())],
-                changes: None
-            }
+            line(180., None, None, Some("main")),
+            vec![Branch("main".into())]
         );
         assert_eq!(
-            line(CARD_CHANGES_W, None, None, Some("main"), 3).changes,
-            Some("3 changed".into())
+            line(400., None, None, Some("  ")),
+            vec![Folder("app".into())]
         );
-        assert_eq!(line(400., None, None, Some("main"), 0).changes, None);
-        let l = line(400., None, None, Some("  "), 3);
-        assert_eq!((l.parts, l.changes), (vec![Folder("app".into())], None));
+        assert_eq!(card_line2(400., None, None, None, None, None).parts, vec![]);
         // Remote and Pinned rows name the machine or project; the branch joins when wide.
         assert_eq!(
-            line(200., Some("vps"), None, Some("x"), 0).parts,
+            line(200., Some("vps"), None, Some("x")),
             vec![Machine("vps".into())]
         );
         assert_eq!(
-            line(CARD_BRANCH_W, None, Some("api"), Some("x"), 0).parts,
+            line(CARD_BRANCH_W, None, Some("api"), Some("x")),
             vec![Project("api".into()), Branch("x".into())]
         );
         assert_eq!(
-            line(400., Some("vps"), Some("api"), Some("x"), 0).parts,
+            line(400., Some("vps"), Some("api"), Some("x")),
             vec![Machine("vps".into()), Project("api".into())]
         );
         assert_eq!(
-            line(150., Some("vps"), None, None, 0).parts,
+            line(150., Some("vps"), None, None),
             vec![Machine("vps".into())]
         );
     }
@@ -747,7 +688,7 @@ pub(crate) mod tests {
     #[test]
     fn a_wake_time_takes_the_branch_or_folder_place_when_narrow() {
         use CardPart::*;
-        let line = |w, m| card_line2(w, m, None, Some("x"), "app", Some("Tomorrow 09:00"), 0);
+        let line = |w, m| card_line2(w, m, None, Some("x"), Some("app"), Some("Tomorrow 09:00"));
         let wakes = || Wakes("Tomorrow 09:00".into());
         assert_eq!(line(198., None).parts, vec![wakes()]);
         assert_eq!(
@@ -761,34 +702,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn finished_and_idle_cards_are_dimmed() {
-        let st = |s| row_state(Some(s), Some(2));
-        let dim = |s: Option<RowState>| card_dim(s.as_ref(), ChatPlace::Main);
-        assert!(dim(None) && dim(st("done")));
-        assert!(!dim(st("running")) && !dim(st("approval")) && !dim(st("exited")));
-        assert!(card_dim(st("running").as_ref(), ChatPlace::Settled));
-    }
-
-    #[test]
     fn narrow_cards_show_the_state_icon_alone() {
         let st = |s| row_state(Some(s), Some(2)).unwrap();
-        assert!(!card_state_word(150., &st("approval")));
+        assert!(!card_state_word(149., &st("approval")));
         assert!(card_state_word(CARD_STATE_WORD_W, &st("approval")));
-        assert!(card_state_word(150., &st("running")));
-        assert!(!card_state_word(150., &st("background")));
+        assert!(card_state_word(149., &st("running")));
+        assert!(!card_state_word(149., &st("background")));
         assert!(card_state_word(198., &st("background")));
     }
 
     #[test]
     fn hover_button_room() {
-        use SidebarStyle::*;
-        assert_eq!(hover_buttons(List, 300., 3, false), 3);
-        assert_eq!(hover_buttons(List, 300., 3, true), 1);
-        assert_eq!(hover_buttons(Cards, 300., 3, true), 3);
-        assert_eq!(hover_buttons(Cards, 200., 3, false), 2);
-        assert_eq!(hover_buttons(Cards, 150., 2, false), 1);
-        assert_eq!(hover_buttons(Compact, 260., 3, false), 2);
-        assert_eq!(hover_buttons(Compact, 220., 3, false), 1);
-        assert_eq!(hover_buttons(Compact, 400., 2, false), 2);
+        assert_eq!(hover_buttons(300., 3), 3);
+        assert_eq!(hover_buttons(200., 3), 2);
+        assert_eq!(hover_buttons(150., 2), 1);
     }
 }

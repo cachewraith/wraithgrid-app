@@ -161,11 +161,11 @@ impl ChangesPanel {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(z(8.))
+            .rounded(crate::tokens::r1())
             .cursor_pointer()
             .opacity(0.)
             .group_hover(group.clone(), |s| s.opacity(1.))
-            .hover(move |s| s.bg(fill2))
+            .child(crate::motion::glow(None, fill2, crate::tokens::r1()))
             .tooltip(|window, cx| crate::tooltip::tip("Open file").build(window, cx))
             .child(ui::icon("File", true, p.mu))
             .on_click(cx.listener(move |this, _, window, cx| {

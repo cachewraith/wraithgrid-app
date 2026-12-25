@@ -503,7 +503,7 @@ impl AboutView {
             .pb(z(18.))
             .flex()
             .flex_col()
-            .rounded(z(12.))
+            .rounded(crate::tokens::r3())
             .bg(theme.foreground.opacity(0.04))
             .child(
                 div()
@@ -542,7 +542,7 @@ impl AboutView {
                                     .role(Role::Status)
                                     .min_h(z(24.))
                                     .mt(z(8.))
-                                    .text_size(z(14.5))
+                                    .text_size(z(14.))
                                     .text_color(theme.muted_foreground),
                             )
                             .when_some(note, |d, n| {
@@ -600,7 +600,7 @@ impl AboutView {
                     .flex()
                     .items_center()
                     .gap(z(12.))
-                    .text_size(z(13.5))
+                    .text_size(z(13.))
                     .text_color(theme.muted_foreground)
                     .child(
                         Switch::new("upd-launch")
@@ -702,10 +702,12 @@ impl AboutView {
                 .a11y_toggle(format!("Version {}", e.version), i == sel)
                 .px(z(12.))
                 .py(z(8.))
-                .rounded(z(8.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
                 .when(i == sel, |d| d.bg(fill2))
-                .when(i != sel, |d| d.hover(move |d| d.bg(fill)))
+                .when(i != sel, |d| {
+                    d.child(crate::motion::glow(None, fill, crate::tokens::r2()))
+                })
                 .flex()
                 .flex_col()
                 .gap(z(1.))
@@ -714,13 +716,13 @@ impl AboutView {
                         .flex()
                         .items_baseline()
                         .gap(z(8.))
-                        .text_size(z(13.5))
+                        .text_size(z(13.))
                         .child(e.version.clone())
                         // `.ab-tag`: words only, 11px; installed `--ok`, new the accent.
                         .when_some(e.tag, |d, tag| {
                             d.child(
                                 div()
-                                    .text_size(z(11.))
+                                    .text_size(z(12.))
                                     .text_color(match tag {
                                         "new" => acct,
                                         "installed" => theme.success,
@@ -734,7 +736,7 @@ impl AboutView {
                 .when(!narrow, |d| {
                     d.child(
                         div()
-                            .text_size(z(12.5))
+                            .text_size(z(13.))
                             .truncate()
                             .text_color(fa)
                             .child(title),
@@ -767,7 +769,7 @@ impl AboutView {
                 .child(
                     div()
                         .mt(z(6.))
-                        .text_size(z(15.5))
+                        .text_size(z(16.))
                         .text_color(theme.muted_foreground)
                         .child("No notes for this version."),
                 )
@@ -809,10 +811,10 @@ impl AboutView {
                     .items_center()
                     .gap(z(6.))
                     .cursor_pointer()
-                    .text_size(z(12.5))
+                    .text_size(z(13.))
                     .text_color(fa)
-                    .hover(move |d| d.text_color(tx))
-                    .children(crate::icons::react("Export", z(14.), fa))
+                    .hover(|d| d.text_color(tx))
+                    .children(crate::icons::named("Export", z(14.), fa))
                     .child("Release notes on GitHub")
                     .on_click(cx.listener(move |this, _, _, cx| this.open_page(&page_version, cx))),
             );
@@ -848,7 +850,7 @@ impl AboutView {
             .child(
                 div()
                     .mb(z(18.))
-                    .text_size(z(22.))
+                    .text_size(z(20.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("What’s new"),
             )
@@ -909,20 +911,20 @@ impl AboutView {
                             .pt(z(16.))
                             .px(z(20.))
                             .pb(z(18.))
-                            .rounded(z(12.))
+                            .rounded(crate::tokens::r3())
                             .bg(theme.foreground.opacity(0.06))
                             .flex()
                             .flex_col()
                             .child(
                                 div()
                                     .mb(z(6.))
-                                    .text_size(z(15.5))
+                                    .text_size(z(16.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(it.name.clone()),
                             )
                             .child(
                                 div()
-                                    .text_size(z(14.5))
+                                    .text_size(z(14.))
                                     .line_height(relative(1.6))
                                     .text_color(theme.muted_foreground)
                                     .child(self.md(&it.text, cx)),
@@ -953,7 +955,7 @@ impl AboutView {
                     .flex()
                     .flex_wrap()
                     .gap_x(z(8.))
-                    .text_size(z(14.5))
+                    .text_size(z(14.))
                     .line_height(relative(1.6))
                     .child(
                         div()
@@ -975,7 +977,7 @@ impl AboutView {
             div()
                 .mt(z(26.))
                 .mb(z(10.))
-                .text_size(z(11.5))
+                .text_size(z(12.))
                 .text_color(color)
                 .child(label)
         };
@@ -1013,7 +1015,7 @@ impl AboutView {
                 d.child(
                     div()
                         .mt(z(6.))
-                        .text_size(z(15.5))
+                        .text_size(z(16.))
                         .text_color(theme.muted_foreground)
                         .child(title.clone()),
                 )
@@ -1022,7 +1024,7 @@ impl AboutView {
                 d.child(
                     div()
                         .mt(z(14.))
-                        .text_size(z(14.5))
+                        .text_size(z(14.))
                         .line_height(relative(1.65))
                         .text_color(theme.muted_foreground)
                         .child(intro),
@@ -1134,7 +1136,7 @@ fn status_line(icon: &'static str, color: Hsla, text: String) -> Div {
         .flex()
         .items_center()
         .gap(z(8.))
-        .children(crate::icons::react(icon, z(14.), color))
+        .children(crate::icons::named(icon, z(14.), color))
         .child(text)
 }
 
@@ -1194,14 +1196,14 @@ fn steps_row(
                         .flex()
                         .items_center()
                         .gap(z(6.))
-                        .text_size(z(13.5))
+                        .text_size(z(13.))
                         .text_color(if done || on {
                             theme.foreground
                         } else {
                             fa.opacity(0.55)
                         })
                         .when(done, |d| {
-                            d.children(crate::icons::react("Check", z(14.), theme.success))
+                            d.children(crate::icons::named("Check", z(14.), theme.success))
                         })
                         // The step under way sweeps (`.ab-sweep` on its name).
                         .when(on, |d| {
@@ -1236,7 +1238,7 @@ fn steps_row(
                 .child(
                     div()
                         .min_h(z(16.))
-                        .text_size(z(11.5))
+                        .text_size(z(12.))
                         .text_color(fa)
                         .whitespace_nowrap()
                         .overflow_hidden()

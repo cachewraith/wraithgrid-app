@@ -182,18 +182,12 @@ impl SettingsView {
                     cx,
                 )
             }
-            Hand::SidebarStyle => super::sidebar_style_row(
-                crate::chat_places::SidebarStyle::parse(
-                    self.pref("sidebarStyle").as_str().unwrap_or("list"),
-                ),
-                cx,
-            ),
             Hand::Quiet => {
                 let on = self.pref("quietHours") == "on";
                 let time = |field: Field, this: &Self| {
                     div()
                         .w(z(104.))
-                        .child(super::field_input(&this.input(field), field))
+                        .child(crate::page::soft(super::field_input(&this.input(field), field), cx))
                 };
                 let errors: Vec<String> = [Field::QuietFrom, Field::QuietTo]
                     .iter()
@@ -730,7 +724,7 @@ impl SettingsView {
                         .min_w(px(0.))
                         .truncate()
                         .font_family(crate::terminal::mono(cx))
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .child(p.clone()),
                 )
                 .child(
@@ -741,10 +735,14 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(z(6.))
+                        .rounded(crate::tokens::r2())
                         .cursor_pointer()
-                        .hover(|d| d.bg(theme.foreground.opacity(0.06)))
-                        .children(crate::icons::react("Close", z(13.), theme.muted_foreground))
+                        .child(crate::motion::glow(
+                            None,
+                            theme.foreground.opacity(0.06),
+                            z(6.),
+                        ))
+                        .children(crate::icons::named("Close", z(13.), theme.muted_foreground))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let gone = gone.clone();
                             this.update(cx, move |s| s.pinned_folders.retain(|x| *x != gone))

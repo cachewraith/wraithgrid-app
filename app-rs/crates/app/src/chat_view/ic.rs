@@ -1,22 +1,23 @@
 //! The React app's icons in the chat (`icons.tsx` via `crate::icons`): tool kinds as in
 //! `ToolCard.tsx`, chevrons that turn when open, and the box's buttons.
 
+use crate::tokens::cpx;
 use gpui_kit::*;
 use wraithgrid_chat::ToolKind;
 
 /// `Icon<name>` at `size` px in `color`.
 pub(super) fn ic(name: &str, size: f32, color: Hsla) -> AnyElement {
-    match crate::icons::react(name, px(size), color) {
+    match crate::icons::named(name, cpx(size), color) {
         Some(svg) => svg.into_any_element(),
-        None => div().size(px(size)).into_any_element(),
+        None => div().size(cpx(size)).into_any_element(),
     }
 }
 
 /// The chevron: pointing right, down when `open`; it turns when `key`'s fold changes.
 pub(super) fn chevron(key: String, open: bool, size: f32, color: Hsla) -> AnyElement {
-    match crate::icons::react("Chevron", px(size), color) {
+    match crate::icons::named("Chevron", cpx(size), color) {
         Some(svg) => crate::motion::chevron(key, open, svg),
-        None => div().size(px(size)).into_any_element(),
+        None => div().size(cpx(size)).into_any_element(),
     }
 }
 
@@ -34,25 +35,25 @@ pub(super) fn md_style(diagram: bool, cx: &App) -> gpui_kit::component::text::Te
     let table_head = StyleRefinement::default()
         .bg(clear)
         .text_color(fa)
-        .text_size(px(13.))
+        .text_size(cpx(13.))
         .font_weight(FontWeight::MEDIUM);
     // `.md-table th, td`: 8px 14px 8px 0, 13px.
     let table_cell = StyleRefinement::default()
         .border_color(clear)
         .pl(px(0.))
-        .pr(px(14.))
-        .py(px(8.))
-        .text_size(px(13.));
+        .pr(cpx(14.))
+        .py(cpx(8.))
+        .text_size(cpx(13.));
     // Long lines wrap whatever Settings → Wrap long code lines says: gpui-base lays a code
     // block's text out at the block's width, so unwrapped text would be cut, not scroll (#242).
     let code_block = StyleRefinement::default()
         .bg(crate::theme::chat_colors(cx).code_block)
         .border_0()
-        .rounded(px(10.))
-        .px(px(14.))
-        .pt(px(30. + 12.))
-        .pb(px(12.))
-        .text_size(px(code_size(12.5)))
+        .rounded(crate::tokens::r3())
+        .px(cpx(14.))
+        .pt(cpx(30. + 12.))
+        .pb(cpx(12.))
+        .text_size(cpx(code_size(12.5)))
         .line_height(relative(if diagram { 1.2 } else { 1.55 }));
     gpui_kit::component::text::TextViewStyle {
         table,
@@ -63,9 +64,9 @@ pub(super) fn md_style(diagram: bool, cx: &App) -> gpui_kit::component::text::Te
         ..Default::default()
     }
     .heading_font_size(|level, _| match level {
-        1 => px(17.),
-        2 => px(15.5),
-        _ => px(14.),
+        1 => cpx(17.),
+        2 => cpx(15.5),
+        _ => cpx(14.),
     })
 }
 
@@ -85,7 +86,7 @@ pub(super) fn has_diagram(md: &str) -> bool {
 }
 
 /// `--code-size`: Settings → Code text size, else `theme` px.
-pub(super) fn code_size(theme: f32) -> f32 {
+pub(crate) fn code_size(theme: f32) -> f32 {
     let pick = super::prefs::get().code_size;
     if pick > 0. {
         pick
@@ -106,8 +107,8 @@ pub(super) fn md(
     let inline = inline_code().bg(theme.foreground.opacity(0.105));
     let quote = StyleRefinement::default()
         .border_color(theme.input)
-        .pl(px(14.))
-        .py(px(2.))
+        .pl(cpx(14.))
+        .py(cpx(2.))
         .text_color(theme.muted_foreground);
     view.style(md_style(has_diagram(text), cx))
         .inline_code_style(inline)
@@ -133,8 +134,8 @@ pub(super) fn md_chips(
 fn inline_code() -> StyleRefinement {
     StyleRefinement::default()
         .border_0()
-        .rounded(px(6.))
-        .px(px(6.))
+        .rounded(crate::tokens::r2())
+        .px(cpx(6.))
         .py(px(1.5))
 }
 
@@ -175,7 +176,7 @@ mod tests {
             "Stop",
             "Info",
         ] {
-            assert!(crate::icons_svg::react_icon(n).is_some(), "{n}");
+            assert!(crate::icons_svg::icon_body(n).is_some(), "{n}");
         }
     }
 }

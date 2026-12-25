@@ -7,6 +7,7 @@
 //! GPUI draws over it, so the hover highlight, the numbered pins and each note's card (#230) are
 //! drawn in the page, and so the pins are in the screenshot (`shot.rs`).
 
+use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -427,7 +428,7 @@ impl PreviewView {
             "fill": css(t.foreground.opacity(0.06)),
             "fill2": css(t.foreground.opacity(0.105)),
             "shadow": shadow,
-            "trash": crate::icons_svg::react_icon("Trash").unwrap_or_default(),
+            "trash": crate::icons_svg::icon_body("Trash").unwrap_or_default(),
         })
     }
 
@@ -621,14 +622,14 @@ impl PreviewView {
                 div()
                     .id("pv-ann-count")
                     .aria_label(format!("{n} notes"))
-                    .min_w(px(16.))
-                    .px(px(4.))
-                    .rounded(px(8.))
+                    .min_w(cpx(16.))
+                    .px(cpx(4.))
+                    .rounded(crate::tokens::r2())
                     .bg(rgb(0xf43f5e))
                     .text_color(white())
                     .font_family(crate::terminal::mono(cx))
-                    .text_size(px(10.5))
-                    .line_height(px(16.))
+                    .text_size(cpx(12.))
+                    .line_height(cpx(16.))
                     .text_center()
                     .child(n.to_string()),
             )
@@ -667,13 +668,13 @@ impl PreviewView {
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .pl(px(14.))
-                .pr(px(8.))
-                .py(px(6.))
+                .gap(cpx(8.))
+                .pl(cpx(14.))
+                .pr(cpx(8.))
+                .py(cpx(6.))
                 .border_b_1()
                 .border_color(theme.foreground.opacity(0.08))
-                .text_size(px(12.))
+                .text_size(cpx(12.))
                 .text_color(theme.muted_foreground)
                 .child(
                     div()
@@ -682,7 +683,7 @@ impl PreviewView {
                         .truncate()
                         .when(failed, |d| {
                             d.font_family(crate::terminal::mono(cx))
-                                .text_size(px(11.))
+                                .text_size(cpx(12.))
                                 .text_color(theme.danger)
                         })
                         .child(status),

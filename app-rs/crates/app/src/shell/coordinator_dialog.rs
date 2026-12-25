@@ -162,7 +162,7 @@ impl RunDialog {
         let small = |t: String| {
             div()
                 .flex_none()
-                .text_size(z(11.))
+                .text_size(z(12.))
                 .text_color(fa(cx))
                 .child(t)
         };
@@ -216,7 +216,7 @@ fn sheet(id: &'static str, title: &'static str, width: f32, cx: &App) -> Statefu
         .w(z(width))
         .flex()
         .flex_col()
-        .rounded(z(12.))
+        .rounded(crate::tokens::r3())
         .bg(theme.popover)
         .shadow(crate::page::pop_shadow(cx))
         .text_size(z(14.))
@@ -225,7 +225,7 @@ fn sheet(id: &'static str, title: &'static str, width: f32, cx: &App) -> Statefu
 
 fn quiet(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
-        .text_size(z(12.5))
+        .text_size(z(13.))
         .line_height(relative(1.5))
         .text_color(mu(cx))
         .child(text.into())
@@ -302,9 +302,9 @@ impl Render for RunDialog {
                 div()
                     .px(z(10.))
                     .py(z(8.))
-                    .rounded(z(8.))
+                    .rounded(crate::tokens::r2())
                     .bg(fill(cx))
-                    .text_size(z(13.5))
+                    .text_size(z(13.))
                     .child(Textarea::new(&self.goal).appearance(false)),
                 cx,
             ))

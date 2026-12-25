@@ -81,7 +81,7 @@ impl Render for TeamDialog {
                                     .min_w(px(0.))
                                     .truncate()
                                     .font_family(crate::terminal::mono(cx))
-                                    .text_size(z(11.))
+                                    .text_size(z(12.))
                                     .text_color(fa(cx))
                                     .child(t)
                             };
@@ -142,9 +142,10 @@ impl Render for TeamDialog {
             .track_focus(&focus)
             // `.dlg.w4`: 440 wide, radius 12, the 10% edge.
             .w(z(440.))
+            .max_w(crate::page::fit(window))
             .flex()
             .flex_col()
-            .rounded(z(12.))
+            .rounded(crate::tokens::r3())
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
             .text_size(z(14.))

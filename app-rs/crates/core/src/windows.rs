@@ -15,7 +15,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::config::{is_id, parse_layout, Config, LayoutNode, Workspace};
-use crate::layout::{auto_grid, pane_ids, place_new_pane, prune, swap_panes, Leaf};
+use crate::layout::{
+    auto_grid, groups, place_group, place_new_pane, prune, swap_ids, tab_ids, Leaf,
+};
 use crate::types::SplitDir;
 
 /// The record of the window an older Wraithgrid knows: only its place is in it.
@@ -118,7 +120,7 @@ pub fn record<'a>(c: &'a mut Config, id: &str) -> &'a mut SavedWindow {
 }
 
 fn holds(layout: &LayoutNode, pane: &str) -> bool {
-    pane_ids(Some(layout)).iter().any(|p| p == pane)
+    tab_ids(Some(layout)).iter().any(|p| p == pane)
 }
 
 /// The *other* window that has this pane, in the config as one window sees it.
@@ -132,7 +134,7 @@ pub fn elsewhere<'a>(c: &'a Config, pane: &str) -> Option<&'a str> {
 pub fn elsewhere_all(c: &Config) -> HashSet<String> {
     (c.windows.iter())
         .flat_map(|w| w.layouts.values())
-        .flat_map(|l| pane_ids(Some(l)))
+        .flat_map(|l| tab_ids(Some(l)))
         .collect()
 }
 
@@ -148,7 +150,7 @@ pub fn window_of(c: &Config, pane: &str) -> Option<String> {
 
 /// The windows that show panes of project `ws`, in the config as saved.
 pub fn holders(c: &Config, ws: &str) -> Vec<String> {
-    let has = |l: Option<&LayoutNode>| !pane_ids(l).is_empty();
+    let has = |l: Option<&LayoutNode>| !tab_ids(l).is_empty();
     let main = (c.workspaces.iter()).any(|w| w.id == ws && has(w.layout.as_ref()));
     (c.windows.iter())
         .filter(|w| match w.id.as_str() {
@@ -277,7 +279,7 @@ fn keep(layout: &LayoutNode, w: &Workspace, taken: &mut HashSet<String>) -> Opti
         Leaf::Empty(slot) => slot != AWAY,
         Leaf::Pane(p) => w.panes.iter().any(|x| &x.id == p) && !taken.contains(p),
     });
-    taken.extend(pane_ids(kept.as_ref()));
+    taken.extend(tab_ids(kept.as_ref()));
     kept
 }
 
@@ -358,21 +360,21 @@ pub fn move_project(c: &mut Config, ws: &str, from: Option<&str>, to: &str) {
     let ids: Vec<String> = [MAIN.to_string()]
         .into_iter()
         .chain((c.windows.iter().map(|w| w.id.clone())).filter(|id| id != MAIN))
-        .filter(|id| id != to && !pane_ids(layout_in(c, id, ws).as_ref()).is_empty())
+        .filter(|id| id != to && !tab_ids(layout_in(c, id, ws).as_ref()).is_empty())
         .collect();
     let source = from.filter(|f| ids.iter().any(|id| id == f));
     let taken: Vec<String> = match (source, &ids[..]) {
         (Some(from), _) => vec![from.into()],
         (None, all) => all.to_vec(),
     };
-    let mut there = layout_in(c, to, ws).filter(|l| !pane_ids(Some(l)).is_empty());
+    let mut there = layout_in(c, to, ws).filter(|l| !tab_ids(Some(l)).is_empty());
     for id in taken {
         let l = layout_in(c, &id, ws);
         set_layout(c, &id, ws, None);
         there = match there {
             None => l,
-            Some(t) => Some((pane_ids(l.as_ref()).iter()).fold(t, |t, p| {
-                place_new_pane(Some(&t), p, None, None, SplitDir::Row)
+            Some(t) => Some((groups(l.as_ref()).into_iter()).fold(t, |t, g| {
+                place_group(Some(&t), g, None, None, SplitDir::Row)
             })),
         };
     }
@@ -407,7 +409,7 @@ pub fn close(c: &mut Config, id: &str, heir: &str) {
 fn give_back(c: &mut Config, gone: SavedWindow) {
     for (ws, l) in gone.layouts {
         if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws) {
-            if pane_ids(w.layout.as_ref()).is_empty() {
+            if tab_ids(w.layout.as_ref()).is_empty() {
                 w.layout = Some(l);
             }
         }
@@ -417,7 +419,7 @@ fn give_back(c: &mut Config, gone: SavedWindow) {
 /// `new` stands where `old` stood, in whichever window that is (Continue as another CLI).
 pub fn replace_pane(c: &mut Config, ws: &str, old: &str, new: &str) {
     for l in layouts_of(c, ws) {
-        *l = swap_panes(l, old, new);
+        *l = swap_ids(l, old, new);
     }
 }
 

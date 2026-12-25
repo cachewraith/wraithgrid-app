@@ -7,6 +7,7 @@
 //! WebKitGTK embeds only into an X11 window: on native Wayland the page opens in a window of its
 //! own (`page_window.rs`, ADR 0008); without XWayland the pane offers the browser.
 
+use crate::tokens::cpx;
 use std::path::PathBuf;
 
 use futures::StreamExt as _;
@@ -14,8 +15,6 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-
-use crate::a11y::A11y as _;
 
 mod agent;
 mod annotate;
@@ -723,33 +722,20 @@ fn tool_btn(
     enabled: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let p = crate::page::pal(cx);
-    div()
-        .id(id)
-        .a11y_button(label)
-        .flex_none()
-        .size(px(24.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(8.))
+    crate::page::icon_shape(id, label, None, 24., enabled, cx)
         .tooltip(tip(label))
-        .when(enabled, |d| {
-            d.cursor_pointer().hover(move |s| s.bg(p.fill2))
-        })
-        .when(!enabled, |d| d.opacity(0.4))
         .child(icon)
 }
 
 /// `IconBack`, mirrored for Forward (`.pv-fwd svg { transform: scaleX(-1) }`).
 fn back_icon(forward: bool, color: Hsla) -> Svg {
-    let body = crate::icons_svg::react_icon("Back").unwrap_or_default();
+    let body = crate::icons_svg::icon_body("Back").unwrap_or_default();
     let body = if forward {
         format!(r#"<g transform="matrix(-1 0 0 1 16 0)">{body}</g>"#)
     } else {
         body.to_string()
     };
-    crate::icons::stroke(&body, px(14.), color)
+    crate::icons::stroke(&body, cpx(14.), color)
 }
 
 impl Render for PreviewView {
@@ -781,7 +767,7 @@ impl Render for PreviewView {
             let label = |words: &'static str, note: Option<String>| {
                 div()
                     .flex()
-                    .text_size(px(12.))
+                    .text_size(cpx(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.muted_foreground)
                     .child(words)
@@ -793,30 +779,30 @@ impl Render for PreviewView {
                 .id("pv-start")
                 .track_focus(&self.focus)
                 .size_full()
-                .p(px(20.))
+                .p(cpx(20.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .bg(theme.background)
                 .child(
                     div()
-                        .w(px(420.))
+                        .w(cpx(420.))
                         .max_w_full()
                         .flex()
                         .flex_col()
-                        .gap(px(12.))
+                        .gap(cpx(12.))
                         .child(
                             div()
-                                .text_size(px(14.))
+                                .text_size(cpx(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(format!("Run {}'s dev server", self.project)),
                         )
                         .child(
                             div()
-                                .mt(px(-6.))
+                                .mt(cpx(-6.))
                                 .flex()
                                 .flex_wrap()
-                                .text_size(px(12.))
+                                .text_size(cpx(12.))
                                 .text_color(fa)
                                 .child("Runs in\u{a0}")
                                 .child(div().font_family(mono.clone()).child(cwd_label(&self.cwd)))
@@ -826,7 +812,7 @@ impl Render for PreviewView {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(6.))
+                                .gap(cpx(6.))
                                 .child(label(
                                     "Command",
                                     self.source.as_ref().map(|s| format!("\u{a0}· from {s}")),
@@ -837,7 +823,7 @@ impl Render for PreviewView {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(6.))
+                                .gap(cpx(6.))
                                 .child(label(
                                     "Address",
                                     Some("\u{a0}· read from the server's output when empty".into()),
@@ -848,7 +834,7 @@ impl Render for PreviewView {
                         .when(!url_ok, |d| {
                             d.child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(cpx(12.))
                                     .text_color(theme.warning)
                                     .child("Only an address on this computer (localhost)."),
                             )
@@ -856,7 +842,7 @@ impl Render for PreviewView {
                         .child(
                             div()
                                 .flex()
-                                .gap(px(8.))
+                                .gap(cpx(8.))
                                 .child(
                                     crate::page::btn(
                                         "pv-go",
@@ -899,17 +885,17 @@ impl Render for PreviewView {
             .role(Role::Log)
             .aria_label("Server log")
             .when(log_fills, |d| d.flex_1().min_h(px(0.)))
-            .when(!log_fills, |d| d.flex_none().h(px(140.)))
+            .when(!log_fills, |d| d.flex_none().h(cpx(140.)))
             .overflow_y_scroll()
             .track_scroll(&self.log_scroll)
-            .px(px(12.))
-            .py(px(8.))
+            .px(cpx(12.))
+            .py(cpx(8.))
             .border_t_1()
             .border_color(theme.border)
             .bg(theme.muted)
             .font_family(mono.clone())
-            .text_size(px(11.))
-            .line_height(px(17.6))
+            .text_size(cpx(12.))
+            .line_height(cpx(17.6))
             .text_color(theme.muted_foreground)
             .child(if self.log.is_empty() {
                 "No output yet.".to_string()
@@ -934,13 +920,13 @@ impl Render for PreviewView {
                         div()
                             .id("pv-stopped").role(Role::Status)
                             .flex_none()
-                            .pl(px(14.))
-                            .pr(px(8.))
-                            .py(px(6.))
+                            .pl(cpx(14.))
+                            .pr(cpx(8.))
+                            .py(cpx(6.))
                             .flex()
                             .items_center()
-                            .gap(px(8.))
-                            .text_size(px(12.))
+                            .gap(cpx(8.))
+                            .text_size(cpx(12.))
                             .border_b_1()
                             .border_color(theme.foreground.opacity(0.08))
                             .child(error.unwrap_or_else(|| "The dev server stopped.".into()))
@@ -948,7 +934,7 @@ impl Render for PreviewView {
                                 d.child(
                                     div()
                                         .font_family(mono.clone())
-                                        .text_size(px(11.))
+                                        .text_size(cpx(12.))
                                         .text_color(theme.danger)
                                         .child(format!("exit {c}")),
                                 )
@@ -994,11 +980,11 @@ impl Render for PreviewView {
                 d.child(
                     div()
                         .flex_none()
-                        .h(px(36.))
-                        .px(px(6.))
+                        .h(cpx(36.))
+                        .px(cpx(6.))
                         .flex()
                         .items_center()
-                        .gap(px(2.))
+                        .gap(cpx(2.))
                         .border_b_1()
                         .border_color(p.hair)
                         .child(
@@ -1027,7 +1013,7 @@ impl Render for PreviewView {
                             tool_btn(
                                 "pv-reload",
                                 "Reload",
-                                crate::icons::react("Restart", px(14.), p.mu).unwrap_or_else(svg),
+                                crate::icons::named("Restart", cpx(14.), p.mu).unwrap_or_else(svg),
                                 true,
                                 cx,
                             )
@@ -1042,28 +1028,28 @@ impl Render for PreviewView {
                             div()
                                 .flex_1()
                                 .min_w(px(0.))
-                                .h(px(24.))
-                                .mx(px(6.))
-                                .px(px(8.))
+                                .h(cpx(24.))
+                                .mx(cpx(6.))
+                                .px(cpx(8.))
                                 .flex()
                                 .items_center()
-                                .rounded(px(6.))
+                                .rounded(crate::tokens::r2())
                                 .bg(theme.muted)
                                 .font_family(mono.clone())
-                                .text_size(px(11.5))
+                                .text_size(cpx(12.))
                                 .text_color(p.mu)
                                 .child(
                                     Input::new(&self.address)
                                         .appearance(false)
                                         .px_0()
-                                        .text_size(px(11.5)),
+                                        .text_size(cpx(12.)),
                                 ),
                         )
                         .child(
                             tool_btn(
                                 "pv-open",
                                 "Open in browser",
-                                crate::icons::react("Export", px(14.), p.mu).unwrap_or_else(svg),
+                                crate::icons::named("Export", cpx(14.), p.mu).unwrap_or_else(svg),
                                 true,
                                 cx,
                             )
@@ -1112,7 +1098,7 @@ impl Render for PreviewView {
                                     div()
                                         .id("pv-count").aria_label(format!("{problems} problems"))
                                         .font_family(mono.clone())
-                                        .text_size(px(11.))
+                                        .text_size(cpx(12.))
                                         .text_color(p.err)
                                         .child(problems.to_string()),
                                 )
@@ -1130,10 +1116,10 @@ impl Render for PreviewView {
                     div()
                         .id("pv-attach-error").role(Role::Alert)
                         .flex_none()
-                        .pl(px(14.))
-                        .pr(px(8.))
-                        .py(px(6.))
-                        .text_size(px(12.))
+                        .pl(cpx(14.))
+                        .pr(cpx(8.))
+                        .py(cpx(6.))
+                        .text_size(cpx(12.))
                         .border_b_1()
                         .border_color(theme.foreground.opacity(0.08))
                         .child(e),
@@ -1209,11 +1195,11 @@ impl Render for PreviewView {
                         // `.pv-wait`: centred, 12px in the faint colour, the command in mono.
                         _ => div()
                             .size_full()
-                            .px(px(20.))
+                            .px(cpx(20.))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(theme.muted_foreground.opacity(0.72))
                             .when(!stopped, |d| {
                                 d.child(

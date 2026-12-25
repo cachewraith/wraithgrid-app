@@ -4,6 +4,7 @@
 //! and "Start fresh with memory" once the chat is long. Nothing here runs on its own: every
 //! token it spends is one the user asked for.
 
+use crate::tokens::cpx;
 use gpui_kit::*;
 use wraithgrid_chat::context::{context_level, context_percent, context_window, short_tokens};
 use wraithgrid_chat::context::{ContextLevel, LONG_AT};
@@ -212,7 +213,7 @@ impl ChatView {
                 .id(SharedString::from(id))
                 .flex_none()
                 .px_1()
-                .text_size(px(12.5))
+                .text_size(cpx(13.))
                 .whitespace_nowrap()
         };
         if let Some((tokens, window, level)) = self.context_state() {
@@ -250,8 +251,8 @@ impl ChatView {
                 .a11y_button(format!("Memory, {n} notes. Show on the project page"))
                 .flex()
                 .items_center()
-                .gap(px(4.))
-                .rounded(px(6.))
+                .gap(cpx(4.))
+                .rounded(crate::tokens::r2())
                 .text_color(p.fa)
                 .cursor_pointer()
                 .hover(|d| d.text_color(p.mu))
@@ -273,13 +274,13 @@ impl ChatView {
                 .id(SharedString::from(id))
                 .mx_2()
                 .mt_2()
-                .pl(px(12.))
-                .pr(px(6.))
-                .min_h(px(32.))
+                .pl(cpx(12.))
+                .pr(cpx(6.))
+                .min_h(cpx(32.))
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_size(px(12.5))
+                .text_size(cpx(13.))
                 .text_color(p.mu)
         };
         let close = |id: String, cx: &mut Context<Self>| {
@@ -287,13 +288,13 @@ impl ChatView {
                 .id(SharedString::from(id))
                 .a11y_button("Dismiss")
                 .flex_none()
-                .size(px(24.))
+                .size(cpx(24.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(6.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
-                .hover(move |d| d.bg(p.fill))
+                .child(crate::motion::glow(None, p.fill, crate::tokens::r2()))
                 .child(super::ic::ic("Close", 12., p.fa))
                 .on_click(cx.listener(|this, _, _, cx| {
                     if this.mem.note.take().is_none() {
@@ -344,14 +345,14 @@ impl ChatView {
                     .a11y_button("Start fresh with memory")
                     .flex_none()
                     .px_2()
-                    .h(px(24.))
+                    .h(cpx(24.))
                     .flex()
                     .items_center()
-                    .rounded(px(6.))
+                    .rounded(crate::tokens::r2())
                     .text_color(p.tx)
                     .bg(p.fill)
                     .cursor_pointer()
-                    .hover(move |d| d.bg(p.fill2))
+                    .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child("Start fresh")
                     .on_click(

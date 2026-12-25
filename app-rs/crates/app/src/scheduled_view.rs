@@ -4,6 +4,7 @@
 
 mod events;
 
+use crate::tokens::cpx;
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
@@ -108,9 +109,6 @@ pub struct ScheduledView {
     /// Where the pointer last was over the menu: only a real move takes the arrow keys' place.
     menu_mouse: Option<Point<Pixels>>,
     width: PageWidth,
-    /// Whether the list was last drawn in two columns: the width is measured as it paints, so
-    /// a change draws again on the next frame.
-    two_columns: bool,
     dialog: Option<Entity<JobDialog>>,
 }
 
@@ -136,7 +134,6 @@ impl ScheduledView {
             menu_mouse: None,
             dialog: None,
             width: PageWidth::default(),
-            two_columns: true,
         }
     }
 
@@ -308,11 +305,11 @@ impl ScheduledView {
                     .pr(z(12.))
                     .flex()
                     .items_center()
-                    .rounded(z(7.))
+                    .rounded(crate::tokens::r2())
                     .cursor_pointer()
                     .text_color(color)
                     .when(self.menu_at == i, |d| d.bg(p.fill2))
-                    .hover(move |d| d.bg(p.fill2))
+                    .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
                     .child(label)
                     .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
                         if this.menu_mouse.replace(e.position) == Some(e.position) {
@@ -336,17 +333,17 @@ impl ScheduledView {
             .aria_label("Job")
             .track_focus(&self.menu_focus)
             .absolute()
-            .left(at.x.min(size.width - px(214.)).max(px(4.)))
-            .top(at.y.min(size.height - height - px(4.)).max(px(4.)))
-            .min_w(px(210.))
+            .left(at.x.min(size.width - cpx(214.)).max(cpx(4.)))
+            .top(at.y.min(size.height - height - cpx(4.)).max(cpx(4.)))
+            .min_w(cpx(210.))
             .p(z(6.))
             .flex()
             .flex_col()
             // `.cm`: `--pop-r`, no border but the edge ring and the soft shadows.
-            .rounded(z(12.))
+            .rounded(crate::tokens::r3())
             .bg(p.panel)
             .shadow(crate::page::pop_shadow(cx))
-            .text_size(z(13.5))
+            .text_size(z(13.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 cx.stop_propagation();
@@ -460,18 +457,12 @@ impl Render for ScheduledView {
                     None => "after the reset".to_string(),
                     Some(_) => next_text(j),
                 };
-                div()
-                    .min_w(px(0.))
-                    .pl(z(14.))
-                    .pr(z(10.))
-                    .py(z(10.))
-                    .flex()
-                    .items_center()
-                    .gap(z(12.))
-                    .rounded(z(10.))
-                    .bg(p.tx.opacity(0.04))
-                    .text_color(p.fa)
-                    .children(crate::icons::react("Clock", z(14.), p.fa))
+                let row = div()
+                    .id(SharedString::from(format!("q-{}", j.id)))
+                    .role(Role::ListItem)
+                    .aria_label(first_line(&j.prompt));
+                page::line(row, 52., cx)
+                    .children(crate::icons::named("Clock", z(14.), p.fa))
                     .child(
                         div()
                             .flex_1()
@@ -479,29 +470,25 @@ impl Render for ScheduledView {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(z(13.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(p.tx)
                                     .child(first_line(&j.prompt)),
                             )
-                            .child(
-                                where_line(
-                                    ws,
-                                    vec![
-                                        div().child("·").into_any_element(),
-                                        div()
-                                            .child(format!(
-                                                "“{}”",
-                                                title.as_deref().unwrap_or("a chat")
-                                            ))
-                                            .into_any_element(),
-                                        div().child("·").into_any_element(),
-                                        div().child(when).into_any_element(),
-                                    ],
-                                    p.mu,
-                                )
-                                .mt(z(2.)),
-                            ),
+                            .child(where_line(
+                                ws,
+                                vec![
+                                    div().child("·").into_any_element(),
+                                    div()
+                                        .child(format!(
+                                            "“{}”",
+                                            title.as_deref().unwrap_or("a chat")
+                                        ))
+                                        .into_any_element(),
+                                    div().child("·").into_any_element(),
+                                    div().child(when).into_any_element(),
+                                ],
+                                p.fa,
+                            )),
                     )
                     .child(
                         btn(
@@ -535,15 +522,9 @@ impl Render for ScheduledView {
             })
             .collect();
 
-        // `@container main (max-width: 760px)`.
-        let two_columns = self.width.get() > 760.;
-        self.two_columns = two_columns;
-        cx.on_next_frame(window, |this, _, cx| {
-            if (this.width.get() > 760.) != this.two_columns {
-                cx.notify();
-            }
-        });
-        let cards: Vec<AnyElement> = jobs
+        // Narrow, the last run goes and when it starts goes under the name.
+        let wide = self.width.get() > 620.;
+        let job_rows: Vec<AnyElement> = jobs
             .iter()
             .map(|j| {
                 let ws = ws_of(&j.ws_id);
@@ -551,46 +532,27 @@ impl Render for ScheduledView {
                 let last = j.runs.first();
                 let id = j.id.clone();
                 let enabled = j.enabled;
-                let quiet = if enabled { p.mu } else { p.fa };
                 let tone = |r: &str| match r {
                     "done" => p.ok,
                     "failed" | "missed" => p.err,
                     _ => p.warn,
                 };
-                // `.sw`: the accent when on, a knob that slides.
                 let switch = {
                     let id = id.clone();
-                    let on_bg = crate::theme::accent(cx);
+                    let sw = crate::switch::Switch::new(SharedString::from(format!("sw-{}", j.id)))
+                        .color(crate::theme::accent(cx))
+                        .checked(enabled)
+                        .accessibility_label(if enabled { "Turn off" } else { "Turn on" })
+                        .on_click(cx.listener(move |_, on: &bool, _, cx| {
+                            cx.emit(ScheduledEvent::Toggle(id.clone(), *on));
+                        }));
+                    // The row under it opens the job.
                     div()
-                        .id(SharedString::from(format!("sw-{}", j.id)))
-                        .role(Role::Switch)
-                        .aria_label(if enabled { "Turn off" } else { "Turn on" })
-                        .aria_toggled(if enabled {
-                            Toggled::True
-                        } else {
-                            Toggled::False
-                        })
-                        .ml_auto()
+                        .id(SharedString::from(format!("sw-box-{}", j.id)))
                         .flex_none()
-                        .w(z(38.))
-                        .h(z(23.))
-                        .rounded(z(12.))
-                        .p(z(2.))
-                        .flex()
-                        .when(enabled, |d| d.justify_end())
-                        .bg(if enabled { on_bg } else { p.tx.opacity(0.17) })
                         .cursor_pointer()
-                        .child(
-                            div()
-                                .size(z(19.))
-                                .rounded_full()
-                                .bg(gpui_kit::white())
-                                .shadow_sm(),
-                        )
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.stop_propagation();
-                            cx.emit(ScheduledEvent::Toggle(id.clone(), !enabled));
-                        }))
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(sw)
                 };
                 let mut who: Vec<AnyElement> = vec![div().child("·").into_any_element()];
                 if let Some(a) = account {
@@ -606,21 +568,11 @@ impl Render for ScheduledView {
                         .child(account.map_or("account missing".to_string(), |a| a.name.clone()))
                         .into_any_element(),
                 );
-                let cell = |k: &'static str, v: AnyElement| {
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .flex()
-                        .flex_col()
-                        .gap(z(2.))
-                        .child(div().text_size(z(11.)).text_color(p.fa).child(k))
-                        .child(v)
-                };
                 let next = div()
                     .truncate()
-                    .text_size(z(11.))
-                    .text_color(quiet)
-                    .child(if enabled { next_text(j) } else { "off".into() })
+                    .text_size(z(12.))
+                    .text_color(p.fa)
+                    .child(if enabled { next_text(j) } else { "Off".into() })
                     .into_any_element();
                 let last_el = match last {
                     Some(r) => div()
@@ -628,8 +580,8 @@ impl Render for ScheduledView {
                         .min_w(px(0.))
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .text_size(z(11.))
-                        .text_color(quiet)
+                        .text_size(z(12.))
+                        .text_color(p.fa)
                         .child(if r.result == "running" {
                             // `.sch-r.working`: the sidebar's sweep on the word, in `--ok`.
                             crate::motion::sweep(
@@ -658,27 +610,45 @@ impl Render for ScheduledView {
                         ))
                         .into_any_element(),
                     None => div()
-                        .text_size(z(11.))
-                        .text_color(quiet)
+                        .text_size(z(12.))
+                        .text_color(p.fa)
                         .child("–")
                         .into_any_element(),
                 };
                 let (open, more, right) = (id.clone(), id.clone(), id.clone());
-                div()
+                let full = SharedString::from(j.prompt.clone());
+                who.push(div().child("·").into_any_element());
+                who.push(
+                    div()
+                        .truncate()
+                        .child(format!(
+                            "{}{}",
+                            target_text(j, ws),
+                            j.chat_mode.map_or(String::new(), |m| format!(
+                                " · {}",
+                                mode_label(m).to_lowercase()
+                            )),
+                        ))
+                        .into_any_element(),
+                );
+                let when = div()
+                    .truncate()
+                    .text_color(if enabled { p.mu } else { p.fa })
+                    .child(describe_when(
+                        &tz,
+                        &j.when,
+                        account.map(|a| a.name.as_str()),
+                    ));
+                let (when, under) = if wide {
+                    (Some(when), None)
+                } else {
+                    (None, Some(when.text_size(z(12.))))
+                };
+                let row = div()
                     .id(SharedString::from(format!("job-{}", j.id)))
                     .role(Role::ListItem)
                     .aria_label(first_line(&j.prompt))
-                    .min_w(px(0.))
-                    .pt(z(12.))
-                    .pr(z(12.))
-                    .pb(z(10.))
-                    .pl(z(16.))
-                    .flex()
-                    .flex_col()
-                    .rounded(z(10.))
-                    .bg(p.tx.opacity(0.04))
                     .cursor_pointer()
-                    .hover(move |d| d.bg(p.tx.opacity(0.07)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_job(Some(open.clone()), window, cx)
                     }))
@@ -688,95 +658,58 @@ impl Render for ScheduledView {
                             cx.stop_propagation();
                             this.open_menu(right.clone(), e.position, window, cx)
                         }),
-                    )
+                    );
+                let name = div()
+                    .id(SharedString::from(format!("sch-p-{}", j.id)))
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if enabled { p.tx } else { p.mu })
+                    .child(first_line(&j.prompt))
+                    .tooltip(move |window, cx| crate::tooltip::tip(full.clone()).build(window, cx));
+                page::line(row, 56., cx)
                     .child(
                         div()
-                            .mb(z(8.))
+                            .flex_1()
+                            .min_w(px(0.))
+                            .py(z(8.))
                             .flex()
-                            .items_center()
-                            .gap(z(10.))
-                            .child(where_line(ws, who, quiet).flex_1())
-                            .child(switch),
+                            .flex_col()
+                            .gap(z(2.))
+                            .child(name)
+                            .child(where_line(ws, who, p.fa))
+                            .when_some(under, |d, u| d.child(u)),
                     )
-                    .child({
-                        let full = SharedString::from(j.prompt.clone());
-                        div()
-                            .id(SharedString::from(format!("sch-p-{}", j.id)))
-                            .text_size(z(14.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .line_height(relative(1.4))
-                            .when(two_columns, |d| d.min_h(z(14. * 1.4 * 2.)))
-                            .text_color(if enabled { p.tx } else { p.fa })
-                            .line_clamp(2)
-                            .text_ellipsis()
-                            .child(first_line(&j.prompt))
-                            .tooltip(move |window, cx| {
-                                crate::tooltip::tip(full.clone()).build(window, cx)
-                            })
+                    .when(wide, |d| {
+                        d.child(
+                            div()
+                                .w(z(190.))
+                                .flex_none()
+                                .flex()
+                                .flex_col()
+                                .gap(z(2.))
+                                .children(when)
+                                .child(next),
+                        )
+                        .child(div().w(z(120.)).flex_none().child(last_el))
                     })
+                    .child(switch)
                     .child(
-                        div()
-                            .mt(z(4.))
-                            .truncate()
-                            .text_size(z(12.))
-                            .text_color(p.fa)
-                            .child(format!(
-                                "{}{} · {}",
-                                target_text(j, ws),
-                                j.chat_mode.map_or(String::new(), |m| format!(
-                                    " · {}",
-                                    mode_label(m).to_lowercase()
-                                )),
-                                describe_when(&tz, &j.when, account.map(|a| a.name.as_str()))
-                            )),
-                    )
-                    .child(
-                        div()
-                            .mt(z(12.))
-                            .pt(z(10.))
-                            .border_t_1()
-                            .border_color(p.hair)
-                            .flex()
-                            .items_end()
-                            .gap(z(12.))
-                            .child(cell("Next", next))
-                            .child(cell("Last", last_el))
-                            .child(
-                                icon_btn(
-                                    SharedString::from(format!("more-{}", j.id)),
-                                    format!("Job actions: {}", first_line(&j.prompt)),
-                                    "More",
-                                    cx,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, e: &ClickEvent, window, cx| {
-                                        cx.stop_propagation();
-                                        this.open_menu(more.clone(), e.position(), window, cx);
-                                    },
-                                )),
-                            ),
+                        icon_btn(
+                            SharedString::from(format!("more-{}", j.id)),
+                            format!("Job actions: {}", first_line(&j.prompt)),
+                            "More",
+                            cx,
+                        )
+                        .on_click(cx.listener(
+                            move |this, e: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.open_menu(more.clone(), e.position(), window, cx);
+                            },
+                        )),
                     )
                     .into_any_element()
             })
             .collect();
-        // `.sch-list`: two columns, one when the main area is 760px or less.
-        let mut grid_rows: Vec<AnyElement> = vec![];
-        let mut cards = cards.into_iter();
-        while let Some(a) = cards.next() {
-            if !two_columns {
-                grid_rows.push(a);
-                continue;
-            }
-            let b = cards.next();
-            grid_rows.push(
-                div()
-                    .flex()
-                    .gap(z(12.))
-                    .child(div().flex_1().min_w(px(0.)).flex().flex_col().child(a))
-                    .child(div().flex_1().min_w(px(0.)).flex().flex_col().children(b))
-                    .into_any_element(),
-            );
-        }
 
         let new_job = btn(
             "job-new",
@@ -789,7 +722,7 @@ impl Render for ScheduledView {
         )
         .on_click(cx.listener(|this, _, window, cx| this.open_job(None, window, cx)))
         .into_any_element();
-        let (outer, column) = page::page("scheduled-scroll", &self.width, cx);
+        let (outer, column) = page::page_at("scheduled-scroll", &self.width, &[620.], cx);
         let column = column
             .child(page::header(
                 "Scheduled",
@@ -809,8 +742,8 @@ impl Render for ScheduledView {
                         .aria_label("Queued messages")
                         .flex()
                         .flex_col()
-                        .child(page::heading("Queued messages", Some(queued.len()), cx).mb(z(6.)))
-                        .child(div().flex().flex_col().gap(z(8.)).children(queued_cards)),
+                        .child(page::counted_head("Queued messages", queued.len(), cx))
+                        .children(queued_cards),
                 )
             })
             .child(if jobs.is_empty() {
@@ -823,10 +756,8 @@ impl Render for ScheduledView {
                 div()
                     .flex()
                     .flex_col()
-                    .when(!queued.is_empty(), |d| {
-                        d.child(page::heading("Jobs", Some(jobs.len()), cx).mb(z(6.)))
-                    })
-                    .child(div().flex().flex_col().gap(z(12.)).children(grid_rows))
+                    .child(page::counted_head("Jobs", jobs.len(), cx))
+                    .children(job_rows)
             });
 
         div()
@@ -1243,7 +1174,7 @@ fn team_f(name: &'static str, control: impl IntoElement, cx: &App) -> Div {
         .flex_col()
         .gap(z(6.))
         .min_w(px(0.))
-        .child(div().text_size(z(11.5)).text_color(pal(cx).fa).child(name))
+        .child(div().text_size(z(12.)).text_color(pal(cx).fa).child(name))
         .child(control)
 }
 
@@ -1258,7 +1189,7 @@ fn grow(mut d: Div, share: f32) -> Div {
 /// `.job-note`: 11px, `--fa` (or `--warn`).
 fn job_note(text: impl Into<SharedString>, color: Hsla) -> Div {
     div()
-        .text_size(z(11.))
+        .text_size(z(12.))
         .line_height(relative(1.5))
         .text_color(color)
         .child(text.into())
@@ -1295,11 +1226,11 @@ impl JobDialog {
             .flex()
             .items_center()
             .gap(z(8.))
-            .rounded(z(8.))
+            .rounded(crate::tokens::r2())
             .bg(if open { p.fill2 } else { p.fill })
-            .text_size(z(13.5))
+            .text_size(z(13.))
             .cursor_pointer()
-            .hover(move |d| d.bg(p.fill2))
+            .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.open_pick = if this.open_pick == Some(id) {
                     None
@@ -1309,7 +1240,7 @@ impl JobDialog {
                 cx.notify();
             }))
             .child(div().flex_1().min_w(px(0.)).truncate().child(shown))
-            .children(crate::icons::react("Chevron", z(12.), p.mu).map(|i| {
+            .children(crate::icons::named("Chevron", z(12.), p.mu).map(|i| {
                 // Pointing down, as `select.inpt`'s arrow.
                 i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
             }));
@@ -1329,14 +1260,14 @@ impl JobDialog {
                     .flex()
                     .items_center()
                     .gap(z(8.))
-                    .rounded(z(7.))
+                    .rounded(crate::tokens::r2())
                     .cursor_pointer()
                     .text_size(z(13.))
                     .when(on, |d| d.bg(p.fill))
-                    .hover(move |d| d.bg(p.fill2))
+                    .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
                     .child(div().flex_1().min_w(px(0.)).truncate().child(label))
                     .child(div().w(z(14.)).flex_none().when(on, |d| {
-                        d.children(crate::icons::react("Check", z(13.), p.tx))
+                        d.children(crate::icons::named("Check", z(13.), p.tx))
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_pick = None;
@@ -1355,7 +1286,7 @@ impl JobDialog {
                 .p(z(4.))
                 .flex()
                 .flex_col()
-                .rounded(z(10.))
+                .rounded(crate::tokens::r3())
                 .bg(p.panel)
                 .shadow(crate::page::pop_shadow(cx))
                 .children(items);
@@ -1386,7 +1317,7 @@ impl JobDialog {
                 .child(
                     deferred(
                         anchored()
-                            .snap_to_window_with_margin(px(8.))
+                            .snap_to_window_with_margin(cpx(8.))
                             // `refresh-pop` 130ms.
                             .child(crate::motion::rise_in(list, "job-pick-in", 130, 4.)),
                     )
@@ -1521,9 +1452,9 @@ impl Render for JobDialog {
             .min_h(z(70.))
             .px(z(2.))
             .py(z(2.))
-            .rounded(z(8.))
+            .rounded(crate::tokens::r2())
             .bg(p.fill)
-            .text_size(z(13.5))
+            .text_size(z(13.))
             .child(Textarea::new(&self.prompt).appearance(false));
         cells.push(Cell::Wide(team_f("Prompt", prompt, cx).into_any_element()));
 
@@ -1577,7 +1508,7 @@ impl Render for JobDialog {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(z(6.))
+                        .rounded(crate::tokens::r2())
                         .bg(if on { p.fill2 } else { p.bg })
                         .text_color(if on { p.tx } else { p.fa })
                         .text_size(z(12.))
@@ -1785,7 +1716,7 @@ impl Render for JobDialog {
                         }),
                 )
                 .child(div().flex().flex_col().child(text).when_some(note, |d, n| {
-                    d.child(div().text_size(z(11.5)).text_color(p.fa).child(n))
+                    d.child(div().text_size(z(12.)).text_color(p.fa).child(n))
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.job.at_limit = value.into();
@@ -1802,7 +1733,7 @@ impl Render for JobDialog {
                 .gap(z(6.))
                 .child(
                     div()
-                        .text_size(z(11.5))
+                        .text_size(z(12.))
                         .text_color(p.fa)
                         .child("If the account is at its limit"),
                 )

@@ -522,7 +522,7 @@ impl Shell {
         self.update(cx, |c| {
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws_id) {
                 let team = team_pane_ids(&w.team, &w.panes);
-                let shown = wraithgrid_core::layout::pane_ids(w.layout.as_ref());
+                let shown = wraithgrid_core::layout::tab_ids(w.layout.as_ref());
                 if shown.iter().all(|p| team.contains(p)) {
                     w.layout = wraithgrid_core::layout::auto_grid(&team);
                 }

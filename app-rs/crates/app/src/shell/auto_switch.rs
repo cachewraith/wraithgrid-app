@@ -459,7 +459,7 @@ impl Shell {
 }
 
 impl Render for AutoSwitchDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let now = wraithgrid_usage::now_ms();
         let (mu, fa, fill) = (mu(cx), fa(cx), fill(cx));
@@ -475,7 +475,7 @@ impl Render for AutoSwitchDialog {
             };
             let meta = || {
                 div()
-                    .text_size(z(11.))
+                    .text_size(z(12.))
                     .text_color(fa)
                     .font_family(mono.clone())
             };
@@ -543,7 +543,7 @@ impl Render for AutoSwitchDialog {
                     div()
                         .mb(z(14.))
                         .p(z(12.))
-                        .rounded(z(10.))
+                        .rounded(crate::tokens::r3())
                         .bg(fill)
                         .flex()
                         .items_center()
@@ -600,6 +600,7 @@ impl Render for AutoSwitchDialog {
                         .gap(z(7.))
                         .child(
                             Checkbox::new("as-dont")
+                                .cursor_pointer()
                                 .checked(self.dont_ask)
                                 .accessibility_label("Don\u{2019}t ask again")
                                 .on_click(cx.listener(|this, on: &bool, _, cx| {
@@ -610,7 +611,7 @@ impl Render for AutoSwitchDialog {
                         .child(
                             div()
                                 .id("as-dont-label")
-                                .text_size(z(12.5))
+                                .text_size(z(13.))
                                 .text_color(mu)
                                 .cursor_pointer()
                                 .child("Don\u{2019}t ask again")
@@ -672,9 +673,10 @@ impl Render for AutoSwitchDialog {
             .track_focus(&self.focus)
             // `.dlg.w4`: 440 wide, radius 12, the 10% edge.
             .w(z(440.))
+            .max_w(crate::page::fit(window))
             .flex()
             .flex_col()
-            .rounded(z(12.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(theme.foreground.opacity(0.1))
             .bg(theme.popover)

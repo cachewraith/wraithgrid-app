@@ -1,6 +1,6 @@
 //! Projects in order (#212): Settings → Project order (`side-order.ts`'s `orderProjects`), and
 //! arranging them by hand (#179, `useReorder.ts`, `lib/reorder.ts`). Press a project row (in
-//! the list or the folded rail) and move it 6px: it lifts and follows the pointer while the
+//! the list) and move it 6px: it lifts and follows the pointer while the
 //! others slide aside to show where it lands; letting go drops it there, Esc or letting go
 //! outside the sidebar puts it back. The menu's Move to top / up / down and Alt+↑/↓ glide the
 //! rows the same way. Only with Project order on Manual; the order is `config.workspaces`.
@@ -8,6 +8,7 @@
 //! Positions are "content" px: a row's window y minus the list's scroll offset, so scrolling
 //! under a held row changes nothing.
 
+use crate::tokens::cpx;
 use std::time::Instant;
 
 use super::*;
@@ -137,13 +138,11 @@ impl Glide {
 
 struct Pressed {
     id: String,
-    rail: bool,
     at: Point<Pixels>,
 }
 
 struct Drag {
     id: String,
-    rail: bool,
     /// The rows at pick up, in order, at rest with the dragged one's chats folded away.
     ids: Vec<String>,
     rows: Vec<RowBox>,
@@ -159,9 +158,9 @@ struct Drag {
 /// The drag, the glides and the rows' last places, kept on the sidebar.
 #[derive(Default)]
 pub(in crate::shell) struct Reorder {
-    /// Each row as last drawn (content px, at rest): list and rail apart.
-    boxes: Rc<RefCell<HashMap<(bool, String), RowBox>>>,
-    glides: HashMap<(bool, String), Glide>,
+    /// Each row as last drawn (content px, at rest).
+    boxes: Rc<RefCell<HashMap<String, RowBox>>>,
+    glides: HashMap<String, Glide>,
     press: Option<Pressed>,
     drag: Option<Drag>,
     /// The click that ends a drag opens nothing.
@@ -169,41 +168,29 @@ pub(in crate::shell) struct Reorder {
     /// What a screen reader hears after a move ("Moved alpha to 3 of 7").
     pub(super) said: String,
     pub(super) list_scroll: ScrollHandle,
-    pub(super) rail_scroll: ScrollHandle,
 }
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 impl Reorder {
-    fn scroll(&self, rail: bool) -> &ScrollHandle {
-        if rail {
-            &self.rail_scroll
-        } else {
-            &self.list_scroll
-        }
-    }
-
-    /// Window y → content y in the list or the rail.
-    fn content_y(&self, rail: bool, y: Pixels) -> f32 {
-        f32::from(y - self.scroll(rail).offset().y)
+    /// Window y → content y in the list.
+    fn content_y(&self, y: Pixels) -> f32 {
+        f32::from(y - self.list_scroll.offset().y)
     }
 
     /// The offset a row is drawn at now, and whether it is the one in the hand.
-    pub(super) fn offset(&self, rail: bool, id: &str) -> (f32, bool) {
-        if let Some(d) = self.drag.as_ref().filter(|d| d.rail == rail && d.id == id) {
+    pub(super) fn offset(&self, id: &str) -> (f32, bool) {
+        if let Some(d) = self.drag.as_ref().filter(|d| d.id == id) {
             return (self.held_top(d) - d.rows[d.from].0, true);
         }
-        let dy = self
-            .glides
-            .get(&(rail, id.to_string()))
-            .map_or(0., Glide::now);
+        let dy = self.glides.get(id).map_or(0., Glide::now);
         (dy, false)
     }
 
     /// The held row's top: under the pointer, kept inside the list.
     fn held_top(&self, d: &Drag) -> f32 {
-        let want = self.content_y(d.rail, px(d.y)) - d.grab;
+        let want = self.content_y(px(d.y)) - d.grab;
         let first = d.rows[0].0;
         let end = d.rows.last().map_or(first, |r| r.0 + r.1);
         want.clamp(first, (end - d.rows[d.from].1).max(first))
@@ -230,12 +217,8 @@ impl Reorder {
     }
 
     /// A canvas filling a row that notes where it was drawn (at rest, without `dy`).
-    pub(super) fn measure(&self, rail: bool, id: &str, dy: f32) -> impl IntoElement {
-        let (boxes, scroll, key) = (
-            self.boxes.clone(),
-            self.scroll(rail).clone(),
-            (rail, id.to_string()),
-        );
+    pub(super) fn measure(&self, id: &str, dy: f32) -> impl IntoElement {
+        let (boxes, scroll, key) = (self.boxes.clone(), self.list_scroll.clone(), id.to_string());
         canvas(
             move |b, _, _| {
                 let top = f32::from(b.origin.y - scroll.offset().y) - dy;
@@ -250,11 +233,9 @@ impl Reorder {
     }
 
     /// The rows of `ids` as last drawn, or None if one wasn't.
-    fn rows(&self, rail: bool, ids: &[String]) -> Option<Vec<RowBox>> {
+    fn rows(&self, ids: &[String]) -> Option<Vec<RowBox>> {
         let boxes = self.boxes.borrow();
-        ids.iter()
-            .map(|id| boxes.get(&(rail, id.clone())).copied())
-            .collect()
+        ids.iter().map(|id| boxes.get(id).copied()).collect()
     }
 
     /// The gap between rows (from the first two), 0 for one row.
@@ -270,7 +251,6 @@ impl Reorder {
     /// `gap` apart).
     fn glide_to(
         &mut self,
-        rail: bool,
         ids: &[String],
         now: &[f32],
         heights: &[f32],
@@ -287,7 +267,7 @@ impl Reorder {
             let dy = now[i] - rest[k];
             if dy.abs() > 0.5 {
                 self.glides.insert(
-                    (rail, id.clone()),
+                    id.clone(),
                     Glide {
                         from: dy,
                         to: 0.,
@@ -295,7 +275,7 @@ impl Reorder {
                     },
                 );
             } else {
-                self.glides.remove(&(rail, id.clone()));
+                self.glides.remove(id);
             }
         }
     }
@@ -307,11 +287,6 @@ impl Shell {
         let c = self.config();
         wraithgrid_core::prefs::text(&c.settings.prefs, "projectOrder") == "manual"
             && c.workspaces.len() > 1
-    }
-
-    /// The projects show as the folded rail (not the full list, nor the narrow window's drawer).
-    fn rail_shown(&self) -> bool {
-        self.sidebar.was_collapsed == Some(true) && !self.sidebar.drawer
     }
 
     /// The projects in Settings → Project order.
@@ -336,14 +311,13 @@ impl Shell {
         if !self.manual_order() || self.sidebar.reorder.drag.is_some() {
             return;
         }
-        let rail = self.rail_shown();
         let ids: Vec<String> = self
             .config()
             .workspaces
             .iter()
             .map(|w| w.id.clone())
             .collect();
-        let before = self.sidebar.reorder.rows(rail, &ids);
+        let before = self.sidebar.reorder.rows(&ids);
         let mut at = None;
         self.update(cx, |c| at = c.move_workspace(id, index));
         let Some(at) = at else { return };
@@ -352,7 +326,7 @@ impl Shell {
             let now: Vec<f32> = ids
                 .iter()
                 .zip(&rows)
-                .map(|(id, b)| b.0 + r.offset(rail, id).0)
+                .map(|(id, b)| b.0 + r.offset(id).0)
                 .collect();
             let heights: Vec<f32> = rows.iter().map(|b| b.1).collect();
             let after: Vec<String> = self
@@ -363,7 +337,7 @@ impl Shell {
                 .collect();
             let gap = Reorder::gap(&rows);
             let r = &mut self.sidebar.reorder;
-            r.glide_to(rail, &ids, &now, &heights, (rows[0].0, gap), &after);
+            r.glide_to(&ids, &now, &heights, (rows[0].0, gap), &after);
         }
         self.say_moved(id, at);
         cx.notify();
@@ -404,15 +378,11 @@ impl Shell {
     }
 
     /// A row pressed with the left button: it may become a drag.
-    pub(super) fn reorder_press(&mut self, id: &str, rail: bool, at: Point<Pixels>) {
+    pub(super) fn reorder_press(&mut self, id: &str, at: Point<Pixels>) {
         let r = &mut self.sidebar.reorder;
         r.eat_click = false;
         if r.drag.is_none() && self.manual_order() {
-            self.sidebar.reorder.press = Some(Pressed {
-                id: id.into(),
-                rail,
-                at,
-            });
+            self.sidebar.reorder.press = Some(Pressed { id: id.into(), at });
         }
     }
 
@@ -451,7 +421,7 @@ impl Shell {
             return;
         };
         let r = &mut self.sidebar.reorder;
-        let Some(rows) = r.rows(p.rail, &ids) else {
+        let Some(rows) = r.rows(&ids) else {
             return;
         };
         if ids.len() < 2 || self.sidebar.rename.as_ref().is_some_and(|x| x.ws == p.id) {
@@ -461,21 +431,19 @@ impl Shell {
         let now: Vec<f32> = ids
             .iter()
             .zip(&rows)
-            .map(|(id, b)| b.0 + r.offset(p.rail, id).0)
+            .map(|(id, b)| b.0 + r.offset(id).0)
             .collect();
         let heights: Vec<f32> = rows.iter().map(|b| b.1).collect();
         // Its chats fold away (only the row's head is held); what was under them glides up.
         let mut held = heights.clone();
-        if !p.rail {
-            held[from] = held[from].min(f32::from(z(33.).to_pixels(window.rem_size())));
-        }
+        let row = crate::tokens::ROW * crate::theme::density(cx);
+        held[from] = held[from].min(f32::from(z(row).to_pixels(window.rem_size())));
         let gap = Reorder::gap(&rows);
         let tops = stack(rows[0].0, held.iter().copied(), gap);
-        r.glide_to(p.rail, &ids, &now, &held, (rows[0].0, gap), &ids);
-        let grab = r.content_y(p.rail, p.at.y) - rows[from].0;
+        r.glide_to(&ids, &now, &held, (rows[0].0, gap), &ids);
+        let grab = r.content_y(p.at.y) - rows[from].0;
         r.drag = Some(Drag {
             id: p.id,
-            rail: p.rail,
             rows: tops.iter().zip(&held).map(|(t, h)| (*t, *h)).collect(),
             heights,
             ids,
@@ -484,8 +452,7 @@ impl Shell {
             grab,
             y,
         });
-        r.glides
-            .remove(&(p.rail, r.drag.as_ref().unwrap().id.clone()));
+        r.glides.remove(&r.drag.as_ref().unwrap().id.clone());
         self.reorder_track();
         cx.notify();
     }
@@ -498,7 +465,7 @@ impl Shell {
         if to == d.to {
             return;
         }
-        let (rail, from) = (d.rail, d.from);
+        let from = d.from;
         let room = make_room(&d.rows, from, to);
         let ids = d.ids.clone();
         let at = Instant::now();
@@ -506,7 +473,7 @@ impl Shell {
             if i == from {
                 continue;
             }
-            let key = (rail, id.clone());
+            let key = id.clone();
             let now = r.glides.get(&key).map_or(0., Glide::now);
             r.glides.insert(
                 key,
@@ -534,7 +501,7 @@ impl Shell {
                 if i == d.from {
                     held
                 } else {
-                    d.rows[i].0 + r.glides.get(&(d.rail, id.clone())).map_or(0., Glide::now)
+                    d.rows[i].0 + r.glides.get(id).map_or(0., Glide::now)
                 }
             })
             .collect();
@@ -551,7 +518,7 @@ impl Shell {
             .collect();
         self.sidebar
             .reorder
-            .glide_to(d.rail, &d.ids, &now, &d.heights, (d.rows[0].0, gap), &after);
+            .glide_to(&d.ids, &now, &d.heights, (d.rows[0].0, gap), &after);
         if let Some(at) = moved {
             self.say_moved(&d.id, at);
         }
@@ -587,14 +554,14 @@ impl Shell {
             let mut b = ids.clone();
             a.sort();
             b.sort();
-            a != b || !self.manual_order() || d.rail != self.rail_shown()
+            a != b || !self.manual_order()
         });
         if stale {
             self.reorder_release(None, cx);
         }
         let r = &mut self.sidebar.reorder;
         if let Some(d) = r.drag.as_ref() {
-            let scroll = r.scroll(d.rail).clone();
+            let scroll = r.list_scroll.clone();
             let b = scroll.bounds();
             let step = edge_scroll(d.y - f32::from(b.origin.y), f32::from(b.size.height));
             if step != 0. {
@@ -631,13 +598,13 @@ impl Shell {
                         }
                         let _ = t.update(cx, |this, cx| {
                             this.sidebar.reorder.press = None;
-                            let Some(d) = this.sidebar.reorder.drag.as_ref() else {
+                            if this.sidebar.reorder.drag.is_none() {
                                 return;
-                            };
+                            }
                             // Dropped on the sidebar lands; anywhere else puts it back.
-                            let side = this.sidebar.reorder.scroll(d.rail).bounds();
-                            let inside = e.position.x >= side.left() - px(8.)
-                                && e.position.x <= side.right() + px(8.);
+                            let side = this.sidebar.reorder.list_scroll.bounds();
+                            let inside = e.position.x >= side.left() - cpx(8.)
+                                && e.position.x <= side.right() + cpx(8.);
                             this.reorder_release(inside.then_some(()), cx);
                             window.refresh();
                         });

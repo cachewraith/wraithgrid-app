@@ -3,6 +3,7 @@
 //! saves the draft as a new theme file in ~/.wraithgrid/themes (checked again by the themes
 //! crate, as main does). Leaving it puts the chosen theme back.
 
+use crate::tokens::cpx;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -19,10 +20,10 @@ use wraithgrid_core::config::Settings;
 use wraithgrid_core::paths::{home_dir, themes_root};
 use wraithgrid_core::types::{Accent, ThemePreference};
 use wraithgrid_themes::{
-    all_themes, contrast_issues, drawn_theme, resolve_active_theme, resolve_draft, save_theme,
-    theme_file_text, theme_slug, AppTheme, MonoFont, TerminalPalette, ThemeBorder, ThemeColor,
-    ThemeDensity, ThemeDepth, ThemeFile, ThemeLayout, ThemeMotion, ThemeName, ThemeRadius,
-    ThemeStyle, UiFont, CHAT_TEXT_MAX, CHAT_TEXT_MIN, THEMES_FILE_MAX,
+    all_themes, contrast_issues, drawn_theme, resolve_draft, save_theme, theme_file_text,
+    theme_slug, AppTheme, MonoFont, TerminalPalette, ThemeBorder, ThemeColor, ThemeDensity,
+    ThemeDepth, ThemeFile, ThemeLayout, ThemeMotion, ThemeName, ThemeRadius, ThemeStyle, UiFont,
+    CHAT_TEXT_MAX, CHAT_TEXT_MIN, THEMES_FILE_MAX,
 };
 
 use ThemeColor as C;
@@ -133,9 +134,7 @@ fn os_dark(window: Option<&Window>, cx: &App) -> bool {
 /// Draws the theme the settings pick (again): after the editor, or once theme files changed.
 pub fn apply_settings(s: &Settings, window: Option<&mut Window>, cx: &mut App) {
     let dark = os_dark(window.as_deref(), cx);
-    let themes_dir = themes_root(&home_dir());
-    let r = resolve_active_theme(&crate::theme::theme_settings(s), dark, &themes_dir);
-    crate::theme::apply(&r, window, cx);
+    crate::theme::apply(&crate::theme::resolve_for(s, dark), window, cx);
 }
 
 /// `fileOf`: a theme's file part under another name.
@@ -614,17 +613,17 @@ fn button(
 fn group(title: &'static str, cx: &App) -> Div {
     let theme = cx.theme();
     div()
-        .pt(px(8.))
-        .px(px(10.))
-        .pb(px(10.))
+        .pt(cpx(8.))
+        .px(cpx(10.))
+        .pb(cpx(10.))
         .border_t_1()
         .border_color(theme.foreground.opacity(0.08))
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(cpx(6.))
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(cpx(12.))
                 .text_color(theme.muted_foreground)
                 .child(title),
         )
@@ -655,10 +654,10 @@ fn seg<T: Copy + PartialEq + 'static>(
                 .id(SharedString::from(format!("ted-{key}-{}", name(o))))
                 // `.ted-seg button`: no border, radius 8; `--fill` on hover, `--fill2` on.
                 .a11y_toggle(label(name(o)).to_string(), on)
-                .px(px(10.))
-                .py(px(3.))
-                .rounded(px(8.))
-                .text_size(px(12.5))
+                .px(cpx(10.))
+                .py(cpx(3.))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(13.))
                 .cursor_pointer()
                 .text_color(if on {
                     theme.foreground
@@ -666,7 +665,10 @@ fn seg<T: Copy + PartialEq + 'static>(
                     theme.muted_foreground
                 })
                 .when(on, |d| d.bg(f2))
-                .when(!on, |d| d.hover(move |d| d.bg(f).text_color(tx)))
+                .when(!on, |d| {
+                    d.child(crate::motion::glow(None, f, crate::tokens::r2()))
+                        .hover(|d| d.text_color(tx))
+                })
                 .child(label(name(o)).to_string())
                 .on_click(
                     cx.listener(move |this, _, window, cx| {
@@ -699,7 +701,7 @@ impl Render for ThemeEditor {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .w(px(240.))
+                    .w(cpx(240.))
                     .child(field("Start from"))
                     .child(Select::new(&self.start).small()),
             )
@@ -709,9 +711,9 @@ impl Render for ThemeEditor {
                     .flex_col()
                     .gap_1()
                     .flex_1()
-                    .min_w(px(160.))
+                    .min_w(cpx(160.))
                     .child(field("Name"))
-                    .child(Input::new(&self.name).small()),
+                    .child(crate::page::soft(Input::new(&self.name).small(), cx)),
             )
             .child(
                 div()
@@ -731,13 +733,13 @@ impl Render for ThemeEditor {
                 .flex()
                 .flex_col()
                 .gap_1p5()
-                .px(px(10.))
+                .px(cpx(10.))
                 .py_2()
-                .rounded_md()
+                .rounded(crate::tokens::r2())
                 .border_1()
                 .border_color(theme.warning.opacity(0.4))
                 .bg(theme.warning.opacity(0.08))
-                .text_sm()
+                .text_size(rems(0.8125))
                 .children(issues.iter().map(|i| {
                     let (fg, fix) = (i.fg, i.fix.clone());
                     div()
@@ -793,7 +795,7 @@ impl Render for ThemeEditor {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .text_sm()
+                            .text_size(rems(0.8125))
                             .child(
                                 div()
                                     .when(!set, |d| d.opacity(0.35))
@@ -809,12 +811,14 @@ impl Render for ThemeEditor {
                             )
                             .child(
                                 div()
-                                    .w(px(108.))
+                                    .w(cpx(108.))
                                     .font_family(crate::terminal::mono(cx))
                                     .when(bad, |d| {
-                                        d.rounded_md().border_1().border_color(theme.danger)
+                                        d.rounded(crate::tokens::r2())
+                                            .border_1()
+                                            .border_color(theme.danger)
                                     })
-                                    .child(Input::new(&row.hex).small()),
+                                    .child(crate::page::soft(Input::new(&row.hex).small(), cx)),
                             ),
                     )
                 }))
@@ -826,9 +830,9 @@ impl Render for ThemeEditor {
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_sm()
+                .text_size(rems(0.8125))
                 .text_color(theme.muted_foreground)
-                .child(div().w(px(72.)).flex_none().child(label))
+                .child(div().w(cpx(72.)).flex_none().child(label))
         };
         let glow = st.frame_gradient == Some(true);
         let style = div()
@@ -881,6 +885,7 @@ impl Render for ThemeEditor {
                     ))
                     .child(
                         Checkbox::new("ted-glow")
+                            .cursor_pointer()
                             .checked(glow)
                             .label("Accent glow on the window frame")
                             .on_click(cx.listener(|this, on: &bool, window, cx| {
@@ -982,13 +987,13 @@ impl Render for ThemeEditor {
             .flex_col()
             .gap_3()
             // `.ted`: on the page itself, no box (`parts.css` takes its border and panel off).
-            .p(px(14.))
+            .p(cpx(14.))
             .child(header)
             .children(warnings)
             .child(
                 div()
                     .flex()
-                    .gap(px(14.))
+                    .gap(cpx(14.))
                     .child(
                         div()
                             .flex_1()
@@ -998,7 +1003,7 @@ impl Render for ThemeEditor {
                             .gap_2p5()
                             .children(color_groups),
                     )
-                    .child(div().w(px(300.)).flex_none().child(style)),
+                    .child(div().w(cpx(300.)).flex_none().child(style)),
             )
             .when_some(self.error.clone(), |d, e| {
                 d.child(div().text_xs().text_color(theme.warning).child(e))

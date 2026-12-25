@@ -588,7 +588,7 @@ impl Focusable for McpView {
 fn tag(text: String, cx: &App) -> Div {
     div()
         .flex_none()
-        .text_size(z(11.))
+        .text_size(z(12.))
         .text_color(fa(cx))
         .child(text)
 }
@@ -658,7 +658,7 @@ impl McpView {
                         div()
                             .id(SharedString::from(format!("mcp-st-{ck}")))
                             .ml(z(2.))
-                            .text_size(z(11.))
+                            .text_size(z(12.))
                             .text_color(tone(t))
                             .child(text)
                             .when_some(o.detail.clone(), |d, detail| {
@@ -964,18 +964,18 @@ impl McpView {
                         .child(
                             div().flex().gap(z(4.)).child(lbl("Arguments", cx)).child(
                                 div()
-                                    .text_size(z(12.5))
+                                    .text_size(z(13.))
                                     .text_color(fa(cx))
                                     .child("(one per line)"),
                             ),
                         )
                         .child(
                             div()
-                                .rounded(z(8.))
+                                .rounded(crate::tokens::r2())
                                 .bg(ui::fill(cx))
                                 .px(z(4.))
                                 .font_family(crate::terminal::mono(cx))
-                                .text_size(z(12.5))
+                                .text_size(z(13.))
                                 .child(Textarea::new(&f.args).appearance(false)),
                         ),
                 )
@@ -1006,7 +1006,7 @@ impl McpView {
             div()
                 .size(z(15.))
                 .flex_none()
-                .rounded(z(4.))
+                .rounded(crate::tokens::r1())
                 .border_1()
                 .border_color(if on {
                     theme.foreground
@@ -1060,7 +1060,7 @@ impl McpView {
                     .child(a.name.clone())
                     .child(
                         div()
-                            .text_size(z(12.5))
+                            .text_size(z(13.))
                             .text_color(fa(cx))
                             .child(no.unwrap_or_else(|| a.cli.spec().label.to_string())),
                     )

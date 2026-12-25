@@ -3,6 +3,7 @@
 //! What an action is and says is `core::agent_tools::preview`; the page's part is
 //! `assets/agent-page.js`, run where the page can't reach it (`world.rs`).
 
+use crate::tokens::cpx;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -678,7 +679,7 @@ impl PreviewView {
         super::tool_btn(
             "pv-agent",
             "Agent: let this project's agents use this page",
-            crate::icons::react("Sparkle", px(14.), color).unwrap_or_else(svg),
+            crate::icons::named("Sparkle", cpx(14.), color).unwrap_or_else(svg),
             true,
             cx,
         )
@@ -694,8 +695,8 @@ impl PreviewView {
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(12.))
-            .text_size(px(12.))
+            .gap(cpx(12.))
+            .text_size(cpx(12.))
             .text_color(cx.theme().muted_foreground)
             .child("Agents in this project may use the page")
             .child(
@@ -740,13 +741,13 @@ impl PreviewView {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .pl(px(14.))
-            .pr(px(8.))
-            .py(px(3.))
+            .gap(cpx(8.))
+            .pl(cpx(14.))
+            .pr(cpx(8.))
+            .py(cpx(3.))
             .border_b_1()
             .border_color(hair)
-            .text_size(px(12.))
+            .text_size(cpx(12.))
             .text_color(theme.muted_foreground)
             .when(a.now.is_some(), |d| {
                 d.child(crate::motion::orbit(
@@ -801,14 +802,14 @@ impl PreviewView {
                 .role(Role::List)
                 .aria_label("What agents did here")
                 .flex_none()
-                .max_h(px(160.))
+                .max_h(cpx(160.))
                 .overflow_y_scroll()
-                .px(px(14.))
-                .py(px(6.))
+                .px(cpx(14.))
+                .py(cpx(6.))
                 .border_b_1()
                 .border_color(hair)
-                .text_size(px(12.))
-                .line_height(px(18.))
+                .text_size(cpx(12.))
+                .line_height(cpx(18.))
                 .text_color(theme.muted_foreground)
                 // The newest first.
                 .children(a.log.iter().rev().map(|d| {

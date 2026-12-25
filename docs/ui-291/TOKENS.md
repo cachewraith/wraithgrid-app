@@ -11,7 +11,8 @@ so every built-in theme can be tried in it.
 | `s1`–`s7` | 2, 4, 8, 12, 16, 24, 32 px | gaps and padding; nothing in between |
 | `row`, `row2` | 28, 44 px × density | one-line and two-line rows |
 | `ctl`, `ctl-l` | 28, 32 px × density | buttons and fields |
-| `bar`, `stat` | 40, 26 px | tab bar, status line |
+| `bar`, `stat`, `rail` | 40, 24, 44 px | tab bar, status line, icon rail (30px buttons) |
+| icons | 16, 14, 12 px | what stands before a name and buttons; small buttons; chevrons and details |
 | `t-meta`, `t-ui`, `t-body`, `t-title`, `t-page` | 12, 13, 14, 16, 20 px | five text sizes; three weights |
 | `t-code` | 13 px, or the Code text size | code, diffs, paths |
 | `r1`, `r2`, `r3` | 4, 6, 10 px × corners | controls, rows and menus, panels and dialogs |
@@ -43,7 +44,7 @@ or user theme needs no change: a missing token gets the default above.
 | Interface font, Code font, Code text size | start working |
 | Chat width | sets `lane` |
 | Contrast | moves `mu`, `fa` and the lines towards or away from the text |
-| Sidebar: List, Cards, Compact | stay |
+| Sidebar: List, Cards, Compact | gone since 2026-12-25: always Cards |
 
 ## Goes
 

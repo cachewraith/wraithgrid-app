@@ -282,7 +282,7 @@ impl ChangesPanel {
             out.push(
                 div()
                     .mt(z(8.))
-                    .font_family(crate::fonts::MONO)
+                    .font_family(crate::fonts::mono())
                     .text_size(z(12.))
                     .text_color(p.tx)
                     .child(path.to_string())
@@ -333,7 +333,7 @@ impl ChangesPanel {
             .when(line_over, |d| d.border_t_1().border_color(p.hair))
             .child(
                 div()
-                    .text_size(z(11.5))
+                    .text_size(z(12.))
                     .text_color(p.fa)
                     .child(super::review::state_words(&thread_place(t))),
             )
@@ -360,7 +360,7 @@ impl ChangesPanel {
                 .flex_col()
                 .gap(z(6.))
                 .child(
-                    div().text_size(z(12.5)).child(
+                    div().text_size(z(13.)).child(
                         Textarea::new(&reply.text)
                             .small()
                             .aria_label("Reply")
@@ -463,7 +463,7 @@ fn code_lines(t: &ReviewThread, p: &Pal) -> Stateful<Div> {
         .overflow_x_scroll()
         .py(z(4.))
         .bg(p.code)
-        .font_family(crate::fonts::MONO)
+        .font_family(crate::fonts::mono())
         .text_size(z(12.))
         .line_height(z(18.))
         .child(div().flex().flex_col().min_w_full().children(rows))

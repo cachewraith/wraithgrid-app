@@ -36,7 +36,7 @@ pub(super) fn layout_boxes(
     out: &mut Vec<(String, Bounds<Pixels>)>,
 ) {
     match node {
-        LayoutNode::Pane { pane_id } => out.push((pane_id.clone(), rect)),
+        LayoutNode::Pane { pane_id, .. } => out.push((pane_id.clone(), rect)),
         LayoutNode::Empty { slot_id } => out.push((slot_key(slot_id), rect)),
         LayoutNode::Split {
             dir,
@@ -231,6 +231,14 @@ impl GridMotion {
         Some(Frame { panes, ghosts })
     }
 
+    /// The place drawn at a point of the grid, and its box.
+    pub(super) fn over(&self, at: Point<Pixels>) -> Option<(String, Bounds<Pixels>)> {
+        (self.shown.iter())
+            .filter(|(_, (_, o))| *o > 0.5)
+            .find(|(_, (b, _))| b.contains(&at))
+            .map(|(id, (b, _))| (id.clone(), *b))
+    }
+
     pub(super) fn moving(&self) -> bool {
         self.tween.is_some()
     }
@@ -244,7 +252,10 @@ mod tests {
     use wraithgrid_core::types::SplitDir;
 
     fn pane(id: &str) -> LayoutNode {
-        LayoutNode::Pane { pane_id: id.into() }
+        LayoutNode::Pane {
+            pane_id: id.into(),
+            tabs: vec![],
+        }
     }
 
     #[test]

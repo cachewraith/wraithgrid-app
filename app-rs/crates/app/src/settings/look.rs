@@ -2,6 +2,7 @@
 //! and font (`ThemeRow`, `AccentRow`, `PaletteRow`, `FontRow` in OldRows.tsx).
 
 use crate::switch::Switch;
+use crate::tokens::cpx;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -228,7 +229,7 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .gap(z(6.))
-                        .rounded(z(10.))
+                        .rounded(crate::tokens::r3())
                         .cursor_pointer()
                         .bg(if on { sel } else { theme.background })
                         .text_color(if on {
@@ -247,7 +248,7 @@ impl SettingsView {
                                 .items_center()
                                 .gap(z(6.))
                                 .overflow_hidden()
-                                .rounded(z(5.))
+                                .rounded(crate::tokens::r1())
                                 .bg(hex(&t.background))
                                 .shadow(vec![BoxShadow {
                                     color: hsla(0., 0., 0.5, 0.18),
@@ -258,12 +259,12 @@ impl SettingsView {
                                 }])
                                 .text_color(hex(&t.foreground))
                                 .font_family(crate::terminal::mono(cx))
-                                .text_size(z(11.5))
+                                .text_size(z(12.))
                                 .whitespace_nowrap()
                                 .child(div().text_color(hex(&t.cursor)).child(">"))
                                 .child("claude")
-                                .child(div().ml_auto().flex().gap(px(3.)).children((1..=6).map(
-                                    |i| div().size(px(6.)).rounded_full().bg(hex(&t.ansi[i])),
+                                .child(div().ml_auto().flex().gap(cpx(3.)).children((1..=6).map(
+                                    |i| div().size(cpx(6.)).rounded_full().bg(hex(&t.ansi[i])),
                                 ))),
                         )
                         // `.pal-name`: 12px, 0 2px 2px.
@@ -329,8 +330,8 @@ impl SettingsView {
                     .items_center()
                     .justify_center()
                     .overflow_hidden()
-                    .rounded(z(8.))
-                    .text_size(z(12.5))
+                    .rounded(crate::tokens::r2())
+                    .text_size(z(13.))
                     .cursor_pointer()
                     .bg(if on { sel } else { fill })
                     .text_color(if on {
@@ -339,7 +340,9 @@ impl SettingsView {
                         theme.muted_foreground
                     })
                     .when(on, |d| d.shadow(outer_ring(acc, 1.)))
-                    .when(!on, |d| d.hover(move |d| d.bg(fill2)))
+                    .when(!on, |d| {
+                        d.child(crate::motion::glow(None, fill2, crate::tokens::r2()))
+                    })
                     .font_family(self.font_face(f.as_str(), cx))
                     .child(div().min_w(px(0.)).truncate().child(f.as_str()))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -446,8 +449,8 @@ impl SettingsView {
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .relative()
                 .flex_none()
-                .size(px(30.))
-                .p(px(2.))
+                .size(cpx(30.))
+                .p(cpx(2.))
                 .rounded_full()
                 .cursor_pointer()
                 .child(if on {
@@ -464,7 +467,7 @@ impl SettingsView {
                         .items_center()
                         .justify_center()
                         .when(on, |d| {
-                            d.children(crate::icons::react("Check", z(13.), white()))
+                            d.children(crate::icons::named("Check", z(13.), white()))
                         }),
                 )
                 .tooltip(move |window, cx| crate::tooltip::tip(label.clone()).build(window, cx))
@@ -474,9 +477,9 @@ impl SettingsView {
         div()
             .flex()
             .items_center()
-            .gap(px(10.))
+            .gap(cpx(10.))
             .child(swatch(Accent::Theme, own, cx))
-            .child(div().w(px(1.)).h(px(20.)).bg(line2))
+            .child(div().w(px(1.)).h(cpx(20.)).bg(line2))
             .children(
                 Accent::ALL
                     .iter()
@@ -569,13 +572,13 @@ impl SettingsView {
                             .font_weight(FontWeight::MEDIUM)
                             .child(div().min_w(px(0.)).truncate().child(t.name.clone()))
                             .when(on, |d| {
-                                d.children(crate::icons::react("Check", z(13.), theme.foreground))
+                                d.children(crate::icons::named("Check", z(13.), theme.foreground))
                             }),
                     )
                     .child(
                         div()
                             .mx(z(4.))
-                            .text_size(z(11.5))
+                            .text_size(z(12.))
                             .text_color(super::faint(cx))
                             .truncate()
                             .child(sub),
@@ -677,7 +680,7 @@ impl SettingsView {
                     .flex_col()
                     .gap_1()
                     .p_2()
-                    .rounded_md()
+                    .rounded(crate::tokens::r2())
                     .border_1()
                     .border_color(theme.warning)
                     .text_xs()
@@ -727,9 +730,9 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(z(8.))
-                .rounded(z(7.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
-                .hover(move |d| d.bg(fill2))
+                .child(crate::motion::glow(None, fill2, crate::tokens::r2()))
                 .when(danger, |d| d.text_color(theme.danger))
                 .child(
                     div()
@@ -737,7 +740,7 @@ impl SettingsView {
                         .flex_none()
                         .flex()
                         .justify_center()
-                        .children(crate::icons::react(glyph, z(14.), tint)),
+                        .children(crate::icons::named(glyph, z(14.), tint)),
                 )
                 .child(label)
         };
@@ -753,17 +756,17 @@ impl SettingsView {
             .id("theme-menu")
             .role(Role::Menu)
             .absolute()
-            .left(at.x.min(size.width - px(250.)))
-            .top(at.y.min(size.height - px(120.)))
+            .left(at.x.min(size.width - cpx(250.)))
+            .top(at.y.min(size.height - cpx(120.)))
             // `.cm`: 6px inside, radius 12, no border, the popover's edge and shadow.
-            .w(px(240.))
+            .w(cpx(240.))
             .p(z(6.))
             .flex()
             .flex_col()
-            .rounded(z(12.))
+            .rounded(crate::tokens::r3())
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
-            .text_size(z(13.5))
+            .text_size(z(13.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         match menu {
             ThemeMenu::Actions => {
@@ -927,7 +930,7 @@ fn theme_preview(t: &ThemeFile, on: bool, edge: Hsla) -> Div {
         .flex()
         .gap(z(4.))
         .overflow_hidden()
-        .rounded(z(10.))
+        .rounded(crate::tokens::r3())
         .bg(rgba_h(c.frame))
         // The ring: `--edge`, or 2px of the text colour on the chosen one.
         .border(z(if on { 2. } else { 1. }))
@@ -941,7 +944,7 @@ fn theme_preview(t: &ThemeFile, on: bool, edge: Hsla) -> Div {
                 .flex()
                 .flex_col()
                 .gap(z(5.))
-                .rounded(z(5.))
+                .rounded(crate::tokens::r1())
                 .bg(rgba_h(c.sidebar))
                 .child(line(rgba_h(c.text).opacity(0.9), false))
                 .child(line(faint, false))
@@ -956,14 +959,14 @@ fn theme_preview(t: &ThemeFile, on: bool, edge: Hsla) -> Div {
                 .flex()
                 .flex_col()
                 .gap(z(5.))
-                .rounded(z(5.))
+                .rounded(crate::tokens::r1())
                 .bg(rgba_h(c.bg))
                 .child(
                     div().flex().justify_end().child(
                         div()
                             .w(relative(0.45))
                             .h(z(10.))
-                            .rounded(z(5.))
+                            .rounded(crate::tokens::r1())
                             .bg(rgba_h(c.raised)),
                     ),
                 )
@@ -1002,7 +1005,7 @@ fn font_preview(
         .role(Role::Group)
         .aria_label("Font preview")
         .p_3()
-        .rounded_md()
+        .rounded(crate::tokens::r2())
         .bg(hex(&t.background))
         .font_family(family)
         .text_size(px(size))

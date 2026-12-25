@@ -9,6 +9,10 @@
 //! and each frame's work (the UI thread's CPU time from render to the end of paint,
 //! `frame_probe`), then the median of the
 //! rounds' p95s. Under 16.7 ms is a frame at 60 Hz.
+//!
+//! `WRAITHGRID_BENCH_UI=N` (#291): the same figures for N rounds of a new tab beside the first
+//! chat, a switch between the two, closing it, the tool panel opening and closing, and the
+//! chat gliding up and back down.
 
 use super::Shell;
 use gpui_kit::*;
@@ -44,22 +48,27 @@ fn cpu_ms() -> f64 {
     T0.elapsed().as_secs_f64() * 1e3
 }
 
-fn grid_bench() -> bool {
-    static ON: std::sync::LazyLock<bool> =
-        std::sync::LazyLock::new(|| std::env::var("WRAITHGRID_BENCH_GRID").is_ok());
+/// The rounds `WRAITHGRID_BENCH_GRID` or `WRAITHGRID_BENCH_UI` asks for, and which steps.
+fn steps_bench() -> Option<(usize, &'static [&'static str])> {
+    static ON: std::sync::LazyLock<Option<(usize, &'static [&'static str])>> =
+        std::sync::LazyLock::new(|| {
+            let rounds = |name: &str| std::env::var(name).ok()?.parse::<usize>().ok();
+            (rounds("WRAITHGRID_BENCH_GRID").map(|n| (n, &GRID_STEPS[..])))
+                .or_else(|| rounds("WRAITHGRID_BENCH_UI").map(|n| (n, &UI_STEPS[..])))
+        });
     *ON
 }
 
-/// The window's render begins (timed only under the grid bench or `WRAITHGRID_TERM_TIMING`).
+/// The window's render begins (timed only under those benches or `WRAITHGRID_TERM_TIMING`).
 pub(super) fn frame_begin() {
-    if grid_bench() || crate::terminal::timing() {
+    if steps_bench().is_some() || crate::terminal::timing() {
         FRAME_START.set(Some(cpu_ms()));
     }
 }
 
 /// Last in the window: its paint ends the frame's work (render, layout, prepaint, paint).
 pub(super) fn frame_probe() -> Option<AnyElement> {
-    if !grid_bench() && !crate::terminal::timing() {
+    if steps_bench().is_none() && !crate::terminal::timing() {
         return None;
     }
     Some(
@@ -110,12 +119,9 @@ pub(super) fn maybe_start(window: &mut Window, cx: &mut Context<Shell>) {
         }
         return;
     }
-    if let Some(n) = std::env::var("WRAITHGRID_BENCH_GRID")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-    {
+    if let Some((n, steps)) = steps_bench() {
         if !STARTED.swap(true, Ordering::Relaxed) {
-            start_grid(n, window, cx);
+            start_steps(n, steps, window, cx);
         }
         return;
     }
@@ -149,12 +155,15 @@ pub(super) fn maybe_start(window: &mut Window, cx: &mut Context<Shell>) {
             let first = fr.first().map_or(0., |t| (*t - t0).as_secs_f64() * 1e3);
             let mut last = t0;
             let mut max = 0f64;
+            let mut gaps = String::new();
             for t in fr.iter() {
-                max = max.max((*t - last).as_secs_f64() * 1e3);
+                let gap = (*t - last).as_secs_f64() * 1e3;
+                max = max.max(gap);
+                gaps += &format!(" {gap:.0}");
                 last = *t;
             }
             eprintln!(
-                "bench: toggle {i}: first frame {first:.1} ms, longest gap {max:.1} ms, {} frames",
+                "bench: toggle {i}: first frame {first:.1} ms, longest gap {max:.1} ms, {} frames:{gaps}",
                 fr.len()
             );
             firsts.push(first);
@@ -199,15 +208,38 @@ fn quantile(v: &[f64], q: f64) -> f64 {
 }
 
 const GRID_STEPS: [&str; 5] = ["split", "zoom", "unzoom", "drag", "close"];
+const UI_STEPS: [&str; 7] = [
+    "tab",
+    "switch",
+    "close",
+    "panel",
+    "unpanel",
+    "glide-up",
+    "glide-down",
+];
+/// How far the chat glides (px): a few hard turns of the wheel.
+const GLIDE: f32 = 2400.;
 
-/// The grid bench: each step's frames are the ones the window draws by itself (the motion,
+/// The steps, N rounds of them: each step's frames are the ones the window draws by itself (the motion,
 /// the drag's pointer steps, the terminal's output); nothing forces a full redraw.
-fn start_grid(n: usize, window: &mut Window, cx: &mut Context<Shell>) {
+fn start_steps(
+    n: usize,
+    steps: &'static [&'static str],
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let grid = steps == GRID_STEPS;
     cx.spawn_in(window, async move |this, cx| {
         cx.background_executor().timer(Duration::from_secs(6)).await;
         // A chatty command in the first terminal, as a dev server's log.
         let _ = this.update(cx, |this, cx| {
-            let first = this.config().active().panes.iter().find(|p| p.shell);
+            let panes = &this.config().active().panes;
+            if !grid {
+                let chat = panes.iter().find(|p| this.chats.contains_key(&p.id));
+                this.focused = chat.map(|p| p.id.clone());
+                return cx.notify();
+            }
+            let first = panes.iter().find(|p| p.shell);
             if let Some(id) = first.map(|p| p.id.clone()) {
                 this.host_for(&id)
                     .write(&id, "while :; do date; sleep 0.05; done\r");
@@ -215,16 +247,16 @@ fn start_grid(n: usize, window: &mut Window, cx: &mut Context<Shell>) {
             cx.notify();
         });
         cx.background_executor().timer(Duration::from_secs(1)).await;
-        let mut worst: Vec<Vec<(f64, f64)>> = vec![vec![]; GRID_STEPS.len()];
+        let mut worst: Vec<Vec<(f64, f64)>> = vec![vec![]; steps.len()];
         for round in 0..n {
             let mut added: Option<String> = None;
-            for (k, step) in GRID_STEPS.iter().enumerate() {
+            for (k, step) in steps.iter().enumerate() {
                 WORK.set(Some(vec![]));
                 let resized = crate::terminal::resizes_sent();
                 let t0 = Instant::now();
                 let ok = this.update_in(cx, |this, window, cx| {
                     match *step {
-                        "split" => {
+                        "split" | "tab" => {
                             let before: Vec<String> = (this.config().active().panes.iter())
                                 .map(|p| p.id.clone())
                                 .collect();
@@ -232,9 +264,24 @@ fn start_grid(n: usize, window: &mut Window, cx: &mut Context<Shell>) {
                             added = (this.config().active().panes.iter())
                                 .map(|p| p.id.clone())
                                 .find(|id| !before.contains(id));
+                            // A new pane opens as a tab; the grid's step puts it beside.
+                            if let Some(id) = added.clone().filter(|_| grid) {
+                                this.split_tab(&id, wraithgrid_core::types::SplitDir::Row, cx);
+                            }
                         }
                         "zoom" | "unzoom" => this.toggle_zoom(added.clone(), cx),
                         "drag" => drag_frames(this, 0, window, cx),
+                        "switch" => {
+                            this.step_tab(1, false, window, cx);
+                        }
+                        "panel" | "unpanel" => this.toggle_changes(window, cx),
+                        "glide-up" | "glide-down" => {
+                            let by = if *step == "glide-up" { -GLIDE } else { GLIDE };
+                            let chat = this.focused.as_ref().and_then(|id| this.chats.get(id));
+                            if let Some(chat) = chat {
+                                chat.update(cx, |c, cx| c.glide_by(by, cx));
+                            }
+                        }
                         _ => {
                             if let Some(id) = added.take() {
                                 this.drop_pane(&id, false, cx);
@@ -264,7 +311,7 @@ fn start_grid(n: usize, window: &mut Window, cx: &mut Context<Shell>) {
                     .collect();
                 let first = frames.first().map_or(0., |f| (f.0 - t0).as_secs_f64() * 1e3);
                 eprintln!(
-                    "bench-grid: round {round} {step}: {} frames, first after {first:.1} ms, gap p50 {:.1} p95 {:.1} ms, work p50 {:.1} p95 {:.1} max {:.1} ms, {resized} pty resizes",
+                    "bench: round {round} {step}: {} frames, first after {first:.1} ms, gap p50 {:.1} p95 {:.1} ms, work p50 {:.1} p95 {:.1} max {:.1} ms, {resized} pty resizes",
                     moving.len(),
                     quantile(&gaps, 0.5),
                     quantile(&gaps, 0.95),
@@ -275,11 +322,11 @@ fn start_grid(n: usize, window: &mut Window, cx: &mut Context<Shell>) {
                 worst[k].push((quantile(&gaps, 0.95), quantile(&moving, 0.95)));
             }
         }
-        for (k, step) in GRID_STEPS.iter().enumerate() {
+        for (k, step) in steps.iter().enumerate() {
             let gaps: Vec<f64> = worst[k].iter().map(|w| w.0).collect();
             let work: Vec<f64> = worst[k].iter().map(|w| w.1).collect();
             eprintln!(
-                "bench-grid: {step}: median p95 frame gap {:.1} ms, median p95 work {:.1} ms",
+                "bench: {step}: median p95 frame gap {:.1} ms, median p95 work {:.1} ms",
                 quantile(&gaps, 0.5),
                 quantile(&work, 0.5)
             );

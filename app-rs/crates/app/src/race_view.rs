@@ -4,6 +4,7 @@
 //! keeping one: merge, cherry-pick or keep as a pane, then cleaning up the others' worktrees
 //! and branches.
 
+use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -179,17 +180,17 @@ pub(crate) fn select<V: 'static>(
         .flex()
         .items_center()
         .gap(z(8.))
-        .rounded(z(8.))
+        .rounded(crate::tokens::r2())
         .bg(if open { p.fill2 } else { p.fill })
-        .text_size(z(13.5))
+        .text_size(z(13.))
         .cursor_pointer()
-        .hover(move |d| d.bg(p.fill2))
+        .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
         .on_click(cx.listener(move |this, _, _, cx| {
             t1(this, (!open).then(|| id2.clone()));
             cx.notify();
         }))
         .child(div().flex_1().min_w(px(0.)).truncate().child(shown))
-        .children(crate::icons::react("Chevron", z(12.), p.mu).map(|i| {
+        .children(crate::icons::named("Chevron", z(12.), p.mu).map(|i| {
             // Pointing down, as `select.inpt`'s arrow.
             i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
         }));
@@ -209,14 +210,14 @@ pub(crate) fn select<V: 'static>(
                 .flex()
                 .items_center()
                 .gap(z(8.))
-                .rounded(z(7.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
                 .text_size(z(13.))
                 .when(on, |d| d.bg(p.fill))
-                .hover(move |d| d.bg(p.fill2))
+                .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
                 .child(div().flex_1().min_w(px(0.)).truncate().child(label))
                 .child(div().w(z(14.)).flex_none().when(on, |d| {
-                    d.children(crate::icons::react("Check", z(13.), p.tx))
+                    d.children(crate::icons::named("Check", z(13.), p.tx))
                 }))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     t(this, None);
@@ -235,7 +236,7 @@ pub(crate) fn select<V: 'static>(
             .p(z(4.))
             .flex()
             .flex_col()
-            .rounded(z(10.))
+            .rounded(crate::tokens::r3())
             .bg(p.panel)
             .shadow(page::pop_shadow(cx))
             .children(items);
@@ -266,7 +267,7 @@ pub(crate) fn select<V: 'static>(
             .child(
                 deferred(
                     anchored()
-                        .snap_to_window_with_margin(px(8.))
+                        .snap_to_window_with_margin(cpx(8.))
                         // `refresh-pop` 130ms.
                         .child(crate::motion::rise_in(list, "race-pick-in", 130, 4.)),
                 )
@@ -531,11 +532,11 @@ fn stat(name: &'static str, value: impl IntoElement, p: &page::Pal) -> Div {
         .min_w(px(0.))
         .flex()
         .flex_col()
-        .child(div().text_size(z(11.)).text_color(p.fa).child(name))
+        .child(div().text_size(z(12.)).text_color(p.fa).child(name))
         .child(
             div()
                 .mt(z(2.))
-                .font_family(crate::fonts::MONO)
+                .font_family(crate::fonts::mono())
                 .text_size(z(13.))
                 .text_color(p.tx)
                 .child(value),
@@ -626,8 +627,8 @@ impl RaceView {
                     div()
                         .flex()
                         .gap(z(6.))
-                        .font_family(crate::fonts::MONO)
-                        .text_size(z(11.))
+                        .font_family(crate::fonts::mono())
+                        .text_size(z(12.))
                         .text_color(p.mu)
                         .child(
                             // `direction: rtl`: the file's name is what matters.
@@ -653,8 +654,8 @@ impl RaceView {
                 .when(d.files.len() > 6, |d2| {
                     d2.child(
                         div()
-                            .font_family(crate::fonts::MONO)
-                            .text_size(z(11.))
+                            .font_family(crate::fonts::mono())
+                            .text_size(z(12.))
                             .text_color(p.fa)
                             .child(format!("and {} more", d.files.len() - 6)),
                     )
@@ -687,7 +688,7 @@ impl RaceView {
             .pt(z(14.))
             .px(z(14.))
             .pb(z(12.))
-            .rounded(z(12.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(if kept {
                 crate::motion::mix(p.line, p.ok, 0.55)
@@ -714,8 +715,8 @@ impl RaceView {
                     .child(
                         div()
                             .flex_none()
-                            .font_family(crate::fonts::MONO)
-                            .text_size(z(11.5))
+                            .font_family(crate::fonts::mono())
+                            .text_size(z(12.))
                             .text_color(p.fa)
                             .child(format!("#{}", r.n)),
                     )
@@ -733,7 +734,7 @@ impl RaceView {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(r.account.clone()),
                             )
-                            .child(div().truncate().text_size(z(11.5)).text_color(p.fa).child(
+                            .child(div().truncate().text_size(z(12.)).text_color(p.fa).child(
                                 format!(
                                         "{cli_label}{}",
                                         r.model
@@ -753,13 +754,13 @@ impl RaceView {
                     .gap(z(6.))
                     .min_w(px(0.))
                     .text_color(p.fa)
-                    .children(crate::icons::react("Branch", z(14.), p.fa))
+                    .children(crate::icons::named("Branch", z(14.), p.fa))
                     .child(
                         div()
                             .min_w(px(0.))
                             .truncate()
-                            .font_family(crate::fonts::MONO)
-                            .text_size(z(11.5))
+                            .font_family(crate::fonts::mono())
+                            .text_size(z(12.))
                             .child(r.branch.clone()),
                     )
                     .when_some(r.port, |d, port| {
@@ -771,8 +772,8 @@ impl RaceView {
                                 .py(z(1.))
                                 .rounded_full()
                                 .bg(theme.muted)
-                                .font_family(crate::fonts::MONO)
-                                .text_size(z(11.))
+                                .font_family(crate::fonts::mono())
+                                .text_size(z(12.))
                                 .text_color(p.mu)
                                 .child(format!(":{port}")),
                         )
@@ -897,7 +898,7 @@ impl RaceView {
         };
         let name_text = format!("{}{}", f.dir, f.name);
         let dir_len = f.dir.len();
-        let chev = crate::icons::react("Chevron", z(14.), p.fa).map(|s| {
+        let chev = crate::icons::named("Chevron", z(14.), p.fa).map(|s| {
             s.with_transformation(Transformation::rotate(radians(if open {
                 std::f32::consts::FRAC_PI_2
             } else {
@@ -917,7 +918,7 @@ impl RaceView {
             .items_center()
             .gap(z(6.))
             .cursor_pointer()
-            .hover(move |d| d.bg(p.fill))
+            .child(crate::motion::glow(None, p.fill, px(0.)))
             .children(chev)
             .child(
                 div()
@@ -938,9 +939,9 @@ impl RaceView {
                     div()
                         .flex_none()
                         .px(z(6.))
-                        .rounded(z(4.))
+                        .rounded(crate::tokens::r1())
                         .bg(p.raise)
-                        .text_size(z(10.5))
+                        .text_size(z(12.))
                         .text_color(p.mu)
                         .child(t),
                 )
@@ -1106,7 +1107,7 @@ impl RaceView {
                         .gap(z(8.))
                         .child(page::heading("Diff", None, cx).mr(z(6.)))
                         .child(div().w(z(240.)).child(runner))
-                        .child(div().text_size(z(12.5)).text_color(p.fa).child("against"))
+                        .child(div().text_size(z(13.)).text_color(p.fa).child("against"))
                         .child(div().w(z(240.)).child(against))
                         .child(
                             div().ml_auto().child(
@@ -1127,7 +1128,7 @@ impl RaceView {
                     div()
                         .id("race-diff")
                         .aria_label("Race diff")
-                        .rounded(z(10.))
+                        .rounded(crate::tokens::r3())
                         .border_1()
                         .border_color(p.line)
                         .overflow_hidden()
@@ -1188,8 +1189,8 @@ impl RaceView {
                             .role(Role::RadioButton)
                             .aria_label(title.clone())
                             .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                            .p(px(10.))
-                            .rounded(px(8.))
+                            .p(cpx(10.))
+                            .rounded(crate::tokens::r2())
                             .border_1()
                             .border_color(if on { theme.ring } else { theme.border })
                             .when(on, |d| d.bg(theme.secondary))
@@ -1205,11 +1206,11 @@ impl RaceView {
                             })
                             .child(
                                 div()
-                                    .text_size(px(13.5))
+                                    .text_size(cpx(13.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(title),
                             )
-                            .child(div().text_size(px(12.5)).text_color(mu).child(sub))
+                            .child(div().text_size(cpx(13.)).text_color(mu).child(sub))
                             .into_any_element()
                     })
                     .collect();
@@ -1234,16 +1235,16 @@ impl RaceView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(10.))
-                    .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(format!("Keep #{}, {}?", r.n, r.branch)))
+                    .gap(cpx(10.))
+                    .child(div().text_size(cpx(16.)).font_weight(FontWeight::SEMIBOLD).child(format!("Keep #{}, {}?", r.n, r.branch)))
                     .children(radios)
-                    .child(div().text_size(px(12.5)).text_color(mu).child(note))
+                    .child(div().text_size(cpx(13.)).text_color(mu).child(note))
                     .when(detached, |d| {
-                        d.child(div().text_size(px(12.5)).text_color(theme.warning).child(
+                        d.child(div().text_size(cpx(13.)).text_color(theme.warning).child(
                             "The race began on a detached HEAD: keep it as a pane and merge by hand.",
                         ))
                     })
-                    .children(error.clone().map(|e| div().text_size(px(12.5)).text_color(theme.danger).child(e)))
+                    .children(error.clone().map(|e| div().text_size(cpx(13.)).text_color(theme.danger).child(e)))
                     .child(
                         div()
                             .flex()
@@ -1320,9 +1321,9 @@ impl RaceView {
                                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
                                 .flex()
                                 .items_start()
-                                .gap(px(10.))
-                                .py(px(10.))
-                                .px(px(2.))
+                                .gap(cpx(10.))
+                                .py(cpx(10.))
+                                .px(cpx(2.))
                                 .border_b_1()
                                 .border_color(p.line)
                                 .when(checking, |d| d.opacity(0.6))
@@ -1342,19 +1343,19 @@ impl RaceView {
                                 })
                                 .child(
                                     div()
-                                        .mt(px(3.))
-                                        .size(px(14.))
+                                        .mt(cpx(3.))
+                                        .size(cpx(14.))
                                         .flex_none()
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .rounded(px(3.))
+                                        .rounded(cpx(3.))
                                         .border_1()
                                         .border_color(if on { p.tx } else { theme.input })
                                         .when(on, |d| {
-                                            d.bg(p.tx).children(crate::icons::react(
+                                            d.bg(p.tx).children(crate::icons::named(
                                                 "Check",
-                                                px(11.),
+                                                cpx(11.),
                                                 theme.background,
                                             ))
                                         }),
@@ -1369,13 +1370,13 @@ impl RaceView {
                                             div()
                                                 .flex()
                                                 .items_baseline()
-                                                .gap(px(6.))
-                                                .text_size(px(13.5))
+                                                .gap(cpx(6.))
+                                                .text_size(cpx(13.))
                                                 .child(format!("#{}", r.n))
                                                 .child(
                                                     div()
-                                                        .font_family(crate::fonts::MONO)
-                                                        .text_size(px(11.5))
+                                                        .font_family(crate::fonts::mono())
+                                                        .text_size(cpx(12.))
                                                         .text_color(p.mu)
                                                         .child(r.branch.clone()),
                                                 )
@@ -1383,7 +1384,7 @@ impl RaceView {
                                         )
                                         .child(
                                             div()
-                                                .text_size(px(11.5))
+                                                .text_size(cpx(12.))
                                                 .text_color(if c.changed.unwrap_or(0) > 0 {
                                                     p.warn
                                                 } else {
@@ -1410,26 +1411,26 @@ impl RaceView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(12.))
-                    .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child("Clean up the race"))
+                    .gap(cpx(12.))
+                    .child(div().text_size(cpx(16.)).font_weight(FontWeight::SEMIBOLD).child("Clean up the race"))
                     .when_some(done.clone(), |d, done| {
                         d.child(
                             div()
                                 .id("race-done")
                                 .role(Role::Status)
-                                .px(px(12.))
-                                .py(px(10.))
-                                .rounded(px(8.))
+                                .px(cpx(12.))
+                                .py(cpx(10.))
+                                .rounded(crate::tokens::r2())
                                 .bg(addbg)
-                                .text_size(px(13.))
+                                .text_size(cpx(13.))
                                 .child(done),
                         )
                     })
-                    .child(div().text_size(px(13.)).text_color(p.fa).child(
+                    .child(div().text_size(cpx(13.)).text_color(p.fa).child(
                         "Delete these worktrees and their race/… branches? Unticked ones stay as normal worktree panes.",
                     ))
                     .child(div().id("race-clean-list").flex().flex_col().border_t_1().border_color(p.line).aria_label("Runners to delete").children(rows))
-                    .children(error.clone().map(|e| div().text_size(px(12.5)).text_color(theme.danger).child(e)))
+                    .children(error.clone().map(|e| div().text_size(cpx(13.)).text_color(theme.danger).child(e)))
                     .child(
                         div()
                             .flex()
@@ -1474,15 +1475,16 @@ impl RaceView {
                 .flex()
                 .items_start()
                 .justify_center()
-                .pt(px(64.))
+                .pt(cpx(64.))
                 .child(
                     div()
                         .id("race-keep")
                         .occlude()
                         // `.dlg.w6.race-dlg`: 680px, the edge shadow, no border.
-                        .w(px(680.))
-                        .p(px(20.))
-                        .rounded(px(12.))
+                        .w(cpx(680.))
+                        .max_w(relative(0.94))
+                        .p(cpx(20.))
+                        .rounded(crate::tokens::r3())
                         .bg(theme.popover)
                         .shadow(page::pop_shadow(cx))
                         .child(card),
@@ -1574,10 +1576,10 @@ impl Render for RaceView {
                                                     .flex()
                                                     .items_center()
                                                     .gap(z(10.))
-                                                    .text_size(z(22.))
+                                                    .text_size(z(20.))
                                                     .line_height(relative(1.25))
                                                     .font_weight(FontWeight::SEMIBOLD)
-                                                    .children(crate::icons::react(
+                                                    .children(crate::icons::named(
                                                         "Race",
                                                         z(18.),
                                                         p.tx,
@@ -1588,7 +1590,7 @@ impl Render for RaceView {
                                                 div()
                                                     .id("race-prompt")
                                                     .mt(z(8.))
-                                                    .text_size(z(15.))
+                                                    .text_size(z(16.))
                                                     .line_clamp(3)
                                                     .child(self.race.prompt.clone()),
                                             )
@@ -1598,7 +1600,7 @@ impl Render for RaceView {
                                                     .flex()
                                                     .flex_wrap()
                                                     .items_baseline()
-                                                    .text_size(z(12.5))
+                                                    .text_size(z(13.))
                                                     .text_color(p.fa)
                                                     .child("From\u{a0}")
                                                     .child(
@@ -1617,8 +1619,8 @@ impl Render for RaceView {
                                                     .child("\u{a0}at\u{a0}")
                                                     .child(
                                                         div()
-                                                            .font_family(crate::fonts::MONO)
-                                                            .text_size(z(11.5))
+                                                            .font_family(crate::fonts::mono())
+                                                            .text_size(z(12.))
                                                             .text_color(p.mu)
                                                             .child(sha7),
                                                     )
@@ -1674,7 +1676,7 @@ impl Render for RaceView {
                                         .role(Role::Status)
                                         .px(z(12.))
                                         .py(z(10.))
-                                        .rounded(z(10.))
+                                        .rounded(crate::tokens::r3())
                                         .border_1()
                                         .border_color(p.line)
                                         .bg(crate::theme::diff_colors(cx).add)
@@ -1682,14 +1684,14 @@ impl Render for RaceView {
                                         .items_center()
                                         .gap(z(8.))
                                         .text_size(z(13.))
-                                        .children(crate::icons::react("Check", z(14.), p.tx))
+                                        .children(crate::icons::named("Check", z(14.), p.tx))
                                         .child(format!("Kept #{}", k.n))
                                         .child(
                                             div()
                                                 .min_w(px(0.))
                                                 .truncate()
-                                                .font_family(crate::fonts::MONO)
-                                                .text_size(z(11.5))
+                                                .font_family(crate::fonts::mono())
+                                                .text_size(z(12.))
                                                 .text_color(p.mu)
                                                 .child(k.branch.clone()),
                                         )

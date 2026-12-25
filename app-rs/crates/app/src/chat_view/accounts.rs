@@ -5,6 +5,7 @@
 //! Tab / Shift+Tab change provider, Esc closes (or cancels the confirm first). A switch asks in
 //! the footer, not in a second dialog.
 
+use crate::tokens::cpx;
 use std::sync::Arc;
 
 use gpui_kit::component::input::{self, Input, InputEvent, InputState};
@@ -426,6 +427,8 @@ impl ChatView {
         let list = self.account_list(at.0.max_h, cx);
         let theme = cx.theme();
         let open = self.account_picker.is_some();
+        let faint = crate::theme::faint(cx);
+        let named = self.box_w.get() <= 0. || self.box_w.get() > 480.;
         Some(
             div()
                 .id("pick-account")
@@ -437,18 +440,22 @@ impl ChatView {
                     name = cur.name
                 ))
                 .aria_expanded(open)
-                .px_2()
-                .py(px(1.))
+                .h(cpx(super::pickers::CHIP_H))
+                .px(cpx(7.))
                 .flex()
                 .items_center()
-                .gap_1()
-                .rounded_md()
-                .text_xs()
+                .gap(cpx(6.))
+                .rounded(crate::tokens::radius(crate::tokens::R2))
+                .text_size(cpx(13.))
                 .cursor_pointer()
-                .text_color(theme.muted_foreground)
-                .hover(|d| d.bg(theme.secondary))
-                .when(open, |d| d.bg(theme.secondary))
-                .child(crate::shell::provider_mark(&cur.cli, &cur.name, 12., cx))
+                .text_color(theme.foreground)
+                .child(super::pickers::chip_fill(open, cx))
+                .child(crate::shell::provider_mark(&cur.cli, &cur.name, 14., cx))
+                // The name while there is room; its logo always.
+                .when(named, |d| {
+                    d.child(div().max_w(cpx(150.)).truncate().child(cur.name.clone()))
+                        .child(super::ic::ic("ChevronDown", 11., faint))
+                })
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_account_picker(window, cx)))
                 .when(open, |d| {
                     d.child(self.geo.measure(super::place::Part::Chip))
@@ -487,19 +494,19 @@ impl ChatView {
                 .join(", ");
             let cell = match &usage {
                 Use::SignIn => div()
-                    .text_size(px(12.))
+                    .text_size(cpx(12.))
                     .text_color(pal.tx)
                     .underline()
                     .text_decoration_color(theme.border)
                     .child(usage.text())
                     .into_any_element(),
                 Use::Unknown => div()
-                    .text_size(px(11.5))
+                    .text_size(cpx(12.))
                     .text_color(pal.fa)
                     .child(usage.text())
                     .into_any_element(),
                 Use::Limit(_) => div()
-                    .text_size(px(11.5))
+                    .text_size(cpx(12.))
                     .text_color(pal.err)
                     .child(usage.text())
                     .into_any_element(),
@@ -508,12 +515,12 @@ impl ChatView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .text_size(px(11.5))
+                        .gap(cpx(8.))
+                        .text_size(cpx(12.))
                         .font_features(tabular())
                         .child(
                             div()
-                                .w(px(30.))
+                                .w(cpx(30.))
                                 .flex()
                                 .justify_end()
                                 .text_color(if hi { pal.warn } else { pal.mu })
@@ -521,15 +528,15 @@ impl ChatView {
                         )
                         .child(
                             div()
-                                .w(px(44.))
-                                .h(px(3.))
-                                .rounded(px(2.))
+                                .w(cpx(44.))
+                                .h(cpx(3.))
+                                .rounded(cpx(2.))
                                 .bg(pal.tx.opacity(0.12))
                                 .overflow_hidden()
                                 .child(
                                     div()
                                         .h_full()
-                                        .rounded(px(2.))
+                                        .rounded(cpx(2.))
                                         .bg(if hi { pal.warn } else { bar })
                                         .w(relative((*pct).min(100) as f32 / 100.)),
                                 ),
@@ -543,14 +550,14 @@ impl ChatView {
                 .aria_label(label)
                 .aria_selected(on)
                 .when(active, |d| d.aria_active_descendant())
-                .h(px(34.))
+                .h(cpx(34.))
                 .flex_none()
-                .px(px(8.))
+                .px(cpx(8.))
                 .flex()
                 .items_center()
-                .gap(px(9.))
-                .rounded(px(6.))
-                .text_size(px(13.))
+                .gap(cpx(9.))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(13.))
                 .when(disabled, |d| d.opacity(0.5))
                 .when(!disabled, |d| d.cursor_pointer());
             crate::motion::fill_fade(el, format!("acct-fill-{}", a.id), active, None, sel)
@@ -567,7 +574,7 @@ impl ChatView {
                     d.child(
                         div()
                             .flex_none()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(pal.fa)
                             .child(plan),
                     )
@@ -576,7 +583,7 @@ impl ChatView {
                 .child(div().flex_none().child(cell))
                 .child(
                     div()
-                        .w(px(14.))
+                        .w(cpx(14.))
                         .flex_none()
                         .flex()
                         .justify_center()
@@ -601,11 +608,11 @@ impl ChatView {
                 .flex_none()
                 .flex()
                 .items_baseline()
-                .gap(px(6.))
-                .px(px(8.))
-                .pt(px(4.))
-                .pb(px(6.))
-                .text_size(px(11.5))
+                .gap(cpx(6.))
+                .px(cpx(8.))
+                .pt(cpx(4.))
+                .pb(cpx(6.))
+                .text_size(cpx(12.))
                 .text_color(pal.fa)
                 .child(
                     div()
@@ -621,7 +628,7 @@ impl ChatView {
                 )
                 .when(first, |d| {
                     d.child(div().flex_1())
-                        .child(div().flex_none().pr(px(22.)).child(t!("5-hour use")))
+                        .child(div().flex_none().pr(cpx(22.)).child(t!("5-hour use")))
                 })
                 .into_any_element()
         };
@@ -646,8 +653,8 @@ impl ChatView {
         if shown.is_empty() {
             list.push(
                 div()
-                    .px(px(8.))
-                    .py(px(22.))
+                    .px(cpx(8.))
+                    .py(cpx(22.))
                     .text_color(pal.fa)
                     .child(if q.is_empty() {
                         t!("No accounts here yet.").to_string()
@@ -663,9 +670,9 @@ impl ChatView {
         if busy {
             list.push(
                 div()
-                    .px(px(8.))
-                    .pt(px(6.))
-                    .text_size(px(11.5))
+                    .px(cpx(8.))
+                    .pt(cpx(6.))
+                    .text_size(cpx(12.))
                     .text_color(pal.fa)
                     .child(t!("Wait for the answer to finish, or stop it first."))
                     .into_any_element(),
@@ -676,12 +683,12 @@ impl ChatView {
                 .id("acct-rail")
                 .role(Role::TabList)
                 .aria_label(t!("Providers"))
-                .w(px(132.))
+                .w(cpx(132.))
                 .flex_none()
                 .flex()
                 .flex_col()
                 .gap(px(1.))
-                .p(px(6.))
+                .p(cpx(6.))
                 .border_r_1()
                 .border_color(hair)
                 .children(tabs.iter().map(|t| {
@@ -697,15 +704,15 @@ impl ChatView {
                             tn!(n, "{n} account", "{n} accounts")
                         ))
                         .aria_selected(on)
-                        .h(px(30.))
+                        .h(cpx(30.))
                         .flex_none()
-                        .px(px(8.))
+                        .px(cpx(8.))
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .rounded(px(6.))
+                        .gap(cpx(8.))
+                        .rounded(crate::tokens::r2())
                         .cursor_pointer()
-                        .text_size(px(13.))
+                        .text_size(cpx(13.))
                         .text_color(if on { pal.tx } else { pal.mu });
                     let el = if on {
                         el.bg(sel)
@@ -717,7 +724,7 @@ impl ChatView {
                         .child(
                             div()
                                 .flex_none()
-                                .text_size(px(11.5))
+                                .text_size(cpx(12.))
                                 .text_color(pal.fa)
                                 .font_features(tabular())
                                 .child(num(n as i64)),
@@ -735,12 +742,12 @@ impl ChatView {
         });
         let typed = !q.is_empty();
         let search = div()
-            .h(px(38.))
+            .h(cpx(38.))
             .flex_none()
-            .px(px(12.))
+            .px(cpx(12.))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(cpx(8.))
             .border_b_1()
             .border_color(hair)
             .child(super::ic::ic("Search", 14., pal.fa))
@@ -749,7 +756,7 @@ impl ChatView {
                     Input::new(&p.query)
                         .appearance(false)
                         .px_0()
-                        .text_size(px(13.))
+                        .text_size(cpx(13.))
                         .aria_label(t!("Search accounts")),
                 ),
             )
@@ -759,7 +766,7 @@ impl ChatView {
                         .id("acct-clear")
                         .a11y_button(t!("Clear the search"))
                         .flex_none()
-                        .text_size(px(11.5))
+                        .text_size(cpx(12.))
                         .text_color(pal.fa)
                         .cursor_pointer()
                         .hover(|d| d.text_color(pal.tx))
@@ -779,15 +786,15 @@ impl ChatView {
             div()
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(cpx(4.))
                 .child(
                     div()
-                        .px(px(4.))
-                        .rounded(px(4.))
+                        .px(cpx(4.))
+                        .rounded(crate::tokens::r1())
                         .border_1()
                         .border_color(theme.border)
-                        .font_family(crate::fonts::MONO)
-                        .text_size(px(10.5))
+                        .font_family(crate::fonts::mono())
+                        .text_size(cpx(12.))
                         .text_color(pal.mu)
                         .child(key),
                 )
@@ -809,12 +816,12 @@ impl ChatView {
                         .id(id)
                         .a11y_button(label)
                         .flex_none()
-                        .h(px(26.))
-                        .px(px(10.))
+                        .h(cpx(26.))
+                        .px(cpx(10.))
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
-                        .text_size(px(12.5))
+                        .rounded(crate::tokens::r2())
+                        .text_size(cpx(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .cursor_pointer()
                         .child(label)
@@ -824,18 +831,18 @@ impl ChatView {
                     .role(Role::AlertDialog)
                     .aria_label(text.clone())
                     .flex_none()
-                    .px(px(12.))
-                    .py(px(10.))
+                    .px(cpx(12.))
+                    .py(cpx(10.))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(cpx(10.))
                     .border_t_1()
                     .border_color(hair)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.5))
+                            .text_size(cpx(13.))
                             .text_color(pal.mu)
                             .child(StyledText::new(text).with_highlights(bold)),
                     )
@@ -867,15 +874,15 @@ impl ChatView {
                     .into_any_element()
             }
             None => div()
-                .h(px(32.))
+                .h(cpx(32.))
                 .flex_none()
-                .px(px(12.))
+                .px(cpx(12.))
                 .flex()
                 .items_center()
-                .gap(px(12.))
+                .gap(cpx(12.))
                 .border_t_1()
                 .border_color(hair)
-                .text_size(px(11.5))
+                .text_size(cpx(12.))
                 .text_color(pal.fa)
                 .child(kbd("↑↓", t!("move")))
                 .child(kbd("↵", t!("choose")))
@@ -893,7 +900,7 @@ impl ChatView {
                 .w(px(width))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .shadow_lg()
-                .rounded(px(10.))
+                .rounded(crate::tokens::r3())
                 .overflow_hidden()
                 .border_1()
                 .border_color(theme.border)
@@ -922,7 +929,7 @@ impl ChatView {
                                 .aria_label(t!("Accounts"))
                                 .flex_1()
                                 .min_w_0()
-                                .p(px(6.))
+                                .p(cpx(6.))
                                 .flex()
                                 .flex_col()
                                 .overflow_y_scroll()

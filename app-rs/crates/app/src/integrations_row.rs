@@ -425,8 +425,8 @@ impl IntegrationsRow {
                             .flex()
                             .flex_col()
                             .gap(z(2.))
-                            .child(div().text_size(z(13.5)).child(source.label()))
-                            .child(div().text_size(z(12.5)).text_color(p.fa).truncate().child(
+                            .child(div().text_size(z(13.)).child(source.label()))
+                            .child(div().text_size(z(13.)).text_color(p.fa).truncate().child(
                                 match &facts {
                                     Some((who, _)) => who.clone(),
                                     None if self.connections.is_none() => String::new(),
@@ -435,7 +435,7 @@ impl IntegrationsRow {
                             ))
                             .children(facts.map(|(_, place)| {
                                 div()
-                                    .text_size(z(12.5))
+                                    .text_size(z(13.))
                                     .line_height(relative(1.45))
                                     .text_color(p.fa)
                                     .child(place)

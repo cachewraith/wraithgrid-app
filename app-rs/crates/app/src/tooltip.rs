@@ -3,6 +3,7 @@
 //! across and down the whole window. Every tooltip in the app goes through `tip`: long text wraps
 //! at a readable width, never wider than the window, and very long text is cut with "…".
 
+use crate::tokens::cpx;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 
@@ -21,12 +22,31 @@ pub fn tip(text: impl Into<SharedString>) -> Tooltip {
     let text: SharedString = clamp(&text.into(), MAX_LINES, MAX_CHARS).into();
     let long = text.chars().count() > ONE_LINE || text.contains('\n');
     Tooltip::element(move |window, _| {
-        let room = (window.viewport_size().width - px(SIDE)).max(px(120.));
+        let room = (window.viewport_size().width - px(SIDE)).max(cpx(120.));
         let width: Pixels = px(MAX_W).min(room);
         let body = div().max_w(width).whitespace_normal().child(text.clone());
         // A definite width makes the text wrap; short text keeps its own width.
         if long { body.w(width) } else { body }.into_any_element()
     })
+}
+
+/// A tooltip that comes up under what it is about, whose bottom edge is at `bottom`, not at the
+/// pointer: a row's own buttons stay in view.
+pub fn under(tip: Tooltip, bottom: Pixels, window: &mut Window, cx: &mut App) -> AnyView {
+    let down = (bottom - window.mouse_position().y).max(px(0.));
+    let tip = tip.build(window, cx);
+    cx.new(|_| Under { tip, down }).into()
+}
+
+struct Under {
+    tip: AnyView,
+    down: Pixels,
+}
+
+impl Render for Under {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().pt(self.down).child(self.tip.clone())
+    }
 }
 
 /// `text` cut to at most `max_lines` lines and `max_chars` characters, with "…" when anything

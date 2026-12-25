@@ -19,7 +19,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/chat-light.png" />
-  <img src="docs/screenshots/chat-dark.png" alt="Wraithgrid with two claude chats side by side under different accounts: one fixed a slow endpoint with tool cards and a results table, the other waits for approval to push a branch" />
+  <img src="docs/screenshots/chat-dark.png" alt="Wraithgrid with two claude chats side by side under different accounts: one fixed a slow endpoint and shows a results table, the other waits for approval to push a branch" />
 </picture>
 
 ## Why Wraithgrid
@@ -78,12 +78,12 @@ the official CLI does the work, with the same account, folder, CLAUDE.md, skills
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/project.png" alt="A project page: its open chats with their account and state, and History with search and delete" />
+      <img src="docs/screenshots/project.png" alt="A project page: open chats with their account and state, History, and beside them the team, actions, memory and MCP servers" />
       <p align="center"><b>Project</b>: open chats and History</p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/usage.png" alt="Usage: session and weekly limits per account with reset times, cost per day for 30 days, spend per project and chat" />
-      <p align="center"><b>Usage</b>: limits per account, spend per day, project and chat</p>
+      <img src="docs/screenshots/usage.png" alt="Usage: five-hour and weekly limits per account with reset times, totals, and use per account and model" />
+      <p align="center"><b>Usage</b>: limits per account, totals and spend</p>
     </td>
   </tr>
   <tr>
@@ -92,17 +92,17 @@ the official CLI does the work, with the same account, folder, CLAUDE.md, skills
       <p align="center"><b>Terminal panes</b>: the full CLI, side by side</p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/new-pane.png" alt="New chat dialog: account list with plan and sign-in state, folder, recent folders, More options" />
+      <img src="docs/screenshots/new-pane.png" alt="New chat dialog: the accounts, the folder, and whether the chat works on its own branch" />
       <p align="center"><b>New chat</b>: account, folder, Start</p>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/accounts.png" alt="Accounts page: accounts grouped in folders, config dirs, shared ~/.claude and sign-in state" />
+      <img src="docs/screenshots/accounts.png" alt="Accounts page: accounts grouped in folders, with provider, sign-in state and open panes" />
       <p align="center"><b>Accounts</b>: one config dir per account, grouped in folders</p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/settings.png" alt="Settings, Appearance tab: theme cards, interface size, accent color and terminal colors" />
+      <img src="docs/screenshots/settings.png" alt="Settings, Appearance: the themes and accent color" />
       <p align="center"><b>Settings</b>: themes, interface size, accent, terminal colors</p>
     </td>
   </tr>

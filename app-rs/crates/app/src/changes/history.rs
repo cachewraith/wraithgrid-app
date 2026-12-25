@@ -2,6 +2,7 @@
 //! a page at a time; a commit opens to its files (with the lanes drawn straight through) and
 //! View changes shows its diff in the Changes tab.
 
+use crate::tokens::cpx;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -59,7 +60,7 @@ impl History {
             open: None,
             files: None,
             rows: vec![],
-            list: ListState::new(0, ListAlignment::Top, px(600.)),
+            list: ListState::new(0, ListAlignment::Top, cpx(600.)),
         }
     }
 
@@ -318,7 +319,7 @@ impl ChangesPanel {
                         .px(z(8.))
                         .py(z(12.))
                         .text_center()
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .text_color(p.fa)
                         .child(text)
                         .into_any_element(),
@@ -411,9 +412,9 @@ impl ChangesPanel {
                 .truncate()
                 .px(z(6.))
                 .py(px(1.))
-                .rounded(z(8.))
+                .rounded(crate::tokens::r2())
                 .bg(p.fill)
-                .text_size(z(11.))
+                .text_size(z(12.))
                 .text_color(if r.kind == RefKind::Head {
                     p.acct
                 } else {
@@ -424,12 +425,12 @@ impl ChangesPanel {
         let meta = div()
             .flex()
             .min_w(px(0.))
-            .text_size(z(11.5))
+            .text_size(z(12.))
             .text_color(p.fa)
             .child(
                 div()
                     .flex_none()
-                    .font_family(crate::fonts::MONO)
+                    .font_family(crate::fonts::mono())
                     .child(c.sha.get(..7).unwrap_or(&c.sha).to_string()),
             )
             .child(div().min_w(px(0.)).truncate().child(format!(
@@ -467,11 +468,11 @@ impl ChangesPanel {
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .gap(px(2.))
-                    .rounded(z(8.))
+                    .gap(cpx(2.))
+                    .rounded(crate::tokens::r2())
                     .cursor_pointer()
                     .when(on, |d| d.bg(hover))
-                    .hover(move |s| s.bg(hover))
+                    .child(crate::motion::glow(None, hover, crate::tokens::r2()))
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                     .child(
                         div()
@@ -479,7 +480,7 @@ impl ChangesPanel {
                             .items_center()
                             .gap(z(5.))
                             .min_w(px(0.))
-                            .text_size(z(12.5))
+                            .text_size(z(13.))
                             .children(refs)
                             .child(div().min_w(px(0.)).truncate().child(c.subject.clone())),
                     )

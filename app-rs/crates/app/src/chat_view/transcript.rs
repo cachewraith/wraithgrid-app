@@ -3,6 +3,7 @@
 //! approval over the box and Claude's questions are the shared cards (`cards.rs`). How each
 //! row is worded is the chat crate's `present` module.
 
+use crate::tokens::cpx;
 use std::sync::Arc;
 
 use gpui_kit::base::SelectableText;
@@ -79,13 +80,17 @@ pub(super) fn code_copy(
         .id("copy")
         .a11y_button("Copy code")
         .flex_none()
-        .size(px(24.))
+        .size(cpx(24.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(6.))
+        .rounded(crate::tokens::r2())
         .cursor_pointer()
-        .hover(|d| d.bg(theme.secondary))
+        .child(crate::motion::glow(
+            None,
+            theme.secondary,
+            crate::tokens::r2(),
+        ))
         .tooltip(|window, cx| crate::tooltip::tip("Copy code").build(window, cx))
         .map(|d| {
             if copied {
@@ -117,20 +122,20 @@ pub(super) fn code_copy(
     let head = div()
         .group(own)
         .absolute()
-        .right(px(-8.))
-        .top(px(-8.))
+        .right(cpx(-8.))
+        .top(cpx(-8.))
         .when(width > 0., |d| d.w(px(width)))
-        .h(px(30.))
-        .pl(px(12.))
-        .pr(px(6.))
+        .h(cpx(30.))
+        .pl(cpx(12.))
+        .pr(cpx(6.))
         .flex()
         .items_center()
         .justify_between()
         .when(width > 0., |d| {
             d.child(
                 div()
-                    .font_family(crate::fonts::UI)
-                    .text_size(px(11.5))
+                    .font_family(crate::fonts::ui())
+                    .text_size(cpx(12.))
                     .text_color(fa)
                     .child(lang.filter(|l| !l.is_empty()).unwrap_or("text".into())),
             )
@@ -208,7 +213,7 @@ fn message_time_el(id: &str, at: Option<i64>, cx: &App) -> Option<AnyElement> {
         div()
             .id(SharedString::from(format!("mtime-{id}")))
             .flex_none()
-            .text_size(px(11.5))
+            .text_size(cpx(12.))
             .text_color(crate::theme::faint(cx))
             .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
             .aria_label(title.clone())
@@ -285,10 +290,9 @@ impl ChatView {
                 } => {
                     let foot = match error {
                         Some(e) => Some(self.notice(ix, ItemLevel::Error, e, cx)),
-                        // `.cturn`: 11px `--fa`.
                         None => turn_footer(*cost_usd, *duration_ms).map(|line| {
                             div()
-                                .text_size(px(11.))
+                                .text_size(cpx(12.))
                                 .text_color(crate::theme::faint(cx))
                                 .child(self.marked(ix, 0, line, cx))
                                 .into_any_element()
@@ -375,8 +379,8 @@ impl ChatView {
                     div()
                         .id(SharedString::from(format!("sent-{id}-{i}")))
                         .a11y_button(format!("Open image {} of {n}", i + 1))
-                        .size(px(if n == 1 { 160. } else { 72. }))
-                        .rounded_md()
+                        .size(cpx(if n == 1 { 160. } else { 72. }))
+                        .rounded(crate::tokens::r2())
                         .overflow_hidden()
                         .border_1()
                         .border_color(theme.border)
@@ -406,7 +410,7 @@ impl ChatView {
                 .min_w_0()
                 .max_w_full()
                 .px_1()
-                .rounded_sm()
+                .rounded(crate::tokens::r1())
                 .bg(if mention {
                     theme.info.opacity(0.15)
                 } else {
@@ -414,7 +418,7 @@ impl ChatView {
                 })
                 .font_family(crate::terminal::mono(cx))
                 // As the words beside it, also when the window is zoomed.
-                .text_size(px(14.))
+                .text_size(cpx(14.))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(label)
         };
@@ -449,7 +453,7 @@ impl ChatView {
         // bubble's row push their content to the right), so wrapped text is measured at the
         // width it's drawn at and never runs past its card or bubble (#205).
         let cards = (!quotes.is_empty()).then(|| {
-            div().flex().flex_col().gap(px(3.)).children(
+            div().flex().flex_col().gap(cpx(3.)).children(
                 quotes
                     .into_iter()
                     .enumerate()
@@ -466,12 +470,11 @@ impl ChatView {
                 .min_w_0()
                 .max_w_full()
                 .when(wide, |d| d.w_full())
-                // `.cmsg-bubble` (parts.css): 9px 15px, radius 16.
-                .px(px(15.))
-                .py(px(9.))
-                .rounded(px(16.))
+                .px(cpx(13.))
+                .py(cpx(8.))
+                .rounded(crate::tokens::radius(crate::tokens::R3))
                 .bg(crate::theme::chat_colors(cx).user_bubble)
-                .text_size(px(14.))
+                .text_size(cpx(14.))
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -495,15 +498,19 @@ impl ChatView {
             .id(SharedString::from(format!("rewind-{id}")))
             .a11y_button("Rewind to here")
             .flex_none()
-            .size(px(24.))
+            .size(cpx(24.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(6.))
+            .rounded(crate::tokens::r2())
             .cursor_pointer()
             .opacity(0.)
             .group_hover(group.clone(), |s| s.opacity(1.))
-            .hover(|d| d.bg(theme.secondary))
+            .child(crate::motion::glow(
+                None,
+                theme.secondary,
+                crate::tokens::r2(),
+            ))
             .tooltip(|window, cx| crate::tooltip::tip("Rewind to here").build(window, cx))
             .child(super::ic::ic("Rewind", 14., crate::theme::faint(cx)))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -519,10 +526,10 @@ impl ChatView {
             .children(message_time_el(id, at, cx))
             .child(
                 div()
-                    .mb(px(2.))
+                    .mb(cpx(2.))
                     .child(self.save_prompt_button(id, text, group, cx)),
             )
-            .child(div().mb(px(2.)).child(rewind))
+            .child(div().mb(cpx(2.)).child(rewind))
             .child(
                 // `.cmsg-col`: max-width min(85%, 600px).
                 div()
@@ -535,7 +542,7 @@ impl ChatView {
                         div()
                             .min_w_0()
                             .when(wide, |d| d.flex_1())
-                            .max_w(px(600.))
+                            .max_w(cpx(600.))
                             .flex()
                             .flex_col()
                             .gap_1()
@@ -563,19 +570,15 @@ impl ChatView {
         let state = self.markdown(id, &linked, cx);
         self.mark_markdown(ix, 0, id, &state, cx);
         let size = super::prefs::chat_size(cx);
-        let theme = cx.theme().clone();
-        let copied = self.x.cards.copied.as_deref() == Some(id);
-        let (key, whole) = (id.to_string(), text.to_string());
         let group = SharedString::from(format!("ans-{id}"));
         let width = self.md_width(id);
         div()
             .group(group.clone())
             .flex()
             .flex_col()
-            .gap_1()
             // `.cmsg.agent`: `--chat-size`.
-            .text_size(px(size))
-            .line_height(relative(1.65))
+            .text_size(cpx(size))
+            .line_height(relative(1.6))
             .child(
                 div()
                     .relative()
@@ -594,61 +597,76 @@ impl ChatView {
                     )
                     .child(measure_width(width)),
             )
-            .when(!streaming && !text.trim().is_empty(), |d| {
-                // `.cmsg-tools`: 2px apart, 22px high, 2px under the answer; shown on hover,
-                // and kept in view while Read aloud speaks or shows its note.
-                let note = crate::reader::Reader::note_for(cx, &format!("{}:{id}", self.pane_id));
-                let reading = note.is_some()
-                    || crate::reader::Reader::is_playing(cx, &format!("{}:{id}", self.pane_id));
-                let faint = crate::theme::faint(cx);
-                d.child(
-                    div()
-                        .flex()
-                        .h(px(22.))
-                        .mt(px(2.))
-                        .map(|d| {
-                            if reading {
-                                d
-                            } else {
-                                d.opacity(0.).group_hover(group, |d| d.opacity(1.))
-                            }
-                        })
-                        .items_center()
-                        .gap(px(2.))
-                        .child(
-                            self.answer_tool(format!("copy-{id}"), "Copy answer", "", false, cx)
-                                .when(copied, |d| {
-                                    d.child(crate::motion::pop_in(
-                                        super::ic::ic("Check", 14., theme.success),
-                                        SharedString::from(format!("copied-{id}")),
-                                        300,
-                                    ))
-                                })
-                                .when(!copied, |d| d.child(super::ic::ic("Copy", 14., faint)))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(whole.clone()));
-                                    this.flash_copied(key.clone(), cx);
-                                })),
-                        )
-                        .child(self.read_aloud_button(id, text, cx))
-                        .child(self.fork_button(id, cx))
-                        .child(self.remember_button(id, text, cx))
-                        .child(self.export_button(id, text, cx))
-                        // `.cmsg-note`: inline, 6px after the buttons, 12px `--fa`.
-                        .children(note.map(|n| {
-                            div()
-                                .id(SharedString::from(format!("rnote-{id}")))
-                                .role(Role::Status)
-                                .aria_label(n)
-                                .ml(px(6.))
-                                .text_size(px(12.))
-                                .text_color(faint)
-                                .whitespace_nowrap()
-                                .child(n)
-                        })),
-                )
+            // One line under the answer, which is also its gap to what follows: when it began,
+            // and its buttons while it is pointed at (or Read aloud speaks or shows its note).
+            .child(
+                div()
+                    .flex()
+                    .h(cpx(super::TOOLS_H))
+                    .items_center()
+                    .gap(cpx(8.))
+                    .children(message_time_el(id, at, cx))
+                    .when(!streaming && !text.trim().is_empty(), |d| {
+                        d.child(self.answer_tools(id, text, group, cx))
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// Copy, Read aloud, Fork, Remember and Export under an answer.
+    fn answer_tools(
+        &mut self,
+        id: &str,
+        text: &str,
+        group: SharedString,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let note = crate::reader::Reader::note_for(cx, &format!("{}:{id}", self.pane_id));
+        let reading = note.is_some()
+            || crate::reader::Reader::is_playing(cx, &format!("{}:{id}", self.pane_id));
+        let faint = crate::theme::faint(cx);
+        let ok = cx.theme().success;
+        let copied = self.x.cards.copied.as_deref() == Some(id);
+        let (key, whole) = (id.to_string(), text.to_string());
+        div()
+            .flex()
+            .items_center()
+            .gap(cpx(2.))
+            // The first icon under the text's own edge.
+            .ml(cpx(-5.))
+            .when(!reading, |d| {
+                d.opacity(0.).group_hover(group, |d| d.opacity(1.))
             })
-            .children(message_time_el(id, at, cx))
+            .child(
+                self.answer_tool(format!("copy-{id}"), "Copy answer", "", false, cx)
+                    .when(copied, |d| {
+                        d.child(crate::motion::pop_in(
+                            super::ic::ic("Check", 14., ok),
+                            SharedString::from(format!("copied-{id}")),
+                            300,
+                        ))
+                    })
+                    .when(!copied, |d| d.child(super::ic::ic("Copy", 14., faint)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(whole.clone()));
+                        this.flash_copied(key.clone(), cx);
+                    })),
+            )
+            .child(self.read_aloud_button(id, text, cx))
+            .child(self.fork_button(id, cx))
+            .child(self.remember_button(id, text, cx))
+            .child(self.export_button(id, text, cx))
+            .children(note.map(|n| {
+                div()
+                    .id(SharedString::from(format!("rnote-{id}")))
+                    .role(Role::Status)
+                    .aria_label(n)
+                    .ml(cpx(6.))
+                    .text_size(cpx(12.))
+                    .text_color(faint)
+                    .whitespace_nowrap()
+                    .child(n)
+            }))
             .into_any_element()
     }
 
@@ -726,43 +744,33 @@ impl ChatView {
             ItemLevel::Divider => div()
                 .flex()
                 .items_center()
-                .gap(px(10.))
-                .text_size(px(11.5))
+                .gap(cpx(10.))
+                .text_size(cpx(12.))
                 .text_color(faint)
                 .child(div().flex_1().h(px(1.)).bg(theme.border))
                 .child(marked)
                 .child(div().flex_1().h(px(1.)).bg(theme.border))
                 .into_any_element(),
-            // `.cnote.error`: across the column, radius 10, 8px 12px, a 35% red edge on 8%.
+            // What went wrong: a mark and red words, on the chat itself.
             ItemLevel::Error => div()
-                .px(px(12.))
-                .py(px(8.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(theme.danger.opacity(0.35))
-                .bg(theme.danger.opacity(0.08))
-                .text_size(px(11.5))
-                .text_color(theme.danger)
-                .child(marked)
-                .into_any_element(),
-            // `.cnote`: a centred pill, 3px 10px, 11.5px `--fa` on `--panel`, 1px `--line`.
-            ItemLevel::Info => div()
                 .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .max_w_full()
-                        .px(px(10.))
-                        .py(px(3.))
-                        // A pill on one line; a note of more keeps its corners.
-                        .rounded(px(13.))
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.popover)
-                        .text_size(px(11.5))
-                        .text_color(faint)
-                        .child(marked),
-                )
+                .items_start()
+                .gap(cpx(8.))
+                .text_size(cpx(13.))
+                .line_height(cpx(20.))
+                .text_color(theme.danger)
+                .child(div().flex_none().mt(cpx(3.)).child(super::ic::ic(
+                    "Error",
+                    14.,
+                    theme.danger,
+                )))
+                .child(div().flex_1().min_w_0().child(marked))
+                .into_any_element(),
+            ItemLevel::Info => div()
+                .text_size(cpx(12.))
+                .line_height(cpx(20.))
+                .text_color(faint)
+                .child(marked)
                 .into_any_element(),
         }
     }

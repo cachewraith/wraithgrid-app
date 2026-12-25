@@ -4,9 +4,10 @@
 //! and carry on their conversation; a search over both, deleting a chat after asking
 //! (`DeleteChatDialog.tsx`), and the sessions its CLIs keep that are no chat here yet.
 
+use crate::tokens::cpx;
 use std::collections::HashMap;
 
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -15,7 +16,7 @@ use crate::page::{self, btn, pal, z, Btn, PageWidth};
 use crate::project_sections::{
     ActionsSection, CliSessionsSection, McpSection, MemorySection, WorktreeSection,
 };
-use wraithgrid_core::config::{Config, Pane};
+use wraithgrid_core::config::{Account, Config, Pane};
 use wraithgrid_core::paths::{contract_home, expand_home, home_dir};
 
 use crate::team_section::TeamSection;
@@ -94,10 +95,20 @@ pub struct ProjectView {
     worktrees: Entity<WorktreeSection>,
     cli: Entity<CliSessionsSection>,
     width: PageWidth,
+    /// The sections beside or under the chats have little room.
+    tight: page::Tight,
     scroll: ScrollHandle,
     /// Opened from "Import a session…": scrolled to CLI sessions until they have loaded.
     anchor_cli: bool,
 }
+
+/// Page widths (CSS px): sections with columns of their own above the first, two columns above
+/// the second.
+const TIGHT: f32 = 560.;
+const BESIDE: f32 = 900.;
+
+/// A chat row's hover group: it shows the row's trash button.
+const ROW: &str = "pj-row";
 
 impl ProjectView {
     pub fn new(
@@ -119,13 +130,21 @@ impl ProjectView {
         })
         .detach();
         let width = PageWidth::default();
-        let team = cx.new(|_| TeamSection::new(config.clone(), ws_id.clone(), statuses.clone()));
-        let actions = cx.new(|_| ActionsSection::new(config.clone(), ws_id.clone()));
-        let mcp = cx.new(|cx| McpSection::new(config.clone(), ws_id.clone(), cx));
-        let memory = cx.new(|_| MemorySection::new(config.clone(), ws_id.clone()));
+        let tight = page::Tight::default();
+        let team = cx.new(|_| {
+            TeamSection::new(
+                config.clone(),
+                ws_id.clone(),
+                statuses.clone(),
+                tight.clone(),
+            )
+        });
+        let actions = cx.new(|_| ActionsSection::new(config.clone(), ws_id.clone(), tight.clone()));
+        let mcp = cx.new(|cx| McpSection::new(config.clone(), ws_id.clone(), tight.clone(), cx));
+        let memory = cx.new(|_| MemorySection::new(config.clone(), ws_id.clone(), tight.clone()));
         let worktrees = cx.new(|cx| {
             WorktreeSection::new(config.clone(), ws_id.clone(), window, cx)
-                .with_width(width.clone())
+                .with_width(width.clone(), tight.clone())
         });
         let cli = cx.new(|cx| CliSessionsSection::new(config.clone(), ws_id.clone(), cx));
         ProjectView {
@@ -143,6 +162,7 @@ impl ProjectView {
             worktrees,
             cli,
             width,
+            tight,
             scroll: ScrollHandle::new(),
             anchor_cli: false,
         }
@@ -241,11 +261,11 @@ impl ProjectView {
                 .flex()
                 .items_center()
                 .gap(z(8.))
-                .rounded(z(6.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
                 .text_color(color)
-                .hover(move |d| d.bg(p.fill2))
-                .children(icon.and_then(|i| crate::icons::react(i, z(14.), color)))
+                .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
+                .children(icon.and_then(|i| crate::icons::named(i, z(14.), color)))
                 .child(label)
         };
         let close = |this: &mut Self, cx: &mut Context<Self>| {
@@ -258,13 +278,13 @@ impl ProjectView {
             .role(Role::Menu)
             .aria_label(format!("Chat {}", pane.title))
             .absolute()
-            .left(at.x.min(size.width - px(210.)))
-            .top(at.y.min(size.height - px(90.)))
-            .w(px(200.))
+            .left(at.x.min(size.width - cpx(210.)))
+            .top(at.y.min(size.height - cpx(90.)))
+            .w(cpx(200.))
             .p(z(4.))
             .flex()
             .flex_col()
-            .rounded(z(9.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(p.line)
             .bg(p.panel)
@@ -322,48 +342,54 @@ impl ProjectView {
     }
 
     /// `.pj-hrow`: a chat row (`.pj-row`: title, account, state) and its trash button.
+    #[allow(clippy::too_many_arguments)]
     fn chat_row(
         &self,
         id: String,
         title: String,
-        account: String,
+        account: Option<&Account>,
+        loud: bool,
         state: AnyElement,
         trash_id: String,
         cx: &App,
     ) -> (Stateful<Div>, Stateful<Div>) {
         let p = pal(cx);
         let del_label = format!("Delete {title}");
+        let name = account.map_or("shell", |a| a.name.as_str());
         let row = div()
             .id(SharedString::from(id))
-            .a11y_button(format!("{title} ({account})"))
+            .a11y_button(format!("{title} ({name})"))
+            .cursor_pointer();
+        let row = page::line(row, 40., cx)
             .flex_1()
             .min_w(px(0.))
-            // `.pj-row`: 52px tall (`polish.css`), 8px in, room for the trash button.
-            .h(z(52.))
-            .pl(z(8.))
-            .pr(z(48.))
-            .flex()
-            .items_center()
-            .gap(z(16.))
-            .rounded(z(8.))
-            .cursor_pointer()
-            .hover(move |d| d.bg(p.fill))
+            // Room for the trash button.
+            .pr(z(40.))
+            .child(match account {
+                Some(a) => crate::shell::provider_mark(a.cli.as_str(), &a.name, 14., cx),
+                None => crate::icons::named_or_blank("Terminal", z(14.), p.fa).into_any_element(),
+            })
             .child(
                 div()
                     .flex_1()
                     .min_w(px(0.))
                     .truncate()
-                    .text_size(z(14.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(if loud {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
                     .text_color(p.tx)
                     .child(title),
             )
             .child(
                 div()
                     .flex_none()
-                    .text_size(z(12.5))
+                    .max_w(z(150.))
+                    .truncate()
+                    .text_size(z(12.))
                     .text_color(p.fa)
-                    .child(account),
+                    .child(name.to_string()),
             )
             .child(
                 div()
@@ -382,18 +408,23 @@ impl ProjectView {
             .a11y_button(del_label)
             .tooltip(|window, cx| crate::tooltip::tip("Delete chat").build(window, cx))
             .absolute()
-            .right(z(10.))
+            // With the pointer on the row, or the keyboard on the button.
+            .opacity(0.)
+            .group_hover(ROW, |d| d.opacity(1.))
+            .focus_visible(|d| d.opacity(1.))
+            .right(z(0.))
             .top(relative(0.5))
             .mt(z(-14.))
             .size(z(28.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(z(7.))
+            .rounded(crate::tokens::r2())
             .cursor_pointer()
             .text_color(p.fa)
-            .hover(move |d| d.bg(p.fill2).text_color(p.err))
-            .children(crate::icons::react("Trash", z(14.), p.fa));
+            .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
+            .hover(|d| d.text_color(p.err))
+            .children(crate::icons::named("Trash", z(14.), p.fa));
         (row, trash)
     }
 }
@@ -436,6 +467,7 @@ impl Render for ProjectView {
             id.and_then(|id| self.config.account(id))
                 .map_or("shell".to_string(), |a| a.name.clone())
         };
+        let account_of = |id: Option<&String>| id.and_then(|id| self.config.account(id));
         let home = home_dir().to_string_lossy().into_owned();
         let mut folders: Vec<&str> = ws
             .panes
@@ -470,7 +502,7 @@ impl Render for ProjectView {
         let total = ws.panes.len() + ws.history.len();
 
         let mut open_rows: Vec<AnyElement> = vec![];
-        for (i, pn) in open.iter().enumerate() {
+        for pn in open.iter() {
             let status = self.statuses.get(&pn.id).copied();
             let busy = matches!(status, Some("running" | "starting" | "background"));
             let loud = matches!(status, Some("approval" | "login" | "exited"));
@@ -496,13 +528,13 @@ impl Render for ProjectView {
                     d.child(status_label("background"))
                 })
                 .when_some(status.filter(|_| loud), |d, s| d.child(status_label(s)))
-                .when(!busy && !loud, |d| d.child("open"))
                 .into_any_element();
             let (reveal, del) = (pn.id.clone(), (*pn).clone());
             let (row, trash) = self.chat_row(
                 format!("pj-open-{}", pn.id),
                 pn.title.clone(),
-                name_of(pn.account_id.as_ref()),
+                account_of(pn.account_id.as_ref()),
+                true,
                 state,
                 format!("pj-del-{}", pn.id),
                 cx,
@@ -510,9 +542,9 @@ impl Render for ProjectView {
             let pane = (*pn).clone();
             open_rows.push(
                 div()
+                    .group(ROW)
                     .relative()
                     .flex()
-                    .when(i > 0, |d| d.border_t_1().border_color(p.hair))
                     .child(
                         row.on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(ProjectPageEvent::Reveal(reveal.clone()))
@@ -532,12 +564,13 @@ impl Render for ProjectView {
             );
         }
         let mut history_rows: Vec<AnyElement> = vec![];
-        for (i, h) in history.iter().enumerate() {
+        for h in history.iter() {
             let (ws_id, reopen, del) = (ws.id.clone(), h.pane.id.clone(), h.pane.clone());
             let (row, trash) = self.chat_row(
                 format!("pj-hist-{}", h.pane.id),
                 h.pane.title.clone(),
-                name_of(h.pane.account_id.as_ref()),
+                account_of(h.pane.account_id.as_ref()),
+                false,
                 div().child(ago(h.closed_at, now)).into_any_element(),
                 format!("pj-hdel-{}", h.pane.id),
                 cx,
@@ -545,9 +578,9 @@ impl Render for ProjectView {
             let pane = h.pane.clone();
             history_rows.push(
                 div()
+                    .group(ROW)
                     .relative()
                     .flex()
-                    .when(i > 0, |d| d.border_t_1().border_color(p.hair))
                     .child(
                         row.tooltip(|window, cx| {
                             crate::tooltip::tip("Reopen and carry on this conversation")
@@ -590,24 +623,7 @@ impl Render for ProjectView {
             vec![new_chat],
             cx,
         );
-        let search = div()
-            .h(z(34.))
-            .px(z(14.))
-            .flex()
-            .items_center()
-            .gap(z(10.))
-            .rounded(z(8.))
-            .bg(p.fill)
-            .text_color(p.fa)
-            .children(crate::icons::react("Search", z(14.), p.fa))
-            .child(
-                div().flex_1().min_w(px(0.)).child(
-                    Input::new(&self.query)
-                        .appearance(false)
-                        .px_0()
-                        .text_size(z(14.)),
-                ),
-            );
+        let search = page::field(&self.query, false, false, cx);
         let list_section = |label: &'static str, rows: Vec<AnyElement>, cx: &App| {
             div()
                 .id(label)
@@ -615,18 +631,17 @@ impl Render for ProjectView {
                 .aria_label(label)
                 .flex()
                 .flex_col()
-                .child(page::heading(label, None, cx).mb(z(6.)))
+                .child(page::counted_head(label, rows.len(), cx))
                 .child(div().flex().flex_col().children(rows))
         };
-        // Worktree setup stacks its fields at 760px: a new frame when crossing it.
-        let (outer, column) = page::page_at("project-scroll", &self.width, &[760.], cx);
-        let column = column
-            .child(head)
-            .child(self.team.clone())
-            .child(self.actions.clone())
-            .child(self.memory.clone())
-            .child(self.mcp.clone())
-            .when(ws.machine_id.is_none(), |d| d.child(self.worktrees.clone()))
+        // From 900px what the project keeps stands beside the chats, else under them.
+        let (outer, column) =
+            page::page_at("project-scroll", &self.width, &[TIGHT, 760., BESIDE], cx);
+        let width = self.width.get();
+        let beside = width > BESIDE;
+        self.tight.set(beside || width <= TIGHT);
+        let block = || div().min_w(px(0.)).flex().flex_col().gap(z(page::PAGE_GAP));
+        let chats = block()
             .when(total > 0, |d| d.child(search))
             .when(total == 0, |d| {
                 d.child(page::empty(
@@ -648,8 +663,30 @@ impl Render for ProjectView {
                         .text_color(p.fa)
                         .child(format!("No chats match “{q}”.")),
                 )
-            })
-            .child(self.cli.clone());
+            });
+        let kept = block()
+            .child(self.team.clone())
+            .child(self.actions.clone())
+            .when(self.memory.read(cx).any(), |d| d.child(self.memory.clone()))
+            .child(self.mcp.clone())
+            .when(ws.machine_id.is_none(), |d| d.child(self.worktrees.clone()));
+        let column = if beside {
+            let side = (width * 0.3).clamp(300., 380.);
+            column.max_w(z(page::PAGE_WIDE)).child(head).child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(z(48.))
+                    .child(chats.flex_1().child(self.cli.clone()))
+                    .child(kept.w(z(side)).flex_none()),
+            )
+        } else {
+            column
+                .child(head)
+                .child(chats)
+                .child(kept)
+                .child(self.cli.clone())
+        };
 
         div()
             .id("project")

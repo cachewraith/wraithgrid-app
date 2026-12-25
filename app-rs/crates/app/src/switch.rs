@@ -1,7 +1,7 @@
 //! The app's on/off switch (`.sw`, #201): the gpui-component `Switch` API the views use, drawn
-//! as the Tauri app's 38×23 track with a 19px white knob that slides across (`--t-slow`, the
-//! UI ease) while the track's color follows. With motion off it just is where it ends.
+//! as a 32×18 track with a 14px white knob that slides across (160ms, the UI ease) while the track's color follows. With motion off it just is where it ends.
 
+use crate::tokens::cpx;
 use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
@@ -80,22 +80,22 @@ impl RenderOnce for Switch {
             div()
                 .relative()
                 .flex_none()
-                .w(px(38.))
-                .h(px(23.))
-                .rounded(px(12.))
+                .w(cpx(32.))
+                .h(cpx(18.))
+                .rounded_full()
                 .bg(crate::motion::mix(off_fill, on_fill, at))
                 .child(
                     div()
                         .absolute()
-                        .top(px(2.))
-                        .left(px(2. + 15. * at))
-                        .size(px(19.))
+                        .top(cpx(2.))
+                        .left(cpx(2. + 14. * at))
+                        .size(cpx(14.))
                         .rounded_full()
                         .bg(white())
                         .shadow(vec![BoxShadow {
                             color: hsla(0., 0., 0., 0.3),
                             offset: point(px(0.), px(1.)),
-                            blur_radius: px(3.),
+                            blur_radius: cpx(3.),
                             spread_radius: px(0.),
                             inset: false,
                         }]),
@@ -107,7 +107,7 @@ impl RenderOnce for Switch {
             crate::motion::animate(
                 track(knob_at(checked, 0.)),
                 SharedString::from(format!("{key}-{count}")),
-                300,
+                crate::tokens::MID,
                 crate::motion::ui_ease(),
                 move |_, t| track(knob_at(checked, t)),
             )
@@ -125,10 +125,12 @@ impl RenderOnce for Switch {
             })
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(cpx(8.))
             .cursor_pointer()
             .child(knob)
-            .when_some(self.label, |d, l| d.child(div().text_sm().child(l)))
+            .when_some(self.label, |d, l| {
+                d.child(div().text_size(rems(0.8125)).child(l))
+            })
             .when_some(handler, |d, h| {
                 d.on_click(move |_, window, cx| h(&!checked, window, cx))
             })

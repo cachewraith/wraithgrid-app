@@ -5,6 +5,7 @@
 //! conversation on from there in a new session, or both. The git work runs on one worker
 //! thread, in order, off the UI thread.
 
+use crate::tokens::cpx;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
@@ -124,7 +125,7 @@ type Job = Box<dyn FnOnce(&GitCli) + Send>;
 fn path_line(path: &str, out: bool, color: Hsla, warn: Hsla, cx: &App) -> StyledText {
     const OUT: &str = " · changed outside the agent";
     let mono = font(crate::terminal::mono(cx));
-    let ui = font(crate::fonts::UI);
+    let ui = font(crate::fonts::ui());
     let run = |len: usize, font: Font, color: Hsla| TextRun {
         len,
         font,
@@ -426,15 +427,15 @@ impl ChatView {
             // `.rw-mode input`: a radio, accent when picked.
             let radio = div()
                 .flex_none()
-                .mt(px(3.))
-                .size(px(14.))
+                .mt(cpx(3.))
+                .size(cpx(14.))
                 .rounded_full()
                 .border_1()
                 .border_color(if on { acc } else { theme.input })
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(on, |d| d.child(div().size(px(6.)).rounded_full().bg(acc)));
+                .when(on, |d| d.child(div().size(cpx(6.)).rounded_full().bg(acc)));
             // `.rw-mode` (parts.css): 7px 12px, radius 10, no edge; hover `--fill`, picked
             // `--fill2`; the radio then the label (13px 600 `--tx`) over its hint (12px `--fa`),
             // 10px apart; one that can't be used at half strength.
@@ -443,16 +444,18 @@ impl ChatView {
                 .role(Role::RadioButton)
                 .aria_label(m.label())
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .px(px(12.))
-                .py(px(7.))
-                .rounded(px(10.))
+                .px(cpx(12.))
+                .py(cpx(7.))
+                .rounded(crate::tokens::r3())
                 .when(on, |d| d.bg(fill2))
                 .flex()
-                .gap(px(10.))
+                .gap(cpx(10.))
                 .when(off, |d| d.opacity(0.5))
                 .when(!off, |d| {
                     d.cursor_pointer()
-                        .when(!on, |d| d.hover(move |d| d.bg(fill)))
+                        .when(!on, |d| {
+                            d.child(crate::motion::glow(None, fill, crate::tokens::r3()))
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(rw) = this.rw.as_mut() {
                                 rw.mode = m;
@@ -468,20 +471,20 @@ impl ChatView {
                         .flex_col()
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(cpx(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(fg)
                                 .child(m.label()),
                         )
-                        .child(div().text_size(px(12.)).text_color(fa).child(m.hint())),
+                        .child(div().text_size(cpx(12.)).text_color(fa).child(m.hint())),
                 )
         });
         // `.rw-files`: one box, a `--line` edge, radius 10.
         let note_in_box = |text: String| {
             div()
-                .px(px(12.))
-                .py(px(10.))
-                .text_size(px(12.5))
+                .px(cpx(12.))
+                .py(cpx(10.))
+                .text_size(cpx(13.))
                 .text_color(mu)
                 .child(text)
                 .into_any_element()
@@ -513,9 +516,9 @@ impl ChatView {
                         div()
                             .flex()
                             .justify_between()
-                            .px(px(12.))
-                            .py(px(8.))
-                            .text_size(px(11.5))
+                            .px(cpx(12.))
+                            .py(cpx(8.))
+                            .text_size(cpx(12.))
                             .text_color(fa)
                             .child(files_summary(&files))
                             .child(
@@ -531,9 +534,9 @@ impl ChatView {
                         d.child(
                             div()
                                 .id("rw-files")
-                                .max_h(px(150.))
+                                .max_h(cpx(150.))
                                 .overflow_y_scroll()
-                                .py(px(4.))
+                                .py(cpx(4.))
                                 .border_t_1()
                                 .border_color(theme.border)
                                 .flex()
@@ -548,16 +551,16 @@ impl ChatView {
                                     div()
                                         .flex()
                                         .items_baseline()
-                                        .gap(px(10.))
-                                        .px(px(12.))
-                                        .py(px(3.))
-                                        .text_size(px(12.))
+                                        .gap(cpx(10.))
+                                        .px(cpx(12.))
+                                        .py(cpx(3.))
+                                        .text_size(cpx(12.))
                                         .text_color(mu)
                                         .child(
                                             div()
                                                 .flex_none()
-                                                .w(px(58.))
-                                                .text_size(px(11.))
+                                                .w(cpx(58.))
+                                                .text_size(cpx(12.))
                                                 .text_color(color)
                                                 .child(word),
                                         )
@@ -577,11 +580,11 @@ impl ChatView {
         // `.rw-warn`: 8px 12px, radius 8, `--warn` at 12% under `--tx`, 12.5px.
         let warn = |text: String| {
             div()
-                .px(px(12.))
-                .py(px(8.))
-                .rounded(px(8.))
+                .px(cpx(12.))
+                .py(cpx(8.))
+                .rounded(crate::tokens::r2())
                 .bg(theme.warning.opacity(0.12))
-                .text_size(px(12.5))
+                .text_size(cpx(13.))
                 .text_color(fg)
                 .child(text)
         };
@@ -596,7 +599,7 @@ impl ChatView {
             warn("The branch has moved since (a commit or a branch switch). Files go back; commits and the branch stay as they are.".into())
         });
         let chat_note = rw.mode.chat().then(|| {
-            div().text_size(px(12.5)).text_color(mu).child(
+            div().text_size(cpx(13.)).text_color(mu).child(
                 "Later messages leave the chat; this one goes back into the box to edit and send, in a new session that gets the conversation so far.",
             )
         });
@@ -612,12 +615,12 @@ impl ChatView {
             div()
                 .id(id)
                 .a11y_button(label)
-                .h(px(32.))
-                .px(px(14.))
+                .h(cpx(32.))
+                .px(cpx(14.))
                 .flex()
                 .items_center()
-                .rounded(px(8.))
-                .text_size(px(13.))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
                 .when(solid, |d| {
@@ -626,7 +629,8 @@ impl ChatView {
                 })
                 .when(!solid, |d| {
                     d.text_color(mu)
-                        .hover(move |d| d.bg(secondary).text_color(fg))
+                        .child(crate::motion::glow(None, secondary, crate::tokens::r2()))
+                        .hover(|d| d.text_color(fg))
                 })
                 .child(label)
         };
@@ -636,15 +640,16 @@ impl ChatView {
             .track_focus(&rw.focus)
             .occlude()
             // `.dlg.rewind-dlg`: 500px, the edge shadow, no border.
-            .w(px(500.))
+            .w(cpx(500.))
+            .max_w(relative(0.94))
             .max_h(relative(0.9))
             .overflow_y_scroll()
-            .p(px(20.))
+            .p(cpx(20.))
             .flex()
             .flex_col()
             // `.rewind-dlg .dlg-bd`: 10px apart.
-            .gap(px(10.))
-            .rounded(px(12.))
+            .gap(cpx(10.))
+            .rounded(crate::tokens::r3())
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
@@ -658,7 +663,7 @@ impl ChatView {
             // `.dlg-hd h2`: 17px 600.
             .child(
                 div()
-                    .text_size(px(17.))
+                    .text_size(cpx(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Rewind to here"),
             )
@@ -668,15 +673,15 @@ impl ChatView {
                 // dialog's own colour comes up over it).
                 div()
                     .relative()
-                    .py(px(8.))
-                    .px(px(12.))
+                    .py(cpx(8.))
+                    .px(cpx(12.))
                     .border_l_2()
                     .border_color(theme.input)
-                    .rounded(px(4.))
+                    .rounded(crate::tokens::r1())
                     .bg(theme.secondary)
-                    .max_h(px(54.))
+                    .max_h(cpx(54.))
                     .overflow_hidden()
-                    .text_size(px(12.5))
+                    .text_size(cpx(13.))
                     .text_color(mu)
                     .child(if rw.text.trim().is_empty() {
                         "(no text)".to_string()
@@ -704,28 +709,34 @@ impl ChatView {
                     .aria_label("What to rewind")
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
+                    .gap(cpx(6.))
                     .children(modes),
             )
             // `.rw-files` (parts.css): no edge, radius 10, on `--fill`.
-            .children(file_area.map(|f| div().rounded(px(10.)).bg(fill).overflow_hidden().child(f)))
+            .children(file_area.map(|f| {
+                div()
+                    .rounded(crate::tokens::r3())
+                    .bg(fill)
+                    .overflow_hidden()
+                    .child(f)
+            }))
             .children(outside_warn)
             .children(head_warn)
             .children(chat_note)
             .children(
                 rw.error
                     .clone()
-                    .map(|e| div().text_size(px(12.5)).text_color(theme.danger).child(e)),
+                    .map(|e| div().text_size(cpx(13.)).text_color(theme.danger).child(e)),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(cpx(8.))
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(fa)
                             .children(self.thread.busy.then_some(BUSY)),
                     )
@@ -759,7 +770,7 @@ impl ChatView {
                 .inset_0()
                 .flex()
                 .justify_center()
-                .pt(px(64.))
+                .pt(cpx(64.))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {

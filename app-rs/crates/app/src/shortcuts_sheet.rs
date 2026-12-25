@@ -3,6 +3,7 @@
 //! chat" where they only work there), then the fixed keys. Opened by its own shortcut (which
 //! also closes it) and the command palette.
 
+use crate::tokens::cpx;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -72,17 +73,17 @@ pub(crate) fn kbd(key: impl Into<SharedString>, cx: &App) -> Div {
     let theme = cx.theme();
     div()
         .flex_none()
-        .min_w(px(26.))
-        .h(px(24.))
-        .px(px(7.))
+        .min_w(cpx(26.))
+        .h(cpx(24.))
+        .px(cpx(7.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(6.))
+        .rounded(crate::tokens::r2())
         .bg(theme.foreground.opacity(0.105))
-        .text_size(px(12.))
+        .text_size(cpx(12.))
         .text_color(theme.foreground)
-        .font_family(crate::fonts::UI)
+        .font_family(crate::fonts::ui())
         .child(key.into())
 }
 
@@ -91,10 +92,10 @@ pub(crate) fn key_caps(keys: &[String], cx: &App) -> Div {
     div()
         .flex()
         .items_center()
-        .gap(px(4.))
+        .gap(cpx(4.))
         .children(keys.iter().map(|k| {
             if k == "…" || k == "/" {
-                div().text_size(px(12.)).child(k.clone())
+                div().text_size(cpx(12.)).child(k.clone())
             } else {
                 kbd(k.clone(), cx)
             }
@@ -121,32 +122,32 @@ impl Render for ShortcutsSheet {
                         .flex()
                         .flex_col()
                         // `.scl + .scl`: 14px between groups.
-                        .when(*group != SHORTCUT_GROUPS[0], |d| d.mt(px(14.)))
+                        .when(*group != SHORTCUT_GROUPS[0], |d| d.mt(cpx(14.)))
                         .child(
                             div()
-                                .py(px(6.))
-                                .text_size(px(12.))
+                                .py(cpx(6.))
+                                .text_size(cpx(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(fa)
                                 .child(*group),
                         )
                         .children(rows.into_iter().map(|(label, when, keys)| {
                             div()
-                                .min_h(px(46.))
-                                .py(px(4.))
+                                .min_h(cpx(46.))
+                                .py(cpx(4.))
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .gap(px(16.))
+                                .gap(cpx(16.))
                                 .border_t_1()
                                 .border_color(p.hair)
-                                .text_size(px(13.5))
+                                .text_size(cpx(13.))
                                 .child(div().flex().flex_wrap().child(label).when_some(
                                     when,
                                     |d, w| {
                                         d.child(
                                             div()
-                                                .text_size(px(13.))
+                                                .text_size(cpx(13.))
                                                 .text_color(theme.muted_foreground.opacity(0.72))
                                                 .child(format!("\u{a0}· {w}")),
                                         )
@@ -158,12 +159,13 @@ impl Render for ShortcutsSheet {
             });
         div()
             .track_focus(&self.focus)
-            .w(px(440.))
+            .w(cpx(440.))
+            .max_w(crate::page::fit(window))
             // The body scrolls when the window is short (the dialog keeps 64px above and below).
-            .max_h(window.viewport_size().height - px(128.))
+            .max_h(window.viewport_size().height - cpx(128.))
             .flex()
             .flex_col()
-            .rounded(px(12.))
+            .rounded(crate::tokens::r3())
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
             .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
@@ -175,15 +177,15 @@ impl Render for ShortcutsSheet {
             .child(
                 div()
                     .flex_none()
-                    .pt(px(24.))
-                    .px(px(24.))
-                    .pb(px(8.))
+                    .pt(cpx(24.))
+                    .px(cpx(24.))
+                    .pb(cpx(8.))
                     .flex()
                     .items_center()
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(17.))
+                            .text_size(cpx(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Keyboard shortcuts"),
                     )
@@ -191,19 +193,19 @@ impl Render for ShortcutsSheet {
                         div()
                             .id("shortcuts-x")
                             .a11y_button("Close (Esc)")
-                            .size(px(30.))
+                            .size(cpx(30.))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(8.))
+                            .rounded(crate::tokens::r2())
                             .cursor_pointer()
-                            .hover(move |d| d.bg(p.fill2))
+                            .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
                             .tooltip(|window, cx| {
                                 crate::tooltip::tip("Close (Esc)").build(window, cx)
                             })
-                            .children(crate::icons::react(
+                            .children(crate::icons::named(
                                 "Close",
-                                px(16.),
+                                cpx(16.),
                                 theme.muted_foreground,
                             ))
                             .on_click(
@@ -218,9 +220,9 @@ impl Render for ShortcutsSheet {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_y_scroll()
-                    .pt(px(16.))
-                    .px(px(24.))
-                    .pb(px(24.))
+                    .pt(cpx(16.))
+                    .px(cpx(24.))
+                    .pb(cpx(24.))
                     .flex()
                     .flex_col()
                     .children(sections),
@@ -229,16 +231,16 @@ impl Render for ShortcutsSheet {
             .child(
                 div()
                     .flex_none()
-                    .pt(px(4.))
-                    .px(px(24.))
-                    .pb(px(18.))
+                    .pt(cpx(4.))
+                    .px(cpx(24.))
+                    .pb(cpx(18.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(cpx(8.))
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(13.))
+                            .text_size(cpx(13.))
                             .text_color(theme.muted_foreground.opacity(0.72))
                             .child("Change them in Settings → Keyboard."),
                     )

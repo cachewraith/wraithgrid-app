@@ -9,7 +9,7 @@ use wraithgrid_core::config::Config;
 use wraithgrid_core::memory::ProjectMemory;
 
 use super::{add_row, field, grow, workspace};
-use crate::page::{btn, icon_btn, pal, section_head, z, Btn};
+use crate::page::{btn, icon_btn, line, pal, tight_head, z, Btn, Tight};
 
 /// The note being written: which one (None: a new one) and its box.
 struct Editing {
@@ -24,10 +24,16 @@ pub struct MemorySection {
     seen: u64,
     editing: Option<Editing>,
     error: Option<String>,
+    tight: Tight,
 }
 
 impl MemorySection {
-    pub fn new(config: Config, ws_id: String) -> Self {
+    /// Whether the project has a folder to keep notes for; without one the section is empty.
+    pub fn any(&self) -> bool {
+        !self.folder.trim().is_empty()
+    }
+
+    pub fn new(config: Config, ws_id: String, tight: Tight) -> Self {
         let folder = workspace(&config, &ws_id)
             .map(|w| w.folder.clone())
             .unwrap_or_default();
@@ -37,6 +43,7 @@ impl MemorySection {
             seen: crate::project_memory::generation(),
             editing: None,
             error: None,
+            tight,
         }
     }
 
@@ -184,22 +191,14 @@ impl Render for MemorySection {
             rows.push(
                 div()
                     .id(SharedString::from(format!("pm-row-{i}")))
-                    .min_h(z(40.))
+                    .map(|d| line(d, 40., cx))
                     .py(z(8.))
-                    .pl(z(10.))
-                    .pr(z(4.))
-                    .flex()
-                    .items_center()
-                    .gap(z(12.))
-                    .border_b_1()
-                    .border_color(p.hair)
-                    .hover(move |s| s.bg(p.fill))
                     .child(
                         div()
                             .id(SharedString::from(format!("pm-text-{i}")))
                             .flex_1()
                             .min_w_0()
-                            .text_size(z(13.5))
+                            .line_height(relative(1.5))
                             .cursor_text()
                             .child(n.text.clone())
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -253,17 +252,13 @@ impl Render for MemorySection {
             .id("pm")
             .role(Role::Group)
             .aria_label("Memory")
-            .mt(z(4.))
-            .mb(z(22.))
             .flex()
             .flex_col()
-            .child(section_head("Memory", Some(note), None, cx))
+            .child(tight_head("Memory", Some(note), None, self.tight.get(), cx))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .border_t_1()
-                    .border_color(p.hair)
                     .children(rows)
                     .children(adding)
                     .children(add),
@@ -274,16 +269,16 @@ impl Render for MemorySection {
                     .role(Role::Alert)
                     .aria_label(e.clone())
                     .pt(z(8.))
-                    .px(z(10.))
-                    .text_size(z(12.5))
+                    .text_size(z(12.))
+                    .line_height(relative(1.5))
                     .text_color(p.warn)
                     .child(e)
             }))
             .child(
                 div()
                     .pt(z(8.))
-                    .px(z(10.))
-                    .text_size(z(12.5))
+                    .text_size(z(12.))
+                    .line_height(relative(1.5))
                     .text_color(p.fa)
                     .child(
                         "Kept on this computer, sent only to the chat's own CLI. Add notes here, with Remember under an answer, /remember, or the chat menu's Save what this chat learned.",
