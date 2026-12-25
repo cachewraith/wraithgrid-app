@@ -102,7 +102,7 @@ kbd{font:var(--t-meta)/1 var(--font);color:var(--fa);white-space:nowrap}
 .acts{display:none}.row:is(:hover,:focus-within):has(>.acts)>.acts{display:flex}.row:is(:hover,:focus-within):has(>.acts)>.end{display:none}
 .chat{padding-left:26px;align-items:center}
 .chat.two{min-height:var(--row2)}
-.chat .txt{flex:1;min-width:0;display:grid;gap:1px}.chat .l1{display:flex;gap:8px;align-items:center;min-width:0;font-size:inherit}.chat .l1 .num{font-size:var(--t-meta);color:var(--fa)}
+.chat .txt{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:1px}.chat .l1{display:flex;gap:8px;align-items:center;min-width:0;font-size:inherit}.chat .l1 .num{font-size:var(--t-meta);color:var(--fa)}
 .chat .l2{display:flex;gap:8px;align-items:center;min-width:0;font-size:var(--t-meta);color:var(--fa)}
 .chat .l2 .mono{font-size:11.5px}
 /* Cards (#266): two lines on a tree line, no border, no shadow */
