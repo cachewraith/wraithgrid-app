@@ -246,7 +246,7 @@ impl Shell {
         self.close_modal(window, cx);
         match done {
             Ok(id) => {
-                if let Some(chat) = self.chats.get(&id).cloned().filter(|_| item.send) {
+                if let Some(chat) = self.chats.get(&id).filter(|_| item.send) {
                     chat.update(cx, |c, cx| c.send_if_only(&text, window, cx));
                 }
             }
@@ -261,7 +261,7 @@ impl Shell {
         if self.job_of(pty).is_some() {
             return false;
         }
-        let Some(view) = self.terminals.get(pty).cloned() else {
+        let Some(view) = self.terminals.get(pty) else {
             // Not shown yet: a new shell, or one from before whose prompt isn't known.
             return !run || !self.states.contains_key(pty);
         };
@@ -290,7 +290,7 @@ impl Shell {
             _ => None,
         };
         let free = pty.filter(|id| self.terminal_is_free(id, item.send, cx));
-        let view = free.as_ref().and_then(|id| self.terminals.get(id)).cloned();
+        let view = free.as_ref().and_then(|id| self.terminals.get(id));
         let live = view.filter(|v| v.read(cx).ended().is_none());
         match (free, chat, live) {
             (Some(pty), Some(chat), live) => {

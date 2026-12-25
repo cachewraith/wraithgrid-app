@@ -193,7 +193,7 @@ impl Eyes for Look<'_> {
             return Some(format!("{} is not signed in", account.name));
         }
         let peak = peak_use(
-            self.shell.limits.get(&account.id),
+            self.shell.limits.get(&account.id).as_ref(),
             wraithgrid_usage::now_ms(),
         )?;
         (peak.pct >= stop_at).then(|| {
@@ -209,21 +209,17 @@ impl Eyes for Look<'_> {
 
 /// Runs `f` in the window, or without one while the app is in the tray. None once it quits.
 fn with_window<R>(
-    this: &WeakEntity<Shell>,
+    this: &super::Lead,
     cx: &mut AsyncApp,
     f: impl FnOnce(&mut Shell, Option<&mut Window>, &mut Context<Shell>) -> R,
 ) -> Option<R> {
     cx.update(|cx| {
         let shell = this.upgrade()?;
-        if shell.read(cx).quitting {
+        if *shell.read(cx).leaving.read() {
             return None;
         }
-        let window = match shell.read(cx).in_tray() {
-            true => None,
-            false => cx.windows().first().copied(),
-        };
-        match window {
-            Some(w) => w
+        match this.open() {
+            Some((shell, w)) => w
                 .update(cx, |_, window, cx| {
                     shell.update(cx, |s, cx| f(s, Some(window), cx))
                 })
@@ -235,7 +231,7 @@ fn with_window<R>(
 
 /// Answers one `wraithgrid team …`. Settings → Command line has no say here: the run's secret
 /// does, and it opens nothing but its own team's tasks.
-pub(super) async fn answer(this: &WeakEntity<Shell>, action: &Value, cx: &mut AsyncApp) -> Value {
+pub(super) async fn answer(this: &super::Lead, action: &Value, cx: &mut AsyncApp) -> Value {
     with_window(this, cx, |s, window, cx| s.team_command(action, window, cx))
         .unwrap_or_else(|| Refusal::Unreachable.reply("the Wraithgrid window did not answer"))
 }
@@ -243,13 +239,14 @@ pub(super) async fn answer(this: &WeakEntity<Shell>, action: &Value, cx: &mut As
 impl Shell {
     /// The last runs, for the project pages; what a quit cut off is shown as ended.
     pub(super) fn load_teams(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             let read = cx.background_spawn(async move { wraithgrid_team::load_all(&dir()) });
             let boards = read.await;
             let _ = this.update(cx, |this, cx| {
                 for (ws, board) in boards {
                     if this.config().workspaces.iter().any(|w| w.id == ws) {
-                        this.teams.boards.entry(ws).or_insert(board);
+                        this.teams.write().boards.entry(ws).or_insert(board);
                     }
                 }
                 this.team_changed(false, cx);
@@ -259,20 +256,22 @@ impl Shell {
     }
 
     pub(super) fn team_board(&self, ws: &str) -> Option<Arc<Board>> {
-        self.teams.shown.get(ws).cloned()
+        self.teams.read().shown.get(ws).cloned()
     }
 
     /// Shows and saves what changed since the last time.
     fn team_changed(&mut self, save: bool, cx: &mut Context<Self>) {
-        let t = &mut self.teams;
-        let new: Vec<(String, Arc<Board>)> = (t.boards.iter())
-            .filter(|(ws, b)| t.shown.get(*ws).is_none_or(|s| **s != **b))
-            .map(|(ws, b)| (ws.clone(), Arc::new(b.clone())))
-            .collect();
+        let new: Vec<(String, Arc<Board>)> = {
+            let t = self.teams.read();
+            (t.boards.iter())
+                .filter(|(ws, b)| t.shown.get(*ws).is_none_or(|s| **s != **b))
+                .map(|(ws, b)| (ws.clone(), Arc::new(b.clone())))
+                .collect()
+        };
         if new.is_empty() {
             return;
         }
-        t.shown.extend(new.iter().cloned());
+        self.teams.write().shown.extend(new.iter().cloned());
         if let Some(view) = &self.project_view {
             let team = view.read(cx).team();
             team.update(cx, |t, cx| {
@@ -282,8 +281,8 @@ impl Shell {
             });
         }
         if save {
-            let before = self.teams.save.take();
-            self.teams.save = Some(cx.background_spawn(async move {
+            let before = self.teams.write().save.take();
+            self.teams.write().save = Some(cx.background_spawn(async move {
                 if let Some(before) = before {
                     before.await;
                 }
@@ -340,7 +339,7 @@ impl Shell {
                 account: account.map_or("Account missing".into(), |a| a.name.clone()),
                 usable,
                 peak: account
-                    .and_then(|a| peak_use(self.limits.get(&a.id), now))
+                    .and_then(|a| peak_use(self.limits.get(&a.id).as_ref(), now))
                     .map(|p| p.pct),
             }
         };
@@ -387,7 +386,7 @@ impl Shell {
             move |this, _, e: &RunAnswer, window, cx| {
                 this.close_modal(window, cx);
                 if let RunAnswer::Start { goal, limits } = e {
-                    this.start_run(ws_id.clone(), goal.clone(), *limits, window, cx);
+                    this.start_run(ws_id.clone(), goal.clone(), *limits, cx);
                 }
             },
         )
@@ -397,15 +396,8 @@ impl Shell {
         true
     }
 
-    fn start_run(
-        &mut self,
-        ws_id: String,
-        goal: String,
-        limits: Limits,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.teams.is_on(&ws_id) {
+    fn start_run(&mut self, ws_id: String, goal: String, limits: Limits, cx: &mut Context<Self>) {
+        if self.teams.read().is_on(&ws_id) {
             return;
         }
         self.update(cx, |c| {
@@ -424,16 +416,19 @@ impl Shell {
         };
         let tree = (lead.folder == "worktree").then(|| team_branch(&lead.role));
         let made = self.team_folder(base, tree, cx);
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let made = made.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                let opened = made.and_then(|cwd| {
-                    this.open_coordinator(&ws_id, goal, limits, &lead, workers, cwd, window, cx)
-                });
-                if let Err(e) = opened {
-                    this.show_toast("team", "The team did not start".into(), e, cx);
-                }
-            });
+            let _ = this
+                .finish(cx, |this, window, cx| {
+                    let opened = made.and_then(|cwd| {
+                        this.open_coordinator(&ws_id, goal, limits, &lead, workers, cwd, window, cx)
+                    });
+                    if let Err(e) = opened {
+                        this.show_toast("team", "The team did not start".into(), e, cx);
+                    }
+                })
+                .await;
         })
         .detach();
     }
@@ -476,7 +471,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        if self.teams.is_on(ws_id) {
+        if self.teams.read().is_on(ws_id) {
             return Err("It is running already.".into());
         }
         let key = Key::new()?;
@@ -493,7 +488,7 @@ impl Shell {
             brief += &format!("\n\nIn PowerShell: & {command} team list | Out-Host");
         }
         // Before the chat's view is made: its environment gets the secret from the board.
-        self.teams.boards.insert(ws_id.to_string(), board);
+        self.teams.write().boards.insert(ws_id.to_string(), board);
         let sent = match self.web_chat_view(&id, window, cx) {
             Some(view) => view.update(cx, |v, cx| v.cli_send(&brief, cx)),
             None => Err("The coordinator's chat could not be opened.".into()),
@@ -540,8 +535,9 @@ impl Shell {
     fn watch_teams(&mut self, cx: &mut Context<Self>) {
         // The coordinator's commands come through the host, which chats alone don't keep.
         let host = self.host.clone();
-        self.teams.host = Some(cx.spawn(async move |this, cx| {
-            while this.update(cx, |s, _| s.teams.on()).unwrap_or(false) {
+        let this = self.lead();
+        self.teams.write().host = Some(cx.spawn(async move |_, cx| {
+            while this.update(cx, |s, _| s.teams.read().on()).unwrap_or(false) {
                 let host = host.clone();
                 let joined = cx.background_spawn(async move { host.connect() });
                 if let Err(e) = joined.await {
@@ -550,7 +546,8 @@ impl Shell {
                 cx.background_executor().timer(TICK * 2).await;
             }
         }));
-        self.teams.tick = Some(cx.spawn(async move |this, cx| loop {
+        let this = self.lead();
+        self.teams.write().tick = Some(cx.spawn(async move |_, cx| loop {
             cx.background_executor().timer(TICK).await;
             let on = with_window(&this, cx, |s, window, cx| s.team_tick(window, cx));
             // None: the window was busy; the next one gets it.
@@ -561,18 +558,18 @@ impl Shell {
     }
 
     fn team_tick(&mut self, mut window: Option<&mut Window>, cx: &mut Context<Self>) -> bool {
-        let on: Vec<String> = (self.teams.boards.iter())
+        let on: Vec<String> = (self.teams.read().boards.iter())
             .filter(|(_, b)| b.on())
             .map(|(ws, _)| ws.clone())
             .collect();
         for ws in &on {
             // Continued as another account while not on screen, a chat has no view yet. Made
             // with the board in its place: the coordinator's needs the run's secret.
-            let chats = self.teams.boards.get(ws).map(Board::chats);
+            let chats = self.teams.read().boards.get(ws).map(Board::chats);
             for chat in chats.unwrap_or_default() {
                 self.team_view(&chat, window.as_deref_mut(), cx);
             }
-            let Some(mut board) = self.teams.boards.remove(ws) else {
+            let Some(mut board) = self.teams.write().boards.remove(ws) else {
                 continue;
             };
             let look = Look {
@@ -581,11 +578,11 @@ impl Shell {
                 ws,
             };
             let acts = board.step(running_ms(), &look);
-            self.teams.boards.insert(ws.clone(), board);
+            self.teams.write().boards.insert(ws.clone(), board);
             self.team_act(ws, acts, window.as_deref_mut(), cx);
         }
         self.team_changed(true, cx);
-        self.teams.on()
+        self.teams.read().on()
     }
 
     /// The chat with this stable id, its view made when there is a window to make it in.
@@ -618,13 +615,18 @@ impl Shell {
                     }
                 }
                 Act::Tell { text } => {
-                    let Some(lead) = self.teams.boards.get(ws).map(|b| b.coordinator.clone())
+                    let Some(lead) = self
+                        .teams
+                        .read()
+                        .boards
+                        .get(ws)
+                        .map(|b| b.coordinator.clone())
                     else {
                         continue;
                     };
                     let view = self.team_view(&lead, window.as_deref_mut(), cx);
                     let told = view.map(|v| v.update(cx, |v, cx| v.cli_send(&text, cx)));
-                    if let (Some(Ok(_)), Some(b)) = (told, self.teams.boards.get_mut(ws)) {
+                    if let (Some(Ok(_)), Some(b)) = (told, self.teams.write().boards.get_mut(ws)) {
                         b.told();
                     }
                 }
@@ -661,7 +663,7 @@ impl Shell {
             Some(v) => v.update(cx, |v, cx| v.cli_send(text, cx)).map(|_| ()),
             None => Err("Its chat could not be opened".into()),
         };
-        if let Some(b) = self.teams.boards.get_mut(ws) {
+        if let Some(b) = self.teams.write().boards.get_mut(ws) {
             match sent {
                 Ok(()) => b.sent(task, chat),
                 Err(e) => b.unsent(task, e),
@@ -685,13 +687,15 @@ impl Shell {
             .and_then(|w| w.project_folder());
         let Some(base) = base else { return };
         let made = self.team_folder(base, Some(branch), cx);
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             let made = made.await;
             // A chat opens in the window: it comes back from the tray for it, as for a
             // scheduled job.
             loop {
                 let done = with_window(&this, cx, |s, window, cx| {
-                    let wanted = (s.teams.boards.get(&ws)).is_some_and(|b| b.wants_chat(&task));
+                    let wanted =
+                        (s.teams.read().boards.get(&ws)).is_some_and(|b| b.wants_chat(&task));
                     let Some(window) = window.filter(|_| wanted) else {
                         if wanted {
                             s.reopen_window(cx);
@@ -710,7 +714,7 @@ impl Shell {
                         (made, _) => {
                             let gone = || "Its agent was removed from the team".to_string();
                             let why = made.as_ref().err().cloned().unwrap_or_else(gone);
-                            if let Some(b) = s.teams.boards.get_mut(&ws) {
+                            if let Some(b) = s.teams.write().boards.get_mut(&ws) {
                                 b.unsent(&task, why);
                             }
                         }
@@ -733,17 +737,17 @@ impl Shell {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) -> Value {
-        let ws = (self.teams.boards.iter())
+        let ws = (self.teams.read().boards.iter())
             .find(|(_, b)| b.allows(action))
             .map(|(ws, _)| ws.clone());
-        let Some((ws, board)) = ws.and_then(|ws| {
-            let board = self.teams.boards.get_mut(&ws)?;
-            Some((ws, board))
-        }) else {
+        let ordered = ws.and_then(|ws| {
+            let done = (self.teams.write().boards.get_mut(&ws))?.order(action);
+            Some((ws, done))
+        });
+        let Some((ws, (reply, acts))) = ordered else {
             let why = "Only the coordinator of a team can do this, while its run is on.";
             return Refusal::Failed.reply(why);
         };
-        let (reply, acts) = board.order(action);
         self.team_act(&ws, acts, window, cx);
         self.team_changed(true, cx);
         reply
@@ -752,11 +756,12 @@ impl Shell {
     /// Stop all: the run is over, nothing starts any more. The chats to close, its
     /// coordinator's first; none when no run is on.
     pub(super) fn end_team(&mut self, ws: &str, cx: &mut Context<Self>) -> Vec<String> {
-        let Some(board) = self.teams.boards.get_mut(ws).filter(|b| b.on()) else {
+        let ended = (self.teams.write().boards.get_mut(ws))
+            .filter(|b| b.on())
+            .map(|b| (b.end(End::Stopped), b.chats()));
+        let Some((acts, chats)) = ended else {
             return vec![];
         };
-        let acts = board.end(End::Stopped);
-        let chats = board.chats();
         self.team_act(ws, acts, None, cx);
         self.team_changed(true, cx);
         let c = self.config();
@@ -799,10 +804,11 @@ impl Shell {
             window,
             move |this, _, e: &Option<String>, window, cx| {
                 this.close_modal(window, cx);
-                if let (Some(line), Some(b)) = (e, this.teams.boards.get_mut(&ws)) {
+                let Some(line) = e else { return };
+                if let Some(b) = this.teams.write().boards.get_mut(&ws) {
                     b.merged(&branch, line.clone());
-                    this.team_changed(true, cx);
                 }
+                this.team_changed(true, cx);
             },
         )
         .detach();
@@ -829,7 +835,7 @@ impl Shell {
                     .then(|| Setup::of(&self.config().active().extra))
                     .flatten()
                     .map_or(Limits::default(), |s| s.limits);
-                self.start_run(ws, goal.into(), limits, window, cx)
+                self.start_run(ws, goal.into(), limits, cx)
             }
             None => self.start_team(ws, None, false, window, cx),
         }

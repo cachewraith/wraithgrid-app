@@ -52,6 +52,12 @@ impl Shell {
         let has = |w: &&wraithgrid_core::config::Workspace| {
             w.panes.iter().any(|p| p.id == pane) || w.history.iter().any(|h| h.pane.id == pane)
         };
+        let (id, found) = (pane.to_string(), at.cloned());
+        if self.over_there(pane, cx, move |s, window, cx| {
+            s.open_found(&id, found.as_ref(), window, cx)
+        }) {
+            return self.close_modal(window, cx);
+        }
         // Deleted meanwhile (from a paired browser): nothing to open.
         let Some(ws) = self.config().workspaces.iter().find(has) else {
             return self.close_modal(window, cx);

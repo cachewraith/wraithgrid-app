@@ -56,6 +56,11 @@ impl ChangesPanel {
                 "This project is on another machine. Its files can\u{2019}t be shown here yet.",
             );
         }
+        // One place for a folder's open files: the window in front has them (#280).
+        if !window.is_window_active() && files_view::in_other_window(&self.cwd, window, cx) {
+            self.files = None;
+            return note("These files are open in another window.");
+        }
         let view = files_view::for_folder(&self.cwd, window, cx);
         if self.files.as_ref().is_none_or(|(v, _)| *v != view) {
             let sub = cx.subscribe_in(&view, window, |this, view, e: &FilesEvent, window, cx| {

@@ -65,7 +65,8 @@ impl Shell {
         let home = home_dir();
         let dir = resolve_user_path(&cwd, &home);
         let (chosen, pane_id) = (self.worktree_folder(), pane_id.to_string());
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let made = cx
                 .background_spawn(async move {
                     let (git, root) = (GitCli::default(), new_worktrees_root(&home, &chosen)?);
@@ -81,15 +82,17 @@ impl Shell {
                     last.map(|d| contract_home(&d.to_string_lossy(), &home.to_string_lossy()))
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                let err = match made {
-                    Ok(dir) => this
-                        .open_task_chat(&pane_id, Some(dir.clone()), &chat, window, cx)
-                        .map(|e| format!("{e} The worktree is in {dir}.")),
-                    Err(e) => Some(e),
-                };
-                done(err, cx);
-            });
+            let _ = this
+                .finish(cx, |this, window, cx| {
+                    let err = match made {
+                        Ok(dir) => this
+                            .open_task_chat(&pane_id, Some(dir.clone()), &chat, window, cx)
+                            .map(|e| format!("{e} The worktree is in {dir}.")),
+                        Err(e) => Some(e),
+                    };
+                    done(err, cx);
+                })
+                .await;
         })
         .detach();
     }
@@ -125,17 +128,20 @@ impl Shell {
             .iter()
             .flat_map(|w| &w.panes)
             .find(|p| p.id == pane_id);
-        let (Some(pane), Some(view)) = (pane, self.chats.get(pane_id).cloned()) else {
+        let (Some(pane), Some(view)) = (pane, self.chats.get(pane_id)) else {
             return;
         };
         let cwd = resolve_user_path(&pane.cwd, &home_dir());
         let line = pane.task.clone().map(|link| {
-            let (shell, id) = (cx.entity().downgrade(), pane_id.to_string());
+            // Not this window's shell: the line goes on when that closes.
+            let (shell, id) = (self.lead().holding(pane_id), pane_id.to_string());
             let unlink = move |window: &mut Window, cx: &mut App| {
                 let id = id.clone();
                 let shell = shell.clone();
                 window.defer(cx, move |_, cx| {
-                    let _ = shell.update(cx, |s, cx| s.set_task_link(&id, None, cx));
+                    if let Some(shell) = shell.upgrade() {
+                        shell.update(cx, |s, cx| s.set_task_link(&id, None, cx));
+                    }
                 });
             };
             cx.new(|_| crate::task_line::TaskLine::new(link, cwd, unlink))

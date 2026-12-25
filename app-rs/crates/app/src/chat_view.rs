@@ -70,6 +70,7 @@ mod hosted;
 mod ic;
 mod jump;
 mod memory;
+mod moved;
 mod pickers;
 mod place;
 mod plan;
@@ -378,12 +379,7 @@ impl ChatView {
         let mut waiting = waiting::WaitQueue::default();
         let hosted = hosted::Hosted::restored(back, &mut waiting);
         let seed = fork::seed_field(raw.as_deref());
-        let composer = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder("Starting…")
-                .submit_on_enter(true)
-                .auto_grow(1, 10)
-        });
+        let composer = Self::new_box(window, cx);
         let sub = Self::composer_events(&composer, window, cx);
         let list = ListState::new(0, ListAlignment::Top, px(1024.));
         list.set_follow_mode(FollowMode::Tail);
@@ -520,11 +516,6 @@ impl ChatView {
                 _ => {}
             },
         )
-    }
-
-    /// The window reopened from the tray: the composer listens in the new one.
-    pub fn attach_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self._subscription = Self::composer_events(&self.composer.clone(), window, cx);
     }
 
     pub fn status(&self) -> ChatStatus {

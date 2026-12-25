@@ -40,7 +40,7 @@ pub struct Connected(pub Arc<Bots>);
 
 impl Global for Connected {}
 
-type Job = Box<dyn FnOnce(&WeakEntity<Shell>, &mut AsyncApp) + Send>;
+type Job = Box<dyn FnOnce(&super::Lead, &mut AsyncApp) + Send>;
 
 struct Ui {
     jobs: UnboundedSender<Job>,
@@ -55,7 +55,7 @@ impl Ui {
     /// Runs `f` on the UI thread. `NotNow` is only said when it surely did not run.
     fn ask<T: Send + 'static>(
         &self,
-        f: impl FnOnce(&WeakEntity<Shell>, &mut AsyncApp) -> Result<T, Refused> + Send + 'static,
+        f: impl FnOnce(&super::Lead, &mut AsyncApp) -> Result<T, Refused> + Send + 'static,
     ) -> Result<T, Refused> {
         let state = Arc::new(AtomicU8::new(WAITING));
         let (tx, rx) = sync_channel(1);
@@ -65,7 +65,7 @@ impl Ui {
             if start.is_ok() {
                 // While the app quits a chat takes nothing, and how its turn ends isn't told
                 // before it is known: at the next start.
-                let quits = shell.update(cx, |s, _| s.quitting).unwrap_or(true);
+                let quits = shell.update(cx, |s, _| *s.leaving.read()).unwrap_or(true);
                 let _ = tx.send(if quits {
                     Err(Refused::NotNow)
                 } else {
@@ -110,14 +110,13 @@ impl Ui {
             + Send
             + 'static,
     ) -> Result<T, Refused> {
-        self.ask(move |shell, cx| {
+        self.ask(move |lead, cx| {
             cx.update(|cx| {
-                let shell = shell.upgrade().ok_or(Refused::NotNow)?;
+                let shell = lead.upgrade().ok_or(Refused::NotNow)?;
                 if !shell.read(cx).cloud.signed_in() {
                     return Err(Refused::NotNow);
                 }
-                let window = cx.windows().first().copied();
-                let Some(window) = window.filter(|_| !shell.read(cx).in_tray()) else {
+                let Some((shell, window)) = lead.open() else {
                     shell.update(cx, |s, cx| s.bring_window_back(cx));
                     return Err(Refused::NotNow);
                 };
@@ -181,7 +180,8 @@ impl Shell {
             return;
         }
         let (jobs, mut rx) = unbounded::<Job>();
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             while let Some(job) = rx.next().await {
                 job(&this, cx);
             }
@@ -282,7 +282,7 @@ impl Shell {
         };
         // Another CLI starts in the mode that asks. A chat still in the bot's mode keeps it.
         if now.id != pane.id && pane.chat_mode == Some(mode_of(setup)) {
-            if let Some(v) = self.chats.get(&now.id).cloned() {
+            if let Some(v) = self.chats.get(&now.id) {
                 v.update(cx, |v, cx| v.set_mode_for_run(mode_of(setup), cx));
             }
         }
@@ -305,7 +305,7 @@ impl Shell {
             &who.name
         };
         let body = format!("{name} got no answer. Settings, Bots lists it.");
-        if self.window_active {
+        if self.in_front() {
             return self.show_toast(NOTICE, title, body, cx);
         }
         let c = self.config();
@@ -448,7 +448,7 @@ impl Desk for Ui {
         let id = chat.to_string();
         let stopped = self.look_at(move |s, cx| {
             let pane = s.bot_pane(&id).map(|p| p.id.clone());
-            let view = pane.and_then(|p| s.chats.get(&p)).cloned();
+            let view = pane.and_then(|p| s.chats.get(&p));
             if let Some(v) = &view {
                 v.update(cx, |v, cx| v.web_stop(cx));
             }

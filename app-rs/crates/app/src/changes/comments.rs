@@ -61,6 +61,8 @@ pub struct Comments {
     choose: Option<Vec<(String, String)>>,
     busy: bool,
     error: Option<String>,
+    /// The last save failed: the file is behind the list.
+    unsaved: bool,
 }
 
 fn home() -> String {
@@ -81,6 +83,7 @@ impl Comments {
             choose: None,
             busy: false,
             error: None,
+            unsaved: false,
         };
         c.open(cwd, cx);
         // Closing the panel keeps what was being typed.
@@ -104,11 +107,26 @@ impl Comments {
         self.list = load(&current_user_data_dir(), &folder, &home());
         self.tracks.clear();
         self.error = None;
+        self.unsaved = false;
         self.folder = folder;
+    }
+
+    /// The list as the file has it: another window's panel on this folder writes it too (#280).
+    /// Read before every change, which then goes by the comment's id. True when it is another.
+    pub fn reread(&mut self) -> bool {
+        // What could not be written is only here.
+        if self.unsaved {
+            return false;
+        }
+        let now = load(&current_user_data_dir(), &self.folder, &home());
+        let other = now != self.list;
+        self.list = now;
+        other
     }
 
     fn save(&mut self) {
         let r = save(&current_user_data_dir(), &self.folder, &home(), &self.list);
+        self.unsaved = r.is_err();
         self.error = r.err().map(|e| format!("Comments not saved: {e}"));
     }
 
@@ -141,6 +159,7 @@ impl Comments {
         if text.is_empty() {
             return;
         }
+        self.reread();
         match self.list.iter_mut().find(|c| c.id == d.comment.id) {
             // Changed words go out again.
             Some(c) if c.text != text => {
@@ -623,6 +642,7 @@ impl ChangesPanel {
     }
 
     fn set_comment(&mut self, id: &str, state: Option<State>, cx: &mut Context<Self>) {
+        self.comments.reread();
         match state {
             None => self.comments.list.retain(|c| c.id != id),
             Some(state) => {
@@ -823,6 +843,7 @@ impl ChangesPanel {
     ) {
         match r {
             Ok(_) => {
+                self.comments.reread();
                 for c in &mut self.comments.list {
                     // One changed meanwhile did not go out as it reads now.
                     if list.iter().any(|s| s.id == c.id && s.text == c.text) {
@@ -942,6 +963,7 @@ impl ChangesPanel {
                             ui::btn("dc-clear", label, Btn::Ghost, true, p)
                                 .tab_ring(ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    this.comments.reread();
                                     this.comments.list.retain(|c| c.state == State::Open);
                                     this.comments.save();
                                     this.touch();
@@ -1161,7 +1183,10 @@ impl Comments {
     fn widened(&mut self, c: Comment) {
         if let Some(d) = self.draft.as_mut().filter(|d| d.comment.id == c.id) {
             (d.comment.anchor, d.comment.head) = (c.anchor, c.head);
-        } else if let Some(k) = self.list.iter_mut().find(|k| k.id == c.id) {
+            return;
+        }
+        self.reread();
+        if let Some(k) = self.list.iter_mut().find(|k| k.id == c.id) {
             (k.anchor, k.head) = (c.anchor, c.head);
             self.save();
         }

@@ -33,7 +33,12 @@ impl Shell {
     /// Agents that run: terminals and chats together, for the close dialog and the tray. A chat
     /// that only waits for its next message is not one.
     pub(super) fn agents_running(&self, r: &Running, cx: &App) -> usize {
-        let working: usize = self.chats.values().map(|c| c.read(cx).agents(cx)).sum();
+        let working: usize = self
+            .chats
+            .values()
+            .into_iter()
+            .map(|c| c.read(cx).agents(cx))
+            .sum();
         r.panes + working + unseen(r, |p| self.chats.contains_key(p))
     }
 
@@ -53,13 +58,15 @@ impl Shell {
     /// At launch: the chats that went on without a window get their views, so their turns' ends,
     /// approvals and limits count as if it had never been closed. One whose pane was closed is
     /// stopped.
-    pub(super) fn open_host_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_host_chats(&mut self, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return;
         }
         let host = self.host.clone();
-        self.opening_host_chats = true;
-        cx.spawn_in(window, async move |this, cx| {
+        let opening = self.opening_host_chats.clone();
+        opening.set(true);
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let ask = host.clone();
             let running = cx.background_spawn(async move {
                 for _ in 1..ASK_TRIES {
@@ -72,29 +79,33 @@ impl Shell {
             });
             let running = running.await;
             // Also when the window went meanwhile: jobs wait for this.
-            let _ = this.update(cx, |this, _| this.opening_host_chats = false);
-            let _ = this.update_in(cx, |this, window, cx| {
-                // Nor were the scheduled runs in them cut off by the quit (#284).
-                let jobs = &this.store.get().schedules;
-                let went_on = wraithgrid_schedule::runs_that_went_on(jobs, |p| running.has_chat(p));
-                this.live_runs.extend(went_on);
-                if host.is_older() {
-                    let title = "The background host is from an older version".into();
-                    let how = "To update it, stop all agents and quit.".into();
-                    this.show_toast(OLDER_NOTE, title, how, cx);
-                }
-                for c in running.chats.into_iter().filter(|c| !c.ending) {
-                    let spaces = &this.config().workspaces;
-                    let pane = (spaces.iter().flat_map(|w| &w.panes)).find(|p| p.id == c.pane_id);
-                    if let Some(pane) = pane.cloned() {
-                        this.chat(&pane, window, cx);
-                    } else if spaces.iter().any(|w| !w.panes.is_empty()) {
-                        let host = host.clone();
-                        cx.background_spawn(async move { host.chat_kill(&c.chat, true) })
-                            .detach();
+            opening.set(false);
+            let _ = this
+                .finish(cx, |this, window, cx| {
+                    // Nor were the scheduled runs in them cut off by the quit (#284).
+                    let jobs = this.config().schedules.clone();
+                    let went_on =
+                        wraithgrid_schedule::runs_that_went_on(&jobs, |p| running.has_chat(p));
+                    this.live_runs.write().extend(went_on);
+                    if host.is_older() {
+                        let title = "The background host is from an older version".into();
+                        let how = "To update it, stop all agents and quit.".into();
+                        this.show_toast(OLDER_NOTE, title, how, cx);
                     }
-                }
-            });
+                    for c in running.chats.into_iter().filter(|c| !c.ending) {
+                        let spaces = &this.config().workspaces;
+                        let pane =
+                            (spaces.iter().flat_map(|w| &w.panes)).find(|p| p.id == c.pane_id);
+                        if let Some(pane) = pane.cloned() {
+                            this.chat(&pane, window, cx);
+                        } else if spaces.iter().any(|w| !w.panes.is_empty()) {
+                            let host = host.clone();
+                            cx.background_spawn(async move { host.chat_kill(&c.chat, true) })
+                                .detach();
+                        }
+                    }
+                })
+                .await;
         })
         .detach();
     }
@@ -102,7 +113,7 @@ impl Shell {
     /// The chats' part in quitting ([`crate::chat_view::ChatView::leave`]); run what comes back
     /// before the link to the host goes.
     pub(super) fn leave_chats(&mut self, keep: bool, cx: &mut Context<Self>) -> Waits {
-        let chats: Vec<_> = self.chats.values().cloned().collect();
+        let chats: Vec<_> = self.chats.values().into_iter().collect();
         let mut waits: Waits = chats
             .iter()
             .flat_map(|c| c.update(cx, |c, cx| c.leave(keep, cx)))

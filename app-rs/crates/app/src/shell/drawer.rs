@@ -254,7 +254,7 @@ impl Shell {
         if self.machine_of_pane(pty).is_some() {
             return None;
         }
-        foreground_job(*self.pids.get(pty)?)
+        foreground_job(self.pids.get(pty)?)
     }
 
     /// Force stop: the job's process group gets SIGTERM, then SIGKILL; the shell stays.

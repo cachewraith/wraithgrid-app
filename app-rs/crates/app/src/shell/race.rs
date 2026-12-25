@@ -68,7 +68,6 @@ impl Shell {
                         })
                         .collect(),
                     d.clone(),
-                    window,
                     cx,
                 ),
             },
@@ -119,7 +118,6 @@ impl Shell {
         mode: Option<ChatMode>,
         targets: Vec<RaceTarget>,
         dialog: Entity<RaceDialog>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if targets
@@ -135,7 +133,8 @@ impl Shell {
         let slug = race_slug(&prompt);
         let n = targets.len();
         let chosen = self.worktree_folder();
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let made = cx
                 .background_spawn(async move {
                     let git = GitCli::default();
@@ -183,15 +182,17 @@ impl Shell {
                     Ok((branch, sha, made))
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| match made {
-                Err(e) => dialog.update(cx, |d, cx| d.failed(e, cx)),
-                Ok((branch, sha, made)) => {
-                    this.close_modal(window, cx);
-                    this.add_runners(
-                        ws_id, cwd, prompt, mode, branch, sha, targets, made, window, cx,
-                    );
-                }
-            });
+            let _ = this
+                .finish(cx, |this, window, cx| match made {
+                    Err(e) => dialog.update(cx, |d, cx| d.failed(e, cx)),
+                    Ok((branch, sha, made)) => {
+                        if matches!(this.modal, Some(Modal::Race(_))) {
+                            this.close_modal(window, cx);
+                        }
+                        this.add_runners(ws_id, cwd, prompt, mode, branch, sha, targets, made, cx);
+                    }
+                })
+                .await;
         })
         .detach();
     }
@@ -208,7 +209,6 @@ impl Shell {
         sha: String,
         targets: Vec<RaceTarget>,
         made: Vec<(String, std::path::PathBuf)>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let home = home_dir();
@@ -292,13 +292,16 @@ impl Shell {
                 setup.clone(),
                 prompt.clone(),
             );
-            cx.spawn_in(window, async move |this, cx| {
+            let this = self.lead().holding(&pane);
+            cx.spawn(async move |_, cx| {
                 let note = cx
                     .background_spawn(async move { setup_worktree(&from, &to, &setup, port) })
                     .await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.race_first_message(pane, note, text, window, cx)
-                });
+                let _ = this
+                    .finish(cx, |this, window, cx| {
+                        this.race_first_message(pane, note, text, window, cx)
+                    })
+                    .await;
             })
             .detach();
         }
@@ -330,10 +333,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(chat) = self.chats.get(&pane).cloned() else {
+        let Some(chat) = self.chats.get(&pane) else {
             // Its chat view isn't made yet (a page covers the grid): try again shortly, for a
             // while, as long as the pane is there.
-            cx.spawn_in(window, async move |this, cx| {
+            let this = self.lead().holding(&pane);
+            cx.spawn(async move |_, cx| {
                 for _ in 0..100 {
                     cx.background_executor()
                         .timer(std::time::Duration::from_millis(100))
@@ -352,9 +356,11 @@ impl Shell {
                     match state {
                         (false, _) => return,
                         (true, true) => {
-                            let _ = this.update_in(cx, |this, window, cx| {
-                                this.race_first_message(pane, note, text, window, cx)
-                            });
+                            let _ = this
+                                .finish(cx, |this, window, cx| {
+                                    this.race_first_message(pane, note, text, window, cx)
+                                })
+                                .await;
                             return;
                         }
                         (true, false) => {}
@@ -521,10 +527,10 @@ impl Shell {
                 }
             }
             RaceViewEvent::Keep { runner, how } => {
-                self.keep_runner(ws_id, race, runner.clone(), *how, view, window, cx)
+                self.keep_runner(ws_id, race, runner.clone(), *how, view, cx)
             }
             RaceViewEvent::Discard { runners } => {
-                self.discard_runners(&ws_id, &race, runners.clone(), view, window, cx)
+                self.discard_runners(&ws_id, &race, runners.clone(), view, cx)
             }
             RaceViewEvent::Finish => self.finish_race(&ws_id, race_id, cx),
         }
@@ -563,7 +569,6 @@ impl Shell {
         runner: String,
         how: KeepPick,
         view: Entity<RaceView>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(r) = race.runner(&runner).cloned() else {
@@ -611,7 +616,8 @@ impl Shell {
             }
         };
         let (rid, branch) = (r.id.clone(), r.branch.clone());
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let done = match job {
                 Some(job) => cx.background_spawn(async move { job() }).await,
                 None => Ok(format!("Kept {branch} as a pane")),
@@ -644,7 +650,6 @@ impl Shell {
         race: &Race,
         ids: Vec<String>,
         view: Entity<RaceView>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let home = home_dir();
@@ -673,7 +678,8 @@ impl Shell {
         }
         let dirs: Vec<String> = gone.iter().map(|r| r.dir.clone()).collect();
         let (wid, race_id) = (ws_id.to_string(), race.id.clone());
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let dirs2 = dirs.clone();
             let failed = cx
                 .background_spawn(async move {

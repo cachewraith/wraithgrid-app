@@ -47,7 +47,7 @@ impl Shell {
             return;
         }
         // Looking at another chat: a note in the window as well, when Settings asks for one.
-        if sounds::may_toast(kind, &p, now, self.window_active) {
+        if sounds::may_toast(kind, &p, now, self.in_front()) {
             let what = if kind == NotifyKind::Approval {
                 "needs approval"
             } else {
@@ -55,7 +55,7 @@ impl Shell {
             };
             let title = format!("{} {what}", super::pane_label(c, pane));
             let body = ws.name.clone();
-            self.show_toast(pane_id, title, body, cx);
+            self.toast_in_front(pane_id, title, body, cx);
         }
         let c = self.config();
         let on = c.settings.notify_panes;
@@ -68,7 +68,7 @@ impl Shell {
             SoundEvent::Ask
         };
         sounds::play(text(&p, "notifySound"), event, number(&p, "notifyVolume"));
-        if sounds::may_notify(kind, on, &p, now, self.window_active) {
+        if sounds::may_notify(kind, on, &p, now, self.in_front()) {
             self.notify_pane(pane_id, kind, cx);
         }
     }
@@ -114,7 +114,7 @@ impl Shell {
         for (id, l) in next {
             let c = self.config();
             // A first reading says nothing new: the app just started.
-            let Some(before) = peak_use(self.limits.get(id), at).map(|u| u.pct) else {
+            let Some(before) = peak_use(self.limits.get(id).as_ref(), at).map(|u| u.pct) else {
                 continue;
             };
             let after = peak_use(Some(l), at).map(|u| u.pct);
@@ -133,11 +133,11 @@ impl Shell {
                 continue;
             };
             let title = format!("{} is at {}%", account.name, after.unwrap_or(0));
-            if sounds::may_toast(NotifyKind::Limit, &p, minutes, self.window_active)
+            if sounds::may_toast(NotifyKind::Limit, &p, minutes, self.in_front())
                 && !self.attending(&pane.id)
             {
                 let pane = pane.id.clone();
-                self.show_toast(
+                self.toast_in_front(
                     &pane,
                     title.clone(),
                     "It nears one of its limits.".into(),
@@ -154,7 +154,7 @@ impl Shell {
                 SoundEvent::Limit,
                 number(&p, "notifyVolume"),
             );
-            if sounds::may_notify(NotifyKind::Limit, on, &p, minutes, self.window_active) {
+            if sounds::may_notify(NotifyKind::Limit, on, &p, minutes, self.in_front()) {
                 cx.show_system_notification(SystemNotification {
                     tag: format!("limit-{id}").into(),
                     title: title.into(),
@@ -213,9 +213,11 @@ pub(super) fn notice_target(tag: &str) -> NoticeTarget {
 impl Shell {
     /// Clicks on the app's notifications, from now on (one handler for the app).
     pub fn listen_for_notice_clicks(&mut self, cx: &mut Context<Self>) {
-        let shell = cx.entity().downgrade();
+        let lead = self.lead();
         cx.on_system_notification_response(move |r, cx| {
-            let _ = shell.update(cx, |this, cx| this.notice_clicked(&r.tag, cx));
+            if let Some(shell) = lead.upgrade() {
+                shell.update(cx, |this, cx| this.notice_clicked(&r.tag, cx));
+            }
         });
     }
 
@@ -237,20 +239,21 @@ impl Shell {
             }
             NoticeTarget::Window => None,
         };
-        let had_window = !self.in_tray() && !self.notices.tray_waiting;
+        let had_window = !self.in_tray() && !self.notices.read().tray_waiting;
         self.bring_window_back(cx);
         let Some(pane) = pane else {
             return cx.notify();
         };
         if !had_window {
             // Shown once the window is attached (`take_reveal`).
-            self.notices.reveal = Some(pane);
+            self.notices.write().reveal = Some(pane);
             return;
         }
-        let shell = cx.entity();
+        let lead = self.lead();
         cx.defer(move |cx| {
-            if let Some(w) = cx.windows().first().copied() {
+            if let Some((shell, w)) = lead.holding(&pane).open() {
                 let _ = w.update(cx, |_, window, cx| {
+                    window.activate_window();
                     shell.update(cx, |this, cx| this.reveal_pane(&pane, window, cx))
                 });
             }
@@ -259,7 +262,8 @@ impl Shell {
 
     /// The pane a click asked for while the window was closed, once there is one again.
     pub(super) fn take_reveal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(pane) = self.notices.reveal.take() {
+        let pane = self.notices.write().reveal.take();
+        if let Some(pane) = pane {
             self.reveal_pane(&pane, window, cx);
         }
     }
@@ -288,8 +292,11 @@ impl Shell {
             .filter(|(_, s)| *s == "login")
             .map(|(id, _)| id)
             .collect();
-        let fresh: Vec<String> = waiting.difference(&self.notices.login).cloned().collect();
-        self.notices.login = waiting;
+        let fresh: Vec<String> = waiting
+            .difference(&self.notices.read().login)
+            .cloned()
+            .collect();
+        self.notices.write().login = waiting;
         for id in fresh {
             self.alert(&id, NotifyKind::Login, cx);
         }

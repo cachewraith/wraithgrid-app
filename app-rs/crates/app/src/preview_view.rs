@@ -131,6 +131,7 @@ pub struct PreviewView {
     /// Shown in its pane, nothing drawn over it: a native webview covers whatever is above it.
     visible: bool,
     address: Entity<InputState>,
+    _address: Subscription,
     at: String,
     errors: Vec<String>,
     failed: Vec<PreviewFailure>,
@@ -166,24 +167,7 @@ impl PreviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let address = cx.new(|cx| InputState::new(window, cx));
-        cx.subscribe_in(
-            &address,
-            window,
-            |this, input, e: &InputEvent, window, cx| match e {
-                InputEvent::PressEnter { .. } => {
-                    let text = input.read(cx).value().trim().to_string();
-                    this.go(text, window, cx);
-                }
-                // A half-typed address goes back to the page's own.
-                InputEvent::Blur => {
-                    let at = this.at.clone();
-                    input.update(cx, |i, cx| i.set_value(at, window, cx));
-                }
-                _ => {}
-            },
-        )
-        .detach();
+        let (address, heard) = Self::address_box(window, cx);
         let form_command = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("npm run dev")
@@ -222,6 +206,7 @@ impl PreviewView {
             pending_address: None,
             visible: true,
             address,
+            _address: heard,
             at: String::new(),
             errors: vec![],
             failed: vec![],
@@ -247,6 +232,30 @@ impl PreviewView {
             view.start(cx);
         }
         view
+    }
+
+    fn address_box(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let address = cx.new(|cx| InputState::new(window, cx));
+        let heard = cx.subscribe_in(
+            &address,
+            window,
+            |this, input, e: &InputEvent, window, cx| match e {
+                InputEvent::PressEnter { .. } => {
+                    let text = input.read(cx).value().trim().to_string();
+                    this.go(text, window, cx);
+                }
+                // A half-typed address goes back to the page's own.
+                InputEvent::Blur => {
+                    let at = this.at.clone();
+                    input.update(cx, |i, cx| i.set_value(at, window, cx));
+                }
+                _ => {}
+            },
+        );
+        (address, heard)
     }
 
     /// The form's command from the project's files (`detect`), when it has none yet.
@@ -373,6 +382,22 @@ impl PreviewView {
             code: None,
             error: None,
         };
+        cx.notify();
+    }
+
+    /// The pane goes on in another window (#280). The server runs on; the page, a child of the
+    /// window it was in, is loaded again there. A page in a window of its own stays.
+    pub fn attach_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Page::Pane(w)) = &self.page {
+            w.update(cx, |w, _| w.hide());
+            self.agent_load(false);
+            self.page = None;
+            if !self.at.is_empty() {
+                self.url = Some(self.at.clone());
+            }
+        }
+        (self.address, self._address) = Self::address_box(window, cx);
+        self.pending_address = Some(self.at.clone());
         cx.notify();
     }
 

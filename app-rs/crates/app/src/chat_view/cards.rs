@@ -1070,6 +1070,55 @@ fn pick_option<V: CardHost>(this: &mut V, label: String, cx: &mut Context<V>) {
     cx.notify();
 }
 
+/// A question's "Other" box.
+fn other_input<V: CardHost>(
+    typed: String,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> Entity<InputState> {
+    let input = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder("Other: type your own answer")
+            .default_value(typed)
+    });
+    cx.subscribe(&input, |this, input, e: &InputEvent, cx| {
+        let Some(q) = &mut this.cards_mut().question else {
+            return;
+        };
+        let Some(i) = q.other.iter().position(|o| *o == input) else {
+            return;
+        };
+        match e {
+            InputEvent::Focus => {
+                q.picks[i].other_on = true;
+                if !q.questions[i].multi_select {
+                    q.picks[i].labels.clear();
+                }
+            }
+            InputEvent::Change => q.picks[i].other_on = true,
+            _ => {}
+        }
+        cx.notify();
+    })
+    .detach();
+    input
+}
+
+/// The card goes on in another window (`moved.rs`), with what was picked and typed.
+pub(super) fn attach_window<V: CardHost>(this: &mut V, window: &mut Window, cx: &mut Context<V>) {
+    let Some(q) = &this.cards().question else {
+        return;
+    };
+    let typed: Vec<String> = (q.other.iter())
+        .map(|o| o.read(cx).value().to_string())
+        .collect();
+    let other = typed.into_iter().map(|t| other_input(t, window, cx));
+    let other = other.collect();
+    if let Some(q) = &mut this.cards_mut().question {
+        q.other = other;
+    }
+}
+
 /// Claude's questions, one at a time (`QuestionCard`): numbered options (keys 1…n), an
 /// answer of your own, Back / Next, then Answer (all at once) or Skip.
 pub(super) fn question_card<V: CardHost>(
@@ -1089,32 +1138,7 @@ pub(super) fn question_card<V: CardHost>(
     {
         let other = questions
             .iter()
-            .map(|_| {
-                let input = cx.new(|cx| {
-                    InputState::new(window, cx).placeholder("Other: type your own answer")
-                });
-                cx.subscribe(&input, |this, input, e: &InputEvent, cx| {
-                    let Some(q) = &mut this.cards_mut().question else {
-                        return;
-                    };
-                    let Some(i) = q.other.iter().position(|o| *o == input) else {
-                        return;
-                    };
-                    match e {
-                        InputEvent::Focus => {
-                            q.picks[i].other_on = true;
-                            if !q.questions[i].multi_select {
-                                q.picks[i].labels.clear();
-                            }
-                        }
-                        InputEvent::Change => q.picks[i].other_on = true,
-                        _ => {}
-                    }
-                    cx.notify();
-                })
-                .detach();
-                input
-            })
+            .map(|_| other_input(String::new(), window, cx))
             .collect();
         this.cards_mut().question = Some(Questions {
             req_id,

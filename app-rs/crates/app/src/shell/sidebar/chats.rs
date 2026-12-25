@@ -68,6 +68,9 @@ struct Undo {
 #[derive(Clone)]
 enum ChatAct {
     Open(String),
+    NewWindow(String),
+    /// Out of the window that has it, into this one.
+    Bring(String),
     Pin(String),
     Settle(String),
     Wake(String),
@@ -664,7 +667,7 @@ impl Shell {
         let busy = matches!(status, Some("running" | "starting" | "background"));
         let loud = matches!(status, Some("approval" | "login"));
         let git = self.git_heads.get(&pane.cwd);
-        let branch = git.and_then(|g| g.branch.clone());
+        let branch = git.as_ref().and_then(|g| g.branch.clone());
         let changed = git.map_or(0, |g| g.changed);
         // How an exited terminal ended ("Exited with code 0."): a clean exit is "Stopped".
         let exit = self
@@ -1228,8 +1231,19 @@ impl Shell {
             return snooze;
         }
         let pin = if pane.pinned { "Unpin" } else { "Pin to top" };
-        let mut items = vec![
-            MenuItem::new("Open", ChatAct::Open(id.clone())),
+        let mut items = vec![MenuItem::new("Open", ChatAct::Open(id.clone()))];
+        if self.elsewhere(&id).is_some() {
+            items.push(MenuItem::new(
+                "Move to this window",
+                ChatAct::Bring(id.clone()),
+            ));
+        } else if !self.alone(&id) {
+            items.push(MenuItem::new(
+                "Open in new window",
+                ChatAct::NewWindow(id.clone()),
+            ));
+        }
+        items.extend([
             MenuItem::new(pin, ChatAct::Pin(id.clone())).icon(g(Glyph::Pin)),
             if m.place == ChatPlace::Main {
                 MenuItem::new("Settle", ChatAct::Settle(id.clone())).icon(g(Glyph::Settle))
@@ -1241,7 +1255,7 @@ impl Shell {
                 };
                 MenuItem::new(back, ChatAct::Wake(id.clone())).icon(g(Glyph::ArrowUp))
             },
-        ];
+        ]);
         if m.place != ChatPlace::Snoozed {
             items.extend(snooze);
         }
@@ -1266,6 +1280,11 @@ impl Shell {
                     self.reveal_chat(&ws, &id, window, cx);
                 }
             }
+            ChatAct::NewWindow(id) => {
+                let what = crate::shell::windows::Carry::Pane(id);
+                self.open_in_new_window(what, None, window, cx)
+            }
+            ChatAct::Bring(id) => self.bring_pane(&id, window, cx),
             ChatAct::Pin(id) => self.toggle_pin(&id, cx),
             ChatAct::Settle(id) => self.settle_pane(&id, cx),
             ChatAct::Wake(id) => self.wake_pane(&id, cx),

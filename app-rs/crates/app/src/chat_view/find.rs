@@ -315,10 +315,14 @@ impl ChatView {
 
     /// Esc or ×: the marks go and the box has the keys again.
     pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.find.bar = None;
-        self.clear_marks(cx);
+        self.drop_find(cx);
         self.composer.update(cx, |c, cx| c.focus(window, cx));
         cx.notify();
+    }
+
+    pub(super) fn drop_find(&mut self, cx: &mut Context<Self>) {
+        self.find.bar = None;
+        self.clear_marks(cx);
     }
 
     fn clear_marks(&mut self, cx: &mut Context<Self>) {

@@ -29,7 +29,7 @@ impl Shell {
         if pane.view != PaneView::Chat {
             return None;
         }
-        let view = self.chats.get(pane_id).cloned()?;
+        let view = self.chats.get(pane_id)?;
         let notice = |text: &str, cx: &mut Context<Self>| {
             view.update(cx, |v, cx| v.add_notice(ItemLevel::Info, text, cx));
         };
@@ -169,7 +169,7 @@ impl Shell {
         let Some(id) = self.focused.clone() else {
             return;
         };
-        let Some(view) = self.chats.get(&id).cloned() else {
+        let Some(view) = self.chats.get(&id) else {
             return;
         };
         let answer = {

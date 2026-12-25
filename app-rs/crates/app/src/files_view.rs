@@ -135,6 +135,13 @@ pub fn for_folder(root: &Path, window: &mut Window, cx: &mut App) -> Entity<File
     })
 }
 
+/// The folder's files show in another window that is still open.
+pub fn in_other_window(root: &Path, window: &Window, cx: &App) -> bool {
+    let views = cx.try_global::<Views<Entity<FilesView>>>();
+    let there = views.and_then(|v| v.0.get(root)).map(|v| v.read(cx).window);
+    there.is_some_and(|w| w != window.window_handle() && cx.windows().contains(&w))
+}
+
 /// Where in a file to go once it shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Spot {

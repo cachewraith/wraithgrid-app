@@ -116,6 +116,8 @@ pub struct SideChat {
     session: Option<ChatSession>,
     seed: Option<String>,
     composer: Entity<TextareaState>,
+    /// The box's grey text.
+    ask: SharedString,
     markdown: HashMap<String, Entity<TextViewState>>,
     sent_md: super::sent::SentCache,
     /// The shared cards' state: tool cards opened, Copy ticks, Claude's questions (#239).
@@ -153,17 +155,8 @@ impl SideChat {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let composer = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder(format!("Ask {cli_label} on the side…"))
-                .submit_on_enter(true)
-                .auto_grow(1, 6)
-        });
-        let sub = cx.subscribe_in(&composer, window, |this, _, e: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { shift: false, .. } = e {
-                this.submit(window, cx);
-            }
-        });
+        let ask: SharedString = format!("Ask {cli_label} on the side…").into();
+        let (composer, sub) = Self::new_box(ask.clone(), window, cx);
         window.focus(&composer.focus_handle(cx), cx);
         let mut side = SideChat {
             key,
@@ -174,6 +167,7 @@ impl SideChat {
             session: None,
             seed: (!seed.is_empty()).then_some(seed),
             composer,
+            ask,
             markdown: HashMap::new(),
             sent_md: Default::default(),
             cards: CardState::default(),
@@ -193,6 +187,36 @@ impl SideChat {
         };
         side.start(cx);
         side
+    }
+
+    fn new_box(
+        ask: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<TextareaState>, Subscription) {
+        let composer = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(ask)
+                .submit_on_enter(true)
+                .auto_grow(1, 6)
+        });
+        let sub = cx.subscribe_in(&composer, window, |this, _, e: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { shift: false, .. } = e {
+                this.submit(window, cx);
+            }
+        });
+        (composer, sub)
+    }
+
+    /// It goes on in another window (`moved.rs`).
+    pub(super) fn attach_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.composer.read(cx).value().to_string();
+        (self.composer, self._sub) = Self::new_box(self.ask.clone(), window, cx);
+        if !typed.is_empty() {
+            (self.composer).update(cx, |c, cx| c.set_value(typed, window, cx));
+        }
+        cards::attach_window(self, window, cx);
+        cx.notify();
     }
 
     /// Its CLI, as the chat's own starts but on a fresh session.
@@ -1180,6 +1204,31 @@ impl Render for SideChat {
 }
 
 impl ChatView {
+    pub(super) fn side_events(
+        side: &Entity<SideChat>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe_in(side, window, |this, _, e: &SideEvent, window, cx| match e {
+            SideEvent::Close => {
+                this.close_side(cx);
+                this.composer.update(cx, |c, cx| c.focus(window, cx));
+            }
+            SideEvent::OpenFile(target, near) => cx.emit(ChatViewEvent::OpenFile {
+                target: target.clone(),
+                near: near.clone(),
+            }),
+            SideEvent::AddToChat(text) => {
+                if let Some(q) = quote_of(text) {
+                    this.x.quotes.push(q);
+                    this.draft_changed(cx);
+                }
+                this.composer.update(cx, |c, cx| c.focus(window, cx));
+                cx.notify();
+            }
+        })
+    }
+
     /// `openSideChat`: the side chat with `question` (and the quote it asks about) sent in it;
     /// an empty question just opens it. One with an error starts again.
     pub(super) fn open_side(
@@ -1214,28 +1263,7 @@ impl ChatView {
             let logo = cards::CardHost::card_cli(self, cx);
             let side =
                 cx.new(|cx| SideChat::new(key, setup, logo, label.to_string(), seed, window, cx));
-            let sub = cx.subscribe_in(
-                &side,
-                window,
-                |this, _, e: &SideEvent, window, cx| match e {
-                    SideEvent::Close => {
-                        this.close_side(cx);
-                        this.composer.update(cx, |c, cx| c.focus(window, cx));
-                    }
-                    SideEvent::OpenFile(target, near) => cx.emit(ChatViewEvent::OpenFile {
-                        target: target.clone(),
-                        near: near.clone(),
-                    }),
-                    SideEvent::AddToChat(text) => {
-                        if let Some(q) = quote_of(text) {
-                            this.x.quotes.push(q);
-                            this.draft_changed(cx);
-                        }
-                        this.composer.update(cx, |c, cx| c.focus(window, cx));
-                        cx.notify();
-                    }
-                },
-            );
+            let sub = Self::side_events(&side, window, cx);
             self.side = Some((side, sub));
         }
         if let Some((side, _)) = &self.side {

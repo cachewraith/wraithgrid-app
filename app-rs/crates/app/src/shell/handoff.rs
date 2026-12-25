@@ -8,7 +8,6 @@ use wraithgrid_chat::compose::build_handoff;
 use wraithgrid_chat::ItemLevel;
 use wraithgrid_core::config::{ArchivedChat, Pane};
 use wraithgrid_core::ids::new_id;
-use wraithgrid_core::layout::swap_panes;
 use wraithgrid_core::types::{PaneView, HISTORY_MAX};
 
 use super::Shell;
@@ -57,7 +56,7 @@ impl Shell {
         if !to.signed_in {
             return self.chat_notice(pane_id, &format!("{} is not signed in yet.", to.name), cx);
         }
-        let chat = self.chats.get(pane_id).cloned();
+        let chat = self.chats.get(pane_id);
         if chat.as_ref().is_some_and(|v| v.read(cx).is_busy()) {
             return self.chat_notice(
                 pane_id,
@@ -108,7 +107,6 @@ impl Shell {
                 if let Some(p) = w.panes.iter_mut().find(|p| p.id == old.id) {
                     *p = fresh.clone();
                 }
-                w.layout = w.layout.as_ref().map(|l| swap_panes(l, &old.id, &fresh.id));
                 w.history.insert(
                     0,
                     ArchivedChat {
@@ -118,6 +116,8 @@ impl Shell {
                 );
                 w.history.truncate(HISTORY_MAX);
             }
+            // In whichever window it is: this one may only be passing on an answer (a bot).
+            wraithgrid_core::windows::replace_pane(c, &ws_id, &old.id, &fresh.id);
             wraithgrid_core::chats::claim_id(c, &fresh.id);
         });
         if self.focused.as_deref() == Some(pane_id) {
@@ -141,7 +141,7 @@ impl Shell {
     }
 
     fn chat_notice(&mut self, pane_id: &str, text: &str, cx: &mut Context<Self>) {
-        if let Some(v) = self.chats.get(pane_id).cloned() {
+        if let Some(v) = self.chats.get(pane_id) {
             v.update(cx, |v, cx| v.add_notice(ItemLevel::Error, text, cx));
         }
     }

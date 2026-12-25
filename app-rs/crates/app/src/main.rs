@@ -85,7 +85,7 @@ use wraithgrid_core::host::client::connect_socket;
 use wraithgrid_core::host::paths::current_host_paths;
 
 use runtime::{electron_running, pane_host, resolve_path_in_background, Router};
-use shell::Shell;
+use shell::{AppState, Shell};
 
 /// The app's id: the macOS bundle's and the Windows installer's `APP_ID`.
 const APP_ID: &str = "dev.cachewraith.wraithgrid";
@@ -175,10 +175,12 @@ fn main() {
         Theme::change(ThemeMode::Dark, None, cx);
         let mono = terminal::resolve_mono(store.get().settings.font_family.as_str(), cx);
         cx.set_global(terminal::MonoFont(mono));
-        let shell = cx.new(|cx| {
-            let mut shell = Shell::new(store, host, router, blocked);
+        let app = AppState::new(store, host, router, blocked);
+        let shell = cx.new(|_| Shell::new(app.clone(), wraithgrid_core::windows::MAIN));
+        app.join(shell.clone(), cx);
+        shell.update(cx, |shell, cx| {
             if updated {
-                shell.updated_to = Some(runtime::APP_VERSION.to_string());
+                shell.show_updated(runtime::APP_VERSION);
             }
             shell.listen_for_commands(cx);
             shell.start_bots(cx);
@@ -188,23 +190,14 @@ fn main() {
             if listen {
                 shell.listen_for_second_launch(launched, cx);
             }
-            shell
         });
         #[cfg(target_os = "macos")]
-        mac_menu::install(shell.downgrade(), cx);
+        mac_menu::install(app.lead(), cx);
         // The window may close while the app keeps running in the tray (`keepInTray`).
         cx.set_quit_mode(QuitMode::Explicit);
         cx.on_window_closed({
-            let shell = shell.clone();
-            move |cx, _| {
-                if !shell.read(cx).in_tray() {
-                    shell.update(cx, |s, cx| {
-                        s.flush();
-                        s.flush_chats(cx);
-                        s.quit_after_chats(None, cx);
-                    });
-                }
-            }
+            let app = app.clone();
+            move |cx, id| app.window_closed(id, cx)
         })
         .detach();
         // Settings → Start in tray (`startInTray`): only the icon at launch (#259).
@@ -217,14 +210,20 @@ fn main() {
     });
 }
 
-/// The window, around the shell: at launch, and again when the tray opens it.
+/// The main window, around its shell: at launch, and again when the tray opens it.
 pub fn open_main_window(shell: Entity<Shell>, cx: &mut App) {
+    open_shell_window(shell, cx).expect("open window");
+}
+
+/// A window around its shell, where it was the last time.
+pub fn open_shell_window(shell: Entity<Shell>, cx: &mut App) -> anyhow::Result<()> {
+    let (bounds, display_id) = shell.read(cx).saved_bounds(cx).unwrap_or_else(|| {
+        let middle = Bounds::centered(None, size(px(1400.), px(900.)), cx);
+        (WindowBounds::Windowed(middle), None)
+    });
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(1400.), px(900.)),
-            cx,
-        ))),
+        window_bounds: Some(bounds),
+        display_id,
         titlebar: Some(TitlebarOptions {
             title: Some("Wraithgrid".into()),
             appears_transparent: true,
@@ -253,9 +252,9 @@ pub fn open_main_window(shell: Entity<Shell>, cx: &mut App) {
                 .is_err()
         });
         shell
-    })
-    .expect("open window");
+    })?;
     cx.activate(true);
+    Ok(())
 }
 
 /// `wraithgrid <command>`: talks to the host and exits, without opening a window.

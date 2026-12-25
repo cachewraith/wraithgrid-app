@@ -5,7 +5,7 @@
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_kit::*;
 
-use crate::shell::Shell;
+use crate::shell::Lead;
 
 gpui_kit::actions!(
     wraithgrid,
@@ -61,7 +61,7 @@ fn key_bindings() -> Vec<KeyBinding> {
 }
 
 /// Sets the menu bar and what its items do. The keys are bound first: the menu shows them.
-pub fn install(shell: WeakEntity<Shell>, cx: &mut App) {
+pub fn install(shell: Lead, cx: &mut App) {
     cx.bind_keys(key_bindings());
     cx.on_action(|_: &AboutApp, _| crate::mac_window::show_about_panel());
     cx.on_action(|_: &HideApp, cx| cx.hide());
@@ -73,7 +73,9 @@ pub fn install(shell: WeakEntity<Shell>, cx: &mut App) {
     cx.on_action(move |_: &QuitApp, cx| {
         let shell = shell.clone();
         cx.defer(move |cx| {
-            let _ = shell.update(cx, |s, cx| s.request_quit(cx));
+            if let Some(shell) = shell.upgrade() {
+                shell.update(cx, |s, cx| s.request_quit(cx));
+            }
         });
     });
     cx.set_menus(menus());

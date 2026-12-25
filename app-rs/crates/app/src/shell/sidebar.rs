@@ -136,6 +136,7 @@ struct Picker {
 #[derive(Clone)]
 pub(super) enum Act {
     NewChat(String),
+    NewWindow(String),
     Preview(String),
     /// Run a project action (project, action) in a new terminal (#226).
     RunAction(String, String),
@@ -1403,10 +1404,7 @@ impl Shell {
         let account = id.and_then(|id| c.account(id)).cloned();
         let left = wraithgrid_core::prefs::text(&c.settings.prefs, "usageShows") == "left";
         let now = wraithgrid_usage::now_ms();
-        let lim = account
-            .as_ref()
-            .and_then(|a| self.limits.get(&a.id))
-            .copied();
+        let lim = account.as_ref().and_then(|a| self.limits.get(&a.id));
         let five = wraithgrid_usage::model::live_window(lim.and_then(|l| l.five_hour), now);
         let week = wraithgrid_usage::model::live_window(lim.and_then(|l| l.seven_day), now);
         let at = c.settings.auto_switch_at;
@@ -1417,8 +1415,15 @@ impl Shell {
             .and_then(|a| {
                 let accounts = self.usage_accounts();
                 let from = accounts.iter().find(|u| u.id == a.id)?.clone();
-                wraithgrid_usage::next_account_in(&accounts, &from, &self.limits, now, at, order)
-                    .map(|n| n.name.clone())
+                wraithgrid_usage::next_account_in(
+                    &accounts,
+                    &from,
+                    &self.limits.read(),
+                    now,
+                    at,
+                    order,
+                )
+                .map(|n| n.name.clone())
             });
         let reports = account
             .as_ref()
@@ -2202,10 +2207,7 @@ impl Shell {
             .as_ref()
             .map_or("No account".to_string(), |a| a.name.clone());
         // Its plan when known ("Pro · new chats"), else how many accounts there are.
-        let plan = current
-            .as_ref()
-            .and_then(|a| self.plans.get(&a.id))
-            .cloned();
+        let plan = current.as_ref().and_then(|a| self.plans.get(&a.id));
         let sub = if c.accounts.is_empty() {
             "Add one to start".to_string()
         } else if current.as_ref().is_some_and(|a| !a.signed_in) {
@@ -2330,8 +2332,8 @@ impl Shell {
     /// over the account footer, never a coloured button.
     fn side_update(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let p = pal(cx);
-        let updated = self.updated_to.clone();
-        let (label, run) = match (&updated, &self.update) {
+        let updated = self.updated_to.read().clone();
+        let (label, run) = match (&updated, &*self.update.read()) {
             (Some(v), _) => (format!("Updated to {v} · See what’s new"), false),
             (None, super::UpdateState::Available(r)) => {
                 (format!("Update available: {}", r.version), false)
@@ -2364,7 +2366,7 @@ impl Shell {
                             if run {
                                 this.run_update(cx);
                             } else {
-                                this.updated_to = None;
+                                this.updated_to.set(None);
                                 this.show_updates(window, cx);
                             }
                         })),
@@ -2381,7 +2383,7 @@ impl Shell {
                             .hover(|s| s.text_color(p.tx))
                             .child("×")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.updated_to = None;
+                                this.updated_to.set(None);
                                 cx.notify();
                             })),
                     )
@@ -2437,6 +2439,10 @@ impl Shell {
         let g = |g: Glyph| glyph(g, 14., p.mu, p.panel);
         let mut items =
             vec![MenuItem::new("New chat", Act::NewChat(ws.into())).icon(g(Glyph::Compose))];
+        items.push(MenuItem::new(
+            "Open in new window",
+            Act::NewWindow(ws.into()),
+        ));
         if !w.team.is_empty() {
             items.push(if team_pane_ids(&w.team, &w.panes).is_empty() {
                 MenuItem::new("Start team", Act::StartTeam(ws.into())).icon(g(Glyph::Play))
@@ -2766,6 +2772,10 @@ impl Shell {
             Act::RunAction(ws, id) => self.run_project_action(&ws, &id, window, cx),
             Act::StartTeam(ws) => self.start_team(ws, None, false, window, cx),
             Act::StopTeam(ws) => self.stop_team(ws, false, window, cx),
+            Act::NewWindow(ws) => {
+                let what = super::windows::Carry::Project(ws);
+                self.open_in_new_window(what, None, window, cx)
+            }
             Act::Rename(ws) => self.start_rename(ws, window, cx),
             Act::Icon(ws) => self.open_icon_picker(ws, window, cx),
             Act::RunOn(ws, machine) => self.update(cx, |c| {

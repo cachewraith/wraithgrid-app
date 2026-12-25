@@ -63,13 +63,14 @@ impl Shell {
     pub(super) fn apply_preset(&mut self, p: Preset, cx: &mut Context<Self>) {
         self.update(cx, |c| {
             let id = c.active_workspace.clone();
+            let away = wraithgrid_core::windows::elsewhere_all(c);
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == id) {
                 let mut order = pane_ids(w.layout.as_ref());
                 let hidden: Vec<String> = w
                     .panes
                     .iter()
                     .map(|p| p.id.clone())
-                    .filter(|p| !order.contains(p))
+                    .filter(|p| !order.contains(p) && !away.contains(p))
                     .collect();
                 order.extend(hidden);
                 w.layout = Some(build_preset(p, &order, || new_id("s")));
@@ -95,13 +96,14 @@ impl Shell {
     fn show_all_panes(&mut self, cx: &mut Context<Self>) {
         self.update(cx, |c| {
             let id = c.active_workspace.clone();
+            let away = wraithgrid_core::windows::elsewhere_all(c);
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == id) {
                 let mut order = pane_ids(w.layout.as_ref());
                 let hidden: Vec<String> = w
                     .panes
                     .iter()
                     .map(|p| p.id.clone())
-                    .filter(|p| !order.contains(p))
+                    .filter(|p| !order.contains(p) && !away.contains(p))
                     .collect();
                 order.extend(hidden);
                 w.layout = auto_grid(&order);
@@ -324,7 +326,7 @@ impl Shell {
                     })
                     .into_any_element()
             }));
-            let hidden = n.saturating_sub(pane_ids(shown_tree.as_ref()).len());
+            let hidden = self.not_shown(pane_ids(shown_tree.as_ref()).len());
             left.extend(self.hidden_chip(hidden, cx));
             left.extend(self.git_button(window, cx));
             left.extend(self.actions_button(false, window, cx));
@@ -391,6 +393,14 @@ impl Shell {
                 this.open_project_page(id.clone(), window, cx)
             }))
             .into_any_element()
+    }
+
+    /// How many of the project's panes no window shows, `shown` being on screen here.
+    pub(super) fn not_shown(&self, shown: usize) -> usize {
+        let away = wraithgrid_core::windows::elsewhere_all(self.config());
+        let panes = &self.config().active().panes;
+        let mine = panes.iter().filter(|p| !away.contains(&p.id)).count();
+        mine.saturating_sub(shown)
     }
 
     /// `HiddenChip`: panes left out of the layout, one click from coming back.
