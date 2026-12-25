@@ -57,6 +57,16 @@ pub fn agent_args(spec: &SpawnSpec) -> Vec<String> {
 }
 
 pub fn resolve_spawn(spec: &SpawnSpec, ctx: &ResolveContext) -> Result<SpawnRequest, String> {
+    resolve_spawn_with(spec, ctx, &[])
+}
+
+/// The same with `first` ahead of an agent's own arguments (the agent tools', #281): ahead of
+/// codex's subcommand, and out of sight of `with_resume_args`, which reads a `-c` as claude's.
+pub fn resolve_spawn_with(
+    spec: &SpawnSpec,
+    ctx: &ResolveContext,
+    first: &[String],
+) -> Result<SpawnRequest, String> {
     let home = ctx.home.to_string_lossy().into_owned();
     let cwd = resolve_user_path(&spec.cwd, ctx.home);
     match std::fs::metadata(&cwd) {
@@ -88,7 +98,10 @@ pub fn resolve_spawn(spec: &SpawnSpec, ctx: &ResolveContext) -> Result<SpawnRequ
                 .map_or("", |(_, p)| p)
         };
         let state = cli_state(spec.cli, set_path, env_get, ctx.os, ctx.home);
-        (state.program(spec.cli)?, agent_args(spec))
+        (
+            state.program(spec.cli)?,
+            first.iter().cloned().chain(agent_args(spec)).collect(),
+        )
     };
 
     let (file, args) = spawn_command_for(

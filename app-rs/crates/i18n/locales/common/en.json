@@ -1,0 +1,13 @@
+{
+  "Cancel": "Button: closes a question or dialog without doing it",
+  "Continue": "Button: yes, go on (the confirmation when switching account)",
+  "Open": "Button (verb): opens the settings page a search result is on",
+  "Search": "Title of the search results in Settings",
+  "Settings": "The Settings screen's name",
+  "Browse…": "Button beside a path box: opens the system's file chooser",
+  "Try again": "Button after a failed download",
+  "Clear": "Small button: empties the search box",
+  "Accounts": "Page name and list name: the agent CLI accounts (Claude, Codex…)",
+  "Sign in": "Link-like label on an account that isn't signed in; choosing it opens the sign-in",
+  "System": "The computer's own setting (language, clock); also the page group with updates and data"
+}

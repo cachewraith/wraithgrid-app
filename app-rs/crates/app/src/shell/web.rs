@@ -95,10 +95,11 @@ fn token_err(e: wraithgrid_cloud::ApiError) -> String {
 
 impl Shell {
     /// Starts web access: the socket's events and the tick (open chats, state, saving).
-    pub(super) fn start_web(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_web(&mut self, cx: &mut Context<Self>) {
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<(u64, SocketEvent)>();
-        self.web.events = Some(tx);
-        cx.spawn_in(window, async move |this, cx| {
+        self.web.write().events = Some(tx);
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             while let Some((gen, e)) = rx.next().await {
                 if this
                     .update_in(cx, |this, window, cx| {
@@ -106,23 +107,21 @@ impl Shell {
                     })
                     .is_err()
                 {
-                    break;
+                    // No window (the tray): off until there is one again; the tick connects.
+                    let _ = this.update(cx, |this, _| this.web_rest());
                 }
             }
         })
         .detach();
-        cx.spawn_in(window, async move |this, cx| loop {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| loop {
             cx.background_executor().timer(TICK).await;
-            if this
-                .update_in(cx, |this, window, cx| this.web_tick(window, cx))
-                .is_err()
-            {
-                break;
-            }
+            let _ = this.update_in(cx, |this, window, cx| this.web_tick(window, cx));
         })
         .detach();
         // Idle browsers unpaired after Settings' days: a minute in, then daily.
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             cx.background_executor()
                 .timer(Duration::from_secs(60))
                 .await;
@@ -141,15 +140,21 @@ impl Shell {
         .detach();
     }
 
+    /// Drops the connection; what still comes from it is ignored.
+    fn web_rest(&mut self) {
+        self.web_drop_socket();
+        self.web.write().gen += 1;
+    }
+
     fn web_save_soon(&mut self) {
-        if self.web.save_at.is_none() {
-            self.web.save_at = Some(Instant::now() + SAVE_AFTER);
+        if self.web.read().save_at.is_none() {
+            self.web.write().save_at = Some(Instant::now() + SAVE_AFTER);
         }
     }
 
     /// Settings → Web access and the request dialog read this.
     fn web_status(&mut self, cx: &mut Context<Self>) {
-        let w = &self.web;
+        let w = self.web.read();
         let asking = w.request.as_ref().map(|r| r.pairing.as_str());
         let status = WebStatus {
             signed_in: self.cloud.signed_in(),
@@ -178,6 +183,7 @@ impl Shell {
                 })
                 .collect(),
         };
+        drop(w);
         cx.set_global(status);
         if let Some(s) = &self.settings_view {
             s.update(cx, |_, cx| cx.notify());
@@ -188,78 +194,87 @@ impl Shell {
     /// Every tick: connect when wanted, push state and chat changes, save.
     fn web_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let signed_in = self.cloud.signed_in();
-        if !self.web.loaded && signed_in {
-            self.web.saved = Saved::load();
-            self.web.loaded = true;
+        if !self.web.read().loaded && signed_in {
+            self.web.write().saved = Saved::load();
+            self.web.write().loaded = true;
             self.web_status(cx);
         }
-        if self.web.loaded && !signed_in {
+        if self.web.read().loaded && !signed_in {
             // Signed out: the pairings belonged to that session.
             self.web_drop_socket();
             Saved::forget_file();
-            self.web = Web {
-                events: self.web.events.take(),
+            let events = self.web.write().events.take();
+            self.web.set(Web {
+                events,
                 ..Web::default()
-            };
+            });
             self.web_status(cx);
             return;
         }
-        let wanted =
-            signed_in && self.web.loaded && self.web.saved.enabled && self.blocked.is_none();
+        let wanted = signed_in
+            && self.web.read().loaded
+            && self.web.read().saved.enabled
+            && self.blocked.is_none();
         if wanted
-            && self.web.socket.is_none()
-            && !self.web.connecting
-            && self.web.next_try.is_none_or(|t| Instant::now() >= t)
+            && self.web.read().socket.is_none()
+            && !self.web.read().connecting
+            && self.web.read().next_try.is_none_or(|t| Instant::now() >= t)
         {
             self.web_connect(cx);
         }
-        if !wanted && self.web.socket.is_some() {
+        if !wanted && self.web.read().socket.is_some() {
             self.web_drop_socket();
             self.web_status(cx);
         }
-        if let Some(r) = &self.web.request {
-            if r.at.elapsed() >= REQUEST_FOR {
-                self.web_answer_request(false, cx);
-            }
+        let late =
+            (self.web.read().request.as_ref()).is_some_and(|r| r.at.elapsed() >= REQUEST_FOR);
+        if late {
+            self.web_answer_request(false, cx);
         }
-        if self.web.socket.is_some() && !self.web.synced.is_empty() {
-            if self.web.state_at.is_none_or(|t| t.elapsed() >= STATE_EVERY) {
-                self.web.state_at = Some(Instant::now());
+        if self.web.read().socket.is_some() && !self.web.read().synced.is_empty() {
+            if self
+                .web
+                .read()
+                .state_at
+                .is_none_or(|t| t.elapsed() >= STATE_EVERY)
+            {
+                self.web.write().state_at = Some(Instant::now());
                 self.web_push_state(cx);
             }
             self.web_push_chats(window, cx);
         }
         // The link's countdown in Settings.
-        if self.web.link.is_some() {
+        if self.web.read().link.is_some() {
             if let Some(s) = &self.settings_view {
                 s.update(cx, |_, cx| cx.notify());
             }
         }
-        if self.web.save_at.is_some_and(|t| Instant::now() >= t) {
-            self.web.save_at = None;
-            self.web.saved.save();
+        if self.web.read().save_at.is_some_and(|t| Instant::now() >= t) {
+            self.web.write().save_at = None;
+            self.web.write().saved.save();
         }
     }
 
     fn web_drop_socket(&mut self) {
-        self.web.socket = None;
-        self.web.connecting = false;
-        self.web.online.clear();
-        self.web.synced.clear();
-        self.web.open.clear();
-        self.web.last_state.clear();
+        self.web.write().socket = None;
+        self.web.write().connecting = false;
+        self.web.write().online.clear();
+        self.web.write().synced.clear();
+        self.web.write().open.clear();
+        self.web.write().last_state.clear();
     }
 
     /// A ticket for the relay socket, then the socket.
     fn web_connect(&mut self, cx: &mut Context<Self>) {
-        let Some(tx) = self.web.events.clone() else {
+        let Some(tx) = self.web.read().events.clone() else {
             return;
         };
-        self.web.connecting = true;
-        self.web.gen += 1;
-        let gen = self.web.gen;
+        self.web.write().connecting = true;
+        self.web.write().gen += 1;
+        let gen = self.web.read().gen;
         let cloud = self.cloud.clone();
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             let url = cx
                 .background_spawn(async move {
                     let token = cloud.token().ok_or("Not signed in.")?;
@@ -272,16 +287,17 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.web.gen != gen {
+                if this.web.read().gen != gen {
                     return;
                 }
                 match url {
-                    Ok(url) => this.web.socket = Some(connect(url, gen, tx)),
+                    Ok(url) => this.web.write().socket = Some(connect(url, gen, tx)),
                     Err(e) => {
-                        this.web.connecting = false;
-                        this.web.error = Some(e);
-                        this.web.next_try = Some(Instant::now() + backoff(this.web.retry));
-                        this.web.retry += 1;
+                        this.web.write().connecting = false;
+                        this.web.write().error = Some(e);
+                        let retry = this.web.read().retry;
+                        this.web.write().next_try = Some(Instant::now() + backoff(retry));
+                        this.web.write().retry += 1;
                         this.web_status(cx);
                     }
                 }
@@ -297,21 +313,22 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if gen != self.web.gen {
+        if gen != self.web.read().gen {
             return;
         }
         match e {
             SocketEvent::Open => {
-                self.web.connecting = false;
+                self.web.write().connecting = false;
                 self.web_send_raw(ClientFrame::hello().to_json());
             }
             SocketEvent::Closed(error) => {
                 self.web_drop_socket();
                 if error.is_some() {
-                    self.web.error = error;
+                    self.web.write().error = error;
                 }
-                self.web.next_try = Some(Instant::now() + backoff(self.web.retry));
-                self.web.retry += 1;
+                let retry = self.web.read().retry;
+                self.web.write().next_try = Some(Instant::now() + backoff(retry));
+                self.web.write().retry += 1;
             }
             SocketEvent::Frame(text) => {
                 if let Some(f) = ServerFrame::parse(&text) {
@@ -323,7 +340,7 @@ impl Shell {
     }
 
     fn web_send_raw(&mut self, text: String) {
-        if let Some(s) = &self.web.socket {
+        if let Some(s) = &self.web.read().socket {
             let _ = s.tx.send(text);
         }
     }
@@ -331,47 +348,45 @@ impl Shell {
     fn web_frame(&mut self, f: ServerFrame, window: &mut Window, cx: &mut Context<Self>) {
         match f {
             ServerFrame::Welcome(_) => {
-                self.web.retry = 0;
-                self.web.error = None;
+                self.web.write().retry = 0;
+                self.web.write().error = None;
                 self.web_sync_pairings(cx);
             }
             ServerFrame::Presence(p) => {
-                let known = self.web.saved.pairings.get(&p.pairing);
-                if p.online && known.is_some_and(|k| k.phone_key.is_none()) {
+                let unclaimed = (self.web.read().saved.pairings.get(&p.pairing))
+                    .is_some_and(|k| k.phone_key.is_none());
+                if p.online && unclaimed {
                     self.web_sync_pairings(cx);
                 }
-                if p.online || self.web.online.contains(&p.pairing) {
-                    if let Some(k) = self.web.saved.pairings.get_mut(&p.pairing) {
-                        k.seen_at = Some(messages::now_ms());
+                if p.online || self.web.read().online.contains(&p.pairing) {
+                    let known = (self.web.write().saved.pairings.get_mut(&p.pairing))
+                        .map(|k| k.seen_at = Some(messages::now_ms()));
+                    if known.is_some() {
                         self.web_save_soon();
                     }
                 }
                 if p.online {
-                    self.web.online.insert(p.pairing);
+                    self.web.write().online.insert(p.pairing);
                 } else {
-                    self.web.online.remove(&p.pairing);
-                    self.web.synced.remove(&p.pairing);
-                    self.web.open.retain(|(pr, _), _| pr != &p.pairing);
-                    self.web.uploads.remove(&p.pairing);
+                    self.web.write().online.remove(&p.pairing);
+                    self.web.write().synced.remove(&p.pairing);
+                    self.web.write().open.retain(|(pr, _), _| pr != &p.pairing);
+                    self.web.write().uploads.remove(&p.pairing);
                 }
             }
             ServerFrame::PairingRequest(r) => self.web_pairing_request(r, cx),
             ServerFrame::PairingClaimed(c) => {
-                if let Some(p) = self.web.saved.pairings.get_mut(&c.pairing) {
+                let web = &mut *self.web.write();
+                if let Some(p) = web.saved.pairings.get_mut(&c.pairing) {
                     p.phone_key = Some(c.phone_key);
                     p.phone_name = Some(c.phone_name);
-                    self.web.online.insert(c.pairing.clone());
-                    self.web.channels.remove(&c.pairing);
-                    if self
-                        .web
-                        .link
-                        .as_ref()
-                        .is_some_and(|(id, ..)| *id == c.pairing)
-                    {
-                        self.web.link = None;
-                        self.web.claimed = p.phone_name.clone();
+                    web.online.insert(c.pairing.clone());
+                    web.channels.remove(&c.pairing);
+                    if (web.link.as_ref()).is_some_and(|(id, ..)| *id == c.pairing) {
+                        web.link = None;
+                        web.claimed = p.phone_name.clone();
                     }
-                    self.web.saved.save();
+                    web.saved.save();
                 }
             }
             ServerFrame::PairingRevoked(r) => self.web_forget(&r.pairing),
@@ -381,7 +396,7 @@ impl Shell {
                 if e.code == wraithgrid_relay::server::RelayErrorCode::PeerOffline =>
             {
                 if let Some(wraithgrid_relay::server::ErrorRef::Ref(r)) = e.reference {
-                    self.web.online.remove(&r);
+                    self.web.write().online.remove(&r);
                 }
             }
             _ => {}
@@ -389,27 +404,35 @@ impl Shell {
     }
 
     fn web_forget(&mut self, pairing: &str) {
-        if let Some(p) = self.web.saved.pairings.remove(pairing) {
-            if p.phone_name.is_some() && p.phone_name == self.web.claimed {
-                self.web.claimed = None;
+        let gone = self.web.write().saved.pairings.remove(pairing);
+        if let Some(p) = gone {
+            if p.phone_name.is_some() && p.phone_name == self.web.read().claimed {
+                self.web.write().claimed = None;
             }
         }
-        self.web.channels.remove(pairing);
-        self.web.incoming.remove(pairing);
-        self.web.online.remove(pairing);
-        self.web.synced.remove(pairing);
-        self.web.open.retain(|(p, _), _| p != pairing);
-        if self.web.link.as_ref().is_some_and(|(id, ..)| id == pairing) {
-            self.web.link = None;
+        self.web.write().channels.remove(pairing);
+        self.web.write().incoming.remove(pairing);
+        self.web.write().online.remove(pairing);
+        self.web.write().synced.remove(pairing);
+        self.web.write().open.retain(|(p, _), _| p != pairing);
+        if self
+            .web
+            .read()
+            .link
+            .as_ref()
+            .is_some_and(|(id, ..)| id == pairing)
+        {
+            self.web.write().link = None;
         }
-        self.web.saved.save();
+        self.web.write().saved.save();
     }
 
     /// `GET /v1/relay/pairings`: pairings the server no longer has go; one claimed while this
     /// computer was away gets its browser's key.
     fn web_sync_pairings(&mut self, cx: &mut Context<Self>) {
         let cloud = self.cloud.clone();
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             let list = cx
                 .background_spawn(async move {
                     let token = cloud.token().ok_or_else(|| "Not signed in.".to_string())?;
@@ -428,6 +451,7 @@ impl Shell {
                     .collect();
                 let gone: Vec<String> = this
                     .web
+                    .read()
                     .saved
                     .pairings
                     .keys()
@@ -438,14 +462,14 @@ impl Shell {
                     this.web_forget(&id);
                 }
                 for (id, p) in &there {
-                    if let Some(s) = this.web.saved.pairings.get_mut(id) {
+                    if let Some(s) = this.web.write().saved.pairings.get_mut(id) {
                         if s.phone_key.is_none() && p.phone_key.is_some() {
                             s.phone_key = p.phone_key.clone();
                             s.phone_name = p.phone_name.clone();
                         }
                     }
                 }
-                this.web.saved.save();
+                this.web.write().saved.save();
                 this.web_status(cx);
             });
         })
@@ -459,20 +483,20 @@ impl Shell {
         r: wraithgrid_relay::server::PairingRequest,
         cx: &mut Context<Self>,
     ) {
-        if !self.web.saved.enabled
-            || self.web.saved.pairings.contains_key(&r.pairing)
+        if !self.web.read().saved.enabled
+            || self.web.read().saved.pairings.contains_key(&r.pairing)
             || r.phone_key.len() != 43
         {
             return;
         }
-        if self.web.request.is_some() {
+        if self.web.read().request.is_some() {
             self.web_answer_request(false, cx);
         }
         let Ok(keys) = crypto::new_key_pair() else {
             return;
         };
         let code = crypto::pairing_code(&r.pairing, &keys.public_key, &r.phone_key);
-        self.web.saved.pairings.insert(
+        self.web.write().saved.pairings.insert(
             r.pairing.clone(),
             SavedPairing {
                 secret_key: keys.secret_key,
@@ -487,8 +511,8 @@ impl Shell {
                 seen_at: None,
             },
         );
-        self.web.saved.device_name = Some(r.device_name.clone());
-        self.web.saved.save();
+        self.web.write().saved.device_name = Some(r.device_name.clone());
+        self.web.write().saved.save();
         // Shown once the server has this computer's key (then both screens show the code).
         let request = WebRequest {
             pairing: r.pairing.clone(),
@@ -497,7 +521,8 @@ impl Shell {
             at: Instant::now(),
         };
         let (cloud, id, key) = (self.cloud.clone(), r.pairing, keys.public_key);
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             let sent = cx
                 .background_spawn(async move {
                     let token = cloud.token().ok_or_else(|| "Not signed in.".to_string())?;
@@ -509,10 +534,10 @@ impl Shell {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 match sent {
-                    Ok(()) => this.web.request = Some(request),
+                    Ok(()) => this.web.write().request = Some(request),
                     Err(e) => {
                         this.web_forget(&request.pairing);
-                        this.web.error = Some(e);
+                        this.web.write().error = Some(e);
                     }
                 }
                 this.web_status(cx);
@@ -523,11 +548,12 @@ impl Shell {
 
     /// The user's answer to the browser that asked: trusted only once the server took Allow.
     fn web_answer_request(&mut self, allow: bool, cx: &mut Context<Self>) {
-        let Some(r) = self.web.request.take() else {
+        let Some(r) = self.web.write().request.take() else {
             return;
         };
         let (cloud, id) = (self.cloud.clone(), r.pairing);
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             let answered = {
                 let id = id.clone();
                 cx.background_spawn(async move {
@@ -542,15 +568,15 @@ impl Shell {
             let _ = this.update(cx, |this, cx| {
                 match (allow, answered) {
                     (true, Ok(())) => {
-                        if let Some(p) = this.web.saved.pairings.get_mut(&id) {
+                        if let Some(p) = this.web.write().saved.pairings.get_mut(&id) {
                             p.confirmed = true;
                         }
-                        this.web.online.insert(id);
-                        this.web.saved.save();
+                        this.web.write().online.insert(id);
+                        this.web.write().saved.save();
                     }
                     (_, r) => {
                         if let Err(e) = r {
-                            this.web.error = Some(e);
+                            this.web.write().error = Some(e);
                         }
                         this.web_forget(&id);
                     }
@@ -567,24 +593,25 @@ impl Shell {
         match a {
             WebAction::Pair => self.web_pair(cx),
             WebAction::CancelLink => {
-                self.web.claimed = None;
-                if let Some((id, ..)) = self.web.link.take() {
+                self.web.write().claimed = None;
+                let link = self.web.write().link.take();
+                if let Some((id, ..)) = link {
                     self.web_unpair(id, cx);
                 }
             }
             WebAction::Unpair(id) => self.web_unpair(id, cx),
             WebAction::Enable(on) => {
-                self.web.saved.enabled = on;
-                self.web.saved.save();
+                self.web.write().saved.enabled = on;
+                self.web.write().saved.save();
                 if !on {
                     self.web_drop_socket();
                 }
             }
             // Browsers learn it with the next state and each open chat's items (`setApprovals`).
             WebAction::Approvals(a) => {
-                self.web.saved.set_approvals(a);
-                self.web.saved.save();
-                self.web.state_at = None;
+                self.web.write().saved.set_approvals(a);
+                self.web.write().saved.save();
+                self.web.write().state_at = None;
             }
             WebAction::Answer(allow) => self.web_answer_request(allow, cx),
         }
@@ -593,13 +620,14 @@ impl Shell {
 
     /// `pair()`: a pending pairing on the server, a key pair, and the link to open in a browser.
     fn web_pair(&mut self, cx: &mut Context<Self>) {
-        if self.web.pairing {
+        if self.web.read().pairing {
             return;
         }
-        self.web.pairing = true;
-        self.web.error = None;
+        self.web.write().pairing = true;
+        self.web.write().error = None;
         let cloud = self.cloud.clone();
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             let made = cx
                 .background_spawn(async move {
                     let token = cloud.token().ok_or_else(|| "Not signed in.".to_string())?;
@@ -610,9 +638,9 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.web.pairing = false;
+                this.web.write().pairing = false;
                 match made {
-                    Err(e) => this.web.error = Some(e),
+                    Err(e) => this.web.write().error = Some(e),
                     Ok((r, server)) => {
                         let Ok(keys) = crypto::new_key_pair() else {
                             return;
@@ -620,6 +648,7 @@ impl Shell {
                         // Unclaimed links before this one go.
                         let stale: Vec<String> = this
                             .web
+                            .read()
                             .saved
                             .pairings
                             .iter()
@@ -627,7 +656,7 @@ impl Shell {
                             .map(|(id, _)| id.clone())
                             .collect();
                         for id in stale {
-                            this.web.saved.pairings.remove(&id);
+                            this.web.write().saved.pairings.remove(&id);
                         }
                         let id = r.pairing.id.clone();
                         let link = PairingLink {
@@ -638,7 +667,7 @@ impl Shell {
                             desktop_key: keys.public_key.clone(),
                             device_name: r.pairing.device_name.clone(),
                         };
-                        this.web.saved.pairings.insert(
+                        this.web.write().saved.pairings.insert(
                             id.clone(),
                             SavedPairing {
                                 secret_key: keys.secret_key,
@@ -654,14 +683,14 @@ impl Shell {
                                 seen_at: None,
                             },
                         );
-                        this.web.saved.device_name = Some(r.pairing.device_name.clone());
-                        this.web.saved.save();
+                        this.web.write().saved.device_name = Some(r.pairing.device_name.clone());
+                        this.web.write().saved.save();
                         let url = messages::pairing_link_url(&app_url(), &link);
                         let until = chrono::DateTime::parse_from_rfc3339(&r.pairing.expires_at)
                             .ok()
                             .map(|t| t.timestamp_millis());
-                        this.web.link = Some((id, url, until));
-                        this.web.claimed = None;
+                        this.web.write().link = Some((id, url, until));
+                        this.web.write().claimed = None;
                     }
                 }
                 this.web_status(cx);
@@ -684,17 +713,18 @@ impl Shell {
 
     /// Browsers not seen for Settings' days (`unpairIdleDays`, 0: never) are unpaired.
     fn web_idle_unpair(&mut self, cx: &mut Context<Self>) {
-        if self.web.socket.is_none() {
+        if self.web.read().socket.is_none() {
             return;
         }
         let days = wraithgrid_core::prefs::number(&self.config().settings.prefs, "unpairIdleDays");
         let now = messages::now_ms();
-        for id in self.web.online.clone() {
-            if let Some(p) = self.web.saved.pairings.get_mut(&id) {
+        let online = self.web.read().online.clone();
+        for id in online {
+            if let Some(p) = self.web.write().saved.pairings.get_mut(&id) {
                 p.seen_at = Some(now);
             }
         }
-        for p in self.web.saved.pairings.values_mut() {
+        for p in self.web.write().saved.pairings.values_mut() {
             if p.confirmed && p.seen_at.is_none() {
                 p.seen_at = Some(now);
             }
@@ -702,12 +732,13 @@ impl Shell {
         if days > 0 {
             let old: Vec<String> = self
                 .web
+                .read()
                 .saved
                 .pairings
                 .iter()
                 .filter(|(id, p)| {
                     p.confirmed
-                        && !self.web.online.contains(*id)
+                        && !self.web.read().online.contains(*id)
                         && now - p.seen_at.unwrap_or(now) > days * 86_400_000
                 })
                 .map(|(id, _)| id.clone())
@@ -716,14 +747,14 @@ impl Shell {
                 self.web_unpair(id, cx);
             }
         }
-        self.web.saved.save();
+        self.web.write().saved.save();
     }
 
     fn web_channel(&mut self, pairing: &str) -> Option<Channel> {
-        if let Some(c) = self.web.channels.get(pairing) {
+        if let Some(c) = self.web.read().channels.get(pairing) {
             return Some(c.clone());
         }
-        let p = self.web.saved.pairings.get(pairing)?;
+        let p = self.web.read().saved.pairings.get(pairing)?.clone();
         let c = crypto::channel(
             Role::Desktop,
             &p.secret_key,
@@ -731,7 +762,10 @@ impl Shell {
             pairing,
         )
         .ok()?;
-        self.web.channels.insert(pairing.to_string(), c.clone());
+        self.web
+            .write()
+            .channels
+            .insert(pairing.to_string(), c.clone());
         Some(c)
     }
 
@@ -739,6 +773,7 @@ impl Shell {
     fn web_send(&mut self, pairing: &str, m: &ToWeb) {
         if !self
             .web
+            .read()
             .saved
             .pairings
             .get(pairing)
@@ -749,16 +784,19 @@ impl Shell {
         let Some(ch) = self.web_channel(pairing) else {
             return;
         };
-        let Some(p) = self.web.saved.pairings.get_mut(pairing) else {
-            return;
+        let frame = {
+            let web = &mut *self.web.write();
+            let Some(p) = web.saved.pairings.get_mut(pairing) else {
+                return;
+            };
+            let mut out = Counter::new(p.out);
+            let Ok(payload) = messages::encode(&ch, &mut out, m, messages::now_ms()) else {
+                return;
+            };
+            p.out = out.last;
+            web.seq += 1;
+            ClientFrame::data(pairing, web.seq, payload).to_json()
         };
-        let mut out = Counter::new(p.out);
-        let Ok(payload) = messages::encode(&ch, &mut out, m, messages::now_ms()) else {
-            return;
-        };
-        p.out = out.last;
-        self.web.seq += 1;
-        let frame = ClientFrame::data(pairing, self.web.seq, payload).to_json();
         self.web_send_raw(frame);
         self.web_save_soon();
     }
@@ -787,37 +825,47 @@ impl Shell {
             return;
         };
         let now = messages::now_ms();
-        let counter = self
-            .web
-            .incoming
-            .entry(pairing.to_string())
-            .or_insert_with(|| Counter::new(0));
-        let Some(msg) = messages::decode::<ToDesktop>(&ch, counter, payload, now) else {
+        let msg = {
+            let mut web = self.web.write();
+            let counter = (web.incoming)
+                .entry(pairing.to_string())
+                .or_insert_with(|| Counter::new(0));
+            messages::decode::<ToDesktop>(&ch, counter, payload, now)
+        };
+        let Some(msg) = msg else {
             return;
         };
-        self.web.online.insert(pairing.to_string());
-        if let Some(p) = self.web.saved.pairings.get_mut(pairing) {
+        self.web.write().online.insert(pairing.to_string());
+        if let Some(p) = self.web.write().saved.pairings.get_mut(pairing) {
             p.seen_at = Some(now);
         }
         self.web_save_soon();
         let confirmed = self
             .web
+            .read()
             .saved
             .pairings
             .get(pairing)
             .is_some_and(|p| p.confirmed && p.phone_key.is_some());
         // A link's browser confirms with the code it was shown, before anything else.
         if let ToDesktop::PairConfirm(c) = &msg {
-            if let Some(p) = self.web.saved.pairings.get_mut(pairing) {
-                if p.code.as_deref() == Some(c.code.as_str())
-                    && p.phone_key.as_deref() == Some(c.phone_key.as_str())
-                {
+            let fits = {
+                let saved = &mut self.web.write().saved;
+                let asked = (saved.pairings.get_mut(pairing)).filter(|p| {
+                    p.code.as_deref() == Some(c.code.as_str())
+                        && p.phone_key.as_deref() == Some(c.phone_key.as_str())
+                });
+                let fits = asked.is_some();
+                if let Some(p) = asked {
                     p.confirmed = true;
                     p.code = None;
                     p.phone_name = Some(c.phone_name.clone());
-                    self.web.saved.save();
-                    self.web_status(cx);
+                    saved.save();
                 }
+                fits
+            };
+            if fits {
+                self.web_status(cx);
             }
             return;
         }
@@ -827,13 +875,16 @@ impl Shell {
         match msg {
             ToDesktop::PairConfirm(_) => {}
             ToDesktop::Sync(_) => {
-                self.web.synced.insert(pairing.to_string());
-                self.web.last_state.remove(pairing);
+                self.web.write().synced.insert(pairing.to_string());
+                self.web.write().last_state.remove(pairing);
                 self.web_push_state(cx);
             }
             ToDesktop::ChatOpen(r) => self.web_open_chat(pairing, &r.pane_id, window, cx),
             ToDesktop::ChatClose(r) => {
-                self.web.open.remove(&(pairing.to_string(), r.pane_id));
+                self.web
+                    .write()
+                    .open
+                    .remove(&(pairing.to_string(), r.pane_id));
             }
             ToDesktop::ChatSend(m) => {
                 let images = match self.web_take_uploads(pairing, m.images.as_deref()) {
@@ -863,13 +914,13 @@ impl Shell {
                             }
                         }
                         self.ack(pairing, m.req, None, Some(pane));
-                        self.web.last_state.remove(pairing);
+                        self.web.write().last_state.remove(pairing);
                         self.web_push_state(cx);
                     }
                 }
             }
             ToDesktop::ChatStop(m) => {
-                let error = match self.chats.get(&m.pane_id).cloned() {
+                let error = match self.chats.get(&m.pane_id) {
                     Some(c) => {
                         c.update(cx, |c, cx| c.web_stop(cx));
                         None
@@ -880,7 +931,7 @@ impl Shell {
             }
             ToDesktop::ChatImage(m) => self.web_upload(pairing, m),
             ToDesktop::ChatAnswer(m) => {
-                let result = match self.chats.get(&m.pane_id).cloned() {
+                let result = match self.chats.get(&m.pane_id) {
                     None => Err("That chat is gone.".to_string()),
                     Some(c) => {
                         let answers = if m.skip == Some(true) {
@@ -894,7 +945,7 @@ impl Shell {
                 self.ack(pairing, m.req, result.err(), None);
             }
             ToDesktop::ChatSet(m) => {
-                let result = match self.chats.get(&m.pane_id).cloned() {
+                let result = match self.chats.get(&m.pane_id) {
                     None => Err("That chat is gone.".to_string()),
                     Some(c) => c.update(cx, |c, cx| c.web_set(m.model, m.effort, m.mode, cx)),
                 };
@@ -931,7 +982,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let approvals = self.web.saved.approvals();
+        let approvals = self.web.read().saved.approvals();
         if approvals == WebApprovals::Off {
             return Err("Tool approvals from the web are off on this computer.".into());
         }
@@ -976,14 +1027,14 @@ impl Shell {
         if pair {
             let until = messages::now_ms() + 10 * 60 * 1000;
             let url = format!("{}/pair#demo-link-for-screenshots", app_url());
-            self.web.link = Some(("demo".into(), url, Some(until)));
+            self.web.write().link = Some(("demo".into(), url, Some(until)));
             view.update(cx, |v, _| v.show_web_pairing());
         }
         self.web_status(cx);
     }
 
     /// The chat view of a pane (made if it isn't drawn yet), None when it isn't a local chat.
-    fn web_chat_view(
+    pub(super) fn web_chat_view(
         &mut self,
         pane_id: &str,
         window: &mut Window,
@@ -1022,12 +1073,12 @@ impl Shell {
             .or_else(|| c.settings.default_account_id.clone())
             .filter(|a| {
                 c.account(a)
-                    .is_some_and(|a| a.signed_in && a.cli.spec().chat)
+                    .is_some_and(|a| a.signed_in && c.opens_chat(a.cli))
             })
             .or_else(|| {
                 c.accounts
                     .iter()
-                    .find(|a| a.signed_in && a.cli.spec().chat)
+                    .find(|a| a.signed_in && c.opens_chat(a.cli))
                     .map(|a| a.id.clone())
             })
             .ok_or("Add an account to chat with first.")?;
@@ -1044,7 +1095,8 @@ impl Shell {
 
     /// `chat.image`: one part of an upload, kept until a message names it.
     fn web_upload(&mut self, pairing: &str, m: messages::ChatImage) {
-        let ups = self.web.uploads.entry(pairing.to_string()).or_default();
+        let mut web = self.web.write();
+        let ups = web.uploads.entry(pairing.to_string()).or_default();
         ups.retain(|_, u| u.at.elapsed() < UPLOAD_AGE);
         if !ups.contains_key(&m.upload) && ups.len() >= UPLOADS_MAX {
             return;
@@ -1077,9 +1129,7 @@ impl Shell {
         use base64::Engine as _;
         let mut out = vec![];
         for name in names.unwrap_or_default() {
-            let up = self
-                .web
-                .uploads
+            let up = (self.web.write().uploads)
                 .get_mut(pairing)
                 .and_then(|u| u.remove(name))
                 .filter(|u| u.at.elapsed() < UPLOAD_AGE && u.parts.iter().all(Option::is_some))
@@ -1129,7 +1179,7 @@ impl Shell {
             &thread,
             Some(settings.clone()),
             messages::now_ms(),
-            self.web.saved.approvals(),
+            self.web.read().saved.approvals(),
         );
         let mut open = OpenChat {
             last_busy: Some(busy),
@@ -1140,18 +1190,19 @@ impl Shell {
             ..OpenChat::default()
         };
         wire::mark_sent(&mut open.sent, &snap.items);
-        self.web
-            .open
-            .insert((pairing.to_string(), pane_id.to_string()), open);
+        (self.web.write().open).insert((pairing.to_string(), pane_id.to_string()), open);
         self.web_send(pairing, &ToWeb::ChatSnapshot(snap));
     }
 
     /// Each open chat's new and changed items, and its settings or background when they moved.
     fn web_push_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let keys: Vec<(String, String)> = self.web.open.keys().cloned().collect();
+        let keys: Vec<(String, String)> = self.web.read().open.keys().cloned().collect();
         for (pairing, pane) in keys {
             let Some(chat) = self.web_chat_view(&pane, window, cx) else {
-                self.web.open.remove(&(pairing.clone(), pane.clone()));
+                self.web
+                    .write()
+                    .open
+                    .remove(&(pairing.clone(), pane.clone()));
                 self.web_send(&pairing, &ToWeb::ChatGone(PaneRef { pane_id: pane }));
                 continue;
             };
@@ -1161,8 +1212,9 @@ impl Shell {
             let settings = v.web_settings();
             let busy = v.thread().busy;
             let commands = wire::wire_commands(&relay_slash(v.thread()));
-            let approvals = self.web.saved.approvals();
-            let Some(open) = self.web.open.get_mut(&(pairing.clone(), pane.clone())) else {
+            let approvals = self.web.read().saved.approvals();
+            let mut web = self.web.write();
+            let Some(open) = web.open.get_mut(&(pairing.clone(), pane.clone())) else {
                 continue;
             };
             let thread = Thread {
@@ -1193,6 +1245,7 @@ impl Shell {
                 }
                 frames.push(u);
             }
+            drop(web);
             for f in frames {
                 self.web_send(&pairing, &ToWeb::ChatUpdate(f));
             }
@@ -1209,8 +1262,10 @@ impl Shell {
             .filter(|w| w.machine_id.is_none())
             .map(|w| {
                 let folder = w.project_folder().map(|f| contract_home(&f, &home));
-                let can_chat =
-                    folder.is_some() && c.accounts.iter().any(|a| a.signed_in && a.cli.spec().chat);
+                let can_chat = folder.is_some()
+                    && c.accounts
+                        .iter()
+                        .any(|a| a.signed_in && c.opens_chat(a.cli));
                 let chats = w
                     .panes
                     .iter()
@@ -1242,11 +1297,13 @@ impl Shell {
             .collect();
         let device = self
             .web
+            .read()
             .saved
             .device_name
             .clone()
             .or_else(|| {
                 self.web
+                    .read()
                     .saved
                     .pairings
                     .values()
@@ -1254,14 +1311,14 @@ impl Shell {
                     .map(|p| p.device_name.clone())
             })
             .unwrap_or_else(|| "Wraithgrid".into());
-        let state = wire::state(&device, projects, self.web.saved.approvals());
+        let state = wire::state(&device, projects, self.web.read().saved.approvals());
         let json = serde_json::to_string(&state).unwrap_or_default();
-        let synced: Vec<String> = self.web.synced.iter().cloned().collect();
+        let synced: Vec<String> = self.web.read().synced.iter().cloned().collect();
         for p in synced {
-            if self.web.last_state.get(&p) == Some(&json) {
+            if self.web.read().last_state.get(&p) == Some(&json) {
                 continue;
             }
-            self.web.last_state.insert(p.clone(), json.clone());
+            self.web.write().last_state.insert(p.clone(), json.clone());
             self.web_send(&p, &ToWeb::State(state.clone()));
         }
         let _ = cx;
@@ -1274,7 +1331,7 @@ impl Shell {
     pub(super) fn web_request_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         use crate::a11y::A11y as _;
         use gpui_kit::component::ActiveTheme as _;
-        let r = self.web.request.as_ref()?;
+        let r = self.web.read().request.clone()?;
         let theme = cx.theme().clone();
         let fg = theme.foreground;
         let button = |id: &'static str, label: &'static str, primary: bool| {
@@ -1339,7 +1396,7 @@ impl Shell {
                     .child(r.code.clone()),
             )
             .child(div().text_xs().text_color(theme.muted_foreground).child(
-                if self.web.saved.approvals() == WebApprovals::Off {
+                if self.web.read().saved.approvals() == WebApprovals::Off {
                     "Tool approvals stay on this computer. You can remove it later in Settings → Web access."
                 } else {
                     "Tool approvals from the web are on: it could answer them too. You can remove it later in Settings → Web access."

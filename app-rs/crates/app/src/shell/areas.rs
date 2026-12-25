@@ -60,10 +60,12 @@ impl Shell {
         let in_pane = self
             .terminals
             .values()
+            .iter()
             .any(|v| v.focus_handle(cx).contains_focused(window, cx))
             || self
                 .chats
                 .values()
+                .iter()
                 .any(|v| v.focus_handle(cx).contains_focused(window, cx));
         in_pane.then_some(FocusArea::Pane)
     }

@@ -138,8 +138,8 @@ impl ChangesPanel {
                     .get(i)
                     .map(|f| unified_line(f, l, p))
                     .unwrap_or_else(|| div().into_any_element());
-                card(row, p)
-                    .child(inner)
+                self.line_opens(card(row, p), src, i, l, cx)
+                    .child(self.commentable(row.kind, inner, p, cx))
                     .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
                         this.scroll_sideways(src, i, e, window, cx)
                     }))
@@ -151,7 +151,10 @@ impl ChangesPanel {
                     .get(i)
                     .map(|f| split_row(f, r, p))
                     .unwrap_or_else(|| div().into_any_element());
-                card(row, p).child(inner).into_any_element()
+                let l = self.files_of(src).get(i).and_then(|f| pair_line(f, r));
+                self.line_opens(card(row, p), src, i, l.unwrap_or(usize::MAX), cx)
+                    .child(self.commentable(row.kind, inner, p, cx))
+                    .into_any_element()
             }
             RowKind::PlainHead(kind) => {
                 let (title, n) = match kind {
@@ -176,6 +179,11 @@ impl ChangesPanel {
                 .child(self.plain_item(kind, i, p, cx))
                 .into_any_element(),
             RowKind::PlainEnd(_) => card(row, p).h(z(6.)).into_any_element(),
+            kind @ (RowKind::Comment(_) | RowKind::CommentBox | RowKind::CommentRest(_)) => {
+                card(row, p)
+                    .child(self.comment_row(kind, p, cx))
+                    .into_any_element()
+            }
         }
     }
 
@@ -396,6 +404,7 @@ impl ChangesPanel {
             DiffStatus::Renamed => Some("renamed"),
         };
         let (added, removed) = (f.file.added, f.file.removed);
+        let comments = self.comments_in(src, i, open);
         let group = SharedString::from(format!("df-{src:?}-{i}"));
         let chev = crate::icons::react("Chevron", z(14.), p.fa).map(|s| {
             s.with_transformation(Transformation::rotate(radians(if open {
@@ -446,6 +455,7 @@ impl ChangesPanel {
                         .child(t),
                 )
             })
+            .children(comments.map(|n| ui::comment_count(n, p)))
             .child(ui::counts(added, removed, p))
             .tooltip(move |window, cx| crate::tooltip::tip(title.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_file(src, i, cx)));
@@ -472,6 +482,7 @@ impl ChangesPanel {
                 )
             })
             .child(head)
+            .children(self.open_file_button(src, i, &group, p, cx))
             .when_some(change.filter(can_discard), |d, c| {
                 d.child(self.discard_button(&c, &group, i, p, cx))
             })
@@ -560,6 +571,7 @@ impl ChangesPanel {
                     .text_color(p.mu)
                     .child(c.path.clone()),
             )
+            .children(self.plain_open_button(&c, &group, p, cx))
             .when(editable && can_discard(&c), |d| {
                 d.child(self.discard_button(&c, &group, i, p, cx))
             })
@@ -704,6 +716,14 @@ pub(crate) fn unified_line(f: &FileView, l: usize, p: &Pal) -> AnyElement {
                 .child(div().flex_none().pr(z(12.)).child(text)),
         )
         .into_any_element()
+}
+
+/// The line a split row stands for: the new side's, else the old one's.
+fn pair_line(f: &FileView, r: usize) -> Option<usize> {
+    match f.split.get(r)? {
+        SplitRow::Pair { left, right } => right.or(*left).map(|s| s.line),
+        SplitRow::Full(l) => Some(*l),
+    }
 }
 
 /// One side of a split row; None is the side that has no line there (`.dl-gap`).

@@ -341,7 +341,7 @@ pub fn note_label(el: &Picked) -> (String, String) {
 }
 
 /// A colour as CSS (`rgba(…)`), for the overlay drawn in the page.
-fn css(c: Hsla) -> String {
+pub(super) fn css(c: Hsla) -> String {
     let c = c.to_rgb();
     format!(
         "rgba({},{},{},{:.3})",
@@ -379,8 +379,8 @@ pub(super) struct Annotate {
 
 impl PreviewView {
     fn page_eval(&self, js: &str, cx: &App) {
-        if let Some(w) = &self.webview {
-            let _ = w.read(cx).raw().evaluate_script(js);
+        if let Some(w) = self.page.as_ref().and_then(|p| p.raw(cx)) {
+            let _ = w.evaluate_script(js);
         }
     }
 
@@ -526,9 +526,8 @@ impl PreviewView {
                 .timer(Duration::from_millis(150))
                 .await;
             let Ok(rx) = this.update(cx, |this, cx| {
-                this.webview
-                    .as_ref()
-                    .and_then(|w| super::shot::capture(w.read(cx).raw()))
+                let page = this.page.as_ref()?.raw(cx)?;
+                super::shot::capture(page)
             }) else {
                 return;
             };

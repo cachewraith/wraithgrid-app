@@ -1,12 +1,17 @@
-//! Wire format between the pty host and its clients (`src/host/protocol.ts`, PROTOCOL_VERSION
-//! 1): newline-delimited JSON. The host is `host-rs`, unchanged, so the new app attaches to the
-//! same background agents the Electron app started.
+//! Wire format between the pty host and its clients: newline-delimited JSON. The host is
+//! `host-rs`. The chat frames of version 2 are in chats.rs.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Bump on any change a client of the previous version would not understand.
-pub const PROTOCOL_VERSION: i64 = 1;
+pub const PROTOCOL_VERSION: i64 = 2;
+/// What the user is told where an older host can't do something: run a chat (ADR 0006), or pass
+/// on what an agent asks the window (ADR 0008).
+pub const OLDER_HOST: &str = "The background host is from an older Wraithgrid. Quit Wraithgrid, \
+     stopping its agents, and open it again.";
+/// An older version with the same pane frames, but no chats (ADR 0006).
+pub const PANES_PROTOCOL: i64 = 1;
 
 /// Largest frame accepted; a write is capped at 1 MB of text, JSON escaping can triple it.
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
@@ -103,6 +108,17 @@ pub enum ClientFrame {
     Config {
         cli_access: bool,
     },
+    /// A named request for the window with an opaque body; its answer comes back as is (#281).
+    Ask {
+        id: u64,
+        name: String,
+        body: Value,
+    },
+    /// The window's answer to an `ask`: an object with `ok`.
+    AskReply {
+        id: u64,
+        reply: Value,
+    },
 }
 
 impl ClientFrame {
@@ -182,6 +198,13 @@ pub enum HostFrame {
         id: u64,
         action: Value,
     },
+    /// `from`: the asking client's role (`tool` for an agent's tools, `cli` for a command).
+    Ask {
+        id: u64,
+        name: String,
+        from: String,
+        body: Value,
+    },
 }
 
 /// Host frames are trusted once the hello succeeded; anything unrecognised is None.
@@ -213,6 +236,12 @@ pub fn parse_host_frame(line: &str) -> Option<HostFrame> {
         "gui" => HostFrame::Gui {
             id: v.get("id")?.as_u64()?,
             action: v.get("action")?.clone(),
+        },
+        "ask" => HostFrame::Ask {
+            id: v.get("id")?.as_u64()?,
+            name: s("name")?,
+            from: s("from")?,
+            body: v.get("body")?.clone(),
         },
         _ => return None,
     })
@@ -318,6 +347,15 @@ mod tests {
         assert!(!reply.ok());
         assert_eq!(reply.error(), "nope");
         assert_eq!(parse_host_frame("{\"t\":\"other\"}"), None);
+        assert_eq!(
+            parse_host_frame(r#"{"t":"ask","id":3,"name":"n","from":"tool","body":{"a":1}}"#),
+            Some(HostFrame::Ask {
+                id: 3,
+                name: "n".into(),
+                from: "tool".into(),
+                body: serde_json::json!({ "a": 1 }),
+            })
+        );
     }
 
     #[test]

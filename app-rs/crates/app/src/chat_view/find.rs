@@ -6,8 +6,10 @@
 //! An answer is markdown: it is counted in its text as it reads, and once drawn, marked in what
 //! its view rendered, by the match's place among the answer's matches.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{self, Input, InputEvent, InputState};
@@ -16,6 +18,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::compose::split_quotes;
+pub use wraithgrid_chat::plain::plain_markdown;
 use wraithgrid_chat::present::{step_text, tool_verb, turn_footer};
 use wraithgrid_chat::slash::{leading_command, split_mentions};
 use wraithgrid_chat::ChatItem;
@@ -28,6 +31,8 @@ use crate::a11y::A11y as _;
 pub const FIND_MAX: usize = 999;
 /// How long the transcript must be still before the matches are looked for again.
 const RESEARCH: Duration = Duration::from_millis(250);
+/// A sent text longer than this may not fit the view: the line is scrolled to, not the row.
+const LONG: usize = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
@@ -110,88 +115,6 @@ pub fn find_count(cur: Option<usize>, total: usize) -> String {
         total.to_string()
     };
     format!("{} of {n}", cur.map_or(1, |c| c.min(total - 1) + 1))
-}
-
-/// Markdown as it reads, about what the view renders: fences, heading and list marks, emphasis,
-/// link targets and table rules left out. Counts an answer's matches before it is drawn.
-pub fn plain_markdown(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    let mut fence: Option<&str> = None;
-    for line in src.lines() {
-        let t = line.trim_start();
-        if let Some(f) = fence {
-            if t.starts_with(f) {
-                fence = None;
-            } else {
-                out.push_str(line);
-                out.push('\n');
-            }
-            continue;
-        }
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fence = Some(&t[..3]);
-            continue;
-        }
-        if t.starts_with('|') && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
-            continue;
-        }
-        let mut l = t;
-        loop {
-            let before = l;
-            if let Some(r) = l.strip_prefix('>') {
-                l = r.trim_start();
-            }
-            let hashes = l.len() - l.trim_start_matches('#').len();
-            if (1..=6).contains(&hashes) && l[hashes..].starts_with(' ') {
-                l = l[hashes..].trim_start();
-            }
-            for m in ["- [ ] ", "- [x] ", "- ", "* ", "+ "] {
-                if let Some(r) = l.strip_prefix(m) {
-                    l = r;
-                }
-            }
-            let digits = l.len() - l.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-            if digits > 0 && (l[digits..].starts_with(". ") || l[digits..].starts_with(") ")) {
-                l = l[digits + 2..].trim_start();
-            }
-            if l == before {
-                break;
-            }
-        }
-        out.push_str(&inline_plain(l));
-        out.push('\n');
-    }
-    out
-}
-
-/// One line's inline markdown as it reads: `[text](url)` is its text; code ticks, `**`, `__`,
-/// `~~` and table bars go.
-fn inline_plain(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while !rest.is_empty() {
-        if let Some(r) = rest.strip_prefix("![").or_else(|| rest.strip_prefix('[')) {
-            if let Some(close) = r.find("](") {
-                if let Some(end) = r[close + 2..].find(')') {
-                    out.push_str(&inline_plain(&r[..close]));
-                    rest = &r[close + 2 + end + 1..];
-                    continue;
-                }
-            }
-        }
-        let skip = ["**", "__", "~~", "`"]
-            .iter()
-            .find(|m| rest.starts_with(**m))
-            .map(|m| m.len());
-        if let Some(n) = skip {
-            rest = &rest[n..];
-            continue;
-        }
-        let c = rest.chars().next().unwrap_or(' ');
-        out.push(if c == '|' { ' ' } else { c });
-        rest = &rest[c.len_utf8()..];
-    }
-    out.trim().to_string()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -290,6 +213,15 @@ pub(super) struct Find {
     aim: bool,
     /// A drawn answer's match to scroll to inside it: (item, field, ord), and since when.
     reveal: Option<(usize, usize, usize, Instant)>,
+    /// A message to start at (its id), from the search over all chats (#278): its first match
+    /// becomes the current one, and it is shown even when nothing in it could be marked.
+    start: Option<String>,
+    start_row: Option<usize>,
+    /// The current match is in a carried-over or long sent text, one row that can be taller
+    /// than the view: since when it is being scrolled to, and where it was last painted.
+    block: Option<Instant>,
+    block_y: Rc<Cell<Option<Pixels>>>,
+    view: EntityId,
     _sub: Subscription,
 }
 
@@ -338,6 +270,11 @@ impl ChatView {
                 again: None,
                 aim: false,
                 reveal: None,
+                start: None,
+                start_row: None,
+                block: None,
+                block_y: Default::default(),
+                view: cx.entity_id(),
                 _sub: sub,
             });
         }
@@ -351,12 +288,41 @@ impl ChatView {
         cx.notify();
     }
 
+    /// A match found by the search over all chats (#278): find opens on it, at message `item`.
+    pub fn show_match(
+        &mut self,
+        item: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let carried = |it: &ChatItem| matches!(it, ChatItem::Handoff { id, .. } if id == item);
+        if self.thread.items.iter().any(carried) {
+            self.x.cards.opened.insert(item.to_string());
+        }
+        self.open_find(window, cx);
+        if let Some(f) = &mut self.find.bar {
+            f.query = text.to_string();
+            f.cur = Some(0);
+            f.aim = true;
+            f.found_for = None;
+            f.start = Some(item.to_string());
+            let input = f.input.clone();
+            input.update(cx, |i, cx| i.set_value(text.to_string(), window, cx));
+        }
+        cx.notify();
+    }
+
     /// Esc or ×: the marks go and the box has the keys again.
     pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.find.bar = None;
-        self.clear_marks(cx);
+        self.drop_find(cx);
         self.composer.update(cx, |c, cx| c.focus(window, cx));
         cx.notify();
+    }
+
+    pub(super) fn drop_find(&mut self, cx: &mut Context<Self>) {
+        self.find.bar = None;
+        self.clear_marks(cx);
     }
 
     fn clear_marks(&mut self, cx: &mut Context<Self>) {
@@ -472,6 +438,7 @@ impl ChatView {
                 }
                 out
             }
+            ChatItem::Handoff { id, text, .. } if open.contains(id) => vec![plain(text)],
             ChatItem::Notice { text, .. } => vec![plain(text)],
             ChatItem::Turn {
                 cost_usd,
@@ -532,9 +499,15 @@ impl ChatView {
                 f.found_at = Some(Instant::now());
                 let total = f.hits.len();
                 f.cur = (total > 0).then(|| f.cur.unwrap_or(0).min(total - 1));
+                if let Some(id) = f.start.take() {
+                    f.start_row = self.thread.items.iter().position(|it| it.id() == id);
+                    let first = f.hits.iter().position(|h| Some(h.item) == f.start_row);
+                    f.cur = first.or(f.cur);
+                }
             }
         }
         self.aim_find();
+        self.scroll_block();
     }
 
     /// The current match in view: its row, then (an answer) the line it is on.
@@ -546,9 +519,25 @@ impl ChatView {
             return;
         }
         f.aim = false;
-        let Some(hit) = f.cur.and_then(|c| f.hits.get(c)).copied() else {
+        let hit = f.cur.and_then(|c| f.hits.get(c)).copied();
+        let hit = match f.start_row.take() {
+            // The message itself, when its match can't be marked (it runs over a formatting
+            // sign, or the find bar counts more than it marks).
+            Some(ix) if hit.is_none_or(|h| h.item != ix) => return self.bring_row(ix),
+            _ => hit,
+        };
+        let Some(hit) = hit else {
             return;
         };
+        let block = match self.thread.items.get(hit.item) {
+            Some(ChatItem::Handoff { .. }) => true,
+            Some(ChatItem::User { text, .. }) => text.len() > LONG,
+            _ => false,
+        };
+        if let Some(f) = &mut self.find.bar {
+            f.block = block.then(Instant::now);
+            f.block_y.set(None);
+        }
         let markdown = self
             .find_fields_kind(hit.item, hit.field)
             .is_some_and(|k| k == Kind::Markdown);
@@ -557,15 +546,47 @@ impl ChatView {
                 f.reveal = Some((hit.item, hit.field, hit.ord, Instant::now()));
             }
         }
+        self.bring_row(hit.item);
+    }
+
+    /// Row `ix` in view.
+    fn bring_row(&mut self, ix: usize) {
         let shown = self
             .list
-            .bounds_for_item(hit.item)
+            .bounds_for_item(ix)
             .zip(Some(self.list.viewport_bounds()))
             .is_some_and(|(b, v)| b.top() >= v.top() && b.bottom() <= v.bottom());
         if !shown {
             self.x.unstuck = true;
             self.list.pause_following_tail();
-            self.list.scroll_to_reveal_item(hit.item);
+            self.list.scroll_to_reveal_item(ix);
+        }
+    }
+
+    /// The current match of a long text in view, once it was painted (a carried-over one is
+    /// still opening in the first frames).
+    fn scroll_block(&mut self) {
+        let Some(f) = &mut self.find.bar else {
+            return;
+        };
+        let (Some(since), Some(y)) = (f.block, f.block_y.take()) else {
+            return;
+        };
+        let view = self.list.viewport_bounds();
+        let edge = px(24.);
+        let shown = y >= view.top() + edge && y <= view.bottom() - edge;
+        if shown || since.elapsed() > Duration::from_secs(2) {
+            f.block = None;
+        } else {
+            self.list.scroll_by(y - view.top() - view.size.height / 3.);
+        }
+    }
+
+    /// A handoff's text with its matches marked.
+    pub(super) fn carried_text(&self, id: &str, text: &str, cx: &App) -> AnyElement {
+        match self.thread.items.iter().position(|it| it.id() == id) {
+            Some(ix) if self.has_hits(ix, 0) => self.marked(ix, 0, text.to_string(), cx),
+            _ => text.to_string().into_any_element(),
         }
     }
 
@@ -606,6 +627,34 @@ impl ChatView {
 
     /// Plain text with its matches marked (all amber, the current one stronger).
     pub(super) fn marked(&self, ix: usize, field: usize, text: String, cx: &App) -> AnyElement {
+        let styled = self.marked_text(ix, field, text, cx);
+        let aimed = self.find.bar.as_ref().and_then(|f| {
+            f.block?;
+            let hit = f.hits.get(f.cur?)?;
+            (hit.item == ix && hit.field == field).then_some((f, hit.start))
+        });
+        let Some((f, at)) = aimed else {
+            return styled.into_any_element();
+        };
+        // Being scrolled to: it tells where the current match is painted.
+        let (y, view, layout) = (f.block_y.clone(), f.view, styled.layout().clone());
+        let probe = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                if let Some(p) = layout.position_for_index(at) {
+                    y.set(Some(p.y));
+                    window.on_next_frame(move |_, cx| cx.notify(view));
+                }
+            },
+        );
+        div()
+            .relative()
+            .child(styled)
+            .child(probe.absolute().size_0())
+            .into_any_element()
+    }
+
+    fn marked_text(&self, ix: usize, field: usize, text: String, cx: &App) -> StyledText {
         let (ranges, cur) = self.hits_in(ix, field);
         // A text drawn otherwise than searched (it changed since): nothing marked that isn't
         // in it.
@@ -613,7 +662,7 @@ impl ChatView {
             r.end <= text.len() && text.is_char_boundary(r.start) && text.is_char_boundary(r.end)
         };
         if ranges.is_empty() || !ranges.iter().all(fits) {
-            return text.into_any_element();
+            return StyledText::new(text);
         }
         let warn = cx.theme().warning;
         let marks = ranges.into_iter().enumerate().map(|(k, r)| {
@@ -625,9 +674,7 @@ impl ChatView {
                 },
             )
         });
-        StyledText::new(text)
-            .with_highlights(marks)
-            .into_any_element()
+        StyledText::new(text).with_highlights(marks)
     }
 
     /// Whether text `field` of item `ix` has a match (its row draws it marked).

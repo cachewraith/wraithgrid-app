@@ -101,6 +101,8 @@ pub enum SideEvent {
     Close,
     /// Add to chat: the answer as a quote in the main chat's box.
     AddToChat(String),
+    /// A file named here (`ChatViewEvent::OpenFile`).
+    OpenFile(wraithgrid_files::link::Target, Option<String>),
 }
 
 pub struct SideChat {
@@ -114,6 +116,8 @@ pub struct SideChat {
     session: Option<ChatSession>,
     seed: Option<String>,
     composer: Entity<TextareaState>,
+    /// The box's grey text.
+    ask: SharedString,
     markdown: HashMap<String, Entity<TextViewState>>,
     sent_md: super::sent::SentCache,
     /// The shared cards' state: tool cards opened, Copy ticks, Claude's questions (#239).
@@ -151,17 +155,8 @@ impl SideChat {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let composer = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder(format!("Ask {cli_label} on the side…"))
-                .submit_on_enter(true)
-                .auto_grow(1, 6)
-        });
-        let sub = cx.subscribe_in(&composer, window, |this, _, e: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { shift: false, .. } = e {
-                this.submit(window, cx);
-            }
-        });
+        let ask: SharedString = format!("Ask {cli_label} on the side…").into();
+        let (composer, sub) = Self::new_box(ask.clone(), window, cx);
         window.focus(&composer.focus_handle(cx), cx);
         let mut side = SideChat {
             key,
@@ -172,6 +167,7 @@ impl SideChat {
             session: None,
             seed: (!seed.is_empty()).then_some(seed),
             composer,
+            ask,
             markdown: HashMap::new(),
             sent_md: Default::default(),
             cards: CardState::default(),
@@ -191,6 +187,36 @@ impl SideChat {
         };
         side.start(cx);
         side
+    }
+
+    fn new_box(
+        ask: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<TextareaState>, Subscription) {
+        let composer = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(ask)
+                .submit_on_enter(true)
+                .auto_grow(1, 6)
+        });
+        let sub = cx.subscribe_in(&composer, window, |this, _, e: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { shift: false, .. } = e {
+                this.submit(window, cx);
+            }
+        });
+        (composer, sub)
+    }
+
+    /// It goes on in another window (`moved.rs`).
+    pub(super) fn attach_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.composer.read(cx).value().to_string();
+        (self.composer, self._sub) = Self::new_box(self.ask.clone(), window, cx);
+        if !typed.is_empty() {
+            (self.composer).update(cx, |c, cx| c.set_value(typed, window, cx));
+        }
+        cards::attach_window(self, window, cx);
+        cx.notify();
     }
 
     /// Its CLI, as the chat's own starts but on a fresh session.
@@ -249,10 +275,13 @@ impl SideChat {
         true
     }
 
-    /// The chat left Full access: its side chat does too. agy takes a mode only as it starts,
-    /// so it starts again, a busy one when its turn ends; the others keep their own mode.
+    /// The chat left Full access: its side chat does too. agy and opencode take a mode only as
+    /// they start, so it starts again, a busy one when its turn ends; the others keep their own
+    /// mode.
     pub(super) fn leave_full_access(&mut self, mode: ChatMode, cx: &mut Context<Self>) {
-        if self.setup.cli != "agy" || self.setup.mode != Some(ChatMode::BypassPermissions) {
+        if !matches!(self.setup.cli.as_str(), "agy" | "opencode")
+            || self.setup.mode != Some(ChatMode::BypassPermissions)
+        {
             return;
         }
         self.setup.mode = Some(mode);
@@ -268,7 +297,12 @@ impl SideChat {
         cx.notify();
     }
 
-    /// See [`ChatView::stop_for_quit`].
+    /// Its turn runs, in a child of this process.
+    pub(super) fn works(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.is_busy())
+    }
+
+    /// See [`ChatView::leave`].
     pub(super) fn stop_for_quit(&self) -> Option<Box<dyn FnOnce() + Send>> {
         let wait = self.session.as_ref()?.stop_for_quit()?;
         Some(Box::new(wait))
@@ -288,6 +322,7 @@ impl SideChat {
         }
         launch.env = s.env.clone();
         launch.config_dir = s.config_dir.clone();
+        crate::agent_tools::attach(&mut launch, cli);
         launch.options = ArgsOptions {
             // None at first; its own conversation when it starts again (a Stop, #267).
             session_id: self.thread.session_id.clone(),
@@ -737,6 +772,14 @@ impl CardHost for SideChat {
         &mut self.cards
     }
     const FULL_ACCESS_NOTE: &'static str = "Full access lets agy run every command and edit without asking in this side chat, until you close it or pick another mode in the chat.";
+    fn open_file(
+        &mut self,
+        target: wraithgrid_files::link::Target,
+        near: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(SideEvent::OpenFile(target, near));
+    }
     fn card_setup(&self) -> &ChatSetup {
         &self.setup
     }
@@ -883,9 +926,10 @@ impl Render for SideChat {
                     );
                 }
                 ChatItem::Assistant { id, text, .. } => {
-                    let state = self.markdown(id, text, cx);
                     let whole = answers.get(id).cloned();
                     let live = streaming.as_deref() == Some(id.as_str());
+                    let linked = super::file_links::with_links(text, text, live);
+                    let state = self.markdown(id, &linked, cx);
                     rows.push(
                         div()
                             .flex()
@@ -894,7 +938,11 @@ impl Render for SideChat {
                             .text_size(px(13.5))
                             .line_height(relative(1.6))
                             .child(
-                                super::ic::md(TextView::new(&state), text, cx).selectable(true),
+                                super::file_links::on_links(
+                                    super::ic::md(TextView::new(&state), text, cx),
+                                    cx,
+                                )
+                                .selectable(true),
                             )
                             .when_some(whole.filter(|_| !live), |d, whole| {
                                 let copy = whole.clone();
@@ -1156,6 +1204,31 @@ impl Render for SideChat {
 }
 
 impl ChatView {
+    pub(super) fn side_events(
+        side: &Entity<SideChat>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe_in(side, window, |this, _, e: &SideEvent, window, cx| match e {
+            SideEvent::Close => {
+                this.close_side(cx);
+                this.composer.update(cx, |c, cx| c.focus(window, cx));
+            }
+            SideEvent::OpenFile(target, near) => cx.emit(ChatViewEvent::OpenFile {
+                target: target.clone(),
+                near: near.clone(),
+            }),
+            SideEvent::AddToChat(text) => {
+                if let Some(q) = quote_of(text) {
+                    this.x.quotes.push(q);
+                    this.draft_changed(cx);
+                }
+                this.composer.update(cx, |c, cx| c.focus(window, cx));
+                cx.notify();
+            }
+        })
+    }
+
     /// `openSideChat`: the side chat with `question` (and the quote it asks about) sent in it;
     /// an empty question just opens it. One with an error starts again.
     pub(super) fn open_side(
@@ -1182,28 +1255,15 @@ impl ChatView {
             setup.session_id = None;
             let key = side_pane_id(&self.pane_id);
             setup.env.insert("WRAITHGRID_PANE".into(), key.clone());
+            // The coordinator's own chat only (#282).
+            setup
+                .env
+                .remove(wraithgrid_core::agent_tools::team::TEAM_ENV);
             let label = self.cli_label();
             let logo = cards::CardHost::card_cli(self, cx);
             let side =
                 cx.new(|cx| SideChat::new(key, setup, logo, label.to_string(), seed, window, cx));
-            let sub = cx.subscribe_in(
-                &side,
-                window,
-                |this, _, e: &SideEvent, window, cx| match e {
-                    SideEvent::Close => {
-                        this.close_side(cx);
-                        this.composer.update(cx, |c, cx| c.focus(window, cx));
-                    }
-                    SideEvent::AddToChat(text) => {
-                        if let Some(q) = quote_of(text) {
-                            this.x.quotes.push(q);
-                            this.draft_changed(cx);
-                        }
-                        this.composer.update(cx, |c, cx| c.focus(window, cx));
-                        cx.notify();
-                    }
-                },
-            );
+            let sub = Self::side_events(&side, window, cx);
             self.side = Some((side, sub));
         }
         if let Some((side, _)) = &self.side {

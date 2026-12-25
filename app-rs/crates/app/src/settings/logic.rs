@@ -45,10 +45,10 @@ pub(crate) fn pref_max_text(key: &str) -> usize {
 }
 
 /// What a pick shows for value `i`: its label, else the value itself.
-pub(crate) fn pick_label(labels: &[&str], values: &[Value], i: usize) -> String {
+pub(crate) fn pick_label(labels: &[&'static str], values: &[Value], i: usize) -> String {
     labels
         .get(i)
-        .map(|l| l.to_string())
+        .map(|l| wraithgrid_i18n::tr(l).to_string())
         .unwrap_or_else(|| match &values[i] {
             Value::String(s) => s.clone(),
             v => v.to_string(),
@@ -71,6 +71,7 @@ pub(crate) fn shortcut_group(id: ShortcutId) -> &'static str {
     use ShortcutId as I;
     match id {
         I::Palette
+        | I::SearchChats
         | I::NewPane
         | I::NewChat
         | I::ClosePane
@@ -97,6 +98,7 @@ pub(crate) fn shortcut_group(id: ShortcutId) -> &'static str {
 /// The order commands are listed in (`COMMANDS`).
 pub(crate) const SHORTCUT_ORDER: &[ShortcutId] = &[
     ShortcutId::Palette,
+    ShortcutId::SearchChats,
     ShortcutId::NewPane,
     ShortcutId::NewChat,
     ShortcutId::ClosePane,
@@ -236,8 +238,13 @@ const BACKUP_KEYS: &[&str] = &[
     "chatModel",
     "chatEffort",
     "shortcuts",
+    SAVED,
     "prefs",
 ];
+
+/// Saved prompts and commands (#279): the user's own texts, so an import adds to them and a
+/// reset leaves them.
+const SAVED: &str = "savedPrompts";
 
 /// Of `prefs`: a path, and what changes the computer's own start.
 const OWN_PREFS: &[&str] = &["worktreeFolder", "openAtLogin", "startInTray"];
@@ -288,8 +295,11 @@ pub(crate) fn import_settings(text: &str, current: &Settings) -> Result<Settings
     };
     let mut next = settings_value(current);
     next.extend(pick(from, Some(current)));
-    parse_settings(&Value::Object(next))
-        .map_err(|_| "Some settings in that file are not valid.".to_string())
+    let mut next = parse_settings(&Value::Object(next))
+        .map_err(|_| "Some settings in that file are not valid.".to_string())?;
+    let imported = std::mem::take(&mut next.saved_prompts);
+    next.saved_prompts = wraithgrid_core::saved::merge(current.saved_prompts.clone(), imported)?;
+    Ok(next)
 }
 
 /// Every option back to its default; accounts, folders, projects, paths and permissions stay.
@@ -297,6 +307,7 @@ pub(crate) fn reset_settings(current: &Settings) -> Settings {
     let fresh = settings_value(&Settings::default());
     let mut next = settings_value(current);
     next.extend(pick(&fresh, Some(current)));
+    next.insert(SAVED.into(), json!(current.saved_prompts));
     parse_settings(&Value::Object(next)).unwrap_or_else(|_| current.clone())
 }
 
@@ -675,6 +686,39 @@ mod tests {
             import_settings(bad, &here).unwrap_err(),
             "Some settings in that file are not valid."
         );
+    }
+
+    #[test]
+    fn saved_prompts_are_in_a_backup_added_by_an_import_and_kept_by_a_reset() {
+        use wraithgrid_core::saved::{SavedItem, SavedKind};
+        let item = |id: &str, text: &str| SavedItem {
+            id: id.into(),
+            name: id.into(),
+            kind: SavedKind::Prompt,
+            text: text.into(),
+            project: None,
+            send: true,
+        };
+        let with = |list| Settings {
+            saved_prompts: list,
+            ..Settings::default()
+        };
+        let text = export_settings(&with(vec![item("a", "new {{branch}}"), item("b", "b")]));
+        let here = with(vec![item("a", "old"), item("mine", "m")]);
+        let back = import_settings(&text, &here).unwrap();
+        assert_eq!(
+            back.saved_prompts,
+            [
+                item("a", "new {{branch}}"),
+                item("mine", "m"),
+                item("b", "b")
+            ]
+        );
+        // A backup from before there were any changes nothing.
+        let old = r#"{"wraithgridSettings":1,"settings":{"fontSize":15}}"#;
+        let back = import_settings(old, &here).unwrap();
+        assert_eq!(back.saved_prompts, here.saved_prompts);
+        assert_eq!(reset_settings(&here).saved_prompts, here.saved_prompts);
     }
 
     #[test]

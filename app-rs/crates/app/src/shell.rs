@@ -4,7 +4,7 @@
 //! after, in the same file and shape the Electron app uses.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,15 +19,13 @@ use crate::a11y::A11y as _;
 use crate::keymap::{bindings, entries};
 use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::config::{Config, LayoutNode, Pane};
-use wraithgrid_core::host::client::PaneHost;
 use wraithgrid_core::ids::new_id;
 use wraithgrid_core::layout::{pane_ids, place_new_pane, remove_pane, set_sizes_at, shown_layout};
 use wraithgrid_core::pane_env::Os;
 use wraithgrid_core::paths::{base_name, home_dir};
 use wraithgrid_core::platform::{detect_desktop, Chrome};
 use wraithgrid_core::shortcuts::{match_shortcut, Action, Context as KeyContext, Direction, Press};
-use wraithgrid_core::spawn::{resolve_spawn, ResolveContext, SpawnSpec};
-use wraithgrid_core::store::ConfigStore;
+use wraithgrid_core::spawn::{resolve_spawn_with, ResolveContext, SpawnSpec};
 use wraithgrid_core::types::{step_zoom, CloseMode, PaneView, ShortcutId, SplitDir};
 use wraithgrid_core::update;
 
@@ -41,7 +39,7 @@ use crate::dialogs::{
 };
 use crate::mods_view::{ModsRequest, ModsView, ModsViewEvent};
 use crate::project_view::{ProjectPageEvent, ProjectView};
-use crate::runtime::{spawn_env, Router};
+use crate::runtime::spawn_env;
 use crate::scheduled_view::{ScheduledEvent, ScheduledView};
 use crate::settings::{SettingsEvent, SettingsView};
 use crate::shortcuts_sheet::{ShortcutsSheet, ShortcutsSheetEvent};
@@ -49,21 +47,35 @@ use crate::terminal::{
     PaneResizer, PaneStarter, PaneWriter, TermCore, TerminalEvent, TerminalStyle, TerminalView,
 };
 use crate::usage_view::{UsageView, UsageViewEvent};
+pub(crate) use app_state::{AppState, Lead};
 use icons::{glyph, small, z, Glyph};
 
 mod account;
 mod actions_button;
+mod agent_tools;
 mod alerts;
+mod app_state;
 mod areas;
 mod auto_switch;
 mod bench;
+pub mod bots;
+mod chat_search;
+mod cli;
+mod computer;
+mod coordinator;
+mod coordinator_dialog;
+pub(crate) mod draft;
 mod drawer;
 mod empty;
+mod events;
+mod files;
 mod first;
 mod fork;
 mod git_button;
 mod grid_motion;
+pub(crate) mod hand_over;
 mod handoff;
+mod host_chats;
 mod icons;
 mod later;
 mod layout_menu;
@@ -78,8 +90,10 @@ mod preview;
 mod project_page;
 mod race;
 mod running;
+mod saved;
 mod sidebar;
 mod status_bar;
+pub(crate) mod tasks;
 mod team;
 mod team_dialog;
 mod toasts;
@@ -87,6 +101,7 @@ mod top_bar;
 mod tray;
 mod update_bar;
 mod web;
+mod windows;
 
 pub use machines::{probe_text, remote_host};
 
@@ -113,55 +128,31 @@ const DENSE_PANE_COUNT: usize = 6;
 const DENSE_FONT_SIZE: f32 = 11.0;
 const SAVE_DELAY: Duration = Duration::from_millis(300);
 
+/// One window: what it shows and what is open in it. What belongs to the app is in [`AppState`],
+/// which every window's shell shares and derefs to (ADR 0011).
 pub struct Shell {
-    /// The Wraithgrid account; until signed in the window shows only `gate`.
-    cloud: Arc<crate::cloud::Cloud>,
+    app: AppState,
+    /// This window's record in the config (`wraithgrid_core::windows`).
+    id: String,
+    _place_task: Option<Task<()>>,
+    /// How far from its saved place it came up; None until that is known.
+    place_shift: Option<(i32, i32)>,
+    /// The config as this window reads it; `update` changes the app's one store and hands every
+    /// window its copy again.
+    conf: Rc<Config>,
     gate: Option<Entity<crate::auth_gate::AuthGate>>,
-    _cloud_task: Option<Task<()>>,
-    store: ConfigStore,
-    host: Arc<PaneHost>,
-    router: Arc<Router>,
     chrome: Chrome,
     /// macOS: our three dots or AppKit's traffic lights (`WRAITHGRID_MAC_LIGHTS`, #217).
     mac_lights: wraithgrid_core::window_buttons::MacLights,
-    terminals: HashMap<String, Entity<TerminalView>>,
-    chats: HashMap<String, Entity<ChatView>>,
-    /// Each chat's status, for its header dot.
-    chat_states: HashMap<String, wraithgrid_chat::ChatStatus>,
-    /// Shown while the window is closed but the app keeps running (`keepInTray`).
-    tray: Option<crate::tray::Tray>,
-    _tray_tasks: Vec<Task<()>>,
-    _second_launch: Option<Task<()>>,
     /// The window's own focus: holds the keys when no pane or screen has them, so shortcuts
     /// and Esc still reach the shell.
     focus: Option<FocusHandle>,
-    /// A window was attached once: later ones are reopens from the tray.
-    opened: bool,
-    /// Each machine's host (H5), by machine id, with the ssh host it was made for.
-    remotes: HashMap<String, (String, Arc<wraithgrid_remote::RemoteHost>)>,
-    /// Scheduled runs started by this launch (`live_key`); others left running are stale.
-    live_runs: std::collections::HashSet<String>,
-    /// Chat panes opened as terminals this session (until the chat view is ported).
-    as_terminal: Vec<String>,
-    /// Panes whose sign-in banner was closed, and those where /login was run.
-    banner_hidden: Vec<String>,
-    login_started: Vec<String>,
-    /// Account-switch questions waiting, oldest first (#161).
-    switch_asks: Vec<auto_switch::SwitchAsk>,
-    /// Panes answered Stay, by the account they stayed on.
-    switch_declined: HashMap<String, String>,
-    told_none_left: HashSet<String>,
-    switching: HashSet<String>,
-    /// `chatFrom`: where a new chat moved from (its first screen's "Back to …").
-    chat_from: HashMap<String, String>,
     /// The Changes panel's width while its edge is dragged.
     diff_drag: Option<f32>,
     /// The top row's ⋯ menu, open at a point.
     utility_menu: Option<Point<Pixels>>,
     /// The empty layout slot a new pane goes into ("New pane here").
     pending_slot: Option<String>,
-    /// This version, once after an update restarted the app ("Updated to X").
-    pub updated_to: Option<String>,
     /// A pane's menu, open at a point (`Pane.tsx`'s ContextMenu).
     pane_menu: Option<(String, Point<Pixels>)>,
     /// The pane whose close asks first: its process still works.
@@ -169,8 +160,6 @@ pub struct Shell {
     /// The confirm's Cancel button, which takes the keyboard when it shows.
     close_focus: Option<FocusHandle>,
     close_focus_pending: bool,
-    /// Web preview panes' views (#74), made when first shown.
-    previews: HashMap<String, Entity<crate::preview_view::PreviewView>>,
     focused: Option<String>,
     /// The pane under the pointer (`hoverPaneId`): the sidebar's Usage block follows it.
     hover_pane: Option<String>,
@@ -182,16 +171,7 @@ pub struct Shell {
     drag: Option<DividerDrag>,
     /// Split, close and zoom animate (#209, `grid_motion.rs`).
     grid_motion: grid_motion::GridMotion,
-    /// Each pane's state in the host (running, idle, blocked, exited), polled.
-    states: HashMap<String, String>,
-    /// When each pane started its current run, for "done" notifications.
-    running_since: HashMap<String, std::time::Instant>,
-    /// When each chat started working, for "done" after a real run (`alerts.rs`).
-    chat_since: HashMap<String, std::time::Instant>,
     window_active: bool,
-    _poll: Option<Task<()>>,
-    save_task: Option<Task<()>>,
-    gui_task: Option<Task<()>>,
     /// The overlay on top of the window, if any.
     modal: Option<Modal>,
     /// Settings, shown in place of the panes while open.
@@ -203,11 +183,8 @@ pub struct Shell {
     mods_view: Option<Entity<ModsView>>,
     scheduled_view: Option<Entity<ScheduledView>>,
     project_view: Option<Entity<ProjectView>>,
-    update: UpdateState,
     /// The Changes panel beside the panes, for one folder.
     changes: Option<Entity<ChangesPanel>>,
-    /// Each shown pane folder's branch and changed count, polled.
-    git_heads: HashMap<String, wraithgrid_git::GitStatus>,
     /// The top bar's Git menu, while open (#162).
     git_menu: Option<git_button::GitMenu>,
     /// The Actions button's menu, while open (#226).
@@ -216,27 +193,8 @@ pub struct Shell {
     sidebar: sidebar::SidebarState,
     /// F6's areas without a view of their own (#231).
     areas: areas::Areas,
-    /// usage.json, shared with the poll; and the latest limits per account.
-    usage: Arc<std::sync::Mutex<wraithgrid_usage::store::UsageStore>>,
-    limits: std::collections::BTreeMap<String, wraithgrid_usage::model::AccountLimits>,
-    /// Who each pane belongs to, for the usage store's turn records.
-    owners: Arc<std::sync::Mutex<HashMap<String, wraithgrid_usage::store::PaneOwner>>>,
-    _usage_save: Option<Task<()>>,
-    _usage_task: Option<Task<()>>,
-    _schedule_task: Option<Task<()>>,
-    _git_task: Option<Task<()>>,
-    _update_task: Option<Task<()>>,
-    /// Set when the Electron app runs on the same config: nothing may start or be saved.
-    blocked: Option<String>,
     /// The open menu's keyboard and focus (`menu.rs`).
     menu_nav: menu::MenuNav,
-    /// Each account's plan once a status check said it ("Pro", "Max").
-    plans: HashMap<String, String>,
-    _plan_task: Option<Task<()>>,
-    /// Each pane's process id in the host, for the close confirm.
-    pids: HashMap<String, i64>,
-    /// When each terminal's process was first seen ended (ms), for its exit bar.
-    ended_at: HashMap<String, i64>,
     /// "110%" for a moment after the zoom changed, like a browser.
     zoom_badge: Option<f64>,
     _zoom_badge_task: Option<Task<()>>,
@@ -251,31 +209,24 @@ pub struct Shell {
     was_dense: bool,
     /// The Running page (2.16, `running.rs`).
     running: running::RunningState,
-    /// The update bar's Later and its 30-minute check (2.16, `update_bar.rs`).
-    alerts: update_bar::UpdateBar,
-    /// Web access: the relay socket and paired browsers (#194, `web.rs`).
-    web: web::Web,
-    /// The job running in each chat drawer's shell (its process group), polled (#207).
-    drawer_jobs: HashMap<String, i32>,
-    /// When Stop (Ctrl+C) was sent to a pty, for Force stop after a while (`drawer.rs`).
-    stop_sent: HashMap<String, std::time::Instant>,
     /// A chat drawer's height while its grip is dragged: the chat and the height (#228).
     drawer_drag: Option<(String, f32)>,
     /// Each chat drawer's grip, focusable for ArrowUp / ArrowDown (#228).
     drawer_grips: HashMap<String, FocusHandle>,
     /// In-app notes in the window's corner (#222, `toasts.rs`).
     toasts: toasts::Toasts,
-    /// Sign-in alerts, notification clicks, the terminal bell, Start in tray (#259).
-    notices: alerts::Notices,
+}
+
+impl std::ops::Deref for Shell {
+    type Target = AppState;
+
+    fn deref(&self) -> &AppState {
+        &self.app
+    }
 }
 
 impl Shell {
-    pub fn new(
-        store: ConfigStore,
-        host: Arc<PaneHost>,
-        router: Arc<Router>,
-        blocked: Option<String>,
-    ) -> Self {
+    pub(crate) fn new(app: AppState, id: &str) -> Self {
         #[allow(unused_mut)]
         let mut chrome = detect_desktop(Os::current(), |k| std::env::var(k).ok()).chrome;
         // Debug builds: the macOS title strip and dots, to look at them headless (#217).
@@ -288,47 +239,26 @@ impl Shell {
                 .ok()
                 .as_deref(),
         );
-        let owners: Arc<std::sync::Mutex<HashMap<String, wraithgrid_usage::store::PaneOwner>>> =
-            Arc::new(std::sync::Mutex::new(pane_owners(store.get())));
-        crate::motion::sync(&store.get().settings.prefs);
-        crate::chat_view::prefs::sync(&store.get().settings.prefs);
-        crate::terminal::sync_prefs(&store.get().settings.prefs);
+        let mut conf = app.store.read().get().clone();
+        wraithgrid_core::windows::seen_from(&mut conf, id);
+        let conf = Rc::new(conf);
         Shell {
-            cloud: crate::cloud::Cloud::load(),
+            app,
+            id: id.to_string(),
+            _place_task: None,
+            place_shift: Some((0, 0)),
+            conf,
             gate: None,
-            _cloud_task: None,
-            store,
-            host,
-            router,
             chrome,
             mac_lights,
-            terminals: HashMap::new(),
-            chats: HashMap::new(),
-            chat_states: HashMap::new(),
-            tray: None,
-            _tray_tasks: vec![],
-            _second_launch: None,
             focus: None,
-            opened: false,
-            remotes: HashMap::new(),
-            live_runs: Default::default(),
-            as_terminal: Vec::new(),
-            banner_hidden: vec![],
-            login_started: vec![],
-            switch_asks: vec![],
-            switch_declined: HashMap::new(),
-            told_none_left: HashSet::new(),
-            switching: HashSet::new(),
-            chat_from: HashMap::new(),
             diff_drag: None,
             utility_menu: None,
             pending_slot: None,
-            updated_to: None,
             pane_menu: None,
             closing: None,
             close_focus: None,
             close_focus_pending: false,
-            previews: HashMap::new(),
             focused: None,
             hover_pane: None,
             zoomed: None,
@@ -336,13 +266,7 @@ impl Shell {
             pane_bounds: Rc::default(),
             drag: None,
             grid_motion: Default::default(),
-            states: HashMap::new(),
-            running_since: HashMap::new(),
-            chat_since: HashMap::new(),
             window_active: true,
-            _poll: None,
-            save_task: None,
-            gui_task: None,
             modal: None,
             settings_view: None,
             accounts_view: None,
@@ -351,38 +275,13 @@ impl Shell {
             mods_view: None,
             scheduled_view: None,
             project_view: None,
-            update: UpdateState::Idle,
             changes: None,
-            git_heads: HashMap::new(),
             git_menu: None,
             actions_menu: Default::default(),
             layout_menu: Default::default(),
             sidebar: Default::default(),
             areas: Default::default(),
-            usage: Arc::new(std::sync::Mutex::new(
-                wraithgrid_usage::store::UsageStore::new(
-                    wraithgrid_usage::store::UsageStoreDeps::new(
-                        wraithgrid_core::paths::current_user_data_dir().join("usage.json"),
-                        Box::new({
-                            let owners = owners.clone();
-                            move |pane| owners.lock().unwrap().get(pane).cloned()
-                        }),
-                    ),
-                ),
-            )),
-            owners,
-            _usage_save: None,
-            limits: Default::default(),
-            _usage_task: None,
-            _schedule_task: None,
-            _git_task: None,
-            _update_task: None,
-            blocked,
             menu_nav: Default::default(),
-            plans: HashMap::new(),
-            _plan_task: None,
-            pids: HashMap::new(),
-            ended_at: HashMap::new(),
             zoom_badge: None,
             _zoom_badge_task: None,
             window_title: String::new(),
@@ -391,26 +290,27 @@ impl Shell {
             git_bounds: Rc::default(),
             was_dense: false,
             running: Default::default(),
-            alerts: Default::default(),
-            web: Default::default(),
-            drawer_jobs: HashMap::new(),
-            stop_sent: HashMap::new(),
             drawer_drag: None,
             drawer_grips: HashMap::new(),
             toasts: Default::default(),
-            notices: Default::default(),
         }
     }
 
-    /// Polls the host for pane states once a second (it matches each CLI's approval prompt).
-    pub fn start_polling(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// What follows this window: whether it is in front, and the system's light or dark.
+    fn watch_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return;
         }
         cx.observe_window_activation(window, |this, window, cx| {
             let was = std::mem::replace(&mut this.window_active, window.is_window_active());
+            this.app.active(&this.id, this.window_active);
+            if this.open_windows() > 1 {
+                // The Files of a folder follow the window in front.
+                cx.notify();
+            }
             // Back to the front: the live checks, if the last ones are old enough (#224).
             if this.window_active && !was {
+                this.app.used(&cx.entity());
                 this.live_round(wraithgrid_core::live::Trigger::Focus, cx);
             }
         })
@@ -420,10 +320,21 @@ impl Shell {
             crate::theme::apply(&resolved, Some(window), cx);
         })
         .detach();
-        self._git_task = Some(self.start_git_poll(cx));
-        self.start_web(window, cx);
+    }
+
+    /// The app's loops, started with its first window and never again: they go on in whichever
+    /// window is used last. The host is asked for pane states once a second (it matches each
+    /// CLI's approval prompt).
+    fn start_polling(&mut self, cx: &mut Context<Self>) {
+        if self.blocked.is_some() || !self.polling.once() {
+            return;
+        }
+        let git = self.start_git_poll(cx);
+        self._git_task.set(Some(git));
+        self.start_web(cx);
         // Voice typing's model is freed once idle for Settings' time (`voiceUnload`).
-        cx.spawn(async move |this, cx| loop {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| loop {
             cx.background_executor()
                 .timer(Duration::from_secs(20))
                 .await;
@@ -443,7 +354,8 @@ impl Shell {
         })
         .detach();
         // Rewind checkpoints older than Settings keeps them: shortly after start, then daily.
-        cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             cx.background_executor()
                 .timer(Duration::from_secs(60))
                 .await;
@@ -458,7 +370,8 @@ impl Shell {
         })
         .detach();
         let host = self.host.clone();
-        self._poll = Some(cx.spawn(async move |this, cx| loop {
+        let this = self.lead();
+        self._poll.set(Some(cx.spawn(async move |_, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             let host = host.clone();
             let (panes, jobs) = cx
@@ -478,17 +391,17 @@ impl Shell {
                 panes.into_iter().map(|p| (p.pane_id, p.state)).collect();
             if this
                 .update(cx, |this, cx| {
-                    this.pids = pids;
-                    if this.drawer_jobs != jobs {
+                    this.pids.set(pids);
+                    if *this.drawer_jobs.read() != jobs {
                         // A stopped job: its Stop is done.
-                        (this.stop_sent)
+                        (this.stop_sent.write())
                             .retain(|k, _| !k.ends_with("-drawer") || jobs.contains_key(k));
-                        this.drawer_jobs = jobs;
+                        this.drawer_jobs.set(jobs);
                         cx.notify();
                     }
-                    if this.states != states {
+                    if *this.states.read() != states {
                         this.state_changes(&states, cx);
-                        this.states = states;
+                        this.states.set(states);
                         this.refresh_project_view(cx);
                         cx.notify();
                     }
@@ -497,7 +410,7 @@ impl Shell {
             {
                 break;
             }
-        }));
+        })));
     }
 
     /// Notifies when a pane the user isn't looking at finishes a run of real work (8 s or
@@ -506,7 +419,8 @@ impl Shell {
         const MIN_RUN: Duration = Duration::from_secs(8);
         let now = std::time::Instant::now();
         for (id, to) in next {
-            let from = self.states.get(id).map(String::as_str);
+            let from = self.states.get(id);
+            let from = from.as_deref();
             if to == "running" && from != Some("running") {
                 self.running_since.insert(id.clone(), now);
             }
@@ -514,7 +428,7 @@ impl Shell {
             let ran = self
                 .running_since
                 .get(id)
-                .is_some_and(|t| now.duration_since(*t) >= MIN_RUN);
+                .is_some_and(|t| now.duration_since(t) >= MIN_RUN);
             let done = to == "idle" && from == Some("running") && ran;
             if to != "running" {
                 self.running_since.remove(id);
@@ -538,7 +452,8 @@ impl Shell {
                 .iter()
                 .any(|p| p == pane_id),
         };
-        self.window_active && self.settings_view.is_none() && visible
+        (self.window_active && self.settings_view.is_none() && visible)
+            || self.seen_somewhere(pane_id)
     }
 
     /// A program in a terminal asked for a notification (OSC 9 / 777 / 99, #225): a system
@@ -631,28 +546,68 @@ impl Shell {
     }
 
     fn config(&self) -> &Config {
-        self.store.get()
+        &self.conf
     }
 
-    /// Changes the config and saves it shortly after (the Electron store's debounce).
+    /// Changes the config and saves it shortly after (the Electron store's debounce). The change
+    /// is made to the store as it is now, so what another window wrote stays.
     fn update(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Config)) {
+        let id = self.id.clone();
+        self.update_windows(cx, |c| {
+            wraithgrid_core::windows::change_from(c, &id, change)
+        });
+    }
+
+    /// The same on the config as it is saved: for what windows show (`windows.rs`).
+    fn update_windows(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Config)) {
         if self.blocked.is_some() {
             return;
         }
-        self.store.update(change);
-        crate::runtime::keep_cli_paths(self.store.get());
-        *self.owners.lock().unwrap() = pane_owners(self.store.get());
+        self.store.write().update(change);
+        let config = self.store.read().get().clone();
+        crate::runtime::keep_cli_paths(&config);
+        *self.owners.lock().unwrap() = pane_owners(&config);
+        // Before the views: they write times by the Clock and Language options.
+        self.sync_globals(&config);
+        crate::lang::sync(&config.settings.prefs, cx);
+        self.config_changed(cx);
+        self.refresh_chat_later(cx);
+        self.computer_keep(cx);
+        let me = cx.entity();
+        for other in self.shells().into_iter().filter(|s| *s != me) {
+            cx.defer(move |cx| other.update(cx, |s, cx| s.config_changed(cx)));
+        }
+        if self.store.read().is_dirty() {
+            let store = self.store.clone();
+            self.save_task.set(Some(cx.spawn(async move |_, cx| {
+                cx.background_executor().timer(SAVE_DELAY).await;
+                store.write().save();
+            })));
+        }
+    }
+
+    /// This window reads the config again, and so do its screens that draw from a copy: a change
+    /// made elsewhere (zoom, pins, another window) shows there.
+    fn config_changed(&mut self, cx: &mut Context<Self>) {
+        let mut config = self.store.read().get().clone();
+        wraithgrid_core::windows::seen_from(&mut config, &self.id);
+        self.conf = Rc::new(config);
+        // A pane that went to another window, or closed there, leaves this one's screen.
+        if (self.zoomed.as_ref())
+            .is_some_and(|z| self.pane_by_id(z).is_none() || self.elsewhere(z).is_some())
+        {
+            self.zoomed = None;
+        }
         if let Some(view) = self.scheduled_view.clone() {
-            let config = self.store.get().clone();
+            let config = self.config().clone();
             view.update(cx, |v, cx| v.set_config(config, cx));
         }
-        // Settings and Mods draw from a copy: a change made elsewhere (zoom, pins) shows there.
         if let Some(view) = self.settings_view.clone() {
-            let config = self.store.get().clone();
+            let config = self.config().clone();
             view.update(cx, |v, cx| v.sync(&config, cx));
         }
         if let Some(view) = self.mods_view.clone() {
-            let config = self.store.get().clone();
+            let config = self.config().clone();
             let (cols, hint) = (self.claude_pane_cols(cx), self.hint(ShortcutId::ToggleZoom));
             view.update(cx, |v, cx| {
                 v.set_config(config, cx);
@@ -660,29 +615,24 @@ impl Shell {
             });
         }
         self.refresh_project_view(cx);
-        self.refresh_chat_later(cx);
         self.refresh_race_view(cx);
-        crate::motion::sync(&self.store.get().settings.prefs);
-        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
-        crate::terminal::sync_prefs(&self.store.get().settings.prefs);
         cx.notify();
-        if self.store.is_dirty() {
-            self.save_task = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SAVE_DELAY).await;
-                let _ = this.update(cx, |this, _| this.store.save());
-            }));
-        }
+    }
+
+    /// This launch is the first of a new version: said once, in every window.
+    pub fn show_updated(&mut self, version: &str) {
+        self.updated_to.set(Some(version.to_string()));
     }
 
     /// Writes a pending change now, and every open chat's view. Called on quit.
     pub fn flush(&mut self) {
         if self.blocked.is_none() {
-            self.store.save();
+            self.store.write().save();
         }
     }
 
     pub fn flush_chats(&self, cx: &App) {
-        for chat in self.chats.values() {
+        for chat in self.chats.values().into_iter() {
             chat.read(cx).save();
         }
     }
@@ -712,9 +662,16 @@ impl Shell {
                 mod_dirs: &config.settings.mod_dirs,
                 os: Os::current(),
             });
-        pane_env.insert("WRAITHGRID_PANE".into(), pane.id.clone());
+        let shown = wraithgrid_core::chats::shown_id(&config, pane);
+        // A running team's coordinator, and nobody else, may hand out its tasks (#282).
+        pane_env.remove(wraithgrid_core::agent_tools::team::TEAM_ENV);
+        if let Some(key) = self.teams.write().hand_key(&shown) {
+            pane_env.insert(wraithgrid_core::agent_tools::team::TEAM_ENV.into(), key);
+        }
+        pane_env.insert("WRAITHGRID_PANE".into(), shown);
         crate::runtime::keep_cli_paths(&config);
         let setup = ChatSetup {
+            host: self.host.clone(),
             cli: cli.as_str().into(),
             cwd: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home),
             env: pane_env,
@@ -740,10 +697,16 @@ impl Shell {
         let views_dir = wraithgrid_core::paths::current_user_data_dir().join("chats");
         let pane_id = pane.id.clone();
         let view = cx.new(|cx| ChatView::new(pane_id.clone(), setup, views_dir, window, cx));
+        if *self.leaving.read() {
+            // After the others were left: its CLI would start behind the stop, or the quit.
+            view.update(cx, |v, _| v.set_left());
+        }
         self.subscribe_chat(&view, pane_id.clone(), window, cx);
         self.chats.insert(pane.id.clone(), view.clone());
         let ctx = self.first_ctx(&pane_id, wraithgrid_usage::now_ms());
         view.update(cx, |v, cx| v.set_first_ctx(ctx, cx));
+        self.show_task_link(&pane.id, cx);
+        self.show_computer_line(&pane.id, cx);
         view
     }
 
@@ -755,7 +718,8 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.subscribe_in(
+        let key = pane_id.clone();
+        let heard = cx.subscribe_in(
             view,
             window,
             move |this, _, event: &ChatViewEvent, window, cx| match event {
@@ -794,6 +758,9 @@ impl Shell {
                     let from = this.chat_states.insert(pane_id.clone(), *status);
                     if from != Some(*status) {
                         this.chat_status_alert(&pane_id, from, *status, cx);
+                        if *status == wraithgrid_chat::ChatStatus::Idle {
+                            this.computer_idle(&pane_id, cx);
+                        }
                     }
                     // Other first screens say who is working in their folder.
                     this.refresh_first_screens(cx);
@@ -873,8 +840,12 @@ impl Shell {
                     this.start_fresh(&pane_id, cx);
                 }
                 ChatViewEvent::ShowTurnChanges => this.show_turn_changes(&pane_id, window, cx),
+                ChatViewEvent::OpenFile { target, near } => {
+                    this.open_chat_file(&pane_id, target, near.clone(), window, cx)
+                }
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
+                ChatViewEvent::Saved(ask) => this.saved_ask(&pane_id, ask, window, cx),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
                 ChatViewEvent::Rewound => {
                     // A new session from here: nothing to resume.
@@ -892,8 +863,8 @@ impl Shell {
                     });
                 }
             },
-        )
-        .detach();
+        );
+        self.heard(&key, vec![heard]);
     }
 
     /// A focused pane in the open project, as React's store starts (`focusedPaneId`): its
@@ -906,7 +877,7 @@ impl Shell {
         if self
             .focused
             .as_ref()
-            .is_some_and(|f| ws.panes.iter().any(|p| &p.id == f))
+            .is_some_and(|f| ws.panes.iter().any(|p| &p.id == f) && self.elsewhere(f).is_none())
         {
             return;
         }
@@ -1040,6 +1011,7 @@ impl Shell {
                 p.add_chat_commands(chat);
             }
             p.add_races(raceable, races);
+            p.add_saved(&config);
             if let Some((pty, name, force)) = stop {
                 p.add_stop_commands(pty, name, force);
             }
@@ -1052,10 +1024,10 @@ impl Shell {
                 if let PaletteEvent::Run(action) = event {
                     match action.clone() {
                         PaletteAction::FocusPane { workspace, pane } => {
-                            this.select_workspace(workspace, cx);
+                            this.go_to_workspace(workspace, cx);
                             this.focused = Some(pane);
                         }
-                        PaletteAction::Project(id) => this.select_workspace(id, cx),
+                        PaletteAction::Project(id) => this.go_to_workspace(id, cx),
                         PaletteAction::Preview(id) => this.open_preview(&id, window, cx),
                         PaletteAction::NewPane => return this.open_new_pane(window, cx),
                         PaletteAction::NewTerminal => this.new_pane(None, cx),
@@ -1133,7 +1105,7 @@ impl Shell {
                         this.fork_chat(&id, None, cx);
                     }
                     PaletteCommand::Learn(id) => {
-                        if let Some(chat) = this.chats.get(&id).cloned() {
+                        if let Some(chat) = this.chats.get(&id) {
                             chat.update(cx, |c, cx| c.save_learned(false, window, cx));
                         }
                     }
@@ -1151,9 +1123,14 @@ impl Shell {
                     }
                     PaletteCommand::Layout(p) => this.apply_preset(p, cx),
                     PaletteCommand::SwitchProject => return this.open_switcher(window, cx),
+                    PaletteCommand::SearchChats => {
+                        return this.open_chat_search("", window, cx);
+                    }
                     PaletteCommand::RunAction { workspace, action } => {
                         this.run_project_action(&workspace, &action, window, cx)
                     }
+                    PaletteCommand::RunSaved(id) => return this.run_saved(&id, None, window, cx),
+                    PaletteCommand::Saved => return this.open_saved(None, window, cx),
                     PaletteCommand::Running => return this.open_running(window, cx),
                     PaletteCommand::SidebarStyle(style) => this.update(cx, |c| {
                         c.settings.prefs.insert("sidebarStyle".into(), style.into());
@@ -1191,7 +1168,7 @@ impl Shell {
         // `WRAITHGRID_SEND=<text>` sends a message in the first chat pane once it is drawn.
         if let Ok(text) = std::env::var("WRAITHGRID_SEND") {
             cx.on_next_frame(window, move |this, window, cx| {
-                if let Some(chat) = this.chats.values().next().cloned() {
+                if let Some(chat) = this.chats.values().into_iter().next() {
                     chat.update(cx, |c, cx| c.send_text(&text, window, cx));
                 }
             });
@@ -1204,7 +1181,7 @@ impl Shell {
         {
             let paths: Vec<std::path::PathBuf> = std::env::split_paths(&paths).collect();
             cx.on_next_frame(window, move |this, _, cx| {
-                if let Some(chat) = this.chats.values().next().cloned() {
+                if let Some(chat) = this.chats.values().into_iter().next() {
                     chat.update(cx, |c, cx| c.attach_dropped(&paths, cx));
                 }
             });
@@ -1214,7 +1191,7 @@ impl Shell {
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(Duration::from_secs(3)).await;
                 let _ = this.update_in(cx, |this, window, cx| {
-                    if let Some(chat) = this.chats.values().next().cloned() {
+                    if let Some(chat) = this.chats.values().into_iter().next() {
                         chat.update(cx, |c, cx| c.type_text(&text, window, cx));
                     }
                 });
@@ -1242,14 +1219,24 @@ impl Shell {
             }
             Ok("quit") => self.request_close(window, cx),
             Ok("new-project") => self.open_new_project(window, cx),
+            Ok(what) if what.starts_with("search-chats") => {
+                let q = what.split_once(':').map_or("", |(_, q)| q).to_string();
+                self.open_chat_search(&q, window, cx)
+            }
             Ok("switch-project") => self.open_switcher(window, cx),
             Ok("accounts") => self.open_accounts(window, cx),
             Ok("changes") => self.toggle_changes(window, cx),
-            Ok("history") => {
+            Ok(what @ ("history" | "tasks")) => {
                 self.toggle_changes(window, cx);
                 if let Some(panel) = self.changes.clone() {
-                    panel.update(cx, |p, cx| p.show_history(cx));
+                    panel.update(cx, |p, cx| match what {
+                        "tasks" => p.show_tasks(cx),
+                        _ => p.show_history(cx),
+                    });
                 }
+            }
+            Ok(what) if what == "files" || what.starts_with("files:") => {
+                self.open_files_from_env(what, window, cx)
             }
             Ok("usage") => self.open_usage(window, cx),
             Ok("mods") => self.open_mods(window, cx),
@@ -1261,6 +1248,11 @@ impl Shell {
                 self.open_project_page(ws, window, cx)
             }
             Ok("shortcuts") => self.toggle_shortcuts(window, cx),
+            Ok(what) if what.starts_with("team-run") => {
+                let what = what.to_string();
+                self.open_team_from_env(&what, window, cx)
+            }
+            Ok(what @ ("saved" | "saved-new")) => self.open_saved_from_env(what, window, cx),
             Ok("actions-menu") => self.open_actions_from_env(window, cx),
             Ok(what @ ("web" | "web-pair")) => {
                 self.open_web_from_env(what == "web-pair", window, cx)
@@ -1279,7 +1271,7 @@ impl Shell {
                         .timer(Duration::from_millis(1500))
                         .await;
                     let _ = this.update_in(cx, |this, window, cx| {
-                        if let Some(chat) = this.chats.values().next().cloned() {
+                        if let Some(chat) = this.chats.values().into_iter().next() {
                             chat.update(cx, |c, cx| c.demo_account_picker(&state, window, cx));
                         }
                     });
@@ -1300,6 +1292,7 @@ impl Shell {
                 })
                 .detach();
             }
+            Ok("bots") => self.show_bots_page(window, cx),
             Ok(tab @ ("about" | "keyboard")) => {
                 self.open_settings(window, cx);
                 let label = if tab == "about" { "About" } else { "Keyboard" };
@@ -1438,7 +1431,7 @@ impl Shell {
             |this, dialog, e: &SwitcherEvent, window, cx| match e {
                 SwitcherEvent::Cancel => this.close_modal(window, cx),
                 SwitcherEvent::Open(id) => {
-                    this.select_workspace(id.clone(), cx);
+                    this.go_to_workspace(id.clone(), cx);
                     this.close_modal(window, cx);
                 }
                 SwitcherEvent::NewProject => this.open_new_project(window, cx),
@@ -1493,7 +1486,7 @@ impl Shell {
                         this.close_modal(window, cx);
                         // A clone link's question, in the first chat's box (links.rs).
                         if let (Some(pane), Some(text)) = (first, prompt.clone()) {
-                            this.draft_first_message(pane, text, window, cx);
+                            this.draft_first_message(pane, text, cx);
                         }
                     }
                     Err(e) => dialog.update(cx, |d, cx| {
@@ -1627,12 +1620,12 @@ impl Shell {
         let view = cx.new(|cx| AccountsView::new(&config, window, cx));
         // What the chats said about each login, and the plans a status check found.
         let mut info: HashMap<String, crate::accounts_view::LoginInfo> = HashMap::new();
-        for (pane, chat) in &self.chats {
+        for (pane, chat) in self.chats.entries() {
             let Some(acc) = config
                 .workspaces
                 .iter()
                 .flat_map(|w| &w.panes)
-                .find(|p| &p.id == pane)
+                .find(|p| p.id == pane)
                 .and_then(|p| p.account_id.clone())
             else {
                 continue;
@@ -1643,9 +1636,9 @@ impl Shell {
                 e.plan = e.plan.take().or(a.plan);
             }
         }
-        for (acc, plan) in &self.plans {
-            let e = info.entry(acc.clone()).or_default();
-            e.plan = e.plan.take().or(Some(plan.clone()));
+        for (acc, plan) in self.plans.entries() {
+            let e = info.entry(acc).or_default();
+            e.plan = e.plan.take().or(Some(plan));
         }
         view.update(cx, |v, cx| v.set_info(info, cx));
         cx.subscribe_in(
@@ -1697,12 +1690,20 @@ impl Shell {
                         let task = cx.background_spawn(async move {
                             std::fs::remove_dir_all(&real).map_err(|e| e.to_string())
                         });
-                        let view = view.clone();
+                        let (view, gone) = (view.clone(), id.clone());
                         cx.spawn_in(window, async move |this, cx| {
                             let res = task.await;
                             let _ = this.update_in(cx, |this, window, cx| match res {
                                 Ok(()) => {
-                                    this.update(cx, |c| *c = next);
+                                    // On the config of now: any window may have changed it.
+                                    let mut opened = vec![];
+                                    this.update(cx, |c| {
+                                        opened =
+                                            wraithgrid_core::accounts::remove_account(c, &gone);
+                                    });
+                                    for pane in opened {
+                                        this.close_pane(pane, cx);
+                                    }
                                     let config = this.config().clone();
                                     view.update(cx, |v, cx| v.set_config(&config, window, cx));
                                 }
@@ -1838,7 +1839,8 @@ impl Shell {
         }
         self.probe_plans(cx);
         let usage = self.usage.clone();
-        self._usage_task = Some(cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        self._usage_task.set(Some(cx.spawn(async move |_, cx| {
             let mut poller = wraithgrid_usage::poll::UsagePoller::new(
                 wraithgrid_usage::poll::UsagePollDeps::live(),
             );
@@ -1852,7 +1854,7 @@ impl Shell {
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    this.limits = limits;
+                    this.limits.set(limits);
                     this.refresh_chat_later(cx);
                     if let Some(view) = this.usage_view.clone() {
                         let data = this.usage.lock().unwrap().get();
@@ -1896,7 +1898,7 @@ impl Shell {
                 poller = back;
                 let _ = this.update(cx, |this, cx| {
                     this.limit_alerts(&limits, cx);
-                    this.limits = limits;
+                    this.limits.set(limits);
                     this.refresh_chat_later(cx);
                     if let Some(view) = this.usage_view.clone() {
                         let data = this.usage.lock().unwrap().get();
@@ -1910,7 +1912,7 @@ impl Shell {
                     ))
                     .await;
             }
-        }));
+        })));
     }
 
     /// Each signed-in account's plan ("pro", "max", "ChatGPT"), from its CLI's own status
@@ -1920,7 +1922,8 @@ impl Shell {
         if !c.accounts.iter().any(|a| a.signed_in) {
             return;
         }
-        self._plan_task = Some(cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        self._plan_task.set(Some(cx.spawn(async move |_, cx| {
             let plans = cx
                 .background_spawn(async move {
                     // The login shell's PATH, so the CLIs are found (waits for it once).
@@ -1982,10 +1985,10 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.plans.extend(plans);
+                this.plans.write().extend(plans);
                 cx.notify();
             });
-        }));
+        })));
     }
 
     /// An account's live use as `5h 34% · wk 12%`, and the worse of the two as a fraction.
@@ -2112,7 +2115,8 @@ impl Shell {
         self.mods_view = None;
         self.project_view = None;
         let config = self.config().clone();
-        let view = cx.new(|cx| ScheduledView::new(config, cx));
+        let engine = self.event_engine();
+        let view = cx.new(|cx| ScheduledView::new(config, engine, cx));
         cx.subscribe_in(
             &view,
             window,
@@ -2126,6 +2130,8 @@ impl Shell {
                     }
                     ScheduledEvent::Save(job, folder) => {
                         let limits = this.job_limits(&job.account_id);
+                        // Another account may not be at its limit.
+                        this.event_engine().hold(&job.id, now);
                         this.update(cx, |c| {
                             if let Some(folder) = folder {
                                 if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == job.ws_id)
@@ -2192,7 +2198,8 @@ impl Shell {
             .terminals
             .get(pane_id)
             .is_some_and(|_| self.ended_at.contains_key(pane_id));
-        let host = self.states.get(pane_id).map(String::as_str);
+        let host = self.states.get(pane_id);
+        let host = host.as_deref();
         if ended || host == Some("exited") {
             return Some("exited");
         }
@@ -2236,7 +2243,7 @@ impl Shell {
 
     fn refresh_project_view(&mut self, cx: &mut Context<Self>) {
         if let Some(view) = self.project_view.clone() {
-            let (config, statuses) = (self.store.get().clone(), self.pane_statuses());
+            let (config, statuses) = (self.config().clone(), self.pane_statuses());
             view.update(cx, |v, cx| v.set_data(config, statuses, cx));
         }
     }
@@ -2365,15 +2372,17 @@ impl Shell {
 
     /// Branch and changed count of every shown pane's folder, every 5 s (`GIT_POLL_MS`).
     fn start_git_poll(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| loop {
+        let this = self.lead();
+        cx.spawn(async move |_, cx| loop {
             let Ok(folders) = this.update(cx, |this, _| {
-                let mut f: Vec<String> = this
-                    .config()
-                    .active()
-                    .panes
-                    .iter()
-                    .map(|p| p.cwd.clone())
-                    .collect();
+                let c = this.config();
+                // The projects open in any of the windows.
+                let open = |w: &&wraithgrid_core::config::Workspace| {
+                    w.id == c.active_workspace
+                        || c.windows.iter().any(|x| x.active_workspace == w.id)
+                };
+                let shown = c.workspaces.iter().filter(open).flat_map(|w| &w.panes);
+                let mut f: Vec<String> = shown.map(|p| p.cwd.clone()).collect();
                 f.sort();
                 f.dedup();
                 f
@@ -2397,7 +2406,7 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if git_button::merge_heads(&mut this.git_heads, heads, this.store.get()) {
+                if git_button::merge_heads(&mut this.git_heads.write(), heads, this.config()) {
                     this.refresh_chat_later(cx);
                     cx.notify();
                 }
@@ -2417,16 +2426,17 @@ impl Shell {
     /// the OS, once per version, as Settings → Update alerts, the window and the quiet hours
     /// allow (`alertPlan`, #259); a check from About never is.
     pub(crate) fn check_updates(&mut self, background: bool, cx: &mut Context<Self>) {
-        self.update = UpdateState::Checking;
+        self.update.set(UpdateState::Checking);
         // The beta channel is chosen in Settings (`prefs.channel`).
         let beta = wraithgrid_core::prefs::text(&self.config().settings.prefs, "channel") == "beta";
         let launch = background
             && crate::sounds::may_notify_update(
                 &crate::sounds::prefs(&self.config().settings.prefs),
                 crate::sounds::local_minutes(),
-                self.window_active,
+                self.in_front(),
             );
-        self._update_task = Some(cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        self._update_task.set(Some(cx.spawn(async move |_, cx| {
             let (result, notice) = cx
                 .background_spawn(async move {
                     let ua = format!("Wraithgrid/{}", crate::runtime::APP_VERSION);
@@ -2438,13 +2448,13 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.update = match result {
+                this.update.set(match result {
                     update::CheckResult::Available { latest, .. } => UpdateState::Available(latest),
                     update::CheckResult::Current { .. } => {
                         UpdateState::Current(wraithgrid_usage::now_ms())
                     }
                     update::CheckResult::Error { error, .. } => UpdateState::Error(error),
-                };
+                });
                 if let Some((title, body)) = notice {
                     cx.show_system_notification(SystemNotification {
                         tag: "update".into(),
@@ -2455,7 +2465,7 @@ impl Shell {
                 }
                 cx.notify();
             });
-        }));
+        })));
         cx.notify();
     }
 
@@ -2465,22 +2475,22 @@ impl Shell {
     pub(crate) fn run_update(&mut self, cx: &mut Context<Self>) {
         let in_place = crate::about_view::in_place();
         let kind = in_place.unwrap_or(update::PackageKind::Manual);
-        match std::mem::replace(&mut self.update, UpdateState::Idle) {
+        match self.update.replace(UpdateState::Idle) {
             UpdateState::Available(release) | UpdateState::Failed { release, .. }
                 if in_place.is_err() =>
             {
                 cx.open_url(&release.url);
-                self.update = UpdateState::Available(release);
+                self.update.set(UpdateState::Available(release));
             }
             UpdateState::Available(release) | UpdateState::Failed { release, .. } => {
                 let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                self.update = UpdateState::Downloading {
+                self.update.set(UpdateState::Downloading {
                     version: release.version.clone(),
                     percent: 0,
                     done: 0,
                     total: None,
                     cancel: cancel.clone(),
-                };
+                });
                 let (tx, mut rx) = futures::channel::mpsc::unbounded::<update::DownloadProgress>();
                 let dir = std::env::temp_dir().join("wraithgrid-update");
                 let job = cx.background_spawn({
@@ -2499,7 +2509,8 @@ impl Shell {
                         )
                     }
                 });
-                self._update_task = Some(cx.spawn(async move |this, cx| {
+                let this = self.lead();
+                self._update_task.set(Some(cx.spawn(async move |_, cx| {
                     let progress = async {
                         while let Some(p) = rx.next().await {
                             let _ = this.update(cx, |this, cx| {
@@ -2508,7 +2519,7 @@ impl Shell {
                                     done,
                                     total,
                                     ..
-                                } = &mut this.update
+                                } = &mut *this.update.write()
                                 {
                                     (*percent, *done, *total) = (p.percent, p.done, p.total);
                                     cx.notify();
@@ -2518,7 +2529,7 @@ impl Shell {
                     };
                     let (result, ()) = futures::join!(job, progress);
                     let _ = this.update(cx, |this, cx| {
-                        this.update = match result {
+                        this.update.set(match result {
                             Ok(file) => UpdateState::Ready {
                                 release,
                                 file,
@@ -2526,27 +2537,27 @@ impl Shell {
                             },
                             Err(e) if e == "cancelled" => UpdateState::Available(release),
                             Err(error) => UpdateState::Failed { release, error },
-                        };
+                        });
                         cx.notify();
                     });
-                }));
+                })));
             }
             UpdateState::Ready {
                 release,
                 file,
                 kind,
             } => {
-                self.update = UpdateState::Installing(release.version.clone());
+                self.update
+                    .set(UpdateState::Installing(release.version.clone()));
                 self.flush();
-                let host = self.host.clone();
-                self._update_task = Some(cx.spawn(async move |this, cx| {
+                let this = self.lead();
+                self._update_task.set(Some(cx.spawn(async move |_, cx| {
                     let result = cx
                         .background_spawn(async move {
                             // macOS (#218): the zip's app replaces this bundle and opens once
                             // this process has quit; agents stay in the host.
                             if kind == update::PackageKind::Mac {
                                 let (sh, args) = crate::about_view::install_mac(&file)?;
-                                host.detach();
                                 if let Err(e) = std::process::Command::new(sh).args(args).spawn() {
                                     eprintln!("[wraithgrid] update: relaunch: {e}");
                                 }
@@ -2579,9 +2590,6 @@ impl Shell {
                             };
                             installed.map(|()| {
                                 (kind != update::PackageKind::Nsis).then(|| {
-                                    // Agents stay in the host; the new version reattaches to
-                                    // them.
-                                    host.detach();
                                     appimage.unwrap_or_else(|| {
                                         std::env::current_exe().unwrap_or_default()
                                     })
@@ -2592,13 +2600,13 @@ impl Shell {
                     let _ = this.update(cx, |this, cx| match result {
                         Ok(relaunch) => this.quit_after_chats(relaunch, cx),
                         Err(error) => {
-                            this.update = UpdateState::Failed { release, error };
+                            this.update.set(UpdateState::Failed { release, error });
                             cx.notify();
                         }
                     });
-                }));
+                })));
             }
-            other => self.update = other,
+            other => self.update.set(other),
         }
         cx.notify();
     }
@@ -2606,7 +2614,7 @@ impl Shell {
     /// The updater in words for the sidebar's quiet notice: its label, and whether a click acts
     /// on it (else it opens About).
     fn update_button(&self) -> Option<(String, bool)> {
-        match &self.update {
+        match &*self.update.read() {
             UpdateState::Available(r) => Some((format!("Update to v{}", r.version), true)),
             UpdateState::Downloading {
                 version, percent, ..
@@ -2626,13 +2634,13 @@ impl Shell {
     }
 
     /// Where the updater is, for About.
-    pub(crate) fn update_state(&self) -> &UpdateState {
-        &self.update
+    pub(crate) fn update_state(&self) -> UpdateState {
+        self.update.read().clone()
     }
 
     /// Stops a download; the release stays available.
     pub(crate) fn cancel_update(&self) {
-        if let UpdateState::Downloading { cancel, .. } = &self.update {
+        if let UpdateState::Downloading { cancel, .. } = &*self.update.read() {
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
@@ -2646,16 +2654,22 @@ impl Shell {
     ) {
         let mut store = self.usage.lock().unwrap();
         store.on_chat_event(pane_id, e);
-        self.limits = store.get().limits;
         drop(store);
+        self.usage_changed(cx);
+    }
+
+    /// The limits as they are now, and usage.json saved a moment later.
+    fn usage_changed(&mut self, cx: &mut Context<Self>) {
+        let limits = self.usage.lock().unwrap().get().limits;
+        self.limits.set(limits);
         self.refresh_chat_later(cx);
         let usage = self.usage.clone();
-        self._usage_save = Some(cx.spawn(async move |_, cx| {
+        self._usage_save.set(Some(cx.spawn(async move |_, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(1600))
                 .await;
             usage.lock().unwrap().tick();
-        }));
+        })));
         cx.notify();
     }
 
@@ -2701,7 +2715,7 @@ impl Shell {
                     (true, Some((l, _))) => l,
                     (true, None) => String::new(),
                 };
-                if a.cli != from.cli {
+                if a.cli != from.cli || !a.cli.can_continue_as() {
                     let how = if a.cli.spec().chat {
                         format!("new {} chat", a.cli.spec().provider_label)
                     } else {
@@ -2751,6 +2765,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Not shown yet, its CLI may still run in the host, as the old account: its view knows,
+        // and ends it.
+        if !self.chats.contains_key(pane_id) {
+            self.web_chat_view(pane_id, window, cx);
+        }
         // Another CLI can't take the conversation itself: a handoff (#78).
         let other_cli = {
             let c = self.config();
@@ -2763,7 +2782,8 @@ impl Shell {
                 .and_then(|id| c.account(id))
                 .map(|a| a.cli);
             let to = c.account(to_id).map(|a| a.cli);
-            matches!((from, to), (Some(f), Some(t)) if f != t)
+            // Nor can another account of a CLI whose conversations can't be copied.
+            matches!((from, to), (Some(f), Some(t)) if f != t || !f.can_continue_as())
         };
         if other_cli {
             return self.continue_in_cli(pane_id, to_id, window, cx);
@@ -2788,7 +2808,7 @@ impl Shell {
             if from.cli != to.cli || !from.cli.can_continue_as() {
                 return Err("This chat can only switch to another account of the same CLI.".into());
             }
-            let chat = self.chats.get(pane_id).cloned();
+            let chat = self.chats.get(pane_id);
             if chat.as_ref().is_some_and(|c| c.read(cx).is_busy()) && resend.is_none() {
                 return Err("Wait for the answer to finish, or stop it first.".into());
             }
@@ -2818,7 +2838,7 @@ impl Shell {
         let to_name = match result {
             Ok(n) => n,
             Err(e) => {
-                if let Some(chat) = self.chats.get(pane_id).cloned() {
+                if let Some(chat) = self.chats.get(pane_id) {
                     chat.update(cx, |c, cx| {
                         c.add_notice(
                             wraithgrid_chat::ItemLevel::Error,
@@ -2854,8 +2874,9 @@ impl Shell {
         // The chat view is made again for the new account, then the refused message goes again.
         if let Some(text) = resend {
             let pane = id.clone();
-            cx.on_next_frame(window, move |this, window, cx| {
-                if let Some(chat) = this.chats.get(&pane).cloned() {
+            // Also for a chat that isn't on screen (a team's worker, #282): it has no view yet.
+            cx.defer_in(window, move |this, window, cx| {
+                if let Some(chat) = this.web_chat_view(&pane, window, cx) {
                     chat.update(cx, |c, cx| c.resend(&text, window, cx));
                 }
             });
@@ -2869,7 +2890,7 @@ impl Shell {
         self.router.unregister(&pane_id);
         self.terminals.remove(&pane_id);
         self.ended_at.remove(&pane_id);
-        self.login_started.retain(|p| p != &pane_id);
+        self.login_started.remove(&pane_id);
         self.focused = Some(pane_id);
         cx.notify();
     }
@@ -2885,11 +2906,10 @@ impl Shell {
     /// Settings says to stop them.
     #[cfg(target_os = "macos")]
     pub fn request_quit(&mut self, cx: &mut Context<Self>) {
-        let Some(open) = cx.windows().first().copied() else {
+        let Some((shell, open)) = self.lead().open() else {
             let keep = self.config().settings.on_window_close != CloseMode::Stop;
             return self.quit(keep, cx);
         };
-        let shell = cx.entity();
         // Deferred: the window's root is this shell, which is being updated here.
         cx.defer(move |cx| {
             let _ = open.update(cx, |_, window, cx| {
@@ -2915,14 +2935,23 @@ impl Shell {
         if self.blocked.is_some() {
             return cx.quit();
         }
+        if !quitting && self.close_one(window, cx) {
+            return;
+        }
         let host = self.host.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let live = cx.background_spawn(async move { host.live_count() }).await;
+            let asked = cx.background_spawn(async move { host.try_running() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // It doesn't say: agents may run, so none is stopped without a word.
+                let unsure = asked.is_err();
+                let live = this.agents_running(&asked.unwrap_or_default(), cx);
+                let tied = this.agents_tied(cx);
                 let c = this.config();
-                let mode = if live == 0 {
-                    // No agents, but scheduled jobs: keep the host so they still run (#77).
-                    if c.schedules.iter().any(|j| j.enabled) {
+                let mode = if live == 0 && !unsure {
+                    // No agents, but scheduled jobs (#77), a bot (#288) or a team's run between
+                    // two turns (#282): kept, so they still run.
+                    let jobs = c.schedules.iter().any(|j| j.enabled);
+                    if jobs || bots::any(cx) || this.teams.read().on() {
                         CloseMode::Keep
                     } else {
                         CloseMode::Stop
@@ -2934,7 +2963,8 @@ impl Shell {
                     CloseMode::Keep => this.leave_kept(quitting, window, cx),
                     CloseMode::Stop => this.quit(false, cx),
                     CloseMode::Ask => {
-                        let dialog = cx.new(|_| QuitDialog::new(live));
+                        let older = this.host.is_older();
+                        let dialog = cx.new(|_| QuitDialog::new(live, tied, older));
                         cx.subscribe_in(
                             &dialog,
                             window,
@@ -2968,26 +2998,17 @@ impl Shell {
         .detach();
     }
 
-    /// Ends the chat CLIs whose tools would outlive the app (agy, #267): what to wait for, off
-    /// the UI thread, before it quits.
-    fn stop_chats_for_quit(&mut self, cx: &mut Context<Self>) -> Vec<Box<dyn FnOnce() + Send>> {
-        let chats: Vec<_> = self.chats.values().cloned().collect();
-        let mut waits: Vec<_> = chats
-            .iter()
-            .flat_map(|c| c.update(cx, |c, cx| c.stop_for_quit(cx)))
-            .collect();
-        // Those closed just before may still be ending.
-        waits.extend(wraithgrid_chat::ChatSession::ending_for_quit());
-        waits
-    }
-
-    /// Quits with nothing else left to do but that, then opens `relaunch` (the updated app).
+    /// Quits with the agents left to the host, then opens `relaunch` (the updated app, which
+    /// goes on with them).
     pub fn quit_after_chats(
         &mut self,
         relaunch: Option<std::path::PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let waits = self.stop_chats_for_quit(cx);
+        self.leaving.set(true);
+        crate::files_view::keep_unsaved(cx);
+        let waits = self.leave_chats(true, cx);
+        let host = self.host.clone();
         // Last, and with this app's claim given up: the new one would find it and exit.
         let open = move || {
             if let Some(app) = relaunch {
@@ -2997,13 +3018,10 @@ impl Shell {
                 }
             }
         };
-        if waits.is_empty() {
-            open();
-            return cx.quit();
-        }
         cx.spawn(async move |_, cx| {
             cx.background_spawn(async move {
                 waits.into_iter().for_each(|w| w());
+                host.detach();
                 open();
             })
             .await;
@@ -3014,20 +3032,24 @@ impl Shell {
 
     /// Saves, then leaves the agents to the host (`keep`) or stops them all, and quits.
     fn quit(&mut self, keep: bool, cx: &mut Context<Self>) {
-        self.tray = None;
-        self._tray_tasks.clear();
+        self.leaving.set(true);
+        crate::files_view::keep_unsaved(cx);
+        self.tray.set(None);
+        self._tray_tasks.take();
         // Dev servers belong to their preview panes: they stop with the app (`devServers`).
-        for v in self.previews.drain().map(|(_, v)| v) {
+        for v in self.previews.take().into_values() {
             v.update(cx, |v, _| v.stop_server());
         }
         self.flush();
         self.flush_chats(cx);
-        let waits = self.stop_chats_for_quit(cx);
+        let waits = self.leave_chats(keep, cx);
         let host = self.host.clone();
         // A machine's agents keep running there either way.
-        let remotes: Vec<_> = self.remotes.drain().map(|(_, (_, r))| r).collect();
+        let remotes: Vec<_> = self.remotes.take().into_values().map(|(_, r)| r).collect();
         cx.spawn(async move |_, cx| {
             cx.background_spawn(async move {
+                // First: a chat's last words go over the link that closes below.
+                waits.into_iter().for_each(|w| w());
                 if keep {
                     host.detach();
                 } else {
@@ -3036,7 +3058,6 @@ impl Shell {
                 for r in remotes {
                     r.detach();
                 }
-                waits.into_iter().for_each(|w| w());
             })
             .await;
             cx.update(|cx| cx.quit());
@@ -3117,7 +3138,7 @@ impl Shell {
             if self.terminals.contains_key(&id) {
                 self.restart_pane(id, cx);
                 n += 1;
-            } else if let Some(chat) = self.chats.get(&id).cloned() {
+            } else if let Some(chat) = self.chats.get(&id) {
                 if !chat.read(cx).is_busy() {
                     chat.update(cx, |c, _| c.stop_session());
                     n += 1;
@@ -3164,7 +3185,7 @@ impl Shell {
         let view = if !shell
             && chat
             && !remote
-            && acct.is_some_and(|a| a.cli.spec().chat && a.signed_in)
+            && acct.is_some_and(|a| self.config().opens_chat(a.cli) && a.signed_in)
         {
             PaneView::Chat
         } else {
@@ -3190,6 +3211,7 @@ impl Shell {
             settled: false,
             snooze_until: None,
             last_turn_at: None,
+            task: None,
             extra: Default::default(),
         };
         let pane_id = pane.id.clone();
@@ -3228,6 +3250,8 @@ impl Shell {
         if here {
             self.focused = Some(pane_id.clone());
             self.zoomed = None;
+        } else {
+            self.send_to_open_project(&into, &pane_id, cx);
         }
         pane_id
     }
@@ -3238,18 +3262,25 @@ impl Shell {
             return;
         }
         self.host.set_cli_access(self.config().settings.cli_access);
+        self.listen_for_asks(cx);
+        self.load_teams(cx);
         let mut rx = self.router.gui_commands();
-        self.gui_task = Some(cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        self.gui_task.set(Some(cx.spawn(async move |_, cx| {
             while let Some((id, action)) = rx.next().await {
-                let reply = this
+                let reply = if cli::about_chats(&action) {
+                    cli::answer(&this, &action, cx).await
+                } else {
+                    cli::window_for(&this, &action, cx)
                     .update(cx, |this, cx| this.cli_action(&action, cx))
-                    .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": "The Wraithgrid window is closed. Open it to add panes." }));
+                    .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": "The Wraithgrid window is closed. Open it to add panes." }))
+                };
                 let host = this.update(cx, |this, _| this.host.clone());
                 if let Ok(host) = host {
                     host.gui_reply(id, reply);
                 }
             }
-        }));
+        })));
     }
 
     /// `wraithgrid new|split|send` (`runCliAction`): picks the account, project and folder,
@@ -3491,8 +3522,14 @@ impl Shell {
         self.end_drawer_view(pane_id);
         // Dropping the view stops its dev server.
         self.previews.remove(pane_id);
+        self.homes.remove(pane_id);
         if let Some(chat) = self.chats.remove(pane_id) {
             chat.update(cx, |c, _| c.close());
+        } else {
+            // Not opened yet since the launch: the host may still run it.
+            let (host, id) = (self.host.clone(), pane_id.to_string());
+            cx.background_spawn(async move { host.chat_kill_pane(&id) })
+                .detach();
         }
         let views = wraithgrid_core::paths::current_user_data_dir().join("chats");
         let mut forget: Vec<String> = vec![];
@@ -3598,6 +3635,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let (ws, id) = (ws_id.to_string(), pane_id.to_string());
+        if self.over_there(pane_id, cx, move |s, window, cx| {
+            s.reveal_chat(&ws, &id, window, cx)
+        }) {
+            return self.close_modal(window, cx);
+        }
         let open = self
             .config()
             .workspaces
@@ -3660,11 +3703,13 @@ impl Shell {
         let spec = self.spawn_spec(pane);
         let account_id = pane.account_id.clone();
         let cfg = self.config().clone();
+        crate::agent_tools::keep(&cfg);
         let starter: PaneStarter = {
             let core = core.clone();
             Box::new(move |cols, rows, cx: &mut App| {
                 cx.background_spawn(async move {
                     if let Some(attached) = host.attach(&spec.pane_id, cols, rows) {
+                        core.reattached();
                         if let Some(exit) = attached.exit {
                             core.end(format!(
                                 "Exited with code {} while Wraithgrid was closed.",
@@ -3697,8 +3742,14 @@ impl Shell {
                         shell_args: &s.shell_args,
                         mod_dirs: &s.mod_dirs,
                     };
-                    if let Err(error) = resolve_spawn(&spec, &ctx).and_then(|req| host.create(req))
-                    {
+                    // The agent tools' key and server (#281).
+                    let cli = (!spec.shell).then_some(spec.cli);
+                    let (key, first) = crate::agent_tools::for_start(cli, &spec.pane_id);
+                    let req = resolve_spawn_with(&spec, &ctx, &first).map(|mut req| {
+                        crate::agent_tools::give_key(&mut req.env, key);
+                        req
+                    });
+                    if let Err(error) = req.and_then(|req| host.create(req)) {
                         core.end(error);
                     }
                 })
@@ -3723,10 +3774,16 @@ impl Shell {
         let view = cx.new(|cx| {
             TerminalView::new(core, writer, resizer, starter, command, new_line, place, cx)
         });
-        cx.observe(&view, |_, _, cx| cx.notify()).detach();
-        let submitted = pane.id.clone();
-        cx.subscribe(
-            &view,
+        self.subscribe_terminal(&view, &pane.id, cx);
+        self.terminals.insert(pane_id, view.clone());
+        view
+    }
+
+    fn subscribe_terminal(&self, view: &Entity<TerminalView>, id: &str, cx: &mut Context<Self>) {
+        let redraw = cx.observe(view, |_, _, cx| cx.notify());
+        let submitted = id.to_string();
+        let heard = cx.subscribe(
+            view,
             move |this, _, event: &TerminalEvent, cx| match event {
                 TerminalEvent::Submitted => this.mark_conversation(&submitted, cx),
                 TerminalEvent::Notice { title, body } => {
@@ -3735,10 +3792,8 @@ impl Shell {
                 // The terminal flashes or sounds it itself (Settings → Terminal bell).
                 TerminalEvent::Bell => {}
             },
-        )
-        .detach();
-        self.terminals.insert(pane_id, view.clone());
-        view
+        );
+        self.heard(id, vec![redraw, heard]);
     }
 
     fn spawn_spec(&self, pane: &Pane) -> SpawnSpec {
@@ -4206,6 +4261,9 @@ impl Shell {
                 Some(p) => self.pane(&p.clone(), window, cx),
                 None => div().into_any_element(),
             },
+            LayoutNode::Empty { slot_id } if slot_id == wraithgrid_core::windows::AWAY => {
+                self.away(cx)
+            }
             LayoutNode::Empty { slot_id } => {
                 // `.slot`: a dashed card inset in its cell.
                 let slot = slot_id.clone();
@@ -4467,6 +4525,38 @@ impl Shell {
             .map(|(id, _)| id.clone())
     }
 
+    /// While a pane is dragged, the window also hears the pointer beside it: let go there, the
+    /// pane goes into a window of its own (#280). Elements only hear what is over them.
+    fn pane_drag_outside(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.pane_drag.as_ref()?;
+        let this = cx.weak_entity();
+        let listen = move |_, _, window: &mut Window, _: &mut App| {
+            let outside = |at: Point<Pixels>, window: &Window| {
+                !Bounds::new(Point::default(), window.viewport_size()).contains(&at)
+            };
+            let shell = this.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && outside(e.position, window) {
+                    let _ = shell.update(cx, |s, cx| s.pane_drag_move(e.position, cx));
+                }
+            });
+            let shell = this.clone();
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                let left = e.button == MouseButton::Left && phase == DispatchPhase::Capture;
+                if left && outside(e.position, window) {
+                    let _ = shell.update(cx, |s, cx| {
+                        cx.notify();
+                        if let Some(d) = s.pane_drag.take().filter(|d| d.active) {
+                            s.drop_pane_outside(d.pane_id, e.position, window, cx);
+                        }
+                    });
+                }
+            });
+        };
+        let hear = canvas(|_, _, _| {}, listen).absolute().size_0();
+        Some(hear.into_any_element())
+    }
+
     fn pane_drag_end(&mut self, cx: &mut Context<Self>) {
         let target = self.pane_drop_target();
         if let Some(d) = self.pane_drag.take() {
@@ -4553,6 +4643,8 @@ impl Shell {
         // In a chat's drawer the keys are the terminal's, as in a terminal pane.
         let context = if self.drawer_has_focus(window, cx) {
             KeyContext::Terminal
+        } else if self.files_have_focus(window, cx) {
+            KeyContext::Other
         } else {
             self.key_context()
         };
@@ -4573,6 +4665,9 @@ impl Shell {
             ) | (
                 Action::Shortcut(ShortcutId::Palette),
                 Some(Modal::Palette(_))
+            ) | (
+                Action::Shortcut(ShortcutId::SearchChats),
+                Some(Modal::ChatSearch(_))
             )
         );
         if self.modal.is_some() && !toggles {
@@ -4610,6 +4705,13 @@ impl Shell {
                     self.open_palette(window, cx)
                 }
             }
+            Action::Shortcut(ShortcutId::SearchChats) => {
+                if self.modal.is_some() {
+                    self.close_modal(window, cx)
+                } else {
+                    self.open_chat_search("", window, cx)
+                }
+            }
             Action::Shortcut(ShortcutId::ClosePane) => {
                 if self.side_view() == "grid" {
                     if let Some(id) = self.focused.clone() {
@@ -4628,11 +4730,7 @@ impl Shell {
             Action::Shortcut(ShortcutId::SettleChat) => self.settle_focused(cx),
             // The chat's own commands: find in it, and the box's stash.
             Action::Shortcut(id @ (ShortcutId::Find | ShortcutId::Stash | ShortcutId::Voice)) => {
-                let chat = self
-                    .focused
-                    .as_ref()
-                    .and_then(|f| self.chats.get(f))
-                    .cloned();
+                let chat = self.focused.as_ref().and_then(|f| self.chats.get(f));
                 if let Some(chat) = chat {
                     chat.update(cx, |c, cx| match id {
                         ShortcutId::Find => c.open_find(window, cx),
@@ -4649,7 +4747,7 @@ impl Shell {
             }
             Action::Workspace(i) => {
                 if let Some(id) = self.config().workspaces.get(i).map(|w| w.id.clone()) {
-                    self.select_workspace(id, cx);
+                    self.go_to_workspace(id, cx);
                     self.close_modal(window, cx);
                 }
             }
@@ -4665,12 +4763,7 @@ impl Shell {
             }
             Action::Shortcut(ShortcutId::ReadAloud) => self.read_last_answer(cx),
             Action::Shortcut(ShortcutId::SideChat) => {
-                if let Some(chat) = self
-                    .focused
-                    .as_ref()
-                    .and_then(|id| self.chats.get(id))
-                    .cloned()
-                {
+                if let Some(chat) = self.focused.as_ref().and_then(|id| self.chats.get(id)) {
                     chat.update(cx, |c, cx| c.side_shortcut(window, cx));
                 }
             }
@@ -4746,8 +4839,9 @@ impl Shell {
         let in_pane = self
             .terminals
             .values()
+            .iter()
             .any(|v| v.focus_handle(cx).contains_focused(window, cx))
-            || self.chats.values().any(|v| {
+            || self.chats.values().into_iter().any(|v| {
                 v.focus_handle(cx).contains_focused(window, cx)
                     || v.read(cx).composer_focus(cx).contains_focused(window, cx)
             });
@@ -5201,11 +5295,7 @@ impl Shell {
                 })),
             );
         let ws = self.config().active().clone();
-        let hidden = if solo {
-            ws.panes.len().saturating_sub(1)
-        } else {
-            0
-        };
+        let hidden = if solo { self.not_shown(1) } else { 0 };
         let lead: Vec<AnyElement> = if solo {
             vec![
                 self.project_link(&ws.id, &ws.name, cx),
@@ -5430,18 +5520,19 @@ impl Shell {
     /// running underneath. The first call also starts the session's rotation: at start and
     /// once a day, which also notices a session ended elsewhere.
     fn auth_gate(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self._cloud_task.is_none() {
+        if self._cloud_task.read().is_none() {
             let cloud = self.cloud.clone();
-            self._cloud_task = Some(cx.spawn(async move |this, cx| loop {
+            let app = self.app.clone();
+            self._cloud_task.set(Some(cx.spawn(async move |_, cx| loop {
                 let c = cloud.clone();
                 let changed = cx.background_spawn(async move { c.rotate() }).await;
                 if changed {
-                    let _ = this.update(cx, |_, cx| cx.notify());
+                    cx.update(|cx| app.redraw(cx));
                 }
                 cx.background_executor()
                     .timer(crate::cloud::ROTATE_EVERY)
                     .await;
-            }));
+            })));
         }
         if self.cloud.signed_in() {
             self.gate = None;
@@ -5455,6 +5546,7 @@ impl Shell {
                 cx.subscribe(&g, |this, _, _: &crate::auth_gate::AuthGateEvent, cx| {
                     this.gate = None;
                     cx.notify();
+                    this.app.redraw_others(&cx.entity(), cx);
                 })
                 .detach();
                 self.gate = Some(g.clone());
@@ -5677,6 +5769,12 @@ impl Render for Shell {
         self.pane_bounds
             .borrow_mut()
             .retain(|id, _| on_screen.contains(id));
+        let seen = match self.side_view() {
+            "settings" => vec![],
+            _ => on_screen.clone(),
+        };
+        self.watched(&self.id, seen);
+        self.settle_panes(&shown, window, cx);
         self.sync_preview_visibility(&on_screen, cx);
         let strip = self.frame_strip(window, cx);
         let top_row = self.top_row(window, cx);
@@ -5720,6 +5818,7 @@ impl Render for Shell {
             Modal::Folder(p) => p.clone().into_any_element(),
             Modal::Race(d) => d.clone().into_any_element(),
             Modal::Projects(d) => d.clone().into_any_element(),
+            Modal::ChatSearch(d) => d.clone().into_any_element(),
             Modal::Quit(q) => q.clone().into_any_element(),
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
@@ -5848,7 +5947,9 @@ impl Render for Shell {
             .bg(p.side)
             .text_color(p.tx)
             .font_family(crate::fonts::UI)
+            .map(|d| crate::lang::fallbacks(d, cx))
             .text_sm()
+            .children(self.pane_drag_outside(cx))
             .child(strip)
             .child(
                 div()
@@ -6024,6 +6125,7 @@ impl Shell {
             dir: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home_dir()),
             remote: ws.machine_id.is_some(),
             status: self.pane_status(&pane.id).unwrap_or_default().to_string(),
+            scopes: ws.task_scopes.clone(),
         })
     }
 
@@ -6059,32 +6161,18 @@ impl Shell {
         );
     }
 
-    /// Start a chat (Issues): a new chat in the pane's project, the prompt in its box, not
-    /// sent. Some(why) when there is no account to chat with.
+    /// Start a chat (Tasks): a new chat in the pane's project, in `dir` or the pane's own folder,
+    /// the prompt in its box, not sent. Its id, or why not: there is no account to chat with.
     pub(crate) fn changes_start_chat(
         &mut self,
         pane_id: &str,
+        dir: Option<String>,
         prompt: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
-        let c = self.config();
-        let (ws, pane) = c
-            .workspaces
-            .iter()
-            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))?;
-        let account = pane
-            .account_id
-            .as_deref()
-            .or(ws.account_id.as_deref())
-            .or(c.settings.default_account_id.as_deref())
-            .and_then(|id| c.account(id))
-            .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))
-            .map(|a| a.id.clone());
-        let Some(account) = account else {
-            return Some("Add an account to chat with first.".into());
-        };
-        let (ws_id, cwd) = (ws.id.clone(), pane.cwd.clone());
+    ) -> Result<String, String> {
+        let (ws_id, account, cwd) = self.new_chat_beside(pane_id)?;
+        let cwd = dir.unwrap_or(cwd);
         let id = self.add_pane(Some(ws_id), Some(account), cwd, vec![], false, true, cx);
         let pane = self
             .config()
@@ -6092,12 +6180,37 @@ impl Shell {
             .iter()
             .flat_map(|w| &w.panes)
             .find(|p| p.id == id)
-            .cloned()?;
+            .cloned()
+            .ok_or("The chat could not be opened.")?;
         let chat = self.chat(&pane, window, cx);
-        chat.update(cx, |v, cx| v.add_to_draft(prompt, window, cx));
-        self.focused = Some(id);
+        chat.update(cx, |v, cx| v.append_to_box(prompt, window, cx));
+        self.focused = Some(id.clone());
         cx.notify();
-        None
+        Ok(id)
+    }
+
+    /// The project, account and folder a chat started from pane `pane_id` gets, or why it can't.
+    fn new_chat_beside(&self, pane_id: &str) -> Result<(String, String, String), String> {
+        let c = self.config();
+        let (ws, pane) = c
+            .workspaces
+            .iter()
+            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))
+            .ok_or("That chat is closed.")?;
+        let account = pane
+            .account_id
+            .as_deref()
+            .or(ws.account_id.as_deref())
+            .or(c.settings.default_account_id.as_deref())
+            .and_then(|id| c.account(id))
+            .or_else(|| {
+                c.accounts
+                    .iter()
+                    .find(|a| c.opens_chat(a.cli) && a.signed_in)
+            })
+            .map(|a| a.id.clone());
+        let account = account.ok_or("Add an account to chat with first.")?;
+        Ok((ws.id.clone(), account, pane.cwd.clone()))
     }
 }
 
@@ -6308,6 +6421,8 @@ enum Modal {
     Race(Entity<crate::dialogs::RaceDialog>),
     /// Switch project (`dialogs/switcher.rs`, #223).
     Projects(Entity<crate::dialogs::WorkspaceSwitcher>),
+    /// Search in all chats (`dialogs/chat_search.rs`, #278).
+    ChatSearch(Entity<crate::dialogs::ChatSearch>),
 }
 
 /// Where the in-app update is (`update-install.ts` phases); About shows it.
@@ -6346,26 +6461,23 @@ pub(crate) enum UpdateState {
 impl Shell {
     /// Ticks the scheduled chats while the window is open (`tickSchedules`): the schedule crate
     /// decides, this does what it says.
-    pub fn start_schedules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn start_schedules(&mut self, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return;
         }
-        self._schedule_task = Some(cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead();
+        self._schedule_task.set(Some(cx.spawn(async move |_, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(wraithgrid_schedule::FIRST_TICK_MS))
                 .await;
             loop {
-                if this
-                    .update_in(cx, |this, window, cx| this.tick_schedules(window, cx))
-                    .is_err()
-                {
-                    break;
-                }
+                // Without a window the tray watches for the next one that is due.
+                let _ = this.update_in(cx, |this, window, cx| this.tick_schedules(window, cx));
                 cx.background_executor()
                     .timer(Duration::from_millis(wraithgrid_schedule::SCHEDULE_TICK_MS))
                     .await;
             }
-        }));
+        })));
     }
 
     fn job_limits(&self, account_id: &str) -> Option<wraithgrid_schedule::Limits> {
@@ -6383,6 +6495,10 @@ impl Shell {
     }
 
     fn tick_schedules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The last run's chat may still work in the host.
+        if *self.leaving.read() || *self.opening_host_chats.read() {
+            return;
+        }
         self.settle_runs(cx);
         let now = wraithgrid_usage::now_ms();
         let tz = chrono::Local;
@@ -6412,7 +6528,7 @@ impl Shell {
             return;
         };
         let now = wraithgrid_usage::now_ms();
-        let run = self.start_job(&job, now, window, cx);
+        let run = self.start_job(&events::by_hand(&job), now, window, cx);
         self.mark_live(&job.id, &run);
         let change = wraithgrid_schedule::after_run_now(job, run);
         self.apply_job_change(id, change, cx);
@@ -6470,27 +6586,32 @@ impl Shell {
         }
     }
 
-    /// Starts one run: the prompt into the job's chat, or a new chat in its project.
-    fn start_job(
-        &mut self,
+    /// How a run of this job would start now.
+    fn job_start(
+        &self,
         job: &wraithgrid_core::config::ScheduledJob,
         now: i64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> wraithgrid_core::config::ScheduleRun {
-        let c = self.config().clone();
+    ) -> wraithgrid_schedule::RunStart {
+        let c = self.config();
         let account = c.account(&job.account_id);
         let accounts = self.usage_accounts();
         let from = accounts.iter().find(|a| a.id == job.account_id);
         let threshold = c.settings.auto_switch_at;
         let order = self.switch_order();
         let switch_to = from.and_then(|f| {
-            wraithgrid_usage::next_account_in(&accounts, f, &self.limits, now, threshold, order)
+            wraithgrid_usage::next_account_in(
+                &accounts,
+                f,
+                &self.limits.read(),
+                now,
+                threshold,
+                order,
+            )
         });
         let at_limit =
-            wraithgrid_usage::auto_switch::peak_use(self.limits.get(&job.account_id), now)
+            wraithgrid_usage::auto_switch::peak_use(self.limits.get(&job.account_id).as_ref(), now)
                 .is_some_and(|p| p.pct >= 100);
-        let last_pane = job.runs.first().and_then(|r| r.pane_id.clone());
+        let last_pane = wraithgrid_schedule::last_run(job).and_then(|r| r.pane_id.clone());
         let last_status = last_pane
             .as_ref()
             .and_then(|p| self.chat_states.get(p))
@@ -6516,7 +6637,19 @@ impl Shell {
                 name: &a.name,
             }),
         };
-        match wraithgrid_schedule::start_run(job, &ctx) {
+        wraithgrid_schedule::start_run(job, &ctx)
+    }
+
+    /// Starts one run: the prompt into the job's chat, or a new chat in its project.
+    fn start_job(
+        &mut self,
+        job: &wraithgrid_core::config::ScheduledJob,
+        now: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> wraithgrid_core::config::ScheduleRun {
+        let c = self.config().clone();
+        match self.job_start(job, now) {
             wraithgrid_schedule::RunStart::Record(run) => run,
             wraithgrid_schedule::RunStart::Chat { pane_id } => match {
                 self.reopen_chat(&job.ws_id, &pane_id, false, cx);
@@ -6531,7 +6664,13 @@ impl Shell {
                 Some(pane) => {
                     let chat = self.chat(&pane, window, cx);
                     let prompt = job.prompt.clone();
-                    chat.update(cx, |v, cx| v.resend(&prompt, window, cx));
+                    let mode = events::event_mode(job);
+                    chat.update(cx, |v, cx| {
+                        if let Some(m) = mode {
+                            v.set_mode_for_run(m, cx);
+                        }
+                        v.resend(&prompt, window, cx)
+                    });
                     wraithgrid_schedule::running(now, &pane_id, "")
                 }
                 None => wraithgrid_schedule::chat_gone(now),
@@ -6592,12 +6731,15 @@ impl Shell {
     /// `settleRun` for every job: a running run whose chat went quiet is done; one whose chat
     /// is gone, exited, or left over from an earlier launch ends as the crate says.
     fn settle_runs(&mut self, cx: &mut Context<Self>) {
+        if *self.opening_host_chats.read() {
+            return;
+        }
         let now = wraithgrid_usage::now_ms();
         let mut ends = vec![];
-        for job in &self.config().schedules {
-            let Some(run) = job.runs.first().filter(|r| r.result == "running") else {
-                continue;
-            };
+        // Not only the newest: an event's run may start while an earlier one waits (#284).
+        let jobs = self.config().schedules.iter();
+        let runs = jobs.flat_map(|j| j.runs.iter().map(move |r| (j, r)));
+        for (job, run) in runs.filter(|(_, r)| r.result == "running") {
             let Some(pane_id) = run.pane_id.as_deref() else {
                 continue;
             };
@@ -6623,7 +6765,7 @@ impl Shell {
                 && self
                     .chat_states
                     .get(pane_id)
-                    .is_none_or(|s| *s == wraithgrid_chat::ChatStatus::Idle);
+                    .is_none_or(|s| s == wraithgrid_chat::ChatStatus::Idle);
             let view = wraithgrid_schedule::RunView {
                 live: self
                     .live_runs
@@ -6642,7 +6784,7 @@ impl Shell {
             self.live_runs
                 .remove(&wraithgrid_schedule::live_key(&id, at));
             if let Some(job) = self.config().schedules.iter().find(|j| j.id == id).cloned() {
-                self.replace_job(wraithgrid_schedule::settled(job, &end), cx);
+                self.replace_job(wraithgrid_schedule::settled(job, at, &end), cx);
             }
             let rules = &self.config().settings;
             let (p, minutes) = (
@@ -6651,13 +6793,8 @@ impl Shell {
             );
             let kind = crate::sounds::NotifyKind::Scheduled;
             let heard = crate::sounds::may_sound(kind, rules.notify_panes, &p, minutes);
-            let shown = crate::sounds::may_notify(
-                kind,
-                rules.notify_panes,
-                &p,
-                minutes,
-                self.window_active,
-            );
+            let shown =
+                crate::sounds::may_notify(kind, rules.notify_panes, &p, minutes, self.in_front());
             if let (true, true, Some(place)) = (end.notify, heard, place) {
                 crate::sounds::play(
                     wraithgrid_core::prefs::text(&p, "notifySound"),

@@ -603,6 +603,11 @@ impl ChatView {
         cx.notify();
     }
 
+    /// The user set "Use a separate worktree" and the first message hasn't gone yet.
+    pub(super) fn starts_worktree(&self) -> bool {
+        self.first.worktree && self.thread.items.is_empty()
+    }
+
     /// Sending with "Use a separate worktree" on: the window makes it, moves the chat there and
     /// sends the message in it. True when the message went that way.
     pub(super) fn send_in_worktree(

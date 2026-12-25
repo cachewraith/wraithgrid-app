@@ -7,7 +7,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::types::CHAT_SAVE_MAX;
+/// A view (`CHAT_SAVE_MAX`), with the state of a running chat (`live.rs`): what waits for its
+/// answer, and what was read but not drawn yet.
+const FILE_MAX: usize = crate::types::CHAT_SAVE_MAX + 12_000_000;
 
 /// A pane id is a plain token (`idSchema`): it names a file.
 fn valid_pane_id(id: &str) -> bool {
@@ -40,7 +42,7 @@ fn invalid(what: &str) -> io::Error {
 /// Saves the view atomically (a temp file renamed over it) in a folder only the user reads.
 pub fn save_view(dir: &Path, pane_id: &str, data: &str) -> io::Result<()> {
     let file = view_file(dir, pane_id).ok_or_else(|| invalid("not a pane id"))?;
-    if data.len() > CHAT_SAVE_MAX {
+    if data.len() > FILE_MAX {
         return Err(invalid("the view is too large to save"));
     }
     let mut builder = fs::DirBuilder::new();
@@ -55,8 +57,8 @@ pub fn save_view(dir: &Path, pane_id: &str, data: &str) -> io::Result<()> {
     })
 }
 
-/// Deletes the saved view (a closed pane that is not kept) and its saved images; a missing
-/// file is fine.
+/// Deletes the saved view (a closed pane that is not kept) and its saved images, and what the
+/// search over all chats knew of it (#278); a missing file is fine.
 pub fn delete_view(dir: &Path, pane_id: &str) -> io::Result<()> {
     let Some(file) = view_file(dir, pane_id) else {
         return Ok(());
@@ -68,7 +70,10 @@ pub fn delete_view(dir: &Path, pane_id: &str) -> io::Result<()> {
         }
     }
     match fs::remove_file(file) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
     }
+    // After the file: an index being read at this moment looks for it once more.
+    crate::search::index().forget(pane_id);
+    Ok(())
 }

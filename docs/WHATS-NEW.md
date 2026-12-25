@@ -9,6 +9,23 @@
 | Sidebar cards | The Cards style is more compact: each chat shows its state, branch, pull request and provider on two short lines |
 | Message box | It opens and folds smoothly as you move between chats, and its buttons stay in place |
 | Mac menu bar | Wraithgrid, Edit and Window menus, with ⌘Q, ⌘H, ⌘M and ⌃⌘F |
+| Pull requests | Send failing checks and review comments to your agent, answer and resolve threads, and merge, all from the Pull request tab |
+| Jobs that start themselves | A scheduled job can start when a pull request opens, a check fails, an issue opens or gets a label, or a webhook on this computer calls |
+| Linear and Jira | Connect them in Settings → Integrations, then start a chat from an issue, on its own branch if you like |
+| Agents in the preview | Let your agent try the app it builds: open Preview and turn on Agent. You see each step and can pause it or take over |
+| Preview on Wayland | The preview page now shows on Wayland, in a window of its own |
+| Gemini, opencode and Copilot chats | They open as chats like Claude and Codex, and a conversation can be handed between them. Cursor can too: Settings → Agent CLIs |
+| Files | Open, read and edit your project's files without leaving Wraithgrid. If the agent changed a file meanwhile, you choose what to keep |
+| Team coordinator | Give your team a goal: a coordinator shares out the work between your agents, and you approve the merges |
+| Telegram and Slack | Message your own bot and a chat here answers (Settings → Bots). Only people you allow are heard. Messages pass through Telegram's or Slack's servers and are not end-to-end encrypted |
+| Computer use (experimental) | Let an agent use another app: you allow each one, see every action, and Ctrl+Alt+Esc stops it. Linux with X11 only for now |
+| Chats keep running | Close Wraithgrid in the middle of an answer: the agent finishes, and the whole answer is there when you return. If it has to ask you something, it waits. After this update, choose Stop agents and quit once if terminals are still running |
+| Comments on changes | Comment on lines of a diff, then send all comments to a chat in one message |
+| Drafted commit messages | Let an agent write the commit message or the pull request text. Files that may hold secrets are never sent, and your own words are kept |
+| Several windows | Open a project or a chat in a window of its own, for example on a second monitor. The agent keeps working while it moves, and all windows come back at the next start |
+| Search every chat | Find what was said in any chat, in all projects, with Ctrl+Shift+H (⌘⇧H on a Mac) |
+| Saved prompts and commands | Save them once, for one project or all, and use them in any chat or terminal: from `/`, the palette or the bookmark by the message box |
+| Command line for chats | `wraithgrid list`, `send`, `read` and `wait` reach chats too, and `wraithgrid new --chat "…"` starts one (Settings → Command line) |
 
 | Fix | What changed |
 |---|---|

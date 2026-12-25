@@ -213,8 +213,8 @@ impl Shell {
         w.panes
             .iter()
             .filter_map(|pane| {
-                let branch = self.git_heads.get(&pane.cwd)?.branch.as_deref();
-                crate::changes::known_pr(&resolve_user_path(&pane.cwd, &home), branch)
+                let branch = self.git_heads.get(&pane.cwd)?.branch;
+                crate::changes::known_pr(&resolve_user_path(&pane.cwd, &home), branch.as_deref())
             })
             .map(|(n, _)| n)
             .collect::<std::collections::HashSet<_>>()

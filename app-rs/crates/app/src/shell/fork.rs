@@ -29,7 +29,7 @@ impl Shell {
         if pane.view != PaneView::Chat {
             return None;
         }
-        let view = self.chats.get(pane_id).cloned()?;
+        let view = self.chats.get(pane_id)?;
         let notice = |text: &str, cx: &mut Context<Self>| {
             view.update(cx, |v, cx| v.add_notice(ItemLevel::Info, text, cx));
         };
@@ -103,6 +103,7 @@ impl Shell {
                 .find(|p| p.id == fid)
             {
                 p.title = fork_title(&title);
+                p.view = PaneView::Chat;
                 p.model = model;
                 p.effort = effort;
                 p.chat_mode = mode;
@@ -143,6 +144,7 @@ impl Shell {
                 .flat_map(|w| w.panes.iter_mut())
                 .find(|p| p.id == fid)
             {
+                p.view = PaneView::Chat;
                 p.model = model;
                 p.effort = effort;
                 p.chat_mode = mode;
@@ -167,7 +169,7 @@ impl Shell {
         let Some(id) = self.focused.clone() else {
             return;
         };
-        let Some(view) = self.chats.get(&id).cloned() else {
+        let Some(view) = self.chats.get(&id) else {
             return;
         };
         let answer = {

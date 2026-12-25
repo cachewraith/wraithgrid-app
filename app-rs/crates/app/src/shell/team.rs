@@ -30,8 +30,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let team = view.read(cx).team();
-        let limits = self.limits.clone();
+        let limits = self.limits.read().clone();
         team.update(cx, |t, cx| t.set_limits(limits, cx));
+        let ws = team.read(cx).project().to_string();
+        let board = self.team_board(&ws);
+        team.update(cx, |t, cx| t.set_board(&ws, board, cx));
         cx.subscribe_in(
             &team,
             window,
@@ -42,6 +45,9 @@ impl Shell {
                     this.start_team(ws.clone(), only.clone(), false, window, cx)
                 }
                 TeamEvent::Stop(ws) => this.stop_team(ws.clone(), false, window, cx),
+                TeamEvent::Coordinator(ws, agent) => this.set_coordinator(ws, agent.clone(), cx),
+                TeamEvent::Reveal(chat) => this.reveal_team_chat(chat, window, cx),
+                TeamEvent::Merge(ws, branch) => this.ask_team_merge(ws, branch, window, cx),
             },
         )
         .detach();
@@ -49,7 +55,7 @@ impl Shell {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(2)).await;
             let Some(team) = weak.upgrade() else { break };
-            let Ok(limits) = this.update(cx, |this, _| this.limits.clone()) else {
+            let Ok(limits) = this.update(cx, |this, _| this.limits.read().clone()) else {
                 break;
             };
             team.update(cx, |t, cx| t.set_limits(limits, cx));
@@ -135,13 +141,17 @@ impl Shell {
             .detach();
             return;
         };
+        // With a coordinator the team starts with a goal (#282).
+        if only.is_none() && !force && self.ask_coordinator(&ws_id, &base, window, cx) {
+            return;
+        }
         let team: Vec<&TeamAgent> = ws
             .team
             .iter()
             .filter(|a| only.as_ref().is_none_or(|o| &a.id == o))
             .collect();
         let steps = plan_team(&team, &c.accounts, &ws.panes);
-        let warnings = team_warnings(&steps, &self.limits, wraithgrid_usage::now_ms());
+        let warnings = team_warnings(&steps, &self.limits.read(), wraithgrid_usage::now_ms());
         if !force && !warnings.is_empty() {
             // A row per agent that may not run (`StartTeamDialog`).
             let rows: Vec<WarnRow> = warnings
@@ -192,7 +202,8 @@ impl Shell {
             .map(|a| (a.folder == "worktree", team_branch(&a.role)))
             .collect();
         let chosen = self.worktree_folder();
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let cwds = cx
                 .background_spawn(async move {
                     let home = home_dir();
@@ -227,9 +238,9 @@ impl Shell {
                         .collect::<Vec<_>>()
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.finish(cx, |this, window, cx| {
                 this.open_team_agents(&ws_id, only, starts, cwds, window, cx)
-            });
+            }).await;
         })
         .detach();
     }
@@ -246,29 +257,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         for (agent, (cwd, note)) in agents.into_iter().zip(cwds) {
-            let id = self.add_pane(
-                Some(ws_id.to_string()),
-                agent.account_id.clone(),
-                cwd,
-                vec![],
-                false,
-                true,
-                cx,
-            );
-            self.update(cx, |c| {
-                if let Some(p) = c
-                    .workspaces
-                    .iter_mut()
-                    .flat_map(|w| &mut w.panes)
-                    .find(|p| p.id == id)
-                {
-                    p.title = agent.role.clone();
-                    p.model = agent.model.clone();
-                    p.effort = agent.effort;
-                    p.chat_mode = agent.chat_mode;
-                    p.team_agent_id = Some(agent.id.clone());
-                }
-            });
+            let id = self.add_team_pane(ws_id, &agent, cwd, cx);
             let Some(pane) = self.team_pane(&id) else {
                 continue;
             };
@@ -312,6 +301,40 @@ impl Shell {
         self.close_modal(window, cx);
     }
 
+    /// A chat for a team agent: its role as the title, its model, effort and mode.
+    pub(super) fn add_team_pane(
+        &mut self,
+        ws_id: &str,
+        agent: &TeamAgent,
+        cwd: String,
+        cx: &mut Context<Self>,
+    ) -> String {
+        let id = self.add_pane(
+            Some(ws_id.to_string()),
+            agent.account_id.clone(),
+            cwd,
+            vec![],
+            false,
+            true,
+            cx,
+        );
+        self.update(cx, |c| {
+            if let Some(p) = c
+                .workspaces
+                .iter_mut()
+                .flat_map(|w| &mut w.panes)
+                .find(|p| p.id == id)
+            {
+                p.title = agent.role.clone();
+                p.model = agent.model.clone();
+                p.effort = agent.effort;
+                p.chat_mode = agent.chat_mode;
+                p.team_agent_id = Some(agent.id.clone());
+            }
+        });
+        id
+    }
+
     /// `stopTeam`: closes the team's panes (their chats go to History); asks first if one is
     /// working. Unlike closing each, it doesn't offer to remove every agent's branch folder.
     pub(super) fn stop_team(
@@ -325,12 +348,13 @@ impl Shell {
             return;
         };
         let ids = team_pane_ids(&ws.team, &ws.panes);
-        let busy = ids.iter().any(|id| {
-            matches!(
-                self.pane_status(id),
-                Some("running" | "approval" | "background")
-            )
-        });
+        let busy = self.teams.read().busy_in(&ws_id)
+            || ids.iter().any(|id| {
+                matches!(
+                    self.pane_status(id),
+                    Some("running" | "approval" | "background")
+                )
+            });
         if !force && busy {
             let dialog = cx.new(|_| TeamDialog::new(TeamAsk::Stop));
             cx.subscribe_in(
@@ -346,6 +370,13 @@ impl Shell {
             .detach();
             self.modal = Some(Modal::Account(dialog.into()));
             return cx.notify();
+        }
+        // A coordinator's run ends with it, also for chats whose agent left the team since.
+        let mut ids = ids;
+        for id in self.end_team(&ws_id, cx) {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
         }
         for id in ids {
             let archive = self

@@ -20,6 +20,7 @@ enum Act {
     ShowChanges,
     SwitchBranch,
     OpenBranch,
+    NewWindow,
     Restart,
     Close,
     Util(UtilAct),
@@ -101,6 +102,9 @@ impl Shell {
                 items.push(item("Open a branch in a new pane…", Act::OpenBranch));
             }
         }
+        if !self.alone(pane_id) {
+            items.push(item("Open in new window", Act::NewWindow));
+        }
         items.push(item("Restart", Act::Restart).icon(icon(Glyph::Restart)));
         items.push(MenuItem {
             danger: true,
@@ -133,7 +137,7 @@ impl Shell {
         self.close_menus(cx);
         match act {
             Act::NewConversation => {
-                if let Some(chat) = self.chats.get(&pane_id).cloned() {
+                if let Some(chat) = self.chats.get(&pane_id) {
                     chat.update(cx, |c, cx| c.new_conversation(window, cx));
                 }
             }
@@ -160,16 +164,19 @@ impl Shell {
                 };
                 self.open_branches(pane_id, mode, menu_at, window, cx);
             }
+            Act::NewWindow => {
+                self.open_in_new_window(super::windows::Carry::Pane(pane_id), None, window, cx)
+            }
             Act::Restart => self.restart_pane(pane_id, cx),
             Act::Close => self.request_close_pane(pane_id, cx),
             Act::Util(u) => self.run_util(u, window, cx),
             Act::Export(k) => {
-                if let Some(chat) = self.chats.get(&pane_id).cloned() {
+                if let Some(chat) = self.chats.get(&pane_id) {
                     chat.update(cx, |c, cx| c.export_chat(k, cx));
                 }
             }
             Act::Learn => {
-                if let Some(chat) = self.chats.get(&pane_id).cloned() {
+                if let Some(chat) = self.chats.get(&pane_id) {
                     chat.update(cx, |c, cx| c.save_learned(false, window, cx));
                 }
             }
@@ -230,6 +237,11 @@ impl Shell {
 
     /// `closePane` from the UI: a pane still working asks first.
     pub(super) fn request_close_pane(&mut self, pane_id: String, cx: &mut Context<Self>) {
+        // The question is drawn over the pane, in the window that has it.
+        let id = pane_id.clone();
+        if self.over_there(&pane_id, cx, |s, _, cx| s.request_close_pane(id, cx)) {
+            return;
+        }
         let busy = matches!(
             self.pane_status(&pane_id),
             Some("running" | "approval" | "background")
@@ -268,7 +280,7 @@ impl Shell {
         let pid = self
             .pids
             .get(pane_id)
-            .filter(|p| **p > 0)
+            .filter(|p| *p > 0)
             .map_or(String::new(), |p| format!(" (pid {p})"));
         let mono = crate::terminal::mono(cx);
         let (cancel, close) = (pane_id.to_string(), pane_id.to_string());

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use wraithgrid_core::config::Machine;
-use wraithgrid_core::host::client::{MismatchChoice, PaneHost};
+use wraithgrid_core::host::client::{HostEvent, MismatchChoice, PaneHost};
 use wraithgrid_remote::{ssh_program, BinaryFor, Probe, RemoteHost, RemoteHostDeps, SystemSsh};
 
 use super::Shell;
@@ -34,6 +34,11 @@ pub fn remote_host(m: &Machine, router: Option<Arc<Router>>) -> RemoteHost {
         ssh: Arc::new(SystemSsh),
         binary: remote_binary(),
         on_event: Arc::new(move |e| {
+            // Commands for the window come from this computer's host alone: another machine
+            // must not open panes or send to chats here.
+            if matches!(e, HostEvent::Gui { .. }) {
+                return;
+            }
             if let Some(router) = &router {
                 router.event(e)
             }

@@ -202,8 +202,8 @@ curl -fsSL https://raw.githubusercontent.com/cachewraith/wraithgrid/main/scripts
    Enter. **More options** has launch args (`--resume`, `-c`), a plain shell, and **Work on a
    new branch (git worktree)**, which gives the pane its own checkout under
    `~/.wraithgrid/worktrees` so panes in the same repo don't edit each other's files.
-   Agents with a chat view always open as chats; a plain shell and CLIs without one are
-   terminals.
+   Agents open as chats; a plain shell is a terminal, and so is Cursor Agent unless **Settings →
+   Agent CLIs → Open Cursor accounts as chats** is on.
 5. **Arrange them.**
    - Drag the dividers to resize.
    - Pick a preset: 1, 2 side by side, 2×2, or 3 columns.
@@ -268,8 +268,10 @@ A chat pane runs the same `claude` without its terminal screen:
   another claude account and carries on there; the original stays.
 - **Usage** in the sidebar (or `/usage`) shows each account's limits and spend; the top-bar
   pill follows the focused pane's account.
-- Chat works with Claude Code, Codex CLI and Antigravity (`agy`); other CLIs open as
-  terminals. codex chats run `codex app-server` (approvals, Stop, model, effort and mode all
+- Every agent CLI has a chat; Cursor Agent opens as a terminal unless its chat is turned on in
+  **Settings → Agent CLIs**. Gemini CLI, Copilot CLI, opencode and Cursor Agent chats use the
+  Agent Client Protocol (approvals, Stop, model and mode; opencode restarts on the same
+  conversation to change its mode). codex chats run `codex app-server` (approvals, Stop, model, effort and mode all
   live). agy
   can't ask for approval in a chat: a tool that needs one is skipped and the chat says so
   (pick Bypass permissions, or allow it in agy's settings), and Stop or a model/mode switch
@@ -300,25 +302,38 @@ after asking. The background process exits by itself 10 minutes after its last p
 ### Command line
 
 Turn on **Settings → Command line** first; it is off by default. Then the `wraithgrid`
-command, or an agent in one of your panes, can drive panes while Wraithgrid runs (the window
-may be closed):
+command, or an agent in one of your panes, can drive panes and chats while Wraithgrid runs
+(terminals also with the window closed; chats need it open, and `list` names those out of reach):
 
 ```sh
-wraithgrid list                        # panes: id, title, workspace, account, state
+wraithgrid list                        # id, kind (terminal, chat), title, workspace, account, state
 wraithgrid send alpha "fix the failing test"
 wraithgrid wait alpha --until idle     # also: running, blocked (asking for approval), exited
 wraithgrid read alpha --lines 50
+wraithgrid new --chat "plan the API"   # a chat with its first message; prints its id
+wraithgrid read planner --last 1       # a chat's last message, text only
 wraithgrid new --account work --cwd ~/proj/api -- --model opus
 wraithgrid split alpha                 # beside alpha, same account and folder
 wraithgrid attach alpha                # the pane in this terminal; Ctrl+] leaves it running
 wraithgrid stop                        # stop every agent
 ```
 
+Every command but `attach` takes `--json`; `wraithgrid help` lists the exit codes. A chat keeps
+its id when it continues as another account or CLI. Tools are allowed by you, in the window.
+
 Name a pane by its id or its title. Inside a pane, `$WRAITHGRID_PANE` holds its own id, so an
 agent can split itself or prompt another pane. `attach` works over ssh with `ssh -t`.
 `new` and `split` need the window open. The command is the app's own binary: `wraithgrid` on
 Linux packages, the AppImage itself, or `/Applications/Wraithgrid.app/Contents/MacOS/Wraithgrid`
-on macOS. On Windows the output does not appear in a console yet.
+on macOS. On Windows a shell doesn't wait for it by itself: `wraithgrid … | Out-Host` in
+PowerShell, `start /wait wraithgrid …` at cmd.exe's prompt.
+
+### A team with a coordinator
+
+On a project's page, **Team → an agent's menu → Make coordinator**. **Start team** then asks for a
+goal and names the accounts it will use. The coordinator gives tasks to the other agents, each on its
+own branch, with `wraithgrid team`; only its own chat can, also with Command line off. The page shows
+every task's state, **Stop all** ends everyone, and a branch is merged only when you press **Merge…**.
 
 ### Machines
 

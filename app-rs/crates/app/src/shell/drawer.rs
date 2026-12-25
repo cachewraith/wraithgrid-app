@@ -82,7 +82,7 @@ pub(super) fn foreground_job(_shell_pid: i64) -> Option<i32> {
 }
 
 /// Whether "something runs" can be told for a pty on this computer.
-const CAN_TELL: bool = cfg!(unix);
+pub(super) const CAN_TELL: bool = cfg!(unix);
 
 /// SIGTERM to the job's group, SIGKILL if it is still there a moment later. The shell is in
 /// its own group, so it stays.
@@ -124,24 +124,30 @@ impl Shell {
             return false;
         };
         let open = !chat.drawer.is_some_and(|d| d.open);
-        self.set_drawer_open(&chat.id, open, cx);
         if open {
-            let pty = drawer_pane_id(&chat.id);
-            // A shell that ended (exit, or it ended while Wraithgrid was closed) starts anew.
-            if self
-                .terminals
-                .get(&pty)
-                .is_some_and(|v| v.read(cx).ended().is_some())
-            {
-                self.end_drawer_view(&chat.id);
-            }
-            let view = self.drawer_view(&chat, cx);
-            window.focus(&view.focus_handle(cx), cx);
+            self.show_drawer(&chat, window, cx);
         } else {
+            self.set_drawer_open(&chat.id, false, cx);
             self.focus_pane_view(&chat.id, window, cx);
         }
         cx.notify();
         true
+    }
+
+    /// Shows a chat's drawer and gives its terminal the keyboard.
+    pub(super) fn show_drawer(&mut self, chat: &Pane, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_drawer_open(&chat.id, true, cx);
+        let pty = drawer_pane_id(&chat.id);
+        // A shell that ended (exit, or it ended while Wraithgrid was closed) starts anew.
+        if self
+            .terminals
+            .get(&pty)
+            .is_some_and(|v| v.read(cx).ended().is_some())
+        {
+            self.end_drawer_view(&chat.id);
+        }
+        let view = self.drawer_view(chat, cx);
+        window.focus(&view.focus_handle(cx), cx);
     }
 
     /// Saves a drawer's height (release, double-click, arrow keys).
@@ -248,7 +254,7 @@ impl Shell {
         if self.machine_of_pane(pty).is_some() {
             return None;
         }
-        foreground_job(*self.pids.get(pty)?)
+        foreground_job(self.pids.get(pty)?)
     }
 
     /// Force stop: the job's process group gets SIGTERM, then SIGKILL; the shell stays.

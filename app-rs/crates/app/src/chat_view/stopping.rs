@@ -32,7 +32,7 @@ pub(super) enum Apply {
 pub(super) fn apply_choice(session: Option<&ChatSession>) -> Apply {
     match session.filter(|s| s.is_running()) {
         Some(s) if !s.is_busy() => Apply::Now,
-        Some(s) if !s.interrupts_live() => Apply::AtTurnEnd,
+        Some(s) if !s.modes_live() => Apply::AtTurnEnd,
         _ => Apply::Later,
     }
 }
@@ -61,7 +61,7 @@ pub(super) struct Stopping {
 }
 
 impl Stopping {
-    fn open_gate(&mut self) -> (u64, oneshot::Sender<()>) {
+    pub(super) fn open_gate(&mut self) -> (u64, oneshot::Sender<()>) {
         let (done, wait) = oneshot::channel::<()>();
         self.gates += 1;
         self.gate = Some((self.gates, wait.shared()));
@@ -69,7 +69,7 @@ impl Stopping {
     }
 
     /// Opens gate `id`, unless a later one took its place.
-    fn close_gate(&mut self, id: u64) {
+    pub(super) fn close_gate(&mut self, id: u64) {
         if self.gate.as_ref().is_some_and(|(g, _)| *g == id) {
             self.gate = None;
         }
@@ -211,7 +211,7 @@ impl ChatView {
             }
             return;
         };
-        let (pid, gone) = (session.pid(), session.exit_waiter());
+        let (serial, gone) = (session.serial(), session.exit_waiter());
         let (id, done) = self.halt.open_gate();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -220,7 +220,7 @@ impl ChatView {
             let _ = this.update(cx, |this, cx| {
                 this.halt.close_gate(id);
                 // Unless a restart, a new conversation or a close came first.
-                if this.session.as_ref().is_some_and(|s| s.pid() == pid) {
+                if this.session.as_ref().is_some_and(|s| s.serial() == serial) {
                     this.session = None;
                     this.start_or_report(cx);
                 }
@@ -268,6 +268,11 @@ mod tests {
             }
         }
         assert_eq!(apply_choice(Some(&agy)), Apply::Now);
+        // opencode can be stopped live, but its rules for asking are the process's.
+        let (opencode, _rx) = start("opencode", "cat >/dev/null");
+        assert!(opencode.send("go", &[], &[]));
+        assert!(opencode.interrupts_live());
+        assert_eq!(apply_choice(Some(&opencode)), Apply::AtTurnEnd);
         // claude takes a mode live.
         let (claude, _rx) = start("claude", "cat >/dev/null");
         assert!(claude.send("go", &[], &[]));

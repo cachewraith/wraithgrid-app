@@ -2,8 +2,10 @@
 //! and when a `running` run is over. Port of the run half of `src/shared/schedule.ts`; pure, so
 //! the app's tick asks and then acts.
 
-use wraithgrid_core::config::{ScheduleRun, ScheduledJob};
+use wraithgrid_core::config::{ScheduleRun, ScheduleWhen, ScheduledJob};
 pub use wraithgrid_core::types::{SCHEDULES_MAX, SCHEDULE_RUNS_MAX};
+
+use crate::live_key;
 
 /// A run found later than this (asleep, app closed) is recorded as missed, not run.
 pub const MISSED_AFTER_MS: i64 = 60 * 60 * 1000;
@@ -58,6 +60,7 @@ pub fn run_record(
         result: result.as_str().into(),
         pane_id,
         note: note.into(),
+        started_by: String::new(),
     }
 }
 
@@ -84,6 +87,16 @@ pub fn with_run(mut job: ScheduledJob, run: ScheduleRun) -> ScheduledJob {
     job.runs.insert(0, run);
     job.runs.truncate(SCHEDULE_RUNS_MAX);
     job
+}
+
+/// The run the next one may have to wait for: the newest, and for a job that waits for events
+/// the newest that still runs (one skipped by the job's own command can come after it, #284).
+pub fn last_run(job: &ScheduledJob) -> Option<&ScheduleRun> {
+    let runs = |r: &&ScheduleRun| r.result == RunResult::Running.as_str();
+    match job.when {
+        ScheduleWhen::Event(_) => job.runs.iter().find(runs).or(job.runs.first()),
+        _ => job.runs.first(),
+    }
 }
 
 /// Where a run's chat is now.
@@ -145,9 +158,21 @@ pub fn settle_of(run: &ScheduleRun, v: &RunView) -> Option<Settle> {
     }
 }
 
-/// The job with its newest run settled as `end` says.
-pub fn settled(mut job: ScheduledJob, end: &Settle) -> ScheduledJob {
-    if let Some(run) = job.runs.first_mut() {
+/// The keys ([`live_key`]) of the runs an earlier launch started whose chats (by pane) went on in
+/// the background host: they end as this launch's own do.
+pub fn runs_that_went_on(jobs: &[ScheduledJob], on: impl Fn(&str) -> bool) -> Vec<String> {
+    jobs.iter()
+        .flat_map(|j| j.runs.iter().map(move |r| (j, r)))
+        .filter(|(_, r)| r.result == RunResult::Running.as_str())
+        .filter(|(_, r)| r.pane_id.as_deref().is_some_and(&on))
+        .map(|(j, r)| live_key(&j.id, r.at))
+        .collect()
+}
+
+/// The job with its run of `at` settled as `end` says. Not always the newest: a job that waits
+/// for events starts the next run while an earlier one waits for an answer (#284).
+pub fn settled(mut job: ScheduledJob, at: i64, end: &Settle) -> ScheduledJob {
+    if let Some(run) = job.runs.iter_mut().find(|r| r.at == at) {
         run.result = end.result.as_str().into();
         run.note = end.note.clone();
     }

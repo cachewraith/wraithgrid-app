@@ -1,5 +1,38 @@
 # Changelog
 
+## 2026-12-25
+
+- [ci] The checks of #272–#291 pass on Windows and macOS too: recorded paths, unix-only imports, a tool in its own session without `setsid`; CI installs what the computer-use tests need (files: gpui.yml, chat/tests/acp.rs, computer/tests/x11.rs, files/doc.rs, host-rs/tests/chats.rs)
+- [windows] Several windows: open a project or chat in its own, drag a pane out, all come back at the next start; the app's state is split from a window's (#280) (files: shell/{app_state,windows}.rs, core/windows.rs, chat_view/moved.rs, ADR 0011)
+- [fix] A worktree chat, race or team being started is no longer lost when its window closes meanwhile (files: shell/{app_state,first,race,team,tasks,coordinator}.rs)
+- [docs] Mockup and token set of the whole-app redesign, waiting for approval (#291 step 1) (files: docs/ui-291/index.html, docs/ui-291/TOKENS.md)
+- [changes] Comment on diff lines and send the comments to a chat as one message; they follow their lines, else say Outdated (#272) (files: git/comments.rs, changes/comments.rs)
+- [changes] Write message / Write with agent: a draft from the files that go in, never ones that may hold secrets; typed text is asked about, Undo brings it back (#275) (files: chat/one_off.rs, git/draft.rs, core/draft.rs, changes/draft.rs, settings/draft.rs)
+- [host] After a review of chats in the host beside bots, jobs and teams: a run whose chat went on isn't "interrupted", a bot waits until a chat has caught up, a host that doesn't answer isn't "nothing runs", nothing starts while quitting (#285) (files: shell/{bots,events,host_chats,tray,coordinator}.rs, core/host/chats.rs, schedule/runs.rs, bots/brain.rs)
+
+## 2026-12-24
+
+- [host] Chats run in the background host and go on when the window closes or the app quits; approvals wait; host protocol 2 (#285) (files: host-rs/src/*, core/host/*, chat/session.rs, chat_view/hosted.rs, shell/tray.rs, ADR 0006)
+- [computer] Experimental: agents can use a desktop app the user allows, on Linux with X11; off by default (#289) (files: crates/computer, shell/computer.rs, core/agent_tools/computer.rs, ADR 0010)
+- [bots] Reach your agents from Telegram and Slack: Settings → Bots, allow list, account switch, files (#288) (files: crates/bots, shell/bots.rs, bots_row.rs)
+- [team] A team can have a coordinator that hands out tasks, collects results and never merges by itself (#282) (files: crates/team, shell/coordinator.rs, core/agent_tools/team.rs, team_section.rs, ADR 0009)
+- [fix] A failed merge no longer drops the user's own unfinished merge (teams and races); quotes in sent messages keep their width
+- [files] Files tab beside Changes: browse, view, edit and save the folder's files; paths in chats and diffs open at their line; PDFs open in the system app (#277) (files: crates/files, app/files_view*, changes/files_tab.rs, shell/files.rs)
+- [chat] Gemini, opencode and Copilot accounts open as chats over one ACP adapter, with handoff both ways; Cursor can too (Settings → Agent CLIs, off: not tried signed in) (#286) (files: chat/acp.rs, chat/acp/{clis,settings,tools}.rs, core/agent_cli.rs, core/config.rs, shell/handoff.rs)
+- [preview] Agents can use a project's preview page (read, click, fill, press, screenshot, errors) through `wraithgrid mcp` or `wraithgrid preview`; off by default, this computer only; on Wayland the page opens in its own window (#281) (files: core/agent_tools, shell/agent_tools.rs, preview_view/{agent,world,page_window}.rs, host-rs server/protocol, ADR 0008)
+- [tasks] Linear, Jira Cloud and self-hosted Jira issues beside GitHub's in the Changes panel's Tasks tab; start a chat from one, also on its own branch; tokens in the system keyring (#276) (files: crates/secrets, crates/tasks, changes/tasks.rs, shell/tasks.rs, settings/*)
+- [schedule] Jobs can start from a pull request, a failed check, an issue or a local webhook: filters, check command, runs-per-hour limit (#284) (files: schedule/events/*, git/events.rs, core/event_job.rs, shell/events.rs, scheduled_view/events.rs)
+- [i18n] Settings → General → Language: ten languages in Beta, live switch, fonts; General and the account picker so far (#287 phase 1) (files: crates/i18n, app/lang.rs, app/fonts.rs, settings/*, chat_view/accounts.rs, docs/i18n, scripts/build-ui-fonts.py)
+- [pr] Review threads (reply, resolve, send to agent), ready/close/reopen, merge with the repository's methods (#274) (files: git/{threads,merge}.rs, changes/{threads,merge,review}.rs)
+- [pr] Fix failing checks: the job, step and log end go to the chat, unsent (#273) (files: git/checks.rs, changes/checks.rs)
+- [saved] Saved prompts and commands with placeholders: `/` menu, palette, bookmark by the message box, export and import (#279) (files: core/saved.rs, {chat_view,dialogs,shell}/saved.rs, chat/slash.rs, terminal.rs)
+- [cli] `wraithgrid list/send/read/wait/new` work with chats, `--json`, fixed exit codes, Windows console output (unchecked on Windows) (#283) (files: core/cli.rs, core/cli/chat.rs, core/chats.rs, chat/said.rs, shell/cli.rs, chat_view/cli.rs)
+- [search] Search titles and messages of all chats, Ctrl+Shift+H (#278) (files: chat/search.rs, chat/plain.rs, core/chat_list.rs, dialogs/chat_search.rs, shell/chat_search.rs, chat_view/find.rs)
+- [shell] Text from another panel goes to the folder's chat, unsent, through one place (files: shell/hand_over.rs)
+- [docs] ADR 0007 proposes plugins: wasmi, one broker, pinned catalog (#290) (files: docs/adr/0007-plugins.md)
+- [docs] Whole-app redesign filed as #291; no code changed (files: docs/TODO.md)
+- [docs] Feature plan filed as #272–#290 (review and GitHub, workspace, agents and automation, languages, bots, computer use, plugins); no code changed (files: docs/TODO.md)
+
 ## 2026-12-23
 
 - [macos] A menu bar (Wraithgrid, Edit, Window): ⌘Q asks as the close button does and "Keep running" quits with the agents kept, ⌘H, ⌥⌘H, ⌘M, ⌃⌘F; Edit's Copy and Paste work in terminals; a click on the Dock icon opens a window closed to the tray (#217) (files: mac_menu.rs, mac_window.rs, main.rs, shell.rs, terminal.rs)

@@ -113,7 +113,7 @@ impl Shell {
         wraithgrid_core::prefs::text(&self.config().settings.prefs, "worktreeFolder").to_string()
     }
 
-    fn pane_by_id(&self, id: &str) -> Option<(&Workspace, &Pane)> {
+    pub(super) fn pane_by_id(&self, id: &str) -> Option<(&Workspace, &Pane)> {
         self.config()
             .workspaces
             .iter()
@@ -529,7 +529,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let heads = cx.background_spawn(async move { git_heads(folders) }).await;
             let _ = this.update(cx, |this, cx| {
-                this.git_heads.extend(heads);
+                this.git_heads.write().extend(heads);
                 cx.notify();
             });
         })

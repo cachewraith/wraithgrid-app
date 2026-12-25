@@ -8,20 +8,26 @@
 mod a11y;
 mod about_view;
 mod accounts_view;
+mod agent_tools;
 mod auth_gate;
+mod bots_row;
 mod branch_picker;
 mod changes;
 mod chat_places;
 mod chat_view;
 mod cli_tty;
 mod cloud;
+mod computer;
 mod dialogs;
+mod files_view;
 mod folder_picker;
 mod fonts;
 mod icons;
 mod icons_svg;
+mod integrations_row;
 mod keymap;
 mod keys;
+mod lang;
 mod login_dialog;
 #[cfg(target_os = "macos")]
 mod mac_menu;
@@ -52,7 +58,9 @@ mod sounds;
 mod speech;
 mod sticky;
 mod switch;
+mod task_line;
 mod team_section;
+mod team_tasks;
 mod terminal;
 mod theme;
 mod theme_editor;
@@ -77,7 +85,7 @@ use wraithgrid_core::host::client::connect_socket;
 use wraithgrid_core::host::paths::current_host_paths;
 
 use runtime::{electron_running, pane_host, resolve_path_in_background, Router};
-use shell::Shell;
+use shell::{AppState, Shell};
 
 /// The app's id: the macOS bundle's and the Windows installer's `APP_ID`.
 const APP_ID: &str = "dev.cachewraith.wraithgrid";
@@ -90,6 +98,9 @@ fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if is_cli_command(argv.first().map(String::as_str)) {
         std::process::exit(run_command_line(&argv));
+    }
+    if wraithgrid_core::agent_tools::client::is_tool_command(argv.first().map(String::as_str)) {
+        std::process::exit(run_agent_tools(&argv));
     }
     let user_data = current_user_data_dir();
     let blocked = electron_running(&user_data).map(|pid| {
@@ -156,6 +167,7 @@ fn main() {
     app.run(move |cx| {
         gpui_kit::init(cx);
         fonts::load(cx);
+        lang::sync(&store.get().settings.prefs, cx);
         cx.set_app_identity(
             if cfg!(windows) { WINDOWS_AUMID } else { APP_ID },
             "Wraithgrid",
@@ -163,35 +175,29 @@ fn main() {
         Theme::change(ThemeMode::Dark, None, cx);
         let mono = terminal::resolve_mono(store.get().settings.font_family.as_str(), cx);
         cx.set_global(terminal::MonoFont(mono));
-        let shell = cx.new(|cx| {
-            let mut shell = Shell::new(store, host, router, blocked);
+        let app = AppState::new(store, host, router, blocked);
+        let shell = cx.new(|_| Shell::new(app.clone(), wraithgrid_core::windows::MAIN));
+        app.join(shell.clone(), cx);
+        shell.update(cx, |shell, cx| {
             if updated {
-                shell.updated_to = Some(runtime::APP_VERSION.to_string());
+                shell.show_updated(runtime::APP_VERSION);
             }
             shell.listen_for_commands(cx);
+            shell.start_bots(cx);
             shell.listen_for_notice_clicks(cx);
             shell.check_updates_on_launch(cx);
             shell.start_usage(cx);
             if listen {
                 shell.listen_for_second_launch(launched, cx);
             }
-            shell
         });
         #[cfg(target_os = "macos")]
-        mac_menu::install(shell.downgrade(), cx);
+        mac_menu::install(app.lead(), cx);
         // The window may close while the app keeps running in the tray (`keepInTray`).
         cx.set_quit_mode(QuitMode::Explicit);
         cx.on_window_closed({
-            let shell = shell.clone();
-            move |cx, _| {
-                if !shell.read(cx).in_tray() {
-                    shell.update(cx, |s, cx| {
-                        s.flush();
-                        s.flush_chats(cx);
-                        s.quit_after_chats(None, cx);
-                    });
-                }
-            }
+            let app = app.clone();
+            move |cx, id| app.window_closed(id, cx)
         })
         .detach();
         // Settings → Start in tray (`startInTray`): only the icon at launch (#259).
@@ -204,14 +210,20 @@ fn main() {
     });
 }
 
-/// The window, around the shell: at launch, and again when the tray opens it.
+/// The main window, around its shell: at launch, and again when the tray opens it.
 pub fn open_main_window(shell: Entity<Shell>, cx: &mut App) {
+    open_shell_window(shell, cx).expect("open window");
+}
+
+/// A window around its shell, where it was the last time.
+pub fn open_shell_window(shell: Entity<Shell>, cx: &mut App) -> anyhow::Result<()> {
+    let (bounds, display_id) = shell.read(cx).saved_bounds(cx).unwrap_or_else(|| {
+        let middle = Bounds::centered(None, size(px(1400.), px(900.)), cx);
+        (WindowBounds::Windowed(middle), None)
+    });
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(1400.), px(900.)),
-            cx,
-        ))),
+        window_bounds: Some(bounds),
+        display_id,
         titlebar: Some(TitlebarOptions {
             title: Some("Wraithgrid".into()),
             appears_transparent: true,
@@ -240,13 +252,14 @@ pub fn open_main_window(shell: Entity<Shell>, cx: &mut App) {
                 .is_err()
         });
         shell
-    })
-    .expect("open window");
+    })?;
     cx.activate(true);
+    Ok(())
 }
 
 /// `wraithgrid <command>`: talks to the host and exits, without opening a window.
 fn run_command_line(argv: &[String]) -> i32 {
+    cli_tty::join_console();
     let user_data = current_user_data_dir();
     let paths = current_host_paths(&user_data);
     let (socket, token) = (paths.socket.clone(), paths.token.clone());
@@ -262,11 +275,32 @@ fn run_command_line(argv: &[String]) -> i32 {
             }),
             app_version: runtime::APP_VERSION.into(),
             cwd: std::env::current_dir().unwrap_or_default(),
+            pane: std::env::var("WRAITHGRID_PANE").ok(),
             out: Box::new(|t| println!("{t}")),
             err: Box::new(|t| eprintln!("{t}")),
             sleep: Box::new(std::thread::sleep),
             tty: cli_tty::local_tty(),
         },
+    )
+}
+
+/// `wraithgrid mcp`, `wraithgrid preview …` (#281) and `wraithgrid team …` (#282): an agent's
+/// tools, from inside its pane.
+fn run_agent_tools(argv: &[String]) -> i32 {
+    let paths = current_host_paths(&current_user_data_dir());
+    let (socket, token) = (paths.socket.clone(), paths.token.clone());
+    let deps = wraithgrid_core::agent_tools::client::ClientDeps {
+        connect: Box::new(move || connect_socket(&socket)),
+        read_token: Box::new(move || std::fs::read_to_string(&token)),
+        env: Box::new(|k| std::env::var(k).ok()),
+        app_version: runtime::APP_VERSION.into(),
+    };
+    wraithgrid_core::agent_tools::client::run(
+        argv,
+        &deps,
+        std::io::stdin().lock(),
+        &mut std::io::stdout().lock(),
+        &mut std::io::stderr().lock(),
     )
 }
 

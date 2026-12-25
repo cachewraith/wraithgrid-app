@@ -118,10 +118,10 @@ impl Shell {
         let activity =
             wraithgrid_core::prefs::text(&self.config().settings.prefs, "activity").to_string();
         let now = wraithgrid_usage::now_ms();
-        if !live::due(trigger, self.alerts.live.last, now, &activity) {
+        if !live::due(trigger, self.alerts.read().live.last, now, &activity) {
             return;
         }
-        self.alerts.live.last = Some(now);
+        self.alerts.write().live.last = Some(now);
         // At start the launch check has just run (`check_updates_on_launch`).
         if trigger != Trigger::Start {
             self.live_update_check(cx);
@@ -130,7 +130,8 @@ impl Shell {
         let user = cloud
             .user()
             .and_then(|u| u["id"].as_str().map(str::to_owned));
-        self.alerts.live._round = Some(cx.spawn(async move |this, cx| {
+        let this = self.lead();
+        self.alerts.write().live._round = Some(cx.spawn(async move |_, cx| {
             let (min, sorted) = cx
                 .background_spawn(async move {
                     let min = cloud
@@ -159,7 +160,8 @@ impl Shell {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                let l = &mut this.alerts.live;
+                let mut alerts = this.alerts.write();
+                let l = &mut alerts.live;
                 l.unsupported = min.filter(|m| live::below_min(crate::runtime::APP_VERSION, m));
                 let mut newest = None;
                 if let Some(sort) = sorted {
@@ -175,13 +177,14 @@ impl Shell {
                     notes.truncate(MAX_NOTES);
                     l.notes = notes;
                 }
+                drop(alerts);
                 // One notification per round, for the newest new note, as Update alerts, the
                 // window and the quiet hours allow (`alertPlan`, #259).
                 let prefs = crate::sounds::prefs(&this.config().settings.prefs);
                 let may = crate::sounds::may_notify_update(
                     &prefs,
                     crate::sounds::local_minutes(),
-                    this.window_active,
+                    this.in_front(),
                 );
                 if let (Some(a), true) = (newest, may) {
                     let (title, body) = live::announcement_notice(&a);
@@ -199,9 +202,11 @@ impl Shell {
 
     /// Dismiss: the row or note goes, and stays gone for this user.
     fn dismiss_announcement(&mut self, id: &str, cx: &mut Context<Self>) {
-        let l = &mut self.alerts.live;
-        l.important.retain(|a| a.id != id);
-        l.notes.retain(|a| a.id != id);
+        {
+            let l = &mut self.alerts.write().live;
+            l.important.retain(|a| a.id != id);
+            l.notes.retain(|a| a.id != id);
+        }
         if let Some(user) = self
             .cloud
             .user()
@@ -216,8 +221,8 @@ impl Shell {
 
     /// `UnsupportedRow`: update to the newest known version (else the minimum), What's new.
     fn unsupported_row(&mut self, narrow: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let min = self.alerts.live.unsupported.clone()?;
-        let latest = match &self.update {
+        let min = self.alerts.read().live.unsupported.clone()?;
+        let latest = match &*self.update.read() {
             UpdateState::Available(r)
             | UpdateState::Ready { release: r, .. }
             | UpdateState::Failed { release: r, .. } => Some(r.version.clone()),
@@ -256,7 +261,7 @@ impl Shell {
 
     /// `AnnouncementRow`: the first important announcement, Open (its https link), Dismiss.
     fn announcement_row(&mut self, narrow: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let a = self.alerts.live.important.first().cloned()?;
+        let a = self.alerts.read().live.important.first().cloned()?;
         let p = pal(cx);
         let sm = |b: Stateful<Div>| b.h(z(26.)).px(z(10.)).text_size(z(12.)).tab_ring(p.acct);
         let mut text = [a.title.clone(), a.body.clone()]
@@ -309,7 +314,7 @@ impl Shell {
         self.fake_update();
         // The main area's width: the window less the sidebar (or its rail) and the gaps.
         let narrow = self.main_width(window) <= NARROW_MAIN;
-        let first = if self.alerts.live.unsupported.is_some() {
+        let first = if self.alerts.read().live.unsupported.is_some() {
             self.unsupported_row(narrow, cx)
         } else {
             self.update_row(narrow, cx)
@@ -337,7 +342,7 @@ impl Shell {
     /// `.live-notes`: one card 18px from the right, 132px up, `min(320px, 100vw - 28px)` wide;
     /// a note per row on hairlines: title (or "Wraithgrid"), ×, the body (4 lines), Open.
     fn live_notes(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.alerts.live.notes.is_empty() {
+        if self.alerts.read().live.notes.is_empty() {
             return None;
         }
         let p = pal(cx);
@@ -345,7 +350,8 @@ impl Shell {
         let zoom = self.config().settings.ui_zoom as f32;
         let viewport = window.viewport_size();
         let w = (320. * zoom).min(f32::from(viewport.width) - 28.);
-        let rows = self.alerts.live.notes.iter().enumerate().map(|(i, a)| {
+        let notes = self.alerts.read().live.notes.clone();
+        let rows = notes.iter().enumerate().map(|(i, a)| {
             let id = a.id.clone();
             let title = if a.title.is_empty() {
                 "Wraithgrid".to_string()

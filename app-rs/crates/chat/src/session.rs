@@ -2,25 +2,30 @@
 //! `spawn.ts`: one headless process per pane, fed JSON lines on stdin, its stdout decoded by
 //! the CLI's adapter into ChatEvents for the view. A process belongs to its [`ChatSession`]
 //! handle and stops with it, so they end when Wraithgrid quits; the next start resumes the
-//! conversation by its session id.
+//! conversation by its session id. A pane's chat runs in the background host instead when there
+//! is one (`hosted.rs`, ADR 0006): the same session, its lines numbered and its process there.
 //!
 //! Threads: one reads stdout (line in, events out), one keeps stderr's tail, one waits for the
 //! exit; timers (Stop's wait, the stop grace) are short-lived threads. Events go to the sink
 //! in order, under the session's lock: a callback sink must not call back into the session.
 //! The turn bookkeeping is [`TurnState`], pure and tested without a process.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::adapter::{ArgsOptions, ChatAdapter};
+use crate::adapter::{ArgsOptions, ChatAdapter, ListModels};
+use crate::hosted::Fold;
+use crate::json::now_ms;
 use crate::types::{
     is_valid_model, is_valid_session_id, with_attachments, ApprovalDecision, ChatAnswers,
     ChatEvent, ChatImage, ChatMode, NoticeLevel, CHAT_EFFORTS, CHAT_FILES_MAX, CHAT_IMAGES_MAX,
@@ -81,6 +86,17 @@ impl ChatLaunch {
         }
     }
 
+    /// The CLI's environment: the account's config dir under the adapter's variable, and what
+    /// the adapter adds ([`ChatAdapter::prepare`]).
+    pub(crate) fn env_for(&self, adapter: &mut dyn ChatAdapter) -> BTreeMap<String, String> {
+        let mut env = self.env.clone();
+        if let (Some(dir), Some(var)) = (&self.config_dir, adapter.config_dir_var()) {
+            env.insert(var.to_string(), dir.to_string_lossy().into_owned());
+        }
+        adapter.prepare(&self.cwd, &mut env);
+        env
+    }
+
     /// The full argument list for `adapter` (the pane's args, then the adapter's, then the
     /// user's extra ones).
     pub fn command_args(&self, adapter: &mut dyn ChatAdapter) -> Vec<String> {
@@ -112,7 +128,7 @@ impl std::fmt::Display for StartError {
 impl std::error::Error for StartError {}
 
 /// The checks the IPC schema made on a start (`chatStartArgs`).
-fn validate(o: &ArgsOptions) -> Result<(), StartError> {
+pub(crate) fn validate(o: &ArgsOptions) -> Result<(), StartError> {
     if o.session_id
         .as_deref()
         .is_some_and(|s| !is_valid_session_id(s))
@@ -133,7 +149,8 @@ fn validate(o: &ArgsOptions) -> Result<(), StartError> {
 
 /// A turn's bookkeeping: which of the adapter's events reach the view. Turns sent and not
 /// finished are counted, since a message sent while one runs is queued by the CLI.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TurnState {
     turns: u32,
     /// Stop was asked: the next turn end clears the queue too.
@@ -163,6 +180,18 @@ impl TurnState {
     /// Mid-turn or with background work: what a quit would cut short (#137).
     pub fn is_busy(&self) -> bool {
         self.turns > 0 || self.background
+    }
+
+    /// The waits running (settle, Stop), for new timers after a restore.
+    pub(crate) fn waits(&self) -> (Option<u64>, Option<u64>) {
+        (self.settle_wait, self.stop_wait)
+    }
+
+    /// A message counted by [`TurnState::sent`] never reached the CLI: the event to show, if
+    /// nothing else runs.
+    pub(crate) fn unsent(&mut self) -> Option<ChatEvent> {
+        self.turns = self.turns.saturating_sub(1);
+        (self.turns == 0).then_some(ChatEvent::Busy { busy: false })
     }
 
     /// A message was sent: the event to show.
@@ -284,47 +313,155 @@ impl TurnState {
 }
 
 /// Where a session's events go.
-type Sink = Box<dyn Fn(ChatEvent) + Send + Sync>;
+pub(crate) enum Sink {
+    Call(Box<dyn Fn(ChatEvent) + Send + Sync>),
+    /// Into [`State::queue`], and this says there is something in it.
+    Queue(Box<dyn Fn() + Send + Sync>),
+}
 
-struct State {
-    adapter: Box<dyn ChatAdapter>,
-    stdin: Option<ChildStdin>,
-    turns: TurnState,
+pub(crate) struct State {
+    pub(crate) adapter: Box<dyn ChatAdapter>,
+    pub(crate) stdin: Option<ChildStdin>,
+    /// The process runs in the background host: how far its output was read (ADR 0006).
+    pub(crate) fold: Option<Fold>,
+    /// Events not taken yet, with when they came (ms).
+    pub(crate) queue: VecDeque<(ChatEvent, i64)>,
+    pub(crate) turns: TurnState,
     /// Set once stop() was asked, so the exit is not reported as a failure.
-    stopping: bool,
-    exited: bool,
+    pub(crate) stopping: bool,
+    pub(crate) exited: bool,
+    /// It never ran: the CLI could not be started.
+    pub(crate) no_start: bool,
     /// When what is left of a tree being ended is killed, and whether that is over.
     tree_until: Option<Instant>,
     tree_done: bool,
-    stderr: String,
+    pub(crate) stderr: String,
 }
 
-struct Shared {
+impl State {
+    /// Takes nothing from the user: over, or not caught up yet with what the host has.
+    fn closed(&self) -> bool {
+        self.exited || self.stopping || self.fold.as_ref().is_some_and(Fold::joining)
+    }
+
+    /// All it started is gone too.
+    pub(crate) fn tree_over(&mut self) {
+        self.tree_done = true;
+    }
+
+    pub(crate) fn new(adapter: Box<dyn ChatAdapter>) -> Self {
+        State {
+            adapter,
+            stdin: None,
+            fold: None,
+            queue: VecDeque::new(),
+            turns: TurnState::default(),
+            stopping: false,
+            exited: false,
+            no_start: false,
+            tree_until: None,
+            tree_done: false,
+            stderr: String::new(),
+        }
+    }
+}
+
+pub(crate) struct Shared {
     state: Mutex<State>,
-    exit: Condvar,
-    child: Mutex<Child>,
+    pub(crate) exit: Condvar,
+    /// None while the process is the background host's, or not started yet.
+    child: Mutex<Option<Child>>,
     sink: Sink,
-    pid: u32,
+    /// 0 until it runs.
+    pub(crate) pid: AtomicU32,
+    /// Tells sessions apart.
+    serial: u64,
     interrupt_wait: Duration,
     stop_grace: Duration,
 }
 
 impl Shared {
-    fn lock(&self) -> MutexGuard<'_, State> {
+    pub(crate) fn new(state: State, sink: Sink, launch: Option<&ChatLaunch>) -> Arc<Self> {
+        static SERIAL: AtomicU64 = AtomicU64::new(0);
+        let ms = Duration::from_millis;
+        Arc::new(Shared {
+            state: Mutex::new(state),
+            exit: Condvar::new(),
+            child: Mutex::new(None),
+            sink,
+            pid: AtomicU32::new(0),
+            serial: SERIAL.fetch_add(1, Ordering::Relaxed),
+            interrupt_wait: launch.map_or(ms(3000), |l| l.interrupt_wait),
+            stop_grace: launch.map_or(ms(2000), |l| l.stop_grace),
+        })
+    }
+
+    pub(crate) fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn emit(&self, s: &mut State, e: ChatEvent) {
+        self.emit_at(s, e, now_ms());
+    }
+
+    /// Hands an event on, in order: `s` is this session's state, locked.
+    pub(crate) fn emit_at(&self, s: &mut State, e: ChatEvent, at: i64) {
+        match &self.sink {
+            Sink::Call(f) => f(e),
+            Sink::Queue(wake) => {
+                s.queue.push_back((e, at));
+                wake();
+            }
+        }
+    }
+
+    pub(crate) fn wake(&self) {
+        if let Sink::Queue(wake) = &self.sink {
+            wake();
+        }
     }
 }
 
+/// A line for the CLI from the user: in the background host only once the view is saved with it
+/// ([`ChatSession::flush`]).
 fn write_line(s: &mut State, msg: &Value) {
+    for line in lines(msg) {
+        match &mut s.fold {
+            Some(f) => f.push(line.to_string(), true),
+            None => write_text(s, &line.to_string()),
+        }
+    }
+}
+
+/// An answer the adapter gives by itself: at once.
+pub(crate) fn write_reply(s: &mut State, msg: &Value) {
+    for line in lines(msg) {
+        match &mut s.fold {
+            Some(f) => f.push(line.to_string(), false),
+            None => write_text(s, &line.to_string()),
+        }
+    }
+}
+
+/// What an adapter gave as one line ([`ChatAdapter`]): it may be several, or none.
+fn lines(msg: &Value) -> &[Value] {
+    match msg {
+        Value::Null => &[],
+        Value::Array(lines) => lines,
+        line => std::slice::from_ref(line),
+    }
+}
+
+pub(crate) fn write_text(s: &mut State, line: &str) {
     if let Some(stdin) = s.stdin.as_mut() {
         // A write after the process died must not fail the caller.
-        let _ = writeln!(stdin, "{msg}").and_then(|_| stdin.flush());
+        let _ = writeln!(stdin, "{line}").and_then(|_| stdin.flush());
     }
 }
 
 /// One running chat process. Dropping it stops the process.
 pub struct ChatSession {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
 }
 
 impl ChatSession {
@@ -350,135 +487,31 @@ impl ChatSession {
     ) -> Result<ChatSession, StartError> {
         validate(&launch.options)?;
         let args = launch.command_args(&mut *adapter);
-        let mut env = launch.env.clone();
-        if let (Some(dir), Some(var)) = (&launch.config_dir, adapter.config_dir_var()) {
-            env.insert(var.to_string(), dir.to_string_lossy().into_owned());
-        }
-        let mut cmd = Command::new(&launch.program);
-        cmd.args(&args)
-            .current_dir(&launch.cwd)
-            .env_clear()
-            .envs(&env)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        // std opens every fd close-on-exec, so nothing past stdio leaks into the CLI (the TS
-        // masked Chromium's fds by hand). On POSIX the CLI leads its own process group, so a
-        // stop also ends the tools it started.
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
-        let mut child = cmd.spawn().map_err(StartError::Spawn)?;
-        let pid = child.id();
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
+        let env = launch.env_for(&mut *adapter);
         let hello = adapter.hello();
         let list_models = adapter.list_models();
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                adapter,
-                stdin,
-                turns: TurnState::default(),
-                stopping: false,
-                exited: false,
-                tree_until: None,
-                tree_done: false,
-                stderr: String::new(),
-            }),
-            exit: Condvar::new(),
-            child: Mutex::new(child),
-            sink: Box::new(sink),
-            pid,
-            interrupt_wait: launch.interrupt_wait,
-            stop_grace: launch.stop_grace,
-        });
-        {
-            let mut s = shared.lock();
+        let sink = Sink::Call(Box::new(sink));
+        let shared = Shared::new(State::new(adapter), sink, Some(&launch));
+        spawn_local(&shared, &mut shared.lock(), &launch, &args, &env, |s| {
             for line in &hello {
-                write_line(&mut s, line);
+                write_reply(s, line);
             }
-        }
-
-        let (out_done_tx, out_done) = mpsc::channel::<()>();
-        if let Some(stdout) = stdout {
-            let sh = shared.clone();
-            thread::spawn(move || {
-                read_lines(stdout, |line| handle_line(&sh, line));
-                let _ = out_done_tx.send(());
-            });
-        }
-        let (err_done_tx, err_done) = mpsc::channel::<()>();
-        if let Some(mut stderr) = stderr {
-            let sh = shared.clone();
-            thread::spawn(move || {
-                let mut buf = [0u8; 4096];
-                while let Ok(n) = stderr.read(&mut buf) {
-                    if n == 0 {
-                        break;
-                    }
-                    let mut s = sh.lock();
-                    s.stderr.push_str(&String::from_utf8_lossy(&buf[..n]));
-                    let len = s.stderr.chars().count();
-                    if len > STDERR_KEEP {
-                        let cut = s
-                            .stderr
-                            .char_indices()
-                            .nth(len - STDERR_KEEP)
-                            .map_or(0, |c| c.0);
-                        s.stderr.drain(..cut);
-                    }
-                }
-                let _ = err_done_tx.send(());
-            });
-        }
-        let sh = shared.clone();
-        thread::spawn(move || {
-            let status = loop {
-                match sh
-                    .child
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .try_wait()
-                {
-                    Ok(Some(status)) => break Some(status),
-                    Ok(None) => {}
-                    Err(_) => break None,
-                }
-                thread::sleep(EXIT_POLL);
-            };
-            // The last lines and stderr come in after the exit; a tool the CLI left running
-            // may hold the pipes open, so the wait is short.
-            let _ = out_done.recv_timeout(DRAIN_WAIT);
-            let _ = err_done.recv_timeout(DRAIN_WAIT);
-            ended(&sh, status);
-        });
-
+        })
+        .map_err(StartError::Spawn)?;
         if let Some(list) = list_models {
-            let sh = shared.clone();
-            let (program, cwd) = (launch.program.clone(), launch.cwd.clone());
-            thread::spawn(move || {
-                let out = run_capped(&program, &list.args, &cwd, &env);
-                let models = out.map(|o| (list.parse)(&o)).unwrap_or_default();
-                if !models.is_empty() {
-                    announce(
-                        &sh,
-                        ChatEvent::Capabilities {
-                            models,
-                            account: None,
-                            commands: Some(Vec::new()),
-                        },
-                    );
-                }
-            });
+            list_later(&shared, list, &launch, env);
         }
         Ok(ChatSession { shared })
     }
 
-    /// The process id.
+    /// The process id; 0 while it isn't started yet.
     pub fn pid(&self) -> u32 {
-        self.shared.pid
+        self.shared.pid.load(Ordering::Relaxed)
+    }
+
+    /// Tells it from every other session of this run.
+    pub fn serial(&self) -> u64 {
+        self.shared.serial
     }
 
     /// The process runs and no stop was asked.
@@ -507,14 +540,14 @@ impl ChatSession {
                         .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
             });
         let mut s = self.shared.lock();
-        if too_big || s.exited || s.stopping {
+        if too_big || s.closed() {
             return false;
         }
         if let Some(line) = s.adapter.user(&with_attachments(text, files), images) {
             write_line(&mut s, &line);
         }
         let e = s.turns.sent();
-        (self.shared.sink)(e);
+        self.shared.emit(&mut s, e);
         true
     }
 
@@ -526,18 +559,19 @@ impl ChatSession {
         answers: Option<ChatAnswers>,
     ) -> bool {
         let mut s = self.shared.lock();
-        if s.exited || s.stopping {
+        if s.closed() {
             return false;
         }
         let Some(line) = s.adapter.answer(req_id, decision, answers.as_ref()) else {
             return false;
         };
         write_line(&mut s, &line);
-        (self.shared.sink)(ChatEvent::ApprovalDone {
+        let done = ChatEvent::ApprovalDone {
             req_id: req_id.to_string(),
             decision,
             answers,
-        });
+        };
+        self.shared.emit(&mut s, done);
         true
     }
 
@@ -556,7 +590,7 @@ impl ChatSession {
 
     fn write_with(&self, f: impl FnOnce(&mut dyn ChatAdapter) -> Option<Value>) -> bool {
         let mut s = self.shared.lock();
-        if s.exited || s.stopping {
+        if s.closed() {
             return false;
         }
         let Some(line) = f(&mut *s.adapter) else {
@@ -576,7 +610,7 @@ impl ChatSession {
     pub fn interrupt(&self) {
         let gen = {
             let mut s = self.shared.lock();
-            if s.exited || s.stopping {
+            if s.closed() {
                 return;
             }
             let gen = s.turns.interrupt();
@@ -585,22 +619,17 @@ impl ChatSession {
             }
             gen
         };
-        let sh = self.shared.clone();
-        thread::spawn(move || {
-            thread::sleep(sh.interrupt_wait);
-            let mut s = sh.lock();
-            if s.exited || s.stopping {
-                return;
-            }
-            if let Some(e) = s.turns.stop_waited(gen) {
-                (sh.sink)(e);
-            }
-        });
+        stop_wait_later(&self.shared, gen);
     }
 
     /// Whether [`ChatSession::interrupt`] can stop a turn; if not, [`ChatSession::end_turn`].
     pub fn interrupts_live(&self) -> bool {
         self.shared.lock().adapter.interrupts_live()
+    }
+
+    /// Whether [`ChatSession::set_mode`] can reach this process; if not, start again.
+    pub fn modes_live(&self) -> bool {
+        self.shared.lock().adapter.modes_live()
     }
 
     /// Stops the turn of a CLI that can't be interrupted (agy, #267): ends its process and all
@@ -613,16 +642,21 @@ impl ChatSession {
     pub fn end_turn(&self) -> bool {
         {
             let mut s = self.shared.lock();
-            if s.stopping || s.exited || !s.turns.is_busy() {
+            if s.closed() || !s.turns.is_busy() {
                 return false;
             }
             s.stopping = true;
             s.tree_until = Some(Instant::now() + self.shared.stop_grace);
             if std::mem::take(&mut s.turns.background) {
-                (self.shared.sink)(ChatEvent::Background { tasks: Vec::new() });
+                self.shared
+                    .emit(&mut s, ChatEvent::Background { tasks: Vec::new() });
             }
             for e in interrupted_events() {
-                (self.shared.sink)(e);
+                self.shared.emit(&mut s, e);
+            }
+            if let Some(f) = &s.fold {
+                f.kill(true);
+                return true;
             }
         }
         end_tree(&self.shared);
@@ -641,11 +675,20 @@ impl ChatSession {
     pub fn stop(&self) {
         {
             let mut s = self.shared.lock();
+            if let Some(f) = s.fold.as_ref().filter(|_| s.exited && !s.stopping) {
+                // Its last lines are kept there for a view that is no longer interested.
+                return f.kill(true);
+            }
             if s.stopping || s.exited {
                 return;
             }
             s.stopping = true;
-            if s.adapter.interrupts_live() {
+            let tree = s.adapter.leaves_tools();
+            if let Some(f) = &s.fold {
+                // The host sees it through, also when this app goes (agy's tree too).
+                return f.kill(tree);
+            }
+            if !tree {
                 s.stdin = None;
             } else {
                 // A CLI whose tools don't end with it (agy, #267): the whole tree.
@@ -663,11 +706,32 @@ impl ChatSession {
         });
     }
 
-    /// For quitting: [`ChatSession::stop`] for a CLI whose tree is ended (agy), with less time
+    /// [`ChatSession::stop`] for the whole tree, whatever the CLI: a one-off answer (#275)
+    /// leaves nothing running behind it.
+    pub fn stop_tree(&self) {
+        {
+            let mut s = self.shared.lock();
+            if s.stopping || s.exited {
+                return;
+            }
+            s.stopping = true;
+            if let Some(f) = &s.fold {
+                return f.kill(true);
+            }
+            s.tree_until = Some(Instant::now() + self.shared.stop_grace);
+        }
+        end_tree(&self.shared);
+    }
+
+    /// For quitting: [`ChatSession::stop`] for a CLI whose tree is ended (agy, acp), with less time
     /// to end by itself, and what to wait for (blocking, off the UI thread) so nothing of it
     /// outlives the app. None for the others, and when it is over already.
     pub fn stop_for_quit(&self) -> Option<impl FnOnce() + Send + 'static> {
-        if self.interrupts_live() {
+        let here = {
+            let s = self.shared.lock();
+            s.adapter.leaves_tools() && s.fold.is_none()
+        };
+        if !here {
             return None;
         }
         self.stop();
@@ -689,10 +753,128 @@ impl ChatSession {
     }
 }
 
+/// A chat in the background host stays there unless [`ChatSession::stop`] was asked.
 impl Drop for ChatSession {
     fn drop(&mut self) {
-        self.stop();
+        if self.shared.lock().fold.is_none() {
+            self.stop();
+        }
     }
+}
+
+/// Starts the CLI as a child of this process, with the threads that listen to it. `first` runs
+/// once its stdin is there, before it can say anything.
+pub(crate) fn spawn_local(
+    shared: &Arc<Shared>,
+    s: &mut State,
+    launch: &ChatLaunch,
+    args: &[String],
+    env: &BTreeMap<String, String>,
+    first: impl FnOnce(&mut State),
+) -> io::Result<()> {
+    let mut cmd = Command::new(&launch.program);
+    cmd.args(args)
+        .current_dir(&launch.cwd)
+        .env_clear()
+        .envs(env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // std opens every fd close-on-exec, so nothing past stdio leaks into the CLI (the TS
+    // masked Chromium's fds by hand). On POSIX the CLI leads its own process group, so a
+    // stop also ends the tools it started.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+    let mut child = cmd.spawn()?;
+    shared.pid.store(child.id(), Ordering::Relaxed);
+    s.stdin = child.stdin.take();
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    *shared.child.lock().unwrap_or_else(PoisonError::into_inner) = Some(child);
+    first(s);
+
+    let (out_done_tx, out_done) = mpsc::channel::<()>();
+    if let Some(stdout) = stdout {
+        let sh = shared.clone();
+        thread::spawn(move || {
+            read_lines(stdout, |line| handle_line(&sh, line));
+            let _ = out_done_tx.send(());
+        });
+    }
+    let (err_done_tx, err_done) = mpsc::channel::<()>();
+    if let Some(mut stderr) = stderr {
+        let sh = shared.clone();
+        thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = stderr.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let mut s = sh.lock();
+                s.stderr.push_str(&String::from_utf8_lossy(&buf[..n]));
+                let len = s.stderr.chars().count();
+                if len > STDERR_KEEP {
+                    let cut = s
+                        .stderr
+                        .char_indices()
+                        .nth(len - STDERR_KEEP)
+                        .map_or(0, |c| c.0);
+                    s.stderr.drain(..cut);
+                }
+            }
+            let _ = err_done_tx.send(());
+        });
+    }
+    let sh = shared.clone();
+    thread::spawn(move || {
+        let status = loop {
+            let got = {
+                let mut child = sh.child.lock().unwrap_or_else(PoisonError::into_inner);
+                child.as_mut().map(|c| c.try_wait())
+            };
+            match got {
+                Some(Ok(Some(status))) => break Some(status),
+                Some(Ok(None)) => {}
+                Some(Err(_)) | None => break None,
+            }
+            thread::sleep(EXIT_POLL);
+        };
+        // The last lines and stderr come in after the exit; a tool the CLI left running
+        // may hold the pipes open, so the wait is short.
+        let _ = out_done.recv_timeout(DRAIN_WAIT);
+        let _ = err_done.recv_timeout(DRAIN_WAIT);
+        let code = status.and_then(|st| st.code());
+        let signal = status.as_ref().and_then(signal_number);
+        ended(&sh, &mut sh.lock(), code, signal, now_ms());
+    });
+    Ok(())
+}
+
+/// Asks the CLI for its models on the side, for one that doesn't list them over its pipe.
+pub(crate) fn list_later(
+    shared: &Arc<Shared>,
+    list: ListModels,
+    launch: &ChatLaunch,
+    env: BTreeMap<String, String>,
+) {
+    let sh = shared.clone();
+    let (program, cwd) = (launch.program.clone(), launch.cwd.clone());
+    thread::spawn(move || {
+        let out = run_capped(&program, &list.args, &cwd, &env);
+        let models = out.map(|o| (list.parse)(&o)).unwrap_or_default();
+        if !models.is_empty() {
+            announce(
+                &sh,
+                ChatEvent::Capabilities {
+                    models,
+                    account: None,
+                    commands: Some(Vec::new()),
+                },
+            );
+        }
+    });
 }
 
 /// What the view is told when a turn ends by Stop with no word from the CLI.
@@ -754,7 +936,7 @@ fn end_tree(sh: &Arc<Shared>) {
 /// process whose parent had ended before the first look, in a group of its own, is not.
 #[cfg(unix)]
 fn kill_tree(sh: &Shared) {
-    let mut tree = crate::tree::Tree::of(sh.pid);
+    let mut tree = crate::tree::Tree::of(sh.pid.load(Ordering::Relaxed));
     sh.lock().stdin = None;
     signal(sh, false);
     tree.signal(libc::SIGTERM);
@@ -785,7 +967,12 @@ fn kill_tree(sh: &Shared) {
 #[cfg(not(unix))]
 fn kill_tree(sh: &Shared) {
     let _ = wraithgrid_process::background("taskkill")
-        .args(["/PID", &sh.pid.to_string(), "/T", "/F"])
+        .args([
+            "/PID",
+            &sh.pid.load(Ordering::Relaxed).to_string(),
+            "/T",
+            "/F",
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -797,13 +984,13 @@ fn kill_tree(sh: &Shared) {
 }
 
 fn announce(sh: &Shared, e: ChatEvent) {
-    let s = sh.lock();
+    let mut s = sh.lock();
     if !s.exited && !s.stopping {
-        (sh.sink)(e);
+        sh.emit(&mut s, e);
     }
 }
 
-fn wait_exit(sh: &Shared, timeout: Duration) -> bool {
+pub(crate) fn wait_exit(sh: &Shared, timeout: Duration) -> bool {
     let until = Instant::now() + timeout;
     let mut s = sh.lock();
     while !s.exited {
@@ -829,7 +1016,7 @@ fn signal(sh: &Shared, force: bool) {
     #[cfg(unix)]
     {
         let sig = if force { libc::SIGKILL } else { libc::SIGTERM };
-        let pid = sh.pid as libc::pid_t;
+        let pid = sh.pid.load(Ordering::Relaxed) as libc::pid_t;
         // SAFETY: kill(2) with a pid we started; it only sends a signal.
         let group = unsafe { libc::kill(-pid, sig) } == 0;
         if !group {
@@ -842,17 +1029,20 @@ fn signal(sh: &Shared, force: bool) {
     {
         if force {
             let _ = wraithgrid_process::background("taskkill")
-                .args(["/PID", &sh.pid.to_string(), "/T", "/F"])
+                .args([
+                    "/PID",
+                    &sh.pid.load(Ordering::Relaxed).to_string(),
+                    "/T",
+                    "/F",
+                ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
         }
-        let _ = sh
-            .child
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .kill();
+        if let Some(child) = &mut *sh.child.lock().unwrap_or_else(PoisonError::into_inner) {
+            let _ = child.kill();
+        }
     }
 }
 
@@ -900,23 +1090,42 @@ fn read_lines(stream: impl Read, mut each: impl FnMut(&str)) {
 fn handle_line(sh: &Arc<Shared>, line: &str) {
     let mut s = sh.lock();
     // A stopped process still talks until it exits: not into the view.
-    if s.stopping {
-        return;
+    if !s.stopping {
+        decode(sh, &mut s, line, now_ms());
     }
+}
+
+/// One output line: its events, and the answers the CLI waits for.
+pub(crate) fn decode(sh: &Arc<Shared>, s: &mut State, line: &str, at: i64) {
     let decoded = s.adapter.decode_line(line);
     for r in &decoded.replies {
-        write_line(&mut s, r);
+        write_reply(s, r);
     }
     for e in s.turns.filter(decoded.events) {
-        (sh.sink)(e);
+        sh.emit_at(s, e, at);
     }
     if let Some(gen) = s.turns.take_settle() {
         settle_later(sh, gen);
     }
 }
 
+/// After the interrupt wait, marks the chat idle if the CLI never answered the Stop.
+pub(crate) fn stop_wait_later(sh: &Arc<Shared>, gen: u64) {
+    let sh = sh.clone();
+    thread::spawn(move || {
+        thread::sleep(sh.interrupt_wait);
+        let mut s = sh.lock();
+        if s.exited || s.stopping {
+            return;
+        }
+        if let Some(e) = s.turns.stop_waited(gen) {
+            sh.emit(&mut s, e);
+        }
+    });
+}
+
 /// After [`SETTLE_WAIT`], marks the chat idle if no new turn started (#189).
-fn settle_later(sh: &Arc<Shared>, gen: u64) {
+pub(crate) fn settle_later(sh: &Arc<Shared>, gen: u64) {
     let sh = sh.clone();
     thread::spawn(move || {
         thread::sleep(SETTLE_WAIT);
@@ -925,7 +1134,7 @@ fn settle_later(sh: &Arc<Shared>, gen: u64) {
             return;
         }
         if let Some(e) = s.turns.settled(gen) {
-            (sh.sink)(e);
+            sh.emit(&mut s, e);
         }
     });
 }
@@ -944,8 +1153,8 @@ fn signal_number(_: &std::process::ExitStatus) -> Option<i32> {
     None
 }
 
-fn ended(sh: &Shared, status: Option<std::process::ExitStatus>) {
-    let mut s = sh.lock();
+/// The process ended.
+pub(crate) fn ended(sh: &Shared, s: &mut State, code: Option<i32>, signal: Option<i32>, at: i64) {
     if s.exited {
         return;
     }
@@ -953,14 +1162,13 @@ fn ended(sh: &Shared, status: Option<std::process::ExitStatus>) {
     s.stdin = None;
     sh.exit.notify_all();
     if s.turns.background {
-        (sh.sink)(ChatEvent::Background { tasks: Vec::new() });
+        sh.emit_at(s, ChatEvent::Background { tasks: Vec::new() }, at);
     }
     // A stop the app asked for (restart, view switch, close): a new process may already run
     // for the pane, so this one's exit is not news.
     if s.stopping {
         return;
     }
-    let code = status.and_then(|st| st.code());
     let failed = code != Some(0);
     let last_err = s
         .stderr
@@ -968,12 +1176,13 @@ fn ended(sh: &Shared, status: Option<std::process::ExitStatus>) {
         .split('\n')
         .rfind(|l| !l.is_empty())
         .map(String::from);
-    (sh.sink)(ChatEvent::Busy { busy: false });
-    (sh.sink)(ChatEvent::Exit {
+    sh.emit_at(s, ChatEvent::Busy { busy: false }, at);
+    let exit = ChatEvent::Exit {
         code,
-        signal: status.as_ref().and_then(signal_number),
+        signal,
         error: if failed { last_err } else { None },
-    });
+    };
+    sh.emit_at(s, exit, at);
 }
 
 /// Runs a short command (a model list) with the chat's env and folder: its stdout, or None

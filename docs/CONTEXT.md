@@ -65,6 +65,31 @@ static C runtime).
   spawn, host client (`host/`), layout tree, shortcuts, prefs, preview, login, folders, updater
   (`update.rs`, `update_mac.rs`), profile photo crop/encode (`photo.rs`), window buttons per platform (`window_buttons.rs`), `wraithgrid://clone` parser (`deep_link.rs`) + clone-URL/branch rules (`git_url.rs`), account names from email (`add_account.rs`), release notes (+ bin `release-notes`), live alerts, procfs, project memory
   (`memory.rs`: store, `/remember` and learned-bullets parsers)
+- `shell/cli.rs` answers `wraithgrid` chat commands (ids via `core::chats`, never `pane.id`); `shell/hand_over.rs` puts text in a
+  folder's chat, unsent; `chat/search.rs` + `core/chat_list.rs`: search over all chats, one row per chat (`continuedFrom`)
+- `crates/i18n`: the interface's texts, plurals, dates and numbers (English text is the key); `app/lang.rs`: live switch and fonts;
+  `docs/i18n/README.md`: how to add texts and translate; `cargo run -q -p wraithgrid-i18n --bin i18n -- list|add|todo`
+- `crates/tasks`: Linear/Jira clients and the issue model; `Pane.task` = the linked issue, `Workspace.taskScopes` = the remembered team or project.
+  `crates/secrets`: named tokens in the system keyring, else a 0600 file (a custom `WRAITHGRID_USER_DATA_DIR` always uses files)
+- Agent tools (ADR 0008): `core/agent_tools`, `shell/agent_tools.rs`, `preview_view/{agent,world,page_window}.rs`; host frames `ask`/`askReply`, hello role
+  `tool`, a key per pane; by hand: `tests/fixtures/{preview-form,fake-agent-preview}.py`. A host from before this must be restarted.
+- ACP chats (#286): `chat/src/acp.rs` + `acp/{clis,settings,tools}.rs`; ask `Config::opens_chat(cli)` (pref `cursorChat`), not `spec().chat`,
+  whether a new pane is a chat; a handoff target asks `spec().chat`
+- `crates/files`: tree, path, encoding, save and link rules of the Files tab (#277); `FilesView` is one entity per folder, ready for #291;
+  unsaved text in `<userData>/files-unsaved.json` (0600); pref `filesAutosave`
+- Team coordinator (ADR 0009, #282): `crates/team` = the task board (pure), `shell/coordinator.rs` runs it, `core/agent_tools/team.rs` = `wraithgrid team`
+- `crates/bots` (#288): `Messenger` per service, `Desk` for the window (`shell/bots.rs`), `Book` on disk (`<userData>/bots/`); debug builds take
+  `WRAITHGRID_TELEGRAM_API` / `WRAITHGRID_SLACK_API` on loopback
+- `crates/computer` (ADR 0010, #289): computer-use rules, X11 and AT-SPI; window side in `shell/computer.rs`. Its tests start their own display
+- Chat CLIs are children of `wraithgrid-host` (ADR 0006, #285; protocol 2): it stores numbered lines, only the app reads them (`chat_view/hosted.rs`);
+  an adapter needs `save`/`restore`; user input is saved before it is sent; `catching_up()` counts as busy
+- Diff comments (#272): `git/comments.rs`, kept in `<userData>/diff-comments/`; drafts (#275): `chat/one_off.rs` (no tools, no session kept;
+  claude and codex only), `git/draft.rs` (what is sent, what never is)
+- `claudePath` is a top-level key of config.json; under `settings` it is ignored and a test starts the real claude
+- Several windows (ADR 0011, #280): `shell/app_state.rs` = the app (`AppState`, `Shared<T>`: borrow for one statement), `Shell` = one window (derefs to it),
+  `shell/windows.rs`, `core/windows.rs`; background work and anything that must outlive a window goes through `lead()` (`Lead::finish`)
+- Event jobs (#284): `schedule/src/events`, `git/src/events.rs`, `shell/events.rs`; state in `<userData>/schedule-events.json` (0600, holds webhook secrets)
+- `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
   app-server, agy, qwen), sessions, thread reducer, slash/@ menus, attachments, transcripts, CLI sessions,
   extra args, context meter maths (`context.rs`), pop-up placement (`composer.rs`), stream pacing + announcements (`pace.rs`, `announce.rs`); `tests/fixtures/*.ndjson` = real CLI output; `testdata/cli-args-cases.json`
@@ -83,7 +108,7 @@ static C runtime).
   stream-json, fake-claude-argv logs argv + memory file, demo-claude(-chat), fake-agy/shell/ssh, fake-codex (device sign-in), raw-keys)
 - `build/`: app icon (`icon.png`, used by tray.rs and the packages). `docs/`: `WHATS-NEW.md` (user notes; bundled in the app; release body), `THEMES.md`,
   `PROVIDER-LOGOS.md`, `REQUIREMENTS.md`, `adr/` (0001 host, 0002 chat, 0003 preview, 0004 Rust
-  host, 0005 GPUI), `TODO.md`, `DECISIONS.md`
+  host, 0005 GPUI, 0006 chats in the host, 0007 plugins: proposed, 0008 agent tools, 0009 team coordinator, 0010 computer use, 0011 several windows), `TODO.md`, `DECISIONS.md`
 - `.claude/agents/`: wraithgrid-engineer (build), wraithgrid-reviewer (review), wraithgrid-bug-hunter
 
 ## Conventions
@@ -146,6 +171,8 @@ static C runtime).
   none; codex/agy turns have no cost (bucket `unpriced`).
 - MCP (#172): `claude mcp list` health-checks every server (slow); never show a CLI's raw add error
   (`scrub`: the CLIs echo the args).
+- `gh run view --log-failed` often says UNKNOWN STEP and prints the whole job (`git/checks.rs` picks by time); text for
+  `gh api graphql` goes with `-f`, never `-F` (it reads `@file`).
 - git runs with `GIT_OPTIONAL_LOCKS=0`; checkpoint temp indexes keep the real index's mtime.
   Worktree PORT (#168) is only an env var: Vite needs `--port $PORT`.
 - `agy` and opencode have no per-account dir (shared sign-in); codex/cursor/copilot may keep the
@@ -153,12 +180,14 @@ static C runtime).
 - Project memory: `<userData>/memory/<sha256 of the normalized folder>.md` (`~` expanded with HOME: a
   scratch HOME has other memory); claude `--append-system-prompt-file` (`memory/prompt/`) every start,
   codex `developerInstructions` on `thread/start`, agy first message; user-triggered only.
+- Never `Xvfb -displayfd`: it ignores lock files and took over a running Xwayland's socket; use `xvfb-run -a`.
 - Single instance per user-data dir (`runtime::single_instance`); tests use
   `WRAITHGRID_USER_DATA_DIR`. Relay: ping every 25 s, drop after 70 s silence.
 - Linux checks don't compile `#[cfg(windows)]`/`not(unix)` code: what only a `#[cfg(unix)]` test uses is imported inside
   that test. Before pushing such changes to main: `gh workflow run gpui.yml --ref <branch>` and wait for green.
 
 ## Current focus
+- 2026-12-24: #272–#291 on main since 2026-12-25, not released; what is unfinished and unchecked is in TODO → Next.
 - 2026-12-22, merged on main from feat/issues-262-271-20261222 (pushed 2026-12-23, not released): #262–#271 all built, reviewed and merged there. To
   check on real machines: see TODO. #217: dots, menu bar and Dock reopen are clicked through on real Macs by `mac-window.yml` (`gh workflow run`, or push to `ci/mac-window*`).
 - v2.19.0 (2026-12-15): every #220 parity issue, macOS window dots (#217), tooltips fit (#261).

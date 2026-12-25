@@ -1211,7 +1211,6 @@ impl ChatView {
                 )
                 .children({
                     let (border, mono) = (theme.border, crate::terminal::mono(cx));
-                    let text = text.to_string();
                     crate::motion::reveal(format!("{}-hand-{id}", self.pane_id), open, || {
                         div()
                             .p_2()
@@ -1220,7 +1219,7 @@ impl ChatView {
                             .border_color(border)
                             .text_xs()
                             .font_family(mono)
-                            .child(text)
+                            .child(self.carried_text(id, text, cx))
                     })
                 })
             })

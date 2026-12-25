@@ -64,10 +64,11 @@ fn download_url(version: Option<&str>) -> String {
 impl Shell {
     /// The live checks' timer, started once the window draws, with the first round.
     pub(super) fn ensure_update_checks(&mut self, cx: &mut Context<Self>) {
-        if self.alerts._check.is_some() || self.blocked.is_some() {
+        if self.alerts.read()._check.is_some() || self.blocked.is_some() {
             return;
         }
-        self.alerts._check = Some(cx.spawn(async move |this, cx| loop {
+        let this = self.lead();
+        self.alerts.write()._check = Some(cx.spawn(async move |_, cx| loop {
             cx.background_executor().timer(CHECK_EVERY).await;
             let gone = this
                 .update(cx, |this, cx| this.live_round(Trigger::Timer, cx))
@@ -81,13 +82,13 @@ impl Shell {
 
     /// The update notification was clicked: Later no longer hides the bar (`live:reveal`).
     pub(super) fn clear_update_later(&mut self) {
-        self.alerts.later = None;
+        self.alerts.write().later = None;
     }
 
     /// A round's update check: when nothing is under way, unless Settings turned them off.
     pub(super) fn live_update_check(&mut self, cx: &mut Context<Self>) {
         let quiet = matches!(
-            self.update,
+            *self.update.read(),
             UpdateState::Idle | UpdateState::Current(_) | UpdateState::Error(_)
         );
         let off =
@@ -108,10 +109,10 @@ impl Shell {
             return;
         };
         let forced = std::env::var("WRAITHGRID_FAKE_UPDATE_STATE").ok();
-        if forced.is_some() && !matches!(self.update, UpdateState::Idle) {
+        if forced.is_some() && !matches!(*self.update.read(), UpdateState::Idle) {
             return;
         }
-        if bar_version(&self.update).is_none() {
+        if bar_version(&self.update.read()).is_none() {
             let tag = format!("v{version}");
             let downloading = |percent: u8| UpdateState::Downloading {
                 version: version.clone(),
@@ -120,7 +121,7 @@ impl Shell {
                 total: Some(41_900_000),
                 cancel: Default::default(),
             };
-            self.update = match forced.as_deref() {
+            self.update.set(match forced.as_deref() {
                 Some("checking") => UpdateState::Checking,
                 Some("downloading") => downloading(42),
                 Some("verifying") => downloading(100),
@@ -133,7 +134,7 @@ impl Shell {
                     published_at: None,
                     assets: vec![],
                 }),
-            };
+            });
         }
     }
 
@@ -150,7 +151,8 @@ impl Shell {
         // Copies that can't update themselves offer Download (#218: macOS run from the dmg or
         // Downloads; About says why).
         let manual = crate::about_view::in_place().is_err();
-        match &self.update {
+        let update = self.update.read().clone();
+        match &update {
             UpdateState::Downloading {
                 version, percent, ..
             } => (
@@ -243,13 +245,17 @@ impl Shell {
         if wraithgrid_core::prefs::text(&self.config().settings.prefs, "updateAlerts") == "off" {
             return None;
         }
-        let version = bar_version(&self.update)?;
-        if later_holds(&self.alerts.later, &version, wraithgrid_usage::now_ms()) {
+        let version = bar_version(&self.update.read())?;
+        if later_holds(
+            &self.alerts.read().later,
+            &version,
+            wraithgrid_usage::now_ms(),
+        ) {
             return None;
         }
         let p = pal(cx);
         let sm = |b: Stateful<Div>| b.h(z(26.)).px(z(10.)).text_size(z(12.)).tab_ring(p.acct);
-        let headline = match &self.update {
+        let headline = match &*self.update.read() {
             UpdateState::Available(r)
             | UpdateState::Ready { release: r, .. }
             | UpdateState::Failed { release: r, .. } => {
@@ -272,7 +278,7 @@ impl Shell {
                 .a11y_button("Later")
                 .child("Later")
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.alerts.later =
+                    this.alerts.write().later =
                         Some((later.clone(), wraithgrid_usage::now_ms() + LATER_MS));
                     cx.notify();
                 }))

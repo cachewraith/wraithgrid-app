@@ -9,6 +9,7 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_chat::composer::{joins_turn, turn_failed, waits_its_turn};
+use wraithgrid_chat::live::Unsent;
 use wraithgrid_chat::{ChatImage, ChatThread};
 
 use super::ChatView;
@@ -31,7 +32,12 @@ pub(super) struct WaitQueue {
 }
 
 impl WaitQueue {
-    pub fn push(&mut self, text: String, images: Vec<(ChatImage, Arc<Image>)>, files: Vec<String>) {
+    pub fn push(
+        &mut self,
+        text: String,
+        images: Vec<(ChatImage, Arc<Image>)>,
+        files: Vec<String>,
+    ) -> u64 {
         self.next += 1;
         self.items.push(Waiting {
             id: self.next,
@@ -40,6 +46,47 @@ impl WaitQueue {
             files,
             held: false,
         });
+        self.next
+    }
+
+    /// The images of message `id`, to be saved (`hosted.rs`).
+    pub fn images(&mut self, id: u64) -> Option<&mut Vec<(ChatImage, Arc<Image>)>> {
+        (self.items.iter_mut())
+            .find(|w| w.id == id)
+            .map(|w| &mut w.images)
+    }
+
+    /// For the saved view: another window shows them again.
+    pub fn unsent(&self) -> Vec<Unsent> {
+        let saved = |w: &Waiting| {
+            w.images
+                .iter()
+                .filter_map(|(i, _)| i.path.clone())
+                .collect()
+        };
+        self.items
+            .iter()
+            .map(|w| Unsent {
+                id: None,
+                text: w.text.clone(),
+                files: w.files.clone(),
+                images: saved(w),
+                held: w.held,
+            })
+            .collect()
+    }
+
+    /// One read from a saved view; an image that is gone leaves it to the user.
+    pub fn restore(&mut self, u: Unsent) {
+        let images: Vec<_> = (u.images.iter())
+            .filter_map(|p| super::attachments::load_saved(std::slice::from_ref(p))?.pop())
+            .filter_map(|i| super::attachments::shown(&i).map(|s| (i, s)))
+            .collect();
+        let held = u.held || images.len() < u.images.len();
+        self.push(u.text, images, u.files);
+        if let Some(w) = self.items.last_mut() {
+            w.held = held;
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -143,6 +190,19 @@ impl ChatView {
         )
     }
 
+    /// Whether message `id` waits for the running turn, or for one before it.
+    pub(super) fn waits_behind(&self, id: u64) -> bool {
+        let before = (self.waiting.items.iter()).take_while(|w| w.id != id);
+        let ahead = before.filter(|w| !w.held).count();
+        self.halt.holds(self.thread.busy)
+            || waits_its_turn(
+                &super::prefs::get().while_working,
+                &self.setup.cli,
+                self.thread.busy,
+                ahead,
+            )
+    }
+
     /// The turn ended: the first message still waiting for that goes.
     pub(super) fn turn_end_waiting(&mut self, cx: &mut Context<Self>) {
         if let Some(first) = self.waiting.next_for(&self.thread) {
@@ -151,8 +211,8 @@ impl ChatView {
     }
 
     /// Send now: the message goes to the CLI (it joins the turn, or starts the next one).
-    fn send_waiting(&mut self, id: u64, cx: &mut Context<Self>) {
-        if self.halt.holds(self.thread.busy) {
+    pub(super) fn send_waiting(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.halt.holds(self.thread.busy) || self.catching_up() {
             return;
         }
         let Some(at) = self.waiting.items.iter().position(|w| w.id == id) else {
@@ -193,6 +253,7 @@ impl ChatView {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.waiting.items.retain(|w| w.id != id);
+                    this.save();
                     cx.notify();
                 }));
                 let now = btn(
@@ -321,5 +382,24 @@ mod tests {
         hear(&mut q, &mut t, refused);
         assert_eq!(hear(&mut q, &mut t, IDLE), None);
         assert_eq!(q.items.len(), 1);
+    }
+
+    #[test]
+    fn what_waits_is_the_same_in_another_window_and_the_users_when_an_image_is_gone() {
+        use wraithgrid_chat::live::Unsent;
+        let mut q = WaitQueue::default();
+        q.push("a".into(), Vec::new(), vec!["x.rs".into()]);
+        q.hold();
+        push(&mut q, "b");
+        let mut back = WaitQueue::default();
+        q.unsent().into_iter().for_each(|u| back.restore(u));
+        assert_eq!(back.unsent(), q.unsent());
+        assert_eq!(back.next_for(&ChatThread::new()), Some(2));
+        back.restore(Unsent {
+            text: "see this".into(),
+            images: vec!["/nowhere/x.png".into()],
+            ..Unsent::default()
+        });
+        assert!(back.items[2].held && !back.items[1].held);
     }
 }

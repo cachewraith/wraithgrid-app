@@ -26,6 +26,7 @@ impl Shell {
             .workspaces
             .iter()
             .find(|w| w.panes.iter().any(|p| p.id == pane.id));
+        let agent = ws.is_some_and(|w| w.preview.agent);
         let (name, command, url) = ws.map_or_else(Default::default, |w| {
             (
                 w.name.clone(),
@@ -34,10 +35,26 @@ impl Shell {
             )
         });
         let cwd = resolve_user_path(&pane.cwd, &home_dir());
-        let view = cx.new(|cx| PreviewView::new(name, cwd, command, url, window, cx));
-        let id = pane.id.clone();
-        cx.subscribe_in(
-            &view,
+        let view = cx.new(|cx| {
+            let mut v = PreviewView::new(name, cwd, command, url, window, cx);
+            v.set_agent(agent, cx);
+            v
+        });
+        self.subscribe_preview(&view, &pane.id, window, cx);
+        self.previews.insert(pane.id.clone(), view.clone());
+        view
+    }
+
+    pub(super) fn subscribe_preview(
+        &self,
+        view: &Entity<PreviewView>,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (id, key) = (id.to_string(), id);
+        let heard = cx.subscribe_in(
+            view,
             window,
             move |this, view, e: &PreviewViewEvent, window, cx| match e {
                 PreviewViewEvent::Save { command, url } => {
@@ -68,12 +85,11 @@ impl Shell {
                     );
                     view.update(cx, |v, cx| v.set_attach_error(error, cx));
                 }
+                PreviewViewEvent::Agent(on) => this.set_preview_agent(&id, *on, cx),
                 PreviewViewEvent::Close => this.close_pane(id.clone(), cx),
             },
-        )
-        .detach();
-        self.previews.insert(pane.id.clone(), view.clone());
-        view
+        );
+        self.heard(key, vec![heard]);
     }
 
     /// `previewAttach`: the report goes into the project's last chat (a new one when it has
@@ -112,7 +128,11 @@ impl Shell {
                     .as_deref()
                     .or(c.settings.default_account_id.as_deref())
                     .and_then(|id| c.account(id))
-                    .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))?;
+                    .or_else(|| {
+                        c.accounts
+                            .iter()
+                            .find(|a| c.opens_chat(a.cli) && a.signed_in)
+                    })?;
                 let cwd = ws.project_folder().unwrap_or_else(|| {
                     ws.panes
                         .iter()
@@ -184,6 +204,15 @@ impl Shell {
         if self.config().active_workspace != ws {
             self.select_workspace(ws.clone(), cx);
         }
+        self.add_preview(ws, cwd, cx);
+    }
+
+    pub(super) fn add_preview(
+        &mut self,
+        ws: String,
+        cwd: String,
+        cx: &mut Context<Self>,
+    ) -> String {
         let id = self.add_pane(Some(ws), None, cwd, vec![], true, false, cx);
         self.update(cx, |c| {
             if let Some(p) = c
@@ -196,6 +225,7 @@ impl Shell {
                 p.title = "Preview".into();
             }
         });
+        id
     }
 
     /// A native page draws over whatever is above it: shown only while its pane is in the
@@ -217,12 +247,10 @@ impl Shell {
             || self.pane_menu.is_some()
             || self.utility_menu.is_some()
             || self.closing.is_some();
-        let views: Vec<(String, Entity<PreviewView>)> = self
-            .previews
-            .iter()
-            .map(|(id, v)| (id.clone(), v.clone()))
-            .collect();
-        for (id, v) in views {
+        for (id, v) in self.previews.entries() {
+            if !self.lives_here(&id) {
+                continue;
+            }
             let visible = !covered && shown.contains(&id);
             v.update(cx, |v, cx| v.set_visible(visible, cx));
         }

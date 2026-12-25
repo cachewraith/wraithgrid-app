@@ -34,6 +34,7 @@ impl Shell {
         self.scheduled_view = None;
         self.project_view = None;
         self.changes = None;
+        self.app.hidden(&cx.entity());
         window.remove_window();
     }
 
@@ -43,8 +44,9 @@ impl Shell {
         let Some(tray) = Tray::show(tx) else {
             return false;
         };
-        self.tray = Some(tray);
-        let commands = cx.spawn(async move |this, cx| {
+        self.tray.set(Some(tray));
+        let this = self.lead();
+        let commands = cx.spawn(async move |_, cx| {
             while let Some(c) = rx.next().await {
                 if this
                     .update(cx, |this, cx| this.tray_command(c, cx))
@@ -54,13 +56,14 @@ impl Shell {
                 }
             }
         });
-        let refresh = cx.spawn(async move |this, cx| loop {
+        let this = self.lead();
+        let refresh = cx.spawn(async move |_, cx| loop {
             if this.update(cx, |this, cx| this.refresh_tray(cx)).is_err() {
                 break;
             }
             cx.background_executor().timer(Duration::from_secs(5)).await;
         });
-        self._tray_tasks = vec![commands, refresh];
+        self._tray_tasks.set(vec![commands, refresh]);
         true
     }
 
@@ -73,12 +76,13 @@ impl Shell {
     /// Start in tray (2.16 `start_in_tray`): only the icon at launch. At login the desktop's
     /// tray may come up after the app: it is tried for 10 s, then the window opens after all.
     pub fn start_in_tray(&mut self, cx: &mut Context<Self>) {
-        self.notices.tray_waiting = true;
-        cx.spawn(async move |this, cx| {
+        self.notices.write().tray_waiting = true;
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
             for _ in 0..TRAY_TRIES {
                 // Opened meanwhile (a second launch, a notification): nothing to wait for.
                 let done = this.update(cx, |this, cx| {
-                    !this.notices.tray_waiting || this.enter_tray(cx)
+                    !this.notices.read().tray_waiting || this.enter_tray(cx)
                 });
                 if done.unwrap_or(true) {
                     return;
@@ -86,7 +90,7 @@ impl Shell {
                 cx.background_executor().timer(TRAY_RETRY).await;
             }
             let _ = this.update(cx, |this, cx| {
-                if std::mem::take(&mut this.notices.tray_waiting) {
+                if std::mem::take(&mut this.notices.write().tray_waiting) {
                     let shell = cx.entity();
                     cx.defer(move |cx| crate::open_main_window(shell, cx));
                 }
@@ -96,7 +100,7 @@ impl Shell {
     }
 
     pub fn in_tray(&self) -> bool {
-        self.tray.is_some()
+        self.tray.read().is_some()
     }
 
     fn tray_command(&mut self, c: TrayCommand, cx: &mut Context<Self>) {
@@ -107,17 +111,24 @@ impl Shell {
         }
     }
 
-    /// Terminal agents in the host plus chats mid-turn (`runningAgents`); a job due within
+    /// Terminal agents plus chats mid-turn (`runningAgents`); a job due within
     /// 10 s brings the window back to run it; with nothing left to keep, the app quits.
     fn refresh_tray(&mut self, cx: &mut Context<Self>) {
         let host = self.host.clone();
-        cx.spawn(async move |this, cx| {
-            let live = cx.background_spawn(async move { host.live_count() }).await;
+        let this = self.lead();
+        cx.spawn(async move |_, cx| {
+            let asked = cx.background_spawn(async move { host.try_running() }).await;
             let _ = this.update(cx, |this, cx| {
-                let Some(tray) = &this.tray else { return };
-                let busy = this.chats.values().filter(|c| c.read(cx).is_busy()).count();
-                let live = live + busy;
-                tray.set_live(live);
+                // A host that doesn't say (busy, just woken up) may have agents.
+                let live = (asked.ok()).map(|r| this.agents_running(&r, cx));
+                match (&*this.tray.read(), live) {
+                    (Some(tray), Some(live)) => tray.set_live(live),
+                    (Some(_), None) => {}
+                    (None, _) => return,
+                }
+                if this.event_wants_window(cx) {
+                    return this.reopen_window(cx);
+                }
                 let jobs = &this.config().schedules;
                 let now = wraithgrid_usage::now_ms();
                 // Electron opens a hidden window for it; GPUI can't hide one on Linux.
@@ -125,7 +136,12 @@ impl Shell {
                     return this.reopen_window(cx);
                 }
                 // Started in the tray and not opened yet: it stays with nothing running.
-                if live == 0 && !jobs.iter().any(|j| j.enabled) && !this.notices.tray_waiting {
+                let on = jobs.iter().any(|j| j.enabled) || super::bots::any(cx);
+                if live == Some(0)
+                    && !on
+                    && !this.teams.read().on()
+                    && !this.notices.read().tray_waiting
+                {
                     this.quit(false, cx);
                 }
             });
@@ -139,23 +155,23 @@ impl Shell {
         if self.in_tray() {
             return self.reopen_window(cx);
         }
-        if std::mem::take(&mut self.notices.tray_waiting) {
+        if std::mem::take(&mut self.notices.write().tray_waiting) {
             let shell = cx.entity();
             return cx.defer(move |cx| crate::open_main_window(shell, cx));
         }
         cx.activate(true);
-        if let Some(w) = cx.windows().first().copied() {
+        if let Some((_, w)) = self.lead().open() {
             let _ = w.update(cx, |_, window, _| window.activate_window());
         }
     }
 
     /// `reopenWindow`: the tray goes and the window comes back with this shell in it.
     pub(super) fn reopen_window(&mut self, cx: &mut Context<Self>) {
-        self.notices.tray_waiting = false;
+        self.notices.write().tray_waiting = false;
         if self.tray.take().is_none() {
             return;
         }
-        self._tray_tasks.clear();
+        self._tray_tasks.take();
         let shell = cx.entity();
         cx.defer(move |cx| crate::open_main_window(shell, cx));
     }
@@ -165,39 +181,35 @@ impl Shell {
     pub fn attach_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let resolved = crate::theme::resolve(self.config(), crate::theme::system_dark(window));
         crate::theme::apply(&resolved, Some(window), cx);
-        self.start_polling(window, cx);
-        self.start_schedules(window, cx);
+        self.app.shown_in(&cx.entity(), window.window_handle());
+        self.watch_window(window, cx);
+        self.start_polling(cx);
+        self.start_schedules(cx);
+        self.start_events(cx);
         self.take_reveal(window, cx);
         self.take_link(window, cx);
-        if !self.opened {
-            self.opened = true;
+        self.window_opened(window, cx);
+        if !self.opened.replace(true) {
+            self.open_host_chats(cx);
             return self.open_from_env(window, cx);
+        }
+        // Another window beside the ones open: nothing comes back from the tray.
+        if self.open_windows() > 1 {
+            return cx.notify();
         }
         // Idle chats are made again from their saved views (they resume on the next message);
         // busy ones keep their turn going and are listened to here.
-        let idle: Vec<String> = self
-            .chats
-            .iter()
-            .filter(|(_, v)| !v.read(cx).is_busy())
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in idle {
-            if let Some(v) = self.chats.remove(&id) {
-                v.update(cx, |c, _| {
-                    c.save();
-                    c.stop_session();
-                });
+        for (id, view) in self.chats.entries() {
+            if !view.read(cx).works() {
+                self.chats.remove(&id);
+                view.update(cx, |c, _| c.stop_session());
             }
         }
-        let busy: Vec<(String, Entity<crate::chat_view::ChatView>)> = self
-            .chats
-            .iter()
-            .map(|(id, v)| (id.clone(), v.clone()))
-            .collect();
-        for (id, view) in busy {
+        for (id, view) in self.chats.entries() {
             view.update(cx, |v, cx| v.attach_window(window, cx));
             self.subscribe_chat(&view, id, window, cx);
         }
+        // Terminals and previews follow as they are drawn (`settle_panes`).
         cx.notify();
     }
 
@@ -209,24 +221,26 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
-        self._second_launch = Some(cx.spawn(async move |this, cx| loop {
-            let rx = rx.clone();
-            let got = cx
-                .background_spawn(async move { rx.lock().unwrap().recv().ok() })
-                .await;
-            let Some(link) = got else {
-                break;
-            };
-            let shown = this.update(cx, |this, cx| {
-                let had_window = !this.in_tray() && !this.notices.tray_waiting;
-                this.bring_window_back(cx);
-                if let Some(link) = link {
-                    this.launched_with_link(link, had_window, cx);
+        let this = self.lead();
+        self._second_launch
+            .set(Some(cx.spawn(async move |_, cx| loop {
+                let rx = rx.clone();
+                let got = cx
+                    .background_spawn(async move { rx.lock().unwrap().recv().ok() })
+                    .await;
+                let Some(link) = got else {
+                    break;
+                };
+                let shown = this.update(cx, |this, cx| {
+                    let had_window = !this.in_tray() && !this.notices.read().tray_waiting;
+                    this.bring_window_back(cx);
+                    if let Some(link) = link {
+                        this.launched_with_link(link, had_window, cx);
+                    }
+                });
+                if shown.is_err() {
+                    break;
                 }
-            });
-            if shown.is_err() {
-                break;
-            }
-        }));
+            })));
     }
 }
