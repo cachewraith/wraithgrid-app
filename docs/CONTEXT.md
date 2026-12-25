@@ -187,7 +187,7 @@ static C runtime).
   that test. Before pushing such changes to main: `gh workflow run gpui.yml --ref <branch>` and wait for green.
 
 ## Current focus
-- 2026-12-24: #272–#291 in progress on `feat/issues-272-291-20261224`; what is merged, unfinished and unchecked is in TODO → Next.
+- 2026-12-24: #272–#291 on main since 2026-12-25, not released; what is unfinished and unchecked is in TODO → Next.
 - 2026-12-22, merged on main from feat/issues-262-271-20261222 (pushed 2026-12-23, not released): #262–#271 all built, reviewed and merged there. To
   check on real machines: see TODO. #217: dots, menu bar and Dock reopen are clicked through on real Macs by `mac-window.yml` (`gh workflow run`, or push to `ci/mac-window*`).
 - v2.19.0 (2026-12-15): every #220 parity issue, macOS window dots (#217), tooltips fit (#261).

@@ -2,6 +2,7 @@
 
 ## 2026-12-25
 
+- [ci] The checks of #272–#291 pass on Windows and macOS too: recorded paths, unix-only imports, a tool in its own session without `setsid`; CI installs what the computer-use tests need (files: gpui.yml, chat/tests/acp.rs, computer/tests/x11.rs, files/doc.rs, host-rs/tests/chats.rs)
 - [windows] Several windows: open a project or chat in its own, drag a pane out, all come back at the next start; the app's state is split from a window's (#280) (files: shell/{app_state,windows}.rs, core/windows.rs, chat_view/moved.rs, ADR 0011)
 - [fix] A worktree chat, race or team being started is no longer lost when its window closes meanwhile (files: shell/{app_state,first,race,team,tasks,coordinator}.rs)
 - [docs] Mockup and token set of the whole-app redesign, waiting for approval (#291 step 1) (files: docs/ui-291/index.html, docs/ui-291/TOKENS.md)
