@@ -1486,7 +1486,7 @@ impl Shell {
                         this.close_modal(window, cx);
                         // A clone link's question, in the first chat's box (links.rs).
                         if let (Some(pane), Some(text)) = (first, prompt.clone()) {
-                            this.draft_first_message(pane, text, window, cx);
+                            this.draft_first_message(pane, text, cx);
                         }
                     }
                     Err(e) => dialog.update(cx, |d, cx| {

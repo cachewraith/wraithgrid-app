@@ -64,18 +64,19 @@ impl Shell {
         &mut self,
         pane: String,
         text: String,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().holding(&pane);
+        cx.spawn(async move |_, cx| {
             for _ in 0..100 {
                 let Ok(chat) = this.update(cx, |this, _| this.chats.get(&pane)) else {
                     return;
                 };
                 if let Some(chat) = chat {
-                    let _ = cx.update(|window, cx| {
+                    this.finish(cx, |_, window, cx| {
                         chat.update(cx, |c, cx| c.put_in_box(&text, window, cx))
-                    });
+                    })
+                    .await;
                     return;
                 }
                 cx.background_executor()

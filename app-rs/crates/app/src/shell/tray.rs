@@ -190,7 +190,7 @@ impl Shell {
         self.take_link(window, cx);
         self.window_opened(window, cx);
         if !self.opened.replace(true) {
-            self.open_host_chats(window, cx);
+            self.open_host_chats(cx);
             return self.open_from_env(window, cx);
         }
         // Another window beside the ones open: nothing comes back from the tray.

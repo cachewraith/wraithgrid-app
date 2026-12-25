@@ -406,11 +406,14 @@ impl Shell {
         if let Some(l) = self.line_of(pane_id) {
             return l;
         }
-        let (shell, id) = (cx.entity().downgrade(), pane_id.to_string());
+        // Not this window's shell: the line goes on when that closes, and its Stop must work.
+        let (shell, id) = (self.lead().holding(pane_id), pane_id.to_string());
         let on = move |said: Said, window: &mut Window, cx: &mut App| {
             let (shell, id) = (shell.clone(), id.clone());
             window.defer(cx, move |_, cx| {
-                let _ = shell.update(cx, |s, cx| s.computer_said(&id, said, cx));
+                if let Some(shell) = shell.upgrade() {
+                    shell.update(cx, |s, cx| s.computer_said(&id, said, cx));
+                }
             });
         };
         let flow = self.computer(cx).hands.flow.clone();

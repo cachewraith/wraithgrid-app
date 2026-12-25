@@ -288,7 +288,16 @@ impl Shell {
         self.switch_asks
             .write()
             .retain(|a| a.pane_id != ask.pane_id);
+        let there = self.elsewhere(&ask.pane_id);
         self.switch_asks.write().push(ask);
+        if let Some((shell, window)) = there.and_then(|id| self.window_named(&id)) {
+            // The chat is another window's: it asks, without coming forward.
+            return cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    shell.update(cx, |s, cx| s.show_switch_ask(window, cx))
+                });
+            });
+        }
         self.show_switch_ask(window, cx);
     }
 

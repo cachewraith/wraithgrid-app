@@ -8,7 +8,7 @@ use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use wraithgrid_core::config::Config;
@@ -18,6 +18,9 @@ use wraithgrid_usage::store::{PaneOwner, UsageStore, UsageStoreDeps};
 
 use super::{Shell, UpdateState};
 use crate::runtime::Router;
+
+/// How often work that waits for a window looks for one (`Lead::finish`).
+const WINDOW_WAIT: Duration = Duration::from_millis(500);
 
 /// One value for every window. Borrow it for a statement, never across a call into a shell: the
 /// borrow is tied to the shell it came from, so the compiler refuses most such calls.
@@ -514,6 +517,12 @@ impl Lead {
         Lead { at, ..self }
     }
 
+    /// The window with this record, while it is open; else the one used last.
+    pub fn at(self, id: &str) -> Self {
+        let at = Some(id.to_string());
+        Lead { at, ..self }
+    }
+
     /// The window that shows this project's panes: the one used last if it does.
     pub fn showing(self, ws: &str) -> Self {
         let holders = wraithgrid_core::windows::holders(self.store.read().get(), ws);
@@ -545,6 +554,28 @@ impl Lead {
     ) -> anyhow::Result<R> {
         let shell = self.upgrade().ok_or_else(|| anyhow::anyhow!("no shell"))?;
         Ok(cx.update(|cx| shell.update(cx, f)))
+    }
+
+    /// For the end of something the user started (a worktree being made for a message, a race):
+    /// it is not lost when that window closes meanwhile. Done in another one then, or, in the
+    /// tray, once a window is open again. None: the app is over.
+    pub async fn finish<R>(
+        &self,
+        cx: &mut AsyncApp,
+        f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) -> R,
+    ) -> Option<R> {
+        let mut f = Some(f);
+        loop {
+            let mut done = None;
+            let _ = self.update_in(cx, |s, window, cx| {
+                done = f.take().map(|f| f(s, window, cx));
+            });
+            if done.is_some() || f.is_none() {
+                return done;
+            }
+            self.upgrade()?;
+            cx.background_executor().timer(WINDOW_WAIT).await;
+        }
     }
 
     /// Err while no window is open: skip this time, don't stop.

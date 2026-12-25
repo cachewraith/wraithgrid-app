@@ -138,9 +138,7 @@ impl Shell {
                     self.focused = Some(id.clone());
                 }
             }
-            ChatViewEvent::SendInWorktree(text) => {
-                self.send_in_worktree(pane_id, text.clone(), window, cx)
-            }
+            ChatViewEvent::SendInWorktree(text) => self.send_in_worktree(pane_id, text.clone(), cx),
             ChatViewEvent::ChooseCliPath => {
                 self.open_settings(window, cx);
                 if let Some(view) = self.settings_view.clone() {
@@ -209,13 +207,7 @@ impl Shell {
 
     /// `chatSendInWorktree`: a worktree on `chat/<first words>` from the chat's folder, the
     /// chat moved into it, then the message sent there. On failure it goes back in the box.
-    fn send_in_worktree(
-        &mut self,
-        pane_id: &str,
-        text: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn send_in_worktree(&mut self, pane_id: &str, text: String, cx: &mut Context<Self>) {
         let Some(cwd) = self
             .config()
             .workspaces
@@ -231,7 +223,8 @@ impl Shell {
         let slug = crate::chat_view::chat_slug(&text);
         let id = pane_id.to_string();
         let chosen = self.worktree_folder();
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().holding(pane_id);
+        cx.spawn(async move |_, cx| {
             let made = cx
                 .background_executor()
                 .spawn(async move {
@@ -252,30 +245,32 @@ impl Shell {
                     last
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                let failed = match made {
-                    Ok(dir) => {
-                        if this.chat_move(&id, &dir.to_string_lossy(), cx) {
-                            let pane = id.clone();
-                            let text = text.clone();
-                            cx.on_next_frame(window, move |this, window, cx| {
-                                if let Some(chat) = this.chats.get(&pane) {
-                                    chat.update(cx, |c, cx| c.send_now(&text, window, cx));
-                                }
-                            });
-                            None
-                        } else {
-                            Some("This chat already has a message.".to_string())
+            let _ = this
+                .finish(cx, |this, window, cx| {
+                    let failed = match made {
+                        Ok(dir) => {
+                            if this.chat_move(&id, &dir.to_string_lossy(), cx) {
+                                let pane = id.clone();
+                                let text = text.clone();
+                                cx.on_next_frame(window, move |this, window, cx| {
+                                    if let Some(chat) = this.chats.get(&pane) {
+                                        chat.update(cx, |c, cx| c.send_now(&text, window, cx));
+                                    }
+                                });
+                                None
+                            } else {
+                                Some("This chat already has a message.".to_string())
+                            }
+                        }
+                        Err(e) => Some(e),
+                    };
+                    if let Some(e) = failed {
+                        if let Some(chat) = this.chats.get(&id) {
+                            chat.update(cx, |c, cx| c.worktree_failed(&text, e, window, cx));
                         }
                     }
-                    Err(e) => Some(e),
-                };
-                if let Some(e) = failed {
-                    if let Some(chat) = this.chats.get(&id) {
-                        chat.update(cx, |c, cx| c.worktree_failed(&text, e, window, cx));
-                    }
-                }
-            });
+                })
+                .await;
         })
         .detach();
     }

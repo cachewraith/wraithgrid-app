@@ -227,6 +227,12 @@ pub fn repair(c: &mut Config) {
     (c.windows).retain(|w| ids.insert(w.id.clone()));
     // The main window's first (`swap`).
     (c.windows).sort_by_key(|w| w.id != MAIN);
+    // Its open project may have been deleted in another window.
+    if !c.workspaces.iter().any(|w| w.id == c.active_workspace) {
+        if let Some(w) = c.workspaces.first() {
+            c.active_workspace = w.id.clone();
+        }
+    }
     if let Some(main) = c.windows.iter_mut().find(|w| w.id == MAIN) {
         *main = SavedWindow {
             id: MAIN.into(),

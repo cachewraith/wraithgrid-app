@@ -386,7 +386,7 @@ impl Shell {
             move |this, _, e: &RunAnswer, window, cx| {
                 this.close_modal(window, cx);
                 if let RunAnswer::Start { goal, limits } = e {
-                    this.start_run(ws_id.clone(), goal.clone(), *limits, window, cx);
+                    this.start_run(ws_id.clone(), goal.clone(), *limits, cx);
                 }
             },
         )
@@ -396,14 +396,7 @@ impl Shell {
         true
     }
 
-    fn start_run(
-        &mut self,
-        ws_id: String,
-        goal: String,
-        limits: Limits,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn start_run(&mut self, ws_id: String, goal: String, limits: Limits, cx: &mut Context<Self>) {
         if self.teams.read().is_on(&ws_id) {
             return;
         }
@@ -423,16 +416,19 @@ impl Shell {
         };
         let tree = (lead.folder == "worktree").then(|| team_branch(&lead.role));
         let made = self.team_folder(base, tree, cx);
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let made = made.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                let opened = made.and_then(|cwd| {
-                    this.open_coordinator(&ws_id, goal, limits, &lead, workers, cwd, window, cx)
-                });
-                if let Err(e) = opened {
-                    this.show_toast("team", "The team did not start".into(), e, cx);
-                }
-            });
+            let _ = this
+                .finish(cx, |this, window, cx| {
+                    let opened = made.and_then(|cwd| {
+                        this.open_coordinator(&ws_id, goal, limits, &lead, workers, cwd, window, cx)
+                    });
+                    if let Err(e) = opened {
+                        this.show_toast("team", "The team did not start".into(), e, cx);
+                    }
+                })
+                .await;
         })
         .detach();
     }
@@ -839,7 +835,7 @@ impl Shell {
                     .then(|| Setup::of(&self.config().active().extra))
                     .flatten()
                     .map_or(Limits::default(), |s| s.limits);
-                self.start_run(ws, goal.into(), limits, window, cx)
+                self.start_run(ws, goal.into(), limits, cx)
             }
             None => self.start_team(ws, None, false, window, cx),
         }

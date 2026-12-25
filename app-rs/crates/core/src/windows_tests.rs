@@ -153,6 +153,17 @@ fn a_closed_pane_leaves_the_window_that_had_it() {
 }
 
 #[test]
+fn a_project_deleted_in_another_window_leaves_the_main_one() {
+    let mut c = config();
+    c.active_workspace = "b".into();
+    open(&mut c, "w2", None);
+    move_pane(&mut c, "a2", "w2");
+    change_from(&mut c, "w2", |c| c.workspaces.retain(|w| w.id != "b"));
+    assert_eq!(c.active_workspace, "a");
+    assert_eq!(c.windows[1].active_workspace, "a");
+}
+
+#[test]
 fn an_account_switch_keeps_the_chats_place_in_its_window() {
     let mut c = config();
     open(&mut c, "w2", None);

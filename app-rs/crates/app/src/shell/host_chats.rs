@@ -58,14 +58,15 @@ impl Shell {
     /// At launch: the chats that went on without a window get their views, so their turns' ends,
     /// approvals and limits count as if it had never been closed. One whose pane was closed is
     /// stopped.
-    pub(super) fn open_host_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_host_chats(&mut self, cx: &mut Context<Self>) {
         if self.blocked.is_some() {
             return;
         }
         let host = self.host.clone();
         let opening = self.opening_host_chats.clone();
         opening.set(true);
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let ask = host.clone();
             let running = cx.background_spawn(async move {
                 for _ in 1..ASK_TRIES {
@@ -79,29 +80,32 @@ impl Shell {
             let running = running.await;
             // Also when the window went meanwhile: jobs wait for this.
             opening.set(false);
-            let _ = this.update_in(cx, |this, window, cx| {
-                // Nor were the scheduled runs in them cut off by the quit (#284).
-                let jobs = this.config().schedules.clone();
-                let went_on =
-                    wraithgrid_schedule::runs_that_went_on(&jobs, |p| running.has_chat(p));
-                this.live_runs.write().extend(went_on);
-                if host.is_older() {
-                    let title = "The background host is from an older version".into();
-                    let how = "To update it, stop all agents and quit.".into();
-                    this.show_toast(OLDER_NOTE, title, how, cx);
-                }
-                for c in running.chats.into_iter().filter(|c| !c.ending) {
-                    let spaces = &this.config().workspaces;
-                    let pane = (spaces.iter().flat_map(|w| &w.panes)).find(|p| p.id == c.pane_id);
-                    if let Some(pane) = pane.cloned() {
-                        this.chat(&pane, window, cx);
-                    } else if spaces.iter().any(|w| !w.panes.is_empty()) {
-                        let host = host.clone();
-                        cx.background_spawn(async move { host.chat_kill(&c.chat, true) })
-                            .detach();
+            let _ = this
+                .finish(cx, |this, window, cx| {
+                    // Nor were the scheduled runs in them cut off by the quit (#284).
+                    let jobs = this.config().schedules.clone();
+                    let went_on =
+                        wraithgrid_schedule::runs_that_went_on(&jobs, |p| running.has_chat(p));
+                    this.live_runs.write().extend(went_on);
+                    if host.is_older() {
+                        let title = "The background host is from an older version".into();
+                        let how = "To update it, stop all agents and quit.".into();
+                        this.show_toast(OLDER_NOTE, title, how, cx);
                     }
-                }
-            });
+                    for c in running.chats.into_iter().filter(|c| !c.ending) {
+                        let spaces = &this.config().workspaces;
+                        let pane =
+                            (spaces.iter().flat_map(|w| &w.panes)).find(|p| p.id == c.pane_id);
+                        if let Some(pane) = pane.cloned() {
+                            this.chat(&pane, window, cx);
+                        } else if spaces.iter().any(|w| !w.panes.is_empty()) {
+                            let host = host.clone();
+                            cx.background_spawn(async move { host.chat_kill(&c.chat, true) })
+                                .detach();
+                        }
+                    }
+                })
+                .await;
         })
         .detach();
     }

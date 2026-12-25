@@ -202,7 +202,8 @@ impl Shell {
             .map(|a| (a.folder == "worktree", team_branch(&a.role)))
             .collect();
         let chosen = self.worktree_folder();
-        cx.spawn_in(window, async move |this, cx| {
+        let this = self.lead().at(&self.id);
+        cx.spawn(async move |_, cx| {
             let cwds = cx
                 .background_spawn(async move {
                     let home = home_dir();
@@ -237,9 +238,9 @@ impl Shell {
                         .collect::<Vec<_>>()
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.finish(cx, |this, window, cx| {
                 this.open_team_agents(&ws_id, only, starts, cwds, window, cx)
-            });
+            }).await;
         })
         .detach();
     }
