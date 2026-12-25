@@ -80,6 +80,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> bool {
         let done = (self.session.as_ref()).is_some_and(|s| s.approve(req, decision, None));
+        self.save();
         cx.notify();
         done
     }
@@ -122,6 +123,7 @@ impl ChatView {
                 session.approve(&req, ApprovalDecision::Allow, Some(a.into_iter().collect()))
             }
         };
+        self.save();
         cx.notify();
         done.then_some(()).ok_or_else(gone)
     }

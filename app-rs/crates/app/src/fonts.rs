@@ -1,6 +1,8 @@
 //! The React app's fonts, bundled (`@fontsource/geist`, `@fontsource/jetbrains-mono`, OFL):
 //! Geist for the UI (400/500/600/700) and JetBrains Mono for code, latin subsets converted
 //! to TTF with one family name each so GPUI picks the real weights instead of faking them.
+//! Geist also has Vietnamese and, from Noto Sans Khmer, Khmer (#287, `scripts/build-ui-fonts.py`);
+//! LanguageNames is only the letters of 日本語, 한국어 and 简体中文 for Settings → Language.
 //! Without them GPUI fell back to the system sans, with no real medium or bold.
 
 use std::borrow::Cow;
@@ -20,8 +22,82 @@ pub fn load(cx: &mut App) {
         Cow::Borrowed(include_bytes!("../assets/fonts/Geist-700.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-400.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-700.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/LanguageNames.ttf")),
     ];
     if let Err(e) = cx.text_system().add_fonts(fonts) {
         eprintln!("wraithgrid: couldn't load the bundled fonts: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::prelude::v1::test;
+    use wraithgrid_i18n::Lang;
+
+    fn lacks(font: &[u8], text: &str) -> String {
+        let face = ttf_parser::Face::parse(font, 0).unwrap();
+        text.chars()
+            .filter(|c| !c.is_control() && face.glyph_index(*c).is_none())
+            .collect()
+    }
+
+    /// Every language that says it needs no other font can be drawn with the bundled one (#287).
+    #[test]
+    fn the_bundled_font_has_the_letters_of_its_languages() {
+        let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../i18n/locales");
+        for lang in Lang::ALL {
+            if wraithgrid_core::ui_fonts::for_lang(lang).is_some() {
+                continue;
+            }
+            let mut text = lang.native_name().to_string();
+            for area in std::fs::read_dir(&locales).unwrap() {
+                let file = area.unwrap().path().join(format!("{}.json", lang.code()));
+                text.push_str(&std::fs::read_to_string(file).unwrap());
+            }
+            // Key signs come from a font of the system, as they always have.
+            text.retain(|c| !"⌘⌥⇧⌃↵".contains(c));
+            for font in [
+                &include_bytes!("../assets/fonts/Geist-400.ttf")[..],
+                include_bytes!("../assets/fonts/Geist-500.ttf"),
+                include_bytes!("../assets/fonts/Geist-600.ttf"),
+                include_bytes!("../assets/fonts/Geist-700.ttf"),
+            ] {
+                assert_eq!(lacks(font, &text), "", "{lang:?}");
+            }
+        }
+    }
+
+    /// With the dotted circle in the font, every Khmer vowel sign is measured on one and lines
+    /// break far too early (`scripts/build-ui-fonts.py`).
+    #[test]
+    fn the_bundled_font_has_no_dotted_circle() {
+        let geist = include_bytes!("../assets/fonts/Geist-400.ttf");
+        assert_eq!(lacks(geist, "\u{25cc}"), "\u{25cc}");
+    }
+
+    #[test]
+    fn the_names_font_has_every_languages_name() {
+        let names = include_bytes!("../assets/fonts/LanguageNames.ttf");
+        // Both names must be there: without a PostScript name the font isn't loaded on Linux.
+        let face = ttf_parser::Face::parse(names, 0).unwrap();
+        let name = |id| {
+            face.names()
+                .into_iter()
+                .find(|n| n.name_id == id && n.is_unicode())
+                .and_then(|n| n.to_string())
+        };
+        assert_eq!(
+            name(ttf_parser::name_id::FAMILY).as_deref(),
+            Some(crate::lang::NAMES)
+        );
+        assert!(name(ttf_parser::name_id::POST_SCRIPT_NAME).is_some());
+        let geist = include_bytes!("../assets/fonts/Geist-400.ttf");
+        for lang in Lang::ALL {
+            assert_eq!(
+                lacks(names, &lacks(geist, lang.native_name())),
+                "",
+                "{lang:?}"
+            );
+        }
     }
 }

@@ -140,7 +140,7 @@ pub use wraithgrid_core::git_url::valid_branch_name;
 static AHEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"ahead ([0-9]+)").unwrap());
 static BEHIND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"behind ([0-9]+)").unwrap());
 
-const STATUS_ARGS: [&str; 4] = [
+pub(crate) const STATUS_ARGS: [&str; 4] = [
     "status",
     "--porcelain=1",
     "--branch",

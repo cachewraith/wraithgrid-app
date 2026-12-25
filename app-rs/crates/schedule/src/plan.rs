@@ -8,7 +8,10 @@
 use chrono::TimeZone;
 use wraithgrid_core::config::{ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob};
 
-use crate::runs::{due_action, run_record, with_run, DueAction, RunResult, SCHEDULES_MAX};
+use crate::events::Event;
+use crate::runs::{
+    due_action, last_run, run_record, with_run, DueAction, RunResult, SCHEDULES_MAX,
+};
 use crate::when::{next_run, to_local};
 
 /// How often scheduled jobs are checked.
@@ -194,7 +197,7 @@ pub struct RunContext<'a> {
     pub project_exists: bool,
     /// The job's account; None when it is gone.
     pub account: Option<AccountRef<'a>>,
-    /// Status of the pane the job's last run is in (`runs[0].pane_id`), if it has one.
+    /// Status of the pane the job's last run ([`last_run`]) is in, if it has one.
     pub last_pane_status: Option<&'a str>,
     /// The account's fullest window is at 100% (usage's `peak_use`).
     pub at_limit: bool,
@@ -233,8 +236,14 @@ pub fn start_run(job: &ScheduledJob, ctx: &RunContext) -> RunStart {
         };
         return record(RunResult::Failed, None, note.into());
     };
-    if let Some(last) = job.runs.first() {
-        let busy = ctx.last_pane_status.is_some_and(|s| RUN_BUSY.contains(&s));
+    if let Some(last) = last_run(job) {
+        // An event's new chat doesn't wait for the answer to the last one's question or plan:
+        // nobody may be there to give it, and the next event has a chat of its own (#284).
+        let own_chat =
+            matches!(job.when, ScheduleWhen::Event(_)) && job.target == ScheduleTarget::New;
+        let busy = ctx
+            .last_pane_status
+            .is_some_and(|s| RUN_BUSY.contains(&s) && !(own_chat && s == "approval"));
         if last.result == RunResult::Running.as_str() && busy {
             if let Some(pane) = last.pane_id.as_deref() {
                 return record(
@@ -302,10 +311,11 @@ pub enum JobChange {
 }
 
 /// "Run now" (off its schedule; its next run stays): what becomes of the job after `run`.
-pub fn after_run_now(job: ScheduledJob, run: ScheduleRun) -> JobChange {
+pub fn after_run_now(job: ScheduledJob, mut run: ScheduleRun) -> JobChange {
     if job.one_shot && run.result == RunResult::Running.as_str() {
         return JobChange::Delete;
     }
+    run.started_by = "Run now".into();
     JobChange::Update(with_run(job, run))
 }
 
@@ -387,4 +397,15 @@ pub fn after_tick_run<Tz: TimeZone>(
     };
     j.enabled = !once && j.enabled;
     JobChange::Update(with_run(j, run))
+}
+
+/// A run for an event (#284), recorded with what started it. An event waiting at the limit says
+/// so once; it stays in the engine's queue until it runs.
+pub fn after_event_run(job: ScheduledJob, run: ScheduleRun, event: &Event) -> ScheduledJob {
+    let waits = |r: &ScheduleRun| r.result == RunResult::Waiting.as_str();
+    if waits(&run) && job.runs.first().is_some_and(waits) {
+        return job;
+    }
+    let started_by = event.cause();
+    with_run(job, ScheduleRun { started_by, ..run })
 }

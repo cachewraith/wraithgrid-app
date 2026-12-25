@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::adapter::{ArgsOptions, ChatAdapter, Decoded};
@@ -86,13 +87,15 @@ fn at_ref(path: &str, windows: bool) -> String {
 
 /// One turn's tokens, summed from its model calls: qwen's `result` has the session's running
 /// total instead.
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Tokens {
     input: u64,
     output: u64,
     cache_read: u64,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 pub struct QwenAdapter {
     inner: ClaudeAdapter,
     seq: u64,
@@ -489,6 +492,14 @@ impl ChatAdapter for QwenAdapter {
             );
         }
         out
+    }
+
+    fn save(&self) -> Value {
+        serde_json::to_value(self).unwrap_or_default()
+    }
+
+    fn restore(&mut self, saved: &Value) -> bool {
+        Self::deserialize(saved).map(|a| *self = a).is_ok()
     }
 }
 

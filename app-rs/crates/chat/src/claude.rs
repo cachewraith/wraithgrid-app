@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::adapter::{ArgsOptions, ChatAdapter, Decoded};
@@ -205,6 +206,7 @@ fn command_token(name: &str) -> bool {
 }
 
 /// An approval request claude waits on: what it asked to run, and what "always" would save.
+#[derive(Serialize, Deserialize)]
 struct Pending {
     input: Option<Value>,
     suggestions: Vec<Value>,
@@ -214,6 +216,8 @@ struct Pending {
 const OWN_TOOLS_MAX: usize = 2000;
 
 /// The claude adapter for one process.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 pub struct ClaudeAdapter {
     seq: u64,
     /// Text block ids are this process's own: a view can hold several processes' turns.
@@ -241,7 +245,12 @@ pub struct ClaudeAdapter {
     /// The context of this turn's last model call (input + cache read + cache write), from
     /// the main chat's messages (a subagent's have their own context).
     context: Option<u64>,
+    #[serde(skip, default = "clock")]
     now: Box<dyn Fn() -> i64 + Send>,
+}
+
+fn clock() -> Box<dyn Fn() -> i64 + Send> {
+    Box::new(now_ms)
 }
 
 /// A model call's context: its input, cache read and cache write tokens.
@@ -262,7 +271,7 @@ impl Default for ClaudeAdapter {
 
 impl ClaudeAdapter {
     pub fn new() -> Self {
-        Self::with_clock(Box::new(now_ms))
+        Self::with_clock(clock())
     }
 
     /// With its own clock (ms), for tests.
@@ -859,5 +868,16 @@ impl ChatAdapter for ClaudeAdapter {
             _ => {}
         }
         out
+    }
+
+    fn save(&self) -> Value {
+        serde_json::to_value(self).unwrap_or_default()
+    }
+
+    fn restore(&mut self, saved: &Value) -> bool {
+        let now = std::mem::replace(&mut self.now, clock());
+        Self::deserialize(saved)
+            .map(|a| *self = ClaudeAdapter { now, ..a })
+            .is_ok()
     }
 }

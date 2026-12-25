@@ -8,7 +8,14 @@ publish.workspace = true
 [dependencies]
 # Local wall-clock maths (09:00 stays 09:00 across daylight saving). Same version as usage.
 chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
+serde.workspace = true
+serde_json.workspace = true
+# The webhook's signature (HMAC-SHA256, compared in constant time) and its secret.
+getrandom = "=0.3.4"
+hmac = "=0.13.0"
+sha2 = "=0.11.1"
 wraithgrid-core = { path = "../core" }
+wraithgrid-git = { path = "../git" }
 
 [dev-dependencies]
-serde_json.workspace = true
+tempfile = "=3.27.0"

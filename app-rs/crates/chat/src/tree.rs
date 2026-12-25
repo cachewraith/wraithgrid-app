@@ -113,7 +113,8 @@ fn parse_ps(out: &str) -> HashMap<i32, Proc> {
 
 #[cfg(not(target_os = "linux"))]
 fn processes() -> HashMap<i32, Proc> {
-    wraithgrid_process::background("/bin/ps")
+    // Unix only here, so no console window to keep away; the host uses this file too.
+    std::process::Command::new("/bin/ps")
         .args(["-A", "-o", "pid=,ppid=,pgid=,stat=,lstart=,args="])
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null())

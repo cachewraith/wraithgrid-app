@@ -19,6 +19,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("core/src/host/start.rs", "Command::new(bin)"),
     // macOS or Linux only.
     ("app/src/shell/drawer.rs", "Command::new(\"ps\")"),
+    ("chat/src/tree.rs", "Command::new(\"/bin/ps\")"),
     ("core/src/update_mac.rs", "Command::new(program)"),
     ("app/src/shell.rs", "Command::new(sh)"),
     // The installer and the relaunched app: they outlive this process.

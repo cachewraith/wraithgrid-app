@@ -1,0 +1,30 @@
+{
+  "Continues this chat": "이 채팅을 계속합니다",
+  "Starts a new chat with a handoff": "대화를 넘겨 새 채팅을 시작합니다",
+  "Opens in a terminal, without a handoff": "대화를 넘기지 않고 터미널에서 엽니다",
+  "Continue this chat as {account}?": "{account} 계정으로 이 채팅을 계속할까요?",
+  "Start a new {provider} chat as {account}? The conversation is handed off.": "{account} 계정으로 새 {provider} 채팅을 시작할까요? 대화가 함께 넘어갑니다.",
+  "Open {provider} in a terminal as {account}? The conversation is not handed off.": "{account} 계정으로 {provider} 터미널을 열까요? 대화는 넘어가지 않습니다.",
+  "Not checked yet": "아직 확인 안 함",
+  "Limit · resets {time}": "한도 · {time} 초기화",
+  "Limit reached": "한도 도달",
+  "Not signed in, choose to sign in": "로그인되지 않음, 선택하면 로그인",
+  "Limit reached, resets {time}": "한도 도달, {time}에 초기화",
+  "{number} percent of 5-hour limit used": "5시간 한도의 {number}퍼센트 사용",
+  "Search accounts": "계정 검색",
+  "Account: {name}. Continue as another account": "계정: {name}. 다른 계정으로 계속",
+  "5-hour use": "5시간 사용량",
+  "No accounts here yet.": "아직 계정이 없습니다.",
+  "No accounts match “{query}”.": "“{query}”와(과) 일치하는 계정이 없습니다.",
+  "Wait for the answer to finish, or stop it first.": "답변이 끝날 때까지 기다리거나 먼저 중지하세요.",
+  "Providers": "제공업체",
+  "{n} account | {n} accounts": {
+    "other": "계정 {n}개"
+  },
+  "Clear the search": "검색어 지우기",
+  "move": "이동",
+  "choose": "선택",
+  "provider": "제공업체",
+  "close": "닫기",
+  "Continue as": "계속할 계정"
+}

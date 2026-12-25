@@ -51,7 +51,7 @@ pub struct Sent {
     pub markdown: String,
     /// The text as the view shows it, line by line: what Find looks in.
     pub plain: String,
-    /// It has a code block or a table, which take the width they are given.
+    /// It has a code block, a quote or a table, which take the width they are given.
     pub wide: bool,
 }
 
@@ -374,6 +374,9 @@ impl Writer<'_> {
                 }
                 Node::Blockquote(q) if is_quote(&self.src[range(node)]) && !is_blank(node) => {
                     self.rich = true;
+                    // Its text says nothing of its width either: the bubble would be one
+                    // letter wide.
+                    self.wide = true;
                     self.boxes.push(Outer::Quote);
                     let inner = join(&self.blocks(&q.children));
                     self.boxes.pop();

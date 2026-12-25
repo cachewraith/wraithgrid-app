@@ -1,9 +1,10 @@
-//! The Changes panel (`DiffPanel.tsx`, 2.16): the focused pane's repository in four tabs.
+//! The Changes panel (`DiffPanel.tsx`, 2.16): the focused pane's repository in five tabs.
 //! Changes shows what changed since the last commit file by file (unified or split, with line
 //! numbers), each file can be left out of the commit or its changes thrown away (after a
 //! confirm); it can also show, read-only, the chat's last turn, the whole branch, or a commit
 //! picked in History. History draws the commit graph a page at a time and opens any commit's
-//! files. Pull request and Issues read GitHub through `gh` (`GitReview.tsx`). The footer
+//! files. Pull request reads GitHub through `gh` (`GitReview.tsx`); Tasks lists the issues of
+//! GitHub, Linear and Jira (#276). The footer
 //! commits, pulls, pushes and makes a pull request, each only on a click (push and a pull over
 //! uncommitted changes after a confirm; the Git menu asks here too, #162); an agent can draft
 //! the message and the pull request's text (draft.rs, #275).
@@ -12,13 +13,20 @@
 //! the status and diff are polled every 5 s while the panel is open. Long diffs and histories
 //! are GPUI `list`s, so only the rows on screen are laid out.
 
+mod checks;
+mod comments;
 pub(crate) mod diff;
 mod draft;
+mod files_tab;
 mod footer;
 pub(crate) use footer::known_pr;
 mod history;
+mod merge;
 mod review;
+pub(crate) use review::gh;
 pub(crate) mod rows;
+pub(crate) mod tasks;
+mod threads;
 pub(crate) mod ui;
 
 use std::collections::{HashMap, HashSet};
@@ -29,6 +37,7 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use wraithgrid_git::comments::{track, Comment, Track};
 use wraithgrid_git::{
     branch_diff, git_diff, git_show, git_status, parse_patch, turn_diff, GitChange, GitCli,
     GitDiff, GitStatus, Unavailable,
@@ -64,6 +73,8 @@ pub struct PaneInfo {
     pub remote: bool,
     /// `running`, `idle` …: a turn starting or ending moves Last turn.
     pub status: String,
+    /// Its project's Linear team and Jira projects (Tasks).
+    pub scopes: Vec<wraithgrid_core::task_link::TaskScope>,
 }
 
 /// The panel's options from Settings (`usePref`).
@@ -77,6 +88,8 @@ pub struct Prefs {
     pub ignore_ws: bool,
     /// `confirmPush`.
     pub confirm_push: bool,
+    /// `filesAutosave`: the Files tab saves as you type.
+    pub autosave: bool,
     /// The poll, scaled by Settings → Background activity.
     pub poll_ms: u64,
 }
@@ -88,6 +101,7 @@ impl Prefs {
             split: text(prefs, "diffLayout") == "split",
             collapsed: flag(prefs, "diffCollapsed"),
             ignore_ws: flag(prefs, "diffIgnoreWhitespace"),
+            autosave: flag(prefs, "filesAutosave"),
             confirm_push: prefs
                 .get("confirmPush")
                 .and_then(serde_json::Value::as_bool)
@@ -106,16 +120,19 @@ impl Default for Prefs {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tab {
     Changes,
+    /// The folder's files (`files_tab.rs`, #277).
+    Files,
     History,
     Pr,
-    Issues,
+    Tasks,
 }
 
-const TABS: [(Tab, &str, &str); 4] = [
+const TABS: [(Tab, &str, &str); 5] = [
     (Tab::Changes, "Changes", "Changes"),
+    (Tab::Files, "Files", "Files"),
     (Tab::History, "History", "History"),
     (Tab::Pr, "PR", "Pull request"),
-    (Tab::Issues, "Issues", "Issues"),
+    (Tab::Tasks, "Tasks", "Tasks"),
 ];
 
 /// What the Changes tab shows: today's uncommitted files, or one of the read-only sources.
@@ -191,9 +208,11 @@ struct Snap {
     status: GitStatus,
     diff: Option<Result<GitDiff, String>>,
     files: Vec<FileView>,
+    /// Where the comments' lines are, read with the diff they show in.
+    tracks: HashMap<String, Track>,
 }
 
-fn snapshot(cwd: &Path, ignore_ws: bool, collapsed: bool) -> Snap {
+fn snapshot(cwd: &Path, ignore_ws: bool, collapsed: bool, comments: &[Comment]) -> Snap {
     let git = GitCli::default();
     let status = git_status(&git, cwd);
     let diff = status.repo.then(|| git_diff(&git, cwd, ignore_ws));
@@ -202,6 +221,7 @@ fn snapshot(cwd: &Path, ignore_ws: bool, collapsed: bool) -> Snap {
         _ => vec![],
     };
     Snap {
+        tracks: track(&git, cwd, comments),
         cwd: cwd.to_path_buf(),
         status,
         diff,
@@ -266,8 +286,11 @@ pub struct ChangesPanel {
 
     hist: history::History,
     review: review::Review,
+    tasks: tasks::Tasks,
     foot: footer::Footer,
+    comments: comments::Comments,
     markdown: HashMap<String, Entity<TextViewState>>,
+    files: files_tab::Files,
     _poll: Task<()>,
     _subs: Vec<Subscription>,
 }
@@ -275,13 +298,17 @@ pub struct ChangesPanel {
 impl ChangesPanel {
     pub fn new(cwd: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (foot, foot_subs) = footer::Footer::new(window, cx);
-        let (review, review_subs) = review::Review::new(window, cx);
+        let (tasks, tasks_subs) = tasks::Tasks::new(window, cx);
         let poll = cx.spawn(async move |this, cx| loop {
-            let Ok((cwd, prefs)) = this.update(cx, |this, _| (this.cwd.clone(), this.prefs)) else {
+            let Ok((cwd, prefs, comments)) = this.update(cx, |this, _| {
+                (this.cwd.clone(), this.prefs, this.comments.to_track())
+            }) else {
                 break;
             };
             let snap = cx
-                .background_spawn(async move { snapshot(&cwd, prefs.ignore_ws, prefs.collapsed) })
+                .background_spawn(async move {
+                    snapshot(&cwd, prefs.ignore_ws, prefs.collapsed, &comments)
+                })
                 .await;
             if this.update(cx, |this, cx| this.apply(snap, cx)).is_err() {
                 break;
@@ -290,6 +317,7 @@ impl ChangesPanel {
                 .timer(Duration::from_millis(prefs.poll_ms))
                 .await;
         });
+        let comments = comments::Comments::new(&cwd, cx);
         ChangesPanel {
             cwd,
             pane: None,
@@ -318,11 +346,14 @@ impl ChangesPanel {
             gen: 1,
             built: 0,
             hist: history::History::new(),
-            review,
+            review: review::Review::new(),
+            tasks,
             foot,
+            comments,
             markdown: HashMap::new(),
+            files: None,
             _poll: poll,
-            _subs: foot_subs.into_iter().chain(review_subs).collect(),
+            _subs: foot_subs.into_iter().chain(tasks_subs).collect(),
         }
     }
 
@@ -398,7 +429,9 @@ impl ChangesPanel {
         self.src = None;
         self.hist = history::History::new();
         self.review.reset();
+        self.tasks.reset();
         self.foot.reset(cx);
+        self.comments.open(&self.cwd, cx);
     }
 
     fn touch(&mut self) {
@@ -413,9 +446,12 @@ impl ChangesPanel {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.refreshing = true;
         let (cwd, prefs) = (self.cwd.clone(), self.prefs);
+        let comments = self.comments.to_track();
         cx.spawn(async move |this, cx| {
             let snap = cx
-                .background_spawn(async move { snapshot(&cwd, prefs.ignore_ws, prefs.collapsed) })
+                .background_spawn(async move {
+                    snapshot(&cwd, prefs.ignore_ws, prefs.collapsed, &comments)
+                })
                 .await;
             let _ = this.update(cx, |this, cx| this.apply(snap, cx));
         })
@@ -426,9 +462,11 @@ impl ChangesPanel {
         if snap.cwd != self.cwd {
             return;
         }
+        self.poll_files(cx);
         let mut changed = !self.loaded || self.refreshing;
         self.loaded = true;
         self.refreshing = false;
+        changed |= self.comments.take_tracks(snap.tracks);
         if snap.status != self.status {
             self.status = snap.status;
             changed = true;
@@ -503,13 +541,15 @@ impl ChangesPanel {
 
     /// Starts what the shown tab needs that isn't loaded or loading for the current stamp.
     fn ensure_loads(&mut self, cx: &mut Context<Self>) {
-        if !self.repo() {
+        // Linear and Jira need no repository.
+        if !self.repo() && self.tab != Tab::Tasks {
             return;
         }
         match self.tab {
             Tab::Changes => self.ensure_source(cx),
+            Tab::Files => {}
             Tab::History => self.ensure_history(cx),
-            Tab::Pr | Tab::Issues => self.ensure_review(cx),
+            Tab::Pr | Tab::Tasks => self.ensure_review(cx),
         }
     }
 
@@ -673,6 +713,10 @@ impl ChangesPanel {
 
     pub fn show_history(&mut self, cx: &mut Context<Self>) {
         self.set_tab(Tab::History, cx);
+    }
+
+    pub fn show_tasks(&mut self, cx: &mut Context<Self>) {
+        self.set_tab(Tab::Tasks, cx);
     }
 
     /// Commit focuses the message; pull and push wait for their confirm (`gitAsk`).
@@ -882,6 +926,7 @@ impl ChangesPanel {
         }
         self.built = self.gen;
         let rows = self.build_rows();
+        let rows = self.weave_comments(rows);
         if let Some((at, removed, added)) = diff::splice_of(&self.rows, &rows) {
             self.list.splice(at..at + removed, added);
         }
@@ -889,6 +934,9 @@ impl ChangesPanel {
         let n = rows.len();
         self.rows = rows;
         self.list.remeasure_items(0..n);
+        if let Some(ix) = self.comments.take_reveal(&self.rows) {
+            self.list.scroll_to_reveal_item(ix);
+        }
         self.hist.rebuild(self.prefs.split);
     }
 
@@ -924,16 +972,21 @@ impl Render for ChangesPanel {
         });
         let shows_repo = repo && (!self.loaded || self.status.repo);
         let src_bar = (self.tab == Tab::Changes && shows_repo).then(|| self.source_bar(&p, cx));
-        let body = if !shows_repo || self.tab == Tab::Changes {
+        let body = if let Some(files) = self.files_body(&p, window, cx) {
+            files
+        } else if repo && self.tab == Tab::Tasks {
+            self.tasks_body(&p, window, cx)
+        } else if !shows_repo || self.tab == Tab::Changes {
             self.changes_body(&p, cx)
         } else {
             match self.tab {
                 Tab::History => self.history_body(&p, window, cx),
-                Tab::Pr => self.pr_body(&p, window, cx),
-                _ => self.issues_body(&p, window, cx),
+                _ => self.pr_body(&p, window, cx),
             }
         };
-        let footer = (self.pane.is_some() && self.repo()).then(|| self.footer(&p, window, cx));
+        let comments = shows_repo.then(|| self.comments_bar(&p, cx)).flatten();
+        let footer = (self.pane.is_some() && self.repo() && self.tab != Tab::Files)
+            .then(|| self.footer(&p, window, cx));
         div()
             .id("changes")
             .role(Role::Complementary)
@@ -964,6 +1017,17 @@ impl Render for ChangesPanel {
                     }),
                 )
             })
+            // The lines chosen for a comment: the box opens wherever the pointer lets go.
+            .when(self.comments.dragging, |d| {
+                d.on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.choose_done(window, cx)),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.choose_done(window, cx)),
+                )
+            })
             .child(header)
             .children(sub)
             .children(src_bar)
@@ -977,6 +1041,7 @@ impl Render for ChangesPanel {
                     .flex_col()
                     .child(body),
             )
+            .children(comments)
             .children(footer)
     }
 }
@@ -993,7 +1058,7 @@ impl ChangesPanel {
                         SharedString::from(format!("dp-tab-{label}")),
                         *label,
                         self.tab == tab,
-                        10.,
+                        8.,
                         12.5,
                         p,
                     )
@@ -1173,6 +1238,7 @@ impl ChangesPanel {
                 dir: self.cwd.clone(),
                 remote: false,
                 status: String::new(),
+                scopes: vec![],
             })
         }) else {
             return note("Focus a pane to see its changes.".into());
@@ -1184,7 +1250,9 @@ impl ChangesPanel {
             match &self.diff {
                 None => return note("Loading\u{2026}".into()),
                 Some(Err(e)) => return note(e.clone()),
-                Some(Ok(d)) if self.work.is_empty() && d.changes.is_empty() => {
+                Some(Ok(d))
+                    if self.work.is_empty() && d.changes.is_empty() && !self.comments.any() =>
+                {
                     return note("No changes since the last commit.".into())
                 }
                 _ => {}
@@ -1200,12 +1268,13 @@ impl ChangesPanel {
             }
         }
         let view = cx.entity().downgrade();
-        list(self.list.clone(), move |ix, window, cx| {
+        let list = list(self.list.clone(), move |ix, window, cx| {
             view.update(cx, |this, cx| this.body_row(ix, window, cx))
                 .unwrap_or_else(|_| div().into_any_element())
         })
         .flex_1()
         .min_h(px(0.))
-        .into_any_element()
+        .into_any_element();
+        self.comment_keys(list, p, cx).into_any_element()
     }
 }

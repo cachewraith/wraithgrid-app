@@ -26,7 +26,7 @@ use wraithgrid_core::pane_env::Os;
 use wraithgrid_core::paths::{base_name, home_dir};
 use wraithgrid_core::platform::{detect_desktop, Chrome};
 use wraithgrid_core::shortcuts::{match_shortcut, Action, Context as KeyContext, Direction, Press};
-use wraithgrid_core::spawn::{resolve_spawn, ResolveContext, SpawnSpec};
+use wraithgrid_core::spawn::{resolve_spawn_with, ResolveContext, SpawnSpec};
 use wraithgrid_core::store::ConfigStore;
 use wraithgrid_core::types::{step_zoom, CloseMode, PaneView, ShortcutId, SplitDir};
 use wraithgrid_core::update;
@@ -53,19 +53,29 @@ use icons::{glyph, small, z, Glyph};
 
 mod account;
 mod actions_button;
+mod agent_tools;
 mod alerts;
 mod areas;
 mod auto_switch;
 mod bench;
+pub mod bots;
+mod chat_search;
+mod cli;
+mod computer;
+mod coordinator;
+mod coordinator_dialog;
 pub(crate) mod draft;
 mod drawer;
 mod empty;
+mod events;
+mod files;
 mod first;
 mod fork;
 mod git_button;
 mod grid_motion;
 pub(crate) mod hand_over;
 mod handoff;
+mod host_chats;
 mod icons;
 mod later;
 mod layout_menu;
@@ -80,8 +90,10 @@ mod preview;
 mod project_page;
 mod race;
 mod running;
+mod saved;
 mod sidebar;
 mod status_bar;
+pub(crate) mod tasks;
 mod team;
 mod team_dialog;
 mod toasts;
@@ -139,10 +151,17 @@ pub struct Shell {
     focus: Option<FocusHandle>,
     /// A window was attached once: later ones are reopens from the tray.
     opened: bool,
+    /// The host is being asked which chats went on without a window (`host_chats.rs`): till
+    /// then a chat with no view may be at work.
+    opening_host_chats: bool,
+    /// The app is quitting: its chats are left or stopped, and nothing starts any more.
+    quitting: bool,
     /// Each machine's host (H5), by machine id, with the ssh host it was made for.
     remotes: HashMap<String, (String, Arc<wraithgrid_remote::RemoteHost>)>,
     /// Scheduled runs started by this launch (`live_key`); others left running are stale.
     live_runs: std::collections::HashSet<String>,
+    /// Jobs that wait for a pull request, a check, an issue or a webhook (#284).
+    events: events::Events,
     /// Chat panes opened as terminals this session (until the chat view is ported).
     as_terminal: Vec<String>,
     /// Panes whose sign-in banner was closed, and those where /login was run.
@@ -173,6 +192,8 @@ pub struct Shell {
     close_focus_pending: bool,
     /// Web preview panes' views (#74), made when first shown.
     previews: HashMap<String, Entity<crate::preview_view::PreviewView>>,
+    /// Computer use (#289), from an agent's first call on.
+    computer: Option<computer::Computer>,
     focused: Option<String>,
     /// The pane under the pointer (`hoverPaneId`): the sidebar's Usage block follows it.
     hover_pane: Option<String>,
@@ -267,6 +288,8 @@ pub struct Shell {
     drawer_grips: HashMap<String, FocusHandle>,
     /// In-app notes in the window's corner (#222, `toasts.rs`).
     toasts: toasts::Toasts,
+    /// Teams with a coordinator (#282, `coordinator.rs`).
+    teams: coordinator::Teams,
     /// Sign-in alerts, notification clicks, the terminal bell, Start in tray (#259).
     notices: alerts::Notices,
 }
@@ -294,6 +317,7 @@ impl Shell {
             Arc::new(std::sync::Mutex::new(pane_owners(store.get())));
         crate::motion::sync(&store.get().settings.prefs);
         crate::chat_view::prefs::sync(&store.get().settings.prefs);
+        crate::chat_view::saved::sync(&store.get().settings.saved_prompts);
         crate::terminal::sync_prefs(&store.get().settings.prefs);
         Shell {
             cloud: crate::cloud::Cloud::load(),
@@ -312,8 +336,11 @@ impl Shell {
             _second_launch: None,
             focus: None,
             opened: false,
+            opening_host_chats: false,
+            quitting: false,
             remotes: HashMap::new(),
             live_runs: Default::default(),
+            events: Default::default(),
             as_terminal: Vec::new(),
             banner_hidden: vec![],
             login_started: vec![],
@@ -331,6 +358,7 @@ impl Shell {
             close_focus: None,
             close_focus_pending: false,
             previews: HashMap::new(),
+            computer: None,
             focused: None,
             hover_pane: None,
             zoomed: None,
@@ -400,6 +428,7 @@ impl Shell {
             drawer_drag: None,
             drawer_grips: HashMap::new(),
             toasts: Default::default(),
+            teams: Default::default(),
             notices: Default::default(),
         }
     }
@@ -643,6 +672,7 @@ impl Shell {
         }
         self.store.update(change);
         crate::runtime::keep_cli_paths(self.store.get());
+        self.computer_keep(cx);
         *self.owners.lock().unwrap() = pane_owners(self.store.get());
         if let Some(view) = self.scheduled_view.clone() {
             let config = self.store.get().clone();
@@ -661,11 +691,14 @@ impl Shell {
                 v.set_panes(cols, hint, cx);
             });
         }
+        // Before the views: they write times by the Clock and Language options.
+        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
+        crate::lang::sync(&self.store.get().settings.prefs, cx);
         self.refresh_project_view(cx);
         self.refresh_chat_later(cx);
         self.refresh_race_view(cx);
         crate::motion::sync(&self.store.get().settings.prefs);
-        crate::chat_view::prefs::sync(&self.store.get().settings.prefs);
+        crate::chat_view::saved::sync(&self.store.get().settings.saved_prompts);
         crate::terminal::sync_prefs(&self.store.get().settings.prefs);
         cx.notify();
         if self.store.is_dirty() {
@@ -714,9 +747,16 @@ impl Shell {
                 mod_dirs: &config.settings.mod_dirs,
                 os: Os::current(),
             });
-        pane_env.insert("WRAITHGRID_PANE".into(), pane.id.clone());
+        let shown = wraithgrid_core::chats::shown_id(&config, pane);
+        // A running team's coordinator, and nobody else, may hand out its tasks (#282).
+        pane_env.remove(wraithgrid_core::agent_tools::team::TEAM_ENV);
+        if let Some(key) = self.teams.hand_key(&shown) {
+            pane_env.insert(wraithgrid_core::agent_tools::team::TEAM_ENV.into(), key);
+        }
+        pane_env.insert("WRAITHGRID_PANE".into(), shown);
         crate::runtime::keep_cli_paths(&config);
         let setup = ChatSetup {
+            host: self.host.clone(),
             cli: cli.as_str().into(),
             cwd: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home),
             env: pane_env,
@@ -742,10 +782,16 @@ impl Shell {
         let views_dir = wraithgrid_core::paths::current_user_data_dir().join("chats");
         let pane_id = pane.id.clone();
         let view = cx.new(|cx| ChatView::new(pane_id.clone(), setup, views_dir, window, cx));
+        if self.quitting {
+            // After the others were left: its CLI would start behind the stop, or the quit.
+            view.update(cx, |v, _| v.set_left());
+        }
         self.subscribe_chat(&view, pane_id.clone(), window, cx);
         self.chats.insert(pane.id.clone(), view.clone());
         let ctx = self.first_ctx(&pane_id, wraithgrid_usage::now_ms());
         view.update(cx, |v, cx| v.set_first_ctx(ctx, cx));
+        self.show_task_link(&pane.id, cx);
+        self.show_computer_line(&pane.id, cx);
         view
     }
 
@@ -796,6 +842,9 @@ impl Shell {
                     let from = this.chat_states.insert(pane_id.clone(), *status);
                     if from != Some(*status) {
                         this.chat_status_alert(&pane_id, from, *status, cx);
+                        if *status == wraithgrid_chat::ChatStatus::Idle {
+                            this.computer_idle(&pane_id, cx);
+                        }
                     }
                     // Other first screens say who is working in their folder.
                     this.refresh_first_screens(cx);
@@ -875,8 +924,12 @@ impl Shell {
                     this.start_fresh(&pane_id, cx);
                 }
                 ChatViewEvent::ShowTurnChanges => this.show_turn_changes(&pane_id, window, cx),
+                ChatViewEvent::OpenFile { target, near } => {
+                    this.open_chat_file(&pane_id, target, near.clone(), window, cx)
+                }
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
+                ChatViewEvent::Saved(ask) => this.saved_ask(&pane_id, ask, window, cx),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
                 ChatViewEvent::Rewound => {
                     // A new session from here: nothing to resume.
@@ -1042,6 +1095,7 @@ impl Shell {
                 p.add_chat_commands(chat);
             }
             p.add_races(raceable, races);
+            p.add_saved(&config);
             if let Some((pty, name, force)) = stop {
                 p.add_stop_commands(pty, name, force);
             }
@@ -1153,9 +1207,14 @@ impl Shell {
                     }
                     PaletteCommand::Layout(p) => this.apply_preset(p, cx),
                     PaletteCommand::SwitchProject => return this.open_switcher(window, cx),
+                    PaletteCommand::SearchChats => {
+                        return this.open_chat_search("", window, cx);
+                    }
                     PaletteCommand::RunAction { workspace, action } => {
                         this.run_project_action(&workspace, &action, window, cx)
                     }
+                    PaletteCommand::RunSaved(id) => return this.run_saved(&id, None, window, cx),
+                    PaletteCommand::Saved => return this.open_saved(None, window, cx),
                     PaletteCommand::Running => return this.open_running(window, cx),
                     PaletteCommand::SidebarStyle(style) => this.update(cx, |c| {
                         c.settings.prefs.insert("sidebarStyle".into(), style.into());
@@ -1244,14 +1303,24 @@ impl Shell {
             }
             Ok("quit") => self.request_close(window, cx),
             Ok("new-project") => self.open_new_project(window, cx),
+            Ok(what) if what.starts_with("search-chats") => {
+                let q = what.split_once(':').map_or("", |(_, q)| q).to_string();
+                self.open_chat_search(&q, window, cx)
+            }
             Ok("switch-project") => self.open_switcher(window, cx),
             Ok("accounts") => self.open_accounts(window, cx),
             Ok("changes") => self.toggle_changes(window, cx),
-            Ok("history") => {
+            Ok(what @ ("history" | "tasks")) => {
                 self.toggle_changes(window, cx);
                 if let Some(panel) = self.changes.clone() {
-                    panel.update(cx, |p, cx| p.show_history(cx));
+                    panel.update(cx, |p, cx| match what {
+                        "tasks" => p.show_tasks(cx),
+                        _ => p.show_history(cx),
+                    });
                 }
+            }
+            Ok(what) if what == "files" || what.starts_with("files:") => {
+                self.open_files_from_env(what, window, cx)
             }
             Ok("usage") => self.open_usage(window, cx),
             Ok("mods") => self.open_mods(window, cx),
@@ -1263,6 +1332,11 @@ impl Shell {
                 self.open_project_page(ws, window, cx)
             }
             Ok("shortcuts") => self.toggle_shortcuts(window, cx),
+            Ok(what) if what.starts_with("team-run") => {
+                let what = what.to_string();
+                self.open_team_from_env(&what, window, cx)
+            }
+            Ok(what @ ("saved" | "saved-new")) => self.open_saved_from_env(what, window, cx),
             Ok("actions-menu") => self.open_actions_from_env(window, cx),
             Ok(what @ ("web" | "web-pair")) => {
                 self.open_web_from_env(what == "web-pair", window, cx)
@@ -1302,6 +1376,7 @@ impl Shell {
                 })
                 .detach();
             }
+            Ok("bots") => self.show_bots_page(window, cx),
             Ok(tab @ ("about" | "keyboard")) => {
                 self.open_settings(window, cx);
                 let label = if tab == "about" { "About" } else { "Keyboard" };
@@ -2114,7 +2189,8 @@ impl Shell {
         self.mods_view = None;
         self.project_view = None;
         let config = self.config().clone();
-        let view = cx.new(|cx| ScheduledView::new(config, cx));
+        let engine = self.event_engine();
+        let view = cx.new(|cx| ScheduledView::new(config, engine, cx));
         cx.subscribe_in(
             &view,
             window,
@@ -2128,6 +2204,8 @@ impl Shell {
                     }
                     ScheduledEvent::Save(job, folder) => {
                         let limits = this.job_limits(&job.account_id);
+                        // Another account may not be at its limit.
+                        this.event_engine().hold(&job.id, now);
                         this.update(cx, |c| {
                             if let Some(folder) = folder {
                                 if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == job.ws_id)
@@ -2540,7 +2618,6 @@ impl Shell {
             } => {
                 self.update = UpdateState::Installing(release.version.clone());
                 self.flush();
-                let host = self.host.clone();
                 self._update_task = Some(cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_spawn(async move {
@@ -2548,7 +2625,6 @@ impl Shell {
                             // this process has quit; agents stay in the host.
                             if kind == update::PackageKind::Mac {
                                 let (sh, args) = crate::about_view::install_mac(&file)?;
-                                host.detach();
                                 if let Err(e) = std::process::Command::new(sh).args(args).spawn() {
                                     eprintln!("[wraithgrid] update: relaunch: {e}");
                                 }
@@ -2581,9 +2657,6 @@ impl Shell {
                             };
                             installed.map(|()| {
                                 (kind != update::PackageKind::Nsis).then(|| {
-                                    // Agents stay in the host; the new version reattaches to
-                                    // them.
-                                    host.detach();
                                     appimage.unwrap_or_else(|| {
                                         std::env::current_exe().unwrap_or_default()
                                     })
@@ -2708,7 +2781,7 @@ impl Shell {
                     (true, Some((l, _))) => l,
                     (true, None) => String::new(),
                 };
-                if a.cli != from.cli {
+                if a.cli != from.cli || !a.cli.can_continue_as() {
                     let how = if a.cli.spec().chat {
                         format!("new {} chat", a.cli.spec().provider_label)
                     } else {
@@ -2758,6 +2831,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Not shown yet, its CLI may still run in the host, as the old account: its view knows,
+        // and ends it.
+        if !self.chats.contains_key(pane_id) {
+            self.web_chat_view(pane_id, window, cx);
+        }
         // Another CLI can't take the conversation itself: a handoff (#78).
         let other_cli = {
             let c = self.config();
@@ -2770,7 +2848,8 @@ impl Shell {
                 .and_then(|id| c.account(id))
                 .map(|a| a.cli);
             let to = c.account(to_id).map(|a| a.cli);
-            matches!((from, to), (Some(f), Some(t)) if f != t)
+            // Nor can another account of a CLI whose conversations can't be copied.
+            matches!((from, to), (Some(f), Some(t)) if f != t || !f.can_continue_as())
         };
         if other_cli {
             return self.continue_in_cli(pane_id, to_id, window, cx);
@@ -2861,8 +2940,9 @@ impl Shell {
         // The chat view is made again for the new account, then the refused message goes again.
         if let Some(text) = resend {
             let pane = id.clone();
-            cx.on_next_frame(window, move |this, window, cx| {
-                if let Some(chat) = this.chats.get(&pane).cloned() {
+            // Also for a chat that isn't on screen (a team's worker, #282): it has no view yet.
+            cx.defer_in(window, move |this, window, cx| {
+                if let Some(chat) = this.web_chat_view(&pane, window, cx) {
                     chat.update(cx, |c, cx| c.resend(&text, window, cx));
                 }
             });
@@ -2924,12 +3004,18 @@ impl Shell {
         }
         let host = self.host.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let live = cx.background_spawn(async move { host.live_count() }).await;
+            let asked = cx.background_spawn(async move { host.try_running() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // It doesn't say: agents may run, so none is stopped without a word.
+                let unsure = asked.is_err();
+                let live = this.agents_running(&asked.unwrap_or_default(), cx);
+                let tied = this.agents_tied(cx);
                 let c = this.config();
-                let mode = if live == 0 {
-                    // No agents, but scheduled jobs: keep the host so they still run (#77).
-                    if c.schedules.iter().any(|j| j.enabled) {
+                let mode = if live == 0 && !unsure {
+                    // No agents, but scheduled jobs (#77), a bot (#288) or a team's run between
+                    // two turns (#282): kept, so they still run.
+                    let jobs = c.schedules.iter().any(|j| j.enabled);
+                    if jobs || bots::any(cx) || this.teams.on() {
                         CloseMode::Keep
                     } else {
                         CloseMode::Stop
@@ -2941,7 +3027,8 @@ impl Shell {
                     CloseMode::Keep => this.leave_kept(quitting, window, cx),
                     CloseMode::Stop => this.quit(false, cx),
                     CloseMode::Ask => {
-                        let dialog = cx.new(|_| QuitDialog::new(live));
+                        let older = this.host.is_older();
+                        let dialog = cx.new(|_| QuitDialog::new(live, tied, older));
                         cx.subscribe_in(
                             &dialog,
                             window,
@@ -2975,26 +3062,17 @@ impl Shell {
         .detach();
     }
 
-    /// Ends the chat CLIs whose tools would outlive the app (agy, #267): what to wait for, off
-    /// the UI thread, before it quits.
-    fn stop_chats_for_quit(&mut self, cx: &mut Context<Self>) -> Vec<Box<dyn FnOnce() + Send>> {
-        let chats: Vec<_> = self.chats.values().cloned().collect();
-        let mut waits: Vec<_> = chats
-            .iter()
-            .flat_map(|c| c.update(cx, |c, cx| c.stop_for_quit(cx)))
-            .collect();
-        // Those closed just before may still be ending.
-        waits.extend(wraithgrid_chat::ChatSession::ending_for_quit());
-        waits
-    }
-
-    /// Quits with nothing else left to do but that, then opens `relaunch` (the updated app).
+    /// Quits with the agents left to the host, then opens `relaunch` (the updated app, which
+    /// goes on with them).
     pub fn quit_after_chats(
         &mut self,
         relaunch: Option<std::path::PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let waits = self.stop_chats_for_quit(cx);
+        crate::files_view::keep_unsaved(cx);
+        self.quitting = true;
+        let waits = self.leave_chats(true, cx);
+        let host = self.host.clone();
         // Last, and with this app's claim given up: the new one would find it and exit.
         let open = move || {
             if let Some(app) = relaunch {
@@ -3004,13 +3082,10 @@ impl Shell {
                 }
             }
         };
-        if waits.is_empty() {
-            open();
-            return cx.quit();
-        }
         cx.spawn(async move |_, cx| {
             cx.background_spawn(async move {
                 waits.into_iter().for_each(|w| w());
+                host.detach();
                 open();
             })
             .await;
@@ -3021,6 +3096,8 @@ impl Shell {
 
     /// Saves, then leaves the agents to the host (`keep`) or stops them all, and quits.
     fn quit(&mut self, keep: bool, cx: &mut Context<Self>) {
+        crate::files_view::keep_unsaved(cx);
+        self.quitting = true;
         self.tray = None;
         self._tray_tasks.clear();
         // Dev servers belong to their preview panes: they stop with the app (`devServers`).
@@ -3029,12 +3106,14 @@ impl Shell {
         }
         self.flush();
         self.flush_chats(cx);
-        let waits = self.stop_chats_for_quit(cx);
+        let waits = self.leave_chats(keep, cx);
         let host = self.host.clone();
         // A machine's agents keep running there either way.
         let remotes: Vec<_> = self.remotes.drain().map(|(_, (_, r))| r).collect();
         cx.spawn(async move |_, cx| {
             cx.background_spawn(async move {
+                // First: a chat's last words go over the link that closes below.
+                waits.into_iter().for_each(|w| w());
                 if keep {
                     host.detach();
                 } else {
@@ -3043,7 +3122,6 @@ impl Shell {
                 for r in remotes {
                     r.detach();
                 }
-                waits.into_iter().for_each(|w| w());
             })
             .await;
             cx.update(|cx| cx.quit());
@@ -3171,7 +3249,7 @@ impl Shell {
         let view = if !shell
             && chat
             && !remote
-            && acct.is_some_and(|a| a.cli.spec().chat && a.signed_in)
+            && acct.is_some_and(|a| self.config().opens_chat(a.cli) && a.signed_in)
         {
             PaneView::Chat
         } else {
@@ -3197,6 +3275,7 @@ impl Shell {
             settled: false,
             snooze_until: None,
             last_turn_at: None,
+            task: None,
             extra: Default::default(),
         };
         let pane_id = pane.id.clone();
@@ -3245,12 +3324,18 @@ impl Shell {
             return;
         }
         self.host.set_cli_access(self.config().settings.cli_access);
+        self.listen_for_asks(cx);
+        self.load_teams(cx);
         let mut rx = self.router.gui_commands();
         self.gui_task = Some(cx.spawn(async move |this, cx| {
             while let Some((id, action)) = rx.next().await {
-                let reply = this
+                let reply = if cli::about_chats(&action) {
+                    cli::answer(&this, &action, cx).await
+                } else {
+                    this
                     .update(cx, |this, cx| this.cli_action(&action, cx))
-                    .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": "The Wraithgrid window is closed. Open it to add panes." }));
+                    .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": "The Wraithgrid window is closed. Open it to add panes." }))
+                };
                 let host = this.update(cx, |this, _| this.host.clone());
                 if let Ok(host) = host {
                     host.gui_reply(id, reply);
@@ -3500,6 +3585,11 @@ impl Shell {
         self.previews.remove(pane_id);
         if let Some(chat) = self.chats.remove(pane_id) {
             chat.update(cx, |c, _| c.close());
+        } else {
+            // Not opened yet since the launch: the host may still run it.
+            let (host, id) = (self.host.clone(), pane_id.to_string());
+            cx.background_spawn(async move { host.chat_kill_pane(&id) })
+                .detach();
         }
         let views = wraithgrid_core::paths::current_user_data_dir().join("chats");
         let mut forget: Vec<String> = vec![];
@@ -3667,11 +3757,13 @@ impl Shell {
         let spec = self.spawn_spec(pane);
         let account_id = pane.account_id.clone();
         let cfg = self.config().clone();
+        crate::agent_tools::keep(&cfg);
         let starter: PaneStarter = {
             let core = core.clone();
             Box::new(move |cols, rows, cx: &mut App| {
                 cx.background_spawn(async move {
                     if let Some(attached) = host.attach(&spec.pane_id, cols, rows) {
+                        core.reattached();
                         if let Some(exit) = attached.exit {
                             core.end(format!(
                                 "Exited with code {} while Wraithgrid was closed.",
@@ -3704,8 +3796,14 @@ impl Shell {
                         shell_args: &s.shell_args,
                         mod_dirs: &s.mod_dirs,
                     };
-                    if let Err(error) = resolve_spawn(&spec, &ctx).and_then(|req| host.create(req))
-                    {
+                    // The agent tools' key and server (#281).
+                    let cli = (!spec.shell).then_some(spec.cli);
+                    let (key, first) = crate::agent_tools::for_start(cli, &spec.pane_id);
+                    let req = resolve_spawn_with(&spec, &ctx, &first).map(|mut req| {
+                        crate::agent_tools::give_key(&mut req.env, key);
+                        req
+                    });
+                    if let Err(error) = req.and_then(|req| host.create(req)) {
                         core.end(error);
                     }
                 })
@@ -4560,6 +4658,8 @@ impl Shell {
         // In a chat's drawer the keys are the terminal's, as in a terminal pane.
         let context = if self.drawer_has_focus(window, cx) {
             KeyContext::Terminal
+        } else if self.files_have_focus(window, cx) {
+            KeyContext::Other
         } else {
             self.key_context()
         };
@@ -4580,6 +4680,9 @@ impl Shell {
             ) | (
                 Action::Shortcut(ShortcutId::Palette),
                 Some(Modal::Palette(_))
+            ) | (
+                Action::Shortcut(ShortcutId::SearchChats),
+                Some(Modal::ChatSearch(_))
             )
         );
         if self.modal.is_some() && !toggles {
@@ -4615,6 +4718,13 @@ impl Shell {
                     self.close_modal(window, cx)
                 } else {
                     self.open_palette(window, cx)
+                }
+            }
+            Action::Shortcut(ShortcutId::SearchChats) => {
+                if self.modal.is_some() {
+                    self.close_modal(window, cx)
+                } else {
+                    self.open_chat_search("", window, cx)
                 }
             }
             Action::Shortcut(ShortcutId::ClosePane) => {
@@ -5727,6 +5837,7 @@ impl Render for Shell {
             Modal::Folder(p) => p.clone().into_any_element(),
             Modal::Race(d) => d.clone().into_any_element(),
             Modal::Projects(d) => d.clone().into_any_element(),
+            Modal::ChatSearch(d) => d.clone().into_any_element(),
             Modal::Quit(q) => q.clone().into_any_element(),
             Modal::NewProject(d) => d.clone().into_any_element(),
             Modal::Project(d) => d.clone().into_any_element(),
@@ -5855,6 +5966,7 @@ impl Render for Shell {
             .bg(p.side)
             .text_color(p.tx)
             .font_family(crate::fonts::UI)
+            .map(|d| crate::lang::fallbacks(d, cx))
             .text_sm()
             .child(strip)
             .child(
@@ -6031,6 +6143,7 @@ impl Shell {
             dir: wraithgrid_core::paths::resolve_user_path(&pane.cwd, &home_dir()),
             remote: ws.machine_id.is_some(),
             status: self.pane_status(&pane.id).unwrap_or_default().to_string(),
+            scopes: ws.task_scopes.clone(),
         })
     }
 
@@ -6066,32 +6179,18 @@ impl Shell {
         );
     }
 
-    /// Start a chat (Issues): a new chat in the pane's project, the prompt in its box, not
-    /// sent. Some(why) when there is no account to chat with.
+    /// Start a chat (Tasks): a new chat in the pane's project, in `dir` or the pane's own folder,
+    /// the prompt in its box, not sent. Its id, or why not: there is no account to chat with.
     pub(crate) fn changes_start_chat(
         &mut self,
         pane_id: &str,
+        dir: Option<String>,
         prompt: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
-        let c = self.config();
-        let (ws, pane) = c
-            .workspaces
-            .iter()
-            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))?;
-        let account = pane
-            .account_id
-            .as_deref()
-            .or(ws.account_id.as_deref())
-            .or(c.settings.default_account_id.as_deref())
-            .and_then(|id| c.account(id))
-            .or_else(|| c.accounts.iter().find(|a| a.cli.spec().chat && a.signed_in))
-            .map(|a| a.id.clone());
-        let Some(account) = account else {
-            return Some("Add an account to chat with first.".into());
-        };
-        let (ws_id, cwd) = (ws.id.clone(), pane.cwd.clone());
+    ) -> Result<String, String> {
+        let (ws_id, account, cwd) = self.new_chat_beside(pane_id)?;
+        let cwd = dir.unwrap_or(cwd);
         let id = self.add_pane(Some(ws_id), Some(account), cwd, vec![], false, true, cx);
         let pane = self
             .config()
@@ -6099,12 +6198,37 @@ impl Shell {
             .iter()
             .flat_map(|w| &w.panes)
             .find(|p| p.id == id)
-            .cloned()?;
+            .cloned()
+            .ok_or("The chat could not be opened.")?;
         let chat = self.chat(&pane, window, cx);
-        chat.update(cx, |v, cx| v.add_to_draft(prompt, window, cx));
-        self.focused = Some(id);
+        chat.update(cx, |v, cx| v.append_to_box(prompt, window, cx));
+        self.focused = Some(id.clone());
         cx.notify();
-        None
+        Ok(id)
+    }
+
+    /// The project, account and folder a chat started from pane `pane_id` gets, or why it can't.
+    fn new_chat_beside(&self, pane_id: &str) -> Result<(String, String, String), String> {
+        let c = self.config();
+        let (ws, pane) = c
+            .workspaces
+            .iter()
+            .find_map(|w| w.panes.iter().find(|p| p.id == pane_id).map(|p| (w, p)))
+            .ok_or("That chat is closed.")?;
+        let account = pane
+            .account_id
+            .as_deref()
+            .or(ws.account_id.as_deref())
+            .or(c.settings.default_account_id.as_deref())
+            .and_then(|id| c.account(id))
+            .or_else(|| {
+                c.accounts
+                    .iter()
+                    .find(|a| c.opens_chat(a.cli) && a.signed_in)
+            })
+            .map(|a| a.id.clone());
+        let account = account.ok_or("Add an account to chat with first.")?;
+        Ok((ws.id.clone(), account, pane.cwd.clone()))
     }
 }
 
@@ -6315,6 +6439,8 @@ enum Modal {
     Race(Entity<crate::dialogs::RaceDialog>),
     /// Switch project (`dialogs/switcher.rs`, #223).
     Projects(Entity<crate::dialogs::WorkspaceSwitcher>),
+    /// Search in all chats (`dialogs/chat_search.rs`, #278).
+    ChatSearch(Entity<crate::dialogs::ChatSearch>),
 }
 
 /// Where the in-app update is (`update-install.ts` phases); About shows it.
@@ -6390,6 +6516,10 @@ impl Shell {
     }
 
     fn tick_schedules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The last run's chat may still work in the host.
+        if self.quitting || self.opening_host_chats {
+            return;
+        }
         self.settle_runs(cx);
         let now = wraithgrid_usage::now_ms();
         let tz = chrono::Local;
@@ -6419,7 +6549,7 @@ impl Shell {
             return;
         };
         let now = wraithgrid_usage::now_ms();
-        let run = self.start_job(&job, now, window, cx);
+        let run = self.start_job(&events::by_hand(&job), now, window, cx);
         self.mark_live(&job.id, &run);
         let change = wraithgrid_schedule::after_run_now(job, run);
         self.apply_job_change(id, change, cx);
@@ -6477,15 +6607,13 @@ impl Shell {
         }
     }
 
-    /// Starts one run: the prompt into the job's chat, or a new chat in its project.
-    fn start_job(
-        &mut self,
+    /// How a run of this job would start now.
+    fn job_start(
+        &self,
         job: &wraithgrid_core::config::ScheduledJob,
         now: i64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> wraithgrid_core::config::ScheduleRun {
-        let c = self.config().clone();
+    ) -> wraithgrid_schedule::RunStart {
+        let c = self.config();
         let account = c.account(&job.account_id);
         let accounts = self.usage_accounts();
         let from = accounts.iter().find(|a| a.id == job.account_id);
@@ -6497,7 +6625,7 @@ impl Shell {
         let at_limit =
             wraithgrid_usage::auto_switch::peak_use(self.limits.get(&job.account_id), now)
                 .is_some_and(|p| p.pct >= 100);
-        let last_pane = job.runs.first().and_then(|r| r.pane_id.clone());
+        let last_pane = wraithgrid_schedule::last_run(job).and_then(|r| r.pane_id.clone());
         let last_status = last_pane
             .as_ref()
             .and_then(|p| self.chat_states.get(p))
@@ -6523,7 +6651,19 @@ impl Shell {
                 name: &a.name,
             }),
         };
-        match wraithgrid_schedule::start_run(job, &ctx) {
+        wraithgrid_schedule::start_run(job, &ctx)
+    }
+
+    /// Starts one run: the prompt into the job's chat, or a new chat in its project.
+    fn start_job(
+        &mut self,
+        job: &wraithgrid_core::config::ScheduledJob,
+        now: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> wraithgrid_core::config::ScheduleRun {
+        let c = self.config().clone();
+        match self.job_start(job, now) {
             wraithgrid_schedule::RunStart::Record(run) => run,
             wraithgrid_schedule::RunStart::Chat { pane_id } => match {
                 self.reopen_chat(&job.ws_id, &pane_id, false, cx);
@@ -6538,7 +6678,13 @@ impl Shell {
                 Some(pane) => {
                     let chat = self.chat(&pane, window, cx);
                     let prompt = job.prompt.clone();
-                    chat.update(cx, |v, cx| v.resend(&prompt, window, cx));
+                    let mode = events::event_mode(job);
+                    chat.update(cx, |v, cx| {
+                        if let Some(m) = mode {
+                            v.set_mode_for_run(m, cx);
+                        }
+                        v.resend(&prompt, window, cx)
+                    });
                     wraithgrid_schedule::running(now, &pane_id, "")
                 }
                 None => wraithgrid_schedule::chat_gone(now),
@@ -6599,12 +6745,15 @@ impl Shell {
     /// `settleRun` for every job: a running run whose chat went quiet is done; one whose chat
     /// is gone, exited, or left over from an earlier launch ends as the crate says.
     fn settle_runs(&mut self, cx: &mut Context<Self>) {
+        if self.opening_host_chats {
+            return;
+        }
         let now = wraithgrid_usage::now_ms();
         let mut ends = vec![];
-        for job in &self.config().schedules {
-            let Some(run) = job.runs.first().filter(|r| r.result == "running") else {
-                continue;
-            };
+        // Not only the newest: an event's run may start while an earlier one waits (#284).
+        let jobs = self.config().schedules.iter();
+        let runs = jobs.flat_map(|j| j.runs.iter().map(move |r| (j, r)));
+        for (job, run) in runs.filter(|(_, r)| r.result == "running") {
             let Some(pane_id) = run.pane_id.as_deref() else {
                 continue;
             };
@@ -6649,7 +6798,7 @@ impl Shell {
             self.live_runs
                 .remove(&wraithgrid_schedule::live_key(&id, at));
             if let Some(job) = self.config().schedules.iter().find(|j| j.id == id).cloned() {
-                self.replace_job(wraithgrid_schedule::settled(job, &end), cx);
+                self.replace_job(wraithgrid_schedule::settled(job, at, &end), cx);
             }
             let rules = &self.config().settings;
             let (p, minutes) = (

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 use wraithgrid_core::host::client::{Reader, Writer};
+use wraithgrid_core::host::protocol::PROTOCOL_VERSION;
 use wraithgrid_remote::{SshLink, SshRun, SshRunner, StderrTail};
 
 /// Two OS pipes as one duplex link: (this end, the far end).
@@ -54,7 +55,7 @@ impl FakeHost {
                     if self.token.as_ref().is_some_and(|t| f["token"] != *t) {
                         json!({ "t": "refused", "error": "bad token" })
                     } else {
-                        json!({ "t": "welcome", "protocol": 1, "appVersion": "2.0.0", "pid": 1 })
+                        json!({ "t": "welcome", "protocol": PROTOCOL_VERSION, "appVersion": "2.0.0", "pid": 1 })
                     }
                 }
                 "create" | "plan" => {

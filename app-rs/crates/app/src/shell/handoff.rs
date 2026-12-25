@@ -13,6 +13,26 @@ use wraithgrid_core::types::{PaneView, HISTORY_MAX};
 
 use super::Shell;
 
+/// The chat's pane under another CLI: a new conversation; its folder, title, place in the
+/// sidebar and linked issue (#276) stay.
+fn continued(pane: &Pane, id: String, to_account: &str) -> Pane {
+    Pane {
+        id,
+        account_id: Some(to_account.to_string()),
+        args: vec![],
+        view: PaneView::Chat,
+        resume: false,
+        has_conversation: true,
+        chat_session_id: None,
+        model: None,
+        effort: None,
+        chat_mode: None,
+        // The search over all chats shows the two as one (#278).
+        extra: wraithgrid_core::chat_list::continues(pane),
+        ..pane.clone()
+    }
+}
+
 impl Shell {
     pub(super) fn continue_in_cli(
         &mut self,
@@ -70,19 +90,7 @@ impl Shell {
             60,
         );
         let id = new_id("p");
-        let next = Pane {
-            id: id.clone(),
-            account_id: Some(to.id.clone()),
-            args: vec![],
-            view: PaneView::Chat,
-            resume: false,
-            has_conversation: true,
-            chat_session_id: None,
-            model: None,
-            effort: None,
-            chat_mode: None,
-            ..pane.clone()
-        };
+        let mut next = continued(&pane, id.clone(), &to.id);
         // The old chat keeps its saved view and session under its own id, in History.
         if let Some(v) = self.chats.remove(pane_id) {
             v.update(cx, |v, _| {
@@ -91,7 +99,10 @@ impl Shell {
             });
         }
         let now = wraithgrid_usage::now_ms();
-        let (old, fresh) = (pane.clone(), next.clone());
+        let mut old = pane.clone();
+        // `wraithgrid` commands go on naming the chat by the id it had (#283).
+        wraithgrid_core::chats::carry_id(&mut old, &mut next);
+        let fresh = next.clone();
         self.update(cx, |c| {
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws_id) {
                 if let Some(p) = w.panes.iter_mut().find(|p| p.id == old.id) {
@@ -107,6 +118,7 @@ impl Shell {
                 );
                 w.history.truncate(HISTORY_MAX);
             }
+            wraithgrid_core::chats::claim_id(c, &fresh.id);
         });
         if self.focused.as_deref() == Some(pane_id) {
             self.focused = Some(id.clone());
@@ -132,5 +144,35 @@ impl Shell {
         if let Some(v) = self.chats.get(pane_id).cloned() {
             v.update(cx, |v, cx| v.add_notice(ItemLevel::Error, text, cx));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::continued;
+    use serde_json::json;
+
+    #[test]
+    fn a_chat_in_another_cli_keeps_its_linked_issue() {
+        let task = json!({ "source": "linear", "key": "ENG-12", "title": "Fix login", "url": "https://linear.app/acme/issue/ENG-12" });
+        let config = json!({
+            "version": 1,
+            "accounts": [],
+            "workspaces": [{ "id": "w", "name": "p", "layout": null, "panes": [{
+                "id": "p1", "accountId": null, "cwd": "~/x", "view": "chat", "title": "Fix login",
+                "chatSessionId": "0b7f1a52-0000-4000-8000-000000000000", "model": "opus", "task": task,
+            }] }],
+            "activeWorkspace": "w",
+        });
+        let c = wraithgrid_core::config::parse_config(&config, false).unwrap();
+        let old = &c.workspaces[0].panes[0];
+        let next = continued(old, "p2".into(), "codex-1");
+        assert_eq!(serde_json::to_value(&next).unwrap()["task"], task);
+        assert_eq!(
+            (next.cwd.as_str(), next.title.as_str()),
+            ("~/x", "Fix login")
+        );
+        assert_eq!(next.account_id.as_deref(), Some("codex-1"));
+        assert_eq!((next.chat_session_id, next.model), (None, None));
     }
 }

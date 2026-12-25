@@ -3,10 +3,15 @@
 //! ChatEvents. One module per CLI next to this one; the session runner (`sessions.rs`) and the
 //! UI never branch on the CLI: claude (stream-json with a control protocol), codex (JSON-RPC
 //! app-server: its handshake is `hello` plus the replies to each answer) and agy (no live
-//! controls, model list from `agy models`) and qwen (claude's protocol with a few differences).
+//! controls, model list from `agy models`), qwen (claude's protocol with a few differences) and
+//! acp (gemini, opencode, cursor, copilot).
+
+use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde_json::Value;
 
+use crate::acp::{clis::acp_cli, AcpAdapter};
 use crate::agy::AgyAdapter;
 use crate::claude::ClaudeAdapter;
 use crate::codex::CodexAdapter;
@@ -61,11 +66,15 @@ pub struct ListModels {
     pub parse: fn(&str) -> Vec<ChatModel>,
 }
 
-/// One CLI's translation. An adapter keeps per-process state: make a fresh one per start.
+/// One CLI's translation. An adapter keeps per-process state: make a fresh one per start. A
+/// line it gives may be several (an array), or null for "done, with nothing to write".
 pub trait ChatAdapter: Send {
     /// Args after the pane's own ones. Called once, before `hello`: an adapter may keep the
     /// options (codex sends model, effort and mode with each turn; agy reports its mode).
     fn args(&mut self, o: &ArgsOptions) -> Vec<String>;
+    /// The folder and environment the process will have, after `args`: an adapter may keep the
+    /// one and add to the other (opencode's rules for asking).
+    fn prepare(&mut self, _cwd: &Path, _env: &mut BTreeMap<String, String>) {}
     /// Lines written right after the process starts.
     fn hello(&mut self) -> Vec<Value>;
     /// The line that sends a message, or None when the adapter holds it until it is ready.
@@ -77,11 +86,20 @@ pub trait ChatAdapter: Send {
     fn interrupts_live(&self) -> bool {
         true
     }
+    /// Its tools don't end with it, so ending it means ending the whole process tree (agy, #267;
+    /// opencode leaves a running command behind).
+    fn leaves_tools(&self) -> bool {
+        !self.interrupts_live()
+    }
     /// The line that switches the model of the running session, or None when it can't.
     fn set_model(&mut self, model: &str) -> Option<Value>;
     /// The line that switches the permission mode live, or None when it can't.
     fn set_mode(&mut self, _mode: ChatMode) -> Option<Value> {
         None
+    }
+    /// Whether a new mode reaches the running process; false: only its next one (agy, opencode).
+    fn modes_live(&self) -> bool {
+        self.interrupts_live()
     }
     /// The answer to an approval request, or None when it is not pending (any more).
     fn answer(
@@ -101,6 +119,17 @@ pub trait ChatAdapter: Send {
     fn config_dir_var(&self) -> Option<&'static str> {
         None
     }
+
+    /// All it knows of the running process, for the saved view (ADR 0006): a CLI in the
+    /// background host is listened to again by another Wraithgrid. Only what was decoded or sent
+    /// may change it, so the same lines after a restore mean the same.
+    fn save(&self) -> Value;
+    /// It keeps a message its CLI hasn't been sent yet.
+    fn holds_message(&self) -> bool {
+        false
+    }
+    /// Goes on from [`ChatAdapter::save`]'s value; false when it isn't one.
+    fn restore(&mut self, saved: &Value) -> bool;
 
     /// One raw output line: trimmed, parsed, decoded. A line that is not JSON is a stray log
     /// line and means nothing.
@@ -124,6 +153,6 @@ pub fn chat_adapter_for(cli: &str) -> Option<Box<dyn ChatAdapter>> {
         "codex" => Some(Box::new(CodexAdapter::new())),
         "agy" => Some(Box::new(AgyAdapter::new())),
         "qwen" => Some(Box::new(QwenAdapter::new())),
-        _ => None,
+        _ => Some(Box::new(AcpAdapter::new(acp_cli(cli)?))),
     }
 }

@@ -106,6 +106,7 @@ str_enum!(
         ClosePane = "closePane",
         ToggleZoom = "toggleZoom",
         Palette = "palette",
+        SearchChats = "searchChats",
         Diff = "diff",
         Shortcuts = "shortcuts",
         Settings = "settings",

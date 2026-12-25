@@ -269,6 +269,12 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
         t.table_head_foreground = hsla(c.muted);
         t.table_hover = hsla(c.bg).opacity(0.);
         t.table_row_border = hsla(c.line);
+        // The Files tab's editor (#277): its gutter is the sheet, not a strip of its own.
+        let mut h = (*theme.highlight_theme).clone();
+        h.style.editor_gutter_background = Some(hsla(c.bg));
+        h.style.editor_line_number = Some(hsla(c.faint));
+        h.style.editor_active_line_number = Some(hsla(c.muted));
+        theme.highlight_theme = std::sync::Arc::new(h);
     });
     cx.set_global(AccentColor(hsla(c.accent_fill)));
     cx.set_global(Density(r.style.density_scale));
