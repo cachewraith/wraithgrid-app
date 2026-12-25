@@ -5,6 +5,7 @@
 
 use crate::tokens::cpx;
 use std::rc::Rc;
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -240,7 +241,7 @@ impl Shell {
         let show_lit = self.menu_nav.keys;
         // `.acct-menu` (polish.css): one-line rows sit at 11px with a 15px gap, and the menu
         // scrolls past min(520px, the window less 80px).
-        let acct = label == "Accounts";
+        let acct = label == t!("Accounts");
         let max_h =
             (window.viewport_size().height - cpx(80.)).min(z(520.).to_pixels(window.rem_size()));
         let icons = items.iter().any(|it| it.icon.is_some());

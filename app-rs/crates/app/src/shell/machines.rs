@@ -4,6 +4,7 @@
 //! window disconnects or quits.
 
 use std::sync::Arc;
+use wraithgrid_i18n::tn;
 
 use gpui_kit::*;
 use wraithgrid_core::config::Machine;
@@ -52,15 +53,15 @@ pub fn remote_host(m: &Machine, router: Option<Arc<Router>>) -> RemoteHost {
 /// "Connected: Wraithgrid 2.0.0, 1 agent running", or why not (`machines.test`).
 pub fn probe_text(r: Result<Probe, String>) -> String {
     match r {
-        Ok(p) => format!(
-            "Connected: Wraithgrid {}, {} agent{} running",
-            if p.app_version.is_empty() {
+        Ok(p) => tn!(
+            p.live,
+            "Connected: Wraithgrid {version}, {n} agent running",
+            "Connected: Wraithgrid {version}, {n} agents running",
+            version = if p.app_version.is_empty() {
                 "?"
             } else {
                 &p.app_version
-            },
-            p.live,
-            if p.live == 1 { "" } else { "s" }
+            }
         ),
         Err(e) => e,
     }

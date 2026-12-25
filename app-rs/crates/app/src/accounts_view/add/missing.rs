@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -69,7 +70,7 @@ pub(super) fn why_not(config: &Config, cli: AgentCli) -> String {
         &home_dir(),
     );
     cli_problem(cli, &state).map_or_else(
-        || format!("Could not start the {} sign-in.", cli.spec().bin),
+        || t!("Could not start the {bin} sign-in.", bin = cli.spec().bin),
         |p| p.to_string(),
     )
 }
@@ -78,9 +79,9 @@ pub(super) fn why_not(config: &Config, cli: AgentCli) -> String {
 fn mark(state: Option<&CliState>) -> Option<&'static str> {
     match state? {
         CliState::Found(_) => None,
-        CliState::NotInstalled => Some("Not installed"),
-        CliState::SetPathMissing(_) => Some("Path not found"),
-        CliState::SetPathUnrunnable(_) => Some("Path can't run"),
+        CliState::NotInstalled => Some(t!("Not installed")),
+        CliState::SetPathMissing(_) => Some(t!("Path not found")),
+        CliState::SetPathUnrunnable(_) => Some(t!("Path can't run")),
     }
 }
 
@@ -91,7 +92,7 @@ impl CliCheck {
 
     /// The right of a provider's row: missing, and how many accounts it has.
     pub(super) fn tag(&self, cli: AgentCli, accounts: usize) -> Option<String> {
-        let added = (accounts > 0).then(|| format!("{accounts} added"));
+        let added = (accounts > 0).then(|| t!("{n} added", n = accounts));
         let parts: Vec<String> = mark(self.states.get(&cli))
             .map(String::from)
             .into_iter()
@@ -314,9 +315,9 @@ impl AccountsView {
             .child(problem.detail);
         let install = command.map(|command| {
             let shell = if Os::current() == Os::Windows {
-                "In PowerShell:"
+                t!("In PowerShell:")
             } else {
-                "In a terminal:"
+                t!("In a terminal:")
             };
             div()
                 .flex()
@@ -345,7 +346,11 @@ impl AccountsView {
                         .child(
                             button(
                                 "add-copy",
-                                if check.copied { "Copied" } else { "Copy" },
+                                if check.copied {
+                                    t!("Copied")
+                                } else {
+                                    t!("Copy")
+                                },
                                 Some("Copy"),
                                 Btn::Plain,
                                 false,
@@ -377,18 +382,18 @@ impl AccountsView {
             .flex()
             .gap(z(16.))
             .child(
-                link("add-install-page", "Install instructions")
+                link("add-install-page", t!("Install instructions"))
                     .on_click(move |_, _, cx| cx.open_url(page)),
             )
             .child(
-                link("add-set-path", "Set its path…")
+                link("add-set-path", t!("Set its path…"))
                     .on_click(cx.listener(|this, _, window, cx| this.pick_cli(window, cx))),
             );
         let still = (check.rechecked && !running).then(|| {
-            ui::hint("Checked again: still not there.", cx)
+            ui::hint(t!("Checked again: still not there."), cx)
                 .id("add-still-missing")
                 .role(Role::Status)
-                .aria_label("Checked again: still not there.")
+                .aria_label(t!("Checked again: still not there."))
         });
         let picked = check
             .pick_error
@@ -397,7 +402,7 @@ impl AccountsView {
         let remote = !self.config.machines.is_empty();
         let elsewhere = remote.then(|| {
             ui::hint(
-                "It isn't on this computer. You can still add it to use on an SSH machine.",
+                t!("It isn't on this computer. You can still add it to use on an SSH machine."),
                 cx,
             )
         });
@@ -411,7 +416,7 @@ impl AccountsView {
             .children(elsewhere);
         let foot = dialog_foot()
             .child(
-                button("add-back", "Back", None, Btn::Ghost, false, true, cx).on_click(
+                button("add-back", t!("Back"), None, Btn::Ghost, false, true, cx).on_click(
                     cx.listener(move |this, _, _, cx| {
                         if let Some(d) = &mut this.add {
                             d.cli_check.task = None;
@@ -431,7 +436,7 @@ impl AccountsView {
                 f.child(
                     button(
                         "add-anyway",
-                        "Add anyway",
+                        t!("Add anyway"),
                         None,
                         Btn::Plain,
                         false,
@@ -447,9 +452,9 @@ impl AccountsView {
                 button(
                     "add-again",
                     if running {
-                        "Checking…"
+                        t!("Checking…")
                     } else {
-                        "Check again"
+                        t!("Check again")
                     },
                     None,
                     Btn::Solid,

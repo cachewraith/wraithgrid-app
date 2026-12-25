@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -41,19 +42,19 @@ struct Kind {
 const KINDS: [Kind; 2] = [
     Kind {
         platform: Platform::Telegram,
-        how: "In Telegram, send /newbot to @BotFather, answer its two questions and paste the token it gives you. Use a bot made for this: another program that reads the same bot takes its messages away.",
-        page: ("Open BotFather", || "https://t.me/BotFather".into()),
-        token: "Bot token",
+        how: mark!("In Telegram, send /newbot to @BotFather, answer its two questions and paste the token it gives you. Use a bot made for this: another program that reads the same bot takes its messages away."),
+        page: (mark!("Open BotFather"), || "https://t.me/BotFather".into()),
+        token: mark!("Bot token"),
         app: None,
-        who: ("Telegram user ID", "Write to the bot from your own account: the attempt shows up here, to allow with one click. Or type the number of the account."),
+        who: (mark!("Telegram user ID"), mark!("Write to the bot from your own account: the attempt shows up here, to allow with one click. Or type the number of the account.")),
     },
     Kind {
         platform: Platform::Slack,
-        how: "Make an app of your own in your workspace: the button opens Slack with everything filled in. Install it there, then copy two tokens: the bot token under OAuth & Permissions, and an app-level token you make under Basic Information with the scope connections:write.",
-        page: ("Make the Slack app", wraithgrid_bots::new_app_url),
-        token: "Bot token (xoxb-)",
-        app: Some("App-level token (xapp-)"),
-        who: ("Slack member ID", "Write to the app from your own account: the attempt shows up here, to allow with one click. Or paste the member ID from your Slack profile. Only private messages to the app are heard."),
+        how: mark!("Make an app of your own in your workspace: the button opens Slack with everything filled in. Install it there, then copy two tokens: the bot token under OAuth & Permissions, and an app-level token you make under Basic Information with the scope connections:write."),
+        page: (mark!("Make the Slack app"), wraithgrid_bots::new_app_url),
+        token: mark!("Bot token (xoxb-)"),
+        app: Some(mark!("App-level token (xapp-)")),
+        who: (mark!("Slack member ID"), mark!("Write to the app from your own account: the attempt shows up here, to allow with one click. Or paste the member ID from your Slack profile. Only private messages to the app are heard.")),
     },
 ];
 
@@ -97,18 +98,18 @@ fn bots(cx: &App) -> Option<Arc<Bots>> {
 const APPROVALS: [(Approvals, &str, &str); 3] = [
     (
         Approvals::Off,
-        "Off",
-        "You are told there that the agent waits, and answer in Wraithgrid.",
+        mark!("Off"),
+        mark!("You are told there that the agent waits, and answer in Wraithgrid."),
     ),
     (
         Approvals::Files,
-        "File reads and edits",
-        "Allow and Deny work there for files. Commands wait for you in Wraithgrid.",
+        mark!("File reads and edits"),
+        mark!("Allow and Deny work there for files. Commands wait for you in Wraithgrid."),
     ),
     (
         Approvals::All,
-        "Everything",
-        "Allow and Deny work there, also for commands. Whoever holds your phone can answer.",
+        mark!("Everything"),
+        mark!("Allow and Deny work there, also for commands. Whoever holds your phone can answer."),
     ),
 ];
 
@@ -287,7 +288,7 @@ impl BotsRow {
             platform,
             move |b| b.test(platform),
             move |this, got, _, _| match got {
-                Ok(who) => this.say(platform, format!("It works, as {who}."), false),
+                Ok(who) => this.say(platform, t!("It works, as {who}.", who = who), false),
                 Err(e) => this.say(platform, e, true),
             },
             window,
@@ -378,25 +379,41 @@ impl BotsRow {
         let filled = |i: &Entity<InputState>| !i.read(cx).value().trim().is_empty();
         let ready = !busy && filled(&self.token) && (kind.app.is_none() || filled(&self.app_token));
         let label = if busy {
-            "Connecting\u{2026}"
+            t!("Connecting\u{2026}")
         } else {
-            "Connect"
+            t!("Connect")
         };
         let connect = btn("bot-connect", label, None, Btn::Primary, false, ready, cx)
             .when(ready, |b| {
                 b.on_click(cx.listener(|this, _, window, cx| this.connect(window, cx)))
             });
-        let cancel =
-            btn("bot-cancel", "Cancel", None, Btn::Ghost, false, !busy, cx).when(!busy, |b| {
-                b.on_click(cx.listener(|this, _, window, cx| {
-                    this.form = None;
-                    this.note = None;
-                    this.clear(window, cx);
-                    cx.notify();
-                }))
-            });
-        let make = btn("bot-make", kind.page.0, None, Btn::Ghost, true, true, cx)
-            .on_click(|_, _, cx| cx.open_url(&(kind.page.1)()));
+        let cancel = btn(
+            "bot-cancel",
+            t!("Cancel"),
+            None,
+            Btn::Ghost,
+            false,
+            !busy,
+            cx,
+        )
+        .when(!busy, |b| {
+            b.on_click(cx.listener(|this, _, window, cx| {
+                this.form = None;
+                this.note = None;
+                this.clear(window, cx);
+                cx.notify();
+            }))
+        });
+        let make = btn(
+            "bot-make",
+            tr(kind.page.0),
+            None,
+            Btn::Ghost,
+            true,
+            true,
+            cx,
+        )
+        .on_click(|_, _, cx| cx.open_url(&(kind.page.1)()));
         div()
             .flex()
             .flex_col()
@@ -407,10 +424,10 @@ impl BotsRow {
                     .text_size(z(13.))
                     .line_height(relative(1.5))
                     .text_color(p.mu)
-                    .child(kind.how),
+                    .child(tr(kind.how)),
             )
             .child(labeled(
-                kind.token,
+                tr(kind.token),
                 None,
                 field(&self.token, true, false, cx),
                 cx,
@@ -494,10 +511,10 @@ impl BotsRow {
         let projects = self.projects.clone();
         let at = projects.iter().position(|(id, _)| *id == s.project);
         let about = match at {
-            None if projects.is_empty() => ("Add a project with a folder first.".into(), true),
-            None => ("Choose where new chats start.".into(), true),
+            None if projects.is_empty() => (t!("Add a project with a folder first.").into(), true),
+            None => (t!("Choose where new chats start.").into(), true),
             Some(_) => (
-                "New chats start here. Another one can be chosen there.".into(),
+                t!("New chats start here. Another one can be chosen there.").into(),
                 false,
             ),
         };
@@ -505,7 +522,7 @@ impl BotsRow {
         rows.push(self.choice(
             platform,
             Pick::Project,
-            "Project",
+            t!("Project"),
             about,
             names,
             at,
@@ -519,23 +536,23 @@ impl BotsRow {
         ));
 
         let accounts = self.accounts.clone();
-        let mut names = vec!["The project\u{2019}s own".to_string()];
+        let mut names = vec![t!("The project\u{2019}s own").to_string()];
         names.extend(accounts.iter().map(|x| x.1.clone()));
         let at = match &s.account {
             None => Some(0),
             Some(a) => accounts.iter().position(|(id, _)| id == a).map(|i| i + 1),
         };
         let about = match at {
-            None => ("The chosen account is signed out or gone.".into(), true),
+            None => (t!("The chosen account is signed out or gone.").into(), true),
             _ => (
-                "A chat can go on as another one from there, too.".into(),
+                t!("A chat can go on as another one from there, too.").into(),
                 false,
             ),
         };
         rows.push(self.choice(
             platform,
             Pick::Account,
-            "Account",
+            t!("Account"),
             about,
             names,
             at,
@@ -556,7 +573,7 @@ impl BotsRow {
                 .try_global::<crate::settings::AccountModels>()
                 .and_then(|m| m.0.get(account).cloned())
                 .unwrap_or_default();
-            let mut models: Vec<(Option<String>, String)> = vec![(None, "Default".into())];
+            let mut models: Vec<(Option<String>, String)> = vec![(None, t!("Default").into())];
             models.extend(
                 (listed.into_iter())
                     .filter(|(v, _)| v != "default")
@@ -566,15 +583,15 @@ impl BotsRow {
                 models.push((s.model.clone(), s.model.clone().unwrap_or_default()));
             }
             let about = match models.len() {
-                1 => "Its models are listed here once a chat of that account has started.",
-                _ => "For the chats this bot starts.",
+                1 => t!("Its models are listed here once a chat of that account has started."),
+                _ => t!("For the chats this bot starts."),
             };
             let at = models.iter().position(|(v, _)| *v == s.model);
             let names = models.iter().map(|m| m.1.clone()).collect();
             rows.push(self.choice(
                 platform,
                 Pick::Model,
-                "Model",
+                t!("Model"),
                 (about.into(), false),
                 names,
                 at,
@@ -588,14 +605,14 @@ impl BotsRow {
             .unwrap_or(ChatMode::Default);
         let full = mode == ChatMode::BypassPermissions;
         let about = match full {
-            true => "Whoever is on the list below can then run any command on this computer, and nobody is asked first.".into(),
+            true => t!("Whoever is on the list below can then run any command on this computer, and nobody is asked first.").into(),
             false => format!("{}.", mode_hint(mode)),
         };
         rows.push(
             self.choice(
                 platform,
                 Pick::Mode,
-                "Mode",
+                t!("Mode"),
                 (about, full),
                 ChatMode::ALL
                     .iter()
@@ -615,9 +632,9 @@ impl BotsRow {
         rows.push(self.choice(
             platform,
             Pick::Approvals,
-            "Approvals",
-            (APPROVALS[at].2.into(), false),
-            APPROVALS.iter().map(|a| a.1.into()).collect(),
+            t!("Approvals"),
+            (tr(APPROVALS[at].2).into(), false),
+            APPROVALS.iter().map(|a| tr(a.1).into()).collect(),
             Some(at),
             |i, s| s.approvals = APPROVALS.get(i).map_or(Approvals::Off, |a| a.0),
             window,
@@ -630,7 +647,7 @@ impl BotsRow {
             btn(SharedString::from(id), label, None, kind, true, free, cx)
         };
         let adds = free && !self.who[i].read(cx).value().trim().is_empty();
-        let add = btn("bot-add", "Allow", None, Btn::Plain, true, adds, cx).when(adds, |b| {
+        let add = btn("bot-add", t!("Allow"), None, Btn::Plain, true, adds, cx).when(adds, |b| {
             b.on_click(cx.listener(move |this, _, window, cx| this.add_person(i, window, cx)))
         });
         let typed = div()
@@ -651,38 +668,43 @@ impl BotsRow {
                 .flex_col()
                 .gap(z(8.))
                 .py(z(10.))
-                .child(div().text_size(z(13.)).child("Who may use it"))
+                .child(div().text_size(z(13.)).child(t!("Who may use it")))
                 .child(
                     div()
                         .text_size(z(13.))
                         .line_height(relative(1.45))
                         .text_color(p.fa)
-                        .child(format!(
-                            "{}{} Anyone else gets no answer.",
-                            if nobody { "Nobody yet. " } else { "" },
-                            kind.who.1
+                        .child(t!(
+                            "{nobody}{who} Anyone else gets no answer.",
+                            nobody = if nobody {
+                                format!("{} ", t!("Nobody yet."))
+                            } else {
+                                String::new()
+                            },
+                            who = tr(kind.who.1)
                         )),
                 )
                 .child(
                     div()
                         .max_w(z(360.))
-                        .child(labeled(kind.who.0, None, typed, cx)),
+                        .child(labeled(tr(kind.who.0), None, typed, cx)),
                 )
                 .into_any_element(),
         );
         for x in &s.people {
             let id = x.id.clone();
-            let gone = button(format!("bot-off-{id}"), "Remove", Btn::Ghost, cx).when(free, |b| {
-                b.on_click(cx.listener(move |this, _, window, cx| {
-                    let id = id.clone();
-                    this.set(
-                        platform,
-                        move |s| s.people.retain(|p| p.id != id),
-                        window,
-                        cx,
-                    )
-                }))
-            });
+            let gone =
+                button(format!("bot-off-{id}"), t!("Remove"), Btn::Ghost, cx).when(free, |b| {
+                    b.on_click(cx.listener(move |this, _, window, cx| {
+                        let id = id.clone();
+                        this.set(
+                            platform,
+                            move |s| s.people.retain(|p| p.id != id),
+                            window,
+                            cx,
+                        )
+                    }))
+                });
             rows.push(someone(
                 &x.name,
                 format!("ID {}", x.id),
@@ -692,18 +714,19 @@ impl BotsRow {
         }
         for g in &s.groups {
             let id = g.id.clone();
-            let gone = button(format!("bot-off-{id}"), "Remove", Btn::Ghost, cx).when(free, |b| {
-                b.on_click(cx.listener(move |this, _, window, cx| {
-                    let id = id.clone();
-                    this.set(
-                        platform,
-                        move |s| s.groups.retain(|g| g.id != id),
-                        window,
-                        cx,
-                    )
-                }))
-            });
-            let about = "Group. Only people on the list are heard there; everyone in it can read the answers.";
+            let gone =
+                button(format!("bot-off-{id}"), t!("Remove"), Btn::Ghost, cx).when(free, |b| {
+                    b.on_click(cx.listener(move |this, _, window, cx| {
+                        let id = id.clone();
+                        this.set(
+                            platform,
+                            move |s| s.groups.retain(|g| g.id != id),
+                            window,
+                            cx,
+                        )
+                    }))
+                });
+            let about = t!("Group. Only people on the list are heard there; everyone in it can read the answers.");
             rows.push(someone(
                 &g.name,
                 about.into(),
@@ -718,15 +741,15 @@ impl BotsRow {
                     .pb(z(4.))
                     .text_size(z(13.))
                     .text_color(p.fa)
-                    .child("Wrote to the bot and got no answer. Names are as they call themselves; go by the ID.")
+                    .child(t!("Wrote to the bot and got no answer. Names are as they call themselves; go by the ID."))
                     .into_any_element(),
             );
         }
         for a in &v.attempts {
             let (yes, off) = (a.clone(), a.id.clone());
             let label = match a.kind {
-                AttemptKind::Person => "Allow",
-                AttemptKind::Group => "Allow this group",
+                AttemptKind::Person => t!("Allow"),
+                AttemptKind::Group => t!("Allow this group"),
             };
             let allow =
                 button(format!("bot-yes-{}", a.id), label, Btn::Plain, cx).when(free, |b| {
@@ -736,7 +759,7 @@ impl BotsRow {
                     }))
                 });
             let dismiss =
-                button(format!("bot-no-{}", a.id), "Dismiss", Btn::Ghost, cx).when(free, |b| {
+                button(format!("bot-no-{}", a.id), t!("Dismiss"), Btn::Ghost, cx).when(free, |b| {
                     b.on_click(cx.listener(move |this, _, window, cx| {
                         let id = off.clone();
                         this.work(
@@ -773,7 +796,7 @@ impl BotsRow {
         let busy = self.busy == Some(platform);
         let (state, bad) = match &there {
             None if self.views.is_none() => (String::new(), false),
-            None => ("Not connected".into(), false),
+            None => (t!("Not connected").into(), false),
             Some(v) => {
                 let sign = if platform == Platform::Telegram {
                     "@"
@@ -787,7 +810,7 @@ impl BotsRow {
                 match &v.problem {
                     Some(e) if who.is_empty() => (e.clone(), true),
                     Some(e) => (format!("{who} \u{b7} {e}"), true),
-                    None if v.up => (format!("{who} \u{b7} listening"), false),
+                    None if v.up => (t!("{who} \u{b7} listening", who = who), false),
                     None => (format!("{who} \u{b7} connecting\u{2026}"), false),
                 }
             }
@@ -796,7 +819,7 @@ impl BotsRow {
             if there.is_some() {
                 let leaving = self.leaving == Some(platform);
                 vec![
-                    btn(id("test"), "Test", None, Btn::Plain, true, free, cx)
+                    btn(id("test"), t!("Test"), None, Btn::Plain, true, free, cx)
                         .when(free, |b| {
                             b.on_click(cx.listener(move |this, _, window, cx| {
                                 this.test(platform, window, cx)
@@ -806,9 +829,9 @@ impl BotsRow {
                     btn(
                         id("off"),
                         if leaving {
-                            "Click to disconnect"
+                            t!("Click to disconnect")
                         } else {
-                            "Disconnect"
+                            t!("Disconnect")
                         },
                         None,
                         if leaving { Btn::Danger } else { Btn::Ghost },
@@ -830,17 +853,19 @@ impl BotsRow {
                     .into_any_element(),
                 ]
             } else if self.form != Some(platform) {
-                vec![btn(id("on"), "Connect", None, Btn::Plain, true, free, cx)
-                    .when(free, |b| {
-                        b.on_click(cx.listener(move |this, _, window, cx| {
-                            this.clear(window, cx);
-                            this.form = Some(platform);
-                            this.note = None;
-                            this.token.update(cx, |i, cx| i.focus(window, cx));
-                            cx.notify();
-                        }))
-                    })
-                    .into_any_element()]
+                vec![
+                    btn(id("on"), t!("Connect"), None, Btn::Plain, true, free, cx)
+                        .when(free, |b| {
+                            b.on_click(cx.listener(move |this, _, window, cx| {
+                                this.clear(window, cx);
+                                this.form = Some(platform);
+                                this.note = None;
+                                this.token.update(cx, |i, cx| i.focus(window, cx));
+                                cx.notify();
+                            }))
+                        })
+                        .into_any_element(),
+                ]
             } else {
                 vec![]
             };
@@ -915,10 +940,12 @@ fn tried(a: &Attempt) -> String {
         .map_or_else(String::new, |t| t.format("%-d %b, %H:%M").to_string());
     let times = match a.count {
         0 | 1 => String::new(),
-        n => format!(" \u{b7} {n} messages"),
+        n => format!(" {}", t!("\u{b7} {n} messages", n = n)),
     };
     let group = match a.kind {
-        AttemptKind::Person if !a.group.is_empty() => format!(" \u{b7} in {}", a.group),
+        AttemptKind::Person if !a.group.is_empty() => {
+            format!(" {}", t!("\u{b7} in {group}", group = a.group))
+        }
         _ => String::new(),
     };
     format!("ID {}{group} \u{b7} {when}{times}", a.id)
@@ -954,7 +981,11 @@ fn line(name: &'static str, about: String, tone: Hsla, control: Div) -> AnyEleme
 /// A person or group on a list, with what can be done.
 fn someone(name: &str, about: String, buttons: Vec<AnyElement>, cx: &App) -> AnyElement {
     let p = pal(cx);
-    let name = if name.is_empty() { "No name yet" } else { name };
+    let name = if name.is_empty() {
+        t!("No name yet")
+    } else {
+        name
+    };
     div()
         .py(z(8.))
         .flex()

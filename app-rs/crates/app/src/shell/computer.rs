@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use wraithgrid_i18n::mark;
 
 use futures::channel::{mpsc, oneshot};
 use futures::future::{select, Either};
@@ -31,11 +32,11 @@ use crate::sounds::NotifyKind;
 const ASK_WAIT: Duration = Duration::from_secs(100);
 
 const STOPPED: Ended = Ended {
-    user: "Computer use was stopped. The agent has to ask for each app again.",
+    user: mark!("Computer use was stopped. The agent has to ask for each app again."),
     agent: Halt::Stopped.why(),
 };
 const ENDED: Ended = Ended {
-    user: "Access to other apps ended. The agent has to ask again.",
+    user: mark!("Access to other apps ended. The agent has to ask again."),
     agent: "This chat's access to other apps ended. Ask for the app again if you still need it.",
 };
 const NONE: &str = "This chat may not use any app yet. See apps, then ask the user with allow.";

@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::text::TextView;
 use gpui_kit::*;
@@ -66,7 +67,7 @@ pub(super) fn step_path<T: CardHost>(
     div()
         .id(SharedString::from(format!("tool-open-{}", t.id)))
         .role(Role::Link)
-        .aria_label(format!("Open {}", target.path))
+        .aria_label(t!("Open {path}", path = target.path))
         .cursor_pointer()
         .hover(|s| s.underline())
         .truncate()

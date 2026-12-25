@@ -3,6 +3,7 @@
 //! page see a change made elsewhere without reading the file every frame.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use wraithgrid_i18n::t;
 
 use wraithgrid_core::memory::{self, ProjectMemory};
 use wraithgrid_core::paths::{current_user_data_dir, home_dir};
@@ -26,7 +27,7 @@ pub fn load(folder: &str) -> ProjectMemory {
 /// Saves a folder's memory; the error is a sentence for the UI.
 pub fn save(m: &ProjectMemory) -> Result<(), String> {
     let r = memory::save(&current_user_data_dir(), m, &home())
-        .map_err(|e| format!("Could not save memory: {e}"));
+        .map_err(|e| t!("Could not save memory: {e}", e = e));
     GENERATION.fetch_add(1, Ordering::Relaxed);
     r
 }

@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::Rope;
 use gpui_kit::component::text::TextViewState;
@@ -65,47 +66,49 @@ impl Ask {
     fn text(&self) -> String {
         match self {
             Ask::Changed { .. } => {
-                "This file changed on disk, and you have changes here that are not saved.".into()
+                t!("This file changed on disk, and you have changes here that are not saved.")
+                    .into()
             }
-            Ask::Gone => "This file is not on disk any more.".into(),
-            Ask::Leaves(to) => format!(
-                "This file is outside the project\u{2019}s folder, at {}. Save it there?",
-                to.display()
+            Ask::Gone => t!("This file is not on disk any more.").into(),
+            Ask::Leaves(to) => t!(
+                "This file is outside the project\u{2019}s folder, at {to}. Save it there?",
+                to = to.display()
             ),
-            Ask::NoRoom(c, e) => format!(
-                "This file is {}, which cannot write \u{201c}{c}\u{201d}.",
-                e.label()
+            Ask::NoRoom(c, e) => t!(
+                "This file is {label}, which cannot write \u{201c}{c}\u{201d}.",
+                label = e.label(),
+                c = c
             ),
             Ask::Failed(why) => why.clone(),
-            Ask::Close => "The changes here are not saved.".into(),
+            Ask::Close => t!("The changes here are not saved.").into(),
         }
     }
 
-    fn answers(&self) -> &'static [(Answer, &'static str, Btn)] {
+    fn answers(&self) -> Vec<(Answer, &'static str, Btn)> {
         use Answer::*;
         match self {
-            Ask::Changed { .. } => &[
-                (Reload, "Reload", Btn::Plain),
-                (KeepMine, "Keep mine", Btn::Plain),
-                (Compare, "Compare", Btn::Ghost),
+            Ask::Changed { .. } => vec![
+                (Reload, t!("Reload"), Btn::Plain),
+                (KeepMine, t!("Keep mine"), Btn::Plain),
+                (Compare, t!("Compare"), Btn::Ghost),
             ],
-            Ask::Gone => &[
-                (SaveAgain, "Save it again", Btn::Plain),
-                (Cancel, "Cancel", Btn::Ghost),
+            Ask::Gone => vec![
+                (SaveAgain, t!("Save it again"), Btn::Plain),
+                (Cancel, t!("Cancel"), Btn::Ghost),
             ],
-            Ask::Leaves(_) => &[
-                (SaveThere, "Save there", Btn::Plain),
-                (Cancel, "Cancel", Btn::Ghost),
+            Ask::Leaves(_) => vec![
+                (SaveThere, t!("Save there"), Btn::Plain),
+                (Cancel, t!("Cancel"), Btn::Ghost),
             ],
-            Ask::NoRoom(..) => &[
-                (AsUtf8, "Save as UTF-8", Btn::Plain),
-                (Cancel, "Cancel", Btn::Ghost),
+            Ask::NoRoom(..) => vec![
+                (AsUtf8, t!("Save as UTF-8"), Btn::Plain),
+                (Cancel, t!("Cancel"), Btn::Ghost),
             ],
-            Ask::Failed(_) => &[(Cancel, "Close", Btn::Ghost)],
-            Ask::Close => &[
-                (SaveAndClose, "Save and close", Btn::Plain),
-                (CloseUnsaved, "Close without saving", Btn::Danger),
-                (Cancel, "Cancel", Btn::Ghost),
+            Ask::Failed(_) => vec![(Cancel, t!("Close"), Btn::Ghost)],
+            Ask::Close => vec![
+                (SaveAndClose, t!("Save and close"), Btn::Plain),
+                (CloseUnsaved, t!("Close without saving"), Btn::Danger),
+                (Cancel, t!("Cancel"), Btn::Ghost),
             ],
         }
     }
@@ -619,13 +622,13 @@ impl FilesView {
         let failed = matches!(ask, Ask::Failed(_));
         let path = d.path.clone();
         let comparing = d.diff.is_some();
-        let buttons = ask.answers().iter().map(|(answer, label, kind)| {
-            let (answer, path) = (*answer, path.clone());
+        let buttons = ask.answers().into_iter().map(|(answer, label, kind)| {
+            let (answer, path) = (answer, path.clone());
             let label = match answer {
-                Answer::Compare if comparing => "Back to the text",
-                _ => *label,
+                Answer::Compare if comparing => t!("Back to the text"),
+                _ => label,
             };
-            ui::btn(format!("files-ask-{answer:?}"), label, *kind, true, p)
+            ui::btn(format!("files-ask-{answer:?}"), label, kind, true, p)
                 .h(z(26.))
                 .on_click(cx.listener(move |this, _, _, cx| this.answer(&path, answer, cx)))
         });
@@ -644,7 +647,7 @@ impl FilesView {
                 .border_color(p.hair)
                 .child(ui::hint(text, failed, p))
                 .when(comparing, |d| {
-                    d.child(ui::hint("\u{2212} is on disk, + is yours.", false, p))
+                    d.child(ui::hint(t!("\u{2212} is on disk, + is yours."), false, p))
                 })
                 .child(div().flex().flex_wrap().gap(z(6.)).children(buttons))
                 .into_any_element(),
@@ -692,7 +695,7 @@ mod tests {
 
     #[test]
     fn a_file_changed_on_both_sides_offers_reload_keep_mine_and_compare() {
-        let of = |a: Ask| a.answers().iter().map(|(a, ..)| *a).collect::<Vec<_>>();
+        let of = |a: Ask| a.answers().into_iter().map(|(a, ..)| a).collect::<Vec<_>>();
         for save in [true, false] {
             assert_eq!(
                 of(Ask::Changed { save }),

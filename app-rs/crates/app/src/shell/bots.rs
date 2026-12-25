@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::{mark, t, tr};
 
 use futures::channel::mpsc::{unbounded, UnboundedSender};
 use futures::StreamExt as _;
@@ -134,7 +135,7 @@ fn no<T>(why: impl Into<String>) -> Result<T, Refused> {
     Err(Refused::No(why.into()))
 }
 
-const GONE: &str = "That chat was closed in Wraithgrid.";
+const GONE: &str = mark!("That chat was closed in Wraithgrid.");
 
 /// The accounts a chat can run as, those `pane` can go on as when there is one. Two of the same
 /// name are told apart by their CLI.
@@ -210,7 +211,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(Pane, Entity<ChatView>), Refused> {
-        let gone = || Refused::No(GONE.into());
+        let gone = || Refused::No(tr(GONE).into());
         let pane = self.bot_pane(id).ok_or_else(gone)?.clone();
         let view = self.web_chat_view(&pane.id, window, cx).ok_or_else(gone)?;
         // It takes nothing yet, no answer either: the bot asks again.
@@ -229,7 +230,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<String, Refused> {
         if !self.config().workspaces.iter().any(|w| w.id == project) {
-            return no("Choose the project new chats start in first: in Wraithgrid under Settings, Bots, or here from the list of projects.");
+            return no(t!("Choose the project new chats start in first: in Wraithgrid under Settings, Bots, or here from the list of projects."));
         }
         let mut action = json!({ "workspace": project });
         if let Some(a) = account {
@@ -269,7 +270,7 @@ impl Shell {
             .iter()
             .any(|a| a.0 == to)
         {
-            return no("This chat can\u{2019}t go on as that account.");
+            return no(t!("This chat can\u{2019}t go on as that account."));
         }
         if view.read(cx).is_busy() {
             return Err(Refused::Busy);
@@ -278,7 +279,7 @@ impl Shell {
         let now = self.bot_pane(chat).cloned();
         let Some(now) = now.filter(|p| p.account_id.as_deref() == Some(to)) else {
             let why = view.read(cx).last_notice();
-            return no(why.unwrap_or_else(|| "The chat could not be switched.".into()));
+            return no(why.unwrap_or_else(|| t!("The chat could not be switched.").into()));
         };
         // Another CLI starts in the mode that asks. A chat still in the bot's mode keeps it.
         if now.id != pane.id && pane.chat_mode == Some(mode_of(setup)) {
@@ -291,12 +292,15 @@ impl Shell {
 
     fn bot_stranger(&mut self, platform: Platform, who: &Attempt, cx: &mut Context<Self>) {
         let title = match who.kind {
-            AttemptKind::Person => format!(
-                "Someone not on the list wrote to your {} bot",
-                platform.label()
+            AttemptKind::Person => t!(
+                "Someone not on the list wrote to your {label} bot",
+                label = platform.label()
             ),
             AttemptKind::Group => {
-                format!("Your {} bot was written to in a group", platform.label())
+                t!(
+                    "Your {label} bot was written to in a group",
+                    label = platform.label()
+                )
             }
         };
         let name = if who.name.is_empty() {
@@ -304,7 +308,10 @@ impl Shell {
         } else {
             &who.name
         };
-        let body = format!("{name} got no answer. Settings, Bots lists it.");
+        let body = t!(
+            "{name} got no answer. Settings, Bots lists it.",
+            name = name
+        );
         if self.in_front() {
             return self.show_toast(NOTICE, title, body, cx);
         }
@@ -325,7 +332,7 @@ impl Shell {
     pub(super) fn show_bots_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_settings(window, cx);
         if let Some(view) = self.settings_view.clone() {
-            view.update(cx, |s, cx| s.show_tab("Bots", cx));
+            view.update(cx, |s, cx| s.show_tab(t!("Bots"), cx));
         }
     }
 }
@@ -480,7 +487,7 @@ impl Desk for Ui {
         may: Approvals,
     ) -> Result<(), Refused> {
         let may = match may {
-            Approvals::Off => return no("Answering this is off here: do it in Wraithgrid."),
+            Approvals::Off => return no(t!("Answering this is off here: do it in Wraithgrid.")),
             Approvals::Files => WebApprovals::Files,
             Approvals::All => WebApprovals::All,
         };
@@ -506,10 +513,10 @@ impl Desk for Ui {
                     may,
                     wraithgrid_usage::now_ms(),
                 )
-                .map_err(|e| Refused::No(e.replace("from the web", "from here")))?;
+                .map_err(|e| Refused::No(e.replace(t!("from the web"), t!("from here"))))?;
                 match v.web_approve(&req, decision, cx) {
                     true => Ok(()),
-                    false => no("That request isn\u{2019}t waiting any more."),
+                    false => no(t!("That request isn\u{2019}t waiting any more.")),
                 }
             })
         })

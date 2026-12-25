@@ -7,6 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::config::Config;
 use wraithgrid_core::memory::ProjectMemory;
+use wraithgrid_i18n::t;
 
 use super::{add_row, field, grow, workspace};
 use crate::page::{btn, icon_btn, line, pal, tight_head, z, Btn, Tight};
@@ -75,7 +76,7 @@ impl MemorySection {
             .unwrap_or_default();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Tests run with `cargo test --workspace` in app-rs")
+                .placeholder(t!("Tests run with `cargo test --workspace` in app-rs"))
                 .default_value(text)
         });
         cx.subscribe(&input, |this, _, e: &InputEvent, cx| match e {
@@ -134,9 +135,9 @@ impl MemorySection {
             )))
             .role(Role::Group)
             .aria_label(if e.index.is_some() {
-                "Edit note"
+                t!("Edit note")
             } else {
-                "New note"
+                t!("New note")
             })
             .px(z(10.))
             .py(z(10.))
@@ -155,7 +156,7 @@ impl MemorySection {
             }))
             .child(grow(1.).child(field(&e.input, false, self.error.is_some(), cx)))
             .child(
-                btn("pm-cancel", "Cancel", None, Btn::Ghost, false, true, cx).on_click(
+                btn("pm-cancel", t!("Cancel"), None, Btn::Ghost, false, true, cx).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.editing = None;
                         this.error = None;
@@ -164,7 +165,7 @@ impl MemorySection {
                 ),
             )
             .child(
-                btn("pm-save", "Save", None, Btn::Plain, false, ok, cx).when(ok, |d| {
+                btn("pm-save", t!("Save"), None, Btn::Plain, false, ok, cx).when(ok, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
                 }),
             )
@@ -215,7 +216,7 @@ impl Render for MemorySection {
                     .child(
                         icon_btn(
                             SharedString::from(format!("pm-edit-btn-{i}")),
-                            "Edit note",
+                            t!("Edit note"),
                             "Rename",
                             cx,
                         )
@@ -226,7 +227,7 @@ impl Render for MemorySection {
                     .child(
                         icon_btn(
                             SharedString::from(format!("pm-del-{i}")),
-                            "Delete note",
+                            t!("Delete note"),
                             "Trash",
                             cx,
                         )
@@ -241,20 +242,20 @@ impl Render for MemorySection {
             .filter(|e| e.index.is_none())
             .map(|e| self.form(e, cx));
         let add = (self.editing.is_none()).then(|| {
-            add_row("pm-add", "Add a note", cx)
+            add_row("pm-add", t!("Add a note"), cx)
                 .on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx)))
         });
-        let note = format!(
-            "{} \u{b7} new chats in this folder start with these",
-            self.memory.size_label()
+        let note = t!(
+            "{size_label} \u{b7} new chats in this folder start with these",
+            size_label = self.memory.size_label()
         );
         div()
             .id("pm")
             .role(Role::Group)
-            .aria_label("Memory")
+            .aria_label(t!("Memory"))
             .flex()
             .flex_col()
-            .child(tight_head("Memory", Some(note), None, self.tight.get(), cx))
+            .child(tight_head(t!("Memory"), Some(note), None, self.tight.get(), cx))
             .child(
                 div()
                     .flex()
@@ -281,7 +282,7 @@ impl Render for MemorySection {
                     .line_height(relative(1.5))
                     .text_color(p.fa)
                     .child(
-                        "Kept on this computer, sent only to the chat's own CLI. Add notes here, with Remember under an answer, /remember, or the chat menu's Save what this chat learned.",
+                        t!("Kept on this computer, sent only to the chat's own CLI. Add notes here, with Remember under an answer, /remember, or the chat menu's Save what this chat learned."),
                     ),
             )
     }

@@ -184,7 +184,10 @@ fn get(fetch: &FetchFn, url: &str, max: usize) -> Result<Vec<u8>, String> {
     })
     .map_err(|_| "GitHub could not be reached. Check your connection.".to_string())?;
     if r.status != 200 {
-        return Err(format!("The catalog can’t be read: GitHub answered with {}.", r.status));
+        return Err(format!(
+            "The catalog can’t be read: GitHub answered with {}.",
+            r.status
+        ));
     }
     if r.body.len() > max {
         return Err("A file is larger than it may be.".into());

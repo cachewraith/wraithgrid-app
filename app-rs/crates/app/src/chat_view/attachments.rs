@@ -7,6 +7,7 @@
 use crate::tokens::cpx;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use wraithgrid_i18n::{t, tn};
 
 use futures::future::Shared;
 use gpui_kit::component::ActiveTheme as _;
@@ -28,9 +29,11 @@ pub(super) struct AttachState {
 
 /// "You can attach up to 20 images or files — 3 were left out".
 pub fn left_out_note(n: usize) -> String {
-    format!(
-        "You can attach up to {CHAT_ATTACH_MAX} images or files \u{2014} {n} {} left out",
-        if n == 1 { "was" } else { "were" }
+    tn!(
+        n,
+        "You can attach up to {max} images or files \u{2014} {n} was left out",
+        "You can attach up to {max} images or files \u{2014} {n} were left out",
+        max = CHAT_ATTACH_MAX
     )
 }
 
@@ -114,7 +117,7 @@ pub fn remember_dir(views_dir: &Path, workspace: &str, dir: &Path) {
 async fn portal_pick(dir: Option<PathBuf>) -> Option<Option<Vec<PathBuf>>> {
     use ashpd::desktop::file_chooser::OpenFileRequest;
     let req = OpenFileRequest::default()
-        .title("Attach files")
+        .title(t!("Attach files"))
         .modal(true)
         .multiple(true)
         .directory(false)
@@ -203,7 +206,7 @@ impl ChatView {
             .border_color(crate::theme::faint(cx))
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme.foreground)
-            .child("Drop to attach")
+            .child(t!("Drop to attach"))
             .opacity(0.)
             .drag_over::<ExternalPaths>(|d, _, _, _| d.opacity(1.))
             .into_any_element()
@@ -298,7 +301,7 @@ impl ChatView {
                     }
                 }
                 if failed {
-                    this.error = Some("That image is too big to send.".into());
+                    this.error = Some(t!("That image is too big to send.").into());
                 }
                 cx.notify();
             });

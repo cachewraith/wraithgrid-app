@@ -2,6 +2,7 @@
 
 use gpui_kit::*;
 use wraithgrid_core::host::chats::Running;
+use wraithgrid_i18n::t;
 
 use super::Shell;
 
@@ -18,7 +19,7 @@ fn unseen(r: &Running, shown: impl Fn(&str) -> bool) -> usize {
 /// A chat (`own`) and its side chat, as the close dialog names them.
 fn tied_names(name: &str, (own, side): (bool, bool)) -> Vec<String> {
     let own = own.then(|| format!("“{name}”"));
-    let side = side.then(|| format!("the side chat of “{name}”"));
+    let side = side.then(|| t!("the side chat of “{name}”", name = name));
     own.into_iter().chain(side).collect()
 }
 
@@ -88,8 +89,8 @@ impl Shell {
                         wraithgrid_schedule::runs_that_went_on(&jobs, |p| running.has_chat(p));
                     this.live_runs.write().extend(went_on);
                     if host.is_older() {
-                        let title = "The background host is from an older version".into();
-                        let how = "To update it, stop all agents and quit.".into();
+                        let title = t!("The background host is from an older version").into();
+                        let how = t!("To update it, stop all agents and quit.").into();
                         this.show_toast(OLDER_NOTE, title, how, cx);
                     }
                     for c in running.chats.into_iter().filter(|c| !c.ending) {

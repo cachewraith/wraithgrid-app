@@ -6,6 +6,7 @@ use crate::tokens::cpx;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::config::Pane;
+use wraithgrid_i18n::t;
 
 use super::icons::{glyph, small, z, Glyph};
 use super::sidebar::pal;
@@ -22,10 +23,20 @@ fn exit_headline(command: &str, ended: &str) -> (String, Option<String>) {
         .strip_prefix("Stopped by signal ")
         .map(|r| r.trim_end_matches('.'));
     match (code, signal) {
-        (Some(c), _) => (format!("{command} exited with code {c}"), None),
-        (_, Some(s)) => (format!("{command} was stopped by signal {s}"), None),
+        (Some(c), _) => (
+            t!("{command} exited with code {c}", command = command, c = c),
+            None,
+        ),
+        (_, Some(s)) => (
+            t!(
+                "{command} was stopped by signal {s}",
+                command = command,
+                s = s
+            ),
+            None,
+        ),
         _ => (
-            format!("{command} could not start"),
+            t!("{command} could not start", command = command),
             Some(ended.to_string()),
         ),
     }
@@ -89,18 +100,15 @@ impl Shell {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.warn)
                                 .child(if started {
-                                    "Finish signing in in your browser".to_string()
+                                    t!("Finish signing in in your browser").to_string()
                                 } else {
-                                    format!("{} is not signed in yet", account.name)
+                                    t!("{name} is not signed in yet", name = account.name)
                                 }),
                         )
                         .child(if started {
-                            "This pane picks up the session when you are done. Other panes are not affected.".to_string()
+                            t!("This pane picks up the session when you are done. Other panes are not affected.").to_string()
                         } else {
-                            format!(
-                                "Run /login in this pane. Sign-in finishes in your browser and stays in {}.",
-                                account.config_dir
-                            )
+                            t!("Run /login in this pane. Sign-in finishes in your browser and stays in {config_dir}.", config_dir = account.config_dir)
                         }),
                 )
                 .child(
@@ -117,9 +125,9 @@ impl Shell {
                                     BtnKind::Primary,
                                     &p,
                                 )
-                                .a11y_button("Run /login")
+                                .a11y_button(t!("Run /login"))
                                 .tab_ring(p.acct)
-                                .child("Run /login")
+                                .child(t!("Run /login"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.host_for(&run).write(&run, "/login\r");
                                     this.login_started.insert(run.clone());
@@ -135,9 +143,9 @@ impl Shell {
                                 BtnKind::Ghost,
                                 &p,
                             )
-                            .a11y_button("Mark as signed in")
+                            .a11y_button(t!("Mark as signed in"))
                             .tab_ring(p.acct)
-                            .child("Mark as signed in")
+                            .child(t!("Mark as signed in"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let id = mark.clone();
                                 this.update(cx, |c| {
@@ -150,7 +158,7 @@ impl Shell {
                         .child(
                             div()
                                 .id(SharedString::from(format!("hide-login-{}", pane.id)))
-                                .a11y_button("Hide banner")
+                                .a11y_button(t!("Hide banner"))
                                 .tab_ring(p.acct)
                                 .size(z(30.))
                                 .flex()
@@ -242,11 +250,11 @@ impl Shell {
                         BtnKind::Primary,
                         &p,
                     )
-                    .a11y_button("Restart")
+                    .a11y_button(t!("Restart"))
                     .tab_ring(p.acct)
                     .flex_none()
                     .child(glyph(Glyph::Restart, 16., cx_fg(cx), p.acc))
-                    .child("Restart")
+                    .child(t!("Restart"))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.restart_pane(restart.clone(), cx)),
                     ),

@@ -13,6 +13,7 @@ use wraithgrid_core::layout::{
     build_preset, detect_preset, open_tab, pane_ids, show_tab, shown_layout, tab_ids, Preset,
 };
 use wraithgrid_core::types::ShortcutId;
+use wraithgrid_i18n::{t, tn};
 
 use super::icons::{glyph, small, z, Glyph};
 use super::menu::MenuItem;
@@ -162,16 +163,16 @@ impl Shell {
         };
         // Settings names its own screens (Accounts, MCP servers, Mods).
         let settings_title =
-            (self.settings_view.as_ref()).map_or("Settings", |v| v.read(cx).title());
+            (self.settings_view.as_ref()).map_or(t!("Settings"), |v| v.read(cx).title());
         let screen = [
             (self.settings_view.is_some(), settings_title),
-            (self.accounts_view.is_some(), "Accounts"),
-            (self.mods_view.is_some(), "Claude mods"),
+            (self.accounts_view.is_some(), t!("Accounts")),
+            (self.mods_view.is_some(), t!("Claude mods")),
             // These say their name on the page.
             (self.usage_view.is_some(), ""),
             (self.scheduled_view.is_some(), ""),
             (self.running.view.is_some(), ""),
-            (self.race_view.is_some(), "Race"),
+            (self.race_view.is_some(), t!("Race")),
         ]
         .into_iter()
         .find_map(|(on, t)| on.then_some(t));
@@ -179,7 +180,7 @@ impl Shell {
             left.push(
                 div()
                     .id("top-back")
-                    .a11y_button(format!("Back to {}", ws.name))
+                    .a11y_button(t!("Back to {name}", name = ws.name))
                     .tab_ring(p.acct)
                     .occlude()
                     .h(z(34.))
@@ -207,9 +208,9 @@ impl Shell {
             if !ws.panes.is_empty() {
                 right.push(
                     super::ui_btn("top-open-chats", super::BtnKind::Plain, &p)
-                        .a11y_button(format!("Open chats ({})", ws.panes.len()))
+                        .a11y_button(t!("Open chats ({panes})", panes = ws.panes.len()))
                         .tab_ring(p.acct)
-                        .child("Open chats")
+                        .child(t!("Open chats"))
                         .child(
                             div()
                                 .min_w(z(18.))
@@ -239,9 +240,9 @@ impl Shell {
                     .text_size(z(13.))
                     .text_color(p.fa)
                     .child(if empty {
-                        "No chats yet".to_string()
+                        t!("No chats yet").to_string()
                     } else {
-                        format!("{n} {}", if n == 1 { "chat" } else { "chats" })
+                        tn!(n, "{n} chat", "{n} chats")
                     })
                     .into_any_element()
             }));
@@ -283,7 +284,7 @@ impl Shell {
         let id = ws_id.to_string();
         div()
             .id("top-project")
-            .a11y_button(format!("{name} project page"))
+            .a11y_button(t!("{name} project page", name = name))
             .tab_ring(p.acct)
             .occlude()
             .flex_none()
@@ -298,7 +299,8 @@ impl Shell {
             .cursor_pointer()
             .child(crate::motion::glow(None, p.hover, crate::tokens::r2()))
             .tooltip(|window, cx| {
-                crate::tooltip::tip("Project overview: open chats and history").build(window, cx)
+                crate::tooltip::tip(t!("Project overview: open chats and history"))
+                    .build(window, cx)
             })
             .child(glyph(Glyph::Back, 16., p.fa, p.bg))
             .child(
@@ -335,7 +337,7 @@ impl Shell {
         Some(
             div()
                 .id("top-hidden")
-                .a11y_button(format!("Open {hidden} hidden chats as tabs"))
+                .a11y_button(t!("Open {hidden} hidden chats as tabs", hidden = hidden))
                 .tab_ring(p.acct)
                 .occlude()
                 .flex_none()
@@ -351,8 +353,10 @@ impl Shell {
                 .text_color(p.mu)
                 .cursor_pointer()
                 .hover(|s| s.text_color(p.tx).border_color(p.acc))
-                .tooltip(|window, cx| crate::tooltip::tip("Open them as tabs").build(window, cx))
-                .child(format!("+{hidden} hidden"))
+                .tooltip(|window, cx| {
+                    crate::tooltip::tip(t!("Open them as tabs")).build(window, cx)
+                })
+                .child(t!("+{n} hidden", n = hidden))
                 .on_click(cx.listener(|this, _, _, cx| this.show_all_panes(cx)))
                 .into_any_element(),
         )
@@ -407,7 +411,10 @@ impl Shell {
                 ))
                 .on_click(cx.listener(move |this, _, _, cx| this.apply_preset(pr, cx)))
         });
-        let tip = format!("Zoom focused pane ({})", self.hint(ShortcutId::ToggleZoom));
+        let tip = t!(
+            "Zoom focused pane ({togglezoom})",
+            togglezoom = self.hint(ShortcutId::ToggleZoom)
+        );
         // `.top .seg` (refresh.css): one soft fill holds the group; the current preset is a
         // slightly brighter thumb.
         div()
@@ -457,7 +464,7 @@ impl Shell {
         let bounds = self.more_bounds.clone();
         div()
             .id(id)
-            .a11y_button("More")
+            .a11y_button(t!("More"))
             .tab_ring(p.acct)
             .occlude()
             .flex_none()
@@ -473,7 +480,7 @@ impl Shell {
                 p.tx.opacity(0.105),
                 crate::tokens::r2(),
             ))
-            .tooltip(|window, cx| crate::tooltip::tip("More").build(window, cx))
+            .tooltip(|window, cx| crate::tooltip::tip(t!("More")).build(window, cx))
             .child(bounds_probe(self.more_bounds.clone()))
             .child(glyph(Glyph::More, 16., p.mu, p.bg))
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
@@ -501,22 +508,22 @@ impl Shell {
     ) -> Vec<MenuItem<A>> {
         let p = pal(cx);
         vec![
-            MenuItem::new("Send feedback", wrap(UtilAct::Feedback)).icon(small(
+            MenuItem::new(t!("Send feedback"), wrap(UtilAct::Feedback)).icon(small(
                 Glyph::Feedback,
                 p.mu,
                 p.panel,
             )),
-            MenuItem::new("Keyboard shortcuts", wrap(UtilAct::Shortcuts))
+            MenuItem::new(t!("Keyboard shortcuts"), wrap(UtilAct::Shortcuts))
                 .icon(small(Glyph::Keyboard, p.mu, p.panel))
                 .kbd(self.hint(ShortcutId::Shortcuts)),
-            MenuItem::new("Claude mods", wrap(UtilAct::Mods)).icon(small(
+            MenuItem::new(t!("Claude mods"), wrap(UtilAct::Mods)).icon(small(
                 Glyph::Mods,
                 p.mu,
                 p.panel,
             )),
-            MenuItem::new("MCP servers", wrap(UtilAct::Mcp))
+            MenuItem::new(t!("MCP servers"), wrap(UtilAct::Mcp))
                 .icon(crate::icons::named("Server", z(14.), p.mu).unwrap_or_else(svg)),
-            MenuItem::new("Settings", wrap(UtilAct::Settings)).icon(small(
+            MenuItem::new(t!("Settings"), wrap(UtilAct::Settings)).icon(small(
                 Glyph::Settings,
                 p.mu,
                 p.panel,
@@ -605,17 +612,22 @@ impl Shell {
                     .filter(|_| n)
                     .map_or(String::new(), |a| format!("{}: ", a.name));
                 let whose = match (n, limit.as_ref().is_some_and(|(_, f)| *f)) {
-                    (false, _) => "",
-                    (true, true) => " (the focused chat’s account)",
-                    (true, false) => " (the account new chats use)",
+                    (false, _) => String::new(),
+                    (true, true) => format!(" {}", t!("(the focused chat’s account)")),
+                    (true, false) => format!(" {}", t!("(the account new chats use)")),
                 };
-                format!("Usage: {who}{pct}% of the current session limit{whose}")
+                t!(
+                    "Usage: {who}{pct}% of the current session limit{whose}",
+                    who = who,
+                    pct = pct,
+                    whose = whose
+                )
             }
-            (true, Some(a), None) => format!(
-                "Usage: no limits from {} yet (they show after its first chat turn)",
-                a.name
+            (true, Some(a), None) => t!(
+                "Usage: no limits from {name} yet (they show after its first chat turn)",
+                name = a.name
             ),
-            _ => "Usage".into(),
+            _ => t!("Usage").into(),
         };
         let on = self.usage_view.is_some();
         let tip = label.clone();
@@ -657,7 +669,7 @@ impl Shell {
                     )
                     .child("·")
                     .child(pct.map_or("–".into(), |p| format!("{p}%"))),
-                _ => d.child(pct.map_or("Usage".into(), |p| format!("{p}%"))),
+                _ => d.child(pct.map_or(t!("Usage").into(), |p| format!("{p}%"))),
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 if on {
@@ -678,7 +690,7 @@ impl Shell {
         let items = self.utility_items(|a| a, cx);
         let card = self.menu_card(
             "util-menu",
-            "More",
+            t!("More"),
             items,
             Some(260.),
             |this, act, window, cx| this.run_util(act, window, cx),

@@ -4,6 +4,7 @@
 //! (`CloudDevices.tsx`) lists the account's computers; another one can be signed out from here.
 
 use std::collections::HashMap;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -73,13 +74,13 @@ fn seen(iso: &str, now: i64) -> String {
     };
     let s = ((now - then.timestamp_millis()) / 1000).max(0);
     let ago = match s {
-        0..=59 => return "seen just now".into(),
+        0..=59 => return t!("seen just now").into(),
         60..=3599 => format!("{}m", s / 60),
         3600..=86_399 => format!("{}h", s / 3600),
         86_400..=604_799 => format!("{}d", s / 86_400),
         _ => format!("{}w", s / 604_800),
     };
-    format!("seen {ago} ago")
+    t!("seen {ago} ago", ago = ago)
 }
 
 /// The line under a device's name: its system, app version and last sign of life.
@@ -122,9 +123,9 @@ impl SettingsView {
                 .child(text)
         };
         let mut rows: Vec<AnyElement> = vec![
-            set_row("Plan", None, false, false, value(user.plan_line()), cx),
+            set_row(t!("Plan"), None, false, false, value(user.plan_line()), cx),
             set_row(
-                "Signs in with",
+                t!("Signs in with"),
                 None,
                 false,
                 false,
@@ -134,15 +135,15 @@ impl SettingsView {
         ];
         if user.has_password() {
             rows.push(match self.profile.password.as_ref() {
-                Some((form, _)) => set_row("Password", None, false, true, form.clone(), cx),
+                Some((form, _)) => set_row(t!("Password"), None, false, true, form.clone(), cx),
                 None => set_row(
-                    "Password",
+                    t!("Password"),
                     self.profile
                         .done
-                        .then(|| "Changed. Your other computers were signed out.".into()),
+                        .then(|| t!("Changed. Your other computers were signed out.").into()),
                     false,
                     false,
-                    small_button("change-password", "Change password", true, cx).on_click(
+                    small_button("change-password", t!("Change password"), true, cx).on_click(
                         cx.listener(|this, _, window, cx| this.open_password(window, cx)),
                     ),
                     cx,
@@ -151,11 +152,11 @@ impl SettingsView {
         }
         rows.push(self.devices_row(cx));
         rows.push(set_row(
-            "Sign out",
-            Some("Agent accounts on this computer keep their own logins.".into()),
+            t!("Sign out"),
+            Some(t!("Agent accounts on this computer keep their own logins.").into()),
             false,
             false,
-            small_button("sign-out", "Sign out", true, cx).on_click(cx.listener(
+            small_button("sign-out", t!("Sign out"), true, cx).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.flush(cx);
                     cx.emit(SettingsEvent::Open(SettingsLink::SignOut))
@@ -196,7 +197,7 @@ impl SettingsView {
                             ),
                     )
                     .child(
-                        small_button("edit-profile", "Edit profile", true, cx).on_click(
+                        small_button("edit-profile", t!("Edit profile"), true, cx).on_click(
                             cx.listener(|_, _, _, cx| {
                                 cx.emit(SettingsEvent::Open(SettingsLink::EditProfile))
                             }),
@@ -238,9 +239,9 @@ impl SettingsView {
         let d = &self.profile.devices;
         let desc = match (&d.error, &d.list) {
             (Some(_), _) => None,
-            (None, None) => Some("Loading…"),
-            (None, Some((l, _))) if !l.is_empty() => Some("Computers using this account."),
-            (None, Some(_)) => Some("No computers are signed in."),
+            (None, None) => Some(t!("Loading…")),
+            (None, Some((l, _))) if !l.is_empty() => Some(t!("Computers using this account.")),
+            (None, Some(_)) => Some(t!("No computers are signed in.")),
         };
         let control = if let Some(error) = d.error.clone() {
             // `.dev-err`: the error, Retry at the right.
@@ -252,7 +253,7 @@ impl SettingsView {
                 .gap(z(12.))
                 .child(err_line("devices-error", error, cx))
                 .child(
-                    small_button("devices-retry", "Retry", true, cx).on_click(cx.listener(
+                    small_button("devices-retry", t!("Retry"), true, cx).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.profile.devices.error = None;
                             this.load_devices(cx);
@@ -268,7 +269,7 @@ impl SettingsView {
             div()
                 .id("devices")
                 .role(Role::List)
-                .aria_label("Signed-in devices")
+                .aria_label(t!("Signed-in devices"))
                 .w_full()
                 .flex()
                 .flex_col()
@@ -278,7 +279,7 @@ impl SettingsView {
             div().into_any_element()
         };
         set_row(
-            "Signed-in devices",
+            t!("Signed-in devices"),
             desc.map(Into::into),
             false,
             true,
@@ -297,7 +298,7 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let id = dev.id.clone();
         let line = if asking {
-            "Sign it out? Wraithgrid there asks to sign in again.".to_string()
+            t!("Sign it out? Wraithgrid there asks to sign in again.").to_string()
         } else {
             device_line(dev, now)
         };
@@ -305,7 +306,7 @@ impl SettingsView {
             None
         } else if asking {
             let (cancel_id, confirm_id) = (id.clone(), id.clone());
-            let cancel = ghost_button(format!("dev-cancel-{id}"), "Cancel", cx)
+            let cancel = ghost_button(format!("dev-cancel-{id}"), t!("Cancel"), cx)
                 .when(busy, |b| b.opacity(0.45))
                 .when(!busy, |b| {
                     b.on_click(cx.listener(move |this, _, _, cx| {
@@ -318,14 +319,14 @@ impl SettingsView {
             // `.btn.dng`.
             let confirm = crate::page::btn(
                 SharedString::from(format!("dev-confirm-{id}")),
-                "Sign out",
+                t!("Sign out"),
                 None,
                 crate::page::Btn::Danger,
                 true,
                 !busy,
                 cx,
             )
-            .a11y_button(format!("Confirm sign out of {}", dev.name))
+            .a11y_button(t!("Confirm sign out of {name}", name = dev.name))
             .when(!busy, |b| {
                 b.on_click(
                     cx.listener(move |this, _, _, cx| this.sign_out_device(confirm_id.clone(), cx)),
@@ -343,8 +344,8 @@ impl SettingsView {
             )
         } else {
             Some(
-                small_button(format!("dev-sign-out-{id}"), "Sign out", true, cx)
-                    .aria_label(format!("Sign out {}", dev.name))
+                small_button(format!("dev-sign-out-{id}"), t!("Sign out"), true, cx)
+                    .aria_label(t!("Sign out {name}", name = dev.name))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let d = &mut this.profile.devices;
                         d.asking = Some(id.clone());
@@ -380,7 +381,7 @@ impl SettingsView {
                                 t.child(
                                     div()
                                         .text_color(theme.muted_foreground)
-                                        .child("\u{a0}· This computer"),
+                                        .child(format!("\u{a0}{}", t!("· This computer"))),
                                 )
                             }),
                     )
@@ -408,7 +409,7 @@ impl SettingsView {
         let task = cx.background_spawn(async move {
             let token = cloud
                 .token()
-                .ok_or_else(|| "Sign in to Wraithgrid first.".to_string())?;
+                .ok_or_else(|| t!("Sign in to Wraithgrid first.").to_string())?;
             cloud
                 .client
                 .devices(&token)
@@ -448,7 +449,7 @@ impl SettingsView {
         let task = cx.background_spawn(async move {
             let token = cloud
                 .token()
-                .ok_or_else(|| "Sign in to Wraithgrid first.".to_string())?;
+                .ok_or_else(|| t!("Sign in to Wraithgrid first.").to_string())?;
             cloud
                 .client
                 .revoke_device(&token, &target)

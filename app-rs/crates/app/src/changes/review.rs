@@ -8,6 +8,7 @@ use crate::tokens::cpx;
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::{mark, t, tr};
 
 use wraithgrid_git::{gh_cli, CheckState, GhComment, GhState, GitCli, PrLookup, PrState, PrView};
 
@@ -23,37 +24,31 @@ pub fn gh() -> GitCli {
 pub fn gh_note(gh: GhState, issues: bool) -> Option<String> {
     match gh {
         GhState::Ready => None,
-        GhState::Missing => Some(format!(
-            "gh isn\u{2019}t installed, so {} can\u{2019}t be read here.",
-            if issues { "issues" } else { "the pull request" }
-        )),
+        GhState::Missing => Some(t!("gh isn\u{2019}t installed, so {issues} can\u{2019}t be read here.", issues = if issues { t!("issues") } else { t!("the pull request") })),
         GhState::SignedOut => Some(
-            "gh isn\u{2019}t signed in (gh auth status failed). Run gh auth login in a terminal."
+            t!("gh isn\u{2019}t signed in (gh auth status failed). Run gh auth login in a terminal.")
                 .into(),
         ),
-        GhState::NotGithub => Some(format!(
-            "This repository\u{2019}s remote isn\u{2019}t on GitHub, so there are no {} to read.",
-            if issues { "issues" } else { "pull requests" }
-        )),
+        GhState::NotGithub => Some(t!("This repository\u{2019}s remote isn\u{2019}t on GitHub, so there are no {issues} to read.", issues = if issues { t!("issues") } else { t!("pull requests") })),
     }
 }
 
 fn pr_state_label(s: PrState) -> &'static str {
     match s {
-        PrState::Open => "Open",
-        PrState::Draft => "Draft",
-        PrState::Merged => "Merged",
-        PrState::Closed => "Closed",
+        PrState::Open => t!("Open"),
+        PrState::Draft => t!("Draft"),
+        PrState::Merged => t!("Merged"),
+        PrState::Closed => t!("Closed"),
     }
 }
 
 fn check_label(s: CheckState) -> &'static str {
     match s {
-        CheckState::Pass => "Passed",
-        CheckState::Fail => "Failed",
-        CheckState::Pending => "Running",
-        CheckState::Skipped => "Skipped",
-        CheckState::Neutral => "Neutral",
+        CheckState::Pass => t!("Passed"),
+        CheckState::Fail => t!("Failed"),
+        CheckState::Pending => t!("Running"),
+        CheckState::Skipped => t!("Skipped"),
+        CheckState::Neutral => t!("Neutral"),
     }
 }
 
@@ -70,16 +65,16 @@ pub fn state_words(s: &str) -> String {
 /// "2 failed · 1 running · 5 passed": failures first, then what still runs (`checkSummary`).
 pub fn check_summary(states: &[CheckState]) -> String {
     [
-        (CheckState::Fail, "failed"),
-        (CheckState::Pending, "running"),
-        (CheckState::Pass, "passed"),
-        (CheckState::Skipped, "skipped"),
-        (CheckState::Neutral, "neutral"),
+        (CheckState::Fail, mark!("failed")),
+        (CheckState::Pending, mark!("running")),
+        (CheckState::Pass, mark!("passed")),
+        (CheckState::Skipped, mark!("skipped")),
+        (CheckState::Neutral, mark!("neutral")),
     ]
     .iter()
     .filter_map(|(s, w)| {
         let n = states.iter().filter(|x| *x == s).count();
-        (n > 0).then(|| format!("{n} {w}"))
+        (n > 0).then(|| format!("{n} {}", tr(w)))
     })
     .collect::<Vec<_>>()
     .join(" \u{b7} ")
@@ -246,7 +241,7 @@ impl ChangesPanel {
                 .into_any_element()
         };
         let Some(r) = self.review.pr.as_ref().and_then(|l| l.value.as_ref()) else {
-            return page("Asking GitHub\u{2026}".into());
+            return page(t!("Asking GitHub\u{2026}").into());
         };
         let lookup = match r {
             Err(e) => return page(e.clone()),
@@ -256,9 +251,9 @@ impl ChangesPanel {
             return page(note);
         }
         let Some(pr) = lookup.pr else {
-            return page(format!(
-                "No pull request for {} yet. Pull request below makes one.",
-                self.status.branch.as_deref().unwrap_or("this branch")
+            return page(t!(
+                "No pull request for {branch} yet. Pull request below makes one.",
+                branch = self.status.branch.as_deref().unwrap_or(t!("this branch"))
             ));
         };
         let content = self.pull_request(&pr, p, cx);
@@ -272,7 +267,7 @@ impl ChangesPanel {
         let url = url.to_string();
         let tip = SharedString::from(url.clone());
         Some(
-            ui::btn(id, "Open on GitHub", Btn::Plain, true, p)
+            ui::btn(id, t!("Open on GitHub"), Btn::Plain, true, p)
                 .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .on_click(move |_, _, cx| cx.open_url(&url)),
         )
@@ -287,7 +282,7 @@ impl ChangesPanel {
             PrState::Closed => p.err,
         };
         let desc = if pr.body.trim().is_empty() {
-            ui::hint("No description.", false, p).into_any_element()
+            ui::hint(t!("No description."), false, p).into_any_element()
         } else {
             self.md(&pr.body, cx).into_any_element()
         };
@@ -339,7 +334,7 @@ impl ChangesPanel {
                         d.child(
                             ui::btn(
                                 SharedString::from(format!("gr-check-{i}")),
-                                "Details",
+                                t!("Details"),
                                 Btn::Ghost,
                                 true,
                                 p,
@@ -352,7 +347,7 @@ impl ChangesPanel {
                         )
                     })
             });
-            section("Checks", pr.checks.len(), p)
+            section(t!("Checks"), pr.checks.len(), p)
                 .child(ui::hint(check_summary(&states), false, p))
                 .child(fix)
                 .child(div().flex().flex_col().children(rows))
@@ -395,7 +390,7 @@ impl ChangesPanel {
             .collect();
         let comments = self.comments(&pr.comments, now, p, cx);
         let threads = self.threads_section(p, cx);
-        let refresh = ui::icon_btn("gr-refresh", "Restart", "Refresh", true, p).on_click(
+        let refresh = ui::icon_btn("gr-refresh", "Restart", t!("Refresh"), true, p).on_click(
             cx.listener(|this, _, _, cx| {
                 this.review.pr_nonce += 1;
                 this.ensure_review(cx);
@@ -435,12 +430,20 @@ impl ChangesPanel {
                     .text_size(z(12.))
                     .text_color(p.mu)
                     .tooltip({
-                        let tip = SharedString::from(format!("{} into {}", pr.head, pr.base));
+                        let tip = SharedString::from(t!(
+                            "{head} into {base}",
+                            head = pr.head,
+                            base = pr.base
+                        ));
                         move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx)
                     })
                     .child(format!("{} \u{2190} {}", pr.base, pr.head))
                     .when(pr.mergeable.as_deref() == Some("conflicting"), |d| {
-                        d.child(div().text_color(p.warn).child(" \u{b7} has conflicts"))
+                        d.child(
+                            div()
+                                .text_color(p.warn)
+                                .child(format!(" {}", t!("\u{b7} has conflicts"))),
+                        )
                     }),
             )
             .child(
@@ -454,14 +457,14 @@ impl ChangesPanel {
                     .child(refresh),
             )
             .children(self.merge_section(p, cx))
-            .child(section("Description", 0, p).child(desc))
+            .child(section(t!("Description"), 0, p).child(desc))
             .child(checks.unwrap_or_else(|| {
-                let none = ui::hint("No checks on this pull request.", false, p);
-                section("Checks", 0, p).child(none)
+                let none = ui::hint(t!("No checks on this pull request."), false, p);
+                section(t!("Checks"), 0, p).child(none)
             }))
             .children(threads)
             .child(
-                section("Reviews", pr.reviews.len(), p)
+                section(t!("Reviews"), pr.reviews.len(), p)
                     .child(
                         div()
                             .mb(z(6.))
@@ -471,12 +474,12 @@ impl ChangesPanel {
                                 pr.review_decision
                                     .as_deref()
                                     .map(state_words)
-                                    .unwrap_or_else(|| "No review decision".into()),
+                                    .unwrap_or_else(|| t!("No review decision").into()),
                             ),
                     )
                     .children(reviews),
             )
-            .child(section("Comments", pr.comments.len(), p).child(comments))
+            .child(section(t!("Comments"), pr.comments.len(), p).child(comments))
     }
 
     /// "ann · 3h" over each comment's markdown, or "No comments."
@@ -488,7 +491,7 @@ impl ChangesPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if list.is_empty() {
-            return ui::hint("No comments.", false, p).into_any_element();
+            return ui::hint(t!("No comments."), false, p).into_any_element();
         }
         let items: Vec<AnyElement> = list
             .iter()
@@ -581,7 +584,7 @@ pub(super) fn meta_line(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.mu)
                 .child(if author.is_empty() {
-                    "someone".to_string()
+                    t!("someone").to_string()
                 } else {
                     author.to_string()
                 }),

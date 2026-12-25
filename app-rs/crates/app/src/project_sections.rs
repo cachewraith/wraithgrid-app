@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -40,7 +41,7 @@ const ACTION_COMMAND_MAX: usize = 2000;
 const PORT_BASE_MAX: i64 = 65000;
 /// A project's folders looked in for CLI sessions: its own, its worktrees', its chats'.
 const FOLDERS_MAX: usize = 32;
-const REMOTE: &str = "Only on this computer for now";
+const REMOTE: &str = mark!("Only on this computer for now");
 
 /// What the sections ask of the window.
 pub enum SectionEvent {
@@ -129,7 +130,7 @@ impl ActionsSection {
     fn edit(&mut self, a: ProjectAction, new: bool, window: &mut Window, cx: &mut Context<Self>) {
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Dev server")
+                .placeholder(t!("Dev server"))
                 .default_value(a.name.clone())
         });
         let command = cx.new(|cx| {
@@ -180,7 +181,11 @@ impl ActionsSection {
         div()
             .id(SharedString::from(format!("pa-edit-{}", f.id)))
             .role(Role::Group)
-            .aria_label(if f.new { "New action" } else { "Edit action" })
+            .aria_label(if f.new {
+                t!("New action")
+            } else {
+                t!("Edit action")
+            })
             .px(z(10.))
             .pt(z(16.))
             .pb(z(18.))
@@ -203,14 +208,14 @@ impl ActionsSection {
                     .when(self.tight.get(), |d| d.flex_col())
                     .gap(z(16.))
                     .child(cell(0.6, self.tight.get()).child(labeled(
-                        "Name",
+                        t!("Name"),
                         None,
                         field(&f.name, false, false, cx),
                         cx,
                     )))
                     .child(cell(1.4, self.tight.get()).child(labeled(
-                        "Command",
-                        Some("runs in the project folder".into()),
+                        t!("Command"),
+                        Some(t!("runs in the project folder").into()),
                         field(&f.command, true, false, cx),
                         cx,
                     ))),
@@ -221,18 +226,17 @@ impl ActionsSection {
                     .gap(z(8.))
                     .when(!f.new, |d| {
                         d.child(
-                            btn("pa-del", "Delete", None, Btn::Ghost, false, true, cx).on_click(
-                                cx.listener(move |this, _, _, cx| {
+                            btn("pa-del", t!("Delete"), None, Btn::Ghost, false, true, cx)
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     this.form = None;
                                     cx.emit(SectionEvent::RemoveAction(ws.clone(), id.clone()));
                                     cx.notify();
-                                }),
-                            ),
+                                })),
                         )
                     })
                     .child(div().flex_1())
                     .child(
-                        btn("pa-cancel", "Cancel", None, Btn::Ghost, false, true, cx).on_click(
+                        btn("pa-cancel", t!("Cancel"), None, Btn::Ghost, false, true, cx).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.form = None;
                                 cx.notify();
@@ -240,7 +244,7 @@ impl ActionsSection {
                         ),
                     )
                     .child(
-                        btn("pa-save", "Save", None, Btn::Plain, false, ok, cx).when(ok, |d| {
+                        btn("pa-save", t!("Save"), None, Btn::Plain, false, ok, cx).when(ok, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
                         }),
                     ),
@@ -329,14 +333,14 @@ impl Render for ActionsSection {
                     .child(
                         btn(
                             SharedString::from(format!("pa-run-{}", a.id)),
-                            "Run",
+                            t!("Run"),
                             Some("Play"),
                             Btn::Ghost,
                             true,
                             true,
                             cx,
                         )
-                        .aria_label(format!("Run {}", a.name))
+                        .aria_label(t!("Run {name}", name = a.name))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SectionEvent::RunAction(run_ws.clone(), run_id.clone()))
                         })),
@@ -344,11 +348,11 @@ impl Render for ActionsSection {
                     .child(
                         icon_btn(
                             SharedString::from(format!("pa-edit-btn-{}", a.id)),
-                            format!("Edit {}", a.name),
+                            t!("Edit {name}", name = a.name),
                             "Rename",
                             cx,
                         )
-                        .tooltip(|window, cx| crate::tooltip::tip("Edit").build(window, cx))
+                        .tooltip(|window, cx| crate::tooltip::tip(t!("Edit")).build(window, cx))
                         .on_click(cx.listener(
                             move |this, _, window, cx| this.edit(edit.clone(), false, window, cx),
                         )),
@@ -365,7 +369,7 @@ impl Render for ActionsSection {
             .filter(|f| f.new)
             .map(|f| self.form_view(f, cx));
         let add = (new_form.is_none() && n < ACTIONS_MAX).then(|| {
-            add_row("pa-add", "Add action", cx).on_click(cx.listener(|this, _, window, cx| {
+            add_row("pa-add", t!("Add action"), cx).on_click(cx.listener(|this, _, window, cx| {
                 let a = ProjectAction {
                     id: new_id("act"),
                     name: String::new(),
@@ -376,17 +380,17 @@ impl Render for ActionsSection {
             }))
         });
         let note = if n > 0 {
-            format!("{n} saved · also in the top bar and search")
+            t!("{n} saved · also in the top bar and search", n = n)
         } else {
-            "Commands you run often, each in a new terminal in this folder".into()
+            t!("Commands you run often, each in a new terminal in this folder").into()
         };
         div()
             .id("pa")
             .role(Role::Group)
-            .aria_label("Actions")
+            .aria_label(t!("Actions"))
             .flex()
             .flex_col()
-            .child(tight_head("Actions", Some(note), None, tight, cx))
+            .child(tight_head(t!("Actions"), Some(note), None, tight, cx))
             .child(
                 div()
                     .flex()
@@ -447,13 +451,16 @@ pub fn worktree_next(
 /// The hint under the form.
 pub fn worktree_hint(bad: Option<&str>, port_ok: bool, port: i64) -> String {
     match bad {
-        Some(b) => format!("“{b}” can’t be copied: use a path inside the project."),
-        None if port_ok && port > 0 => format!(
-            "Worktree 1 runs on PORT {}, worktree 2 on {}… (Preview too). 0: no PORT.",
-            port + 1,
-            port + 2
+        Some(b) => t!(
+            "“{b}” can’t be copied: use a path inside the project.",
+            b = b
         ),
-        None => "No PORT is set.".into(),
+        None if port_ok && port > 0 => t!(
+            "Worktree 1 runs on PORT {port}, worktree 2 on {port2}… (Preview too). 0: no PORT.",
+            port = port + 1,
+            port2 = port + 2
+        ),
+        None => t!("No PORT is set.").into(),
     }
 }
 
@@ -584,14 +591,14 @@ impl Render for WorktreeSection {
         let typed = self.command.read(cx).value().trim().to_string();
         let then_note = if setup.command.is_none() && typed.is_empty() {
             if self.suggested.is_some() {
-                "suggested from the lockfile"
+                t!("suggested from the lockfile")
             } else {
-                "nothing found to install"
+                t!("nothing found to install")
             }
         } else if !typed.is_empty() {
-            "your command"
+            t!("your command")
         } else {
-            "nothing"
+            t!("nothing")
         };
         let can_save = changed && bad.is_none() && port_ok;
         let hint = worktree_hint(bad.as_deref(), port_ok, next.base_port);
@@ -608,12 +615,15 @@ impl Render for WorktreeSection {
         div()
             .id("wts")
             .role(Role::Group)
-            .aria_label("Worktree setup")
+            .aria_label(t!("Worktree setup"))
             .flex()
             .flex_col()
             .child(tight_head(
-                "New worktrees",
-                Some("Set up each branch folder Wraithgrid makes, before its agent starts".into()),
+                t!("New worktrees"),
+                Some(
+                    t!("Set up each branch folder Wraithgrid makes, before its agent starts")
+                        .into(),
+                ),
                 None,
                 self.tight.get(),
                 cx,
@@ -634,8 +644,8 @@ impl Render for WorktreeSection {
                             .when(!narrow, |d| d.gap(z(14.)))
                             .child(col(
                                 div().child(labeled(
-                                    "Copy from the project",
-                                    Some("uncommitted files, e.g. .env*".into()),
+                                    t!("Copy from the project"),
+                                    Some(t!("uncommitted files, e.g. .env*").into()),
                                     field(&self.copy, true, bad.is_some(), cx),
                                     cx,
                                 )),
@@ -643,7 +653,7 @@ impl Render for WorktreeSection {
                             ))
                             .child(col(
                                 div().child(labeled(
-                                    "Then run",
+                                    t!("Then run"),
                                     Some(then_note.into()),
                                     field(&self.command, true, false, cx),
                                     cx,
@@ -655,7 +665,7 @@ impl Render for WorktreeSection {
                                     .when(narrow, |d| d.w_full())
                                     .when(!narrow, |d| d.w(z(120.)).flex_none())
                                     .child(labeled(
-                                        "PORT base",
+                                        t!("PORT base"),
                                         Some("+n".into()),
                                         field(&self.base, true, !port_ok, cx),
                                         cx,
@@ -680,7 +690,7 @@ impl Render for WorktreeSection {
                                 d.child(
                                     btn(
                                         "wts-suggest",
-                                        "Use the suggestion",
+                                        t!("Use the suggestion"),
                                         None,
                                         Btn::Ghost,
                                         false,
@@ -703,10 +713,18 @@ impl Render for WorktreeSection {
                                 )
                             })
                             .child(
-                                btn("wts-save", "Save", None, Btn::Plain, false, can_save, cx)
-                                    .when(can_save, |d| {
-                                        d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
-                                    }),
+                                btn(
+                                    "wts-save",
+                                    t!("Save"),
+                                    None,
+                                    Btn::Plain,
+                                    false,
+                                    can_save,
+                                    cx,
+                                )
+                                .when(can_save, |d| {
+                                    d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
+                                }),
                             ),
                     ),
             )
@@ -761,8 +779,9 @@ fn with_deps<R>(config: &Config, f: impl FnOnce(&McpDeps<'_>) -> R) -> R {
         .find(|(c, _)| *c == cli)
     {
         Some((_, Some(bin))) => bin.run(args, opts),
-        _ => Err(format!(
-            "{cli} was not found on PATH. Set its path in Settings."
+        _ => Err(t!(
+            "{cli} was not found on PATH. Set its path in Settings.",
+            cli = cli
         )),
     };
     let accounts = crate::mods_glue::accounts(config);
@@ -781,7 +800,9 @@ fn with_deps<R>(config: &Config, f: impl FnOnce(&McpDeps<'_>) -> R) -> R {
 /// The project's folder for claude's project scope, and its preferred account.
 fn mcp_project_dir(ws: &Workspace) -> Result<(PathBuf, Option<String>), String> {
     if ws.machine_id.is_some() {
-        return Err("MCP servers of a project on another machine are not managed here yet.".into());
+        return Err(
+            t!("MCP servers of a project on another machine are not managed here yet.").into(),
+        );
     }
     let mut folder = ws.folder.trim().to_string();
     if folder.is_empty() {
@@ -798,12 +819,12 @@ fn mcp_project_dir(ws: &Workspace) -> Result<(PathBuf, Option<String>), String> 
         }
     }
     if folder.is_empty() {
-        return Err("This project has no folder yet.".into());
+        return Err(t!("This project has no folder yet.").into());
     }
     let dir = resolve_user_path(&folder, &home_dir());
     match std::fs::metadata(&dir) {
         Ok(m) if m.is_dir() => Ok((dir, ws.account_id.clone())),
-        _ => Err(format!("Project folder not found: {folder}")),
+        _ => Err(t!("Project folder not found: {folder}", folder = folder)),
     }
 }
 
@@ -815,12 +836,12 @@ enum McpJob {
 }
 
 fn mcp_run(config: &Config, ws_id: &str, job: McpJob) -> Result<Vec<McpServer>, String> {
-    let ws = workspace(config, ws_id).ok_or("That project is no longer here.")?;
+    let ws = workspace(config, ws_id).ok_or(t!("That project is no longer here."))?;
     let (dir, preferred) = mcp_project_dir(ws)?;
     let m = manager();
     with_deps(config, |d| {
         let acc = wraithgrid_mods::mcp_manager::project_account(d.accounts, preferred.as_deref())
-            .ok_or("No claude account yet.")?;
+            .ok_or(t!("No claude account yet."))?;
         match job {
             McpJob::Add(server) => m.add_project(d, &server, &acc.id, &dir)?,
             McpJob::Remove(name) => m.remove_project(d, &dir, &name)?,
@@ -962,16 +983,18 @@ impl Render for McpSection {
             _ => vec![],
         };
         let note = match &self.res {
-            None => "Asking claude…".to_string(),
+            None => t!("Asking claude…").to_string(),
             Some(Err(e)) => e.clone(),
-            Some(Ok(_)) if !servers.is_empty() => format!("{} in this project", servers.len()),
-            Some(Ok(_)) => "Servers only this project uses".into(),
+            Some(Ok(_)) if !servers.is_empty() => {
+                t!("{servers} in this project", servers = servers.len())
+            }
+            Some(Ok(_)) => t!("Servers only this project uses").into(),
         };
         let ready = matches!(self.res, Some(Ok(_))) && self.form.is_none();
         let tight = self.tight.get();
         let add = btn(
             "mcp-add",
-            "Add server",
+            t!("Add server"),
             Some("Plus"),
             Btn::Ghost,
             true,
@@ -1032,9 +1055,9 @@ impl Render for McpSection {
                 })
                 .when(s.removable, |d| {
                     let label = if self.busy.as_deref() == Some(s.name.as_str()) {
-                        "Removing…"
+                        t!("Removing…")
                     } else {
-                        "Remove"
+                        t!("Remove")
                     };
                     d.child(
                         btn(
@@ -1046,7 +1069,7 @@ impl Render for McpSection {
                             !busy,
                             cx,
                         )
-                        .aria_label(format!("Remove {} from the project", s.name))
+                        .aria_label(t!("Remove {name} from the project", name = s.name))
                         .when(!busy, |d| {
                             d.on_click(cx.listener(move |this, _, _, cx| {
                                 this.busy = Some(name.clone());
@@ -1061,7 +1084,7 @@ impl Render for McpSection {
             div()
                 .id("mcp-form")
                 .role(Role::Group)
-                .aria_label("New MCP server")
+                .aria_label(t!("New MCP server"))
                 .px(z(10.))
                 .pt(z(16.))
                 .pb(z(18.))
@@ -1084,14 +1107,14 @@ impl Render for McpSection {
                         .when(self.tight.get(), |d| d.flex_col())
                         .gap(z(16.))
                         .child(cell(0.6, self.tight.get()).child(labeled(
-                            "Name",
+                            t!("Name"),
                             None,
                             field(&f.name, false, false, cx),
                             cx,
                         )))
                         .child(cell(1.4, self.tight.get()).child(labeled(
-                            "Command or URL",
-                            Some("runs in the project folder".into()),
+                            t!("Command or URL"),
+                            Some(t!("runs in the project folder").into()),
                             field(&f.target, true, false, cx),
                             cx,
                         ))),
@@ -1102,15 +1125,23 @@ impl Render for McpSection {
                         .gap(z(8.))
                         .child(div().flex_1())
                         .child(
-                            btn("mcp-cancel", "Cancel", None, Btn::Ghost, false, true, cx)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.form = None;
-                                    this.error = None;
-                                    cx.notify();
-                                })),
+                            btn(
+                                "mcp-cancel",
+                                t!("Cancel"),
+                                None,
+                                Btn::Ghost,
+                                false,
+                                true,
+                                cx,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.form = None;
+                                this.error = None;
+                                cx.notify();
+                            })),
                         )
                         .child(
-                            btn("mcp-save", "Add", None, Btn::Plain, false, true, cx)
+                            btn("mcp-save", t!("Add"), None, Btn::Plain, false, true, cx)
                                 .on_click(cx.listener(|this, _, _, cx| this.add(cx))),
                         ),
                 )
@@ -1118,10 +1149,16 @@ impl Render for McpSection {
         div()
             .id("mcp-proj")
             .role(Role::Group)
-            .aria_label("Project MCP servers")
+            .aria_label(t!("Project MCP servers"))
             .flex()
             .flex_col()
-            .child(tight_head("MCP servers", Some(note), Some(add), tight, cx))
+            .child(tight_head(
+                t!("MCP servers"),
+                Some(note),
+                Some(add),
+                tight,
+                cx,
+            ))
             .when(!servers.is_empty(), |d| {
                 d.child(div().flex().flex_col().children(rows))
             })
@@ -1190,28 +1227,19 @@ pub fn known_ids(cfg: &Config) -> HashSet<String> {
         .collect()
 }
 
-/// `agoWords`: "just now", "5 minutes ago", "an hour ago", "a year ago".
+/// `agoWords`: "just now", "5 minutes ago", "1 hour ago", "a year ago".
 pub fn ago_words(then: i64, now: i64) -> String {
-    const UNITS: [(i64, &str); 6] = [
-        (365 * 86400, "year"),
-        (30 * 86400, "month"),
-        (7 * 86400, "week"),
-        (86400, "day"),
-        (3600, "hour"),
-        (60, "minute"),
-    ];
     let s = ((now - then) / 1000).max(0);
-    for (size, unit) in UNITS {
-        let n = s / size;
-        if n >= 1 {
-            return if n == 1 {
-                format!("{} {unit} ago", if unit == "hour" { "an" } else { "a" })
-            } else {
-                format!("{n} {unit}s ago")
-            };
-        }
+    let n = |size: i64| s / size;
+    match s {
+        31_536_000.. => tn!(n(31_536_000), "{n} year ago", "{n} years ago"),
+        2_592_000.. => tn!(n(2_592_000), "{n} month ago", "{n} months ago"),
+        604_800.. => tn!(n(604_800), "{n} week ago", "{n} weeks ago"),
+        86_400.. => tn!(n(86_400), "{n} day ago", "{n} days ago"),
+        3_600.. => tn!(n(3_600), "{n} hour ago", "{n} hours ago"),
+        60.. => tn!(n(60), "{n} minute ago", "{n} minutes ago"),
+        _ => t!("just now").into(),
     }
-    "just now".into()
 }
 
 pub struct CliSessionsSection {
@@ -1320,22 +1348,22 @@ impl Render for CliSessionsSection {
             _ => vec![],
         };
         let note = if remote {
-            Some(REMOTE.to_string())
+            Some(tr(REMOTE).to_string())
         } else {
             match &self.res {
-                None => Some("Looking…".into()),
+                None => Some(t!("Looking…").into()),
                 Some(Err(e)) => Some(e.clone()),
                 Some(Ok(_)) if self.error.is_some() => self.error.clone(),
                 Some(Ok(_)) if self.open && rows.is_empty() => {
-                    Some("Nothing new for this project’s folders".into())
+                    Some(t!("Nothing new for this project’s folders").into())
                 }
                 _ => None,
             }
         };
         let title = if remote || !matches!(self.res, Some(Ok(_))) {
-            "From claude and codex".to_string()
+            t!("From claude and codex").to_string()
         } else {
-            format!("From claude and codex ({})", rows.len())
+            t!("From claude and codex ({rows})", rows = rows.len())
         };
         let open = self.open && !remote;
         let toggle = div()
@@ -1420,14 +1448,14 @@ impl Render for CliSessionsSection {
                 .child(
                     btn(
                         SharedString::from(format!("cli-open-{}", r.session_id)),
-                        if busy { "Opening…" } else { "Open" },
+                        if busy { t!("Opening…") } else { t!("Open") },
                         None,
                         Btn::Ghost,
                         true,
                         !busy,
                         cx,
                     )
-                    .aria_label(format!("Open {}", r.title))
+                    .aria_label(t!("Open {title}", title = r.title))
                     .when(!busy, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             this.opening = Some(row.session_id.clone());
@@ -1441,7 +1469,7 @@ impl Render for CliSessionsSection {
         div()
             .id("cli-ses")
             .role(Role::Group)
-            .aria_label("Sessions from claude and codex")
+            .aria_label(t!("Sessions from claude and codex"))
             .flex()
             .flex_col()
             .child(
@@ -1539,7 +1567,7 @@ mod tests {
         let m = 60_000;
         assert_eq!(ago_words(0, 30_000), "just now");
         assert_eq!(ago_words(0, 5 * m), "5 minutes ago");
-        assert_eq!(ago_words(0, 60 * m), "an hour ago");
+        assert_eq!(ago_words(0, 60 * m), "1 hour ago");
         assert_eq!(ago_words(0, 2 * 1440 * m), "2 days ago");
     }
 }

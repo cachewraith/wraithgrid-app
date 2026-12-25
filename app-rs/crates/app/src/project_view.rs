@@ -6,6 +6,7 @@
 
 use crate::tokens::cpx;
 use std::collections::HashMap;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -40,14 +41,7 @@ fn matches(q: &str, fields: &[&str]) -> bool {
 
 /// `ago`: `now`, `5m`, `3h`, `2d`, `4w`.
 fn ago(then: i64, now: i64) -> String {
-    let s = ((now - then) / 1000).max(0);
-    match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", s / 60),
-        3600..=86_399 => format!("{}h", s / 3600),
-        86_400..=604_799 => format!("{}d", s / 86_400),
-        _ => format!("{}w", s / 604_800),
-    }
+    crate::lang::ago(then, now)
 }
 
 /// `PANE_STATUS_LABEL`.
@@ -59,8 +53,8 @@ fn status_label(s: &str) -> &'static str {
 fn summary(folder: Option<String>, open: usize, history: usize) -> String {
     [
         folder,
-        Some(format!("{open} open")),
-        (history > 0).then(|| format!("{history} in history")),
+        Some(t!("{n} open", n = open)),
+        (history > 0).then(|| t!("{history} in history", history = history)),
     ]
     .into_iter()
     .flatten()
@@ -118,7 +112,7 @@ impl ProjectView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search chats…"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search chats…")));
         cx.observe(&query, |_, _, cx| cx.notify()).detach();
         cx.spawn(async move |this, cx| loop {
             cx.background_executor()
@@ -276,7 +270,7 @@ impl ProjectView {
         let menu = div()
             .id("pj-menu")
             .role(Role::Menu)
-            .aria_label(format!("Chat {}", pane.title))
+            .aria_label(t!("Chat {title}", title = pane.title))
             .absolute()
             .left(at.x.min(size.width - cpx(210.)))
             .top(at.y.min(size.height - cpx(90.)))
@@ -294,7 +288,7 @@ impl ProjectView {
             .child(
                 item(
                     "pj-menu-open",
-                    if open { "Open" } else { "Reopen" },
+                    if open { t!("Open") } else { t!("Reopen") },
                     None,
                     false,
                 )
@@ -309,7 +303,7 @@ impl ProjectView {
             )
             .child(div().h(px(1.)).my(z(4.)).bg(p.hair))
             .child(
-                item("pj-menu-del", "Delete chat…", Some("Trash"), true).on_click(cx.listener(
+                item("pj-menu-del", t!("Delete chat…"), Some("Trash"), true).on_click(cx.listener(
                     move |this, _, _, cx| {
                         close(this, cx);
                         this.ask_delete(&del, open, cx);
@@ -354,7 +348,7 @@ impl ProjectView {
         cx: &App,
     ) -> (Stateful<Div>, Stateful<Div>) {
         let p = pal(cx);
-        let del_label = format!("Delete {title}");
+        let del_label = t!("Delete {title}", title = title);
         let name = account.map_or("shell", |a| a.name.as_str());
         let row = div()
             .id(SharedString::from(id))
@@ -406,7 +400,7 @@ impl ProjectView {
         let trash = div()
             .id(SharedString::from(trash_id))
             .a11y_button(del_label)
-            .tooltip(|window, cx| crate::tooltip::tip("Delete chat").build(window, cx))
+            .tooltip(|window, cx| crate::tooltip::tip(t!("Delete chat")).build(window, cx))
             .absolute()
             // With the pointer on the row, or the keyboard on the button.
             .opacity(0.)
@@ -583,7 +577,7 @@ impl Render for ProjectView {
                     .flex()
                     .child(
                         row.tooltip(|window, cx| {
-                            crate::tooltip::tip("Reopen and carry on this conversation")
+                            crate::tooltip::tip(t!("Reopen and carry on this conversation"))
                                 .build(window, cx)
                         })
                         .on_click(cx.listener(move |_, _, _, cx| {
@@ -606,7 +600,7 @@ impl Render for ProjectView {
 
         let new_chat = btn(
             "pj-new-chat",
-            "New chat",
+            t!("New chat"),
             Some("Compose"),
             Btn::Primary,
             false,
@@ -645,23 +639,23 @@ impl Render for ProjectView {
             .when(total > 0, |d| d.child(search))
             .when(total == 0, |d| {
                 d.child(page::empty(
-                    "No chats yet",
-                    "Start one in this project; it shows up here, and stays in History after you close it.",
+                    t!("No chats yet"),
+                    t!("Start one in this project; it shows up here, and stays in History after you close it."),
                     cx,
                 ))
             })
             .when(!open_rows.is_empty(), |d| {
-                d.child(list_section("Open", open_rows, cx))
+                d.child(list_section(t!("Open"), open_rows, cx))
             })
             .when(!history_rows.is_empty(), |d| {
-                d.child(list_section("History", history_rows, cx))
+                d.child(list_section(t!("History"), history_rows, cx))
             })
             .when(total > 0 && open.is_empty() && history.is_empty(), |d| {
                 d.child(
                     div()
                         .text_size(z(13.))
                         .text_color(p.fa)
-                        .child(format!("No chats match “{q}”.")),
+                        .child(t!("No chats match “{q}”.", q = q)),
                 )
             });
         let kept = block()
@@ -711,20 +705,20 @@ impl Render for ProjectView {
             .when_some(self.confirm.as_ref(), |d, c| {
                 let (ws_id, pane) = (ws.id.clone(), c.pane.clone());
                 let body = if c.open {
-                    format!(
-                        "{}The chat closes and does not go to History.",
-                        if c.busy {
-                            "It is still working and will be stopped. "
+                    t!(
+                        "{busy}The chat closes and does not go to History.",
+                        busy = if c.busy {
+                            format!("{} ", t!("It is still working and will be stopped."))
                         } else {
-                            ""
+                            String::new()
                         }
                     )
                 } else {
-                    "It is removed from History and can no longer be reopened here.".into()
+                    t!("It is removed from History and can no longer be reopened here.").into()
                 };
                 // `DeleteChatDialog` (`.dlg.w4`, an alertdialog): over the window, a click
                 // beside it keeps the chat.
-                let title = format!("Delete “{}”?", c.title);
+                let title = t!("Delete “{title}”?", title = c.title);
                 d.child(crate::settings::screen::dialog_layer(
                     "pj-delete-dialog",
                     title.clone(),
@@ -742,7 +736,7 @@ impl Render for ProjectView {
                             .into_any_element(),
                         crate::settings::screen::dialog_foot()
                             .child(
-                                btn("pj-keep", "Keep it", None, Btn::Ghost, false, true, cx)
+                                btn("pj-keep", t!("Keep it"), None, Btn::Ghost, false, true, cx)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.confirm = None;
                                         cx.notify();
@@ -751,7 +745,7 @@ impl Render for ProjectView {
                             .child(
                                 btn(
                                     "pj-delete",
-                                    "Delete chat",
+                                    t!("Delete chat"),
                                     None,
                                     Btn::Danger,
                                     false,

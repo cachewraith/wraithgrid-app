@@ -7,6 +7,7 @@
 //! them; its empty space moves the window.
 
 use std::cell::Cell;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::Sizable as _;
@@ -498,7 +499,7 @@ impl Shell {
     pub(super) fn tab_label(&self, pane: &Pane) -> String {
         let chat = pane.view == PaneView::Chat && !self.as_terminal.contains(&pane.id);
         if chat && !pane.has_conversation && pane.title == auto_title(pane.shell, &pane.cwd) {
-            return "New chat".to_string();
+            return t!("New chat").to_string();
         }
         pane_label(self.config(), pane)
     }
@@ -598,7 +599,7 @@ impl Shell {
         let mut list = div()
             .id(SharedString::from(format!("{}-list", place.row)))
             .role(Role::TabList)
-            .aria_label("Tabs")
+            .aria_label(t!("Tabs"))
             .min_w(px(0.))
             .flex()
             .items_center()
@@ -621,7 +622,7 @@ impl Shell {
             self.menu_btn(
                 format!("{}-more", place.row),
                 TabMenu::More(key.to_string()),
-                format!("{behind} more tabs"),
+                t!("{behind} more tabs", behind = behind),
                 cx,
             )
             .w_auto()
@@ -630,14 +631,14 @@ impl Shell {
             .gap(z(4.))
             .text_size(z(TEXT_UI))
             .text_color(p.mu)
-            .child(format!("{behind} more"))
+            .child(t!("{n} more", n = behind))
             .child(small(Glyph::ChevronDown, p.mu, p.bg))
         });
         let plus = pane.is_some().then(|| {
             self.menu_btn(
                 format!("{}-new", place.row),
                 TabMenu::New(key.to_string()),
-                "New tab".into(),
+                t!("New tab").into(),
                 cx,
             )
             .child(small(Glyph::Plus, p.mu, p.bg))
@@ -871,7 +872,7 @@ impl Shell {
             .child(
                 div()
                     .id(SharedString::from(format!("tab-x-{id}")))
-                    .a11y_button(format!("Close {label}"))
+                    .a11y_button(t!("Close {label}", label = label))
                     .flex_none()
                     .size(z(18.))
                     .flex()
@@ -1005,20 +1006,20 @@ impl Shell {
                 let item = move |label: &str, act: Act| MenuItem::new(label, (key.clone(), act));
                 let here = self.config().active().machine_id.is_none();
                 let mut items = vec![
-                    item("Chat…", Act::Chat)
+                    item(t!("Chat…"), Act::Chat)
                         .icon(icon("Compose"))
                         .kbd(self.hint(ShortcutId::NewPane)),
-                    item("Terminal", Act::Terminal).icon(icon("Terminal")),
+                    item(t!("Terminal"), Act::Terminal).icon(icon("Terminal")),
                 ];
                 if here {
-                    items.push(item("Preview", Act::Preview).icon(icon("Globe")));
+                    items.push(item(t!("Preview"), Act::Preview).icon(icon("Globe")));
                 }
                 items.push(MenuItem {
                     divider: true,
-                    ..item("Split right", Act::Split(SplitDir::Row)).icon(icon("Preset2"))
+                    ..item(t!("Split right"), Act::Split(SplitDir::Row)).icon(icon("Preset2"))
                 });
-                items.push(item("Split down", Act::Split(SplitDir::Col)));
-                ("tab-new-menu", "New tab", items)
+                items.push(item(t!("Split down"), Act::Split(SplitDir::Col)));
+                ("tab-new-menu", t!("New tab"), items)
             }
             TabMenu::More(key) => {
                 let place = self.tabs.places.get(key)?.clone();
@@ -1033,7 +1034,7 @@ impl Shell {
                         ..MenuItem::new(self.tab_label(&pane), act).icon(self.tab_mark(&pane, cx))
                     });
                 }
-                ("tab-more-menu", "Tabs", items)
+                ("tab-more-menu", t!("Tabs"), items)
             }
             TabMenu::Choice(c) => {
                 let item = |(i, (label, sub, on)): (usize, &(String, Option<String>, bool))| {
@@ -1109,10 +1110,10 @@ impl Shell {
         }
         if chat && wide {
             let open = pane.drawer.as_ref().is_some_and(|d| d.open);
-            let tip = format!(
-                "{} the terminal ({})",
-                if open { "Hide" } else { "Show" },
-                self.hint(ShortcutId::Drawer)
+            let tip = t!(
+                "{open} the terminal ({drawer})",
+                open = if open { t!("Hide") } else { t!("Show") },
+                drawer = self.hint(ShortcutId::Drawer)
             );
             let id = id.clone();
             tools.push(
@@ -1127,9 +1128,9 @@ impl Shell {
         if zoomed || (wide && !place.only) {
             let hint = self.hint(ShortcutId::ToggleZoom);
             let (icon, tip) = if zoomed {
-                ("Unzoom", format!("Back to all panes ({hint})"))
+                ("Unzoom", t!("Back to all panes ({hint})", hint = hint))
             } else {
-                ("Zoom", format!("Only this pane ({hint})"))
+                ("Zoom", t!("Only this pane ({hint})", hint = hint))
             };
             let id = id.clone();
             tools.push(
@@ -1145,7 +1146,7 @@ impl Shell {
             self.bar_btn(
                 format!("more-{id}"),
                 "More",
-                "More actions".into(),
+                t!("More actions").into(),
                 menu_open,
                 cx,
             )
@@ -1236,10 +1237,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let open = self.panel_place(window).is_some();
-        let tip = format!(
-            "{} files and changes ({})",
-            if open { "Hide" } else { "Show" },
-            self.hint(ShortcutId::Diff)
+        let tip = t!(
+            "{open} files and changes ({diff})",
+            open = if open { t!("Hide") } else { t!("Show") },
+            diff = self.hint(ShortcutId::Diff)
         );
         let panel = self
             .bar_btn("tool-panel".into(), "SideChat", tip, open, cx)

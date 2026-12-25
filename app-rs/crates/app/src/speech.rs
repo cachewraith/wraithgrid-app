@@ -12,6 +12,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 /// The most text one read speaks (`SPEAK_TEXT_MAX` in ipc-contract.ts).
 pub const TEXT_MAX: usize = 20_000;
@@ -523,7 +524,12 @@ impl Speaker {
             match status {
                 Some(s) if s.success() => return Ok(false),
                 // spd-say without a running speech-dispatcher: the next one may work.
-                _ => failed = Some(format!("{} could not speak the text.", cmd.program)),
+                _ => {
+                    failed = Some(t!(
+                        "{program} could not speak the text.",
+                        program = cmd.program
+                    ))
+                }
             }
         }
         Err(failed.map_or(SpeakError::Unavailable, SpeakError::Failed))

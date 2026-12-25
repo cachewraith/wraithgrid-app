@@ -6,6 +6,7 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::{mark, t, tr};
 use wraithgrid_relay::wire::WebApprovals;
 
 use super::screen::{dialog_foot, dialog_layer, seg_item, seg_track};
@@ -17,16 +18,16 @@ use crate::web_access::{WebAction, WebStatus};
 
 /// The tools a paired browser may approve, as the scope's choices say them.
 const SCOPES: [(WebApprovals, &str); 2] = [
-    (WebApprovals::All, "Every tool"),
-    (WebApprovals::Files, "Only file reads and edits"),
+    (WebApprovals::All, mark!("Every tool")),
+    (WebApprovals::Files, mark!("Only file reads and edits")),
 ];
 
 /// The row's explanation; its last words say where tool approvals are answered.
 fn explain(a: WebApprovals) -> &'static str {
     if a == WebApprovals::Off {
-        "Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes messages on but can't read them. Tool approvals stay on this computer."
+        t!("Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes messages on but can't read them. Tool approvals stay on this computer.")
     } else {
-        "Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes messages on but can't read them. Paired browsers can answer tool approvals too."
+        t!("Work on this computer's projects from app.wraithgrid.cachewraith.com in any browser: their folders and chats, while Wraithgrid runs here. End to end encrypted: our server passes messages on but can't read them. Paired browsers can answer tool approvals too.")
     }
 }
 
@@ -66,11 +67,11 @@ impl SettingsView {
         let p = pal(cx);
         let accent = crate::theme::accent(cx);
         let on = s.enabled;
-        let base = row("Web access", explain(s.approvals), cx);
+        let base = row(t!("Web access"), explain(s.approvals), cx);
         let enable = Switch::new("web-on")
             .color(accent)
             .checked(on)
-            .label("Allow paired browsers")
+            .label(t!("Allow paired browsers"))
             .on_click(cx.listener(|this, v: &bool, _, cx| this.web(WebAction::Enable(*v), cx)));
 
         // `.relay-approve`: the opt-in, what it means, then which tools.
@@ -89,7 +90,7 @@ impl SettingsView {
                 Switch::new("web-approve-on")
                     .color(accent)
                     .checked(approve_on)
-                    .label("Allow tool approvals from the web")
+                    .label(t!("Allow tool approvals from the web"))
                     .on_click(cx.listener(|this, v: &bool, _, cx| {
                         let a = if *v {
                             WebApprovals::All
@@ -116,7 +117,7 @@ impl SettingsView {
                             .bg(p.warn.opacity(0.09))
                     })
                     .child(
-                        "Allow in a paired browser runs that command or edit on this computer, as if you pressed it here. Turn this on only if you trust every browser paired below. Full access and Auto can still be switched on only here.",
+                        t!("Allow in a paired browser runs that command or edit on this computer, as if you pressed it here. Turn this on only if you trust every browser paired below. Full access and Auto can still be switched on only here."),
                     ),
             )
             .when(approve_on, |d| {
@@ -124,11 +125,10 @@ impl SettingsView {
                     seg_track(cx)
                         .id("web-approve-scope")
                         .role(Role::RadioGroup)
-                        .aria_label("Tools the web may approve")
+                        .aria_label(t!("Tools the web may approve"))
                         .children(SCOPES.iter().map(|&(a, label)| {
                             seg_item(
-                                SharedString::from(format!("web-scope-{label}")),
-                                label,
+                                SharedString::from(format!("web-scope-{label}")), tr(label),
                                 s.approvals == a,
                                 cx,
                             )
@@ -140,7 +140,7 @@ impl SettingsView {
             })
             .when(s.approvals == WebApprovals::Files, |d| {
                 d.child(hint_owned(
-                    "Commands, web fetches and agents still ask here.".into(),
+                    t!("Commands, web fetches and agents still ask here.").into(),
                     cx,
                 ))
             });
@@ -154,17 +154,21 @@ impl SettingsView {
                 let asking = self.web_confirm.as_deref() == Some(b.id.as_str());
                 let id = b.id.clone();
                 let state = if !b.confirmed {
-                    "Confirming…"
+                    t!("Confirming…")
                 } else if live {
-                    "Online"
+                    t!("Online")
                 } else {
-                    "Offline"
+                    t!("Offline")
                 };
                 // Its keys are revoked on the server too: a second click, no Undo. A click
                 // anywhere else takes the first one back.
                 let remove = btn(
                     SharedString::from(format!("web-rm-{id}")),
-                    if asking { "Click to remove" } else { "Remove" },
+                    if asking {
+                        t!("Click to remove")
+                    } else {
+                        t!("Remove")
+                    },
                     None,
                     if asking { Btn::Danger } else { Btn::Ghost },
                     false,
@@ -228,9 +232,9 @@ impl SettingsView {
         let pair = btn(
             "web-pair",
             if busy {
-                "Getting a code…"
+                t!("Getting a code…")
             } else {
-                "Pair a browser"
+                t!("Pair a browser")
             },
             None,
             Btn::Plain,
@@ -263,7 +267,7 @@ impl SettingsView {
                         div()
                             .id("web-paired")
                             .role(Role::List)
-                            .aria_label("Paired browsers")
+                            .aria_label(t!("Paired browsers"))
                             .w_full()
                             .flex()
                             .flex_col()
@@ -278,7 +282,7 @@ impl SettingsView {
                         .gap(z(10.))
                         .child(pair)
                         .when(on && !s.connected && !s.paired.is_empty(), |d| {
-                            d.child(hint_owned("Connecting to the relay…".into(), cx))
+                            d.child(hint_owned(t!("Connecting to the relay…").into(), cx))
                         }),
                 )
                 .when_some(s.error.clone(), |d, e| d.child(error_text(e, cx))),
@@ -317,19 +321,20 @@ impl SettingsView {
         if let Some(name) = &claimed {
             let confirming = s.paired.iter().any(|b| &b.name == name && !b.confirmed);
             body = body.child(text(if confirming {
-                format!("Paired with {name}… confirming. It can chat with this computer's projects now.")
+                t!("Paired with {name}… confirming. It can chat with this computer's projects now.", name = name)
             } else {
-                format!("Paired with {name}. It can chat with this computer's projects now.")
+                t!("Paired with {name}. It can chat with this computer's projects now.", name = name)
             }));
         } else if let Some((url, left)) = link {
             let (open_url, copy_url) = (url.clone(), url.clone());
-            let countdown = left.map_or_else(String::new, |l| format!(", for {}", left_text(l)));
+            let countdown =
+                left.map_or_else(String::new, |l| t!(", for {time}", time = left_text(l)));
             body = body
                 .child(div().text_size(z(13.)).text_color(p.mu).child(
-                    "Open this link in the browser where you're signed in to the same Wraithgrid account, then press Pair there.",
+                    t!("Open this link in the browser where you're signed in to the same Wraithgrid account, then press Pair there."),
                 ))
                 .child(
-                    btn("pair-open", "Open in browser", Some("Globe"), Btn::Primary, false, true, cx)
+                    btn("pair-open", t!("Open in browser"), Some("Globe"), Btn::Primary, false, true, cx)
                         .on_click(move |_, _, cx| cx.open_url(&open_url)),
                 )
                 .child(
@@ -342,7 +347,7 @@ impl SettingsView {
                             div()
                                 .id("pair-link")
                                 .role(Role::TextInput)
-                                .aria_label("Pairing link")
+                                .aria_label(t!("Pairing link"))
                                 .flex_1()
                                 .min_w(px(0.))
                                 .h(z(32.))
@@ -358,7 +363,7 @@ impl SettingsView {
                         .child(
                             btn(
                                 "pair-copy",
-                                if self.web_copied { "Copied" } else { "Copy link" },
+                                if self.web_copied { t!("Copied") } else { t!("Copy link") },
                                 Some("Copy"),
                                 Btn::Plain,
                                 false,
@@ -379,13 +384,11 @@ impl SettingsView {
                         .text_size(z(13.))
                         .line_height(relative(1.5))
                         .text_color(p.fa)
-                        .child(format!(
-                            "Waiting for the browser… the code works once{countdown}. Anyone with it could pair while signed in to your account: don't share it."
-                        )),
+                        .child(t!("Waiting for the browser… the code works once{countdown}. Anyone with it could pair while signed in to your account: don't share it.", countdown = countdown)),
                 );
         } else {
             body = body.child(text(
-                "This code has expired. Close and pair again for a new one.".into(),
+                t!("This code has expired. Close and pair again for a new one.").into(),
             ));
         }
         let head = div()
@@ -401,16 +404,20 @@ impl SettingsView {
                     .text_size(z(16.))
                     .line_height(relative(1.4))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Pair a browser"),
+                    .child(t!("Pair a browser")),
             )
             .child(
-                icon_btn("pair-x", "Close", "Close", cx)
+                icon_btn("pair-x", t!("Close"), "Close", cx)
                     .on_click(cx.listener(|this, _, _, cx| this.web_close_pairing(cx))),
             );
         let foot = dialog_foot().child(
             btn(
                 "pair-done",
-                if claimed.is_some() { "Done" } else { "Close" },
+                if claimed.is_some() {
+                    t!("Done")
+                } else {
+                    t!("Close")
+                },
                 None,
                 Btn::Primary,
                 false,
@@ -421,7 +428,7 @@ impl SettingsView {
         );
         Some(dialog_layer(
             "pair-dlg",
-            "Pair a browser",
+            t!("Pair a browser"),
             440.,
             vec![
                 head.into_any_element(),

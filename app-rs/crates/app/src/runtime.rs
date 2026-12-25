@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::cli_install::{cli_state, set_path_of};
@@ -61,7 +62,7 @@ pub fn keep_cli_paths(config: &Config) {
 /// The program a chat starts now, with `env`'s PATH brought up to date; else why it can't.
 pub fn chat_program(cli: AgentCli, env: &mut BTreeMap<String, String>) -> Result<PathBuf, String> {
     let now = spawn_env_now();
-    let key = if cfg!(windows) { "Path" } else { "PATH" };
+    let key = if cfg!(windows) { t!("Path") } else { "PATH" };
     if let Some(path) = now.get(key) {
         env.insert(key.into(), path.clone());
     }
@@ -85,7 +86,7 @@ fn refreshed_path() -> Option<String> {
 pub fn spawn_env() -> BTreeMap<String, String> {
     let path = refreshed_path().unwrap_or_else(|| PROCESS_PATH.wait().clone());
     let mut env: BTreeMap<String, String> = std::env::vars().collect();
-    env.insert(if cfg!(windows) { "Path" } else { "PATH" }.into(), path);
+    env.insert(if cfg!(windows) { t!("Path") } else { "PATH" }.into(), path);
     restore_gdk_backend(&mut env);
     env
 }
@@ -149,7 +150,7 @@ pub fn spawn_env_now() -> BTreeMap<String, String> {
                 &[inherited.as_deref(), Some(&extra)],
             )
         });
-    env.insert(if cfg!(windows) { "Path" } else { "PATH" }.into(), path);
+    env.insert(if cfg!(windows) { t!("Path") } else { "PATH" }.into(), path);
     restore_gdk_backend(&mut env);
     env
 }
@@ -265,8 +266,10 @@ fn deliver(core: &TermCore, event: HostEvent) {
             ..
         } => core.end(match (error, signal) {
             (Some(error), _) => error,
-            (None, Some(signal)) if signal != 0 => format!("Stopped by signal {signal}."),
-            (None, _) => format!("Exited with code {exit_code}."),
+            (None, Some(signal)) if signal != 0 => {
+                t!("Stopped by signal {signal}.", signal = signal)
+            }
+            (None, _) => t!("Exited with code {exit_code}.", exit_code = exit_code),
         }),
         HostEvent::Gui { .. } | HostEvent::Ask { .. } => {}
     }

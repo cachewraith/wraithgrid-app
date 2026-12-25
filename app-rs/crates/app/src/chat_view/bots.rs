@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_bots::Refused;
@@ -48,7 +49,7 @@ impl ChatView {
             }
             Ok(None) if self.thread.busy => Err(Refused::Busy),
             Ok(None) => Err(Refused::No(
-                "Not sent: another message waits in this chat. Send or cancel that one in Wraithgrid first."
+                t!("Not sent: another message waits in this chat. Send or cancel that one in Wraithgrid first.")
                     .into(),
             )),
             Err(e) => Err(Refused::No(e)),

@@ -25,6 +25,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{
     EditorState, InputEvent, InputState, Position, RangeDecoration, RangeDecorationCollection,
@@ -274,7 +275,7 @@ impl EventEmitter<FilesEvent> for FilesView {}
 
 impl FilesView {
     fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter files"));
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Filter files")));
         let sub = cx.subscribe_in(
             &filter,
             window,
@@ -636,7 +637,7 @@ impl FilesView {
                     this.filter
                         .update(cx, |f, cx| f.set_value(name.clone(), window, cx));
                     this.filter_changed(cx);
-                    this.note = Some(format!("{tail} is not in this folder."));
+                    this.note = Some(t!("{tail} is not in this folder.", tail = tail));
                     cx.notify();
                 }
             });

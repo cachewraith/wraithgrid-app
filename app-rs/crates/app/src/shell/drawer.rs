@@ -7,6 +7,7 @@
 
 use crate::tokens::cpx;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -295,12 +296,12 @@ impl Shell {
             return self
                 .terminals
                 .contains_key(&pty)
-                .then(|| (pty, format!("{}’s terminal", chat.title)));
+                .then(|| (pty, t!("{title}’s terminal", title = chat.title)));
         }
         let id = self.focused.clone()?;
         self.terminals
             .contains_key(&id)
-            .then(|| (id.clone(), "the focused terminal".to_string()))
+            .then(|| (id.clone(), t!("the focused terminal").to_string()))
     }
 
     /// The drawer under a chat, while it is open: its bar (Terminal, Stop / Force stop, kill,
@@ -400,9 +401,9 @@ impl Shell {
                     .text_size(z(12.))
                     .text_color(p.fa)
                     .child(if ended {
-                        "Terminal · the shell ended".to_string()
+                        t!("Terminal · the shell ended").to_string()
                     } else {
-                        "Terminal".to_string()
+                        t!("Terminal").to_string()
                     }),
             )
             .when(can_stop && !force, |d| {
@@ -410,8 +411,8 @@ impl Shell {
                 d.child(
                     text_btn(
                         format!("drawer-stop-{}", chat.id),
-                        "Stop",
-                        "Stop what runs in it (Ctrl+C)".into(),
+                        t!("Stop"),
+                        t!("Stop what runs in it (Ctrl+C)").into(),
                         p.mu,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| this.stop_process(&pty, cx))),
@@ -422,8 +423,8 @@ impl Shell {
                 d.child(
                     text_btn(
                         format!("drawer-force-{}", chat.id),
-                        "Force stop",
-                        "Still running: end it (SIGTERM, then SIGKILL); the shell stays".into(),
+                        t!("Force stop"),
+                        t!("Still running: end it (SIGTERM, then SIGKILL); the shell stays").into(),
                         p.err,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| this.force_stop(&pty, cx))),
@@ -434,7 +435,7 @@ impl Shell {
                 bar_btn(
                     format!("drawer-kill-{}", chat.id),
                     Glyph::Trash,
-                    "Kill the terminal (ends its shell)".into(),
+                    t!("Kill the terminal (ends its shell)").into(),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| this.kill_drawer(&id, window, cx)))
             })
@@ -443,7 +444,10 @@ impl Shell {
                 bar_btn(
                     format!("drawer-hide-{}", chat.id),
                     Glyph::Close,
-                    format!("Hide the terminal ({hide_hint}); its shell keeps running"),
+                    t!(
+                        "Hide the terminal ({hide_hint}); its shell keeps running",
+                        hide_hint = hide_hint
+                    ),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.set_drawer_open(&id, false, cx);
@@ -461,7 +465,7 @@ impl Shell {
                 .id(SharedString::from(format!("drawer-grip-{}", chat.id)))
                 .group(group.clone())
                 .role(Role::Splitter)
-                .aria_label("Resize the terminal")
+                .aria_label(t!("Resize the terminal"))
                 .track_focus(&grip_focus)
                 .absolute()
                 .top(px(-1.))
@@ -470,7 +474,8 @@ impl Shell {
                 .h(cpx(6.))
                 .cursor_row_resize()
                 .tooltip(|window, cx| {
-                    crate::tooltip::tip("Drag to resize, double-click to reset").build(window, cx)
+                    crate::tooltip::tip(t!("Drag to resize, double-click to reset"))
+                        .build(window, cx)
                 })
                 .child(
                     div()

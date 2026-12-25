@@ -5,6 +5,7 @@
 
 use crate::tokens::cpx;
 use std::sync::RwLock;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -39,8 +40,8 @@ pub enum SavedAsk {
 /// A saved item's kind, as said beside its name.
 pub fn kind_label(kind: SavedKind) -> &'static str {
     match kind {
-        SavedKind::Prompt => "saved prompt",
-        SavedKind::Command => "saved command",
+        SavedKind::Prompt => t!("saved prompt"),
+        SavedKind::Command => t!("saved command"),
     }
 }
 
@@ -123,14 +124,16 @@ impl ChatView {
         let list = on.then(|| self.saved_menu_list(cx));
         super::extras::box_btn(
             SharedString::from(format!("saved-{}", self.pane_id)),
-            "Saved prompts and commands",
+            t!("Saved prompts and commands"),
             true,
             cx,
         )
         .relative()
         .aria_expanded(on)
         .when(on, |d| d.bg(theme.selection))
-        .tooltip(|window, cx| crate::tooltip::tip("Saved prompts and commands").build(window, cx))
+        .tooltip(|window, cx| {
+            crate::tooltip::tip(t!("Saved prompts and commands")).build(window, cx)
+        })
         .child(super::ic::ic(
             "Bookmark",
             14.,
@@ -197,9 +200,9 @@ impl ChatView {
             })
         };
         let (new_label, new_text) = if typed.is_empty() {
-            ("New prompt…", String::new())
+            (t!("New prompt…"), String::new())
         } else {
-            ("Save this message as a prompt…", typed)
+            (t!("Save this message as a prompt…"), typed)
         };
         let rows: Vec<AnyElement> = items
             .iter()
@@ -216,7 +219,7 @@ impl ChatView {
             .collect();
         let list = super::pickers::pop_frame("saved-pop", 340., cx)
             .role(Role::Menu)
-            .aria_label("Saved prompts and commands")
+            .aria_label(t!("Saved prompts and commands"))
             .max_h(px(at.0.max_h))
             .when(!rows.is_empty(), |d| {
                 d.children(rows).child(
@@ -236,7 +239,7 @@ impl ChatView {
                 row(
                     "saved-manage".into(),
                     "List",
-                    "Manage…".into(),
+                    t!("Manage…").into(),
                     String::new(),
                 )
                 .on_click(ask(SavedAsk::Manage)),
@@ -257,7 +260,7 @@ impl ChatView {
         let text = text.to_string();
         div()
             .id(SharedString::from(format!("save-prompt-{id}")))
-            .a11y_button("Save as prompt")
+            .a11y_button(t!("Save as prompt"))
             .flex_none()
             .size(cpx(24.))
             .flex()
@@ -268,7 +271,7 @@ impl ChatView {
             .opacity(0.)
             .group_hover(group, |s| s.opacity(1.))
             .child(crate::motion::glow(None, hover, crate::tokens::r2()))
-            .tooltip(|window, cx| crate::tooltip::tip("Save as prompt").build(window, cx))
+            .tooltip(|window, cx| crate::tooltip::tip(t!("Save as prompt")).build(window, cx))
             .child(super::ic::ic("Bookmark", 14., crate::theme::faint(cx)))
             .on_click(cx.listener(move |_, _, _, cx| {
                 // What looks like a placeholder in a message was sent as written.

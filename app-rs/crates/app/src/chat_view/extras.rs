@@ -15,6 +15,7 @@ use wraithgrid_chat::compose::{
 };
 use wraithgrid_chat::present::format_duration;
 use wraithgrid_chat::ChatItem;
+use wraithgrid_i18n::{t, tn};
 use wraithgrid_schedule::SendLater;
 
 use super::cards::CardHost as _;
@@ -365,19 +366,20 @@ impl ChatView {
         };
         let reply = half(
             format!("reply-{pane}"),
-            "Reply to the selected text",
+            t!("Reply to the selected text"),
             "Reply",
-            "Reply",
+            t!("Reply"),
         )
         .tooltip(|window, cx| {
-            crate::tooltip::tip(format!("Reply ({})", reply_hint())).build(window, cx)
+            crate::tooltip::tip(t!("Reply ({reply_hint})", reply_hint = reply_hint()))
+                .build(window, cx)
         })
         .on_click(cx.listener(|this, _, window, cx| this.reply_from_selection(window, cx)));
         let side = half(
             format!("ask-side-{pane}"),
-            "Ask about the selected text in a side chat",
+            t!("Ask about the selected text in a side chat"),
             "SideChat",
-            "Ask in side chat",
+            t!("Ask in side chat"),
         )
         .border_l_1()
         .border_color(line2)
@@ -391,14 +393,14 @@ impl ChatView {
         }));
         let remember = half(
             format!("remember-sel-{pane}"),
-            "Remember the selected text for this folder",
+            t!("Remember the selected text for this folder"),
             "Bookmark",
-            "Remember",
+            t!("Remember"),
         )
         .border_l_1()
         .border_color(line2)
         .tooltip(|window, cx| {
-            crate::tooltip::tip("Remember for this folder: new chats here start with it")
+            crate::tooltip::tip(t!("Remember for this folder: new chats here start with it"))
                 .build(window, cx)
         })
         .on_click(cx.listener(|this, _, window, cx| {
@@ -469,7 +471,7 @@ impl ChatView {
         let chips = self.x.notes.iter().enumerate().map(|(i, (label, text))| {
             let remove = div()
                 .id(SharedString::from(format!("unnote-{i}")))
-                .a11y_button(format!("Remove {label}"))
+                .a11y_button(t!("Remove {label}", label = label))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -484,7 +486,13 @@ impl ChatView {
                 "Quote",
                 label.clone().into(),
                 // Open, all of it is below the chip.
-                (if self.x.note_open == Some(i) { label } else { text }).clone().into(),
+                (if self.x.note_open == Some(i) {
+                    label
+                } else {
+                    text
+                })
+                .clone()
+                .into(),
                 remove,
                 cx,
             );
@@ -519,7 +527,7 @@ impl ChatView {
             div()
                 .id(SharedString::from(format!("notes-{}", self.pane_id)))
                 .role(Role::Group)
-                .aria_label("Attached reports")
+                .aria_label(t!("Attached reports"))
                 .flex()
                 .flex_wrap()
                 .gap_1()
@@ -582,9 +590,9 @@ impl ChatView {
         let image = images[at].clone();
         let size = window.viewport_size();
         let label = if n > 1 {
-            format!("Image {} of {n}", at + 1)
+            t!("Image {at} of {n}", at = at + 1, n = n)
         } else {
-            "Image".to_string()
+            t!("Image").to_string()
         };
         let close = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             this.x.viewer = None;
@@ -626,7 +634,7 @@ impl ChatView {
             .child(
                 div()
                     .id("viewer-close")
-                    .a11y_button("Close image")
+                    .a11y_button(t!("Close image"))
                     .absolute()
                     .top(cpx(14.))
                     .right(cpx(14.))
@@ -726,11 +734,11 @@ impl ChatView {
         }
         let (tx, fa) = (cx.theme().foreground, crate::theme::faint(cx));
         out.push(
-            box_btn(key, "More for this message", true, cx)
+            box_btn(key, t!("More for this message"), true, cx)
                 .aria_expanded(open)
                 .when(open, |d| d.bg(tx.opacity(crate::tokens::FILL)))
                 .tooltip(|window, cx| {
-                    crate::tooltip::tip("Saved prompts, send later, race").build(window, cx)
+                    crate::tooltip::tip(t!("Saved prompts, send later, race")).build(window, cx)
                 })
                 .child(super::ic::ic("More", 16., if open { tx } else { fa }))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -752,13 +760,13 @@ impl ChatView {
             // Nothing to race while the box is empty.
             box_btn(
                 SharedString::from(format!("race-{}", self.pane_id)),
-                "Race this prompt…",
+                t!("Race this prompt…"),
                 enabled,
                 cx,
             )
                 .tooltip(|window, cx| {
                     crate::tooltip::tip(
-                        "Race this prompt: send it to several agents, each on its own branch, and keep the best",
+                        t!("Race this prompt: send it to several agents, each on its own branch, and keep the best"),
                     )
                     .build(window, cx)
                 })
@@ -786,14 +794,14 @@ impl ChatView {
         // `.cc-btn.later.on`: `--sel` while its list is open.
         box_btn(
             SharedString::from(format!("later-{}", self.pane_id)),
-            "Send later",
+            t!("Send later"),
             enabled,
             cx,
         )
         .relative()
         .aria_expanded(on)
         .when(on, |d| d.bg(theme.selection))
-        .tooltip(|window, cx| crate::tooltip::tip("Send later").build(window, cx))
+        .tooltip(|window, cx| crate::tooltip::tip(t!("Send later")).build(window, cx))
         .child(super::ic::ic(
             "Clock",
             14.,
@@ -825,12 +833,12 @@ impl ChatView {
     ) {
         let at = input.read(cx).value().trim().to_string();
         match wraithgrid_schedule::parse_local(&chrono::Local, &at) {
-            None => self.x.later_error = Some("Use a time like 2026-11-13T09:00.".into()),
+            None => self.x.later_error = Some(t!("Use a time like 2026-11-13T09:00.").into()),
             Some(t) if t <= wraithgrid_usage::now_ms() => {
-                self.x.later_error = Some("Pick a time in the future.".into())
+                self.x.later_error = Some(t!("Pick a time in the future.").into())
             }
             Some(_) if self.composer.read(cx).value().trim().is_empty() => {
-                self.x.later_error = Some("Type the message first.".into())
+                self.x.later_error = Some(t!("Type the message first.").into())
             }
             Some(t) => self.queue(SendLater::At(t), window, cx),
         }
@@ -846,7 +854,7 @@ impl ChatView {
             return Some(
                 super::pickers::pop_frame("later-at-pop", 320., cx)
                     .role(Role::Dialog)
-                    .aria_label("Send at")
+                    .aria_label(t!("Send at"))
                     .gap_1()
                     .child(
                         div()
@@ -854,7 +862,7 @@ impl ChatView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child("Send at")
+                            .child(t!("Send at"))
                             .child(
                                 div()
                                     .flex_1()
@@ -872,7 +880,7 @@ impl ChatView {
                             .child(
                                 div()
                                     .id("later-cancel")
-                                    .a11y_button("Cancel")
+                                    .a11y_button(t!("Cancel"))
                                     .px_2()
                                     .py_1()
                                     .rounded(crate::tokens::r2())
@@ -882,7 +890,7 @@ impl ChatView {
                                         theme.secondary,
                                         crate::tokens::r2(),
                                     ))
-                                    .child("Cancel")
+                                    .child(t!("Cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.x.close_later();
                                         cx.notify();
@@ -891,7 +899,7 @@ impl ChatView {
                             .child(
                                 div()
                                     .id("later-queue")
-                                    .a11y_button("Queue")
+                                    .a11y_button(t!("Queue"))
                                     .px_2()
                                     .py_1()
                                     .rounded(crate::tokens::r2())
@@ -905,7 +913,7 @@ impl ChatView {
                                         ))
                                     })
                                     .when(!ok, |d| d.opacity(0.5))
-                                    .child("Queue")
+                                    .child(t!("Queue"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.queue_at(&input, window, cx)
                                     })),
@@ -950,7 +958,7 @@ impl ChatView {
         Some(
             super::pickers::pop_frame("later-pop", 280., cx)
                 .role(Role::Menu)
-                .aria_label("Send later")
+                .aria_label(t!("Send later"))
                 .when_some(self.x.reset.clone(), |d, (label, hint)| {
                     d.child(row("later-reset", label, hint).on_click(
                         cx.listener(|this, _, window, cx| this.queue(SendLater::Reset, window, cx)),
@@ -965,21 +973,24 @@ impl ChatView {
                     )
                 })
                 .child(
-                    row("later-hour", "In 1 hour".into(), hm(now + 3_600_000)).on_click(
+                    row("later-hour", t!("In 1 hour").into(), hm(now + 3_600_000)).on_click(
                         cx.listener(move |this, _, window, cx| {
                             this.queue(SendLater::At(now + 3_600_000), window, cx)
                         }),
                     ),
                 )
                 .child(
-                    row("later-morning", "Tomorrow morning".into(), "09:00".into()).on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            this.queue(SendLater::At(tomorrow), window, cx)
-                        }),
-                    ),
+                    row(
+                        "later-morning",
+                        t!("Tomorrow morning").into(),
+                        "09:00".into(),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.queue(SendLater::At(tomorrow), window, cx)
+                    })),
                 )
                 .child(
-                    row("later-at", "At a time…".into(), String::new()).on_click(cx.listener(
+                    row("later-at", t!("At a time…").into(), String::new()).on_click(cx.listener(
                         move |this, _, window, cx| {
                             this.x.later_menu = false;
                             this.x.later_error = None;
@@ -1022,7 +1033,7 @@ impl ChatView {
                 let buttons = vec![
                     btn(
                         SharedString::from(format!("qc-{}", j.id)),
-                        "Cancel",
+                        t!("Cancel"),
                         None,
                         Btn::Ghost,
                         true,
@@ -1035,7 +1046,7 @@ impl ChatView {
                     .into_any_element(),
                     btn(
                         SharedString::from(format!("qs-{}", j.id)),
-                        "Send now",
+                        t!("Send now"),
                         None,
                         Btn::Plain,
                         true,
@@ -1049,7 +1060,7 @@ impl ChatView {
                 ];
                 super::waiting::cqueue_row(
                     SharedString::from(format!("queued-{}", j.id)),
-                    "Queued message",
+                    t!("Queued message"),
                     j.prompt.clone(),
                     j.when.clone(),
                     buttons,
@@ -1065,7 +1076,7 @@ impl ChatView {
     pub(super) fn attach_button(&self, cx: &mut Context<Self>) -> AnyElement {
         box_btn(
             SharedString::from(format!("attach-{}", self.pane_id)),
-            "Attach files",
+            t!("Attach files"),
             true,
             cx,
         )
@@ -1073,7 +1084,7 @@ impl ChatView {
         .self_end()
         .child(super::ic::ic("Paperclip", 16., crate::theme::faint(cx)))
         .tooltip(|window, cx| {
-            crate::tooltip::tip("Attach files (or drop them here)").build(window, cx)
+            crate::tooltip::tip(t!("Attach files (or drop them here)")).build(window, cx)
         })
         .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
         .into_any_element()
@@ -1089,7 +1100,7 @@ impl ChatView {
             let path = f.clone();
             let remove = div()
                 .id(SharedString::from(format!("unfile-{i}")))
-                .a11y_button(format!("Remove {name}"))
+                .a11y_button(t!("Remove {name}", name = name))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.x.files.retain(|x| *x != path);
@@ -1098,7 +1109,7 @@ impl ChatView {
                 }));
             attach_chip(
                 format!("file-{f}"),
-                "File",
+                t!("File"),
                 name.to_string().into(),
                 f.clone().into(),
                 remove,
@@ -1109,7 +1120,7 @@ impl ChatView {
             div()
                 .id(SharedString::from(format!("files-{}", self.pane_id)))
                 .role(Role::Group)
-                .aria_label("Attached files")
+                .aria_label(t!("Attached files"))
                 .flex()
                 .flex_wrap()
                 // `.cc-files`: 6px apart.
@@ -1149,7 +1160,7 @@ impl ChatView {
                 div()
                     .id(SharedString::from(format!("think-{id}")))
                     .role(Role::Button)
-                    .aria_label("Thought process")
+                    .aria_label(t!("Thought process"))
                     .aria_expanded(open)
                     // One of the steps' own rows.
                     .h(cpx(super::cards::STEP_H))
@@ -1167,7 +1178,7 @@ impl ChatView {
                         theme.foreground.opacity(crate::tokens::FILL),
                         crate::tokens::radius(crate::tokens::R2),
                     ))
-                    .child("Thought process")
+                    .child(t!("Thought process"))
                     .child(super::ic::chevron(
                         format!("{}-thinkchev-{id}", self.pane_id),
                         open,
@@ -1229,14 +1240,15 @@ impl ChatView {
             .when(!to_cli.is_empty(), |d| {
                 d.child(crate::shell::provider_mark(to_cli, to_cli, 12., cx))
             })
-            .child(format!(
-                "{} · {messages} message{} carried over",
-                if divider.is_empty() {
-                    "continued"
+            .child(tn!(
+                messages,
+                "{what} · {n} message carried over",
+                "{what} · {n} messages carried over",
+                what = if divider.is_empty() {
+                    t!("continued")
                 } else {
                     divider
-                },
-                if messages == 1 { "" } else { "s" }
+                }
             ))
             .child(div().flex_1().h(px(1.)).bg(theme.border));
         div()
@@ -1249,7 +1261,7 @@ impl ChatView {
                     div()
                         .id(SharedString::from(format!("handoff-{id}")))
                         .role(Role::Button)
-                        .aria_label(format!("Handoff from {from}"))
+                        .aria_label(t!("Handoff from {from}", from = from))
                         .aria_expanded(open)
                         .text_xs()
                         .text_color(theme.muted_foreground)
@@ -1263,9 +1275,11 @@ impl ChatView {
                             12.,
                             theme.muted_foreground,
                         ))
-                        .child(format!(
-                            "Handoff from {from} · {messages} messages · {}",
-                            if open { "hide" } else { "show" }
+                        .child(t!(
+                            "Handoff from {from} · {messages} messages · {open}",
+                            from = from,
+                            messages = messages,
+                            open = if open { "hide" } else { "show" }
                         ))
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_opened(&key, cx))),
                 )
@@ -1298,9 +1312,9 @@ impl ChatView {
         let p = crate::page::pal(cx);
         let now = wraithgrid_usage::now_ms();
         let title = if tasks.len() == 1 {
-            "Running in background".to_string()
+            t!("Running in background").to_string()
         } else {
-            format!("{} running in background", tasks.len())
+            t!("{tasks} running in background", tasks = tasks.len())
         };
         // `color-mix(in srgb, var(--ok) 45%, var(--line))`, `--line` being the hairline.
         let edge = {
@@ -1349,7 +1363,7 @@ impl ChatView {
                             .ml_auto()
                             .text_size(cpx(12.))
                             .text_color(p.fa)
-                            .child("it reports back when done"),
+                            .child(t!("it reports back when done")),
                     ),
             )
             .children(tasks.iter().map(|t| {

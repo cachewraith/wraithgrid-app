@@ -8,6 +8,7 @@
 use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use super::*;
 use crate::chat_places::{
@@ -125,7 +126,7 @@ impl Shell {
         if p.settled && p.snooze_until.is_none() {
             return;
         }
-        let text = format!("Settled “{}”", p.title);
+        let text = t!("Settled “{title}”", title = p.title);
         self.hide_pane(id, true, None, text, cx);
     }
 
@@ -136,10 +137,10 @@ impl Shell {
         if at <= now {
             return;
         }
-        let text = format!(
-            "Snoozed “{}” until {}",
-            p.title,
-            wake_label(&chrono::Local, at, now)
+        let text = t!(
+            "Snoozed “{title}” until {now}",
+            title = p.title,
+            now = wake_label(&chrono::Local, at, now)
         );
         let settled = p.settled;
         self.hide_pane(id, settled, Some(iso_ms(at)), text, cx);
@@ -428,7 +429,10 @@ impl Shell {
                 .iter()
                 .map(|(pane, w)| self.chat_row(pane, w, true, ChatPlace::Main, cx))
                 .collect();
-            out.push(self.places_heading("Pinned".into(), sec).into_any_element());
+            out.push(
+                self.places_heading(t!("Pinned").into(), sec)
+                    .into_any_element(),
+            );
             out.push(section(rows).into_any_element());
         }
         if wraithgrid_core::prefs::flag(&c.settings.prefs, "workingSection") {
@@ -444,7 +448,7 @@ impl Shell {
                     .map(|(pane, w)| self.chat_row(pane, w, true, ChatPlace::Main, cx))
                     .collect();
                 out.push(
-                    self.places_heading(format!("Working ({})", busy.len()), sec)
+                    self.places_heading(t!("Working ({busy})", busy = busy.len()), sec)
                         .into_any_element(),
                 );
                 out.push(section(rows).into_any_element());
@@ -478,7 +482,7 @@ impl Shell {
                 div()
                     .id(SharedString::from(format!("side-new-{}", w.id)))
                     .tab_ring(p.acct)
-                    .a11y_button(format!("New chat in {}", w.name))
+                    .a11y_button(t!("New chat in {name}", name = w.name))
                     .h(z(row_h))
                     .pl(z(8.))
                     .pr(z(8.))
@@ -491,7 +495,7 @@ impl Shell {
                     .child(crate::motion::glow(None, p.tx.opacity(0.055), r2))
                     .hover(|d| d.text_color(p.tx))
                     .child(icon_slot(glyph(Glyph::Plus, 14., p.fa, p.side)))
-                    .child(div().flex_1().child("New chat"))
+                    .child(div().flex_1().child(t!("New chat")))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.side_new_chat(ws.clone(), window, cx)
                     }))
@@ -500,15 +504,15 @@ impl Shell {
             ));
         }
         for (label, list, place) in [
-            ("Snoozed", &groups.snoozed, ChatPlace::Snoozed),
-            ("Settled", &groups.settled, ChatPlace::Settled),
+            (t!("Snoozed"), &groups.snoozed, ChatPlace::Snoozed),
+            (t!("Settled"), &groups.settled, ChatPlace::Settled),
         ] {
             if list.is_empty() {
                 continue;
             }
             let key = format!("{}:{}", w.id, label);
             let open = self.sidebar.places.open_groups.contains(&key);
-            let tip = format!("{label} chats in {}", w.name);
+            let tip = t!("{label} chats in {name}", label = label, name = w.name);
             rows.push((
                 div()
                     .id(SharedString::from(format!("side-grp-{key}")))
@@ -656,7 +660,12 @@ impl Shell {
             project.clone(),
             Some(branch.clone().unwrap_or_else(|| folder_name(&pane.cwd))),
             account.map(|a| a.name.clone()),
-            until.map(|at| format!("snoozed until {}", wake_label(&chrono::Local, at, now))),
+            until.map(|at| {
+                t!(
+                    "snoozed until {now}",
+                    now = wake_label(&chrono::Local, at, now)
+                )
+            }),
             (place == ChatPlace::Settled).then(|| "settled".to_string()),
         ]
         .into_iter()
@@ -774,14 +783,14 @@ impl Shell {
             let terminal = pane.view == wraithgrid_core::types::PaneView::Terminal;
             // The row has no room for these at every width, the time at none.
             let more = [
-                terminal.then(|| "terminal".to_string()),
-                machine.map(|m| format!("on {m}")),
-                (changed > 0).then(|| format!("{changed} changed")),
+                terminal.then(|| t!("terminal").to_string()),
+                machine.map(|m| t!("on {m}", m = m)),
+                (changed > 0).then(|| t!("{n} changed", n = changed)),
                 pr.map(|(n, st)| cards::pr_words(n, st)),
                 state.as_ref().map(|s| s.word.to_string()),
                 when.clone()
                     .filter(|_| until.is_none())
-                    .map(|t| format!("active {}", cards::ago_words(&t))),
+                    .map(|t| t!("active {ago}", ago = cards::ago_words(&t))),
             ];
             let tip = more
                 .into_iter()
@@ -852,7 +861,7 @@ impl Shell {
                 act(
                     "settle",
                     Glyph::Settle,
-                    "Settle: done for now (it keeps running)",
+                    t!("Settle: done for now (it keeps running)"),
                     false,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -871,7 +880,7 @@ impl Shell {
                 act(
                     "snooze",
                     Glyph::Snooze,
-                    "Snooze: hide it until later",
+                    t!("Snooze: hide it until later"),
                     snoozing,
                 )
                 .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
@@ -884,9 +893,9 @@ impl Shell {
         } else {
             let a = id.clone();
             let tip = if place == ChatPlace::Snoozed {
-                "Wake now"
+                t!("Wake now")
             } else {
-                "Back to the list"
+                t!("Back to the list")
             };
             buttons.push(
                 act("back", Glyph::ArrowUp, tip, false)
@@ -898,7 +907,11 @@ impl Shell {
             );
         }
         let a = id.clone();
-        let pin_tip = if pane.pinned { "Unpin" } else { "Pin to top" };
+        let pin_tip = if pane.pinned {
+            t!("Unpin")
+        } else {
+            t!("Pin to top")
+        };
         buttons.push(
             act("pin", Glyph::Pin, pin_tip, pane.pinned)
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1032,7 +1045,7 @@ impl Shell {
             .into_iter()
             .enumerate()
             .map(|(i, c)| MenuItem {
-                heading: (i == 0).then_some("Snooze until"),
+                heading: (i == 0).then_some(t!("Snooze until")),
                 divider: i == 0 && !m.snooze_only,
                 ..MenuItem::new(c.label, ChatAct::Snooze(id.clone(), c.at)).note(wake_label(
                     &chrono::Local,
@@ -1044,28 +1057,32 @@ impl Shell {
         if m.snooze_only {
             return snooze;
         }
-        let pin = if pane.pinned { "Unpin" } else { "Pin to top" };
-        let mut items = vec![MenuItem::new("Open", ChatAct::Open(id.clone()))];
+        let pin = if pane.pinned {
+            t!("Unpin")
+        } else {
+            t!("Pin to top")
+        };
+        let mut items = vec![MenuItem::new(t!("Open"), ChatAct::Open(id.clone()))];
         if self.elsewhere(&id).is_some() {
             items.push(MenuItem::new(
-                "Move to this window",
+                t!("Move to this window"),
                 ChatAct::Bring(id.clone()),
             ));
         } else if !self.alone(&id) {
             items.push(MenuItem::new(
-                "Open in new window",
+                t!("Open in new window"),
                 ChatAct::NewWindow(id.clone()),
             ));
         }
         items.extend([
             MenuItem::new(pin, ChatAct::Pin(id.clone())).icon(g(Glyph::Pin)),
             if m.place == ChatPlace::Main {
-                MenuItem::new("Settle", ChatAct::Settle(id.clone())).icon(g(Glyph::Settle))
+                MenuItem::new(t!("Settle"), ChatAct::Settle(id.clone())).icon(g(Glyph::Settle))
             } else {
                 let back = if m.place == ChatPlace::Snoozed {
-                    "Wake now"
+                    t!("Wake now")
                 } else {
-                    "Back to the list"
+                    t!("Back to the list")
                 };
                 MenuItem::new(back, ChatAct::Wake(id.clone())).icon(g(Glyph::ArrowUp))
             },
@@ -1075,7 +1092,7 @@ impl Shell {
         }
         items.push(MenuItem {
             divider: true,
-            ..MenuItem::new("Close chat", ChatAct::Close(id)).icon(g(Glyph::Close))
+            ..MenuItem::new(t!("Close chat"), ChatAct::Close(id)).icon(g(Glyph::Close))
         });
         items
     }
@@ -1120,7 +1137,11 @@ impl Shell {
         };
         let p = pal(cx);
         let at = m.at;
-        let label = if m.snooze_only { "Snooze" } else { "Chat" };
+        let label = if m.snooze_only {
+            t!("Snooze")
+        } else {
+            t!("Chat")
+        };
         let items = self.chat_menu_items(m, &p);
         let card = self.menu_card(
             "chat-menu",
@@ -1234,7 +1255,7 @@ impl Shell {
                                     .child(
                                         div()
                                             .id("undo-btn")
-                                            .a11y_button("Undo")
+                                            .a11y_button(t!("Undo"))
                                             .track_focus(&u.focus)
                                             .focus_visible(move |s| {
                                                 s.shadow(crate::a11y::ring_shadow(p.acct))
@@ -1253,7 +1274,7 @@ impl Shell {
                                                 p.hover,
                                                 crate::tokens::r2(),
                                             ))
-                                            .child("Undo")
+                                            .child(t!("Undo"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.close_undo(true, cx)
                                             })),

@@ -6,6 +6,7 @@
 use crate::tokens::cpx;
 use std::cell::RefCell;
 use std::rc::Rc;
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -63,7 +64,7 @@ impl Shell {
             let items = self.actions_items(cx);
             let card = self.menu_card(
                 "actions-menu",
-                "Actions",
+                t!("Actions"),
                 items,
                 Some(MENU_W),
                 |this, act, window, cx| {
@@ -82,7 +83,7 @@ impl Shell {
                 .child(card)
         });
         let bounds = self.actions_menu.bounds.clone();
-        let tip = "Run a project action in a new terminal";
+        let tip = t!("Run a project action in a new terminal");
         // In a row of tabs the icon alone; its name is in the tooltip.
         let words = !solo;
         Some(
@@ -93,7 +94,7 @@ impl Shell {
                 } else {
                     "actions-button"
                 })
-                .a11y_toggle(format!("Actions: {n}"), open)
+                .a11y_toggle(t!("Actions: {n}", n = n), open)
                 .occlude()
                 .flex_none()
                 .h(z(28.))
@@ -120,7 +121,7 @@ impl Shell {
                         div()
                             .font_family(crate::fonts::ui())
                             .text_size(z(13.))
-                            .child("Actions"),
+                            .child(t!("Actions")),
                     )
                 })
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
@@ -212,7 +213,7 @@ impl Shell {
         let edit = small(Glyph::Rename, p.mu, p.panel);
         items.push(MenuItem {
             divider: true,
-            ..MenuItem::new("Edit actions…", Act::Edit(ws.id.clone())).icon(edit)
+            ..MenuItem::new(t!("Edit actions…"), Act::Edit(ws.id.clone())).icon(edit)
         });
         items
     }

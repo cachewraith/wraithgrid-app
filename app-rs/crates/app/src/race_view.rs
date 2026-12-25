@@ -8,6 +8,7 @@ use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -135,9 +136,9 @@ fn compare(dir: &str, base: &str, against: Option<&str>, patch: bool) -> Result<
 /// `Its 2 uncommitted files are` / `Its 1 uncommitted file is`.
 fn uncommitted_phrase(n: usize) -> String {
     if n == 1 {
-        "1 uncommitted file is".into()
+        t!("1 uncommitted file is").into()
     } else {
-        format!("{n} uncommitted files are")
+        t!("{n} uncommitted files are", n = n)
     }
 }
 
@@ -554,6 +555,21 @@ fn totals(files: usize, add: i64, del: i64, ink: &crate::theme::DiffInk) -> Div 
         .child(div().text_color(ink.del).child(format!("\u{2212}{del}")))
 }
 
+/// `RunnerRow::status` as the card shows it.
+fn status_word(s: &'static str) -> &'static str {
+    match s {
+        "kept" => t!("kept"),
+        "closed" => t!("closed"),
+        "working" => t!("working"),
+        "needs approval" => t!("needs approval"),
+        "sign in" => t!("sign in"),
+        "exited" => t!("exited"),
+        "done" => t!("done"),
+        "starting" => t!("starting"),
+        s => s,
+    }
+}
+
 impl RaceView {
     /// `.race-st.sch-st`: the status word, sweeping while the runner works.
     fn status(&self, r: &RunnerRow, kept: bool, cx: &App) -> AnyElement {
@@ -563,23 +579,27 @@ impl RaceView {
             .id(SharedString::from(format!("race-st-el-{}", r.id)))
             .flex_none()
             .text_size(z(12.))
-            .aria_label(format!("Runner #{} status", r.n));
+            .aria_label(t!("Runner #{n} status", n = r.n));
         match word {
             "starting" | "working" => crate::motion::sweep(
                 el,
                 SharedString::from(format!("race-st-{}", r.id)),
-                cap(word),
+                cap(status_word(word)),
                 p.ok,
                 p.fa,
                 p.mu,
             ),
-            "needs approval" | "sign in" | "exited" => {
-                el.text_color(p.warn).child(cap(word)).into_any_element()
-            }
-            "closed" => el.text_color(p.mu).child(cap(word)).into_any_element(),
+            "needs approval" | "sign in" | "exited" => el
+                .text_color(p.warn)
+                .child(cap(status_word(word)))
+                .into_any_element(),
+            "closed" => el
+                .text_color(p.mu)
+                .child(cap(status_word(word)))
+                .into_any_element(),
             _ => el
                 .text_color(crate::motion::mix(p.fa, p.ok, 0.7))
-                .child(cap(word))
+                .child(cap(status_word(word)))
                 .into_any_element(),
         }
     }
@@ -604,7 +624,7 @@ impl RaceView {
             Some(Err(e)) => div()
                 .id(SharedString::from(format!("race-cant-{}", r.id)))
                 .text_color(p.warn)
-                .child("can\u{2019}t read")
+                .child(t!("can\u{2019}t read"))
                 .tooltip({
                     let e = e.clone();
                     move |window, cx| crate::tooltip::tip(e.clone()).build(window, cx)
@@ -622,7 +642,7 @@ impl RaceView {
                 .flex()
                 .flex_col()
                 .gap(z(3.))
-                .aria_label(format!("Runner #{} files", r.n))
+                .aria_label(t!("Runner #{n} files", n = r.n))
                 .children(d.files.iter().take(6).map(|f| {
                     div()
                         .flex()
@@ -657,7 +677,7 @@ impl RaceView {
                             .font_family(crate::fonts::mono())
                             .text_size(z(12.))
                             .text_color(p.fa)
-                            .child(format!("and {} more", d.files.len() - 6)),
+                            .child(t!("and {files} more", files = d.files.len() - 6)),
                     )
                 })
                 .into_any_element(),
@@ -666,7 +686,7 @@ impl RaceView {
                 .text_size(z(12.))
                 .text_color(p.fa)
                 .child(if matches!(diff, Some(Ok(_))) {
-                    "No changes yet"
+                    t!("No changes yet")
                 } else {
                     "\u{a0}"
                 })
@@ -677,12 +697,12 @@ impl RaceView {
         let (id1, id2, id3, id4) = (r.id.clone(), r.pane.clone(), r.id.clone(), r.id.clone());
         let panel = theme.popover;
         let port_tip: SharedString = match r.port {
-            Some(port) => format!("Its dev server on PORT {port}").into(),
-            None => "Its dev server".into(),
+            Some(port) => t!("Its dev server on PORT {port}", port = port).into(),
+            None => t!("Its dev server").into(),
         };
         div()
             .id(SharedString::from(format!("runner-{}", r.id)))
-            .aria_label(format!("Runner #{}", r.n))
+            .aria_label(t!("Runner #{n}", n = r.n))
             .flex_1()
             .min_w(px(0.))
             .pt(z(14.))
@@ -793,10 +813,10 @@ impl RaceView {
                         div()
                             .flex()
                             .gap(z(12.))
-                            .child(stat("Time", time_line(ms), &p).flex_1())
-                            .child(stat("Cost", cost_line(r.stats.cost), &p).flex_1()),
+                            .child(stat(t!("Time"), time_line(ms), &p).flex_1())
+                            .child(stat(t!("Cost"), cost_line(r.stats.cost), &p).flex_1()),
                     )
-                    .child(stat("Changes", changes, &p)),
+                    .child(stat(t!("Changes"), changes, &p)),
             )
             .child(files)
             // `.race-col-ft`.
@@ -809,7 +829,7 @@ impl RaceView {
                     .child(
                         page::btn(
                             SharedString::from(format!("diff-{}", r.id)),
-                            "Diff",
+                            t!("Diff"),
                             Some("Diff"),
                             Btn::Ghost,
                             false,
@@ -831,7 +851,7 @@ impl RaceView {
                     .child(
                         page::btn(
                             SharedString::from(format!("prev-{}", r.id)),
-                            "Preview",
+                            t!("Preview"),
                             Some("Globe"),
                             Btn::Ghost,
                             false,
@@ -849,7 +869,7 @@ impl RaceView {
                         d.child(
                             page::btn(
                                 SharedString::from(format!("chat-{}", r.id)),
-                                "Chat",
+                                t!("Chat"),
                                 None,
                                 Btn::Ghost,
                                 false,
@@ -865,7 +885,7 @@ impl RaceView {
                         d.child(
                             page::btn(
                                 SharedString::from(format!("keep-{}", r.id)),
-                                "Keep this one",
+                                t!("Keep this one"),
                                 Some("Check"),
                                 Btn::Plain,
                                 false,
@@ -892,9 +912,9 @@ impl RaceView {
         };
         let tag = match f.file.status {
             wraithgrid_git::DiffStatus::Modified => None,
-            wraithgrid_git::DiffStatus::Added => Some("added"),
-            wraithgrid_git::DiffStatus::Deleted => Some("deleted"),
-            wraithgrid_git::DiffStatus::Renamed => Some("renamed"),
+            wraithgrid_git::DiffStatus::Added => Some(t!("added")),
+            wraithgrid_git::DiffStatus::Deleted => Some(t!("deleted")),
+            wraithgrid_git::DiffStatus::Renamed => Some(t!("renamed")),
         };
         let name_text = format!("{}{}", f.dir, f.name);
         let dir_len = f.dir.len();
@@ -964,7 +984,7 @@ impl RaceView {
                         .py(z(10.))
                         .text_size(z(12.))
                         .text_color(p.fa)
-                        .child("Binary file")
+                        .child(t!("Binary file"))
                         .into_any_element();
                 }
                 let shown = f.file.lines.len().min(FILE_LINES_MAX);
@@ -988,9 +1008,9 @@ impl RaceView {
                                 .py(z(6.))
                                 .text_size(z(12.))
                                 .text_color(p.fa)
-                                .child(format!(
-                                    "{} more lines not shown.",
-                                    f.file.lines.len() - shown
+                                .child(t!(
+                                    "{shown} more lines not shown.",
+                                    shown = f.file.lines.len() - shown
                                 )),
                         )
                     })
@@ -1017,7 +1037,7 @@ impl RaceView {
         let ids: Vec<String> = self.rows.iter().map(|r| r.id.clone()).collect();
         let runner = select(
             "race-cmp-a".into(),
-            "Runner to show".into(),
+            t!("Runner to show").into(),
             self.rows.iter().map(name).collect(),
             self.rows.iter().position(|r| r.id == a.id),
             open_a,
@@ -1039,8 +1059,8 @@ impl RaceView {
             .map_or(0, |k| k + 1);
         let against = select(
             "race-cmp-b".into(),
-            "Compare against".into(),
-            std::iter::once(format!("the base ({sha7})"))
+            t!("Compare against").into(),
+            std::iter::once(t!("the base ({sha7})", sha7 = sha7))
                 .chain(others.iter().map(|r| name(r)))
                 .collect(),
             Some(against_at),
@@ -1062,7 +1082,7 @@ impl RaceView {
                 .into_any_element()
         };
         let body: AnyElement = match &self.cmp {
-            None => none("Reading the diff\u{2026}".into()),
+            None => none(t!("Reading the diff\u{2026}").into()),
             Some(Err(e)) => div()
                 .p(z(14.))
                 .text_size(z(13.))
@@ -1071,9 +1091,9 @@ impl RaceView {
                 .into_any_element(),
             Some(Ok(s)) if s.files.is_empty() => none(
                 if b.is_some() {
-                    "These two runners have the same files."
+                    t!("These two runners have the same files.")
                 } else {
-                    "No changes against the base yet."
+                    t!("No changes against the base yet.")
                 }
                 .into(),
             ),
@@ -1088,7 +1108,7 @@ impl RaceView {
                         .collect::<Vec<_>>(),
                 )
                 .when(s.truncated, |d| {
-                    d.child(none("The diff was cut: it is very big.".into()))
+                    d.child(none(t!("The diff was cut: it is very big.").into()))
                 })
                 .into_any_element(),
         };
@@ -1098,22 +1118,27 @@ impl RaceView {
                 .flex()
                 .flex_col()
                 .gap(z(10.))
-                .aria_label("Compare")
+                .aria_label(t!("Compare"))
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
                         .items_center()
                         .gap(z(8.))
-                        .child(page::heading("Diff", None, cx).mr(z(6.)))
+                        .child(page::heading(t!("Diff"), None, cx).mr(z(6.)))
                         .child(div().w(z(240.)).child(runner))
-                        .child(div().text_size(z(13.)).text_color(p.fa).child("against"))
+                        .child(
+                            div()
+                                .text_size(z(13.))
+                                .text_color(p.fa)
+                                .child(t!("against")),
+                        )
                         .child(div().w(z(240.)).child(against))
                         .child(
                             div().ml_auto().child(
                                 page::btn(
                                     "race-refresh",
-                                    "Refresh",
+                                    t!("Refresh"),
                                     None,
                                     Btn::Ghost,
                                     false,
@@ -1127,7 +1152,7 @@ impl RaceView {
                 .child(
                     div()
                         .id("race-diff")
-                        .aria_label("Race diff")
+                        .aria_label(t!("Race diff"))
                         .rounded(crate::tokens::r3())
                         .border_1()
                         .border_color(p.line)
@@ -1155,27 +1180,27 @@ impl RaceView {
                 let r = self.rows.iter().find(|r| &r.id == runner)?.clone();
                 let target = self.race.base.branch.clone();
                 let detached = target.is_none();
-                let t = target.clone().unwrap_or_else(|| "its branch".into());
+                let t = target.clone().unwrap_or_else(|| t!("its branch").into());
                 let opts = [
                     (
                         KeepPick::Merge,
-                        format!("Merge into {t}"),
-                        format!(
-                            "One merge commit on {}, its history kept.",
-                            target.as_deref().unwrap_or("the source branch")
+                        t!("Merge into {t}", t = t),
+                        t!(
+                            "One merge commit on {target}, its history kept.",
+                            target = target.as_deref().unwrap_or(t!("the source branch"))
                         ),
                     ),
                     (
                         KeepPick::CherryPick,
-                        format!("Cherry-pick its commits onto {t}"),
-                        "Its commits copied on top, no merge commit.".to_string(),
+                        t!("Cherry-pick its commits onto {t}", t = t),
+                        t!("Its commits copied on top, no merge commit.").to_string(),
                     ),
                     (
                         KeepPick::Pane,
-                        "Keep working in it".to_string(),
-                        format!(
-                            "A normal worktree pane on {}; merge it later yourself.",
-                            r.branch
+                        t!("Keep working in it").to_string(),
+                        t!(
+                            "A normal worktree pane on {branch}; merge it later yourself.",
+                            branch = r.branch
                         ),
                     ),
                 ];
@@ -1215,19 +1240,23 @@ impl RaceView {
                     })
                     .collect();
                 let note = if *how == KeepPick::Pane {
-                    "Nothing is merged.".to_string()
+                    t!("Nothing is merged.").to_string()
                 } else {
                     let first = match uncommitted {
-                        None => "Checking it for uncommitted work…".into(),
-                        Some(0) => "Everything in it is committed.".into(),
-                        Some(n) => format!(
-                            "Its {} committed on {} first, as “{}”.",
-                            uncommitted_phrase(*n),
-                            r.branch,
-                            crate::race::keep_message(&self.race.prompt)
+                        None => t!("Checking it for uncommitted work…").into(),
+                        Some(0) => t!("Everything in it is committed.").into(),
+                        Some(n) => t!(
+                            "Its {n} committed on {branch} first, as “{prompt}”.",
+                            n = uncommitted_phrase(*n),
+                            branch = r.branch,
+                            prompt = crate::race::keep_message(&self.race.prompt)
                         ),
                     };
-                    format!("{first} Into {}.", self.race.base.cwd)
+                    t!(
+                        "{first} Into {cwd}.",
+                        first = first,
+                        cwd = self.race.base.cwd
+                    )
                 };
                 let (rid, h, b) = (r.id.clone(), *how, *busy);
                 // `disabled={busy || (how !== 'pane' && dirty === null)}`.
@@ -1236,12 +1265,12 @@ impl RaceView {
                     .flex()
                     .flex_col()
                     .gap(cpx(10.))
-                    .child(div().text_size(cpx(16.)).font_weight(FontWeight::SEMIBOLD).child(format!("Keep #{}, {}?", r.n, r.branch)))
+                    .child(div().text_size(cpx(16.)).font_weight(FontWeight::SEMIBOLD).child(t!("Keep #{n}, {branch}?", n = r.n, branch = r.branch)))
                     .children(radios)
                     .child(div().text_size(cpx(13.)).text_color(mu).child(note))
                     .when(detached, |d| {
                         d.child(div().text_size(cpx(13.)).text_color(theme.warning).child(
-                            "The race began on a detached HEAD: keep it as a pane and merge by hand.",
+                            t!("The race began on a detached HEAD: keep it as a pane and merge by hand."),
                         ))
                     })
                     .children(error.clone().map(|e| div().text_size(cpx(13.)).text_color(theme.danger).child(e)))
@@ -1250,7 +1279,7 @@ impl RaceView {
                             .flex()
                             .justify_end()
                             .gap_2()
-                            .child(page::btn("keep-cancel", "Cancel", None, Btn::Ghost, false, true, cx).on_click(
+                            .child(page::btn("keep-cancel", t!("Cancel"), None, Btn::Ghost, false, true, cx).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.step = None;
                                     cx.notify();
@@ -1259,7 +1288,7 @@ impl RaceView {
                             .child(
                                 page::btn(
                                     "keep-go",
-                                    if b { "Keeping…".to_string() } else { format!("Keep #{}", r.n) },
+                                    if b { t!("Keeping…").to_string() } else { t!("Keep #{n}", n = r.n) },
                                     None,
                                     Btn::Primary,
                                     false,
@@ -1305,11 +1334,12 @@ impl RaceView {
                         let on = is_ticked(&c.runner, c.checked);
                         let checking = c.changed.is_none();
                         let what = match c.changed {
-                            None => "checking…".to_string(),
-                            Some(0) => "nothing uncommitted".into(),
-                            Some(n) => format!(
-                                "{n} uncommitted {}: lost if deleted",
-                                if n == 1 { "file" } else { "files" }
+                            None => t!("checking…").to_string(),
+                            Some(0) => t!("nothing uncommitted").into(),
+                            Some(n) => tn!(
+                                n,
+                                "{n} uncommitted file: lost if deleted",
+                                "{n} uncommitted files: lost if deleted"
                             ),
                         };
                         let (id, default) = (c.runner.clone(), c.checked);
@@ -1380,7 +1410,7 @@ impl RaceView {
                                                         .text_color(p.mu)
                                                         .child(r.branch.clone()),
                                                 )
-                                                .when(c.kept, |d| d.child("(kept, merged)")),
+                                                .when(c.kept, |d| d.child(t!("(kept, merged)"))),
                                         )
                                         .child(
                                             div()
@@ -1399,11 +1429,11 @@ impl RaceView {
                     .collect();
                 let k = picked.len();
                 let label = if *busy {
-                    "Deleting…".to_string()
+                    t!("Deleting…").to_string()
                 } else if lose > 0 {
-                    format!("Delete {k} and lose {}", files_word(lose))
+                    t!("Delete {k} and lose {lose}", k = k, lose = files_word(lose))
                 } else {
-                    format!("Delete {k}")
+                    t!("Delete {k}", k = k)
                 };
                 let ids: Vec<String> = picked.iter().map(|c| c.runner.clone()).collect();
                 let can = !*busy && k > 0;
@@ -1412,7 +1442,7 @@ impl RaceView {
                     .flex()
                     .flex_col()
                     .gap(cpx(12.))
-                    .child(div().text_size(cpx(16.)).font_weight(FontWeight::SEMIBOLD).child("Clean up the race"))
+                    .child(div().text_size(cpx(16.)).font_weight(FontWeight::SEMIBOLD).child(t!("Clean up the race")))
                     .when_some(done.clone(), |d, done| {
                         d.child(
                             div()
@@ -1427,16 +1457,16 @@ impl RaceView {
                         )
                     })
                     .child(div().text_size(cpx(13.)).text_color(p.fa).child(
-                        "Delete these worktrees and their race/… branches? Unticked ones stay as normal worktree panes.",
+                        t!("Delete these worktrees and their race/… branches? Unticked ones stay as normal worktree panes."),
                     ))
-                    .child(div().id("race-clean-list").flex().flex_col().border_t_1().border_color(p.line).aria_label("Runners to delete").children(rows))
+                    .child(div().id("race-clean-list").flex().flex_col().border_t_1().border_color(p.line).aria_label(t!("Runners to delete")).children(rows))
                     .children(error.clone().map(|e| div().text_size(cpx(13.)).text_color(theme.danger).child(e)))
                     .child(
                         div()
                             .flex()
                             .justify_end()
                             .gap_2()
-                            .child(page::btn("clean-keep", "Keep them all", None, Btn::Ghost, false, true, cx).on_click(
+                            .child(page::btn("clean-keep", t!("Keep them all"), None, Btn::Ghost, false, true, cx).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.step = None;
                                     cx.emit(RaceViewEvent::Finish);
@@ -1505,10 +1535,10 @@ impl Render for RaceView {
         let ago = {
             let s = ((wraithgrid_usage::now_ms() - self.race.created_at) / 1000).max(0);
             match s {
-                0..=59 => "just now".to_string(),
-                60..=3599 => format!("{}m ago", s / 60),
-                3600..=86_399 => format!("{}h ago", s / 3600),
-                _ => format!("{}d ago", s / 86_400),
+                0..=59 => t!("just now").to_string(),
+                60..=3599 => t!("{s}m ago", s = s / 60),
+                3600..=86_399 => t!("{s}h ago", s = s / 3600),
+                _ => t!("{s}d ago", s = s / 86_400),
             }
         };
         let shown = self.compare_pair().map(|(a, _)| a.id);
@@ -1584,7 +1614,7 @@ impl Render for RaceView {
                                                         z(18.),
                                                         p.tx,
                                                     ))
-                                                    .child("Race"),
+                                                    .child(t!("Race")),
                                             )
                                             .child(
                                                 div()
@@ -1602,7 +1632,7 @@ impl Render for RaceView {
                                                     .items_baseline()
                                                     .text_size(z(13.))
                                                     .text_color(p.fa)
-                                                    .child("From\u{a0}")
+                                                    .child(format!("{}\u{a0}", t!("From")))
                                                     .child(
                                                         div()
                                                             .font_weight(FontWeight::SEMIBOLD)
@@ -1612,11 +1642,11 @@ impl Render for RaceView {
                                                                     .branch
                                                                     .clone()
                                                                     .unwrap_or_else(|| {
-                                                                        "detached HEAD".into()
+                                                                        t!("detached HEAD").into()
                                                                     }),
                                                             ),
                                                     )
-                                                    .child("\u{a0}at\u{a0}")
+                                                    .child(format!("\u{a0}{}\u{a0}", t!("at")))
                                                     .child(
                                                         div()
                                                             .font_family(crate::fonts::mono())
@@ -1625,8 +1655,12 @@ impl Render for RaceView {
                                                             .child(sha7),
                                                     )
                                                     .child(format!(
-                                                        "\u{a0}· {} runners · started {ago}",
-                                                        self.rows.len()
+                                                        "\u{a0}{}",
+                                                        t!(
+                                                            "· {rows} runners · started {ago}",
+                                                            rows = self.rows.len(),
+                                                            ago = ago
+                                                        )
                                                     )),
                                             ),
                                     )
@@ -1638,7 +1672,7 @@ impl Render for RaceView {
                                             .child(
                                                 page::btn(
                                                     "race-chats",
-                                                    "Chats",
+                                                    t!("Chats"),
                                                     Some("Back"),
                                                     Btn::Ghost,
                                                     false,
@@ -1653,7 +1687,7 @@ impl Render for RaceView {
                                                 d.child(
                                                     page::btn(
                                                         "race-end",
-                                                        "End race",
+                                                        t!("End race"),
                                                         None,
                                                         Btn::Plain,
                                                         false,
@@ -1685,7 +1719,7 @@ impl Render for RaceView {
                                         .gap(z(8.))
                                         .text_size(z(13.))
                                         .children(crate::icons::named("Check", z(14.), p.tx))
-                                        .child(format!("Kept #{}", k.n))
+                                        .child(t!("Kept #{n}", n = k.n))
                                         .child(
                                             div()
                                                 .min_w(px(0.))
@@ -1699,7 +1733,7 @@ impl Render for RaceView {
                                             div().ml_auto().child(
                                                 page::btn(
                                                     "race-clean",
-                                                    "Clean up the others…",
+                                                    t!("Clean up the others…"),
                                                     None,
                                                     Btn::Ghost,
                                                     false,

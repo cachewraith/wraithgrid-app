@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 /// How long a new row counts as arriving (its rise, 220ms, plus a frame or two).
 const FRESH: Duration = Duration::from_millis(300);
@@ -537,7 +538,7 @@ impl ChatView {
     /// The CLI's name for the box's placeholder and the first screen.
     fn cli_label(&self) -> &'static str {
         wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
-            .map_or("the agent", |c| c.spec().label)
+            .map_or(t!("the agent"), |c| c.spec().label)
     }
 
     /// The process is up and nothing stopped it: messages go straight to it.
@@ -585,9 +586,9 @@ impl ChatView {
     fn start(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         // Checked first: a CLI without a chat adapter says so whether or not it is installed.
         let adapter = chat_adapter_for(&self.setup.cli).ok_or_else(|| {
-            format!(
-                "The chat view for {} isn't ported yet. Open its CLI in a terminal.",
-                self.setup.cli
+            t!(
+                "The chat view for {cli} isn't ported yet. Open its CLI in a terminal.",
+                cli = self.setup.cli
             )
         })?;
         if self.has_left() || self.attach(cx) {
@@ -595,7 +596,7 @@ impl ChatView {
         }
         // Looked up on every start, so "Try again" sees a path or an install made since.
         let cli = wraithgrid_core::agent_cli::AgentCli::parse(&self.setup.cli)
-            .ok_or_else(|| format!("Unknown CLI: {}", self.setup.cli))?;
+            .ok_or_else(|| t!("Unknown CLI: {cli}", cli = self.setup.cli))?;
         let program = crate::runtime::chat_program(cli, &mut self.setup.env)?;
         if self.asks_first(&program, cx) {
             return Ok(());
@@ -679,8 +680,8 @@ impl ChatView {
             } => {
                 self.exit = Some(Stopped {
                     message: error.clone().or_else(|| match (code, signal) {
-                        (Some(c), _) if *c != 0 => Some(format!("Exit code {c}.")),
-                        (_, Some(s)) => Some(format!("Signal {s}.")),
+                        (Some(c), _) if *c != 0 => Some(t!("Exit code {c}.", c = c)),
+                        (_, Some(s)) => Some(t!("Signal {s}.", s = s)),
                         _ => None,
                     }),
                     spawn_error: no_start,
@@ -846,7 +847,7 @@ impl ChatView {
             at,
             SlashItem {
                 name: "side".into(),
-                description: "Ask a side question in a separate chat beside this one".into(),
+                description: t!("Ask a side question in a separate chat beside this one").into(),
                 argument_hint: "<question>".into(),
                 aliases: vec!["btw".into()],
                 group: wraithgrid_chat::slash::SlashGroup::App,
@@ -859,7 +860,8 @@ impl ChatView {
             at + 1,
             SlashItem {
                 name: "remember".into(),
-                description: "Save a note to this folder's memory; new chats start with it".into(),
+                description: t!("Save a note to this folder's memory; new chats start with it")
+                    .into(),
                 argument_hint: "<note>".into(),
                 aliases: Vec::new(),
                 group: wraithgrid_chat::slash::SlashGroup::App,
@@ -1094,7 +1096,7 @@ impl ChatView {
             .filter_map(|i| image_type(i.format).map(|t| (i.bytes, t)))
             .collect();
         if raw.is_empty() {
-            self.error = Some("Only PNG, JPEG, GIF and WebP images can be sent.".into());
+            self.error = Some(t!("Only PNG, JPEG, GIF and WebP images can be sent.").into());
             cx.notify();
         } else {
             self.attach_images(raw, cx);
@@ -1118,7 +1120,7 @@ impl ChatView {
     fn attach_image(&mut self, image: Image, cx: &mut Context<Self>) {
         use base64::Engine as _;
         let Some(media_type) = image_type(image.format) else {
-            self.error = Some("Only PNG, JPEG, GIF and WebP images can be sent.".into());
+            self.error = Some(t!("Only PNG, JPEG, GIF and WebP images can be sent.").into());
             return cx.notify();
         };
         if self.attach_room() == 0 {
@@ -1126,7 +1128,7 @@ impl ChatView {
             return cx.notify();
         }
         let Some(img) = wraithgrid_chat::attach::fit_image(image.bytes, media_type) else {
-            self.error = Some("That image is too big to send.".into());
+            self.error = Some(t!("That image is too big to send.").into());
             return cx.notify();
         };
         if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&img.data) {
@@ -1170,7 +1172,7 @@ impl ChatView {
                 .next()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .unwrap_or("Default")
+                .unwrap_or(t!("Default"))
                 .to_string(),
             Some(m) => m.label.clone(),
             None => self
@@ -1178,7 +1180,7 @@ impl ChatView {
                 .model
                 .clone()
                 .or_else(|| self.thread.model.clone())
-                .unwrap_or_else(|| "Model".into()),
+                .unwrap_or_else(|| t!("Model").into()),
         }
     }
 
@@ -1310,7 +1312,7 @@ impl ChatView {
             "model" => self.picker = Some(Picker::Model),
             "effort" => {
                 if self.efforts().is_empty() {
-                    self.error = Some("This model has no effort setting.".into());
+                    self.error = Some(t!("This model has no effort setting.").into());
                 } else {
                     self.picker = Some(Picker::Effort);
                 }
@@ -1381,7 +1383,7 @@ impl ChatView {
             .lines()
             .map(str::trim)
             .find(|l| !l.is_empty())
-            .unwrap_or("Report");
+            .unwrap_or(t!("Report"));
         let label = first.trim_start_matches(['#', ' ']);
         let label = if label.chars().count() > 60 {
             format!("{}…", wraithgrid_chat::take_chars(label, 60))
@@ -1450,7 +1452,7 @@ impl ChatView {
             return;
         }
         if self.attaching() {
-            self.error = Some("Still attaching images \u{2014} send again in a moment.".into());
+            self.error = Some(t!("Still attaching images \u{2014} send again in a moment.").into());
             return cx.notify();
         }
         // Send while recording: what's in the box is what's sent.
@@ -1461,7 +1463,7 @@ impl ChatView {
         // `/remember <note>`: a note in the folder's memory; nothing goes to the CLI.
         if let Some(note) = wraithgrid_core::memory::remember_command(&typed) {
             if note.is_empty() {
-                self.error = Some("Write the note after /remember.".into());
+                self.error = Some(t!("Write the note after /remember.").into());
                 return cx.notify();
             }
             self.set_box(String::new(), None, window, cx);
@@ -1613,7 +1615,7 @@ impl ChatView {
                 }
                 if let Some(session) = &this.session {
                     if !session.send(&wire, &images, &files) {
-                        this.error = Some("The message is too long to send.".into());
+                        this.error = Some(t!("The message is too long to send.").into());
                         cx.notify();
                     }
                 }
@@ -1799,11 +1801,11 @@ impl ChatView {
     /// The box's placeholder for the chat's state (`Message Claude Code…`, `Starting…`).
     fn sync_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let want = if self.asking() {
-            "Answer the questions above, or Skip to type instead…".to_string()
+            t!("Answer the questions above, or Skip to type instead…").to_string()
         } else if self.exit.is_none() && !self.ready() {
-            "Starting…".to_string()
+            t!("Starting…").to_string()
         } else {
-            format!("Message {}…", self.cli_label())
+            t!("Message {cli_label}…", cli_label = self.cli_label())
         };
         if self.x.placeholder != want {
             self.x.placeholder = want.clone();
@@ -2166,7 +2168,7 @@ impl ChatView {
                 .child(
                     div()
                         .id(SharedString::from(format!("error-x-{}", self.pane_id)))
-                        .a11y_button("Dismiss")
+                        .a11y_button(t!("Dismiss"))
                         .size(cpx(24.))
                         .flex()
                         .items_center()
@@ -2245,9 +2247,9 @@ impl ChatView {
             let text = if stop.spawn_error {
                 stop.message
                     .clone()
-                    .unwrap_or_else(|| "The agent could not start.".into())
+                    .unwrap_or_else(|| t!("The agent could not start.").into())
             } else {
-                "The agent stopped.".into()
+                t!("The agent stopped.").into()
             };
             let detail = (!stop.spawn_error).then(|| stop.message.clone()).flatten();
             return Some(
@@ -2274,14 +2276,14 @@ impl ChatView {
                     )
                     .when(!stop.spawn_error, |d| {
                         let cli = self.cli_label();
-                        let title = format!("{cli} stopped");
+                        let title = t!("{cli} stopped", cli = cli);
                         let log = format!(
                             "{title}\n{}",
-                            stop.message.as_deref().unwrap_or("No message.")
+                            stop.message.as_deref().unwrap_or(t!("No message."))
                         );
                         d.child(
-                            button("report", "Report this", true)
-                                .child("Report this")
+                            button("report", t!("Report this"), true)
+                                .child(t!("Report this"))
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.emit(ChatViewEvent::Report {
                                         title: title.clone(),
@@ -2292,9 +2294,9 @@ impl ChatView {
                     })
                     .when(ported, |d| {
                         d.child(
-                            button("restart", "Restart", false)
+                            button("restart", t!("Restart"), false)
                                 .child(ic::ic("Restart", 14., theme.foreground))
-                                .child("Restart")
+                                .child(t!("Restart"))
                                 .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
                         )
                     })
@@ -2304,13 +2306,13 @@ impl ChatView {
         let account = self.current_choice().filter(|a| !a.signed_in)?.clone();
         Some(
             bar("signin", false)
-                .child(div().flex_1().min_w_0().child(format!(
-                    "{} is not signed in. Sign in once, then come back.",
-                    account.name
+                .child(div().flex_1().min_w_0().child(t!(
+                    "{name} is not signed in. Sign in once, then come back.",
+                    name = account.name
                 )))
                 .child(
-                    button("signin-btn", "Sign in", false)
-                        .child("Sign in")
+                    button("signin-btn", t!("Sign in"), false)
+                        .child(t!("Sign in"))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(ChatViewEvent::SignIn(account.id.clone()))
                         })),
@@ -2482,7 +2484,7 @@ impl ChatView {
                                 d.child(
                                     div()
                                         .id(SharedString::from(format!("stop-{}", self.pane_id)))
-                                        .a11y_button("Stop (Esc)")
+                                        .a11y_button(t!("Stop (Esc)"))
                                         .flex_none()
                                         .self_end()
                                         .size(cpx(box_fold::BTN))
@@ -2498,7 +2500,7 @@ impl ChatView {
                                             cpx(9999.),
                                         ))
                                         .tooltip(|window, cx| {
-                                            crate::tooltip::tip("Stop (Esc)").build(window, cx)
+                                            crate::tooltip::tip(t!("Stop (Esc)")).build(window, cx)
                                         })
                                         .child(
                                             div()
@@ -2520,7 +2522,7 @@ impl ChatView {
                                 };
                                 div()
                                     .id(SharedString::from(format!("send-{}", self.pane_id)))
-                                    .a11y_button("Send (Enter)")
+                                    .a11y_button(t!("Send (Enter)"))
                                     .flex_none()
                                     .self_end()
                                     .size(cpx(box_fold::BTN))
@@ -2538,9 +2540,9 @@ impl ChatView {
                                     })
                                     .tooltip(move |window, cx| {
                                         crate::tooltip::tip(if waits {
-                                            "Queue message (Enter)"
+                                            t!("Queue message (Enter)")
                                         } else {
-                                            "Send (Enter)"
+                                            t!("Send (Enter)")
                                         })
                                         .build(window, cx)
                                     })
@@ -2579,7 +2581,12 @@ impl ChatView {
                     .p(cpx(10.))
                     .text_size(cpx(13.))
                     .text_color(fa)
-                    .child(format!("No {what} matches “{}{}”.", menu.sigil, menu.query))
+                    .child(t!(
+                        "No {what} matches “{sigil}{query}”.",
+                        what = what,
+                        sigil = menu.sigil,
+                        query = menu.query
+                    ))
                     .into_any_element(),
             );
         }
@@ -2718,9 +2725,9 @@ impl ChatView {
                     .id(SharedString::from(format!("menu-list-{}", self.pane_id)))
                     .role(Role::List)
                     .aria_label(if menu.sigil == '@' {
-                        "Files"
+                        t!("Files")
                     } else {
-                        "Commands"
+                        t!("Commands")
                     })
                     .occlude()
                     // 6px in, the pop frame (radius 12, an `--edge` hairline, the pop
@@ -2748,7 +2755,11 @@ impl ChatView {
         let thumbs = self.images.iter().enumerate().map(|(i, (_, image))| {
             div()
                 .id(SharedString::from(format!("thumb-{i}")))
-                .a11y_button(format!("Preview image {} of {}", i + 1, self.images.len()))
+                .a11y_button(t!(
+                    "Preview image {i} of {images}",
+                    i = i + 1,
+                    images = self.images.len()
+                ))
                 .relative()
                 // `.cc-img` (parts.css): 56px, no border, radius 8 on `--fill`.
                 .size(cpx(56.))
@@ -2765,7 +2776,7 @@ impl ChatView {
                 .child(
                     div()
                         .id(SharedString::from(format!("unattach-{i}")))
-                        .a11y_button("Remove image")
+                        .a11y_button(t!("Remove image"))
                         // `.cc-img-x`: an 18px circle 3px in, black at 65%, a white 10px ×.
                         .absolute()
                         .top(cpx(3.))

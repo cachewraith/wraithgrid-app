@@ -4,6 +4,7 @@
 
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_kit::*;
+use wraithgrid_i18n::t;
 
 use crate::shell::Lead;
 
@@ -24,28 +25,28 @@ gpui_kit::actions!(
 fn menus() -> Vec<Menu> {
     vec![
         Menu::new("Wraithgrid").items([
-            MenuItem::action("About Wraithgrid", AboutApp),
+            MenuItem::action(t!("About Wraithgrid"), AboutApp),
             MenuItem::separator(),
-            MenuItem::action("Hide Wraithgrid", HideApp),
-            MenuItem::action("Hide Others", HideOthers),
-            MenuItem::action("Show All", ShowAll),
+            MenuItem::action(t!("Hide Wraithgrid"), HideApp),
+            MenuItem::action(t!("Hide Others"), HideOthers),
+            MenuItem::action(t!("Show All"), ShowAll),
             MenuItem::separator(),
-            MenuItem::action("Quit Wraithgrid", QuitApp),
+            MenuItem::action(t!("Quit Wraithgrid"), QuitApp),
         ]),
-        Menu::new("Edit").items([
+        Menu::new(t!("Edit")).items([
             MenuItem::os_action("Undo", Undo, OsAction::Undo),
-            MenuItem::os_action("Redo", Redo, OsAction::Redo),
+            MenuItem::os_action(t!("Redo"), Redo, OsAction::Redo),
             MenuItem::separator(),
-            MenuItem::os_action("Cut", Cut, OsAction::Cut),
+            MenuItem::os_action(t!("Cut"), Cut, OsAction::Cut),
             MenuItem::os_action("Copy", Copy, OsAction::Copy),
-            MenuItem::os_action("Paste", Paste, OsAction::Paste),
-            MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            MenuItem::os_action(t!("Paste"), Paste, OsAction::Paste),
+            MenuItem::os_action(t!("Select All"), SelectAll, OsAction::SelectAll),
         ]),
         // gpui hands the menu with this name to AppKit, which adds Enter Full Screen and the open
         // windows to it.
-        Menu::new("Window").items([
-            MenuItem::action("Minimize", MinimizeWindow),
-            MenuItem::action("Zoom", ZoomWindow),
+        Menu::new(t!("Window")).items([
+            MenuItem::action(t!("Minimize"), MinimizeWindow),
+            MenuItem::action(t!("Zoom"), ZoomWindow),
         ]),
     ]
 }

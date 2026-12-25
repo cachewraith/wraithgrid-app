@@ -8,6 +8,7 @@ use wraithgrid_files::dir::Link;
 use wraithgrid_files::place;
 use wraithgrid_files::state::Mark;
 use wraithgrid_files::tree::Row;
+use wraithgrid_i18n::t;
 
 use super::names::What;
 use super::{DraggedFile, FilesView, RowMenu};
@@ -102,7 +103,7 @@ impl FilesView {
                     .child(ui::search(&self.filter, p)),
             )
             .child(
-                ui::icon_btn("files-fold", "Unzoom", "Close all folders", true, p).on_click(
+                ui::icon_btn("files-fold", "Unzoom", t!("Close all folders"), true, p).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.tree.close_all();
                         this.rebuild(cx);
@@ -123,7 +124,7 @@ impl FilesView {
             div()
                 .id(group.clone())
                 .group(group.clone())
-                .a11y_button(format!("Show {}", d.label))
+                .a11y_button(t!("Show {label}", label = d.label))
                 .h(z(ROW))
                 .px(z(12.))
                 .flex()
@@ -145,11 +146,19 @@ impl FilesView {
                         .opacity(0.)
                         .group_hover(group, |s| s.opacity(1.))
                         .child(
-                            ui::icon_btn(format!("files-x-{i}"), "Close", "Close file", true, p)
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                            ui::icon_btn(
+                                format!("files-x-{i}"),
+                                "Close",
+                                t!("Close file"),
+                                true,
+                                p,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.ask_close(&close, cx);
-                                })),
+                                },
+                            )),
                         ),
                 )
         });
@@ -166,7 +175,7 @@ impl FilesView {
                         .py(z(4.))
                         .text_size(z(12.))
                         .text_color(p.fa)
-                        .child("Open"),
+                        .child(t!("Open")),
                 )
                 .children(rows),
         )
@@ -204,7 +213,7 @@ impl FilesView {
     fn found_list(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         let n = self.found.as_ref().map_or(0, Vec::len);
         if n == 0 {
-            return ui::empty("No file matches.", p).into_any_element();
+            return ui::empty(t!("No file matches."), p).into_any_element();
         }
         let view = cx.entity().downgrade();
         uniform_list("files-found", n, move |range, _, cx| {
@@ -263,9 +272,9 @@ impl FilesView {
         }
         if self.rows.is_empty() {
             let text = if self.tree.loaded("") {
-                "This folder is empty."
+                t!("This folder is empty.")
             } else {
-                "Loading\u{2026}"
+                t!("Loading\u{2026}")
             };
             return ui::empty(text, p).into_any_element();
         }
@@ -274,7 +283,7 @@ impl FilesView {
         div()
             .id("files-tree")
             .role(Role::Tree)
-            .aria_label("Files")
+            .aria_label(t!("Files"))
             .track_focus(&self.focus)
             .tab_index(0)
             .focus_visible(move |s| s.shadow(crate::a11y::ring_shadow(keys)))
@@ -322,9 +331,9 @@ impl FilesView {
             said.push_str(&format!(", {}", m.word()));
         }
         let link = row.link.map(|l| match l {
-            Link::Inside => "A link",
-            Link::Outside => "A link out of this folder",
-            Link::Broken => "A link to nothing",
+            Link::Inside => t!("A link"),
+            Link::Outside => t!("A link out of this folder"),
+            Link::Broken => t!("A link to nothing"),
         });
         let chevron = row.dir.then(|| {
             crate::motion::chevron(
@@ -439,20 +448,20 @@ impl FilesView {
         let at = menu.at;
         let mut acts: Vec<(&'static str, Act)> = vec![];
         if row.is_some() {
-            acts.push(("Mention in chat", Act::Mention));
-            acts.push(("Copy path", Act::CopyPath));
+            acts.push((t!("Mention in chat"), Act::Mention));
+            acts.push((t!("Copy path"), Act::CopyPath));
         }
-        acts.push(("New file\u{2026}", Act::NewFile));
-        acts.push(("New folder\u{2026}", Act::NewFolder));
+        acts.push((t!("New file\u{2026}"), Act::NewFile));
+        acts.push((t!("New folder\u{2026}"), Act::NewFolder));
         if row.is_some() {
-            acts.push(("Rename\u{2026}", Act::Rename));
-            acts.push(("Move to trash\u{2026}", Act::Trash));
+            acts.push((t!("Rename\u{2026}"), Act::Rename));
+            acts.push((t!("Move to trash\u{2026}"), Act::Trash));
         }
         acts.push((
             if cfg!(target_os = "macos") {
-                "Show in Finder"
+                t!("Show in Finder")
             } else {
-                "Show in file manager"
+                t!("Show in file manager")
             },
             Act::Reveal,
         ));
@@ -481,7 +490,7 @@ impl FilesView {
         let card = div()
             .id("files-menu")
             .role(Role::Menu)
-            .aria_label("File")
+            .aria_label(t!("File"))
             .occlude()
             .min_w(z(190.))
             .p(z(5.))

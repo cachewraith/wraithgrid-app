@@ -11,6 +11,7 @@ use wraithgrid_core::paths::{expand_home, home_dir};
 use wraithgrid_core::platform::{find_on_path, resolve_pane_shell};
 use wraithgrid_core::saved::{upsert, SavedItem, SavedKind, ShellKind};
 use wraithgrid_core::types::PaneView;
+use wraithgrid_i18n::t;
 
 use super::hand_over::HandOver;
 use super::{Modal, Shell};
@@ -68,7 +69,7 @@ impl Shell {
                     let mut kept = true;
                     this.update(cx, |c| kept = upsert(&mut c.settings.saved_prompts, item));
                     if !kept {
-                        this.saved_note("The list is full. Delete one first.".into(), cx);
+                        this.saved_note(t!("The list is full. Delete one first.").into(), cx);
                     }
                 }
                 SavedEvent::Remove(id) => {
@@ -86,7 +87,7 @@ impl Shell {
 
     fn saved_note(&mut self, body: String, cx: &mut Context<Self>) {
         let pane = self.focused.clone().unwrap_or_default();
-        self.show_toast(&pane, "Saved prompts and commands".into(), body, cx);
+        self.show_toast(&pane, t!("Saved prompts and commands").into(), body, cx);
     }
 
     /// Uses a saved item in `pane`, the focused one when None: at once when everything it needs

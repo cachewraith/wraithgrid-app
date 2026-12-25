@@ -10,6 +10,7 @@ use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
+use wraithgrid_i18n::{t, tn};
 
 use crate::keymap::bindings;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -569,14 +570,7 @@ pub(super) fn binding_hint(b: &Binding) -> String {
 
 /// `ago`: `now`, `5m`, `3h`, `2d`, `4w`.
 fn ago(then: i64, now: i64) -> String {
-    let s = ((now - then) / 1000).max(0);
-    match s {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", s / 60),
-        3600..=86_399 => format!("{}h", s / 3600),
-        86_400..=604_799 => format!("{}d", s / 86_400),
-        _ => format!("{}w", s / 604_800),
-    }
+    crate::lang::ago(then, now)
 }
 
 /// When a window resets: the time today, else the weekday (`13:40`, `Mon`).
@@ -592,16 +586,12 @@ fn reset_label(at: i64, now: i64) -> String {
     }
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 /// A project's chat count, else its History, else none (`WorkspaceRow`).
 fn chat_count(w: &Workspace) -> String {
     match (w.panes.len(), w.history.len()) {
-        (0, 0) => "No chats yet".into(),
-        (0, h) => format!("{h} in history"),
-        (n, _) => plural(n, "chat", "chats"),
+        (0, 0) => t!("No chats yet").into(),
+        (0, h) => t!("{h} in history", h = h),
+        (n, _) => tn!(n, "{n} chat", "{n} chats"),
     }
 }
 
@@ -1069,7 +1059,7 @@ impl Shell {
                         .id("side-resize")
                         .group("side-resize")
                         .role(Role::Splitter)
-                        .aria_label("Resize sidebar")
+                        .aria_label(t!("Resize sidebar"))
                         // On the sheet's edge (#88): a 14px hit area, a hairline when hovered.
                         .absolute()
                         .top_0()
@@ -1078,7 +1068,7 @@ impl Shell {
                         .w(z(super::RESIZE_HIT))
                         .cursor(CursorStyle::ResizeLeftRight)
                         .tooltip(|window, cx| {
-                            crate::tooltip::tip("Drag to resize, double-click to reset")
+                            crate::tooltip::tip(t!("Drag to resize, double-click to reset"))
                                 .build(window, cx)
                         })
                         .child(
@@ -1240,12 +1230,12 @@ impl Shell {
                     .pr(z(4.))
                     .text_size(z(crate::tokens::TEXT_META))
                     .text_color(if lane { p.mu } else { p.fa })
-                    .child("Projects")
+                    .child(t!("Projects"))
                     .child(
                         div()
                             .id("side-new-project")
                             .tab_ring(p.acct)
-                            .a11y_button("New project")
+                            .a11y_button(t!("New project"))
                             .size(z(22.))
                             .flex()
                             .items_center()
@@ -1258,7 +1248,7 @@ impl Shell {
                                 crate::tokens::r2(),
                             ))
                             .tooltip(|window, cx| {
-                                crate::tooltip::tip("New project").build(window, cx)
+                                crate::tooltip::tip(t!("New project")).build(window, cx)
                             })
                             .child(glyph(Glyph::Plus, 14., p.fa, p.side))
                             .on_click(
@@ -1303,11 +1293,11 @@ impl Shell {
         let waiting = statuses.contains(&Some("approval")) || statuses.contains(&Some("login"));
         let busy = waiting || running || background;
         let state = if waiting {
-            "needs you"
+            t!("needs you")
         } else if running {
-            "working"
+            t!("working")
         } else {
-            "in background"
+            t!("in background")
         };
         let count = chat_count(w);
         // Also the project's pull requests (#266).
@@ -1316,7 +1306,7 @@ impl Shell {
             0 => count,
             _ => format!(
                 "{} \u{b7} {count}",
-                plural(prs, "pull request", "pull requests")
+                tn!(prs, "{n} pull request", "{n} pull requests")
             ),
         };
         let (dy, held) = self.sidebar.reorder.offset(&w.id);
@@ -1352,7 +1342,11 @@ impl Shell {
             .map(|m| {
                 (
                     m.name.clone(),
-                    format!("Runs on {} ({})", m.name, m.ssh_host),
+                    t!(
+                        "Runs on {name} ({ssh_host})",
+                        name = m.name,
+                        ssh_host = m.ssh_host
+                    ),
                 )
             });
         let menu_open = self
@@ -1397,11 +1391,11 @@ impl Shell {
                 let (tg_id, row_id, add_id) = (id.clone(), id.clone(), id.clone());
                 let name = w.name.clone();
                 let tg_tip = if open {
-                    format!("Hide chats in {}", w.name)
+                    t!("Hide chats in {name}", name = w.name)
                 } else {
-                    format!("Show chats in {}", w.name)
+                    t!("Show chats in {name}", name = w.name)
                 };
-                let add_tip = format!("New chat in {}", w.name);
+                let add_tip = t!("New chat in {name}", name = w.name);
                 div()
                     .id(SharedString::from(format!("ws-wrap-{}", w.id)))
                     .group(group.clone())
@@ -1531,7 +1525,7 @@ impl Shell {
                                     // `.ws-row > .sch-st::first-letter`: "Working".
                                     d.child(working_word(
                                         tag,
-                                        "Working",
+                                        t!("Working"),
                                         format!("ws-working-{}", w.id),
                                         &p,
                                     ))
@@ -1665,10 +1659,16 @@ impl Shell {
                             .items_center()
                             .gap(z(2.))
                             .child(
-                                act("page", Glyph::File, format!("{} project page", w.name))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                act(
+                                    "page",
+                                    Glyph::File,
+                                    t!("{name} project page", name = w.name),
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
                                         this.open_project_page(page_id.clone(), window, cx)
-                                    })),
+                                    },
+                                )),
                             )
                             .child(act("add", Glyph::Plus, add_tip).on_click(cx.listener(
                                 move |this, _, window, cx| {
@@ -1719,7 +1719,7 @@ impl Shell {
             .cloned();
         let label = current
             .as_ref()
-            .map_or("No account".to_string(), |a| a.name.clone());
+            .map_or(t!("No account").to_string(), |a| a.name.clone());
         // Signed in: the Wraithgrid account, its name and plan (`account.rs`).
         let me = self.cloud_footer();
         let me_avatar = self.cloud_avatar(22., cx);
@@ -1730,11 +1730,11 @@ impl Shell {
             .is_some_and(|m| m.kind == MenuKind::Accounts);
         let menu = open.then(|| {
             let items = self.account_items(&p);
-            self.menu_list("Accounts", items, Some(240.), window, cx)
+            self.menu_list(t!("Accounts"), items, Some(240.), window, cx)
         });
         let tip = match &me {
-            Some((name, plan)) => format!("{name}, {plan}. Account menu"),
-            None => format!("New chats use {label}"),
+            Some((name, plan)) => t!("{name}, {plan}. Account menu", name = name, plan = plan),
+            None => t!("New chats use {label}", label = label),
         };
         div()
             .id("rail-account")
@@ -1804,10 +1804,11 @@ impl Shell {
         let p = pal(cx);
         let updated = self.updated_to.read().clone();
         let (label, run) = match (&updated, &*self.update.read()) {
-            (Some(v), _) => (format!("Updated to {v} · See what’s new"), false),
-            (None, super::UpdateState::Available(r)) => {
-                (format!("Update available: {}", r.version), false)
-            }
+            (Some(v), _) => (t!("Updated to {v} · See what’s new", v = v), false),
+            (None, super::UpdateState::Available(r)) => (
+                t!("Update available: {version}", version = r.version),
+                false,
+            ),
             (None, super::UpdateState::Ready { .. }) => (self.update_button()?.0, true),
             (None, _) => (self.update_button()?.0, false),
         };
@@ -1846,7 +1847,7 @@ impl Shell {
                         div()
                             .id("side-upd-x")
                             .tab_ring(p.acct)
-                            .a11y_button("Dismiss")
+                            .a11y_button(t!("Dismiss"))
                             .px(z(4.))
                             .text_color(p.fa)
                             .cursor_pointer()
@@ -1872,29 +1873,29 @@ impl Shell {
         let can_delete = c.workspaces.len() > 1;
         let g = |g: Glyph| glyph(g, 14., p.mu, p.panel);
         let mut items =
-            vec![MenuItem::new("New chat", Act::NewChat(ws.into())).icon(g(Glyph::Compose))];
+            vec![MenuItem::new(t!("New chat"), Act::NewChat(ws.into())).icon(g(Glyph::Compose))];
         items.push(MenuItem::new(
-            "Open in new window",
+            t!("Open in new window"),
             Act::NewWindow(ws.into()),
         ));
         if !w.team.is_empty() {
             items.push(if team_pane_ids(&w.team, &w.panes).is_empty() {
-                MenuItem::new("Start team", Act::StartTeam(ws.into())).icon(g(Glyph::Play))
+                MenuItem::new(t!("Start team"), Act::StartTeam(ws.into())).icon(g(Glyph::Play))
             } else {
-                MenuItem::new("Stop team", Act::StopTeam(ws.into())).icon(g(Glyph::Stop))
+                MenuItem::new(t!("Stop team"), Act::StopTeam(ws.into())).icon(g(Glyph::Stop))
             });
         }
         // A web preview runs on this computer only (H5).
         if w.machine_id.is_none() {
             items.push(
-                MenuItem::new("Preview", Act::Preview(ws.into()))
+                MenuItem::new(t!("Preview"), Act::Preview(ws.into()))
                     .icon(crate::icons::named("Globe", z(14.), p.mu).unwrap_or_else(svg)),
             );
         }
         // Project actions: each opens a terminal in the project's folder that runs it (#226).
         for (i, a) in w.actions.iter().enumerate() {
             items.push(MenuItem {
-                heading: (i == 0).then_some("Actions"),
+                heading: (i == 0).then_some(t!("Actions")),
                 divider: i == 0,
                 ..MenuItem::new(a.name.clone(), Act::RunAction(ws.into(), a.id.clone()))
                     .icon(g(Glyph::Terminal))
@@ -1902,10 +1903,10 @@ impl Shell {
         }
         items.push(MenuItem {
             divider: !w.actions.is_empty(),
-            ..MenuItem::new("Rename", Act::Rename(ws.into())).icon(g(Glyph::Rename))
+            ..MenuItem::new(t!("Rename"), Act::Rename(ws.into())).icon(g(Glyph::Rename))
         });
         items.push(
-            MenuItem::new("Change icon", Act::Icon(ws.into()))
+            MenuItem::new(t!("Change icon"), Act::Icon(ws.into()))
                 .icon(project_icon(&w.icon, 14., p.mu)),
         );
         // Arranged by hand (#179): only with Project order on Manual.
@@ -1923,17 +1924,17 @@ impl Shell {
             items.push(MenuItem {
                 divider: true,
                 disabled: at == 0,
-                ..MenuItem::new("Move to top", Act::Move(ws.into(), 0)).icon(g(Glyph::ArrowUp))
+                ..MenuItem::new(t!("Move to top"), Act::Move(ws.into(), 0)).icon(g(Glyph::ArrowUp))
             });
             items.push(MenuItem {
                 disabled: at == 0,
-                ..MenuItem::new("Move up", Act::Move(ws.into(), at.saturating_sub(1)))
+                ..MenuItem::new(t!("Move up"), Act::Move(ws.into(), at.saturating_sub(1)))
                     .icon(g(Glyph::ArrowUp))
                     .kbd(hint(ShortcutId::MoveProjectUp))
             });
             let mut item = MenuItem {
                 disabled: at == last,
-                ..MenuItem::new("Move down", Act::Move(ws.into(), at + 1))
+                ..MenuItem::new(t!("Move down"), Act::Move(ws.into(), at + 1))
                     .kbd(hint(ShortcutId::MoveProjectDown))
             };
             if let Some(down) = down {
@@ -1943,7 +1944,7 @@ impl Shell {
         }
         // Where the panes run can change only while there are none.
         if !c.machines.is_empty() {
-            let targets = std::iter::once((None, "this computer".to_string()))
+            let targets = std::iter::once((None, t!("this computer").to_string()))
                 .chain(
                     c.machines
                         .iter()
@@ -1952,9 +1953,9 @@ impl Shell {
                 .filter(|(id, _)| *id != w.machine_id);
             for (id, name) in targets {
                 let label = if panes > 0 {
-                    format!("Run on {name} (close its panes first)")
+                    t!("Run on {name} (close its panes first)", name = name)
                 } else {
-                    format!("Run on {name}")
+                    t!("Run on {name}", name = name)
                 };
                 items.push(MenuItem {
                     disabled: panes > 0,
@@ -1963,15 +1964,19 @@ impl Shell {
             }
         }
         let label = if !can_delete {
-            "Delete (last project)".to_string()
+            t!("Delete (last project)").to_string()
         } else if confirm {
             if panes > 0 {
-                format!("Click again: closes {}", plural(panes, "pane", "panes"))
+                tn!(
+                    panes,
+                    "Click again: closes {n} pane",
+                    "Click again: closes {n} panes"
+                )
             } else {
-                "Click again to delete".into()
+                t!("Click again to delete").into()
             }
         } else {
-            "Delete project".into()
+            t!("Delete project").into()
         };
         let trash = glyph(
             Glyph::Trash,
@@ -1999,7 +2004,7 @@ impl Shell {
         if me.is_some() {
             items.push(
                 MenuItem::new(
-                    "Edit profile",
+                    t!("Edit profile"),
                     Act::Cloud(super::account::CloudAct::EditProfile),
                 )
                 .icon(g(Glyph::User)),
@@ -2009,16 +2014,16 @@ impl Shell {
             let login = c.accounts.iter().any(|a| !a.signed_in);
             items.push(MenuItem {
                 note: Some(if login {
-                    "Login needed".to_string()
+                    t!("Login needed").to_string()
                 } else {
                     c.accounts.len().to_string()
                 }),
                 note_warn: login,
                 ..MenuItem::new(
                     if me.is_some() {
-                        "Agent accounts"
+                        t!("Agent accounts")
                     } else {
-                        "Manage accounts"
+                        t!("Manage accounts")
                     },
                     Act::Accounts,
                 )
@@ -2028,9 +2033,9 @@ impl Shell {
             items.push(
                 MenuItem::new(
                     if me.is_some() {
-                        "Add an agent account"
+                        t!("Add an agent account")
                     } else {
-                        "New account"
+                        t!("New account")
                     },
                     Act::Accounts,
                 )
@@ -2038,24 +2043,24 @@ impl Shell {
             );
         }
         // Usage and Running are on the rail, beside this menu.
-        items.push(MenuItem::new("Settings", Act::Settings).icon(g(Glyph::Settings)));
+        items.push(MenuItem::new(t!("Settings"), Act::Settings).icon(g(Glyph::Settings)));
         let util = |label: &str, u: UtilAct| MenuItem::new(label, Act::Util(u));
-        items.push(util("Claude mods", UtilAct::Mods).icon(g(Glyph::Mods)));
+        items.push(util(t!("Claude mods"), UtilAct::Mods).icon(g(Glyph::Mods)));
         items.push(
-            util("MCP servers", UtilAct::Mcp).icon(crate::icons::named_or_blank(
+            util(t!("MCP servers"), UtilAct::Mcp).icon(crate::icons::named_or_blank(
                 "Server",
                 z(14.),
                 p.mu,
             )),
         );
         items.push(
-            util("Shortcuts", UtilAct::Shortcuts)
+            util(t!("Shortcuts"), UtilAct::Shortcuts)
                 .icon(g(Glyph::Keyboard))
                 .kbd(self.hint(ShortcutId::Shortcuts)),
         );
         items.push(
             MenuItem::new(
-                "Send feedback",
+                t!("Send feedback"),
                 Act::Cloud(super::account::CloudAct::Feedback),
             )
             .icon(g(Glyph::Feedback)),
@@ -2064,8 +2069,11 @@ impl Shell {
             items.push(MenuItem {
                 divider: true,
                 note: Some(u.email.clone()),
-                ..MenuItem::new("Sign out", Act::Cloud(super::account::CloudAct::SignOut))
-                    .icon(g(Glyph::Login))
+                ..MenuItem::new(
+                    t!("Sign out"),
+                    Act::Cloud(super::account::CloudAct::SignOut),
+                )
+                .icon(g(Glyph::Login))
             });
         }
         items
@@ -2150,7 +2158,7 @@ impl Shell {
         if let Some((at, ws, confirm)) = project {
             let p = pal(cx);
             let items = self.project_items(&ws, confirm, &p);
-            let card = self.menu_list("Project", items, None, window, cx);
+            let card = self.menu_list(t!("Project"), items, None, window, cx);
             out.push(
                 deferred(
                     anchored()
@@ -2300,7 +2308,7 @@ impl Shell {
             }),
             (None, dir) => suggest_icons(&read_markers(&resolve_user_path(dir, &home_dir()))),
         };
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search icons"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search icons")));
         let sub = cx.subscribe_in(&query, window, |this, _, e: &InputEvent, _, cx| {
             if matches!(e, InputEvent::Change) {
                 if let Some(pk) = this.sidebar.picker.as_mut() {
@@ -2518,13 +2526,13 @@ impl Shell {
         let has_icon = !w.icon.is_empty();
         let mut body: Vec<AnyElement> = vec![];
         if !suggested.is_empty() {
-            body.push(section("Suggested from the folder"));
+            body.push(section(t!("Suggested from the folder")));
             body.extend(rows(0, suggested, cx));
         }
-        body.push(section(if general { "General" } else { "Tech" }));
+        body.push(section(if general { t!("General") } else { t!("Tech") }));
         body.extend(rows(ns, shown, cx));
-        let tech_tab = tab("pip-tech", "Tech", !general, cx);
-        let general_tab = tab("pip-general", "General", general, cx);
+        let tech_tab = tab("pip-tech", t!("Tech"), !general, cx);
+        let general_tab = tab("pip-general", t!("General"), general, cx);
         Some(
             deferred(
                 anchored().position(point(px(0.), px(0.))).child(
@@ -2549,7 +2557,7 @@ impl Shell {
                             // `.dlg.pip`: min(380px, 100vw - 32px), no padding.
                             div()
                                 .id("pip")
-                                .a11y_dialog(format!("Icon for {}", w.name))
+                                .a11y_dialog(t!("Icon for {name}", name = w.name))
                                 .w(z(380.))
                                 .max_w(viewport.width - cpx(32.))
                                 .max_h(viewport.height - cpx(140.))
@@ -2612,9 +2620,9 @@ impl Shell {
                                                     .my(z(8.))
                                                     .text_size(z(13.))
                                                     .text_color(p.fa)
-                                                    .child(format!(
-                                                        "No icon matches “{}”.",
-                                                        query.trim()
+                                                    .child(t!(
+                                                        "No icon matches “{query}”.",
+                                                        query = query.trim()
                                                     )),
                                             )
                                         }),
@@ -2634,7 +2642,7 @@ impl Shell {
                                         .child(
                                             div()
                                                 .id("pip-remove")
-                                                .a11y_button("Remove icon")
+                                                .a11y_button(t!("Remove icon"))
                                                 .h(z(30.))
                                                 .px(z(13.))
                                                 .flex()
@@ -2654,7 +2662,7 @@ impl Shell {
                                                             this.pick_icon(String::new(), cx)
                                                         }))
                                                 })
-                                                .child("Remove icon"),
+                                                .child(t!("Remove icon")),
                                         )
                                         .child(
                                             div()
@@ -2801,7 +2809,7 @@ mod tests {
         assert_eq!(ago(0, 5 * 60_000), "5m");
         assert_eq!(ago(0, 3 * 3_600_000), "3h");
         assert_eq!(folder_name("~/code/api/"), "api");
-        assert_eq!(plural(1, "pane", "panes"), "1 pane");
+
         if !cfg!(target_os = "macos") {
             assert_eq!(
                 binding_hint(&Binding {

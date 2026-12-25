@@ -9,6 +9,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, RwLock};
+use wraithgrid_i18n::t;
 
 use base64::Engine as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -137,11 +138,14 @@ fn shot(repo: &str) -> Option<Arc<Image>> {
 impl ThemesGallery {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search themes and authors…"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search themes and authors…")));
         let url = cx.new(|cx| {
             InputState::new(window, cx).placeholder("https://github.com/owner/theme-repo")
         });
-        let sorts = vec![Choice::new("name", "Name"), Choice::new("author", "Author")];
+        let sorts = vec![
+            Choice::new("name", t!("Name")),
+            Choice::new("author", t!("Author")),
+        ];
         let sort_select =
             cx.new(|cx| SelectState::new(sorts, Some(IndexPath::default().row(0)), window, cx));
         let subs = vec![
@@ -194,7 +198,7 @@ impl ThemesGallery {
                 author: repo.split('/').next().unwrap_or_default().into(),
                 version: "1.2.0".into(),
                 min_app_version: None,
-                description: "A calm dark theme with warm accents.".into(),
+                description: t!("A calm dark theme with warm accents.").into(),
                 modes: vec![ThemeName::Dark, ThemeName::Light],
                 installed_id: installed.then(|| format!("{name}-id")),
                 installed_version: installed.then(|| "1.1.0".into()),
@@ -261,10 +265,10 @@ impl ThemesGallery {
             let r = cx
                 .background_spawn(async move {
                     let Some(repo) = repo_from_url(&repo) else {
-                        return Err(
+                        return Err(t!(
                             "Give a GitHub repository: owner/repo or its github.com address."
-                                .to_string(),
-                        );
+                        )
+                        .to_string());
                     };
                     let r = COMMUNITY.read().map_err(|e| e.to_string())?.install(&repo);
                     match r {
@@ -273,7 +277,7 @@ impl ThemesGallery {
                             Ok(installed(&id))
                         }
                         Ok(Err(e)) => Err(e),
-                        Err(_) => Err("Could not install the theme".to_string()),
+                        Err(_) => Err(t!("Could not install the theme").to_string()),
                     }
                 })
                 .await;
@@ -315,8 +319,8 @@ impl ThemesGallery {
         let r = match COMMUNITY.read() {
             Ok(c) => match c.uninstall(&id) {
                 Ok(true) => Ok(()),
-                Ok(false) => Err("Not a community theme.".to_string()),
-                Err(_) => Err("Could not remove the theme".to_string()),
+                Ok(false) => Err(t!("Not a community theme.").to_string()),
+                Err(_) => Err(t!("Could not remove the theme").to_string()),
             },
             Err(e) => Err(e.to_string()),
         };
@@ -413,7 +417,7 @@ impl ThemesGallery {
                 .justify_center()
                 .text_size(cpx(12.))
                 .text_color(fa)
-                .child("No screenshot")
+                .child(t!("No screenshot"))
                 .into_any_element(),
             Some(Some(img_src)) => frame()
                 .child(
@@ -429,18 +433,18 @@ impl ThemesGallery {
             div()
                 .text_size(cpx(13.))
                 .text_color(fa)
-                .child(format!(
-                    "Needs Wraithgrid {}",
-                    t.min_app_version.clone().unwrap_or_default()
+                .child(t!(
+                    "Needs Wraithgrid {min_app_version}",
+                    min_app_version = t.min_app_version.clone().unwrap_or_default()
                 ))
                 .into_any_element()
         } else if t.update || t.installed_id.is_none() {
             let text = if t.update {
-                "Update"
+                t!("Update")
             } else if busy {
-                "Installing…"
+                t!("Installing…")
             } else {
-                "Install"
+                t!("Install")
             };
             small(
                 format!("ctg-install-{}", t.repo),
@@ -456,7 +460,7 @@ impl ThemesGallery {
             .into_any_element()
         } else {
             let id = t.installed_id.clone().unwrap_or_default();
-            small(format!("ctg-use-{}", t.repo), "Use".into(), Btn::Plain)
+            small(format!("ctg-use-{}", t.repo), t!("Use").into(), Btn::Plain)
                 .on_click(cx.listener(move |_, _, _, cx| {
                     if let Some(t) = installed(&id) {
                         cx.emit(ThemesGalleryEvent::Use(Box::new(t)));
@@ -516,10 +520,10 @@ impl ThemesGallery {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(t.name.clone())
                             .when(t.update, |d| {
-                                d.child(badge(format!("Update {}", t.version), true))
+                                d.child(badge(t!("Update {version}", version = t.version), true))
                             })
                             .when(!t.update && t.installed_id.is_some(), |d| {
-                                d.child(badge("Installed".into(), false))
+                                d.child(badge(t!("Installed").into(), false))
                             }),
                     )
                     // `.ctg-by`: 12px `--fa`; `.ctg-ds`: 12.5px `--mu`, 1.45.
@@ -527,7 +531,7 @@ impl ThemesGallery {
                         div()
                             .text_size(cpx(12.))
                             .text_color(fa)
-                            .child(format!("by {}", t.author)),
+                            .child(t!("by {author}", author = t.author)),
                     )
                     .when(!t.description.is_empty(), |d| {
                         d.child(
@@ -576,7 +580,7 @@ impl ThemesGallery {
                     .child(
                         small(
                             format!("ctg-repo-{}", t.repo),
-                            "Repository".into(),
+                            t!("Repository").into(),
                             Btn::Ghost,
                         )
                         .on_click(move |_, _, cx| cx.open_url(&page)),
@@ -586,7 +590,7 @@ impl ThemesGallery {
                         d.child(
                             small(
                                 format!("ctg-remove-{}", t.repo),
-                                "Remove".into(),
+                                t!("Remove").into(),
                                 Btn::Ghost,
                             )
                             .on_click(
@@ -612,9 +616,9 @@ impl Render for ThemesGallery {
                 .child(text)
         };
         let modes = [
-            (None, "All"),
-            (Some(ThemeName::Dark), "Dark"),
-            (Some(ThemeName::Light), "Light"),
+            (None, t!("All")),
+            (Some(ThemeName::Dark), t!("Dark")),
+            (Some(ThemeName::Light), t!("Light")),
         ];
         let (fill, fill2) = (
             theme.foreground.opacity(0.06),
@@ -625,7 +629,7 @@ impl Render for ThemesGallery {
         let seg = div()
             .id("ctg-show")
             .role(Role::RadioGroup)
-            .aria_label("Show")
+            .aria_label(t!("Show"))
             .flex()
             .gap(cpx(4.))
             .children(modes.into_iter().map(|(m, label)| {
@@ -695,7 +699,7 @@ impl Render for ThemesGallery {
                     Input::new(&self.search)
                         .appearance(false)
                         .small()
-                        .aria_label("Search community themes"),
+                        .aria_label(t!("Search community themes")),
                 ),
             )
             .child(
@@ -705,7 +709,7 @@ impl Render for ThemesGallery {
             )
             .child(seg)
             .child(
-                button("ctg-close", "Close", true, true)
+                button("ctg-close", t!("Close"), true, true)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ThemesGalleryEvent::Close))),
             );
         // `.ctg-grid`: `repeat(auto-fill, minmax(220px, 1fr))`, 12 apart, in the gallery's
@@ -714,11 +718,11 @@ impl Render for ThemesGallery {
 
         let shown = self.shown(cx);
         let body: AnyElement = match &self.list {
-            None => hint("Loading the community list…".into()).into_any_element(),
+            None => hint(t!("Loading the community list…").into()).into_any_element(),
             Some(list) if shown.is_empty() && self.error.is_none() => hint(if list.is_empty() {
-                "No community themes yet.".into()
+                t!("No community themes yet.").into()
             } else {
-                "No theme matches.".into()
+                t!("No theme matches.").into()
             })
             .into_any_element(),
             Some(_) => div()
@@ -741,18 +745,21 @@ impl Render for ThemesGallery {
                     Input::new(&self.url)
                         .appearance(false)
                         .small()
-                        .aria_label("Theme repository address"),
+                        .aria_label(t!("Theme repository address")),
                 ),
             )
             .child(
-                button("ctg-url-install", "Install from GitHub", can_install, false).when(
+                button(
+                    "ctg-url-install",
+                    t!("Install from GitHub"),
                     can_install,
-                    |d| {
-                        d.on_click(cx.listener(move |this, _, window, cx| {
-                            this.install_url(url.clone(), window, cx)
-                        }))
-                    },
-                ),
+                    false,
+                )
+                .when(can_install, |d| {
+                    d.on_click(cx.listener(move |this, _, window, cx| {
+                        this.install_url(url.clone(), window, cx)
+                    }))
+                }),
             );
 
         let width = self.width.clone();
@@ -773,7 +780,7 @@ impl Render for ThemesGallery {
         div()
             .id("ctg")
             .role(Role::Region)
-            .aria_label("Community themes")
+            .aria_label(t!("Community themes"))
             .relative()
             .flex()
             .flex_col()
@@ -804,15 +811,15 @@ impl Render for ThemesGallery {
                     .flex_wrap()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child("Themes are data only — colors, fonts and shapes — checked before they install. Make your own from the\u{a0}")
+                    .child(format!("{}\u{a0}", t!("Themes are data only — colors, fonts and shapes — checked before they install. Make your own from the")))
                     .child(
                         div()
                             .id("ctg-template")
-                            .a11y_button("theme template")
+                            .a11y_button(t!("theme template"))
                             .cursor_pointer()
                             .text_color(theme.link)
                             .hover(|d| d.underline())
-                            .child("theme template")
+                            .child(t!("theme template"))
                             .on_click(|_, _, cx| cx.open_url(TEMPLATE)),
                     )
                     .child("."),

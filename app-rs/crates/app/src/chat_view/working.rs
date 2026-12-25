@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -257,8 +258,8 @@ pub(super) fn working_row(
     cx: &App,
 ) -> AnyElement {
     let label = match thread.items.last() {
-        Some(ChatItem::Tool(_) | ChatItem::Assistant { .. }) => "Working",
-        _ => "Thinking",
+        Some(ChatItem::Tool(_) | ChatItem::Assistant { .. }) => t!("Working"),
+        _ => t!("Thinking"),
     };
     let elapsed = thread.turn_started_at.map_or(0, |t| now_ms() - t);
     let logo = working_logo(cli, name, SharedString::from(format!("cw-logo-{key}")), cx);

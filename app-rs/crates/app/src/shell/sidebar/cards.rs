@@ -7,6 +7,7 @@
 use super::*;
 use crate::chat_places::{CardLine2, CardPart, RowIcon, RowState};
 use wraithgrid_git::PrState;
+use wraithgrid_i18n::t;
 
 /// How far a project's cards sit in from the list's left edge, past the tree line (CSS px).
 pub(super) const TREE_INDENT: f32 = 24.;
@@ -95,22 +96,22 @@ pub(super) fn state_icon(st: &RowState, p: &Pal) -> AnyElement {
 /// "#42 open", for the tooltip.
 pub(super) fn pr_words(n: u64, state: Option<PrState>) -> String {
     let state = match state {
-        Some(PrState::Open) => " (open)",
-        Some(PrState::Draft) => " (draft)",
-        Some(PrState::Merged) => " (merged)",
-        Some(PrState::Closed) => " (closed)",
+        Some(PrState::Open) => t!("(open)"),
+        Some(PrState::Draft) => t!("(draft)"),
+        Some(PrState::Merged) => t!("(merged)"),
+        Some(PrState::Closed) => t!("(closed)"),
         None => "",
     };
-    format!("pull request #{n}{state}")
+    if state.is_empty() {
+        t!("pull request #{n}", n = n)
+    } else {
+        t!("pull request #{n} {state}", n = n, state = state)
+    }
 }
 
 /// `ago`'s "now" or "5m" as words.
 pub(super) fn ago_words(ago: &str) -> String {
-    if ago == "now" {
-        "just now".into()
-    } else {
-        format!("{ago} ago")
-    }
+    crate::lang::ago_words(ago)
 }
 
 /// A card's fills under the pointer (or with its menu open) and selected; none at rest.

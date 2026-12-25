@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use wraithgrid_core::config::Workspace;
 use wraithgrid_core::types::{DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN};
 
-use wraithgrid_i18n::t;
+use wraithgrid_i18n::{t, tr};
 
 use super::plugins::hub;
 use super::sidebar::pal;
@@ -407,13 +407,13 @@ impl Shell {
         }
         let r = radius(R2);
         let tabs = TABS.iter().enumerate().map(|(i, (tab, word, name, icon))| {
-            let (tab, on) = (*tab, *tab == now);
+            let (tab, on, name) = (*tab, *tab == now, tr(name));
             let count = (tab == Tab::Changes && changed > 0).then(|| changed.to_string());
             let said = match &count {
                 Some(n) => format!("{name}, {n}"),
                 None => name.to_string(),
             };
-            let tip = SharedString::from(*name);
+            let tip = SharedString::from(name);
             let spelled = words || on;
             div()
                 .id(SharedString::from(format!("tool-tab-{word}")))
@@ -448,11 +448,11 @@ impl Shell {
                         if on { p.tx } else { p.mu },
                     ))
                 })
-                .when(spelled, |d| d.child(*word))
+                .when(spelled, |d| d.child(tr(word)))
                 .when_some(count, |d, n| {
                     d.child(div().text_size(z(TEXT_META)).text_color(p.fa).child(n))
                 })
-                .when(!spelled || word != name, |d| {
+                .when(!spelled || tr(word) != name, |d| {
                     d.tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_tool(tab, cx)))
@@ -475,7 +475,7 @@ impl Shell {
         let list = div()
             .id("tool-tabs")
             .role(Role::TabList)
-            .aria_label("Tool panel")
+            .aria_label(t!("Tool panel"))
             .min_w(px(0.))
             .overflow_hidden()
             .flex()
@@ -553,7 +553,7 @@ impl Shell {
                 .id("changes-resize")
                 .group("changes-resize")
                 .role(Role::Splitter)
-                .aria_label("Resize the tool panel")
+                .aria_label(t!("Resize the tool panel"))
                 .absolute()
                 .top_0()
                 .bottom_0()
@@ -561,7 +561,8 @@ impl Shell {
                 .w(z(RESIZE_HIT))
                 .cursor(CursorStyle::ResizeLeftRight)
                 .tooltip(|window, cx| {
-                    crate::tooltip::tip("Drag to resize, double-click to reset").build(window, cx)
+                    crate::tooltip::tip(t!("Drag to resize, double-click to reset"))
+                        .build(window, cx)
                 })
                 .child(
                     div()

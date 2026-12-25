@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 use wraithgrid_core::draft::ACCOUNT_PREF;
+use wraithgrid_i18n::t;
 
 use super::pages::Hand;
 use super::{set_row, z, Field, SettingsView};
@@ -20,7 +21,7 @@ impl SettingsView {
             Hand::DraftAccount => {
                 // Only accounts whose CLI can answer without its tools.
                 let mut values = vec![String::new()];
-                let mut labels = vec!["The chat\u{2019}s account".to_string()];
+                let mut labels = vec![t!("The chat\u{2019}s account").to_string()];
                 for a in &self.config.accounts {
                     if wraithgrid_chat::one_off::supports(a.cli.as_str()) {
                         values.push(a.id.clone());
@@ -31,12 +32,12 @@ impl SettingsView {
                 let saved = saved.as_str().unwrap_or("").to_string();
                 if !values.contains(&saved) {
                     values.push(saved.clone());
-                    labels.push("An account that is gone".into());
+                    labels.push(t!("An account that is gone").into());
                 }
                 let at = values.iter().position(|v| *v == saved);
                 let pick = self.select(
                     "pick-draft-account",
-                    "Written by",
+                    t!("Written by"),
                     labels,
                     at,
                     true,
@@ -52,8 +53,8 @@ impl SettingsView {
                     cx,
                 );
                 set_row(
-                    "Written by",
-                    Some("Write message and Write with agent in the Changes panel. Claude and Codex accounts.".into()),
+                    t!("Written by"),
+                    Some(t!("Write message and Write with agent in the Changes panel. Claude and Codex accounts.").into()),
                     false,
                     false,
                     pick,
@@ -64,12 +65,12 @@ impl SettingsView {
                 // A model's name is one CLI's own, and the chat's account can be any.
                 let own = self.pref(ACCOUNT_PREF).as_str().unwrap_or("").is_empty();
                 let desc = if own {
-                    "A small, fast one. Choose an account above to pick another."
+                    t!("A small, fast one. Choose an account above to pick another.")
                 } else {
-                    "Empty: a small, fast one."
+                    t!("Empty: a small, fast one.")
                 };
                 set_row(
-                    "Draft model",
+                    t!("Draft model"),
                     Some(desc.into()),
                     false,
                     false,
@@ -81,8 +82,8 @@ impl SettingsView {
                 )
             }
             _ => set_row(
-                "Style note",
-                Some("How drafts should read.".into()),
+                t!("Style note"),
+                Some(t!("How drafts should read.").into()),
                 false,
                 false,
                 div()

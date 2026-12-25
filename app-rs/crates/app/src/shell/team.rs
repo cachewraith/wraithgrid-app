@@ -4,6 +4,7 @@
 //! out as a grid, and stopping it. Asks first when an agent may not run or is still working.
 
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_chat::ItemLevel;
@@ -229,9 +230,7 @@ impl Shell {
                                 ),
                                 Err(e) => (
                                     base.clone(),
-                                    Some(format!(
-                                        "No branch folder ({e}); this agent runs in the project folder."
-                                    )),
+                                    Some(t!("No branch folder ({e}); this agent runs in the project folder.", e = e)),
                                 ),
                             }
                         })

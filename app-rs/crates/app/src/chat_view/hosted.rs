@@ -5,6 +5,7 @@
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::{mark, tr};
 
 use futures::channel::{mpsc, oneshot};
 use futures::StreamExt as _;
@@ -25,7 +26,8 @@ const BATCH: usize = 200;
 /// While an answer streams the view is saved this often: the host keeps every line since.
 const STREAM_SAVE: Duration = Duration::from_secs(10);
 
-const CUT_OFF: &str = "The agent was stopped while Wraithgrid was closed, before it finished.";
+const CUT_OFF: &str =
+    mark!("The agent was stopped while Wraithgrid was closed, before it finished.");
 
 type Waits = Vec<Box<dyn FnOnce() + Send>>;
 
@@ -312,7 +314,7 @@ impl ChatView {
     fn cut_off(&mut self, cx: &mut Context<Self>) {
         self.waiting.hold();
         if self.thread.busy || !self.thread.background.is_empty() {
-            self.thread.settle(CUT_OFF, now_ms());
+            self.thread.settle(tr(CUT_OFF), now_ms());
             self.thread.items = super::settle_approvals(std::mem::take(&mut self.thread.items));
         }
         cx.emit(ChatViewEvent::Status(self.thread.status()));

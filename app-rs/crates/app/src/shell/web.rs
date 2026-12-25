@@ -8,6 +8,7 @@
 use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use futures::StreamExt as _;
 use gpui_kit::*;
@@ -178,7 +179,7 @@ impl Shell {
                 })
                 .map(|(id, p)| WebPaired {
                     id: id.clone(),
-                    name: p.phone_name.clone().unwrap_or_else(|| "Browser".into()),
+                    name: p.phone_name.clone().unwrap_or_else(|| t!("Browser").into()),
                     confirmed: p.confirmed,
                     online: w.online.contains(id),
                 })
@@ -278,12 +279,12 @@ impl Shell {
         cx.spawn(async move |_, cx| {
             let url = cx
                 .background_spawn(async move {
-                    let token = cloud.token().ok_or("Not signed in.")?;
+                    let token = cloud.token().ok_or(t!("Not signed in."))?;
                     let v = cloud.client.relay_ticket(&token).map_err(|e| e.message)?;
                     let ticket = v
                         .get("ticket")
                         .and_then(|t| t.as_str())
-                        .ok_or("The server sent no relay ticket.")?;
+                        .ok_or(t!("The server sent no relay ticket."))?;
                     Ok::<_, String>(cloud.client.relay_socket_url(ticket))
                 })
                 .await;
@@ -436,7 +437,9 @@ impl Shell {
         cx.spawn(async move |_, cx| {
             let list = cx
                 .background_spawn(async move {
-                    let token = cloud.token().ok_or_else(|| "Not signed in.".to_string())?;
+                    let token = cloud
+                        .token()
+                        .ok_or_else(|| t!("Not signed in.").to_string())?;
                     cloud.client.relay_pairings(&token).map_err(token_err)
                 })
                 .await;
@@ -526,7 +529,9 @@ impl Shell {
         cx.spawn(async move |_, cx| {
             let sent = cx
                 .background_spawn(async move {
-                    let token = cloud.token().ok_or_else(|| "Not signed in.".to_string())?;
+                    let token = cloud
+                        .token()
+                        .ok_or_else(|| t!("Not signed in.").to_string())?;
                     cloud
                         .client
                         .relay_request_key(&token, &id, &key)
@@ -558,7 +563,9 @@ impl Shell {
             let answered = {
                 let id = id.clone();
                 cx.background_spawn(async move {
-                    let token = cloud.token().ok_or_else(|| "Not signed in.".to_string())?;
+                    let token = cloud
+                        .token()
+                        .ok_or_else(|| t!("Not signed in.").to_string())?;
                     cloud
                         .client
                         .relay_request_answer(&token, &id, allow)
@@ -631,10 +638,12 @@ impl Shell {
         cx.spawn(async move |_, cx| {
             let made = cx
                 .background_spawn(async move {
-                    let token = cloud.token().ok_or_else(|| "Not signed in.".to_string())?;
+                    let token = cloud
+                        .token()
+                        .ok_or_else(|| t!("Not signed in.").to_string())?;
                     let v = cloud.client.relay_pair(&token).map_err(token_err)?;
                     let r = messages::parse::<CreatePairingResponse>(v)
-                        .ok_or_else(|| "The server's answer wasn't a pairing.".to_string())?;
+                        .ok_or_else(|| t!("The server's answer wasn't a pairing.").to_string())?;
                     Ok::<_, String>((r, cloud.client.server.clone()))
                 })
                 .await;
@@ -897,7 +906,7 @@ impl Shell {
                         chat.update(cx, |c, cx| c.web_send(&m.text, images, window, cx));
                         None
                     }
-                    None => Some("That chat is gone.".into()),
+                    None => Some(t!("That chat is gone.").into()),
                 };
                 self.ack(pairing, m.req, error, None);
             }
@@ -926,14 +935,14 @@ impl Shell {
                         c.update(cx, |c, cx| c.web_stop(cx));
                         None
                     }
-                    None => Some("That chat is gone.".into()),
+                    None => Some(t!("That chat is gone.").into()),
                 };
                 self.ack(pairing, m.req, error, None);
             }
             ToDesktop::ChatImage(m) => self.web_upload(pairing, m),
             ToDesktop::ChatAnswer(m) => {
                 let result = match self.chats.get(&m.pane_id) {
-                    None => Err("That chat is gone.".to_string()),
+                    None => Err(t!("That chat is gone.").to_string()),
                     Some(c) => {
                         let answers = if m.skip == Some(true) {
                             None
@@ -947,7 +956,7 @@ impl Shell {
             }
             ToDesktop::ChatSet(m) => {
                 let result = match self.chats.get(&m.pane_id) {
-                    None => Err("That chat is gone.".to_string()),
+                    None => Err(t!("That chat is gone.").to_string()),
                     Some(c) => c.update(cx, |c, cx| c.web_set(m.model, m.effort, m.mode, cx)),
                 };
                 self.ack(pairing, m.req, result.err(), None);
@@ -985,11 +994,11 @@ impl Shell {
     ) -> Result<(), String> {
         let approvals = self.web.read().saved.approvals();
         if approvals == WebApprovals::Off {
-            return Err("Tool approvals from the web are off on this computer.".into());
+            return Err(t!("Tool approvals from the web are off on this computer.").into());
         }
         let chat = self
             .web_chat_view(&m.pane_id, window, cx)
-            .ok_or_else(|| "That chat is gone.".to_string())?;
+            .ok_or_else(|| t!("That chat is gone.").to_string())?;
         let v = chat.read(cx);
         let items = relay_items(v.items());
         let busy = v.thread().busy;
@@ -1009,7 +1018,7 @@ impl Shell {
         };
         chat.update(cx, |c, cx| c.web_approve(&m.approval, decision, cx))
             .then_some(())
-            .ok_or_else(|| "That request was answered already.".to_string())
+            .ok_or_else(|| t!("That request was answered already.").to_string())
     }
 
     /// Debug builds: `WRAITHGRID_OPEN=web|web-pair` opens Settings → Web access; `web-pair`
@@ -1063,7 +1072,7 @@ impl Shell {
             .workspaces
             .iter()
             .find(|w| w.id == ws_id)
-            .ok_or("That project is gone.")?;
+            .ok_or(t!("That project is gone."))?;
         if ws.machine_id.is_some() {
             return Err("That project runs on another machine.".into());
         }
@@ -1082,7 +1091,7 @@ impl Shell {
                     .find(|a| a.signed_in && c.opens_chat(a.cli))
                     .map(|a| a.id.clone())
             })
-            .ok_or("Add an account to chat with first.")?;
+            .ok_or(t!("Add an account to chat with first."))?;
         Ok(self.add_pane(
             Some(ws_id.into()),
             Some(account),
@@ -1134,14 +1143,14 @@ impl Shell {
                 .get_mut(pairing)
                 .and_then(|u| u.remove(name))
                 .filter(|u| u.at.elapsed() < UPLOAD_AGE && u.parts.iter().all(Option::is_some))
-                .ok_or("An image didn't arrive whole: send it again.")?;
+                .ok_or(t!("An image didn't arrive whole: send it again."))?;
             let joined: String = up.parts.into_iter().flatten().collect();
             if !joined.len().is_multiple_of(4) {
-                return Err("An image didn't arrive whole: send it again.".into());
+                return Err(t!("An image didn't arrive whole: send it again.").into());
             }
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(joined)
-                .map_err(|_| "An image didn't arrive whole: send it again.".to_string())?;
+                .map_err(|_| t!("An image didn't arrive whole: send it again.").to_string())?;
             out.push((up.media_type, bytes));
         }
         Ok(out)
@@ -1360,7 +1369,7 @@ impl Shell {
         let card = div()
             .id("web-request")
             .role(gpui_kit::Role::AlertDialog)
-            .aria_label("Allow a browser to use this computer?")
+            .aria_label(t!("Allow a browser to use this computer?"))
             .occlude()
             .w(cpx(440.))
             .max_w(relative(0.94))
@@ -1377,22 +1386,19 @@ impl Shell {
                 div()
                     .text_size(cpx(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Allow a browser to use this computer?"),
+                    .child(t!("Allow a browser to use this computer?")),
             )
-            .child(div().text_size(cpx(13.)).line_height(relative(1.5)).child(format!(
-                "{}, signed in to your Wraithgrid account, asks to work on this computer's projects: read and send chats, start chats and clone repositories.",
-                r.name
-            )))
+            .child(div().text_size(cpx(13.)).line_height(relative(1.5)).child(t!("{name}, signed in to your Wraithgrid account, asks to work on this computer's projects: read and send chats, start chats and clone repositories.", name = r.name)))
             .child(
                 div()
                     .text_size(cpx(13.))
                     .text_color(theme.muted_foreground)
-                    .child("Allow only if the browser shows this same code:"),
+                    .child(t!("Allow only if the browser shows this same code:")),
             )
             .child(
                 div()
                     .id("web-request-code")
-                    .aria_label(format!("Code {}", r.code))
+                    .aria_label(t!("Code {code}", code = r.code))
                     .font_family(crate::fonts::mono())
                     .text_size(cpx(26.))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -1400,9 +1406,9 @@ impl Shell {
             )
             .child(div().text_xs().text_color(theme.muted_foreground).child(
                 if self.web.read().saved.approvals() == WebApprovals::Off {
-                    "Tool approvals stay on this computer. You can remove it later in Settings → Web access."
+                    t!("Tool approvals stay on this computer. You can remove it later in Settings → Web access.")
                 } else {
-                    "Tool approvals from the web are on: it could answer them too. You can remove it later in Settings → Web access."
+                    t!("Tool approvals from the web are on: it could answer them too. You can remove it later in Settings → Web access.")
                 },
             ))
             .child(
@@ -1410,10 +1416,10 @@ impl Shell {
                     .flex()
                     .justify_end()
                     .gap(cpx(8.))
-                    .child(button("web-deny", "Deny", false).on_click(cx.listener(
+                    .child(button("web-deny", t!("Deny"), false).on_click(cx.listener(
                         |this, _, _, cx| this.web_action(WebAction::Answer(false), cx),
                     )))
-                    .child(button("web-allow", "Allow", true).on_click(cx.listener(
+                    .child(button("web-allow", t!("Allow"), true).on_click(cx.listener(
                         |this, _, _, cx| this.web_action(WebAction::Answer(true), cx),
                     ))),
             );

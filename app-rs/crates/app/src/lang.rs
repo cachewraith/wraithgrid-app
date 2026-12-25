@@ -13,7 +13,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use wraithgrid_core::paths::current_user_data_dir;
 use wraithgrid_core::ui_fonts::{for_lang, LangFont};
-use wraithgrid_i18n::Lang;
+use wraithgrid_i18n::{t, Lang};
 
 /// The family of `assets/fonts/LanguageNames.ttf`.
 pub const NAMES: &str = "Wraithgrid Language Names";
@@ -226,4 +226,25 @@ pub fn placeholder(
 /// A line height with room for the language's letters (`Lang::line_height`).
 pub fn line_height(latin: f32) -> DefiniteLength {
     relative(wraithgrid_i18n::lang().line_height(latin))
+}
+
+/// How long ago, for a narrow place: `now`, `5m`, `3h`, `2d`, `4w`.
+pub fn ago(then: i64, now: i64) -> String {
+    let s = ((now - then) / 1000).max(0);
+    match s {
+        0..=59 => t!("now").into(),
+        60..=3599 => t!("{n}m", n = s / 60),
+        3600..=86_399 => t!("{n}h", n = s / 3600),
+        86_400..=604_799 => t!("{n}d", n = s / 86_400),
+        _ => t!("{n}w", n = s / 604_800),
+    }
+}
+
+/// [`ago`]'s text in a sentence: "just now", "5m ago".
+pub fn ago_words(ago: &str) -> String {
+    if ago == t!("now") {
+        t!("just now").into()
+    } else {
+        t!("{ago} ago", ago = ago)
+    }
 }

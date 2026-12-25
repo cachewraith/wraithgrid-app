@@ -17,6 +17,7 @@ use wraithgrid_core::folders::{
     FolderList,
 };
 use wraithgrid_core::paths::{contract_home, home_dir, resolve_user_path};
+use wraithgrid_i18n::t;
 
 pub enum FolderPickerEvent {
     Pick(String),
@@ -56,7 +57,7 @@ impl FolderPicker {
         cx: &mut Context<Self>,
     ) -> Self {
         let query = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Filter, or type a path like ~/code")
+            InputState::new(window, cx).placeholder(t!("Filter, or type a path like ~/code"))
         });
         let sub = cx.subscribe(&query, |this, _, e: &InputEvent, cx| {
             if let InputEvent::Change = e {
@@ -275,7 +276,7 @@ impl Render for FolderPicker {
         }
         if let Some(branch) = listed.and_then(|l| l.branch.clone()) {
             // `.fp-branch`: the branch icon and its name, no chip.
-            let tip = SharedString::from(format!("git branch {branch}"));
+            let tip = SharedString::from(t!("git branch {branch}", branch = branch));
             crumb_row = crumb_row.child(
                 div()
                     .id("fp-branch")
@@ -307,8 +308,8 @@ impl Render for FolderPicker {
             );
             pinned
                 .into_iter()
-                .map(|p| (p, "Pinned"))
-                .chain(recent.into_iter().map(|p| (p, "Recent")))
+                .map(|p| (p, t!("Pinned")))
+                .chain(recent.into_iter().map(|p| (p, t!("Recent"))))
                 .collect()
         } else {
             vec![]
@@ -363,28 +364,32 @@ impl Render for FolderPicker {
             .or_else(|| self.list.as_ref().and_then(|l| l.result.clone().err()));
         let body = if jump {
             note(
-                format!("Enter goes to {typed}; {MOD_KEY}+Enter picks it."),
+                t!(
+                    "Enter goes to {typed}; {MOD_KEY}+Enter picks it.",
+                    typed = typed,
+                    MOD_KEY = MOD_KEY
+                ),
                 false,
             )
             .into_any_element()
         } else if let Some(e) = error {
             note(e, true).into_any_element()
         } else if self.list.is_none() {
-            note("Loading…".into(), false).into_any_element()
+            note(t!("Loading…").into(), false).into_any_element()
         } else if items.is_empty() {
             let some_hidden = listed.is_some_and(|l| l.entries.iter().any(|e| e.hidden));
             note(
                 format!(
                     "{}{}",
                     if typed.is_empty() {
-                        "No folders here."
+                        t!("No folders here.")
                     } else {
-                        "No folder matches."
+                        t!("No folder matches.")
                     },
                     if !self.hidden && some_hidden {
-                        " Hidden ones are off."
+                        format!(" {}", t!("Hidden ones are off."))
                     } else {
-                        ""
+                        String::new()
                     }
                 ),
                 false,
@@ -465,11 +470,11 @@ impl Render for FolderPicker {
         let mod_enter = format!("{MOD_KEY}+Enter");
         // `.fp-keys`: the keys in small mono, the words in `--fa`; hidden under 620px.
         let keys = [
-            ("↑↓", "move"),
-            ("Enter", "open"),
-            ("⌫", "up"),
-            (mod_enter.as_str(), "pick"),
-            ("Esc", "back"),
+            ("↑↓", t!("move")),
+            ("Enter", t!("open")),
+            ("⌫", t!("up")),
+            (mod_enter.as_str(), t!("pick")),
+            ("Esc", t!("back")),
         ]
         .into_iter()
         .enumerate()
@@ -493,7 +498,7 @@ impl Render for FolderPicker {
         let tall = (window.viewport_size().height - cpx(140.)).min(cpx(520.)) + cpx(56.);
         div()
             .id("folder-picker")
-            .a11y_dialog("Choose a folder")
+            .a11y_dialog(t!("Choose a folder"))
             .w(z(560.))
             .max_w(crate::page::fit(window))
             .h(tall)
@@ -518,12 +523,12 @@ impl Render for FolderPicker {
                             .flex_1()
                             .text_size(z(16.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Choose a folder"),
+                            .child(t!("Choose a folder")),
                     )
                     .child(
                         div()
                             .id("fp-back")
-                            .a11y_button("Back")
+                            .a11y_button(t!("Back"))
                             .size(z(28.))
                             .flex()
                             .items_center()
@@ -533,7 +538,7 @@ impl Render for FolderPicker {
                             .child(crate::motion::glow(None, pal.fill2, crate::tokens::r2()))
                             .children(crate::icons::named("Close", z(16.), pal.mu))
                             .tooltip(|window, cx| {
-                                crate::tooltip::tip("Back (Esc)").build(window, cx)
+                                crate::tooltip::tip(t!("Back (Esc)")).build(window, cx)
                             })
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(FolderPickerEvent::Close))),
                     ),
@@ -555,13 +560,13 @@ impl Render for FolderPicker {
                     )))
                     .child({
                         let tip = if is_pinned {
-                            "Unpin this folder"
+                            t!("Unpin this folder")
                         } else {
-                            "Pin this folder to the top"
+                            t!("Pin this folder to the top")
                         };
                         crate::page::btn(
                             "fp-pin",
-                            if is_pinned { "Pinned" } else { "Pin" },
+                            if is_pinned { t!("Pinned") } else { t!("Pin") },
                             None,
                             if is_pinned { Btn::Primary } else { Btn::Plain },
                             true,
@@ -583,7 +588,7 @@ impl Render for FolderPicker {
                             Checkbox::new("fp-hidden")
                                 .cursor_pointer()
                                 .checked(self.hidden)
-                                .label("Hidden")
+                                .label(t!("Hidden"))
                                 .on_click(cx.listener(|this, on: &bool, _, cx| {
                                     this.hidden = *on;
                                     cx.notify();
@@ -618,7 +623,8 @@ impl Render for FolderPicker {
                         listed.is_some_and(|l| l.truncated),
                         |d| {
                             d.child(note(
-                                "Only the first folders are listed; filter to find others.".into(),
+                                t!("Only the first folders are listed; filter to find others.")
+                                    .into(),
                                 false,
                             ))
                         },
@@ -651,7 +657,7 @@ impl Render for FolderPicker {
                     .child(
                         crate::page::btn(
                             "fp-files",
-                            "Open in Files",
+                            t!("Open in Files"),
                             None,
                             Btn::Ghost,
                             true,
@@ -663,7 +669,7 @@ impl Render for FolderPicker {
                     .child(
                         crate::page::btn(
                             "fp-system",
-                            "System dialog…",
+                            t!("System dialog…"),
                             None,
                             Btn::Ghost,
                             true,
@@ -677,7 +683,7 @@ impl Render for FolderPicker {
                     .child(
                         crate::page::btn(
                             "fp-use",
-                            "Use this folder",
+                            t!("Use this folder"),
                             None,
                             Btn::Primary,
                             true,

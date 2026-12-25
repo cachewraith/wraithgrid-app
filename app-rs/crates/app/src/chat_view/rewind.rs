@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -26,10 +27,11 @@ use crate::a11y::A11y as _;
 pub const REWIND_SEED_HEADER: &str = "Earlier in this conversation (it was rewound to this point, and files may have been restored to how they were then):\n\n";
 
 const NOT_GIT: &str =
-    "This folder isn\u{2019}t a git repository, so its files can\u{2019}t be rewound. The conversation can.";
-const MISSING: &str =
-    "There is no checkpoint for this message: it was sent before checkpoints, or too long ago.";
-const BUSY: &str = "Wait for the turn to end, or stop it first.";
+    mark!("This folder isn\u{2019}t a git repository, so its files can\u{2019}t be rewound. The conversation can.");
+const MISSING: &str = mark!(
+    "There is no checkpoint for this message: it was sent before checkpoints, or too long ago."
+);
+const BUSY: &str = mark!("Wait for the turn to end, or stop it first.");
 
 /// Code only: files back, conversation kept. Both: files back, conversation forked there.
 /// Chat only: files kept, conversation forked there.
@@ -45,19 +47,19 @@ impl Mode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Code => "Code only",
-            Mode::Both => "Code and chat",
-            Mode::Chat => "Chat only",
+            Mode::Code => t!("Code only"),
+            Mode::Both => t!("Code and chat"),
+            Mode::Chat => t!("Chat only"),
         }
     }
 
     pub fn hint(self) -> &'static str {
         match self {
             Mode::Code => {
-                "Put the files back as they were before this message; the conversation stays."
+                t!("Put the files back as they were before this message; the conversation stays.")
             }
-            Mode::Both => "Put the files back and carry on from this message in a new session.",
-            Mode::Chat => "Keep the files; carry on from this message in a new session.",
+            Mode::Both => t!("Put the files back and carry on from this message in a new session."),
+            Mode::Chat => t!("Keep the files; carry on from this message in a new session."),
         }
     }
 
@@ -70,27 +72,27 @@ impl Mode {
     }
 }
 
-fn plural(n: usize, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
-}
-
 /// "3 files" or "No files changed since this message".
 pub fn files_summary(files: &[RewindFile]) -> String {
     if files.is_empty() {
-        "No files changed since this message".into()
+        t!("No files changed since this message").into()
     } else {
-        plural(files.len(), "file")
+        tn!(files.len(), "{n} file", "{n} files")
     }
 }
 
 /// The line across the chat where a rewound conversation goes on.
 pub fn rewind_divider(mode: Mode, files: usize, time: &str) -> String {
     let what = if mode == Mode::Chat {
-        "Rewound the chat".to_string()
+        t!("Rewound the chat").to_string()
     } else {
-        format!("Rewound the chat and {}", plural(files, "file"))
+        tn!(
+            files,
+            "Rewound the chat and {n} file",
+            "Rewound the chat and {n} files"
+        )
     };
-    format!("{what} · new session · {time}")
+    t!("{what} · new session · {time}", what = what, time = time)
 }
 
 /// The note a code-only rewind leaves in the chat.
@@ -102,16 +104,24 @@ pub fn code_rewind_notice(text: &str, files: usize) -> String {
         short
     };
     if files > 0 {
-        format!("Rewound {} to before “{quote}”", plural(files, "file"))
+        tn!(
+            files,
+            "Rewound {n} file to before “{quote}”",
+            "Rewound {n} files to before “{quote}”",
+            quote = quote
+        )
     } else {
-        format!("No files to rewind: they are as they were before “{quote}”")
+        t!(
+            "No files to rewind: they are as they were before “{quote}”",
+            quote = quote
+        )
     }
 }
 
 fn unavailable(e: Unavailable) -> String {
     match e {
-        Unavailable::NotGit => NOT_GIT.into(),
-        Unavailable::Missing => MISSING.into(),
+        Unavailable::NotGit => tr(NOT_GIT).into(),
+        Unavailable::Missing => tr(MISSING).into(),
         Unavailable::Failed(e) => e,
     }
 }
@@ -123,7 +133,7 @@ type Job = Box<dyn FnOnce(&GitCli) + Send>;
 /// A file's path in the code font, and (`.out`) " · changed outside the agent" running on
 /// after it in the UI font and `--warn`, wrapping with it (`::after`).
 fn path_line(path: &str, out: bool, color: Hsla, warn: Hsla, cx: &App) -> StyledText {
-    const OUT: &str = " · changed outside the agent";
+    let note = format!(" {}", t!("· changed outside the agent"));
     let mono = font(crate::terminal::mono(cx));
     let ui = font(crate::fonts::ui());
     let run = |len: usize, font: Font, color: Hsla| TextRun {
@@ -136,10 +146,10 @@ fn path_line(path: &str, out: bool, color: Hsla, warn: Hsla, cx: &App) -> Styled
     };
     let mut runs = vec![run(path.len(), mono, color)];
     if out {
-        runs.push(run(OUT.len(), ui, warn));
+        runs.push(run(note.len(), ui, warn));
     }
     StyledText::new(if out {
-        format!("{path}{OUT}")
+        format!("{path}{note}")
     } else {
         path.to_string()
     })
@@ -271,13 +281,13 @@ impl ChatView {
     /// What the chosen mode can't do now, or None.
     fn rewind_blocked(&self, rw: &RewindBox) -> Option<String> {
         if self.thread.busy {
-            return Some(BUSY.into());
+            return Some(tr(BUSY).into());
         }
         if !rw.mode.files() {
             return None;
         }
         match &rw.preview {
-            None => Some("Reading the checkpoint…".into()),
+            None => Some(t!("Reading the checkpoint…").into()),
             Some(Err(e)) => Some(e.clone()),
             Some(Ok(_)) => None,
         }
@@ -301,7 +311,7 @@ impl ChatView {
             .any(|it| matches!(it, ChatItem::User { id, .. } if *id == item))
         {
             rw.busy = false;
-            rw.error = Some("That message is no longer in this chat.".into());
+            rw.error = Some(t!("That message is no longer in this chat.").into());
             return cx.notify();
         }
         cx.notify();
@@ -490,7 +500,7 @@ impl ChatView {
                 .into_any_element()
         };
         let file_area = (rw.mode.files() || no_files).then(|| match &rw.preview {
-            None => note_in_box("Reading the checkpoint…".into()),
+            None => note_in_box(t!("Reading the checkpoint…").into()),
             Some(Err(e)) => note_in_box(e.clone()),
             Some(Ok(plan)) => {
                 let at = {
@@ -524,7 +534,7 @@ impl ChatView {
                             .child(
                                 div()
                                     .font_family(crate::terminal::mono(cx))
-                                    .child(format!("checkpoint {at}")),
+                                    .child(t!("checkpoint {at}", at = at)),
                             ),
                     )
                     // `.rw-files ul`: under a hairline, 4px 0, 150px at most; each file 3px 12px,
@@ -544,9 +554,9 @@ impl ChatView {
                                 .children(files.iter().map(|f| {
                                     let out = outside.contains(&f.path);
                                     let (word, color) = match f.change {
-                                        FileChange::Add => ("restored", ink.add),
-                                        FileChange::Modify => ("reverted", fa),
-                                        FileChange::Delete => ("deleted", ink.del),
+                                        FileChange::Add => (t!("restored"), ink.add),
+                                        FileChange::Modify => (t!("reverted"), fa),
+                                        FileChange::Delete => (t!("deleted"), ink.del),
                                     };
                                     div()
                                         .flex()
@@ -590,17 +600,17 @@ impl ChatView {
         };
         let outside_warn = (rw.mode.files() && !outside.is_empty()).then(|| {
             warn(if outside.len() == 1 {
-                "One file was changed outside the agent since this message: rewinding loses that change.".into()
+                t!("One file was changed outside the agent since this message: rewinding loses that change.").into()
             } else {
-                format!("{} files were changed outside the agent since this message: rewinding loses those changes.", outside.len())
+                t!("{outside} files were changed outside the agent since this message: rewinding loses those changes.", outside = outside.len())
             })
         });
         let head_warn = (rw.mode.files() && head_moved).then(|| {
-            warn("The branch has moved since (a commit or a branch switch). Files go back; commits and the branch stay as they are.".into())
+            warn(t!("The branch has moved since (a commit or a branch switch). Files go back; commits and the branch stay as they are.").into())
         });
         let chat_note = rw.mode.chat().then(|| {
             div().text_size(cpx(13.)).text_color(mu).child(
-                "Later messages leave the chat; this one goes back into the box to edit and send, in a new session that gets the conversation so far.",
+                t!("Later messages leave the chat; this one goes back into the box to edit and send, in a new session that gets the conversation so far."),
             )
         });
         let danger = rw.mode.files() && !files.is_empty();
@@ -636,7 +646,7 @@ impl ChatView {
         };
         let card = div()
             .id("rewind-dialog")
-            .a11y_dialog("Rewind to here")
+            .a11y_dialog(t!("Rewind to here"))
             .track_focus(&rw.focus)
             .occlude()
             // `.dlg.rewind-dlg`: 500px, the edge shadow, no border.
@@ -665,7 +675,7 @@ impl ChatView {
                 div()
                     .text_size(cpx(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Rewind to here"),
+                    .child(t!("Rewind to here")),
             )
             .child(
                 // `.rw-msg`: a quiet quote, 2px `--line2` edge, `--hover` fill, 12.5px `--mu`,
@@ -684,7 +694,7 @@ impl ChatView {
                     .text_size(cpx(13.))
                     .text_color(mu)
                     .child(if rw.text.trim().is_empty() {
-                        "(no text)".to_string()
+                        t!("(no text)").to_string()
                     } else {
                         rw.text.trim().to_string()
                     })
@@ -706,7 +716,7 @@ impl ChatView {
                 div()
                     .id("rw-modes")
                     .role(Role::RadioGroup)
-                    .aria_label("What to rewind")
+                    .aria_label(t!("What to rewind"))
                     .flex()
                     .flex_col()
                     .gap(cpx(6.))
@@ -738,29 +748,39 @@ impl ChatView {
                             .flex_1()
                             .text_size(cpx(12.))
                             .text_color(fa)
-                            .children(self.thread.busy.then_some(BUSY)),
+                            .children(self.thread.busy.then_some(tr(BUSY))),
                     )
-                    .child(button("rw-cancel", "Cancel", false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.rw = None;
-                            cx.notify();
-                        },
-                    )))
                     .child(
-                        button("rw-go", if rw.busy { "Rewinding…" } else { "Rewind" }, true)
-                            .when(!can, |d| d.opacity(0.45).cursor_default())
-                            // `title={blocked}`: why it can't go now.
-                            .when_some(blocked.clone(), |d, why| {
-                                let why = SharedString::from(why);
-                                d.tooltip(move |window, cx| {
-                                    crate::tooltip::tip(why.clone()).build(window, cx)
-                                })
+                        button("rw-cancel", t!("Cancel"), false).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.rw = None;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        button(
+                            "rw-go",
+                            if rw.busy {
+                                t!("Rewinding…")
+                            } else {
+                                t!("Rewind")
+                            },
+                            true,
+                        )
+                        .when(!can, |d| d.opacity(0.45).cursor_default())
+                        // `title={blocked}`: why it can't go now.
+                        .when_some(blocked.clone(), |d, why| {
+                            let why = SharedString::from(why);
+                            d.tooltip(move |window, cx| {
+                                crate::tooltip::tip(why.clone()).build(window, cx)
                             })
-                            .when(can, |d| {
-                                d.on_click(
-                                    cx.listener(|this, _, window, cx| this.do_rewind(window, cx)),
-                                )
-                            }),
+                        })
+                        .when(can, |d| {
+                            d.on_click(
+                                cx.listener(|this, _, window, cx| this.do_rewind(window, cx)),
+                            )
+                        }),
                     ),
             );
         // The scrim itself fades (a wrapper would take the overlay out of the chat's box).

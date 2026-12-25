@@ -2,6 +2,7 @@
 //! will use, its limits. "Merge …?": what a branch would bring into the project's.
 
 use std::path::PathBuf;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::ActiveTheme as _;
@@ -71,7 +72,9 @@ impl RunDialog {
     ) -> Self {
         let goal = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Add a dark mode toggle to the settings page, with tests")
+                .placeholder(t!(
+                    "Add a dark mode toggle to the settings page, with tests"
+                ))
                 .auto_grow(3, 8)
         });
         window.focus(&goal.focus_handle(cx), cx);
@@ -83,7 +86,7 @@ impl RunDialog {
             let _ = this.update(cx, |this, cx| {
                 this.checked = true;
                 if let Err(e) = head {
-                    let why = format!("Each agent works on a git worktree of its own. {e}");
+                    let why = t!("Each agent works on a git worktree of its own. {e}", e = e);
                     this.problem.get_or_insert(why);
                 }
                 cx.notify();
@@ -200,7 +203,7 @@ impl RunDialog {
             .child(div().flex_1())
             .child(match (r.lead, r.usable) {
                 (true, true) => small("coordinates".into()),
-                (_, false) => small("left out".into()).text_color(theme.warning),
+                (_, false) => small(t!("left out").into()).text_color(theme.warning),
                 (false, true) => small("works".into()),
             })
             .into_any_element()
@@ -243,7 +246,7 @@ impl Render for RunDialog {
             .gap(z(10.))
             .child(self.limit(
                 "team-run-workers",
-                "At work at once",
+                t!("At work at once"),
                 (1..=i64::from(self.workers.max(1))).collect(),
                 l.workers.into(),
                 |n| n.to_string(),
@@ -253,7 +256,7 @@ impl Render for RunDialog {
             ))
             .child(self.limit(
                 "team-run-tasks",
-                "Tasks at most",
+                t!("Tasks at most"),
                 ints(&TASKS),
                 l.tasks.into(),
                 |n| n.to_string(),
@@ -263,20 +266,20 @@ impl Render for RunDialog {
             ))
             .child(self.limit(
                 "team-run-minutes",
-                "One answer takes",
+                t!("One answer takes"),
                 ints(&MINUTES),
                 l.minutes.into(),
-                |n| format!("{n} min at most"),
+                |n| t!("{n} min at most", n = n),
                 |l, n| l.minutes = n as u32,
                 window,
                 cx,
             ))
             .child(self.limit(
                 "team-run-stop",
-                "Stop an account at",
+                t!("Stop an account at"),
                 STOP_AT.to_vec(),
                 l.stop_at,
-                |n| format!("{n}% of its limit"),
+                |n| t!("{n}% of its limit", n = n),
                 |l, n| l.stop_at = n,
                 window,
                 cx,
@@ -297,7 +300,7 @@ impl Render for RunDialog {
         let body = dialog_body()
             .gap(z(16.))
             .child(labeled(
-                "Goal",
+                t!("Goal"),
                 None,
                 div()
                     .px(z(10.))
@@ -308,20 +311,17 @@ impl Render for RunDialog {
                     .child(Textarea::new(&self.goal).appearance(false)),
                 cx,
             ))
-            .child(labeled("Accounts it will use", None, accounts, cx))
+            .child(labeled(t!("Accounts it will use"), None, accounts, cx))
             .when(!self.spare.is_empty(), |d| {
                 d.child(quiet(
-                    format!(
-                        "At a limit, automatic account switching may also use {}.",
-                        self.spare.join(", ")
-                    ),
+                    t!("At a limit, automatic account switching may also use {spare}.", spare = self.spare.join(", ")),
                     cx,
                 ))
             })
             .child(limits)
             .child(quiet(
-                "Each agent asks before it uses a tool as set for it; the coordinator may ask to \
-                 run the wraithgrid command. Nothing is merged until you say so.",
+                t!("Each agent asks before it uses a tool as set for it; the coordinator may ask to \
+                 run the wraithgrid command. Nothing is merged until you say so."),
                 cx,
             ))
             .when_some(self.problem.clone(), |d, e| {
@@ -331,7 +331,7 @@ impl Render for RunDialog {
             .child(
                 button(
                     "team-run-cancel",
-                    "Cancel",
+                    t!("Cancel"),
                     None,
                     Btn::Ghost,
                     false,
@@ -344,7 +344,7 @@ impl Render for RunDialog {
             .child(
                 button(
                     "team-run-go",
-                    "Start team",
+                    t!("Start team"),
                     None,
                     Btn::Solid,
                     false,
@@ -356,7 +356,7 @@ impl Render for RunDialog {
                     d.on_click(cx.listener(|this, _, _, cx| this.start(cx)))
                 }),
             );
-        sheet("team-run", "Start the team?", 600., cx)
+        sheet("team-run", t!("Start the team?"), 600., cx)
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
@@ -368,7 +368,7 @@ impl Render for RunDialog {
                     }
                 }
             }))
-            .child(dialog_head(None, "Start the team?"))
+            .child(dialog_head(None, t!("Start the team?")))
             .child(body)
             .child(foot)
     }
@@ -449,26 +449,37 @@ impl MergeDialog {
     }
 }
 
-fn count(n: usize, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
-}
-
 /// What the merge would do, in a sentence.
 fn merge_line(branch: &str, w: &TeamWork) -> String {
     let left = match w.changed {
         0 => String::new(),
         n => format!(
-            " {} its agent left uncommitted will be committed on {branch} first.",
-            count(n, "file")
+            " {}",
+            t!(
+                "{n} its agent left uncommitted will be committed on {branch} first.",
+                n = tn!(n, "{n} file", "{n} files"),
+                branch = branch
+            )
         ),
     };
     match (w.commits, w.changed) {
-        (0, 0) => format!("{branch} has nothing that {} doesn't.", w.into),
-        (0, _) => format!("Merges {branch} into {}.{left}", w.into),
-        (n, _) => format!(
-            "Merges {} of {branch} into {}.{left}",
-            count(n, "commit"),
-            w.into
+        (0, 0) => t!(
+            "{branch} has nothing that {w} doesn't.",
+            branch = branch,
+            w = w.into
+        ),
+        (0, _) => t!(
+            "Merges {branch} into {w}.{left}",
+            branch = branch,
+            w = w.into,
+            left = left
+        ),
+        (n, _) => t!(
+            "Merges {n} of {branch} into {w}.{left}",
+            n = tn!(n, "{n} commit", "{n} commits"),
+            branch = branch,
+            w = w.into,
+            left = left
         ),
     }
 }
@@ -479,7 +490,10 @@ impl Render for MergeDialog {
         let theme = cx.theme().clone();
         let (ready, busy) = (self.ready(), self.busy);
         let body = match &self.work {
-            None => dialog_body().child(quiet(format!("Reading {}\u{2026}", self.branch), cx)),
+            None => dialog_body().child(quiet(
+                t!("Reading {branch}\u{2026}", branch = self.branch),
+                cx,
+            )),
             Some(Ok(w)) => dialog_body().child(quiet(merge_line(&self.branch, w), cx)),
             Some(Err(e)) => dialog_body().child(err_line("team-merge-look", e.clone(), cx)),
         };
@@ -490,7 +504,7 @@ impl Render for MergeDialog {
             .child(
                 button(
                     "team-merge-no",
-                    "Cancel",
+                    t!("Cancel"),
                     None,
                     Btn::Ghost,
                     false,
@@ -505,7 +519,11 @@ impl Render for MergeDialog {
             .child(
                 button(
                     "team-merge-go",
-                    if busy { "Merging\u{2026}" } else { "Merge" },
+                    if busy {
+                        t!("Merging\u{2026}")
+                    } else {
+                        t!("Merge")
+                    },
                     None,
                     Btn::Solid,
                     false,
@@ -517,7 +535,7 @@ impl Render for MergeDialog {
                     d.on_click(cx.listener(|this, _, _, cx| this.merge(cx)))
                 }),
             );
-        sheet("team-merge", "Merge this work?", 440., cx)
+        sheet("team-merge", t!("Merge this work?"), 440., cx)
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
@@ -527,7 +545,7 @@ impl Render for MergeDialog {
                     }
                 }
             }))
-            .child(dialog_head(None, "Merge this work?"))
+            .child(dialog_head(None, t!("Merge this work?")))
             .child(body)
             .child(foot)
     }

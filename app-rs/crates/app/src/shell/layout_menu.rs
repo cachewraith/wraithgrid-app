@@ -6,6 +6,7 @@
 use crate::tokens::cpx;
 use std::cell::RefCell;
 use std::rc::Rc;
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -70,8 +71,8 @@ impl Shell {
         let ids: Vec<String> = ws.panes.iter().map(|p| p.id.clone()).collect();
         let current = detect_preset(shown_layout(ws.layout.as_ref(), &ids).as_ref());
         let label = match current {
-            Some(c) => format!("Layout: {}", c.label()),
-            None => "Layout".to_string(),
+            Some(c) => t!("Layout: {label}", label = c.label()),
+            None => t!("Layout").to_string(),
         };
         let open = self.layout_menu.at.is_some();
         let viewport = window.viewport_size();
@@ -85,7 +86,7 @@ impl Shell {
                 .collect();
             let card = self.menu_card(
                 "layout-menu",
-                "Layout",
+                t!("Layout"),
                 items,
                 Some(MENU_W),
                 |this, pr, _, cx| {

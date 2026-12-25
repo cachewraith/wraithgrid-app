@@ -4,6 +4,7 @@
 use gpui_kit::*;
 use wraithgrid_core::config::{ScheduleTarget, ScheduleWhen};
 use wraithgrid_core::ids::new_id;
+use wraithgrid_i18n::t;
 use wraithgrid_schedule::{fmt_when, SendLater};
 use wraithgrid_usage::format::fmt_until;
 use wraithgrid_usage::model::live_window;
@@ -85,15 +86,19 @@ impl Shell {
                     id: j.id.clone(),
                     prompt: j.prompt.clone(),
                     when: match (&j.when, j.next_at) {
-                        (ScheduleWhen::Reset { .. }, at) => format!(
-                            "when {} limit resets{}",
-                            account.map_or("the", |a| a.name.as_str()),
-                            at.map_or(String::new(), |t| format!(" · {}", fmt_until(t, now)))
+                        (ScheduleWhen::Reset { .. }, at) => t!(
+                            "when {name} limit resets{now}",
+                            name = account.map_or("the", |a| a.name.as_str()),
+                            now = at.map_or(String::new(), |t| format!(" · {}", fmt_until(t, now)))
                         ),
                         (_, Some(t)) => {
-                            format!("at {} · {}", fmt_when(&tz, t, now), fmt_until(t, now))
+                            t!(
+                                "at {when} · {left}",
+                                when = fmt_when(&tz, t, now),
+                                left = fmt_until(t, now)
+                            )
                         }
-                        (_, None) => "queued".into(),
+                        (_, None) => t!("queued").into(),
                     },
                 })
                 .collect();
@@ -106,7 +111,7 @@ impl Shell {
                     .map(|w| w.resets_at)
                     .min()?;
                 Some((
-                    format!("When {}'s limit resets", a.name),
+                    t!("When {name}'s limit resets", name = a.name),
                     fmt_until(at, now),
                 ))
             });

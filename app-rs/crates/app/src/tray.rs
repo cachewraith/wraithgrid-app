@@ -17,7 +17,7 @@ pub enum TrayCommand {
 
 /// The menu's first line.
 fn count_text(live: usize) -> String {
-    format!("{live} agent{} running", if live == 1 { "" } else { "s" })
+    wraithgrid_i18n::tn!(live, "{n} agent running", "{n} agents running")
 }
 
 /// The menu's items by id (`tray-icon` reports a chosen item by its id).
@@ -70,6 +70,7 @@ mod imp {
     use ksni::blocking::{Handle, TrayMethods};
     use ksni::menu::{MenuItem, StandardItem};
     use ksni::{Icon, ToolTip, Tray as KsniTray};
+    use wraithgrid_i18n::t;
 
     struct WgTray {
         live: usize,
@@ -102,7 +103,7 @@ mod imp {
 
         fn tool_tip(&self) -> ToolTip {
             ToolTip {
-                title: "Wraithgrid: agents running".into(),
+                title: t!("Wraithgrid: agents running").into(),
                 ..Default::default()
             }
         }
@@ -128,9 +129,9 @@ mod imp {
                 }
                 .into(),
                 MenuItem::Separator,
-                item("Open Wraithgrid", TrayCommand::Open),
-                item("Stop all agents and quit", TrayCommand::StopAndQuit),
-                item("Quit, keep agents running", TrayCommand::QuitKeep),
+                item(t!("Open Wraithgrid"), TrayCommand::Open),
+                item(t!("Stop all agents and quit"), TrayCommand::StopAndQuit),
+                item(t!("Quit, keep agents running"), TrayCommand::QuitKeep),
             ]
         }
     }
@@ -191,6 +192,7 @@ mod imp {
     use super::{command_for, count_text, icon_rgba, TrayCommand, UnboundedSender};
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+    use wraithgrid_i18n::t;
 
     /// 32 px: Windows scales it to the tray's 16 (or 24/32 at higher DPI); macOS shows it at
     /// the menu bar's height.
@@ -205,9 +207,9 @@ mod imp {
         /// The icon in the menu bar (macOS) or notification area (Windows), on the main thread.
         pub fn show(tx: UnboundedSender<TrayCommand>) -> Option<Tray> {
             let count = MenuItem::with_id("count", count_text(0), false, None);
-            let open = MenuItem::with_id("open", "Open Wraithgrid", true, None);
-            let stop = MenuItem::with_id("stop", "Stop all agents and quit", true, None);
-            let keep = MenuItem::with_id("keep", "Quit, keep agents running", true, None);
+            let open = MenuItem::with_id("open", t!("Open Wraithgrid"), true, None);
+            let stop = MenuItem::with_id("stop", t!("Stop all agents and quit"), true, None);
+            let keep = MenuItem::with_id("keep", t!("Quit, keep agents running"), true, None);
             let sep = PredefinedMenuItem::separator();
             let menu = Menu::new();
             if let Err(e) = menu.append_items(&[&count, &sep, &open, &stop, &keep]) {
@@ -232,7 +234,7 @@ mod imp {
             }));
             let mut builder = TrayIconBuilder::new()
                 .with_id("wraithgrid")
-                .with_tooltip("Wraithgrid: agents running")
+                .with_tooltip(t!("Wraithgrid: agents running"))
                 .with_menu(Box::new(menu))
                 .with_menu_on_left_click(false);
             if let Some(icon) = icon_rgba(SIZE as usize)

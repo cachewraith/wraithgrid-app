@@ -6,6 +6,7 @@ use gpui_kit::*;
 use wraithgrid_core::config::Pane;
 use wraithgrid_core::paths::{home_dir, resolve_user_path};
 use wraithgrid_core::types::PaneView;
+use wraithgrid_i18n::t;
 
 use super::Shell;
 use crate::preview_view::{PreviewView, PreviewViewEvent};
@@ -109,7 +110,7 @@ impl Shell {
             .iter()
             .find(|w| w.panes.iter().any(|p| p.id == preview_id))
         else {
-            return Some("That preview is gone.".into());
+            return Some(t!("That preview is gone.").into());
         };
         let chats: Vec<&Pane> = ws
             .panes
@@ -157,7 +158,7 @@ impl Shell {
                     .find(|p| p.id == id)
                 {
                     Some(p) => p.clone(),
-                    None => return Some("Add an account to chat with first.".into()),
+                    None => return Some(t!("Add an account to chat with first.").into()),
                 }
             }
         };
@@ -222,7 +223,7 @@ impl Shell {
                 .find(|p| p.id == id)
             {
                 p.view = PaneView::Preview;
-                p.title = "Preview".into();
+                p.title = t!("Preview").into();
             }
         });
         id

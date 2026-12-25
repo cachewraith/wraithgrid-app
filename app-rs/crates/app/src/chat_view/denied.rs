@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use wraithgrid_i18n::{t, tr};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -68,7 +69,7 @@ impl Access {
         self.rules.extend(new);
         if agy_rules::settings_arg(&self.allow()).is_none() {
             self.rules.truncate(before);
-            self.error = Some("Too much is allowed in this chat already to add this.");
+            self.error = Some(t!("Too much is allowed in this chat already to add this."));
             return None;
         }
         Some(format!(
@@ -219,7 +220,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
         .enumerate()
         .map(|(ix, d)| {
             let why = match &d.rule {
-                Some(_) => "Allowed in this chat, but agy refused it again.".to_string(),
+                Some(_) => t!("Allowed in this chat, but agy refused it again.").to_string(),
                 None => d.why_not.clone().unwrap_or_default(),
             };
             let what = if d.target.is_empty() {
@@ -249,20 +250,20 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
         .collect();
     let mut notes: Vec<&str> = Vec::new();
     if a.confirm_full {
-        notes.push(V::FULL_ACCESS_NOTE);
+        notes.push(tr(V::FULL_ACCESS_NOTE));
     } else if can_allow {
         notes.push(if rest.is_empty() {
-            "Allow and retry is for exactly this, from any folder, in or out of agy's sandbox, in this chat only. It ends when you close the chat or start a new conversation; nothing is saved in agy's settings."
+            t!("Allow and retry is for exactly this, from any folder, in or out of agy's sandbox, in this chat only. It ends when you close the chat or start a new conversation; nothing is saved in agy's settings.")
         } else {
-            "Allow and retry is for the commands and files above without a note, exactly as shown, from any folder, in or out of agy's sandbox, in this chat only. It ends when you close the chat or start a new conversation; nothing is saved in agy's settings."
+            t!("Allow and retry is for the commands and files above without a note, exactly as shown, from any folder, in or out of agy's sandbox, in this chat only. It ends when you close the chat or start a new conversation; nothing is saved in agy's settings.")
         });
         if a.saved.is_none() {
             notes.push(
-                "agy's own saved allow rules couldn't be read, so they won't apply here after this.",
+                t!("agy's own saved allow rules couldn't be read, so they won't apply here after this."),
             );
         }
     } else if takes_rules == Some(false) && !offered.is_empty() {
-        notes.push("This version of agy can't allow something for one chat. Update agy, or use Full access for this chat.");
+        notes.push(t!("This version of agy can't allow something for one chat. Update agy, or use Full access for this chat."));
     }
     notes.extend(a.error);
     let names: Vec<&str> = thread.denied.iter().fold(Vec::new(), |mut n, d| {
@@ -271,7 +272,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
         }
         n
     });
-    let title = format!("agy skipped {}", names.join(", "));
+    let title = t!("agy skipped {names}", names = names.join(", "));
     let mut buttons = div().flex().flex_wrap().gap_2();
     if takes_rules.is_none() && !offered.is_empty() {
         buttons = buttons.child(
@@ -281,20 +282,25 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
                 .items_center()
                 .text_size(cpx(13.))
                 .text_color(theme.muted_foreground)
-                .child("Checking agy…"),
+                .child(t!("Checking agy…")),
         );
     }
     if can_allow {
         buttons = buttons.child(
-            card_button(format!("denied-allow-{key}"), "Allow and retry", true, cx)
-                .when(!shown, |d| d.opacity(0.5))
-                .on_click(cx.listener(|this, _, _, cx| allow_and_retry(this, cx))),
+            card_button(
+                format!("denied-allow-{key}"),
+                t!("Allow and retry"),
+                true,
+                cx,
+            )
+            .when(!shown, |d| d.opacity(0.5))
+            .on_click(cx.listener(|this, _, _, cx| allow_and_retry(this, cx))),
         );
     }
     let full = if a.confirm_full {
-        "Turn on full access and retry"
+        t!("Turn on full access and retry")
     } else {
-        "Full access for this chat"
+        t!("Full access for this chat")
     };
     buttons = buttons
         .child(
@@ -303,7 +309,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
         )
         .child(div().flex_1())
         .child(
-            card_button(format!("denied-x-{key}"), "Dismiss", false, cx)
+            card_button(format!("denied-x-{key}"), t!("Dismiss"), false, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.dismiss_denied(cx))),
         );
     Some(
@@ -345,9 +351,9 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
                             .truncate()
                             .text_color(theme.muted_foreground)
                             .child(if can_allow && !shown {
-                                "Make the pane bigger to see it all, then allow it."
+                                t!("Make the pane bigger to see it all, then allow it.")
                             } else {
-                                "It can't ask while it works."
+                                t!("It can't ask while it works.")
                             }),
                     ),
             )
@@ -406,7 +412,7 @@ pub(super) fn cant_ask_line<V: CardHost>(this: &V, cx: &App) -> Option<AnyElemen
             .pb_2()
             .text_size(cpx(13.))
             .text_color(cx.theme().muted_foreground)
-            .child("agy can't ask for approval in a chat. It skips what needs it, and you can allow it here afterwards.")
+            .child(t!("agy can't ask for approval in a chat. It skips what needs it, and you can allow it here afterwards."))
             .into_any_element()
     })
 }

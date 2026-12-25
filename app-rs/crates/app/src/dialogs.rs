@@ -11,6 +11,7 @@
 
 use crate::tokens::cpx;
 use std::time::Duration;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::input::{self, Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -147,13 +148,13 @@ fn header(
         .child(
             crate::page::icon_shape(
                 "dialog-close",
-                "Close dialog (Esc)",
+                t!("Close dialog (Esc)"),
                 Some("Close"),
                 28.,
                 true,
                 cx,
             )
-            .tooltip(|window, cx| crate::tooltip::tip("Close (Esc)").build(window, cx))
+            .tooltip(|window, cx| crate::tooltip::tip(t!("Close (Esc)")).build(window, cx))
             .on_click(on_close),
         )
 }
@@ -282,7 +283,11 @@ fn account_row(a: &AccountChoice, on: bool, enabled: bool, cx: &App) -> Stateful
             "{} {}{}",
             a.name,
             a.cli.spec().provider_label,
-            if a.signed_in { "" } else { ", not signed in" }
+            if a.signed_in {
+                ""
+            } else {
+                t!(", not signed in")
+            }
         ))
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .flex_none()
@@ -324,7 +329,7 @@ fn account_row(a: &AccountChoice, on: bool, enabled: bool, cx: &App) -> Stateful
                     .text_size(cpx(12.))
                     .text_color(theme.warning)
                     .whitespace_nowrap()
-                    .child("not signed in"),
+                    .child(t!("not signed in")),
             )
         })
         .child(div().flex_1())
@@ -348,7 +353,7 @@ fn folder_button(
     let (name, parent) = wraithgrid_core::folders::split_folder(shown);
     np_folder(
         "np-folder",
-        format!("Folder {shown}. Change"),
+        t!("Folder {shown}. Change", shown = shown),
         name,
         wraithgrid_core::folders::middle_truncate(&parent, 48),
         branch,
@@ -431,7 +436,7 @@ fn np_folder(
                     .flex_none()
                     .text_size(cpx(12.))
                     .text_color(theme.muted_foreground)
-                    .child("Change"),
+                    .child(t!("Change")),
             )
         })
 }
@@ -513,14 +518,14 @@ fn folder_row(
         .child(
             crate::page::btn(
                 "choose-folder",
-                "Choose…",
+                t!("Choose…"),
                 None,
                 crate::page::Btn::Plain,
                 false,
                 true,
                 cx,
             )
-            .a11y_button("Choose a folder")
+            .a11y_button(t!("Choose a folder"))
             .on_click(on_choose),
         )
 }
@@ -615,7 +620,7 @@ impl NewPaneDialog {
         let home = home_dir().to_string_lossy().into_owned();
         let folder_state = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Folder")
+                .placeholder(t!("Folder"))
                 .default_value(contract_home(&folder, &home))
         });
         let args_state = cx.new(|cx| InputState::new(window, cx).placeholder("--resume"));
@@ -817,8 +822,8 @@ impl NewPaneDialog {
                     let dir = resolve_user_path(&folder, &home);
                     match std::fs::metadata(&dir) {
                         Ok(m) if m.is_dir() => {}
-                        Ok(_) => return Err(format!("Not a folder: {folder}")),
-                        Err(_) => return Err(format!("Folder not found: {folder}")),
+                        Ok(_) => return Err(t!("Not a folder: {folder}", folder = folder)),
+                        Err(_) => return Err(t!("Folder not found: {folder}", folder = folder)),
                     }
                     let Some(branch) = branch else {
                         return Ok(folder);
@@ -933,14 +938,14 @@ impl Render for NewPaneDialog {
                 .items_center()
                 .gap_2()
                 .text_size(rems(0.8125))
-                .child("No accounts yet. An agent pane needs one.")
+                .child(t!("No accounts yet. An agent pane needs one."))
                 .child(
-                    button("np-import", "Import ~/.claude", false, true, cx).on_click(
+                    button("np-import", t!("Import ~/.claude"), false, true, cx).on_click(
                         cx.listener(|_, _, _, cx| cx.emit(OpenAccounts { import: true })),
                     ),
                 )
                 .child(
-                    button("np-add-account", "Add account", false, true, cx).on_click(
+                    button("np-add-account", t!("Add account"), false, true, cx).on_click(
                         cx.listener(|_, _, _, cx| cx.emit(OpenAccounts { import: false })),
                     ),
                 )
@@ -950,7 +955,7 @@ impl Render for NewPaneDialog {
             div()
                 .id("np-accts")
                 .role(Role::RadioGroup)
-                .aria_label("Account")
+                .aria_label(t!("Account"))
                 .max_h(cpx(208.))
                 .overflow_y_scroll()
                 .flex()
@@ -1006,11 +1011,11 @@ impl Render for NewPaneDialog {
             })
             .collect::<Vec<_>>();
         let title = if self.branch_from {
-            "New pane on a new branch"
+            t!("New pane on a new branch")
         } else if !self.shell {
-            "New chat"
+            t!("New chat")
         } else {
-            "New pane"
+            t!("New pane")
         };
         let can_start = self.can_start(cx);
         let check = self.folder_check(cx).cloned();
@@ -1030,7 +1035,7 @@ impl Render for NewPaneDialog {
             .flex()
             .flex_col()
             .gap(cpx(6.))
-            .child(label("Folder", cx))
+            .child(label(t!("Folder"), cx))
             .child(folder_button(
                 &current,
                 check.as_ref().and_then(|c| c.branch.clone()),
@@ -1053,7 +1058,7 @@ impl Render for NewPaneDialog {
             })
             .when(self.remote, |d| {
                 d.child(hint(
-                    "This project runs on another machine: the folder is there.",
+                    t!("This project runs on another machine: the folder is there."),
                     cx,
                 ))
             })
@@ -1075,7 +1080,7 @@ impl Render for NewPaneDialog {
         let more = div()
             .id("more")
             .role(Role::Button)
-            .aria_label("More options")
+            .aria_label(t!("More options"))
             .aria_expanded(self.more)
             .flex()
             .items_center()
@@ -1088,7 +1093,7 @@ impl Render for NewPaneDialog {
             .cursor_pointer()
             .hover(|d| d.text_color(fg))
             .children(chevron)
-            .child("More options")
+            .child(t!("More options"))
             .when(!self.more && !more_on.is_empty(), |d| {
                 d.child(div().text_color(fg).child(more_on))
             })
@@ -1108,7 +1113,7 @@ impl Render for NewPaneDialog {
                     .flex()
                     .flex_col()
                     .gap(cpx(6.))
-                    .child(label("Account", cx))
+                    .child(label(t!("Account"), cx))
                     .child(accounts),
             )
             .child(folder_field)
@@ -1143,21 +1148,21 @@ impl Render for NewPaneDialog {
                     .flex_1()
                     .text_size(cpx(13.))
                     .text_color(mu)
-                    .child("Enter to start · Esc to cancel"),
+                    .child(t!("Enter to start · Esc to cancel")),
             )
             .child(
-                button("cancel", "Cancel", false, true, cx)
+                button("cancel", t!("Cancel"), false, true, cx)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(NewPaneEvent::Cancel))),
             )
             .child(
                 button(
                     "start",
                     if self.busy {
-                        "Creating worktree…"
+                        t!("Creating worktree…")
                     } else if !self.shell {
-                        "Start chat"
+                        t!("Start chat")
                     } else {
-                        "Create pane"
+                        t!("Create pane")
                     },
                     true,
                     can_start,
@@ -1220,7 +1225,7 @@ impl NewPaneDialog {
                 })
         };
         let d = d
-            .child(label("Launch args (optional)", cx))
+            .child(label(t!("Launch args (optional)"), cx))
             .child(
                 div()
                     .when(shell, |d| d.opacity(0.45))
@@ -1233,13 +1238,16 @@ impl NewPaneDialog {
                     .gap_2()
                     .child(quick("np-resume", "--resume", cx))
                     .child(quick("np-continue", "-c", cx))
-                    .child(hint("Continue the last conversation with -c.", cx)),
+                    .child(hint(t!("Continue the last conversation with -c."), cx)),
             );
         d.child(
             toggle_row(
                 "np-shell",
-                "Open a plain shell instead",
-                format!("Runs {} in the same folder.", self.shell_name),
+                t!("Open a plain shell instead"),
+                t!(
+                    "Runs {shell_name} in the same folder.",
+                    shell_name = self.shell_name
+                ),
                 self.shell,
                 cx,
             )
@@ -1250,7 +1258,7 @@ impl NewPaneDialog {
                 }))
             }),
         )
-        .child(label("Will run", cx))
+        .child(label(t!("Will run"), cx))
         .child(
             div()
                 .p_2()
@@ -1275,29 +1283,22 @@ impl NewPaneDialog {
             .flex()
             .flex_col()
             .gap(cpx(6.))
-            .child(label("Where it works", cx))
+            .child(label(t!("Where it works"), cx))
             .child(
                 div().flex().child(
                     crate::settings::screen::seg_track(cx)
                         .id("np-place")
                         .role(Role::RadioGroup)
-                        .aria_label("Where it works")
-                        .child(seg("np-in-folder", "In the folder itself", !on, cx))
-                        .child(seg("np-worktree", "On its own branch", on, cx)),
+                        .aria_label(t!("Where it works"))
+                        .child(seg("np-in-folder", t!("In the folder itself"), !on, cx))
+                        .child(seg("np-worktree", t!("On its own branch"), on, cx)),
                 ),
             )
             .when(on, |d| {
                 d.child(crate::page::field(&self.branch, true, false, cx))
                     .child(hint(
-                        format!(
-                            "A git worktree off the folder's current commit, in {}.{}",
-                            self.worktree_root_label(),
-                            if self.branch_from {
-                                ""
-                            } else {
-                                " New panes in this project start this way until you turn it off."
-                            }
-                        ),
+                        t!("A git worktree off the folder's current commit, in {worktree_root_label}.{branch_from}", worktree_root_label = self.worktree_root_label(), branch_from = if self.branch_from {
+                                String::new() } else { format!(" {}", t!("New panes in this project start this way until you turn it off.")) }),
                         cx,
                     ))
             })
@@ -1509,12 +1510,12 @@ enum Group {
 impl Group {
     fn label(self) -> &'static str {
         match self {
-            Group::Panes => "Panes",
-            Group::Saved => "Saved",
-            Group::Commands => "Commands",
-            Group::Plugins => "Plugins",
-            Group::Projects => "Projects",
-            Group::Accounts => "Accounts",
+            Group::Panes => t!("Panes"),
+            Group::Saved => t!("Saved"),
+            Group::Commands => t!("Commands"),
+            Group::Plugins => t!("Plugins"),
+            Group::Projects => t!("Projects"),
+            Group::Accounts => t!("Accounts"),
         }
     }
 }
@@ -1626,7 +1627,7 @@ fn action_items(ws: &wraithgrid_core::config::Workspace) -> Vec<Item> {
             });
             Item {
                 group: Group::Commands,
-                label: format!("Run action: {}", a.name),
+                label: t!("Run action: {name}", name = a.name),
                 detail: a.command.clone(),
                 mark: mark_for(&action),
                 hint: String::new(),
@@ -1649,30 +1650,35 @@ fn chat_items(chat: PaletteChat) -> (Vec<Item>, Vec<Item>) {
     };
     let id = chat.id.clone();
     let pin = command(
-        format!(
-            "{} chat: {}",
-            if chat.pinned { "Unpin" } else { "Pin" },
-            chat.title
-        ),
+        if chat.pinned {
+            t!("Unpin chat: {title}", title = chat.title)
+        } else {
+            t!("Pin chat: {title}", title = chat.title)
+        },
         chat.project.clone(),
         Does::Command(PaletteCommand::TogglePin(id.clone())),
     );
     let place = if chat.settled || chat.snoozed {
         command(
-            format!("Back to the list: {}", chat.title),
-            if chat.snoozed { "snoozed" } else { "settled" }.into(),
+            t!("Back to the list: {title}", title = chat.title),
+            if chat.snoozed {
+                t!("snoozed")
+            } else {
+                t!("settled")
+            }
+            .into(),
             Does::Command(PaletteCommand::Wake(id.clone())),
         )
     } else {
         command(
-            format!("Settle chat: {}", chat.title),
-            "done for now; back on its next turn".into(),
+            t!("Settle chat: {title}", title = chat.title),
+            t!("done for now; back on its next turn").into(),
             Does::Command(PaletteCommand::Settle(id.clone())),
         )
     };
     let snooze_menu = command(
-        "Snooze chat…".into(),
-        format!("{}: hide it until later", chat.title),
+        t!("Snooze chat…").into(),
+        t!("{title}: hide it until later", title = chat.title),
         Does::SnoozeMenu,
     );
     let presets = chat
@@ -1680,7 +1686,7 @@ fn chat_items(chat: PaletteChat) -> (Vec<Item>, Vec<Item>) {
         .into_iter()
         .map(|(label, at, when)| {
             command(
-                format!("Snooze until {}", label.to_lowercase()),
+                t!("Snooze until {label}", label = label.to_lowercase()),
                 when,
                 Does::Command(PaletteCommand::Snooze(id.clone(), at)),
             )
@@ -1691,16 +1697,16 @@ fn chat_items(chat: PaletteChat) -> (Vec<Item>, Vec<Item>) {
         rows.insert(
             0,
             command(
-                format!("Fork chat: {}", chat.title),
-                "A new chat that carries this conversation on".into(),
+                t!("Fork chat: {title}", title = chat.title),
+                t!("A new chat that carries this conversation on").into(),
                 Does::Command(PaletteCommand::Fork(id.clone())),
             ),
         );
         rows.insert(
             1,
             command(
-                format!("Save what this chat learned: {}", chat.title),
-                "Up to 5 project facts into the folder's memory".into(),
+                t!("Save what this chat learned: {title}", title = chat.title),
+                t!("Up to 5 project facts into the folder's memory").into(),
                 Does::Command(PaletteCommand::Learn(id.clone())),
             ),
         );
@@ -1723,14 +1729,14 @@ pub struct Palette {
 /// `PANE_STATUS_LABEL`: the word a pane row ends on.
 pub(crate) fn pane_status_label(s: &str) -> &'static str {
     match s {
-        "starting" => "starting",
-        "running" => "running",
-        "background" => "in background",
-        "done" => "done",
-        "approval" => "needs approval",
-        "exited" => "exited",
-        "login" => "login needed",
-        _ => "idle",
+        "starting" => t!("starting"),
+        "running" => t!("running"),
+        "background" => t!("in background"),
+        "done" => t!("done"),
+        "approval" => t!("needs approval"),
+        "exited" => t!("exited"),
+        "login" => t!("login needed"),
+        _ => t!("idle"),
     }
 }
 
@@ -1767,7 +1773,7 @@ impl Palette {
                     hint: String::new(),
                     group: Group::Panes,
                     label: if p.title.is_empty() {
-                        "pane".into()
+                        t!("pane").into()
                     } else {
                         p.title.clone()
                     },
@@ -1781,10 +1787,13 @@ impl Palette {
         }
         let dark = crate::theme::resolve(config, crate::theme::system_dark(window)).mode
             == wraithgrid_themes::ThemeName::Dark;
-        items.push(cmd("New pane…", Does::Run(PaletteAction::NewPane)));
-        items.push(cmd("New terminal", Does::Run(PaletteAction::NewTerminal)));
+        items.push(cmd(t!("New pane…"), Does::Run(PaletteAction::NewPane)));
         items.push(cmd(
-            "Show / hide the git diff",
+            t!("New terminal"),
+            Does::Run(PaletteAction::NewTerminal),
+        ));
+        items.push(cmd(
+            t!("Show / hide the git diff"),
             Does::Run(PaletteAction::Changes),
         ));
         items.extend(action_items(config.active()));
@@ -1798,7 +1807,11 @@ impl Palette {
                 mark: Mark::Icon(if on { "Stop" } else { "Play" }),
                 hint: String::new(),
                 group: Group::Commands,
-                label: format!("{} team: {}", if on { "Stop" } else { "Start" }, w.name),
+                label: if on {
+                    t!("Stop team: {name}", name = w.name)
+                } else {
+                    t!("Start team: {name}", name = w.name)
+                },
                 detail: w
                     .team
                     .iter()
@@ -1812,73 +1825,76 @@ impl Palette {
             });
         }
         items.push(cmd(
-            "New scheduled job…",
+            t!("New scheduled job…"),
             Does::Command(PaletteCommand::NewScheduledJob),
         ));
-        items.push(cmd("Scheduled", Does::Run(PaletteAction::Scheduled)));
+        items.push(cmd(t!("Scheduled"), Does::Run(PaletteAction::Scheduled)));
         items.push(Item {
-            detail: "Chats, terminals and dev servers in the background, with Stop".into(),
-            ..cmd("Running processes…", Does::Command(PaletteCommand::Running))
+            detail: t!("Chats, terminals and dev servers in the background, with Stop").into(),
+            ..cmd(
+                t!("Running processes…"),
+                Does::Command(PaletteCommand::Running),
+            )
         });
         let active = config.active();
         if active.machine_id.is_none() {
             items.push(cmd(
-                &format!("Preview: open for {}", active.name),
+                &t!("Preview: open for {name}", name = active.name),
                 Does::Run(PaletteAction::Preview(active.id.clone())),
             ));
         }
         if config.workspaces.iter().any(|w| w.id == active.id) {
             items.push(cmd(
-                "Import a session from claude/codex…",
+                t!("Import a session from claude/codex…"),
                 Does::Command(PaletteCommand::CliSessions),
             ));
         }
         items.push(cmd(
-            "Search in all chats…",
+            t!("Search in all chats…"),
             Does::Command(PaletteCommand::SearchChats),
         ));
         items.push(cmd(
-            "New project…",
+            t!("New project…"),
             Does::Command(PaletteCommand::NewProject),
         ));
         items.push(cmd(
-            "Switch project…",
+            t!("Switch project…"),
             Does::Command(PaletteCommand::SwitchProject),
         ));
         items.push(cmd(
             if config.settings.sidebar_collapsed {
-                "Expand sidebar"
+                t!("Expand sidebar")
             } else {
-                "Collapse sidebar"
+                t!("Collapse sidebar")
             },
             Does::Command(PaletteCommand::ToggleSidebar),
         ));
         items.push(cmd(
             if dark {
-                "Switch to light theme"
+                t!("Switch to light theme")
             } else {
-                "Switch to dark theme"
+                t!("Switch to dark theme")
             },
             Does::Command(PaletteCommand::SetTheme { dark: !dark }),
         ));
         for p in wraithgrid_core::layout::Preset::ALL {
             items.push(cmd(
-                &format!("Layout: {}", p.label()),
+                &t!("Layout: {label}", label = p.label()),
                 Does::Command(PaletteCommand::Layout(p)),
             ));
         }
         for (label, action) in [
-            ("Zoom pane / back to grid", PaletteAction::ToggleZoom),
-            ("Close pane", PaletteAction::ClosePane),
-            ("Accounts", PaletteAction::Accounts),
-            ("Usage", PaletteAction::Usage),
-            ("Claude mods", PaletteAction::Mods),
-            ("Settings", PaletteAction::Settings),
-            ("Keyboard shortcuts", PaletteAction::Shortcuts),
+            (t!("Zoom pane / back to grid"), PaletteAction::ToggleZoom),
+            (t!("Close pane"), PaletteAction::ClosePane),
+            (t!("Accounts"), PaletteAction::Accounts),
+            (t!("Usage"), PaletteAction::Usage),
+            (t!("Claude mods"), PaletteAction::Mods),
+            (t!("Settings"), PaletteAction::Settings),
+            (t!("Keyboard shortcuts"), PaletteAction::Shortcuts),
         ] {
             if action == PaletteAction::Settings {
-                items.push(cmd("MCP servers", Does::Command(PaletteCommand::Mcp)));
-                items.push(cmd("Plugins", Does::Command(PaletteCommand::Plugins)));
+                items.push(cmd(t!("MCP servers"), Does::Command(PaletteCommand::Mcp)));
+                items.push(cmd(t!("Plugins"), Does::Command(PaletteCommand::Plugins)));
             }
             items.push(cmd(label, Does::Run(action)));
         }
@@ -1893,11 +1909,7 @@ impl Palette {
                 },
                 group: Group::Projects,
                 label: w.name.clone(),
-                detail: format!(
-                    "{} {}",
-                    w.panes.len(),
-                    if w.panes.len() == 1 { "pane" } else { "panes" }
-                ),
+                detail: tn!(w.panes.len(), "{n} pane", "{n} panes"),
                 action: Does::Run(PaletteAction::Project(w.id.clone())),
             });
         }
@@ -1912,8 +1924,12 @@ impl Palette {
                 mark: Mark::Account(a.cli.as_str(), a.name.clone()),
                 hint: String::new(),
                 group: Group::Accounts,
-                label: format!("New {} pane as {}", a.cli.as_str(), a.name),
-                detail: format!("in {}", contract_home(&cwd, &home)),
+                label: t!(
+                    "New {cli} pane as {name}",
+                    cli = a.cli.as_str(),
+                    name = a.name
+                ),
+                detail: t!("in {dir}", dir = contract_home(&cwd, &home)),
                 action: Does::Command(PaletteCommand::NewPaneAs {
                     account: a.id.clone(),
                     cwd: cwd.clone(),
@@ -1931,7 +1947,8 @@ impl Palette {
             }
         }
         let query = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search panes, projects, accounts and commands")
+            InputState::new(window, cx)
+                .placeholder(t!("Search panes, projects, accounts and commands"))
         });
         let sub = cx.subscribe_in(&query, window, |this, _, event: &InputEvent, _, cx| {
             if let InputEvent::Change = event {
@@ -2001,16 +2018,19 @@ impl Palette {
             .position(|i| i.group == Group::Commands)
             .unwrap_or(self.items.len());
         let mut add = vec![(
-            "Stop running process".to_string(),
-            format!("Ctrl+C in {name}"),
+            t!("Stop running process").to_string(),
+            t!("Ctrl+C in {name}", name = name),
             PaletteCommand::StopProcess(pty.clone()),
         )];
         if force {
             add.insert(
                 0,
                 (
-                    "Force stop running process".to_string(),
-                    format!("Still running in {name}: SIGTERM, then SIGKILL; the shell stays"),
+                    t!("Force stop running process").to_string(),
+                    t!(
+                        "Still running in {name}: SIGTERM, then SIGKILL; the shell stays",
+                        name = name
+                    ),
                     PaletteCommand::ForceStop(pty),
                 ),
             );
@@ -2039,9 +2059,9 @@ impl Palette {
             .find(|i| i.action == Does::Run(PaletteAction::Changes))
         {
             it.label = if open {
-                "Hide changes".into()
+                t!("Hide changes").into()
             } else {
-                "Show changes (git diff)".into()
+                t!("Show changes (git diff)").into()
             };
         }
     }
@@ -2080,8 +2100,8 @@ impl Palette {
             let action = Does::Command(PaletteCommand::Race);
             add.push(Item {
                 group: Group::Commands,
-                label: "Race this prompt…".into(),
-                detail: "several agents, each on its own branch; keep the best".into(),
+                label: t!("Race this prompt…").into(),
+                detail: t!("several agents, each on its own branch; keep the best").into(),
                 mark: mark_for(&action),
                 hint: String::new(),
                 action,
@@ -2091,7 +2111,7 @@ impl Palette {
             let action = Does::Command(PaletteCommand::OpenRace(id));
             add.push(Item {
                 group: Group::Commands,
-                label: format!("Race: compare {n} runners"),
+                label: t!("Race: compare {n} runners", n = n),
                 detail: prompt,
                 mark: mark_for(&action),
                 hint: String::new(),
@@ -2121,18 +2141,18 @@ impl Palette {
             .position(|i| i.action == Does::Run(PaletteAction::Changes))
             .map_or(self.items.len(), |i| i + 1);
         let mut add = vec![(
-            "Switch branch…",
+            t!("Switch branch…"),
             branch.unwrap_or_default(),
             PaletteAction::SwitchBranch,
         )];
         if local {
             add.push((
-                "New pane on a new branch…",
-                "its own folder (git worktree)".into(),
+                t!("New pane on a new branch…"),
+                t!("its own folder (git worktree)").into(),
                 PaletteAction::BranchPane,
             ));
             add.push((
-                "Open a branch in a new pane…",
+                t!("Open a branch in a new pane…"),
                 String::new(),
                 PaletteAction::OpenBranch,
             ));
@@ -2183,7 +2203,7 @@ impl Palette {
                 self.snoozing = true;
                 self.query.update(cx, |q, cx| {
                     q.set_value("", window, cx);
-                    q.set_placeholder("Snooze until…", window, cx);
+                    q.set_placeholder(t!("Snooze until…"), window, cx);
                 });
                 self.select(0, cx);
             }
@@ -2319,7 +2339,7 @@ impl Render for Palette {
         let query = self.query.read(cx).value().to_string();
         div()
             .id("palette")
-            .a11y_dialog("Search panes and commands")
+            .a11y_dialog(t!("Search panes and commands"))
             .track_focus(&focus)
             .w(cpx(600.))
             .max_w(crate::page::fit(window))
@@ -2399,7 +2419,7 @@ impl Render for Palette {
                                 .text_size(cpx(13.))
                                 .text_center()
                                 .text_color(theme.muted_foreground.opacity(0.89))
-                                .child(format!("Nothing matches “{query}”.")),
+                                .child(t!("Nothing matches “{query}”.", query = query)),
                         )
                     })
                     .children(rows),
@@ -2447,23 +2467,29 @@ fn tied_line(names: &[String]) -> String {
     let (shown, more) = names.split_at(names.len().min(SHOWN));
     let mut parts = shown.to_vec();
     if !more.is_empty() {
-        parts.push(format!("{} more", more.len()));
+        parts.push(t!("{n} more", n = more.len()));
     }
     let last = parts.pop().unwrap_or_default();
     let list = match parts.is_empty() {
         true => last,
-        false => format!("{} and {last}", parts.join(", ")),
+        false => t!("{list} and {last}", list = parts.join(", "), last = last),
     };
-    let (run, stop) = match names.len() {
-        1 => ("runs", "stops"),
-        _ => ("run", "stop"),
-    };
+
     let list = list.replacen(
-        "the side",
-        "The side",
-        usize::from(list.starts_with("the side")),
+        t!("the side"),
+        t!("The side"),
+        usize::from(list.starts_with(t!("the side"))),
     );
-    format!("{list} {run} in this window, not in the background, and {stop} when Wraithgrid quits.")
+    match names.len() {
+        1 => t!(
+            "{list} runs in this window, not in the background, and stops when Wraithgrid quits.",
+            list = list
+        ),
+        _ => t!(
+            "{list} run in this window, not in the background, and stop when Wraithgrid quits.",
+            list = list
+        ),
+    }
 }
 
 impl EventEmitter<QuitEvent> for QuitDialog {}
@@ -2473,9 +2499,9 @@ impl Render for QuitDialog {
         let focus = self.focus.keep(window, cx);
         let theme = cx.theme().clone();
         let message = match self.live {
-            0 => "Agents may still be running".to_string(),
-            1 => "1 agent is running".to_string(),
-            n => format!("{n} agents are running"),
+            0 => t!("Agents may still be running").to_string(),
+            1 => t!("1 agent is running").to_string(),
+            n => t!("{n} agents are running", n = n),
         };
         frame("quit-dialog", message.clone(), 460., window, cx)
             .track_focus(&focus)
@@ -2493,11 +2519,11 @@ impl Render for QuitDialog {
             }))
             .child(header(message, cx.listener(|_, _, _, cx| cx.emit(QuitEvent::Cancel)), cx))
             .child(div().text_size(rems(0.8125)).text_color(theme.muted_foreground).child(
-                "Keep them running in the background, and Wraithgrid shows them again, screen and all, next time it opens. Or stop them now.",
+                t!("Keep them running in the background, and Wraithgrid shows them again, screen and all, next time it opens. Or stop them now."),
             ))
             .when(!self.tied.is_empty(), |d| {
                 let why = if self.older {
-                    "The background host is from an older Wraithgrid: Stop agents and quit replaces it."
+                    t!("The background host is from an older Wraithgrid: Stop agents and quit replaces it.")
                 } else {
                     ""
                 };
@@ -2513,7 +2539,7 @@ impl Render for QuitDialog {
                 div()
                     .id("remember")
                     .role(Role::CheckBox)
-                    .aria_label("Remember my choice (Settings → When the window closes)")
+                    .aria_label(t!("Remember my choice (Settings → When the window closes)"))
                     .aria_toggled(if self.remember { Toggled::True } else { Toggled::False })
                     .flex()
                     .items_center()
@@ -2521,7 +2547,7 @@ impl Render for QuitDialog {
                     .text_size(rems(0.8125))
                     .cursor_pointer()
                     .child(crate::page::check_mark(self.remember, cx))
-                    .child("Remember my choice (Settings → When the window closes)")
+                    .child(t!("Remember my choice (Settings → When the window closes)"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.remember = !this.remember;
                         cx.notify();
@@ -2533,12 +2559,12 @@ impl Render for QuitDialog {
                     .items_center()
                     .justify_end()
                     .gap_2()
-                    .child(div().flex_1().child(hint("Esc to cancel", cx)))
+                    .child(div().flex_1().child(hint(t!("Esc to cancel"), cx)))
                     .child(
-                        button("quit-cancel", "Cancel", false, true, cx)
+                        button("quit-cancel", t!("Cancel"), false, true, cx)
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(QuitEvent::Cancel))),
                     )
-                    .child(button("quit-stop", "Stop agents and quit", false, true, cx).on_click(
+                    .child(button("quit-stop", t!("Stop agents and quit"), false, true, cx).on_click(
                         cx.listener(|this, _, _, cx| {
                             cx.emit(QuitEvent::Choose {
                                 keep: false,
@@ -2546,7 +2572,7 @@ impl Render for QuitDialog {
                             })
                         }),
                     ))
-                    .child(button("quit-keep", "Keep running", true, true, cx).on_click(
+                    .child(button("quit-keep", t!("Keep running"), true, true, cx).on_click(
                         cx.listener(|this, _, _, cx| {
                             cx.emit(QuitEvent::Choose {
                                 keep: true,
@@ -2622,13 +2648,14 @@ pub struct NewProjectDialog {
 impl NewProjectDialog {
     pub fn new(config: &Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let folder = cx.new(|cx| InputState::new(window, cx).placeholder("~/code/my-project"));
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. wraithgrid"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("e.g. wraithgrid")));
         let repo = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("https://github.com/owner/repo.git or owner/repo")
         });
-        let branch =
-            cx.new(|cx| InputState::new(window, cx).placeholder("The repository’s default branch"));
+        let branch = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t!("The repository’s default branch"))
+        });
         let start = if config.settings.default_cwd.trim().is_empty() {
             "~".to_string()
         } else {
@@ -2783,14 +2810,14 @@ impl NewProjectDialog {
     /// Clones into the chosen folder off the UI thread, then makes the project there.
     fn clone_and_create(&mut self, name: String, cx: &mut Context<Self>) {
         let Some(url) = self.repo_url(cx) else {
-            return self.fail("Paste the address of a Git repository.".into(), cx);
+            return self.fail(t!("Paste the address of a Git repository.").into(), cx);
         };
         if self.branch_bad(cx) {
-            return self.fail("Not a valid branch name.".into(), cx);
+            return self.fail(t!("Not a valid branch name.").into(), cx);
         }
         let parent = self.parent.read(cx).value().trim().to_string();
         if parent.is_empty() {
-            return self.fail("Choose the folder the clone goes in.".into(), cx);
+            return self.fail(t!("Choose the folder the clone goes in.").into(), cx);
         }
         let branch = Some(self.branch_text(cx)).filter(|b| !b.is_empty());
         let (account, start_chat) = (
@@ -2894,17 +2921,17 @@ impl NewProjectDialog {
         let name = self.name.read(cx).value().trim().to_string();
         let folder = self.folder_text(cx);
         if name.is_empty() {
-            return self.fail("Give the project a name.".into(), cx);
+            return self.fail(t!("Give the project a name.").into(), cx);
         }
         if self.git {
             // Checked before a clone that could take minutes, not after it.
             if self.taken.contains(&name.to_lowercase()) {
-                return self.fail(format!("A project named {name} exists."), cx);
+                return self.fail(t!("A project named {name} exists.", name = name), cx);
             }
             return self.clone_and_create(name, cx);
         }
         if folder.is_empty() {
-            return self.fail("Pick the project’s folder.".into(), cx);
+            return self.fail(t!("Pick the project’s folder.").into(), cx);
         }
         if let Some(e) = self.folder_check(cx).and_then(|c| c.error.clone()) {
             return self.fail(e, cx);
@@ -2973,7 +3000,7 @@ impl NewProjectDialog {
             .repo_url(cx)
             .map_or("repository".to_string(), |u| repo_dir_name(&u));
         let parent = self.parent.read(cx).value().trim().to_string();
-        let mut out = vec![fld(label("Repository", cx))
+        let mut out = vec![fld(label(t!("Repository"), cx))
             .child(np_input(&self.repo, bad, cloning, cx))
             .child(if bad {
                 error_line(
@@ -2985,7 +3012,7 @@ impl NewProjectDialog {
                 .into_any_element()
             } else {
                 hint(
-                    "Private repositories use your git credential helper or SSH key.",
+                    t!("Private repositories use your git credential helper or SSH key."),
                     cx,
                 )
                 .into_any_element()
@@ -2997,19 +3024,19 @@ impl NewProjectDialog {
                 .flex()
                 .items_center()
                 .gap(cpx(4.))
-                .child(label("Branch", cx))
+                .child(label(t!("Branch"), cx))
                 // `.np-opt`.
                 .child(
                     div()
                         .text_size(cpx(13.))
                         .text_color(theme.muted_foreground.opacity(0.78))
-                        .child("(optional)"),
+                        .child(t!("(optional)")),
                 ))
             .child(np_input(&self.branch, branch_bad, cloning, cx))
             .when(branch_bad, |d| {
                 d.child(error_line(
                     "npj-branch-error",
-                    "Not a valid branch name.".into(),
+                    t!("Not a valid branch name.").into(),
                     cx,
                 ))
             })
@@ -3017,11 +3044,11 @@ impl NewProjectDialog {
         );
         let into = np_folder(
             "npj-into",
-            format!("Clone into {dir} in {parent}"),
+            t!("Clone into {dir} in {parent}", dir = dir, parent = parent),
             dir,
-            format!(
-                "in {}",
-                wraithgrid_core::folders::middle_truncate(&parent, 48)
+            t!(
+                "in {dir}",
+                dir = wraithgrid_core::folders::middle_truncate(&parent, 48)
             ),
             None,
             false,
@@ -3042,7 +3069,11 @@ impl NewProjectDialog {
                 )
             }))
         });
-        out.push(fld(label("Clone into", cx)).child(into).into_any_element());
+        out.push(
+            fld(label(t!("Clone into"), cx))
+                .child(into)
+                .into_any_element(),
+        );
         if !self.prompt.is_empty() {
             let mut q: String = self.prompt.chars().take(240).collect();
             if self.prompt.chars().count() > 240 {
@@ -3055,7 +3086,7 @@ impl NewProjectDialog {
                             .flex()
                             .flex_col()
                             .child(
-                                "The first chat opens with this question in its message box, ready for you to send:",
+                                t!("The first chat opens with this question in its message box, ready for you to send:"),
                             )
                             // `.np-ask q`: its own block, the text colour, line breaks kept.
                             .child(
@@ -3105,15 +3136,15 @@ impl Render for NewProjectDialog {
         let has_account = self.account.is_some();
         let start_on = self.start_chat && has_account;
 
-        let source = fld(label("Start from", cx)).child(
+        let source = fld(label(t!("Start from"), cx)).child(
             track(cx)
                 .id("npj-src")
                 .role(Role::RadioGroup)
-                .aria_label("Start from")
+                .aria_label(t!("Start from"))
                 .child(
                     seg(
                         "npj-src-folder".into(),
-                        "A folder on this computer",
+                        t!("A folder on this computer"),
                         !self.git,
                         !cloning,
                         cx,
@@ -3130,7 +3161,7 @@ impl Render for NewProjectDialog {
                 .child(
                     seg(
                         "npj-src-git".into(),
-                        "A Git repository",
+                        t!("A Git repository"),
                         self.git,
                         !cloning,
                         cx,
@@ -3160,9 +3191,9 @@ impl Render for NewProjectDialog {
                 // "Choose a folder…" until there is one.
                 np_folder(
                     "np-folder",
-                    "Choose a folder".to_string(),
-                    "Choose a folder…".to_string(),
-                    "New chats in the project start there".to_string(),
+                    t!("Choose a folder").to_string(),
+                    t!("Choose a folder…").to_string(),
+                    t!("New chats in the project start there").to_string(),
                     None,
                     false,
                     false,
@@ -3179,33 +3210,33 @@ impl Render for NewProjectDialog {
                     cx,
                 )
             };
-            fld(label("Folder", cx))
+            fld(label(t!("Folder"), cx))
                 .child(button)
                 .when_some(check.as_ref().and_then(|c| c.error.clone()), |d, e| {
                     d.child(error_line("npj-folder-error", e, cx))
                 })
         });
 
-        let name_field = fld(label("Name", cx)).child(np_input(&self.name, false, cloning, cx));
+        let name_field = fld(label(t!("Name"), cx)).child(np_input(&self.name, false, cloning, cx));
 
         let accounts: AnyElement = if self.accounts.is_empty() {
             note(None, cx)
                 .items_center()
-                .child("No accounts yet; the project can still be made.")
+                .child(t!("No accounts yet; the project can still be made."))
                 .child(
-                    button("npj-add-account", "Add account", false, true, cx).on_click(
+                    button("npj-add-account", t!("Add account"), false, true, cx).on_click(
                         cx.listener(|_, _, _, cx| cx.emit(OpenAccounts { import: false })),
                     ),
                 )
                 .into_any_element()
         } else {
-            fld(label("Account", cx))
+            fld(label(t!("Account"), cx))
                 .child(
                     // `.np-accts`: no frame, the rows only, scrolling past 168px.
                     div()
                         .id("npj-accts")
                         .role(Role::RadioGroup)
-                        .aria_label("Account")
+                        .aria_label(t!("Account"))
                         .max_h(cpx(168.))
                         .overflow_y_scroll()
                         .flex()
@@ -3221,7 +3252,7 @@ impl Render for NewProjectDialog {
                             )
                         })),
                 )
-                .child(hint("The default account for the project’s chats.", cx))
+                .child(hint(t!("The default account for the project’s chats."), cx))
                 .into_any_element()
         };
 
@@ -3229,12 +3260,12 @@ impl Render for NewProjectDialog {
             let mut t = track(cx)
                 .id("npj-run")
                 .role(Role::RadioGroup)
-                .aria_label("Runs on")
+                .aria_label(t!("Runs on"))
                 .flex_wrap()
                 .child(
                     seg(
                         "npj-local".into(),
-                        "This computer",
+                        t!("This computer"),
                         self.machine.is_none(),
                         true,
                         cx,
@@ -3260,18 +3291,18 @@ impl Render for NewProjectDialog {
                     })),
                 );
             }
-            fld(label("Runs on", cx)).child(t)
+            fld(label(t!("Runs on"), cx)).child(t)
         });
 
-        let start_with = fld(label("Start with", cx)).child(
+        let start_with = fld(label(t!("Start with"), cx)).child(
             track(cx)
                 .id("npj-start-with")
                 .role(Role::RadioGroup)
-                .aria_label("Start with")
+                .aria_label(t!("Start with"))
                 .child(
                     seg(
                         "npj-start".into(),
-                        "The first chat open",
+                        t!("The first chat open"),
                         start_on,
                         has_account,
                         cx,
@@ -3279,7 +3310,7 @@ impl Render for NewProjectDialog {
                     .flex_1()
                     .when(!has_account, |d| {
                         d.tooltip(|window, cx| {
-                            crate::tooltip::tip("Needs an account").build(window, cx)
+                            crate::tooltip::tip(t!("Needs an account")).build(window, cx)
                         })
                     })
                     .when(has_account, |d| {
@@ -3290,12 +3321,18 @@ impl Render for NewProjectDialog {
                     }),
                 )
                 .child(
-                    seg("npj-empty".into(), "An empty project", !start_on, true, cx)
-                        .flex_1()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.start_chat = false;
-                            cx.notify();
-                        })),
+                    seg(
+                        "npj-empty".into(),
+                        t!("An empty project"),
+                        !start_on,
+                        true,
+                        cx,
+                    )
+                    .flex_1()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.start_chat = false;
+                        cx.notify();
+                    })),
                 ),
         );
 
@@ -3327,10 +3364,11 @@ impl Render for NewProjectDialog {
                     note(Some("Globe"), cx)
                         .id("npj-cloning")
                         .role(Role::Status)
-                        .child(format!(
-                            "Cloning {}… a big repository can take a few minutes.",
-                            url.as_deref()
-                                .map_or("the repository".to_string(), repo_label)
+                        .child(t!(
+                            "Cloning {repo_label}… a big repository can take a few minutes.",
+                            repo_label = url
+                                .as_deref()
+                                .map_or(t!("the repository").to_string(), repo_label)
                         )),
                 )
             });
@@ -3349,10 +3387,10 @@ impl Render for NewProjectDialog {
                     .flex_1()
                     .text_size(cpx(13.))
                     .text_color(theme.muted_foreground)
-                    .child("Enter to create · Esc to cancel"),
+                    .child(t!("Enter to create · Esc to cancel")),
             )
             .child(
-                button("npj-cancel", "Cancel", false, !cloning, cx).when(!cloning, |d| {
+                button("npj-cancel", t!("Cancel"), false, !cloning, cx).when(!cloning, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
                 }),
             )
@@ -3360,11 +3398,11 @@ impl Render for NewProjectDialog {
                 button(
                     "npj-create",
                     if cloning {
-                        "Cloning…"
+                        t!("Cloning…")
                     } else if self.git {
-                        "Clone and create"
+                        t!("Clone and create")
                     } else {
-                        "Create project"
+                        t!("Create project")
                     },
                     true,
                     can_create,
@@ -3375,7 +3413,7 @@ impl Render for NewProjectDialog {
                 }),
             );
         // `.dlg.np.pinned`: 560 wide; the header and footer stay, the body scrolls.
-        let dialog = frame("new-project-dialog", "New project", 560., window, cx)
+        let dialog = frame("new-project-dialog", t!("New project"), 560., window, cx)
             .p_0()
             .gap_0()
             .overflow_hidden()
@@ -3460,7 +3498,7 @@ impl ProjectDialog {
         let name = cx.new(|cx| InputState::new(window, cx).default_value(ws.name.clone()));
         let folder = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("No folder")
+                .placeholder(t!("No folder"))
                 .default_value(ws.folder.clone())
         });
         let subs = vec![
@@ -3536,10 +3574,10 @@ impl ProjectDialog {
     fn problem(&self, cx: &App) -> Option<String> {
         let name = self.name.read(cx).value().trim().to_string();
         if name.is_empty() {
-            return Some("Give the project a name.".into());
+            return Some(t!("Give the project a name.").into());
         }
         if self.taken.contains(&name.to_lowercase()) {
-            return Some(format!("A project named {name} exists."));
+            return Some(t!("A project named {name} exists.", name = name));
         }
         self.folder_check(cx).and_then(|c| c.error.clone())
     }
@@ -3574,7 +3612,7 @@ impl Render for ProjectDialog {
         };
         let mut accounts = vec![chip(
             "pj-acct-none".into(),
-            "App default".into(),
+            t!("App default").into(),
             self.account.is_none(),
         )
         .on_click(cx.listener(|this, _, _, cx| {
@@ -3597,17 +3635,17 @@ impl Render for ProjectDialog {
                 .into_any_element(),
             );
         }
-        let delete_note = format!(
-            "Delete this project? Its {} pane{} stop.",
+        let delete_note = tn!(
             self.panes,
-            if self.panes == 1 { "" } else { "s" }
+            "Delete this project? Its {n} pane stops.",
+            "Delete this project? Its {n} panes stop."
         );
         let check = self.folder_check(cx).cloned();
         let problem = self.problem(cx);
         let can_save = problem.is_none();
         // A typed name problem shows as you type; the folder's once checked.
         let shown = self.error.clone().or(problem);
-        frame("project-dialog", "Project", 500., window, cx)
+        frame("project-dialog", t!("Project"), 500., window, cx)
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 match e.keystroke.key.as_str() {
@@ -3622,9 +3660,9 @@ impl Render for ProjectDialog {
                 cx.listener(|_, _, _, cx| cx.emit(ProjectEvent::Cancel)),
                 cx,
             ))
-            .child(label("Name", cx))
+            .child(label(t!("Name"), cx))
             .child(crate::page::field(&self.name, false, false, cx))
-            .child(label("Folder (where its new chats start)", cx))
+            .child(label(t!("Folder (where its new chats start)"), cx))
             .child(folder_row(
                 &self.folder,
                 check.and_then(|c| c.branch),
@@ -3643,11 +3681,11 @@ impl Render for ProjectDialog {
             ))
             .when(self.remote, |d| {
                 d.child(hint(
-                    "This project runs on another machine: the folder is there.",
+                    t!("This project runs on another machine: the folder is there."),
                     cx,
                 ))
             })
-            .child(label("Account for its chats", cx))
+            .child(label(t!("Account for its chats"), cx))
             .child(div().flex().flex_wrap().gap_2().children(accounts))
             .when_some(shown, |d, e| d.child(error_line("pj-error", e, cx)))
             .child(
@@ -3657,7 +3695,7 @@ impl Render for ProjectDialog {
                     .gap_2()
                     .when(self.can_delete && !self.confirm_delete, |d| {
                         d.child(
-                            button("pj-delete", "Delete…", false, true, cx)
+                            button("pj-delete", t!("Delete…"), false, true, cx)
                                 .text_color(theme.danger)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.confirm_delete = true;
@@ -3674,7 +3712,7 @@ impl Render for ProjectDialog {
                                 .child(delete_note),
                         )
                         .child(
-                            button("pj-really", "Delete", false, true, cx)
+                            button("pj-really", t!("Delete"), false, true, cx)
                                 .text_color(theme.danger)
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.emit(ProjectEvent::Delete { id: id.clone() });
@@ -3683,11 +3721,11 @@ impl Render for ProjectDialog {
                     })
                     .child(div().flex_1())
                     .child(
-                        button("pj-cancel", "Cancel", false, true, cx)
+                        button("pj-cancel", t!("Cancel"), false, true, cx)
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(ProjectEvent::Cancel))),
                     )
                     .child(
-                        button("pj-save", "Save", true, can_save, cx).when(can_save, |d| {
+                        button("pj-save", t!("Save"), true, can_save, cx).when(can_save, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
                         }),
                     ),
@@ -3816,7 +3854,7 @@ impl Render for ChoiceDialog {
                     .child(
                         div()
                             .flex_1()
-                            .child(hint("Enter to choose · Esc to cancel", cx)),
+                            .child(hint(t!("Enter to choose · Esc to cancel"), cx)),
                     )
                     .child(
                         button("choice-cancel", self.cancel.clone(), false, true, cx)

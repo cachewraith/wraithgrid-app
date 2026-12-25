@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{self, Input, InputEvent, InputState};
 use gpui_kit::component::text::{RangeHighlight, RenderedText, TextViewState};
@@ -108,14 +109,18 @@ pub fn step_find(cur: Option<usize>, total: usize, forward: bool) -> Option<usiz
 /// "3 of 12", "No results", "999+" past the cap.
 pub fn find_count(cur: Option<usize>, total: usize) -> String {
     if total == 0 {
-        return "No results".into();
+        return t!("No results").into();
     }
     let n = if total >= FIND_MAX {
         format!("{FIND_MAX}+")
     } else {
         total.to_string()
     };
-    format!("{} of {n}", cur.map_or(1, |c| c.min(total - 1) + 1))
+    t!(
+        "{at} of {n}",
+        at = cur.map_or(1, |c| c.min(total - 1) + 1),
+        n = n
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,7 +247,7 @@ impl ChatView {
             return;
         }
         if self.find.bar.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in chat"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Find in chat")));
             let sub = cx.subscribe_in(
                 &input,
                 window,
@@ -802,7 +807,7 @@ impl ChatView {
             div()
                 .id(SharedString::from(format!("find-{}", self.pane_id)))
                 .role(Role::Search)
-                .aria_label("Find in chat")
+                .aria_label(t!("Find in chat"))
                 .occlude()
                 .absolute()
                 .top(cpx(8.))
@@ -843,8 +848,8 @@ impl ChatView {
                 .child(
                     button(
                         "find-prev",
-                        "Previous match",
-                        "Previous (Shift+Enter)",
+                        t!("Previous match"),
+                        t!("Previous (Shift+Enter)"),
                         "ArrowUp",
                         total > 0,
                     )
@@ -853,16 +858,22 @@ impl ChatView {
                 .child(
                     button(
                         "find-next",
-                        "Next match",
-                        "Next (Enter)",
+                        t!("Next match"),
+                        t!("Next (Enter)"),
                         "ArrowDown",
                         total > 0,
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
                 )
                 .child(
-                    button("find-close", "Close find", "Close (Esc)", "Close", true)
-                        .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
+                    button(
+                        "find-close",
+                        t!("Close find"),
+                        t!("Close (Esc)"),
+                        "Close",
+                        true,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
                 )
                 .into_any_element(),
         )

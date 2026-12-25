@@ -8,6 +8,7 @@ use crate::tokens::cpx;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 use wraithgrid_chat::search::{index, Results, Target};
 use wraithgrid_core::chat_list::{all_chats, ChatFilter, ChatRow};
@@ -34,11 +35,11 @@ const WATCHING: Duration = Duration::from_secs(2);
 
 const DAY_MS: i64 = 86_400_000;
 const DATES: &[(&str, Option<i64>)] = &[
-    ("Any time", None),
-    ("Past day", Some(DAY_MS)),
-    ("Past week", Some(7 * DAY_MS)),
-    ("Past month", Some(30 * DAY_MS)),
-    ("Past year", Some(365 * DAY_MS)),
+    (mark!("Any time"), None),
+    (mark!("Past day"), Some(DAY_MS)),
+    (mark!("Past week"), Some(7 * DAY_MS)),
+    (mark!("Past month"), Some(30 * DAY_MS)),
+    (mark!("Past year"), Some(365 * DAY_MS)),
 ];
 
 /// A filter: its options, the first of which is "all".
@@ -126,7 +127,7 @@ impl ChatSearch {
     ) -> Self {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Search in all chats…")
+                .placeholder(t!("Search in all chats…"))
                 .default_value(query.to_string())
         });
         let sub = cx.subscribe_in(&input, window, |this, _, e: &InputEvent, _, cx| {
@@ -315,14 +316,20 @@ impl ChatSearch {
 
     fn options(&self, f: Filter) -> (Vec<String>, usize) {
         match f {
-            Filter::Project => (self.projects.labels("All projects"), self.projects.picked),
-            Filter::Account => (self.accounts.labels("All accounts"), self.accounts.picked),
+            Filter::Project => (
+                self.projects.labels(t!("All projects")),
+                self.projects.picked,
+            ),
+            Filter::Account => (
+                self.accounts.labels(t!("All accounts")),
+                self.accounts.picked,
+            ),
             Filter::Provider => (
-                self.providers.labels("All providers"),
+                self.providers.labels(t!("All providers")),
                 self.providers.picked,
             ),
             Filter::Date => (
-                DATES.iter().map(|(n, _)| n.to_string()).collect(),
+                DATES.iter().map(|(n, _)| tr(n).to_string()).collect(),
                 self.date,
             ),
         }
@@ -391,12 +398,18 @@ impl ChatSearch {
         let n = self.results.hits.len();
         if !self.ready {
             let total: usize = self.chats.iter().map(|c| c.panes.len()).sum();
-            return format!("Reading chats… {} of {total}", index().len().min(total));
+            return t!(
+                "Reading chats… {total} of {total2}",
+                total = index().len().min(total),
+                total2 = total
+            );
         }
         match (n, self.results.more) {
-            (_, true) => format!("The first {MAX_ROWS} chats: type more to narrow it"),
-            (1, _) => "1 chat".into(),
-            _ => format!("{n} chats"),
+            (_, true) => t!(
+                "The first {MAX_ROWS} chats: type more to narrow it",
+                MAX_ROWS = MAX_ROWS
+            ),
+            _ => tn!(n, "{n} chat", "{n} chats"),
         }
     }
 
@@ -418,7 +431,7 @@ impl ChatSearch {
         }
         // Found only in the part from before it moved to this CLI: that part opens.
         if hit.found.as_ref().is_some_and(|f| f.view != chat.panes[0]) {
-            place.push("earlier part".into());
+            place.push(t!("earlier part").into());
         }
         if hit.at > 0 {
             place.push(crate::project_sections::ago_words(
@@ -528,10 +541,10 @@ impl Render for ChatSearch {
             .into_iter()
             .map(|f| {
                 let (id, aria) = match f {
-                    Filter::Project => ("found-project", "Project"),
-                    Filter::Account => ("found-account", "Account"),
-                    Filter::Provider => ("found-provider", "Provider"),
-                    Filter::Date => ("found-date", "Date"),
+                    Filter::Project => ("found-project", t!("Project")),
+                    Filter::Account => ("found-account", t!("Account")),
+                    Filter::Provider => ("found-provider", t!("Provider")),
+                    Filter::Date => ("found-date", t!("Date")),
                 };
                 let (options, at) = self.options(f);
                 let select = crate::select::select(
@@ -551,14 +564,14 @@ impl Render for ChatSearch {
         // Nothing is said while the first search still runs.
         let none = (count == 0 && self.ready && self.shown_for.is_some()).then(|| {
             match self.shown_for.as_deref() {
-                Some("") | None => "No chats here yet.".to_string(),
-                Some(q) => format!("No chat has “{q}”."),
+                Some("") | None => t!("No chats here yet.").to_string(),
+                Some(q) => t!("No chat has “{q}”.", q = q),
             }
         });
         let room = (window.viewport_size().height - cpx(114.)).clamp(cpx(220.), cpx(620.));
         div()
             .id("chat-search")
-            .a11y_dialog("Search in all chats")
+            .a11y_dialog(t!("Search in all chats"))
             .track_focus(&focus)
             .w(cpx(720.))
             .max_w(crate::page::fit(window))
@@ -621,7 +634,7 @@ impl Render for ChatSearch {
                 div()
                     .id("chat-search-list")
                     .role(Role::ListBox)
-                    .aria_label("Chats")
+                    .aria_label(t!("Chats"))
                     .min_h(px(0.))
                     .flex_shrink(1.)
                     .p(cpx(8.))
@@ -647,7 +660,7 @@ impl Render for ChatSearch {
                     .border_color(hair(&theme))
                     .text_size(cpx(12.))
                     .text_color(mu)
-                    .child("↑↓ move · Enter open")
+                    .child(t!("↑↓ move · Enter open"))
                     .child(
                         div()
                             .id("chat-search-status")

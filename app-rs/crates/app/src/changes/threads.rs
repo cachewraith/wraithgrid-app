@@ -4,6 +4,7 @@
 //! only: no key sends it.
 
 use std::collections::{HashMap, HashSet};
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::Sizable as _;
@@ -55,7 +56,7 @@ impl Threads {
 
 /// "3 unresolved · 5 resolved".
 fn summary(unresolved: usize, resolved: usize) -> String {
-    [(unresolved, "unresolved"), (resolved, "resolved")]
+    [(unresolved, t!("unresolved")), (resolved, t!("resolved"))]
         .iter()
         .filter(|(n, _)| *n > 0)
         .map(|(n, w)| format!("{n} {w}"))
@@ -120,7 +121,7 @@ impl ChangesPanel {
                     Err(e) => this.review.threads.said = Some((id, true, e)),
                     Ok(pending) => {
                         if pending {
-                            let text = "Added to your review on GitHub, which you haven\u{2019}t submitted yet.";
+                            let text = t!("Added to your review on GitHub, which you haven\u{2019}t submitted yet.");
                             this.review.threads.said = Some((id.clone(), false, text.into()));
                         }
                         let shown = this.review.merge.work_mut();
@@ -142,7 +143,7 @@ impl ChangesPanel {
     fn open_reply(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let text = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Reply")
+                .placeholder(t!("Reply"))
                 .auto_grow(2, 8)
         });
         let sub = cx.subscribe(&text, |_: &mut ChangesPanel, _, e: &InputEvent, cx| {
@@ -191,7 +192,7 @@ impl ChangesPanel {
         ui::btn(id, label, kind, true, p)
             .tooltip(|window, cx| {
                 crate::tooltip::tip(
-                    "Puts the comments and their code in the message box of the chat on this branch, not sent",
+                    t!("Puts the comments and their code in the message box of the chat on this branch, not sent"),
                 )
                 .build(window, cx)
             })
@@ -219,9 +220,9 @@ impl ChangesPanel {
             .map(|t| t.id.clone())
             .collect();
         let resolved = w.threads.len() - open.len();
-        let mut out = section("Review threads", w.threads.len(), p);
+        let mut out = section(t!("Review threads"), w.threads.len(), p);
         if w.threads.is_empty() {
-            return out.child(ui::hint("No review threads.", false, p));
+            return out.child(ui::hint(t!("No review threads."), false, p));
         }
         out = out.child(
             div()
@@ -232,8 +233,8 @@ impl ChangesPanel {
                 .child(ui::hint(summary(open.len(), resolved), false, p))
                 .when(!open.is_empty(), |d| {
                     let label = match open.len() {
-                        1 => "Send to agent".to_string(),
-                        n => format!("Send all {n} to agent"),
+                        1 => t!("Send to agent").to_string(),
+                        n => t!("Send all {n} to agent", n = n),
                     };
                     let id = "gr-send-all".into();
                     d.child(self.send_button(id, label, Btn::Plain, open.clone(), p, cx))
@@ -245,9 +246,9 @@ impl ChangesPanel {
         if resolved > 0 {
             let shown = self.review.threads.show_resolved;
             let label = if shown {
-                "Hide resolved".to_string()
+                t!("Hide resolved").to_string()
             } else {
-                format!("Show {resolved} resolved")
+                t!("Show {resolved} resolved", resolved = resolved)
             };
             out = out.child(div().flex().mt(z(6.)).child(
                 ui::btn("gr-resolved", label, Btn::Ghost, true, p).on_click(cx.listener(
@@ -263,7 +264,10 @@ impl ChangesPanel {
             }
         }
         if w.more_threads > 0 {
-            let more = format!("{} more threads are on GitHub.", w.more_threads);
+            let more = t!(
+                "{more_threads} more threads are on GitHub.",
+                more_threads = w.more_threads
+            );
             out = out.child(ui::hint(more, false, p));
         }
         out
@@ -312,15 +316,20 @@ impl ChangesPanel {
                 let body = (!c.body.trim().is_empty()).then(|| self.md_at(&id, &c.body, cx));
                 let pending = c
                     .pending
-                    .then(|| div().text_color(p.warn).child("\u{b7} Not submitted"));
+                    .then(|| div().text_color(p.warn).child(t!("\u{b7} Not submitted")));
                 div()
                     .child(meta_line(id, &c.author, pending, gh_time(&c.at), now, p))
                     .children(body)
                     .into_any_element()
             })
             .collect();
-        let more = (t.more > 0)
-            .then(|| ui::hint(format!("{} more comments are on GitHub.", t.more), false, p));
+        let more = (t.more > 0).then(|| {
+            ui::hint(
+                t!("{more} more comments are on GitHub.", more = t.more),
+                false,
+                p,
+            )
+        });
         let said = self.review.threads.said.clone();
         let said = said
             .filter(|(id, ..)| *id == t.id)
@@ -353,7 +362,11 @@ impl ChangesPanel {
         if let Some(reply) = state.replies.get(key) {
             let sending = state.sending.contains(key);
             let can = idle && !sending && !reply.text.read(cx).value().trim().is_empty();
-            let label = if sending { "Replying\u{2026}" } else { "Reply" };
+            let label = if sending {
+                t!("Replying\u{2026}")
+            } else {
+                t!("Reply")
+            };
             let (cancel, send) = (t.id.clone(), t.id.clone());
             return div()
                 .flex()
@@ -363,7 +376,7 @@ impl ChangesPanel {
                     div().text_size(z(13.)).child(
                         Textarea::new(&reply.text)
                             .small()
-                            .aria_label("Reply")
+                            .aria_label(t!("Reply"))
                             .disabled(sending),
                     ),
                 )
@@ -374,7 +387,7 @@ impl ChangesPanel {
                         .child(
                             ui::btn(
                                 format!("gr-reply-no-{key}"),
-                                "Cancel",
+                                t!("Cancel"),
                                 Btn::Ghost,
                                 !sending,
                                 p,
@@ -400,10 +413,10 @@ impl ChangesPanel {
         }
         let (reply, resolve) = (t.id.clone(), t.id.clone());
         let label = match (doing(Act::Resolve), t.resolved) {
-            (true, true) => "Opening\u{2026}",
-            (true, false) => "Resolving\u{2026}",
-            (false, true) => "Unresolve",
-            (false, false) => "Resolve",
+            (true, true) => t!("Opening\u{2026}"),
+            (true, false) => t!("Resolving\u{2026}"),
+            (false, true) => t!("Unresolve"),
+            (false, false) => t!("Resolve"),
         };
         div()
             .flex()
@@ -411,7 +424,7 @@ impl ChangesPanel {
             .gap(z(6.))
             .when(t.can_reply, |d| {
                 d.child(
-                    ui::btn(format!("gr-reply-{key}"), "Reply", Btn::Plain, true, p).on_click(
+                    ui::btn(format!("gr-reply-{key}"), t!("Reply"), Btn::Plain, true, p).on_click(
                         cx.listener(move |this, _, window, cx| {
                             this.open_reply(reply.clone(), window, cx)
                         }),
@@ -432,7 +445,7 @@ impl ChangesPanel {
             })
             .child(self.send_button(
                 format!("gr-send-{key}"),
-                "Send to agent".into(),
+                t!("Send to agent").into(),
                 Btn::Ghost,
                 vec![t.id.clone()],
                 p,

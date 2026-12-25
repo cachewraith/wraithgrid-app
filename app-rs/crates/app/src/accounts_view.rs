@@ -8,6 +8,7 @@ use crate::tokens::cpx;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use wraithgrid_i18n::t;
 
 use crate::switch::Switch;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -211,21 +212,21 @@ fn panes_of(config: &Config, id: &str) -> usize {
 /// What "Overall" sharing gives an account of each provider (main's SHARE_SPECS).
 fn shared_note(cli: AgentCli) -> Option<&'static str> {
     match cli {
-        AgentCli::Claude => {
-            Some("Shares CLAUDE.md, skills and plugins with your other Claude Code accounts.")
-        }
-        AgentCli::Codex => {
-            Some("Shares AGENTS.md, skills and prompts with your other Codex accounts.")
-        }
-        AgentCli::Gemini => {
-            Some("Shares GEMINI.md, commands and skills with your other Gemini accounts.")
-        }
-        AgentCli::Copilot => {
-            Some("Shares instructions, agents and skills with your other Copilot accounts.")
-        }
-        AgentCli::Qwen => {
-            Some("Shares QWEN.md, commands, skills and agents with your other Qwen Code accounts.")
-        }
+        AgentCli::Claude => Some(t!(
+            "Shares CLAUDE.md, skills and plugins with your other Claude Code accounts."
+        )),
+        AgentCli::Codex => Some(t!(
+            "Shares AGENTS.md, skills and prompts with your other Codex accounts."
+        )),
+        AgentCli::Gemini => Some(t!(
+            "Shares GEMINI.md, commands and skills with your other Gemini accounts."
+        )),
+        AgentCli::Copilot => Some(t!(
+            "Shares instructions, agents and skills with your other Copilot accounts."
+        )),
+        AgentCli::Qwen => Some(t!(
+            "Shares QWEN.md, commands, skills and agents with your other Qwen Code accounts."
+        )),
         _ => None,
     }
 }
@@ -368,7 +369,7 @@ impl AccountsView {
         if let Some(s) = &self.search {
             return s.clone();
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search accounts"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search accounts")));
         self._subscriptions
             .push(cx.subscribe(&input, |_, _, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
@@ -397,7 +398,7 @@ impl AccountsView {
                 let a = self.config.account(&id)?;
                 let input = cx.new(|cx| {
                     InputState::new(window, cx)
-                        .placeholder("Name")
+                        .placeholder(t!("Name"))
                         .default_value(a.name.clone())
                         .validate(|t, _| within_name_max(t))
                 });
@@ -433,7 +434,7 @@ impl AccountsView {
             .iter()
             .any(|b| b.id != id && b.name.to_lowercase() == name.to_lowercase());
         if clash {
-            self.name_error = Some("An account with that name already exists.".into());
+            self.name_error = Some(t!("An account with that name already exists.").into());
             return cx.notify();
         }
         cx.emit(AccountsEvent::Rename {
@@ -473,21 +474,24 @@ impl AccountsView {
     /// A row's ⋯ menu (`rowMenu`).
     fn row_menu(&self, a: &Account) -> Vec<(MenuItem, RowAct)> {
         let mut items = vec![
-            (MenuItem::new("Open a pane", "Terminal"), RowAct::OpenPane),
+            (
+                MenuItem::new(t!("Open a pane"), "Terminal"),
+                RowAct::OpenPane,
+            ),
             (
                 MenuItem::new(
                     if a.signed_in {
-                        "Sign in again"
+                        t!("Sign in again")
                     } else {
-                        "Sign in"
+                        t!("Sign in")
                     },
                     "Login",
                 ),
                 RowAct::Login,
             ),
-            (MenuItem::new("Rename", "Rename"), RowAct::Rename),
+            (MenuItem::new(t!("Rename"), "Rename"), RowAct::Rename),
             (
-                MenuItem::new("Show config folder", "Folder"),
+                MenuItem::new(t!("Show config folder"), "Folder"),
                 RowAct::Reveal,
             ),
         ];
@@ -504,14 +508,14 @@ impl AccountsView {
             })
             .collect();
         if a.folder_id.is_some() {
-            moves.push((MenuItem::new("No folder", "Folder"), RowAct::Move(None)));
+            moves.push((MenuItem::new(t!("No folder"), "Folder"), RowAct::Move(None)));
         }
         if let Some((first, _)) = moves.first_mut() {
-            first.heading = Some("Move to");
+            first.heading = Some(t!("Move to"));
             first.divider = true;
         }
         items.extend(moves);
-        let mut rm = MenuItem::new("Remove…", "Trash");
+        let mut rm = MenuItem::new(t!("Remove…"), "Trash");
         rm.danger = true;
         rm.divider = true;
         items.push((rm, RowAct::Remove));
@@ -621,7 +625,7 @@ impl AccountsView {
                 .text_color(mu(cx))
                 .whitespace_nowrap()
                 .child(div().size(z(6.)).rounded_full().bg(theme.success))
-                .child("Signed in")
+                .child(t!("Signed in"))
                 .into_any_element();
         }
         let id = a.id.clone();
@@ -632,13 +636,13 @@ impl AccountsView {
             .text_color(theme.warning)
             .whitespace_nowrap()
             .child(ic("Warn", 13., theme.warning))
-            .child("Not signed in")
+            .child(t!("Not signed in"))
             .when(!compact, |d| {
                 d.child(
                     div().ml(z(4.)).child(
                         button(
                             SharedString::from(format!("acc-signin-{}", a.id)),
-                            "Sign in",
+                            t!("Sign in"),
                             None,
                             Btn::Plain,
                             true,
@@ -709,7 +713,7 @@ impl AccountsView {
                 d.child(
                     button(
                         SharedString::from(format!("acc-fresh-{}", a.id)),
-                        "Open a pane",
+                        t!("Open a pane"),
                         Some("Terminal"),
                         Btn::Plain,
                         true,
@@ -728,11 +732,11 @@ impl AccountsView {
                 icon_button(
                     SharedString::from(format!("acc-more-{}", a.id)),
                     "More",
-                    format!("Actions for {}", a.name),
+                    t!("Actions for {name}", name = a.name),
                     28.,
                     cx,
                 )
-                .tooltip(|window, cx| crate::tooltip::tip("Actions").build(window, cx))
+                .tooltip(|window, cx| crate::tooltip::tip(t!("Actions")).build(window, cx))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -843,10 +847,10 @@ impl AccountsView {
             .text_color(fa(cx))
             .children(columns(
                 [
-                    div().child("Account").into_any_element(),
-                    div().child("Provider").into_any_element(),
-                    div().child("Status").into_any_element(),
-                    div().child("Open panes").into_any_element(),
+                    div().child(t!("Account")).into_any_element(),
+                    div().child(t!("Provider")).into_any_element(),
+                    div().child(t!("Status")).into_any_element(),
+                    div().child(t!("Open panes")).into_any_element(),
                 ],
                 None,
             ));
@@ -889,7 +893,7 @@ impl AccountsView {
         div()
             .id("acc-tbl")
             .role(Role::Table)
-            .aria_label("Accounts")
+            .aria_label(t!("Accounts"))
             .relative()
             .flex()
             .flex_col()
@@ -908,7 +912,7 @@ impl AccountsView {
                         .pb(z(14.))
                         .text_size(z(12.))
                         .text_color(fa(cx))
-                        .child("No accounts match."),
+                        .child(t!("No accounts match.")),
                 )
             })
             .into_any_element()
@@ -932,7 +936,7 @@ impl AccountsView {
                     Some(c) => accounts.iter().filter(|a| a.cli == c).count(),
                     None => accounts.len(),
                 };
-                let label = c.map_or("All", |c| c.spec().label);
+                let label = c.map_or(t!("All"), |c| c.spec().label);
                 ui::seg_item(
                     SharedString::from(format!("acc-prov-{}", c.map_or("all", |c| c.as_str()))),
                     label,
@@ -963,7 +967,7 @@ impl AccountsView {
             .child(
                 button(
                     "acc-newf",
-                    "New folder",
+                    t!("New folder"),
                     Some("Folder"),
                     Btn::Ghost,
                     false,
@@ -973,9 +977,9 @@ impl AccountsView {
                 .text_color(cx.theme().foreground)
                 .when(can, |d| {
                     d.on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(AccountsEvent::Folder(FolderOp::Create(format!(
-                            "Folder {}",
-                            n + 1
+                        cx.emit(AccountsEvent::Folder(FolderOp::Create(t!(
+                            "Folder {n}",
+                            n = n + 1
                         ))))
                     }))
                 }),
@@ -1039,7 +1043,7 @@ impl AccountsView {
         let folder_pick = (!folders.is_empty()).then(|| {
             let mut ids: Vec<Option<String>> = vec![None];
             ids.extend(folders.iter().map(|f| Some(f.id.clone())));
-            let mut names = vec!["No folder".to_string()];
+            let mut names = vec![t!("No folder").to_string()];
             names.extend(folders.iter().map(|f| f.name.clone()));
             let current = ids.iter().position(|f| *f == a.folder_id);
             let id = a.id.clone();
@@ -1047,7 +1051,7 @@ impl AccountsView {
                 .flex()
                 .flex_col()
                 .gap(z(6.))
-                .child(ui::label("Folder", cx))
+                .child(ui::label(t!("Folder"), cx))
                 .child(crate::select::select(
                     "acc-det-folder",
                     "Folder",
@@ -1074,7 +1078,7 @@ impl AccountsView {
         div()
             .id("acc-det")
             .role(Role::Complementary)
-            .aria_label(format!("Account {}", a.name))
+            .aria_label(t!("Account {name}", name = a.name))
             .w(z(320.))
             .flex_none()
             .p(z(18.))
@@ -1115,9 +1119,10 @@ impl AccountsView {
                             ),
                     )
                     .child(
-                        icon_button("acc-det-close", "Close", "Close details", 28., cx).on_click(
-                            cx.listener(|this, _, window, cx| this.select(None, window, cx)),
-                        ),
+                        icon_button("acc-det-close", "Close", t!("Close details"), 28., cx)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.select(None, window, cx)),
+                            ),
                     ),
             )
             .child(
@@ -1126,14 +1131,14 @@ impl AccountsView {
                     .flex_col()
                     .gap(z(7.))
                     .when_some(info.email.clone(), |d, e| {
-                        d.child(kv("Signed in as", div().child(e).into_any_element()))
+                        d.child(kv(t!("Signed in as"), div().child(e).into_any_element()))
                     })
                     .when_some(info.plan.clone(), |d, p| {
-                        d.child(kv("Plan", div().child(p).into_any_element()))
+                        d.child(kv(t!("Plan"), div().child(p).into_any_element()))
                     })
-                    .child(kv("Status", status))
+                    .child(kv(t!("Status"), status))
                     .child(kv(
-                        "Open panes",
+                        t!("Open panes"),
                         div()
                             .child(panes_of(&self.config, &a.id).to_string())
                             .into_any_element(),
@@ -1147,7 +1152,7 @@ impl AccountsView {
                     .child(
                         button(
                             "acc-det-pane",
-                            "Open a pane",
+                            t!("Open a pane"),
                             Some("Terminal"),
                             Btn::Plain,
                             true,
@@ -1164,9 +1169,9 @@ impl AccountsView {
                         button(
                             "acc-det-login",
                             if a.signed_in {
-                                "Sign in again"
+                                t!("Sign in again")
                             } else {
-                                "Sign in"
+                                t!("Sign in")
                             },
                             Some("Login"),
                             if a.signed_in { Btn::Plain } else { Btn::Solid },
@@ -1188,7 +1193,7 @@ impl AccountsView {
                         .flex()
                         .flex_col()
                         .gap(z(6.))
-                        .child(ui::label("Name", cx))
+                        .child(ui::label(t!("Name"), cx))
                         // Esc puts the name back (`:501`), and leaves the page open.
                         .child(
                             div()
@@ -1218,7 +1223,7 @@ impl AccountsView {
                     .flex()
                     .flex_col()
                     .gap(z(6.))
-                    .child(ui::label("Color", cx))
+                    .child(ui::label(t!("Color"), cx))
                     .child(
                         div()
                             .min_h(z(34.))
@@ -1231,7 +1236,7 @@ impl AccountsView {
             )
             .children(folder_pick)
             .child(sep())
-            .child(ui::label("Config folder", cx))
+            .child(ui::label(t!("Config folder"), cx))
             .child(
                 div()
                     .flex()
@@ -1253,7 +1258,7 @@ impl AccountsView {
                         let f2 = ui::fill2(cx);
                         div()
                             .id("acc-det-copy")
-                            .a11y_button("Copy path")
+                            .a11y_button(t!("Copy path"))
                             .flex_none()
                             .size(z(24.))
                             .flex()
@@ -1268,7 +1273,7 @@ impl AccountsView {
                                 ic("Copy", 13., mu(cx))
                             })
                             .tooltip(|window, cx| {
-                                crate::tooltip::tip("Copy path").build(window, cx)
+                                crate::tooltip::tip(t!("Copy path")).build(window, cx)
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy_dir.clone()));
@@ -1285,17 +1290,21 @@ impl AccountsView {
                             }))
                     })
                     .child(
-                        icon_button("acc-det-reveal", "Folder", "Show in file manager", 24., cx)
-                            .tooltip(|window, cx| {
-                                crate::tooltip::tip("Show in file manager").build(window, cx)
-                            })
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.reveal(&reveal_dir, cx)),
-                            ),
+                        icon_button(
+                            "acc-det-reveal",
+                            "Folder",
+                            t!("Show in file manager"),
+                            24.,
+                            cx,
+                        )
+                        .tooltip(|window, cx| {
+                            crate::tooltip::tip(t!("Show in file manager")).build(window, cx)
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| this.reveal(&reveal_dir, cx))),
                     ),
             )
             .when(a.imported, |d| {
-                d.child(ui::hint("An existing folder, used where it is.", cx).text_size(z(12.)))
+                d.child(ui::hint(t!("An existing folder, used where it is."), cx).text_size(z(12.)))
             })
             .when_some(shared, |d, s| d.child(ui::hint(s, cx).text_size(z(12.))))
             .child(sep())
@@ -1303,7 +1312,7 @@ impl AccountsView {
                 div().flex().child(
                     button(
                         "acc-det-rm",
-                        "Remove account…",
+                        t!("Remove account…"),
                         Some("Trash"),
                         Btn::Plain,
                         true,
@@ -1326,9 +1335,9 @@ impl AccountsView {
         let theme = cx.theme().clone();
         let uses = panes_of(&self.config, &a.id);
         let panes = match uses {
-            0 => "No panes use this account.".to_string(),
-            1 => "1 pane uses this account and will close.".to_string(),
-            n => format!("{n} panes use this account and will close."),
+            0 => t!("No panes use this account.").to_string(),
+            1 => t!("1 pane uses this account and will close.").to_string(),
+            n => t!("{n} panes use this account and will close.", n = n),
         };
         let id = a.id.clone();
         let delete_dir = r.delete_dir;
@@ -1338,7 +1347,7 @@ impl AccountsView {
                 div()
                     .text_size(z(13.))
                     .text_color(mu(cx))
-                    .child(format!("{panes} The account is removed from Wraithgrid.")),
+                    .child(t!("{panes} The account is removed from Wraithgrid.", panes = panes)),
             )
             .child(
                 div()
@@ -1355,7 +1364,7 @@ impl AccountsView {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Also delete its config dir"),
+                                    .child(t!("Also delete its config dir")),
                             )
                             .child(
                                 div()
@@ -1365,7 +1374,7 @@ impl AccountsView {
                                     .child(a.config_dir.clone()),
                             )
                             .child(ui::hint(
-                                "Deletes the login, settings and history. This cannot be undone.",
+                                t!("Deletes the login, settings and history. This cannot be undone."),
                                 cx,
                             )
                             .text_size(z(12.))),
@@ -1387,20 +1396,27 @@ impl AccountsView {
             });
         let foot = dialog_foot()
             .child(
-                button("acc-rm-cancel", "Cancel", None, Btn::Ghost, false, true, cx).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.removing = None;
-                        cx.notify();
-                    }),
-                ),
+                button(
+                    "acc-rm-cancel",
+                    t!("Cancel"),
+                    None,
+                    Btn::Ghost,
+                    false,
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.removing = None;
+                    cx.notify();
+                })),
             )
             .child(
                 button(
                     "acc-rm-ok",
                     if delete_dir {
-                        "Remove and delete dir"
+                        t!("Remove and delete dir")
                     } else {
-                        "Remove account"
+                        t!("Remove account")
                     },
                     None,
                     Btn::Danger,
@@ -1418,10 +1434,10 @@ impl AccountsView {
         let _ = theme;
         Some(dialog_layer(
             "acc-rm",
-            format!("Remove account “{}”?", a.name),
+            t!("Remove account “{name}”?", name = a.name),
             440.,
             vec![
-                dialog_head(None, format!("Remove account “{}”?", a.name)).into_any_element(),
+                dialog_head(None, t!("Remove account “{name}”?", name = a.name)).into_any_element(),
                 body.into_any_element(),
                 foot.into_any_element(),
             ],
@@ -1440,7 +1456,7 @@ impl AccountsView {
         let (items, acts): (Vec<MenuItem>, Vec<RowAct>) = self.row_menu(&a).into_iter().unzip();
         Some(menu_layer(
             "acc-menu",
-            format!("Account {}", a.name),
+            t!("Account {name}", name = a.name),
             at,
             200.,
             items,
@@ -1471,12 +1487,20 @@ impl Render for AccountsView {
         }
         let empty = self.config.accounts.is_empty() && self.config.account_folders.is_empty();
         let add_button = |id: &'static str, cx: &mut Context<Self>| {
-            button(id, "Add account", Some("Plus"), Btn::Solid, false, true, cx)
-                .on_click(cx.listener(|this, _, window, cx| this.open_add(false, window, cx)))
+            button(
+                id,
+                t!("Add account"),
+                Some("Plus"),
+                Btn::Solid,
+                false,
+                true,
+                cx,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.open_add(false, window, cx)))
         };
         let head = ui::head(
-            "Accounts",
-            "Logins Wraithgrid can run chats under. Add as many as you like, from any provider.",
+            t!("Accounts"),
+            t!("Logins Wraithgrid can run chats under. Add as many as you like, from any provider."),
             vec![add_button("acc-add", cx).into_any_element()],
             cx,
         );
@@ -1489,17 +1513,17 @@ impl Render for AccountsView {
             .child(head);
         if empty {
             main = main.child(crate::page::empty(
-                "No accounts yet",
-                "Add your Claude Code, Codex, Gemini or other CLI login to start a chat. If you already use one in the terminal, you can reuse that login.",
+                t!("No accounts yet"),
+                t!("Add your Claude Code, Codex, Gemini or other CLI login to start a chat. If you already use one in the terminal, you can reuse that login."),
                 cx,
             ));
         } else {
             let bar = self.bar(window, cx);
             let table = self.table(cx);
             let foot = if self.config.account_folders.is_empty() {
-                "Use New folder to group accounts, e.g. Personal and Work."
+                t!("Use New folder to group accounts, e.g. Personal and Work.")
             } else {
-                "Drag a row onto a folder heading to move it."
+                t!("Drag a row onto a folder heading to move it.")
             };
             main = main
                 .child(bar)

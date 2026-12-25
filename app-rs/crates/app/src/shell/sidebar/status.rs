@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::tokens::{radius, FILL, PRESS, R1, STATUS, TEXT_META};
+use wraithgrid_i18n::t;
 use wraithgrid_usage::format::{shown_pct, side_account};
 use wraithgrid_usage::model::{live_window, UsageWindow};
 
@@ -32,15 +33,16 @@ fn limits_tip(
     now: i64,
 ) -> String {
     let part = |w: UsageWindow, of: &str| {
-        format!(
-            "{}% of {of}, opens again {}",
-            pct_of(w),
-            reset_label(w.resets_at, now)
+        t!(
+            "{pct}% of {of}, opens again {at}",
+            pct = pct_of(w),
+            of = of,
+            at = reset_label(w.resets_at, now)
         )
     };
     let parts: Vec<String> = [
-        five.map(|w| part(w, "5 hours")),
-        week.map(|w| part(w, "the week")),
+        five.map(|w| part(w, t!("5 hours"))),
+        week.map(|w| part(w, t!("the week"))),
     ]
     .into_iter()
     .flatten()
@@ -61,7 +63,7 @@ impl Shell {
     pub(in crate::shell) fn show_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_settings(window, cx);
         if let Some(view) = self.settings_view.clone() {
-            view.update(cx, |s, cx| s.show_tab("About", cx));
+            view.update(cx, |s, cx| s.show_tab(t!("About"), cx));
         }
     }
 
@@ -122,7 +124,11 @@ impl Shell {
             at,
             self.switch_order(),
         )?;
-        Some(format!("At {at}% it switches to {}", next.name))
+        Some(t!(
+            "At {at}% it switches to {name}",
+            at = at,
+            name = next.name
+        ))
     }
 
     pub(in crate::shell) fn status_line(
@@ -188,7 +194,11 @@ impl Shell {
                         .child(format!(
                             "{}%{}{unit}",
                             shown_pct(pct, left),
-                            if left { " left" } else { "" }
+                            if left {
+                                format!(" {}", t!("left"))
+                            } else {
+                                String::new()
+                            }
                         ))
                 };
                 accounts.push(
@@ -225,17 +235,17 @@ impl Shell {
         let running = (running > 0).then(|| {
             button(
                 "status-running".into(),
-                format!("{running} running"),
-                "What runs in the background, with Stop".into(),
+                t!("{n} running", n = running),
+                t!("What runs in the background, with Stop").into(),
             )
-            .child(format!("{running} running"))
+            .child(t!("{n} running", n = running))
             .on_click(cx.listener(|this, _, window, cx| this.open_running(window, cx)))
         });
         let update = self.side_update(cx);
         div()
             .id("status-line")
             .role(Role::Group)
-            .aria_label("Status")
+            .aria_label(t!("Status"))
             .flex_none()
             .h(z(STATUS))
             .px(z(8.))

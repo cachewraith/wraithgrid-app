@@ -9,6 +9,7 @@
 
 use crate::tokens::cpx;
 use std::path::PathBuf;
+use wraithgrid_i18n::t;
 
 use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -469,7 +470,7 @@ impl PreviewView {
                 wry::NewWindowResponse::Deny
             });
         let page = if PageWindow::needed(window) {
-            let title = format!("Preview · {}", self.project);
+            let title = t!("Preview · {project}", project = self.project);
             let shut = move || {
                 let _ = shut.unbounded_send(PageMsg::Shut);
             };
@@ -668,11 +669,11 @@ impl PreviewView {
     pub fn state_word(&self) -> (&'static str, bool) {
         match self.state {
             // An address opened by an agent, without the project's server.
-            State::Idle if self.url.is_some() => ("Open", false),
-            State::Idle => ("Not started", false),
-            State::Starting => ("Starting", false),
-            State::Running => ("Running", false),
-            State::Stopped { .. } => ("Stopped", true),
+            State::Idle if self.url.is_some() => (t!("Open"), false),
+            State::Idle => (t!("Not started"), false),
+            State::Starting => (t!("Starting"), false),
+            State::Running => (t!("Running"), false),
+            State::Stopped { .. } => (t!("Stopped"), true),
         }
     }
 }
@@ -795,7 +796,7 @@ impl Render for PreviewView {
                             div()
                                 .text_size(cpx(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("Run {}'s dev server", self.project)),
+                                .child(t!("Run {project}'s dev server", project = self.project)),
                         )
                         .child(
                             div()
@@ -804,9 +805,9 @@ impl Render for PreviewView {
                                 .flex_wrap()
                                 .text_size(cpx(12.))
                                 .text_color(fa)
-                                .child("Runs in\u{a0}")
+                                .child(format!("{}\u{a0}", t!("Runs in")))
                                 .child(div().font_family(mono.clone()).child(cwd_label(&self.cwd)))
-                                .child("; stops when this pane closes."),
+                                .child(t!("; stops when this pane closes.")),
                         )
                         .child(
                             div()
@@ -814,8 +815,10 @@ impl Render for PreviewView {
                                 .flex_col()
                                 .gap(cpx(6.))
                                 .child(label(
-                                    "Command",
-                                    self.source.as_ref().map(|s| format!("\u{a0}· from {s}")),
+                                    t!("Command"),
+                                    self.source
+                                        .as_ref()
+                                        .map(|s| format!("\u{a0}{}", t!("· from {s}", s = s))),
                                 ))
                                 .child(crate::page::field(&self.form_command, true, false, cx)),
                         )
@@ -825,8 +828,14 @@ impl Render for PreviewView {
                                 .flex_col()
                                 .gap(cpx(6.))
                                 .child(label(
-                                    "Address",
-                                    Some("\u{a0}· read from the server's output when empty".into()),
+                                    t!("Address"),
+                                    Some(
+                                        format!(
+                                            "\u{a0}{}",
+                                            t!("· read from the server's output when empty")
+                                        )
+                                        .into(),
+                                    ),
                                 ))
                                 .child(crate::page::field(&self.form_url, true, !url_ok, cx)),
                         )
@@ -836,7 +845,7 @@ impl Render for PreviewView {
                                 div()
                                     .text_size(cpx(12.))
                                     .text_color(theme.warning)
-                                    .child("Only an address on this computer (localhost)."),
+                                    .child(t!("Only an address on this computer (localhost).")),
                             )
                         })
                         .child(
@@ -846,7 +855,7 @@ impl Render for PreviewView {
                                 .child(
                                     crate::page::btn(
                                         "pv-go",
-                                        "Start",
+                                        t!("Start"),
                                         None,
                                         crate::page::Btn::Primary,
                                         false,
@@ -859,8 +868,8 @@ impl Render for PreviewView {
                                         )
                                     }),
                                 )
-                                .child(button("pv-cancel", "Cancel", cx).on_click(cx.listener(
-                                    |this, _, _, cx| {
+                                .child(button("pv-cancel", t!("Cancel"), cx).on_click(
+                                    cx.listener(|this, _, _, cx| {
                                         if this.command.is_empty() {
                                             cx.emit(PreviewViewEvent::Close);
                                         } else {
@@ -868,8 +877,8 @@ impl Render for PreviewView {
                                             this.form_focused = false;
                                             cx.notify();
                                         }
-                                    },
-                                ))),
+                                    }),
+                                )),
                         ),
                 )
                 .into_any_element();
@@ -883,7 +892,7 @@ impl Render for PreviewView {
         let log = div()
             .id("pv-log")
             .role(Role::Log)
-            .aria_label("Server log")
+            .aria_label(t!("Server log"))
             .when(log_fills, |d| d.flex_1().min_h(px(0.)))
             .when(!log_fills, |d| d.flex_none().h(cpx(140.)))
             .overflow_y_scroll()
@@ -898,7 +907,7 @@ impl Render for PreviewView {
             .line_height(cpx(17.6))
             .text_color(theme.muted_foreground)
             .child(if self.log.is_empty() {
-                "No output yet.".to_string()
+                t!("No output yet.").to_string()
             } else {
                 self.log.join("\n")
             });
@@ -929,18 +938,18 @@ impl Render for PreviewView {
                             .text_size(cpx(12.))
                             .border_b_1()
                             .border_color(theme.foreground.opacity(0.08))
-                            .child(error.unwrap_or_else(|| "The dev server stopped.".into()))
+                            .child(error.unwrap_or_else(|| t!("The dev server stopped.").into()))
                             .when_some(code, |d, c| {
                                 d.child(
                                     div()
                                         .font_family(mono.clone())
                                         .text_size(cpx(12.))
                                         .text_color(theme.danger)
-                                        .child(format!("exit {c}")),
+                                        .child(t!("exit {c}", c = c)),
                                 )
                             })
                             .child(div().flex_1())
-                            .child(button("pv-edit", "Edit command", cx).on_click(cx.listener(
+                            .child(button("pv-edit", t!("Edit command"), cx).on_click(cx.listener(
                                 |this, _, _, cx| {
                                     this.editing = true;
                                     cx.notify();
@@ -949,7 +958,7 @@ impl Render for PreviewView {
                             .child(
                                 button(
                                     "pv-log-btn",
-                                    if self.show_log { "Hide log" } else { "Show log" },
+                                    if self.show_log { t!("Hide log") } else { t!("Show log") },
                                     cx,
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -960,7 +969,7 @@ impl Render for PreviewView {
                             .child(
                                 crate::page::btn(
                                     "pv-restart",
-                                    "Restart",
+                                    t!("Restart"),
                                     Some("Restart"),
                                     crate::page::Btn::Plain,
                                     false,
@@ -988,7 +997,7 @@ impl Render for PreviewView {
                         .border_b_1()
                         .border_color(p.hair)
                         .child(
-                            tool_btn("pv-back", "Back", back_icon(false, p.mu), can_back, cx)
+                            tool_btn("pv-back", t!("Back"), back_icon(false, p.mu), can_back, cx)
                                 .when(can_back, |d| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(w) = this.page.as_ref().and_then(|p| p.raw(cx)) {
@@ -999,7 +1008,7 @@ impl Render for PreviewView {
                                 }),
                         )
                         .child(
-                            tool_btn("pv-fwd", "Forward", back_icon(true, p.mu), can_fwd, cx)
+                            tool_btn("pv-fwd", t!("Forward"), back_icon(true, p.mu), can_fwd, cx)
                                 .when(can_fwd, |d| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(w) = this.page.as_ref().and_then(|p| p.raw(cx)) {
@@ -1012,7 +1021,7 @@ impl Render for PreviewView {
                         .child(
                             tool_btn(
                                 "pv-reload",
-                                "Reload",
+                                t!("Reload"),
                                 crate::icons::named("Restart", cpx(14.), p.mu).unwrap_or_else(svg),
                                 true,
                                 cx,
@@ -1048,7 +1057,7 @@ impl Render for PreviewView {
                         .child(
                             tool_btn(
                                 "pv-open",
-                                "Open in browser",
+                                t!("Open in browser"),
                                 crate::icons::named("Export", cpx(14.), p.mu).unwrap_or_else(svg),
                                 true,
                                 cx,
@@ -1060,7 +1069,7 @@ impl Render for PreviewView {
                         .child(
                             crate::page::btn(
                                 "pv-log-tb",
-                                "Log",
+                                t!("Log"),
                                 Some("List"),
                                 crate::page::Btn::Ghost,
                                 false,
@@ -1080,13 +1089,13 @@ impl Render for PreviewView {
                         )
                         .child({
                             let tip_text: SharedString = self.attach_error.clone().map_or(
-                                "Screenshot, console errors and failed requests into the chat"
+                                t!("Screenshot, console errors and failed requests into the chat")
                                     .into(),
                                 SharedString::from,
                             );
                             crate::page::btn(
                                 "pv-attach",
-                                "Attach to chat",
+                                t!("Attach to chat"),
                                 Some("Paperclip"),
                                 crate::page::Btn::Ghost,
                                 false,
@@ -1096,7 +1105,7 @@ impl Render for PreviewView {
                             .when(problems > 0, |d| {
                                 d.child(
                                     div()
-                                        .id("pv-count").aria_label(format!("{problems} problems"))
+                                        .id("pv-count").aria_label(t!("{n} problems", n = problems))
                                         .font_family(mono.clone())
                                         .text_size(cpx(12.))
                                         .text_color(p.err)
@@ -1145,20 +1154,20 @@ impl Render for PreviewView {
                                 .flex_col()
                                 .gap_2()
                                 .child(if shown {
-                                    "The page is in its own window."
+                                    t!("The page is in its own window.")
                                 } else {
-                                    "The page's window is closed; the page goes on."
+                                    t!("The page's window is closed; the page goes on.")
                                 })
                                 .child(muted(
-                                    "On Wayland the page can't be drawn inside this pane. Agent, \
-                                     Annotate and Attach to chat work with that window."
+                                    t!("On Wayland the page can't be drawn inside this pane. Agent, \
+                                     Annotate and Attach to chat work with that window.")
                                         .into(),
                                 ))
                                 .child(
                                     div()
                                         .flex()
                                         .gap_2()
-                                        .child(button("pv-window", "Show window", cx).on_click(
+                                        .child(button("pv-window", t!("Show window"), cx).on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 if let Some(Page::Own(w)) = &this.page {
                                                     w.present();
@@ -1167,7 +1176,7 @@ impl Render for PreviewView {
                                             }),
                                         ))
                                         .child(
-                                            button("pv-browser", "Open in browser", cx)
+                                            button("pv-browser", t!("Open in browser"), cx)
                                                 .on_click(move |_, _, cx| cx.open_url(&url)),
                                         ),
                                 )
@@ -1180,14 +1189,14 @@ impl Render for PreviewView {
                                 .flex()
                                 .flex_col()
                                 .gap_2()
-                                .child(div().child(format!("The dev server runs at {url}.")))
+                                .child(div().child(t!("The dev server runs at {url}.", url = url)))
                                 .child(muted(
-                                    "This window can't show web pages here: the page view needs X11, or XWayland on Wayland."
+                                    t!("This window can't show web pages here: the page view needs X11, or XWayland on Wayland.")
                                         .into(),
                                 ))
                                 .child(
                                     div().flex().child(
-                                        button("pv-browser", "Open in browser", cx)
+                                        button("pv-browser", t!("Open in browser"), cx)
                                             .on_click(move |_, _, cx| cx.open_url(&url)),
                                     ),
                                 )
@@ -1207,14 +1216,14 @@ impl Render for PreviewView {
                                         .flex()
                                         .flex_wrap()
                                         .justify_center()
-                                        .child("Starting\u{a0}")
+                                        .child(format!("{}\u{a0}", t!("Starting")))
                                         .child(
                                             div()
                                                 .font_family(mono.clone())
                                                 .child(self.command.clone()),
                                         )
                                         .child(
-                                            "… the page opens at the first local address it prints.",
+                                            t!("… the page opens at the first local address it prints."),
                                         ),
                                 )
                             }),

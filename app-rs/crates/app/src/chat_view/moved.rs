@@ -4,6 +4,7 @@
 
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
+use wraithgrid_i18n::t;
 
 use super::{cards, ChatView};
 
@@ -12,7 +13,7 @@ impl ChatView {
     pub(super) fn new_box(window: &mut Window, cx: &mut Context<Self>) -> Entity<TextareaState> {
         cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Starting…")
+                .placeholder(t!("Starting…"))
                 .submit_on_enter(true)
                 .auto_grow(1, 10)
         })

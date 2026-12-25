@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::tokens::{radius, FILL, FILL2, PRESS, R2, RAIL};
+use wraithgrid_i18n::t;
 
 /// Which rail button `view` lights.
 fn place_of(view: &str) -> &'static str {
@@ -70,11 +71,11 @@ impl Shell {
             )
         };
         let projects = if here != "projects" {
-            "Projects".to_string()
+            t!("Projects").to_string()
         } else if listed {
-            keyed("Hide projects", &toggle)
+            keyed(t!("Hide projects"), &toggle)
         } else {
-            keyed("Show projects", &toggle)
+            keyed(t!("Show projects"), &toggle)
         };
         div()
             .flex_none()
@@ -87,7 +88,7 @@ impl Shell {
             .items_center()
             .gap(z(2.))
             .child(
-                item("projects", Glyph::Folder, "Projects", projects).on_click(cx.listener(
+                item("projects", Glyph::Folder, t!("Projects"), projects).on_click(cx.listener(
                     move |this, _, window, cx| {
                         if place_of(this.side_view()) == "projects" {
                             this.toggle_sidebar(narrow, cx);
@@ -104,8 +105,8 @@ impl Shell {
                 item(
                     "scheduled",
                     Glyph::Clock,
-                    "Scheduled",
-                    "Scheduled chats".into(),
+                    t!("Scheduled"),
+                    t!("Scheduled chats").into(),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_scheduled(window, cx))),
             )
@@ -113,25 +114,25 @@ impl Shell {
                 item(
                     "running",
                     Glyph::Activity,
-                    "Running",
+                    t!("Running"),
                     if running == 0 {
-                        "Running".into()
+                        t!("Running").into()
                     } else {
-                        format!("Running ({running})")
+                        t!("Running ({running})", running = running)
                     },
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_running(window, cx))),
             )
             .child(
-                item("usage", Glyph::Gauge, "Usage", "Usage".into())
+                item("usage", Glyph::Gauge, t!("Usage"), t!("Usage").into())
                     .on_click(cx.listener(|this, _, window, cx| this.open_usage(window, cx))),
             )
             .child(
                 item(
                     "settings",
                     Glyph::Settings,
-                    "Settings",
-                    keyed("Settings", &settings),
+                    t!("Settings"),
+                    keyed(t!("Settings"), &settings),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
             )
@@ -145,13 +146,13 @@ impl Shell {
         let r2 = radius(R2);
         let ctl = crate::tokens::CTL * crate::theme::density(cx);
         let (new_hint, search_hint) = self.hints();
-        let tip = format!("New chat ({new_hint})");
+        let tip = t!("New chat ({new_hint})", new_hint = new_hint);
         let fa = crate::theme::faint(cx);
         let find = div()
             .id("side-search")
             .group("side-search")
             .tab_ring(p.acct)
-            .a11y_button("Search")
+            .a11y_button(t!("Search"))
             .flex_1()
             .min_w(px(0.))
             .h(z(ctl))
@@ -164,7 +165,7 @@ impl Shell {
             .text_size(z(crate::tokens::TEXT_UI))
             .text_color(fa)
             .child(glyph(Glyph::Search, 14., fa, p.side))
-            .child(div().flex_1().min_w(px(0.)).truncate().child("Search"))
+            .child(div().flex_1().min_w(px(0.)).truncate().child(t!("Search")))
             // The shortcut only while it is pointed at: the row is quiet otherwise.
             .child(
                 div()
@@ -175,7 +176,7 @@ impl Shell {
         let new = div()
             .id("side-new-chat")
             .tab_ring(p.acct)
-            .a11y_button("New chat")
+            .a11y_button(t!("New chat"))
             .flex_none()
             .size(z(ctl))
             .flex()

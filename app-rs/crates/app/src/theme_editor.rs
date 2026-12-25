@@ -12,6 +12,7 @@ use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 use crate::a11y::A11y as _;
 use crate::page::Btn;
@@ -30,51 +31,51 @@ use ThemeColor as C;
 
 const COLOR_GROUPS: &[(&str, &[(ThemeColor, &str)])] = &[
     (
-        "Surfaces",
+        mark!("Surfaces"),
         &[
-            (C::Bg, "Background"),
-            (C::Sidebar, "Sidebar"),
-            (C::Panel, "Menus & cards"),
-            (C::Raised, "Raised"),
-            (C::Frame, "Window frame"),
-            (C::Line, "Borders"),
-            (C::LineStrong, "Strong borders"),
+            (C::Bg, mark!("Background")),
+            (C::Sidebar, mark!("Sidebar")),
+            (C::Panel, mark!("Menus & cards")),
+            (C::Raised, mark!("Raised")),
+            (C::Frame, mark!("Window frame")),
+            (C::Line, mark!("Borders")),
+            (C::LineStrong, mark!("Strong borders")),
         ],
     ),
     (
-        "Text",
+        mark!("Text"),
         &[
-            (C::Text, "Text"),
-            (C::Muted, "Muted text"),
-            (C::Faint, "Hints"),
+            (C::Text, mark!("Text")),
+            (C::Muted, mark!("Muted text")),
+            (C::Faint, mark!("Hints")),
         ],
     ),
     (
-        "Accent",
+        mark!("Accent"),
         &[
-            (C::Accent, "Accent"),
-            (C::AccentText, "Accent text"),
-            (C::AccentFill, "Accent buttons"),
-            (C::OnAccent, "Text on accent"),
+            (C::Accent, mark!("Accent")),
+            (C::AccentText, mark!("Accent text")),
+            (C::AccentFill, mark!("Accent buttons")),
+            (C::OnAccent, mark!("Text on accent")),
         ],
     ),
     (
-        "Status",
+        mark!("Status"),
         &[
-            (C::Ok, "Success"),
-            (C::Warn, "Warning"),
-            (C::Err, "Error"),
-            (C::Info, "Info"),
+            (C::Ok, mark!("Success")),
+            (C::Warn, mark!("Warning")),
+            (C::Err, mark!("Error")),
+            (C::Info, mark!("Info")),
         ],
     ),
     (
-        "Chat, code & terminal",
+        mark!("Chat, code & terminal"),
         &[
-            (C::UserBubble, "Your messages"),
-            (C::CodeBlock, "Code blocks"),
-            (C::DiffAdd, "Added lines"),
-            (C::DiffDel, "Removed lines"),
-            (C::Terminal, "Terminal"),
+            (C::UserBubble, mark!("Your messages")),
+            (C::CodeBlock, mark!("Code blocks")),
+            (C::DiffAdd, mark!("Added lines")),
+            (C::DiffDel, mark!("Removed lines")),
+            (C::Terminal, mark!("Terminal")),
         ],
     ),
 ];
@@ -87,22 +88,22 @@ fn is_hex(s: &str) -> bool {
 
 fn label(o: &str) -> &str {
     match o {
-        "small" => "Small",
-        "medium" => "Medium",
-        "large" => "Large",
-        "thin" => "Thin",
-        "thick" => "Thick",
-        "flat" => "Flat",
-        "soft" => "Soft",
-        "deep" => "Deep",
-        "compact" => "Compact",
-        "comfortable" => "Comfortable",
-        "spacious" => "Spacious",
-        "on" => "On",
-        "reduced" => "Reduced",
-        "off" => "Off",
-        "classic" => "Classic",
-        "lane" => "Centered lane",
+        "small" => t!("Small"),
+        "medium" => t!("Medium"),
+        "large" => t!("Large"),
+        "thin" => t!("Thin"),
+        "thick" => t!("Thick"),
+        "flat" => t!("Flat"),
+        "soft" => t!("Soft"),
+        "deep" => t!("Deep"),
+        "compact" => t!("Compact"),
+        "comfortable" => t!("Comfortable"),
+        "spacious" => t!("Spacious"),
+        "on" => t!("On"),
+        "reduced" => t!("Reduced"),
+        "off" => t!("Off"),
+        "classic" => t!("Classic"),
+        "lane" => t!("Centered lane"),
         o => o,
     }
 }
@@ -255,7 +256,7 @@ impl ThemeEditor {
         let base = drawn_theme(&themes, &ts, os_dark(Some(window), cx))
             .0
             .clone();
-        let draft = file_of(&base, &format!("{} custom", base.name));
+        let draft = file_of(&base, &t!("{name} custom", name = base.name));
         let st = draft.style.clone().unwrap_or_default();
         let mut subs = Vec::new();
 
@@ -285,7 +286,7 @@ impl ThemeEditor {
 
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Theme name")
+                .placeholder(t!("Theme name"))
                 .default_value(draft.name.clone())
         });
         subs.push(
@@ -565,7 +566,7 @@ impl ThemeEditor {
                 })));
             }
             Ok(Err(e)) => self.error = Some(e),
-            Err(_) => self.error = Some("Could not save the theme".into()),
+            Err(_) => self.error = Some(t!("Could not save the theme").into()),
         }
         cx.notify();
     }
@@ -580,11 +581,11 @@ impl ThemeEditor {
                 return;
             };
             let error = if text.encode_utf16().count() > THEMES_FILE_MAX {
-                Some("Theme is too large.".to_string())
+                Some(t!("Theme is too large.").to_string())
             } else {
                 std::fs::write(&path, text)
                     .err()
-                    .map(|_| "Could not export the theme".to_string())
+                    .map(|_| t!("Could not export the theme").to_string())
             };
             let _ = this.update(cx, |this, cx| {
                 this.error = error;
@@ -702,7 +703,7 @@ impl Render for ThemeEditor {
                     .flex_col()
                     .gap_1()
                     .w(cpx(240.))
-                    .child(field("Start from"))
+                    .child(field(t!("Start from")))
                     .child(Select::new(&self.start).small()),
             )
             .child(
@@ -712,7 +713,7 @@ impl Render for ThemeEditor {
                     .gap_1()
                     .flex_1()
                     .min_w(cpx(160.))
-                    .child(field("Name"))
+                    .child(field(t!("Name")))
                     .child(crate::page::soft(Input::new(&self.name).small(), cx)),
             )
             .child(
@@ -722,9 +723,8 @@ impl Render for ThemeEditor {
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(match changes {
-                        0 => "No changes yet".to_string(),
-                        1 => "1 change".to_string(),
-                        n => format!("{n} changes"),
+                        0 => t!("No changes yet").to_string(),
+                        n => tn!(n, "{n} change", "{n} changes"),
                     }),
             );
 
@@ -756,17 +756,19 @@ impl Render for ThemeEditor {
                                     div()
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(theme.warning)
-                                        .child("Hard to read:"),
+                                        .child(t!("Hard to read:")),
                                 )
-                                .child(format!(
-                                    "{} is {} : 1 (needs {} : 1).",
-                                    i.label, i.ratio, i.need
+                                .child(t!(
+                                    "{label} is {ratio} : 1 (needs {need} : 1).",
+                                    label = i.label,
+                                    ratio = i.ratio,
+                                    need = i.need
                                 )),
                         )
                         .child(
                             button(
                                 SharedString::from(format!("ted-fix-{}", fg.key())),
-                                format!("Use {}", i.fix),
+                                t!("Use {fix}", fix = i.fix),
                                 Btn::Plain,
                                 true,
                                 true,
@@ -785,7 +787,7 @@ impl Render for ThemeEditor {
         let color_groups = COLOR_GROUPS
             .iter()
             .map(|(title, keys)| {
-                group(title, cx).children(keys.iter().filter_map(|(_, name)| {
+                group(tr(title), cx).children(keys.iter().filter_map(|(_, name)| {
                     let row = rows.next()?;
                     let set = self.draft.colors.get(row.color).is_some();
                     let text = self.hex_of_input(row, cx);
@@ -807,7 +809,7 @@ impl Render for ThemeEditor {
                                     .min_w(px(0.))
                                     .truncate()
                                     .text_color(theme.muted_foreground)
-                                    .child(*name),
+                                    .child(tr(name)),
                             )
                             .child(
                                 div()
@@ -840,14 +842,17 @@ impl Render for ThemeEditor {
             .flex_col()
             .gap_2p5()
             .child(
-                group("Type", cx)
-                    .child(row("Font").child(div().flex_1().child(Select::new(&self.font).small())))
+                group(t!("Type"), cx)
                     .child(
-                        row("Code font")
+                        row(t!("Font"))
+                            .child(div().flex_1().child(Select::new(&self.font).small())),
+                    )
+                    .child(
+                        row(t!("Code font"))
                             .child(div().flex_1().child(Select::new(&self.mono).small())),
                     )
                     .child(
-                        row("Chat text")
+                        row(t!("Chat text"))
                             .child(div().flex_1().child(Slider::new(&self.chat)))
                             .child(div().font_family(crate::terminal::mono(cx)).child(
                                 match st.chat_text_size {
@@ -858,7 +863,7 @@ impl Render for ThemeEditor {
                     ),
             )
             .child(
-                group("Shape & depth", cx)
+                group(t!("Shape & depth"), cx)
                     .child(seg(
                         "radius",
                         ThemeRadius::ALL,
@@ -887,14 +892,14 @@ impl Render for ThemeEditor {
                         Checkbox::new("ted-glow")
                             .cursor_pointer()
                             .checked(glow)
-                            .label("Accent glow on the window frame")
+                            .label(t!("Accent glow on the window frame"))
                             .on_click(cx.listener(|this, on: &bool, window, cx| {
                                 let on = *on;
                                 this.set_style(|s| s.frame_gradient = Some(on), window, cx)
                             })),
                     ),
             )
-            .child(group("Density", cx).child(seg(
+            .child(group(t!("Density"), cx).child(seg(
                 "density",
                 ThemeDensity::ALL,
                 st.density.unwrap_or(ThemeDensity::Comfortable),
@@ -903,7 +908,7 @@ impl Render for ThemeEditor {
                 cx,
             )))
             .child(
-                group("Motion", cx)
+                group(t!("Motion"), cx)
                     .child(seg(
                         "motion",
                         ThemeMotion::ALL,
@@ -916,10 +921,10 @@ impl Render for ThemeEditor {
                         div()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child("Your system's reduce-motion setting always wins."),
+                            .child(t!("Your system's reduce-motion setting always wins.")),
                     ),
             )
-            .child(group("Chat layout", cx).child(seg(
+            .child(group(t!("Chat layout"), cx).child(seg(
                 "layout",
                 ThemeLayout::ALL,
                 st.layout.unwrap_or(ThemeLayout::Classic),
@@ -939,14 +944,15 @@ impl Render for ThemeEditor {
             .border_t_1()
             .border_color(theme.border)
             .child(
-                button("ted-undo", "Undo", Btn::Ghost, false, can_undo, cx).when(can_undo, |d| {
-                    d.on_click(cx.listener(|this, _, window, cx| this.undo(window, cx)))
-                }),
+                button("ted-undo", t!("Undo"), Btn::Ghost, false, can_undo, cx)
+                    .when(can_undo, |d| {
+                        d.on_click(cx.listener(|this, _, window, cx| this.undo(window, cx)))
+                    }),
             )
             .child(
                 button(
                     "ted-reset",
-                    format!("Reset to {}", self.base.name),
+                    t!("Reset to {name}", name = self.base.name),
                     Btn::Ghost,
                     false,
                     changes > 0,
@@ -961,17 +967,17 @@ impl Render for ThemeEditor {
             )
             .child(div().flex_1())
             .child(
-                button("ted-cancel", "Cancel", Btn::Ghost, false, true, cx)
+                button("ted-cancel", t!("Cancel"), Btn::Ghost, false, true, cx)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ThemeEditorEvent::Close))),
             )
             .child(
-                button("ted-export", "Export…", Btn::Plain, false, true, cx)
+                button("ted-export", t!("Export…"), Btn::Plain, false, true, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.export(cx))),
             )
             .child(
                 button(
                     "ted-save",
-                    "Save as new theme",
+                    t!("Save as new theme"),
                     Btn::Primary,
                     false,
                     can_save,

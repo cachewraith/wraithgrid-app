@@ -6,6 +6,7 @@
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::{mark, t, tr};
 
 use wraithgrid_core::task_link::TaskSource;
 use wraithgrid_tasks::{Connection, Integrations};
@@ -29,24 +30,24 @@ const KINDS: [Kind; 3] = [
         source: TaskSource::Linear,
         address: ("", ""),
         email: false,
-        token: "Personal API key",
-        how: "Make a key in Linear \u{2192} Settings \u{2192} Security & access, with Read and Write access.",
+        token: mark!("Personal API key"),
+        how: mark!("Make a key in Linear \u{2192} Settings \u{2192} Security & access, with Read and Write access."),
         page: "https://linear.app/settings/account/security",
     },
     Kind {
         source: TaskSource::JiraCloud,
-        address: ("Site", "your-site.atlassian.net"),
+        address: (mark!("Site"), "your-site.atlassian.net"),
         email: true,
-        token: "API token",
-        how: "Make an API token in your Atlassian account, without scopes. It works until the expiry date you give it.",
+        token: mark!("API token"),
+        how: mark!("Make an API token in your Atlassian account, without scopes. It works until the expiry date you give it."),
         page: "https://id.atlassian.com/manage-profile/security/api-tokens",
     },
     Kind {
         source: TaskSource::JiraServer,
-        address: ("Address", "https://jira.example.com"),
+        address: (mark!("Address"), "https://jira.example.com"),
         email: false,
-        token: "Personal access token",
-        how: "Make a token in your Jira: your picture \u{2192} Profile \u{2192} Personal access tokens (Jira 8.14 and later).",
+        token: mark!("Personal access token"),
+        how: mark!("Make a token in your Jira: your picture \u{2192} Profile \u{2192} Personal access tokens (Jira 8.14 and later)."),
         page: "",
     },
 ];
@@ -77,7 +78,7 @@ pub struct IntegrationsRow {
 impl IntegrationsRow {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let address = cx.new(|cx| InputState::new(window, cx));
-        let email = cx.new(|cx| InputState::new(window, cx).placeholder("you@example.com"));
+        let email = cx.new(|cx| InputState::new(window, cx).placeholder(t!("you@example.com")));
         let token = cx.new(|cx| InputState::new(window, cx).masked(true));
         let subs = [&address, &email, &token]
             .map(|input| {
@@ -204,7 +205,7 @@ impl IntegrationsRow {
             source,
             move |i| i.test(source),
             move |this, got, _, _| match got {
-                Ok(who) => this.say(source, format!("It works, as {who}."), false),
+                Ok(who) => this.say(source, t!("It works, as {who}.", who = who), false),
                 Err(e) => this.say(source, e, true),
             },
             window,
@@ -243,7 +244,7 @@ impl IntegrationsRow {
         let make = (!kind.page.is_empty()).then(|| {
             btn(
                 "int-make",
-                format!("Open {}", kind.source.label()),
+                t!("Open {label}", label = kind.source.label()),
                 None,
                 Btn::Ghost,
                 true,
@@ -255,9 +256,9 @@ impl IntegrationsRow {
         let connect = btn(
             "int-connect",
             if busy {
-                "Connecting\u{2026}"
+                t!("Connecting\u{2026}")
             } else {
-                "Connect"
+                t!("Connect")
             },
             None,
             Btn::Primary,
@@ -268,15 +269,23 @@ impl IntegrationsRow {
         .when(ready, |b| {
             b.on_click(cx.listener(|this, _, window, cx| this.connect(window, cx)))
         });
-        let cancel =
-            btn("int-cancel", "Cancel", None, Btn::Ghost, false, !busy, cx).when(!busy, |b| {
-                b.on_click(cx.listener(|this, _, window, cx| {
-                    this.form = None;
-                    this.note = None;
-                    this.clear(window, cx);
-                    cx.notify();
-                }))
-            });
+        let cancel = btn(
+            "int-cancel",
+            t!("Cancel"),
+            None,
+            Btn::Ghost,
+            false,
+            !busy,
+            cx,
+        )
+        .when(!busy, |b| {
+            b.on_click(cx.listener(|this, _, window, cx| {
+                this.form = None;
+                this.note = None;
+                this.clear(window, cx);
+                cx.notify();
+            }))
+        });
         div()
             .flex()
             .flex_col()
@@ -287,11 +296,11 @@ impl IntegrationsRow {
                     .text_size(z(13.))
                     .line_height(relative(1.5))
                     .text_color(p.mu)
-                    .child(kind.how),
+                    .child(tr(kind.how)),
             )
             .when(!kind.address.0.is_empty(), |d| {
                 d.child(labeled(
-                    kind.address.0,
+                    tr(kind.address.0),
                     None,
                     field(&self.address, false, false, cx),
                     cx,
@@ -299,14 +308,14 @@ impl IntegrationsRow {
             })
             .when(kind.email, |d| {
                 d.child(labeled(
-                    "Email",
+                    t!("Email"),
                     None,
                     field(&self.email, false, false, cx),
                     cx,
                 ))
             })
             .child(labeled(
-                kind.token,
+                tr(kind.token),
                 None,
                 field(&self.token, true, false, cx),
                 cx,
@@ -347,61 +356,68 @@ impl IntegrationsRow {
                 .join(" \u{b7} ");
             (who, c.place.words())
         });
-        let buttons: Vec<AnyElement> = if there.is_some() {
-            let leaving = self.leaving == Some(source);
-            vec![
-                btn(
-                    id("test"),
-                    if busy { "Asking\u{2026}" } else { "Test" },
-                    None,
-                    Btn::Plain,
-                    true,
-                    free,
-                    cx,
-                )
-                .when(free, |b| {
-                    b.on_click(
-                        cx.listener(move |this, _, window, cx| this.test(source, window, cx)),
+        let buttons: Vec<AnyElement> =
+            if there.is_some() {
+                let leaving = self.leaving == Some(source);
+                vec![
+                    btn(
+                        id("test"),
+                        if busy {
+                            t!("Asking\u{2026}")
+                        } else {
+                            t!("Test")
+                        },
+                        None,
+                        Btn::Plain,
+                        true,
+                        free,
+                        cx,
                     )
-                })
-                .into_any_element(),
-                btn(
-                    id("off"),
-                    if leaving {
-                        "Click to disconnect"
-                    } else {
-                        "Disconnect"
-                    },
-                    None,
-                    if leaving { Btn::Danger } else { Btn::Ghost },
-                    true,
-                    free,
-                    cx,
-                )
-                .when(leaving, |b| {
-                    b.on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.leaving = None;
-                        cx.notify();
-                    }))
-                })
-                .when(free, |b| {
-                    b.on_click(
-                        cx.listener(move |this, _, window, cx| this.disconnect(source, window, cx)),
+                    .when(free, |b| {
+                        b.on_click(
+                            cx.listener(move |this, _, window, cx| this.test(source, window, cx)),
+                        )
+                    })
+                    .into_any_element(),
+                    btn(
+                        id("off"),
+                        if leaving {
+                            t!("Click to disconnect")
+                        } else {
+                            t!("Disconnect")
+                        },
+                        None,
+                        if leaving { Btn::Danger } else { Btn::Ghost },
+                        true,
+                        free,
+                        cx,
                     )
-                })
-                .into_any_element(),
-            ]
-        } else if self.form != Some(source) {
-            vec![btn(id("on"), "Connect", None, Btn::Plain, true, free, cx)
-                .when(free, |b| {
-                    b.on_click(
-                        cx.listener(move |this, _, window, cx| this.open_form(kind, window, cx)),
-                    )
-                })
-                .into_any_element()]
-        } else {
-            vec![]
-        };
+                    .when(leaving, |b| {
+                        b.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                            this.leaving = None;
+                            cx.notify();
+                        }))
+                    })
+                    .when(free, |b| {
+                        b.on_click(cx.listener(move |this, _, window, cx| {
+                            this.disconnect(source, window, cx)
+                        }))
+                    })
+                    .into_any_element(),
+                ]
+            } else if self.form != Some(source) {
+                vec![
+                    btn(id("on"), t!("Connect"), None, Btn::Plain, true, free, cx)
+                        .when(free, |b| {
+                            b.on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_form(kind, window, cx)
+                            }))
+                        })
+                        .into_any_element(),
+                ]
+            } else {
+                vec![]
+            };
         let form = (there.is_none() && self.form == Some(source)).then(|| self.form_view(kind, cx));
         let note = self.note.as_ref().filter(|n| n.source == source);
         div()
@@ -430,7 +446,7 @@ impl IntegrationsRow {
                                 match &facts {
                                     Some((who, _)) => who.clone(),
                                     None if self.connections.is_none() => String::new(),
-                                    None => "Not connected".into(),
+                                    None => t!("Not connected").into(),
                                 },
                             ))
                             .children(facts.map(|(_, place)| {

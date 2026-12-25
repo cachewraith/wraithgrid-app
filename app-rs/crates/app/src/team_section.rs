@@ -6,6 +6,7 @@
 use crate::tokens::cpx;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use wraithgrid_i18n::{t, tn};
 
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::ActiveTheme as _;
@@ -85,10 +86,19 @@ pub fn team_warnings<'a>(
     steps
         .iter()
         .filter_map(|s| match s {
-            TeamStep::Skip(a) => Some((*a, "account missing · skipped".to_string())),
+            TeamStep::Skip(a) => Some((*a, t!("account missing · skipped").to_string())),
             TeamStep::Start(a, account) => peak_use(limits.get(&account.id), now)
                 .filter(|p| p.pct >= 100)
-                .map(|p| (*a, format!("{} limit {}%", p.window.label(), p.pct))),
+                .map(|p| {
+                    (
+                        *a,
+                        t!(
+                            "{limit} limit {pct}%",
+                            limit = p.window.label(),
+                            pct = p.pct
+                        ),
+                    )
+                }),
             TeamStep::Focus(..) => None,
         })
         .collect()
@@ -125,19 +135,19 @@ fn list_roles(roles: &[String]) -> String {
     match roles {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => t!("{list} and {last}", list = rest.join(", "), last = last),
     }
 }
 
 /// `CHAT_MODE_LABEL`.
 fn mode_label(m: ChatMode) -> &'static str {
     match m {
-        ChatMode::Default => "Ask before edits",
-        ChatMode::AcceptEdits => "Accept edits",
-        ChatMode::Plan => "Plan",
-        ChatMode::Auto => "Auto",
-        ChatMode::DontAsk => "Don't ask",
-        ChatMode::BypassPermissions => "Full access",
+        ChatMode::Default => t!("Ask before edits"),
+        ChatMode::AcceptEdits => t!("Accept edits"),
+        ChatMode::Plan => t!("Plan"),
+        ChatMode::Auto => t!("Auto"),
+        ChatMode::DontAsk => t!("Don't ask"),
+        ChatMode::BypassPermissions => t!("Full access"),
     }
 }
 
@@ -280,17 +290,19 @@ impl TeamSection {
         self.open_pick = None;
         let role = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Reviewer")
+                .placeholder(t!("Reviewer"))
                 .default_value(agent.role.clone())
         });
         let model = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("default")
+                .placeholder(t!("default"))
                 .default_value(agent.model.clone().unwrap_or_default())
         });
         let prompt = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("You review every change in this repo for security and missing tests.")
+                .placeholder(t!(
+                    "You review every change in this repo for security and missing tests."
+                ))
                 .auto_grow(3, 8)
                 .default_value(agent.prompt.clone())
         });
@@ -399,20 +411,22 @@ impl TeamSection {
             .shadow_lg()
             .text_size(rems(0.8125))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(item("team-menu-edit", "Edit", false).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    if let Some(a) = this.team().into_iter().find(|a| a.id == edit) {
-                        this.edit(a, false, window, cx);
-                    }
-                },
-            )))
+            .child(
+                item("team-menu-edit", t!("Edit"), false).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        if let Some(a) = this.team().into_iter().find(|a| a.id == edit) {
+                            this.edit(a, false, window, cx);
+                        }
+                    },
+                )),
+            )
             .child(
                 item(
                     "team-menu-start",
                     if started {
-                        "Show this agent"
+                        t!("Show this agent")
                     } else {
-                        "Start this agent"
+                        t!("Start this agent")
                     },
                     false,
                 )
@@ -426,8 +440,8 @@ impl TeamSection {
                 item(
                     "team-menu-lead",
                     match leads {
-                        true => "Stop coordinating",
-                        false => "Make coordinator",
+                        true => t!("Stop coordinating"),
+                        false => t!("Make coordinator"),
                     },
                     false,
                 )
@@ -444,7 +458,7 @@ impl TeamSection {
                     .border_t_1()
                     .border_color(theme.border)
                     .child(
-                        item("team-menu-remove", "Remove", true).on_click(cx.listener(
+                        item("team-menu-remove", t!("Remove"), true).on_click(cx.listener(
                             move |this, _, _, cx| {
                                 this.menu = None;
                                 cx.emit(TeamEvent::Remove(this.ws_id.clone(), remove.clone()));
@@ -484,7 +498,7 @@ impl TeamSection {
             .filter(|id| self.config.account(id).is_none())
         {
             account_ids.push(id.clone());
-            account_names.push("Account missing".into());
+            account_names.push(t!("Account missing").into());
         }
         for x in &self.config.accounts {
             account_ids.push(x.id.clone());
@@ -496,7 +510,7 @@ impl TeamSection {
             .and_then(|id| account_ids.iter().position(|x| x == id));
         let accounts = crate::select::select(
             "team-acct",
-            "Account",
+            t!("Account"),
             account_names,
             account_at,
             open == Some("team-acct"),
@@ -514,7 +528,7 @@ impl TeamSection {
             .collect();
         let effort = crate::select::select(
             "team-effort",
-            "Effort",
+            t!("Effort"),
             efforts
                 .iter()
                 .map(|e| e.map_or("default", |e| e.as_str()).to_string())
@@ -533,7 +547,7 @@ impl TeamSection {
         let modes: Vec<ChatMode> = ChatMode::ALL.to_vec();
         let mode = crate::select::select(
             "team-mode",
-            "Mode",
+            t!("Mode"),
             modes.iter().map(|m| mode_label(*m).to_string()).collect(),
             modes
                 .iter()
@@ -623,8 +637,8 @@ impl TeamSection {
                     .flex()
                     .when(tight, |d| d.flex_col())
                     .gap(crate::page::z(16.))
-                    .child(field_col(label("Role"), crate::page::field(&f.role, false, false, cx)).when(!tight, |d| d.w(crate::page::z(160.)).flex_none()))
-                    .child(wide(field_col(label("Account"), accounts), 1.))
+                    .child(field_col(label(t!("Role")), crate::page::field(&f.role, false, false, cx)).when(!tight, |d| d.w(crate::page::z(160.)).flex_none()))
+                    .child(wide(field_col(label(t!("Account")), accounts), 1.))
                     .child(wide(
                         div()
                             .flex()
@@ -632,13 +646,13 @@ impl TeamSection {
                             .gap(crate::page::z(10.))
                             .child(wide(
                                 field_col(
-                                    label("Model"),
+                                    label(t!("Model")),
                                     crate::page::field(&f.model, false, !model_ok, cx),
                                 ),
                                 1.,
                             ))
-                            .child(wide(field_col(label("Effort"), effort), 0.8))
-                            .child(wide(field_col(label("Mode"), mode), 1.5)),
+                            .child(wide(field_col(label(t!("Effort")), effort), 0.8))
+                            .child(wide(field_col(label(t!("Mode")), mode), 1.5)),
                         1.4,
                     )),
             )
@@ -652,7 +666,7 @@ impl TeamSection {
                             .flex()
                             .gap_1()
                             .items_baseline()
-                            .child(label("First message"))
+                            .child(label(t!("First message")))
                             // `.team-f em`: mono 11px, 4px after the name.
                             .child(
                                 div()
@@ -660,7 +674,7 @@ impl TeamSection {
                                     .font_family(crate::terminal::mono(cx))
                                     .text_size(crate::page::z(12.))
                                     .text_color(p.fa)
-                                    .child("optional, sent when it starts"),
+                                    .child(t!("optional, sent when it starts")),
                             ),
                     )
                     .child(Textarea::new(&f.prompt)),
@@ -670,13 +684,13 @@ impl TeamSection {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(label("Folder"))
+                    .child(label(t!("Folder")))
                     .child(radio(
                         "worktree",
                         div()
                             .flex()
                             .gap_1()
-                            .child("Its own branch folder")
+                            .child(t!("Its own branch folder"))
                             .child(
                                 div()
                                     .text_xs()
@@ -685,19 +699,16 @@ impl TeamSection {
                                     .child(team_branch(&role_now)),
                             )
                             .into_any_element(),
-                        format!(
-                            "A git worktree under {}, so agents can't overwrite each other. Not a git repo: the project folder, with a notice.",
-                            worktree_root_label(wraithgrid_core::prefs::text(
+                        t!("A git worktree under {prefs}, so agents can't overwrite each other. Not a git repo: the project folder, with a notice.", prefs = worktree_root_label(wraithgrid_core::prefs::text(
                                 &self.config.settings.prefs,
                                 "worktreeFolder"
-                            ))
-                        )
+                            )))
                         .into(),
                     ))
                     .child(radio(
                         "shared",
-                        div().child("The project folder").into_any_element(),
-                        "Shared with the other agents: they can overwrite each other's edits."
+                        div().child(t!("The project folder")).into_any_element(),
+                        t!("Shared with the other agents: they can overwrite each other's edits.")
                             .into(),
                     )),
             )
@@ -706,7 +717,7 @@ impl TeamSection {
                     .flex()
                     .gap_2()
                     .when_some(remove, |d, id| {
-                        d.child(button("team-remove", "Remove").on_click(cx.listener(
+                        d.child(button("team-remove", t!("Remove")).on_click(cx.listener(
                             move |this, _, _, cx| {
                                 this.form = None;
                                 cx.emit(TeamEvent::Remove(this.ws_id.clone(), id.clone()));
@@ -716,11 +727,11 @@ impl TeamSection {
                     })
                     .child(div().flex_1())
                     .child(
-                        button("team-cancel", "Cancel")
+                        button("team-cancel", t!("Cancel"))
                             .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                     )
                     .child(
-                        crate::page::btn("team-save", "Save", None, crate::page::Btn::Plain, false, ready, cx)
+                        crate::page::btn("team-save", t!("Save"), None, crate::page::Btn::Plain, false, ready, cx)
                             .when(ready, |d| d.on_click(cx.listener(|this, _, _, cx| this.save(cx)))),
                     ),
             )
@@ -762,16 +773,17 @@ fn account_use(
     let limits = limits?;
     let line = |name: &str, w: Option<UsageWindow>| {
         live_window(w, now).map(|l| {
-            format!(
-                "{name} {}% · resets in {}",
-                (l.utilization * 100.0).round() as i64,
-                fmt_until(l.resets_at, now)
+            t!(
+                "{name} {pct}% · resets in {time}",
+                name = name,
+                pct = (l.utilization * 100.0).round() as i64,
+                time = fmt_until(l.resets_at, now)
             )
         })
     };
     let tip = [
-        line("5-hour", limits.five_hour),
-        line("Weekly", limits.seven_day),
+        line(t!("5-hour"), limits.five_hour),
+        line(t!("Weekly"), limits.seven_day),
     ]
     .into_iter()
     .flatten()
@@ -826,15 +838,15 @@ impl Render for TeamSection {
                 .as_ref()
                 .is_none_or(|id| self.config.account(id).is_none())
             {
-                return ("skipped", theme.muted_foreground);
+                return (t!("skipped"), theme.muted_foreground);
             }
             let Some(pane) = pane_of(a) else {
-                return ("not started", theme.muted_foreground);
+                return (t!("not started"), theme.muted_foreground);
             };
             match state_word(self.statuses.get(&pane.id).copied()) {
-                "needs you" => ("needs you", theme.warning),
-                "working" => ("working", theme.success),
-                word => (word, theme.muted_foreground),
+                "needs you" => (t!("needs you"), theme.warning),
+                "working" => (t!("working"), theme.success),
+                _ => (t!("idle"), theme.muted_foreground),
             }
         };
         // `.team-m`: the UI font at 11px, quiet (`refresh.css` took them off mono).
@@ -890,7 +902,7 @@ impl Render for TeamSection {
                         a.id.clone(),
                         cx,
                     )),
-                None => div().text_color(theme.warning).child("Account missing"),
+                None => div().text_color(theme.warning).child(t!("Account missing")),
             };
             let row = div()
                 .id(SharedString::from(format!("team-row-{}", a.id)))
@@ -931,7 +943,7 @@ impl Render for TeamSection {
                                     .child(if a.folder == "worktree" {
                                         meta_icon("Branch", team_branch(&a.role))
                                     } else {
-                                        meta_icon("Folder", "project folder".into())
+                                        meta_icon("Folder", t!("project folder").into())
                                     }),
                             )
                     })
@@ -948,7 +960,7 @@ impl Render for TeamSection {
                     .child(
                         crate::page::icon_btn(
                             SharedString::from(format!("team-more-{}", a.id)),
-                            format!("Agent {}", a.role),
+                            t!("Agent {role}", role = a.role),
                             "More",
                             cx,
                         )
@@ -975,14 +987,18 @@ impl Render for TeamSection {
             let name = self
                 .config
                 .account(&id)
-                .map_or("an account".to_string(), |a| a.name.clone());
+                .map_or(t!("an account").to_string(), |a| a.name.clone());
             div()
                 .py_2()
                 .border_b_1()
                 .border_color(p.hair)
                 .text_size(crate::page::z(12.))
                 .text_color(p.fa)
-                .child(format!("{} share {name}: one limit", list_roles(&roles)))
+                .child(t!(
+                    "{roles} share {name}: one limit",
+                    roles = list_roles(&roles),
+                    name = name
+                ))
         });
         let new_form = self
             .form
@@ -997,7 +1013,7 @@ impl Render for TeamSection {
         let add = (new_form.is_none() && team.len() < TEAM_MAX).then(|| {
             div()
                 .id("team-add")
-                .a11y_button("Add agent")
+                .a11y_button(t!("Add agent"))
                 .h(crate::page::z(36.))
                 .flex()
                 .items_center()
@@ -1007,21 +1023,21 @@ impl Render for TeamSection {
                 .text_color(p.fa)
                 .hover(|d| d.text_color(p.tx))
                 .children(crate::icons::named("Plus", crate::page::z(14.), p.fa))
-                .child("Add agent")
+                .child(t!("Add agent"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.edit(blank(default_account.clone()), true, window, cx)
                 }))
         });
         let summary = if team.is_empty() {
-            "Save a set of agents and start them together".to_string()
+            t!("Save a set of agents and start them together").to_string()
         } else if running > 0 {
-            format!("{running} of {} running", team.len())
-        } else {
-            format!(
-                "{} {}",
-                team.len(),
-                if team.len() == 1 { "agent" } else { "agents" }
+            t!(
+                "{running} of {team} running",
+                running = running,
+                team = team.len()
             )
+        } else {
+            tn!(team.len(), "{n} agent", "{n} agents")
         };
         let ws_id = ws.id.clone();
         let board = self.board.clone();
@@ -1031,7 +1047,7 @@ impl Render for TeamSection {
             if running > 0 || on {
                 btn(
                     "team-start",
-                    if on { "Stop all" } else { "Stop team" },
+                    if on { t!("Stop all") } else { t!("Stop team") },
                     Some("Stop"),
                     Btn::Ghost,
                     true,
@@ -1043,7 +1059,7 @@ impl Render for TeamSection {
             } else {
                 btn(
                     "team-start",
-                    "Start team",
+                    t!("Start team"),
                     Some("Play"),
                     Btn::Plain,
                     true,
@@ -1077,7 +1093,7 @@ impl Render for TeamSection {
             .flex()
             .flex_col()
             .child(crate::page::tight_head(
-                "Team",
+                t!("Team"),
                 Some(summary),
                 action,
                 tight,

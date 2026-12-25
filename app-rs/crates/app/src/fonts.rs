@@ -7,14 +7,21 @@
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use wraithgrid_i18n::mark;
 
 use gpui_kit::*;
 
 /// What Appearance offers for each, the bundled one first; the rest are the system's.
-const UI: [&str; 5] = ["Geist", "System", "Inter", "IBM Plex Sans", "Noto Sans"];
+const UI: [&str; 5] = [
+    "Geist",
+    mark!("System"),
+    "Inter",
+    "IBM Plex Sans",
+    "Noto Sans",
+];
 const MONO: [&str; 5] = [
     "JetBrains Mono",
-    "System",
+    mark!("System"),
     "IBM Plex Mono",
     "Fira Code",
     "Cascadia Code",
@@ -129,8 +136,8 @@ mod tests {
                 let file = area.unwrap().path().join(format!("{}.json", lang.code()));
                 text.push_str(&std::fs::read_to_string(file).unwrap());
             }
-            // Key signs come from a font of the system, as they always have.
-            text.retain(|c| !"⌘⌥⇧⌃↵".contains(c));
+            // Key signs and arrows come from a font of the system, as they always have.
+            text.retain(|c| !"⌘⌥⇧⌃↵←→●✓".contains(c));
             for font in [
                 &include_bytes!("../assets/fonts/Geist-400.ttf")[..],
                 include_bytes!("../assets/fonts/Geist-500.ttf"),

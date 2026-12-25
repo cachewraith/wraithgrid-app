@@ -4,6 +4,7 @@
 //! again when it leaves); a click shows that chat.
 
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -156,7 +157,9 @@ impl Shell {
                     .cursor_pointer()
                     .when(i > 0, |d| d.border_t_1().border_color(hair))
                     .child(crate::motion::glow(None, p.hover, px(0.)))
-                    .tooltip(|window, cx| crate::tooltip::tip("Show this chat").build(window, cx))
+                    .tooltip(|window, cx| {
+                        crate::tooltip::tip(t!("Show this chat")).build(window, cx)
+                    })
                     .on_hover(
                         cx.listener(move |this, h: &bool, _, cx| this.hover_toast(id, *h, cx)),
                     )
@@ -187,7 +190,7 @@ impl Shell {
         let card = div()
             .id("toasts")
             .role(Role::Status)
-            .aria_label("Notes")
+            .aria_label(t!("Notes"))
             .occlude()
             .w(px(w))
             .flex()

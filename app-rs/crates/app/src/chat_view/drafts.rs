@@ -10,6 +10,7 @@
 use crate::tokens::cpx;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -395,9 +396,9 @@ impl ChatView {
                 .child(
                     div()
                         .id(SharedString::from(format!("stash-x-{}", s.id)))
-                        .a11y_button(format!(
-                            "Delete stashed prompt: {}",
-                            stash_label(&s.text, 40)
+                        .a11y_button(t!(
+                            "Delete stashed prompt: {what}",
+                            what = stash_label(&s.text, 40)
                         ))
                         .cursor_pointer()
                         .absolute()
@@ -414,7 +415,7 @@ impl ChatView {
                         .group_hover(group.clone(), |d| d.opacity(1.))
                         .child(crate::motion::glow(None, theme.muted, crate::tokens::r2()))
                         .hover(|d| d.text_color(theme.foreground))
-                        .tooltip(|window, cx| crate::tooltip::tip("Delete").build(window, cx))
+                        .tooltip(|window, cx| crate::tooltip::tip(t!("Delete")).build(window, cx))
                         .child(super::ic::ic("Close", 12., theme.muted_foreground))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -441,9 +442,9 @@ impl ChatView {
                 .pb_2()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(format!(
-                    "Nothing stashed. {} in the message box sets its text aside.",
-                    stash_hint()
+                .child(t!(
+                    "Nothing stashed. {stash_hint} in the message box sets its text aside.",
+                    stash_hint = stash_hint()
                 ))
                 .into_any_element()
         } else {
@@ -454,7 +455,7 @@ impl ChatView {
                 // Never past the pane: over the box, or under it (#260).
                 .max_h(px(max_h))
                 .role(Role::Dialog)
-                .aria_label("Stashed prompts")
+                .aria_label(t!("Stashed prompts"))
                 .child(
                     div()
                         .px_2()
@@ -465,7 +466,7 @@ impl ChatView {
                         .justify_between()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child("Stashed prompts")
+                        .child(t!("Stashed prompts"))
                         .child(
                             div()
                                 .px_1()

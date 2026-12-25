@@ -6,6 +6,7 @@
 //! limit refuses a message.
 
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::ActiveTheme as _;
@@ -55,7 +56,7 @@ impl Side {
         match (self.label, self.resets_at, self.pct) {
             ("now", Some(at), _) => reset_label(at, now),
             ("now", None, _) | (_, _, None) => String::new(),
-            (_, _, Some(p)) => format!("{}% left", 100 - p),
+            (_, _, Some(p)) => t!("{n}% left", n = 100 - p),
         }
     }
 }
@@ -145,7 +146,11 @@ impl Shell {
                 } else if let Some(chat) = self.chats.get(pane_id) {
                     let label = wraithgrid_core::agent_cli::AgentCli::parse(&from.cli)
                         .map_or(from.cli.as_str(), |c| c.spec().label);
-                    let text = format!("{reason}, and no other {label} account has room.");
+                    let text = t!(
+                        "{reason}, and no other {label} account has room.",
+                        reason = reason,
+                        label = label
+                    );
                     chat.update(cx, |c, cx| {
                         c.add_notice(wraithgrid_chat::ItemLevel::Error, &text, cx)
                     });
@@ -227,7 +232,7 @@ impl Shell {
                 pane_id,
                 from_id,
                 to_id: to_id.filter(|_| !none),
-                reason: "At 97% of the 5-hour limit".into(),
+                reason: t!("At 97% of the 5-hour limit").into(),
                 resend: what.ends_with(":resend"),
             },
             window,
@@ -273,7 +278,11 @@ impl Shell {
             None
         };
         if let Some(chat) = &chat {
-            let text = format!("{reason}: switching to {to_name}");
+            let text = t!(
+                "{reason}: switching to {to_name}",
+                reason = reason,
+                to_name = to_name
+            );
             chat.update(cx, |c, cx| {
                 c.add_notice(wraithgrid_chat::ItemLevel::Info, &text, cx)
             });
@@ -433,8 +442,8 @@ impl Shell {
                 .map_or(f.cli.clone(), |c| c.spec().label.to_string())
         });
         let title = match &to {
-            Some(t) => format!("Switch to {}?", t.name),
-            None => "No account has room".into(),
+            Some(t) => t!("Switch to {name}?", name = t.name),
+            None => t!("No account has room").into(),
         };
         let reason = ask.reason.clone();
         let resend = ask.resend;
@@ -500,7 +509,7 @@ impl Render for AutoSwitchDialog {
                         ),
                 )
                 .child(meta().child(match s.pct {
-                    None => "usage not known yet".to_string(),
+                    None => t!("usage not known yet").to_string(),
                     Some(n) => format!("{n}% \u{b7} {}", s.window),
                 }))
                 .child(
@@ -568,13 +577,13 @@ impl Render for AutoSwitchDialog {
                         .text_size(z(13.))
                         .line_height(relative(1.45))
                         .text_color(mu)
-                        .child(note("The whole conversation is copied over."))
+                        .child(note(t!("The whole conversation is copied over.")))
                         .child(note(if self.resend {
-                            "Your last message is sent again."
+                            t!("Your last message is sent again.")
                         } else {
-                            "Nothing is sent again: the last answer finished."
+                            t!("Nothing is sent again: the last answer finished.")
                         }))
-                        .child(note("Same model and settings.")),
+                        .child(note(t!("Same model and settings."))),
                 ),
             None => {
                 let resets = self
@@ -583,9 +592,10 @@ impl Render for AutoSwitchDialog {
                     .map(|f| (f.name.clone(), f.foot(now)))
                     .filter(|(_, r)| !r.is_empty())
                     .map_or_else(String::new, |(name, r)| format!(" {name} {r}."));
-                dialog_body().child(div().line_height(relative(1.6)).child(format!(
-                    "No other {} account has room.{resets}",
-                    self.cli_label
+                dialog_body().child(div().line_height(relative(1.6)).child(t!(
+                    "No other {cli_label} account has room.{resets}",
+                    cli_label = self.cli_label,
+                    resets = resets
                 )))
             }
         };
@@ -602,7 +612,7 @@ impl Render for AutoSwitchDialog {
                             Checkbox::new("as-dont")
                                 .cursor_pointer()
                                 .checked(self.dont_ask)
-                                .accessibility_label("Don\u{2019}t ask again")
+                                .accessibility_label(t!("Don\u{2019}t ask again"))
                                 .on_click(cx.listener(|this, on: &bool, _, cx| {
                                     this.dont_ask = *on;
                                     cx.notify();
@@ -614,7 +624,7 @@ impl Render for AutoSwitchDialog {
                                 .text_size(z(13.))
                                 .text_color(mu)
                                 .cursor_pointer()
-                                .child("Don\u{2019}t ask again")
+                                .child(t!("Don\u{2019}t ask again"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.dont_ask = !this.dont_ask;
                                     cx.notify();
@@ -622,16 +632,16 @@ impl Render for AutoSwitchDialog {
                         ),
                 )
                 .child(
-                    button("as-stay", "Stay", None, Btn::Ghost, false, true, cx)
+                    button("as-stay", t!("Stay"), None, Btn::Ghost, false, true, cx)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(SwitchAnswer::Stay))),
                 )
                 .child(
                     button(
                         "as-switch",
                         if self.resend {
-                            "Switch & resend"
+                            t!("Switch & resend")
                         } else {
-                            "Switch"
+                            t!("Switch")
                         },
                         None,
                         Btn::Solid,
@@ -661,11 +671,10 @@ impl Render for AutoSwitchDialog {
             .text_color(mu)
             .child(self.reason.clone())
             .when(!self.where_.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_color(fa)
-                        .child(format!("\u{a0}\u{b7} in \u{201c}{}\u{201d}", self.where_)),
-                )
+                d.child(div().text_color(fa).child(format!(
+                    "\u{a0}{}",
+                    t!("\u{b7} in \u{201c}{place}\u{201d}", place = self.where_)
+                )))
             });
         div()
             .id("auto-switch")

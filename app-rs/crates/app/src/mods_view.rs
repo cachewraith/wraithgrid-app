@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use wraithgrid_i18n::{t, tn};
 
 use crate::a11y::A11y as _;
 use crate::switch::Switch;
@@ -40,17 +41,16 @@ const MOD_PANE_MIN_COLS: usize = 110;
 fn room_line(cols: &[usize], zoom_hint: &str) -> String {
     let narrow = cols.iter().filter(|c| **c < MOD_PANE_MIN_COLS).count();
     let state = if cols.is_empty() {
-        "No claude pane is running.".to_string()
+        t!("No claude pane is running.").to_string()
     } else if narrow == 0 {
-        "Every running claude pane is wide enough.".to_string()
+        t!("Every running claude pane is wide enough.").to_string()
     } else {
-        format!(
-            "{narrow} of {} running claude panes are narrower than {MOD_PANE_MIN_COLS} columns.",
-            cols.len()
-        )
+        t!("{narrow} of {cols} running claude panes are narrower than {MOD_PANE_MIN_COLS} columns.", narrow = narrow, cols = cols.len(), MOD_PANE_MIN_COLS = MOD_PANE_MIN_COLS)
     };
-    format!(
-        "{state} Zoom a pane ({zoom_hint}) or make the terminal text smaller to give a mod room."
+    t!(
+        "{state} Zoom a pane ({zoom_hint}) or make the terminal text smaller to give a mod room.",
+        state = state,
+        zoom_hint = zoom_hint
     )
 }
 
@@ -133,7 +133,12 @@ fn failed_line(res: Result<Vec<FailedAccount>, String>) -> Option<String> {
         Ok(failed) => failed.first().map(|f| {
             let more = failed.len() - 1;
             if more > 0 {
-                format!("{}: {} (and {more} more)", f.account, f.error)
+                t!(
+                    "{account}: {error} (and {more} more)",
+                    account = f.account,
+                    error = f.error,
+                    more = more
+                )
             } else {
                 format!("{}: {}", f.account, f.error)
             }
@@ -191,10 +196,10 @@ impl ModsView {
             return;
         }
         let query = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search mods by name or what they do")
+            InputState::new(window, cx).placeholder(t!("Search mods by name or what they do"))
         });
         let market_source =
-            cx.new(|cx| InputState::new(window, cx).placeholder("owner/repo or https://…"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("owner/repo or https://…")));
         self._subscriptions = vec![
             cx.subscribe(&query, |this, _, e: &InputEvent, cx| {
                 if let InputEvent::Change = e {
@@ -498,9 +503,9 @@ impl ModsView {
                 let said = match r {
                     Ok(true) => {
                         this.changed = true;
-                        "Updated".to_string()
+                        t!("Updated").to_string()
                     }
-                    Ok(false) => "Up to date".to_string(),
+                    Ok(false) => t!("Up to date").to_string(),
                     Err(e) => e,
                 };
                 this.pulled.insert(name, Some(said));
@@ -580,7 +585,7 @@ fn mod_name(id: String, name: &str, url: Option<String>, cx: &App) -> AnyElement
     div()
         .id(SharedString::from(id))
         .role(Role::Link)
-        .aria_label(format!("Open the repository of {name}"))
+        .aria_label(t!("Open the repository of {name}", name = name))
         .min_w(px(0.))
         .flex()
         .cursor_pointer()
@@ -632,13 +637,13 @@ impl ModsView {
             }
         }
         match &results {
-            None => body.push(hint("Asking claude…".into()).into_any_element()),
+            None => body.push(hint(t!("Asking claude…").into()).into_any_element()),
             Some(results) => {
                 let rows = merge_mods(results);
                 let any_ok = results.iter().any(|r| r.mods.is_ok());
                 if rows.is_empty() && (any_ok || results.is_empty()) {
                     body.push(
-                        hint("No mods installed. Find one under Browse below.".into())
+                        hint(t!("No mods installed. Find one under Browse below.").into())
                             .into_any_element(),
                     );
                 }
@@ -650,14 +655,14 @@ impl ModsView {
         let _ = &theme;
         section(
             if accounts.len() > 1 {
-                format!("All {} claude accounts", accounts.len())
+                t!("All {accounts} claude accounts", accounts = accounts.len())
             } else {
-                accounts.first().map_or("This account".to_string(), |(_, n)| n.clone())
+                accounts.first().map_or(t!("This account").to_string(), |(_, n)| n.clone())
             },
             if accounts.len() > 1 {
-                "One list for every account: a switch turns a mod on or off in each account that has it.".to_string()
+                t!("One list for every account: a switch turns a mod on or off in each account that has it.").to_string()
             } else {
-                "The mods this account has, as its own claude lists them.".to_string()
+                t!("The mods this account has, as its own claude lists them.").to_string()
             },
             cx,
         )
@@ -681,11 +686,12 @@ impl ModsView {
         let where_ = if total < 2 {
             None
         } else if row.missing.is_empty() {
-            Some(format!("all {} accounts", row.accounts.len()))
+            Some(t!("all {accounts} accounts", accounts = row.accounts.len()))
         } else {
-            Some(format!(
-                "only {}",
-                row.accounts
+            Some(t!(
+                "only {names}",
+                names = row
+                    .accounts
                     .iter()
                     .map(|a| self.name_of(a))
                     .collect::<Vec<_>>()
@@ -693,9 +699,10 @@ impl ModsView {
             ))
         };
         let partly = (!row.on.is_empty() && row.on.len() < row.accounts.len()).then(|| {
-            format!(
-                "on for {}",
-                row.on
+            t!(
+                "on for {value}",
+                value = row
+                    .on
                     .iter()
                     .map(|a| self.name_of(a))
                     .collect::<Vec<_>>()
@@ -768,9 +775,9 @@ impl ModsView {
                     button(
                         format!("spread-{key}"),
                         if busy {
-                            "Adding…"
+                            t!("Adding…")
                         } else {
-                            "Add to all accounts"
+                            t!("Add to all accounts")
                         },
                         idle,
                         cx,
@@ -791,7 +798,7 @@ impl ModsView {
                 // `.btn.gh.sm`.
                 ui::button(
                     format!("update-{key}"),
-                    "Update",
+                    t!("Update"),
                     None,
                     Btn::Ghost,
                     true,
@@ -799,7 +806,7 @@ impl ModsView {
                     cx,
                 )
                 .tooltip(|window, cx| {
-                    crate::tooltip::tip("Update to the newest version").build(window, cx)
+                    crate::tooltip::tip(t!("Update to the newest version")).build(window, cx)
                 })
                 .when(idle, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
@@ -818,12 +825,15 @@ impl ModsView {
                     format!("uninstall-{key}"),
                     if confirming {
                         if accounts_with > 1 {
-                            format!("Remove from {accounts_with} accounts")
+                            t!(
+                                "Remove from {accounts_with} accounts",
+                                accounts_with = accounts_with
+                            )
                         } else {
-                            "Click to remove".to_string()
+                            t!("Click to remove").to_string()
                         }
                     } else {
-                        "Uninstall".to_string()
+                        t!("Uninstall").to_string()
                     },
                     None,
                     if confirming { Btn::Danger } else { Btn::Ghost },
@@ -856,7 +866,7 @@ impl ModsView {
                     Switch::new(SharedString::from(format!("enabled-{k_toggle}")))
                         .color(crate::theme::accent(cx))
                         .checked(row.info.enabled)
-                        .accessibility_label(format!("{name} enabled"))
+                        .accessibility_label(t!("{name} enabled", name = name))
                         .when(idle, |s| {
                             s.on_click(cx.listener(move |this, _: &bool, _, cx| {
                                 this.toggle(toggle_row.clone(), cx)
@@ -896,8 +906,8 @@ impl ModsView {
         match res {
             None => body.push(
                 hint(match source {
-                    Source::Claudemod => "Asking claudemod.com…".into(),
-                    Source::Marketplaces => "Asking claude for the catalog…".into(),
+                    Source::Claudemod => t!("Asking claudemod.com…").into(),
+                    Source::Marketplaces => t!("Asking claude for the catalog…").into(),
                 })
                 .into_any_element(),
             ),
@@ -913,24 +923,20 @@ impl ModsView {
                 if found.is_empty() {
                     body.push(
                         hint(if query.is_empty() {
-                            "No mod to install here.".into()
+                            t!("No mod to install here.").into()
                         } else {
-                            format!("No mod matches “{query}”.")
+                            t!("No mod matches “{query}”.", query = query)
                         })
                         .into_any_element(),
                     );
                 } else {
                     body.push(
                         hint(if !query.is_empty() {
-                            format!(
-                                "{} {} found",
-                                found.len(),
-                                if found.len() == 1 { "mod" } else { "mods" }
-                            )
+                            tn!(found.len(), "{n} mod found", "{n} mods found")
                         } else if source == Source::Claudemod {
-                            format!("{} mods from claudemod.com, a community list: their marketplace is added on install", found.len())
+                            t!("{found} mods from claudemod.com, a community list: their marketplace is added on install", found = found.len())
                         } else {
-                            format!("{} mods, most installed first", found.len())
+                            t!("{found} mods, most installed first", found = found.len())
                         })
                         .into_any_element(),
                     );
@@ -942,7 +948,7 @@ impl ModsView {
                         body.push(
                             ui::button(
                                 "catalog-more",
-                                "Show more",
+                                t!("Show more"),
                                 None,
                                 Btn::Ghost,
                                 false,
@@ -961,7 +967,7 @@ impl ModsView {
         }
         let a = chip(
             "source-markets",
-            "Marketplaces",
+            t!("Marketplaces"),
             source == Source::Marketplaces,
             Source::Marketplaces,
             cx,
@@ -974,15 +980,12 @@ impl ModsView {
             cx,
         );
         section(
-            "Find a mod",
-            format!(
-                "Everything the marketplaces offer, or the mods listed on claudemod.com. {}A mod runs as you, with your files and logins: install the ones you trust.",
-                if accounts > 1 {
-                    format!("Install puts a mod in all {accounts} accounts. ")
+            t!("Find a mod"),
+            t!("Everything the marketplaces offer, or the mods listed on claudemod.com. {new}A mod runs as you, with your files and logins: install the ones you trust.", new = if accounts > 1 {
+                    format!("{} ", t!("Install puts a mod in all {accounts} accounts.", accounts = accounts))
                 } else {
                     String::new()
-                }
-            ),
+                }),
             cx,
         )
         .child(div().flex().gap(z(4.)).child(a).child(b))
@@ -1019,19 +1022,19 @@ impl ModsView {
         let detail = [
             Some(m.marketplace.clone()),
             m.installs
-                .map(|n| format!("{} installs", format_installs(n))),
-            m.stars.map(|n| format!("{} stars", format_installs(n))),
+                .map(|n| t!("{n} installs", n = format_installs(n))),
+            m.stars.map(|n| t!("{n} stars", n = format_installs(n))),
         ]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
         let label = match (m.clone.is_some(), busy, state) {
-            (true, true, _) => "Downloading…",
-            (true, false, _) => "Download",
-            (false, true, _) => "Installing…",
-            (false, false, 1) => "Add to all accounts",
-            _ => "Install",
+            (true, true, _) => t!("Downloading…"),
+            (true, false, _) => t!("Download"),
+            (false, true, _) => t!("Installing…"),
+            (false, false, 1) => t!("Add to all accounts"),
+            _ => t!("Install"),
         };
         let url = m.url.clone();
         let pick = m.clone();
@@ -1078,16 +1081,16 @@ impl ModsView {
                 if state == 2 {
                     d.child(badge(
                         if m.clone.is_some() {
-                            "In mod folders"
+                            t!("In mod folders")
                         } else {
-                            "Installed"
+                            t!("Installed")
                         },
                         cx,
                     ))
                 } else {
                     d.child(
                         button(format!("install-{}", m.id), label, idle, cx)
-                            .aria_label(format!("Install {}", m.name))
+                            .aria_label(t!("Install {name}", name = m.name))
                             .when(idle, |d| {
                                 d.on_click(
                                     cx.listener(move |this, _, _, cx| {
@@ -1112,7 +1115,7 @@ impl ModsView {
         };
         let mut body: Vec<AnyElement> = Vec::new();
         match &self.marketplaces {
-            None => body.push(hint("Asking claude…".into()).into_any_element()),
+            None => body.push(hint(t!("Asking claude…").into()).into_any_element()),
             Some(Err(e)) => body.push(
                 div()
                     .text_size(z(13.))
@@ -1121,7 +1124,7 @@ impl ModsView {
                     .into_any_element(),
             ),
             Some(Ok(list)) if list.marketplaces.is_empty() => {
-                body.push(hint("No marketplace yet.".into()).into_any_element())
+                body.push(hint(t!("No marketplace yet.").into()).into_any_element())
             }
             Some(Ok(list)) => {
                 for (i, m) in list.marketplaces.iter().enumerate() {
@@ -1149,9 +1152,13 @@ impl ModsView {
                                         .text_size(z(12.))
                                         .text_color(theme.muted_foreground)
                                         .child(if m.accounts == list.total {
-                                            format!("all {} accounts", list.total)
+                                            t!("all {total} accounts", total = list.total)
                                         } else {
-                                            format!("{} of {} accounts", m.accounts, list.total)
+                                            t!(
+                                                "{accounts} of {total} accounts",
+                                                accounts = m.accounts,
+                                                total = list.total
+                                            )
                                         }),
                                 )
                             })
@@ -1160,9 +1167,9 @@ impl ModsView {
                                 ui::button(
                                     format!("market-remove-{}", m.name),
                                     if confirming {
-                                        "Click to remove"
+                                        t!("Click to remove")
                                     } else {
-                                        "Remove"
+                                        t!("Remove")
                                     },
                                     None,
                                     if confirming { Btn::Danger } else { Btn::Ghost },
@@ -1171,9 +1178,9 @@ impl ModsView {
                                     cx,
                                 )
                                 .aria_label(if confirming {
-                                    format!("Confirm remove {}", m.name)
+                                    t!("Confirm remove {name}", name = m.name)
                                 } else {
-                                    format!("Remove marketplace {}", m.name)
+                                    t!("Remove marketplace {name}", name = m.name)
                                 })
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .when(idle, |d| {
@@ -1200,8 +1207,8 @@ impl ModsView {
         }
         let can_add = idle && !Self::text(&self.market_source, cx).is_empty();
         section(
-            "Marketplaces",
-            "Where Browse finds mods. Adding or removing one does it for every claude account."
+            t!("Marketplaces"),
+            t!("Where Browse finds mods. Adding or removing one does it for every claude account.")
                 .into(),
             cx,
         )
@@ -1220,9 +1227,9 @@ impl ModsView {
                     button(
                         "market-add",
                         if self.busy.as_deref() == Some("market-add") {
-                            "Working…"
+                            t!("Working…")
                         } else {
-                            "Add marketplace"
+                            t!("Add marketplace")
                         },
                         can_add,
                         cx,
@@ -1275,13 +1282,17 @@ impl ModsView {
                     r.child(
                         button(
                             format!("pull-{n}"),
-                            if running { "Updating…" } else { "Update" },
+                            if running {
+                                t!("Updating…")
+                            } else {
+                                t!("Update")
+                            },
                             !running,
                             cx,
                         )
-                        .aria_label(format!("Update {n}"))
+                        .aria_label(t!("Update {n}", n = n))
                         .tooltip(|window, cx| {
-                            crate::tooltip::tip("Get the newest version from its repository")
+                            crate::tooltip::tip(t!("Get the newest version from its repository"))
                                 .build(window, cx)
                         })
                         .when(!running, |b| {
@@ -1293,11 +1304,11 @@ impl ModsView {
                     ui::icon_button(
                         format!("dir-remove-{d}"),
                         "Close",
-                        format!("Remove {d}"),
+                        t!("Remove {d}", d = d),
                         28.,
                         cx,
                     )
-                    .tooltip(|window, cx| crate::tooltip::tip("Remove").build(window, cx))
+                    .tooltip(|window, cx| crate::tooltip::tip(t!("Remove")).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next: Vec<String> = this
                             .config
@@ -1312,14 +1323,14 @@ impl ModsView {
                 )
         });
         section(
-            "Mod folders",
-            "For a mod you are building or keep in a folder of your own. Every claude pane, in every account, loads it without installing it.".into(),
+            t!("Mod folders"),
+            t!("For a mod you are building or keep in a folder of your own. Every claude pane, in every account, loads it without installing it.").into(),
             cx,
         )
         .children(rows)
         .child(
             div().flex().child(
-                ui::button("dir-add", "Add folder…", Some("Folder"), Btn::Plain, false, !full, cx)
+                ui::button("dir-add", t!("Add folder…"), Some("Folder"), Btn::Plain, false, !full, cx)
                     .h(z(30.))
                     .font_weight(FontWeight::NORMAL)
                     .when(!full, |d| {
@@ -1331,7 +1342,7 @@ impl ModsView {
             div()
                 .text_size(z(12.))
                 .text_color(theme.muted_foreground)
-                .child("Pick the mod's own folder, the one that holds .claude-plugin/plugin.json. Passed to claude as CLAUDE_CODE_PLUGIN_DIRS; claude reloads the mod when its files change."),
+                .child(t!("Pick the mod's own folder, the one that holds .claude-plugin/plugin.json. Passed to claude as CLAUDE_CODE_PLUGIN_DIRS; claude reloads the mod when its files change.")),
         )
         .into_any_element()
     }
@@ -1348,7 +1359,11 @@ impl Render for ModsView {
         let loading = self.loading;
         let refresh = ui::button(
             "mods-refresh",
-            if loading { "Refreshing…" } else { "Refresh" },
+            if loading {
+                t!("Refreshing…")
+            } else {
+                t!("Refresh")
+            },
             Some("Restart"),
             Btn::Plain,
             false,
@@ -1366,21 +1381,21 @@ impl Render for ModsView {
             }))
         });
         let head = ui::head(
-            "Claude mods",
-            "Mods change claude's own screen: side panes, a band above the prompt, status lines, toasts, commands. Install one once and every claude account has it.",
+            t!("Claude mods"),
+            t!("Mods change claude's own screen: side panes, a band above the prompt, status lines, toasts, commands. Install one once and every claude account has it."),
             vec![refresh.into_any_element()],
             cx,
         )
         .pb(z(6.));
         let plugins = div()
             .id("mods-plugins")
-            .a11y_button("Plugins for Wraithgrid’s own window are under Plugins")
+            .a11y_button(t!("Plugins for Wraithgrid’s own window are under Plugins"))
             .mb(z(18.))
             .text_size(z(13.))
             .text_color(ui::mu(cx))
             .cursor_pointer()
             .hover(|s| s.text_color(theme.foreground))
-            .child("Plugins for Wraithgrid’s own window are under Plugins")
+            .child(t!("Plugins for Wraithgrid’s own window are under Plugins"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(ModsRequest::Plugins)));
         let column = div()
             .flex()
@@ -1401,12 +1416,9 @@ impl Render for ModsView {
                         .text_size(z(13.))
                         .line_height(relative(1.5))
                         .text_color(ui::mu(cx))
-                        .child(div().flex_1().child(format!(
-                            "Running claude panes load mods when they start.{}",
-                            self.restarted.map_or(String::new(), |n| format!(" Restarted {n}."))
-                        )))
+                        .child(div().flex_1().child(t!("Running claude panes load mods when they start.{n}", n = self.restarted.map_or(String::new(), |n| format!(" {}", t!("Restarted {n}.", n = n))))))
                         .child(
-                            ui::button("mods-restart", "Restart claude panes", None, Btn::Ghost, true, true, cx)
+                            ui::button("mods-restart", t!("Restart claude panes"), None, Btn::Ghost, true, true, cx)
                                 .ml_auto()
                                 .on_click(cx.listener(|_, _, _, cx| {
                                     cx.emit(ModsRequest::RestartClaudePanes)
@@ -1414,15 +1426,15 @@ impl Render for ModsView {
                         ),
                 )
             })
-            .child(group("Installed", cx))
+            .child(group(t!("Installed"), cx))
             .map(|d| {
                 if has_claude {
                     d.child(self.installed_section(cx))
                 } else {
                     d.child(
-                        section("No claude account yet", String::new(), cx).child(
+                        section(t!("No claude account yet"), String::new(), cx).child(
                             div().flex().child(
-                                button("mods-add-account", "Add account", true, cx).on_click(
+                                button("mods-add-account", t!("Add account"), true, cx).on_click(
                                     cx.listener(|_, _, _, cx| cx.emit(ModsRequest::AddAccount)),
                                 ),
                             ),
@@ -1431,17 +1443,17 @@ impl Render for ModsView {
                 }
             })
             .when(has_claude, |d| {
-                d.child(group("Browse", cx))
+                d.child(group(t!("Browse"), cx))
                     .child(self.browse_section(cx))
                     .child(self.marketplaces_section(cx))
             })
-            .child(group("In development", cx))
+            .child(group(t!("In development"), cx))
             .child(self.folders_section(cx))
-            .child(group("In the panes", cx))
+            .child(group(t!("In the panes"), cx))
             .child(
                 section(
-                    "Room for mod panes",
-                    format!("A side pane a mod opens by itself is seated from {MOD_PANE_MIN_COLS} columns; below that claude holds it back."),
+                    t!("Room for mod panes"),
+                    t!("A side pane a mod opens by itself is seated from {MOD_PANE_MIN_COLS} columns; below that claude holds it back.", MOD_PANE_MIN_COLS = MOD_PANE_MIN_COLS),
                     cx,
                 )
                 .child(
@@ -1452,15 +1464,15 @@ impl Render for ModsView {
             )
             .child(
                 section(
-                    "Animation",
-                    "Mods can redraw many times a second. Drawing panes with the GPU keeps that smooth, also with several panes animating at once.".into(),
+                    t!("Animation"),
+                    t!("Mods can redraw many times a second. Drawing panes with the GPU keeps that smooth, also with several panes animating at once.").into(),
                     cx,
                 )
                 .child(
                     Switch::new("mods-gpu")
                         .color(crate::theme::accent(cx))
                         .checked(gpu)
-                        .label("Draw panes with the GPU")
+                        .label(t!("Draw panes with the GPU"))
                         .on_click(cx.listener(|this, on: &bool, _, cx| {
                             let on = *on;
                             this.config.settings.gpu_terminal = on;
@@ -1471,21 +1483,18 @@ impl Render for ModsView {
                         })),
                 )
                 .child(hint_line(
-                    "Applies at once. A pane that cannot get a GPU context keeps the standard renderer.",
+                    t!("Applies at once. A pane that cannot get a GPU context keeps the standard renderer."),
                     cx,
                 )),
             )
             .child(
                 section(
-                    "Copy and notifications",
-                    "What a mod asks the terminal for, Wraithgrid carries out.".into(),
+                    t!("Copy and notifications"),
+                    t!("What a mod asks the terminal for, Wraithgrid carries out.").into(),
                     cx,
                 )
                 .child(hint_line(
-                    format!(
-                        "Text a mod copies lands on your clipboard. A mod's notification becomes a desktop notification for a pane you aren't looking at{}; claude only sends those once preferredNotifChannel in its settings is ghostty, iterm2 or kitty. Pictures a mod draws show as their text description.",
-                        if notify { "" } else { " (pane notifications are off in Settings)" }
-                    ),
+                    t!("Text a mod copies lands on your clipboard. A mod's notification becomes a desktop notification for a pane you aren't looking at{notify}; claude only sends those once preferredNotifChannel in its settings is ghostty, iterm2 or kitty. Pictures a mod draws show as their text description.", notify = if notify { String::new() } else { format!(" {}", t!("(pane notifications are off in Settings)")) }),
                     cx,
                 )),
             );

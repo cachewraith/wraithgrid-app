@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use wraithgrid_i18n::{mark, tr};
 
 use gpui_kit::*;
 use markdown::mdast::Node;
@@ -12,8 +13,8 @@ use markdown::mdast::Node;
 use crate::speech::{Os, SpeakError, Speaker, TEXT_MAX};
 
 /// `NO_VOICE` and the other notes, and how long they show.
-pub const NO_VOICE: &str = "No speech voice on this computer";
-pub const NOTHING: &str = "Nothing to read in this reply";
+pub const NO_VOICE: &str = mark!("No speech voice on this computer");
+pub const NOTHING: &str = mark!("Nothing to read in this reply");
 const NOTE_FOR: Duration = Duration::from_secs(4);
 
 /// The window's reader: what is being read (`<pane>:<item>`) and the note shown, by key.
@@ -97,7 +98,7 @@ impl Reader {
     fn show_note(key: String, note: &'static str, cx: &mut App) {
         let gen = cx.update_global::<Reader, _>(|r, _| {
             r.gen += 1;
-            r.note = Some((key, note));
+            r.note = Some((key, tr(note)));
             r.gen
         });
         cx.refresh_windows();

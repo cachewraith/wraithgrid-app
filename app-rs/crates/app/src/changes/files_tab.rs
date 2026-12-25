@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_files::link::Target;
 use wraithgrid_git::{DiffLineKind, DiffStatus, GitChange};
+use wraithgrid_i18n::t;
 
 use super::diff::{FileView, Src};
 use super::ui::{self, z, Pal};
@@ -49,17 +50,17 @@ impl ChangesPanel {
             Some(note.into_any_element())
         };
         if self.followed && self.pane.is_none() {
-            return note("Focus a pane to see its files.");
+            return note(t!("Focus a pane to see its files."));
         }
         if self.is_remote() {
-            return note(
-                "This project is on another machine. Its files can\u{2019}t be shown here yet.",
-            );
+            return note(t!(
+                "This project is on another machine. Its files can\u{2019}t be shown here yet."
+            ));
         }
         // One place for a folder's open files: the window in front has them (#280).
         if !window.is_window_active() && files_view::in_other_window(&self.cwd, window, cx) {
             self.files = None;
-            return note("These files are open in another window.");
+            return note(t!("These files are open in another window."));
         }
         let view = files_view::for_folder(&self.cwd, window, cx);
         if self.files.as_ref().is_none_or(|(v, _)| *v != view) {
@@ -155,7 +156,7 @@ impl ChangesPanel {
         let fill2 = p.fill2;
         div()
             .id(SharedString::from(format!("df-open-{group}")))
-            .a11y_button(format!("Open {}", target.path))
+            .a11y_button(t!("Open {path}", path = target.path))
             .size(z(24.))
             .flex_none()
             .flex()
@@ -166,7 +167,7 @@ impl ChangesPanel {
             .opacity(0.)
             .group_hover(group.clone(), |s| s.opacity(1.))
             .child(crate::motion::glow(None, fill2, crate::tokens::r1()))
-            .tooltip(|window, cx| crate::tooltip::tip("Open file").build(window, cx))
+            .tooltip(|window, cx| crate::tooltip::tip(t!("Open file")).build(window, cx))
             .child(ui::icon("File", true, p.mu))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_in_files(target.clone(), window, cx)

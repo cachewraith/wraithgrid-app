@@ -7,6 +7,7 @@
 
 use crate::tokens::cpx;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -308,7 +309,7 @@ impl ChatView {
             "downloading" => VoiceState::Downloading,
             "error" => VoiceState::Error(
                 arg.split_once(':')
-                    .map_or("No microphone was found.", |(_, m)| m)
+                    .map_or(t!("No microphone was found."), |(_, m)| m)
                     .to_string(),
             ),
             _ => VoiceState::Idle,
@@ -374,9 +375,9 @@ impl ChatView {
             .id(SharedString::from(format!("mic-{}", self.pane_id)))
             .a11y_toggle(
                 if listening {
-                    "Stop voice typing"
+                    t!("Stop voice typing")
                 } else {
-                    "Voice typing"
+                    t!("Voice typing")
                 },
                 listening,
             )
@@ -397,9 +398,9 @@ impl ChatView {
             .tooltip(|window, cx| {
                 // `SHORTCUT_HINT.voice`: ⌘⇧M on a Mac.
                 let tip = if cfg!(target_os = "macos") {
-                    "Voice typing (⌘⇧M): speak, then ✓ to write it in the box"
+                    t!("Voice typing (⌘⇧M): speak, then ✓ to write it in the box")
                 } else {
-                    "Voice typing (Ctrl+Shift+M): speak, then ✓ to write it in the box"
+                    t!("Voice typing (Ctrl+Shift+M): speak, then ✓ to write it in the box")
                 };
                 crate::tooltip::tip(tip).build(window, cx)
             })
@@ -500,7 +501,7 @@ impl ChatView {
                         p.mu,
                         800,
                     ))
-                    .child("Transcribing…"),
+                    .child(t!("Transcribing…")),
             });
         // `.cc-rec-btn`: 30px round, a 1px `--line2` ring, a 12px icon in `--mu`; hover
         // `--raise` with `--tx`; `.done` on `--tx` in `--bg` (hover at 85%); disabled at 40%.
@@ -518,7 +519,7 @@ impl ChatView {
                 .when(since.is_none(), |d| d.opacity(0.4))
         };
         let raise = theme.muted;
-        let cancel = rec_btn("rec-x", "Cancel voice typing (Esc)", "Cancel (Esc)")
+        let cancel = rec_btn("rec-x", t!("Cancel voice typing (Esc)"), t!("Cancel (Esc)"))
             .border_1()
             .border_color(line2)
             .when(since.is_some(), |d| {
@@ -527,14 +528,18 @@ impl ChatView {
                     .on_click(cx.listener(|this, _, _, cx| this.voice_cancel(cx)))
             })
             .child(super::ic::ic("Close", 12., p.mu));
-        let done = rec_btn("rec-ok", "Done: write it down (Enter)", "Done (Enter)")
-            .bg(p.tx)
-            .when(since.is_some(), |d| {
-                d.cursor_pointer()
-                    .hover(|d| d.opacity(0.85))
-                    .on_click(cx.listener(|this, _, window, cx| this.voice_finish(window, cx)))
-            })
-            .child(super::ic::ic("Check", 12., p.bg));
+        let done = rec_btn(
+            "rec-ok",
+            t!("Done: write it down (Enter)"),
+            t!("Done (Enter)"),
+        )
+        .bg(p.tx)
+        .when(since.is_some(), |d| {
+            d.cursor_pointer()
+                .hover(|d| d.opacity(0.85))
+                .on_click(cx.listener(|this, _, window, cx| this.voice_finish(window, cx)))
+        })
+        .child(super::ic::ic("Check", 12., p.bg));
         // From the text row's top to the box's bottom (`--rec-top`), so the box keeps its
         // height; the whole box before the text row is measured.
         let r = self.geo.get();
@@ -547,7 +552,7 @@ impl ChatView {
             div()
                 .id(SharedString::from(format!("rec-{}", self.pane_id)))
                 .role(Role::Group)
-                .aria_label("Voice typing")
+                .aria_label(t!("Voice typing"))
                 .absolute()
                 .top(px(top))
                 .left_0()
@@ -632,7 +637,7 @@ impl ChatView {
             VoiceState::Downloading => {
                 let (done, total) = hub(cx).progress();
                 let pct = percent(done, total);
-                row.child(lead(div()).child(format!("Downloading the speech model… {pct}%")))
+                row.child(lead(div()).child(t!("Downloading the speech model… {pct}%", pct = pct)))
                     // `.cc-voice-bar`: 120×4, radius 2, `--sel` with an `--acc` fill.
                     .child(
                         div()
@@ -650,7 +655,7 @@ impl ChatView {
                             ),
                     )
                     .child(
-                        small("voice-hide-dl", "Close", Btn::Ghost, cx)
+                        small("voice-hide-dl", t!("Close"), Btn::Ghost, cx)
                             .on_click(cx.listener(|this, _, _, cx| this.voice_cancel(cx))),
                     )
             }
@@ -658,13 +663,15 @@ impl ChatView {
                 .child(lead(div()).text_color(theme.danger).child(e.clone()))
                 .when(mic_error(e), |d| {
                     d.child(
-                        small("voice-settings", "Settings", Btn::Ghost, cx).on_click(cx.listener(
-                            |_, _, _, cx| cx.emit(super::ChatViewEvent::OpenSettings("chat")),
-                        )),
+                        small("voice-settings", t!("Settings"), Btn::Ghost, cx).on_click(
+                            cx.listener(|_, _, _, cx| {
+                                cx.emit(super::ChatViewEvent::OpenSettings("chat"))
+                            }),
+                        ),
                     )
                 })
                 .child(
-                    small("voice-ok", "Dismiss", Btn::Ghost, cx)
+                    small("voice-ok", t!("Dismiss"), Btn::Ghost, cx)
                         .on_click(cx.listener(|this, _, _, cx| this.voice_cancel(cx))),
                 ),
             _ => return None,

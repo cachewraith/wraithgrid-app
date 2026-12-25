@@ -272,9 +272,13 @@ const QUIT_DESC: &str = if MAC {
     "Asks about running agents as closing the window does. A terminal keeps Ctrl+Q."
 };
 const SEND_WITH: &[&str] = if MAC {
-    &["Enter", "⌘Enter", "Enter, ⌘Enter past one line"]
+    &["Enter", "⌘Enter", mark!("Enter, ⌘Enter past one line")]
 } else {
-    &["Enter", "Ctrl+Enter", "Enter, Ctrl+Enter past one line"]
+    &[
+        "Enter",
+        "Ctrl+Enter",
+        mark!("Enter, Ctrl+Enter past one line"),
+    ]
 };
 
 const fn sec(title: Option<&'static str>, items: &'static [Item]) -> Section {
@@ -285,9 +289,9 @@ const fn sec(title: Option<&'static str>, items: &'static [Item]) -> Section {
 pub(crate) const PAGES: &[Page] = &[
     Page {
         id: PageId::Profile, group: "", label: "Profile", icon: PageIcon::User, cloud: true, view: false,
-        desc: "Your Wraithgrid sign-in on this computer.",
+        desc: mark!("Your Wraithgrid sign-in on this computer."),
         sections: &[sec(None, &[
-            hand("Profile", Hand::Profile, "photo name password plan sign out email devices computers"),
+            hand("Profile", Hand::Profile, mark!("photo name password plan sign out email devices computers")),
         ])],
     },
     Page {
@@ -302,7 +306,7 @@ pub(crate) const PAGES: &[Page] = &[
                 sw("startInTray", "Start in the tray", Some("The tray icon opens the window. Where there is no tray, the window opens.")),
             ]),
             sec(Some("While agents run"), &[
-                hand("When the window closes", Hand::Close, "quit keep agents running tray"),
+                hand("When the window closes", Hand::Close, mark!("quit keep agents running tray")),
                 sw("confirmCloseRunning", "Confirm before closing a running chat", None),
                 sw("keepAwake", "Keep the computer awake while agents work", Some("The screen may still turn off.")),
                 sw("inAppToasts", "Notes in the window", Some("A small note in the corner when another chat finishes, needs approval or nears its limit.")),
@@ -321,7 +325,7 @@ pub(crate) const PAGES: &[Page] = &[
                 pick("clock", "Clock", &["System", "12-hour", "24-hour"], Some("Every time shown.")),
             ]),
             sec(Some("Folders"), &[
-                hand("Default working directory", Hand::Folder, "folder cwd"),
+                hand("Default working directory", Hand::Folder, mark!("folder cwd")),
                 hand("Pinned folders", Hand::Pinned, ""),
             ]),
             sec(Some("Background activity"), &[
@@ -331,271 +335,271 @@ pub(crate) const PAGES: &[Page] = &[
     },
     Page {
         id: PageId::Appearance, group: "App", label: "Appearance", icon: PageIcon::Sun, cloud: false, view: false,
-        desc: "Color, size and motion.",
+        desc: mark!("Color, size and motion."),
         sections: &[
             sec(None, &[
-                hand("Theme", Hand::Theme, "color dark light import community customize os system"),
-                hand("Accent color", Hand::Accent, ""),
+                hand(mark!("Theme"), Hand::Theme, mark!("color dark light import community customize os system")),
+                hand(mark!("Accent color"), Hand::Accent, ""),
             ]),
-            sec(Some("Interface"), &[
-                hand("Interface size", Hand::Zoom, "zoom"),
-                pick("uiFont", "Interface font", &["From theme", "Geist", "System", "Inter", "IBM Plex Sans", "Noto Sans"], None),
-                pick("uiDensity", "Density", &["From theme", "Compact", "Comfortable", "Spacious"], None),
-                pick("uiCorners", "Corners", &["From theme", "Small", "Medium", "Large"], None),
-                pick("paneStyle", "Panes", &["One sheet", "Separate cards"], None),
-                pick("uiMotion", "Animations", &["From theme", "On", "Faster", "Off"], None),
-                pick("chatLayout", "Chat layout", &["From theme", "Centered lane", "Classic"], None),
-                hand("Contrast", Hand::Contrast, "muted faint lines text"),
-                sw("fontSmoothing", "Smooth text", Some("Off: the system draws text its own way.")),
-                sw("translucentMenus", "Translucent menus", Some("Can be slow on some graphics.")),
+            sec(Some(mark!("Interface")), &[
+                hand(mark!("Interface size"), Hand::Zoom, "zoom"),
+                pick("uiFont", mark!("Interface font"), &[mark!("From theme"), "Geist", "System", "Inter", "IBM Plex Sans", "Noto Sans"], None),
+                pick("uiDensity", mark!("Density"), &[mark!("From theme"), mark!("Compact"), mark!("Comfortable"), mark!("Spacious")], None),
+                pick("uiCorners", mark!("Corners"), &[mark!("From theme"), mark!("Small"), mark!("Medium"), mark!("Large")], None),
+                pick("paneStyle", mark!("Panes"), &[mark!("One sheet"), mark!("Separate cards")], None),
+                pick("uiMotion", mark!("Animations"), &[mark!("From theme"), mark!("On"), mark!("Faster"), mark!("Off")], None),
+                pick("chatLayout", mark!("Chat layout"), &[mark!("From theme"), mark!("Centered lane"), mark!("Classic")], None),
+                hand(mark!("Contrast"), Hand::Contrast, mark!("muted faint lines text")),
+                sw("fontSmoothing", mark!("Smooth text"), Some(mark!("Off: the system draws text its own way."))),
+                sw("translucentMenus", mark!("Translucent menus"), Some(mark!("Can be slow on some graphics."))),
             ]),
-            sec(Some("Chats"), &[
-                pick("chatWidth", "Chat width", &["Comfortable", "Wide", "Full width"], None),
-                pick("effortDisplay", "Effort in the message box", &["Name", "Bars"], Some("Bars as a narrow message box shows them.")),
-                pick("codeFont", "Code font", &["From theme", "JetBrains Mono", "System", "IBM Plex Mono", "Fira Code", "Cascadia Code"], Some("Code, commands and diffs.")),
-                pick("codeTextSize", "Code text size", &["From theme", "11 px", "12 px", "13 px", "14 px", "15 px"], Some("Code blocks, commands and diffs.")),
+            sec(Some(mark!("Chats")), &[
+                pick("chatWidth", mark!("Chat width"), &[mark!("Comfortable"), mark!("Wide"), mark!("Full width")], None),
+                pick("effortDisplay", mark!("Effort in the message box"), &[mark!("Name"), mark!("Bars")], Some(mark!("Bars as a narrow message box shows them."))),
+                pick("codeFont", mark!("Code font"), &[mark!("From theme"), "JetBrains Mono", "System", "IBM Plex Mono", "Fira Code", "Cascadia Code"], Some(mark!("Code, commands and diffs."))),
+                pick("codeTextSize", mark!("Code text size"), &[mark!("From theme"), "11 px", "12 px", "13 px", "14 px", "15 px"], Some(mark!("Code blocks, commands and diffs."))),
             ]),
-            sec(Some("Around the chats"), &[
-                sw("showUsageCard", "Usage in the status line", None),
-                sw("showChatCounts", "Chat counts on projects", None),
-                sw("statusLine", "Status line", Some("Limits, branch and running agents along the bottom.")),
+            sec(Some(mark!("Around the chats")), &[
+                sw("showUsageCard", mark!("Usage in the status line"), None),
+                sw("showChatCounts", mark!("Chat counts on projects"), None),
+                sw("statusLine", mark!("Status line"), Some(mark!("Limits, branch and running agents along the bottom."))),
             ]),
         ],
     },
     Page {
         id: PageId::Notifications, group: "App", label: "Notifications", icon: PageIcon::Bell, cloud: false, view: false,
-        desc: "When Wraithgrid may interrupt you.",
+        desc: mark!("When Wraithgrid may interrupt you."),
         sections: &[
-            sec(None, &[hand("Show notifications", Hand::Notify, "")]),
-            sec(Some("Notify me when"), &[
-                sw("notifyFinished", "A chat finishes", None).notify(),
-                sw("notifyApproval", "A chat needs approval", None).notify(),
-                sw("notifyLimit", "An account nears its limit", None).notify(),
-                sw("notifyLogin", "An account needs a login", None).notify(),
+            sec(None, &[hand(mark!("Show notifications"), Hand::Notify, "")]),
+            sec(Some(mark!("Notify me when")), &[
+                sw("notifyFinished", mark!("A chat finishes"), None).notify(),
+                sw("notifyApproval", mark!("A chat needs approval"), None).notify(),
+                sw("notifyLimit", mark!("An account nears its limit"), None).notify(),
+                sw("notifyLogin", mark!("An account needs a login"), None).notify(),
             ]),
-            sec(Some("Delivery"), &[
-                hand("Sound", Hand::Sound, "chime warm"),
-                hand("Volume", Hand::Volume, "sound loud quiet"),
-                sw("notifyBackgroundOnly", "Only when the window is in the background", Some("For the popups. The sound still plays for a chat that isn't in view.")).notify(),
-                hand("Quiet hours", Hand::Quiet, "night do not disturb"),
+            sec(Some(mark!("Delivery")), &[
+                hand(mark!("Sound"), Hand::Sound, mark!("chime warm")),
+                hand(mark!("Volume"), Hand::Volume, mark!("sound loud quiet")),
+                sw("notifyBackgroundOnly", mark!("Only when the window is in the background"), Some(mark!("For the popups. The sound still plays for a chat that isn't in view."))).notify(),
+                hand(mark!("Quiet hours"), Hand::Quiet, mark!("night do not disturb")),
             ]),
         ],
     },
     Page {
         id: PageId::Keyboard, group: "App", label: "Keyboard", icon: PageIcon::Keyboard, cloud: false, view: false,
-        desc: "The key of every command, and where it works.",
+        desc: mark!("The key of every command, and where it works."),
         sections: &[sec(None, &[
-            hand("Keyboard shortcuts", Hand::Keymap, "keys binding chord keymap focus F6 when terminal"),
+            hand(mark!("Keyboard shortcuts"), Hand::Keymap, mark!("keys binding chord keymap focus F6 when terminal")),
         ])],
     },
     Page {
-        id: PageId::Plugins, group: "App", label: "Plugins", icon: PageIcon::Plug, cloud: false, view: true,
-        desc: "Plugins add commands and panels to Wraithgrid.",
+        id: PageId::Plugins, group: "App", label: mark!("Plugins"), icon: PageIcon::Plug, cloud: false, view: true,
+        desc: mark!("Plugins add commands and panels to Wraithgrid."),
         sections: &[],
     },
     Page {
         id: PageId::Accounts, group: "Agents", label: "Accounts", icon: PageIcon::Users, cloud: false, view: true,
-        desc: "Agent CLI accounts on this computer.",
+        desc: mark!("Agent CLI accounts on this computer."),
         sections: &[],
     },
     Page {
         id: PageId::Chat, group: "Agents", label: "Chat", icon: PageIcon::Chat, cloud: false, view: false,
-        desc: "What new chats start with and how they read.",
+        desc: mark!("What new chats start with and how they read."),
         sections: &[
-            sec(Some("New chats"), &[
-                hand("Model", Hand::Model, ""),
-                hand("Effort", Hand::Effort, "thinking"),
-                hand("Mode", Hand::Mode, "permission approval plan"),
-                sw("projectMemory", "Use project memory in new chats", Some("Chats start with the notes saved for their folder on the project page. Kept on this computer; sent only to the chat's own CLI.")),
+            sec(Some(mark!("New chats")), &[
+                hand(mark!("Model"), Hand::Model, ""),
+                hand(mark!("Effort"), Hand::Effort, "thinking"),
+                hand(mark!("Mode"), Hand::Mode, mark!("permission approval plan")),
+                sw("projectMemory", mark!("Use project memory in new chats"), Some(mark!("Chats start with the notes saved for their folder on the project page. Kept on this computer; sent only to the chat's own CLI."))),
             ]),
-            sec(Some("Message box"), &[
-                pick("sendWith", "Send with", SEND_WITH, Some("The other one starts a new line.")),
-                pick("whileWorking", "Message sent while it works", &["Joins the turn", "Waits for the turn to end"], Some("claude and codex can take it into the turn. Others always wait.")),
-                pick("voiceLanguage", "Voice typing language", &["Detect", "English", "Khmer", "French", "German", "Spanish", "Japanese", "Chinese"], Some("A chosen one is faster and steadier than detecting it.")),
-                sw("slashSkills", "Skills in the / menu", Some("Off: Wraithgrid and built-in commands only. Typing $ still lists codex skills.")),
+            sec(Some(mark!("Message box")), &[
+                pick("sendWith", mark!("Send with"), SEND_WITH, Some(mark!("The other one starts a new line."))),
+                pick("whileWorking", mark!("Message sent while it works"), &[mark!("Joins the turn"), mark!("Waits for the turn to end")], Some(mark!("claude and codex can take it into the turn. Others always wait."))),
+                pick("voiceLanguage", mark!("Voice typing language"), &[mark!("Detect"), mark!("English"), mark!("Khmer"), mark!("French"), mark!("German"), mark!("Spanish"), mark!("Japanese"), mark!("Chinese")], Some(mark!("A chosen one is faster and steadier than detecting it."))),
+                sw("slashSkills", mark!("Skills in the / menu"), Some(mark!("Off: Wraithgrid and built-in commands only. Typing $ still lists codex skills."))),
             ]),
-            sec(Some("Conversation"), &[
-                pick("chatTextSize", "Text size", &["From theme", "13 px", "14 px", "15 px", "16 px", "17 px"], None),
-                pick("thinkingView", "Thinking", &["Collapsed", "Hidden", mark!("state", "Open")], None),
-                pick("toolView", "Tool calls", &["Collapsed", mark!("state", "Open")], None),
-                pick("chatToolCalls", "Tool calls shown", &["All", "Hide successful", "Zen", "Hide all"], Some("Zen keeps only the answers, questions, failures and the files changed. Hide all keeps a line per run.")),
-                sw("wrapCode", "Wrap long code lines", None),
-                sw("showTimes", "Show message times", Some("For messages from now on.")),
+            sec(Some(mark!("Conversation")), &[
+                pick("chatTextSize", mark!("Text size"), &[mark!("From theme"), "13 px", "14 px", "15 px", "16 px", "17 px"], None),
+                pick("thinkingView", mark!("Thinking"), &[mark!("Collapsed"), mark!("Hidden"), mark!("state", "Open")], None),
+                pick("toolView", mark!("Tool calls"), &[mark!("Collapsed"), mark!("state", "Open")], None),
+                pick("chatToolCalls", mark!("Tool calls shown"), &[mark!("All"), mark!("Hide successful"), mark!("Zen"), mark!("Hide all")], Some(mark!("Zen keeps only the answers, questions, failures and the files changed. Hide all keeps a line per run."))),
+                sw("wrapCode", mark!("Wrap long code lines"), None),
+                sw("showTimes", mark!("Show message times"), Some(mark!("For messages from now on."))),
             ]),
-            sec(Some("Accessibility"), &[
-                pick("announce", "Screen readers hear", &["The state", "The state and answers", "Everything"], Some("Working, done and approvals; then each answer's start; then each step.")),
-                sw("titleStatus", "Chat state in the window title", Some("Working or Approval, for the chat in focus.")),
+            sec(Some(mark!("Accessibility")), &[
+                pick("announce", mark!("Screen readers hear"), &[mark!("The state"), mark!("The state and answers"), mark!("Everything")], Some(mark!("Working, done and approvals; then each answer's start; then each step."))),
+                sw("titleStatus", mark!("Chat state in the window title"), Some(mark!("Working or Approval, for the chat in focus."))),
             ]),
-            sec(Some("Settle and snooze"), &[
-                hand("Snooze menu", Hand::Snooze, "snooze presets later remind"),
-                pick("autoSettleDays", "Settle idle chats", &["Never", "After a day", "After 3 days", "After a week", "After 2 weeks", "After 30 days"], Some("Chats with no turn for that long. Never pinned ones, or ones working or waiting for you.")),
+            sec(Some(mark!("Settle and snooze")), &[
+                hand(mark!("Snooze menu"), Hand::Snooze, mark!("snooze presets later remind")),
+                pick("autoSettleDays", mark!("Settle idle chats"), &[mark!("Never"), mark!("After a day"), mark!("After 3 days"), mark!("After a week"), mark!("After 2 weeks"), mark!("After 30 days")], Some(mark!("Chats with no turn for that long. Never pinned ones, or ones working or waiting for you."))),
             ]),
-            sec(Some("Voice and read aloud"), &[
-                sw("voiceTranslate", "Translate voice typing to English", Some("Speak any language; English goes into the box.")),
-                sw("voiceFillers", "Remove filler words", Some("Um, uh, erm and ah are left out of what goes into the box.")),
-                pick("voiceUnload", "Free the speech model when idle", &["Never", "After 2 minutes", "After 5 minutes", "After 15 minutes", "After an hour"], Some("Frees its memory. Loading it again takes a second or two.")),
-                pick("readSpeed", "Read aloud speed", &["0.8×", "Normal", "1.25×", "1.5×"], None),
-                hand("Read aloud voice", Hand::ReadVoice, "speech speak tts"),
+            sec(Some(mark!("Voice and read aloud")), &[
+                sw("voiceTranslate", mark!("Translate voice typing to English"), Some(mark!("Speak any language; English goes into the box."))),
+                sw("voiceFillers", mark!("Remove filler words"), Some(mark!("Um, uh, erm and ah are left out of what goes into the box."))),
+                pick("voiceUnload", mark!("Free the speech model when idle"), &[mark!("Never"), mark!("After 2 minutes"), mark!("After 5 minutes"), mark!("After 15 minutes"), mark!("After an hour")], Some(mark!("Frees its memory. Loading it again takes a second or two."))),
+                pick("readSpeed", mark!("Read aloud speed"), &["0.8×", mark!("Normal"), "1.25×", "1.5×"], None),
+                hand(mark!("Read aloud voice"), Hand::ReadVoice, mark!("speech speak tts")),
             ]),
         ],
     },
     Page {
         id: PageId::Limits, group: "Agents", label: "Usage and limits", icon: PageIcon::Gauge, cloud: false, view: false,
-        desc: "What happens when an account reaches its limit.",
+        desc: mark!("What happens when an account reaches its limit."),
         sections: &[
-            sec(None, &[hand("Limits and spend", Hand::UsageLink, "cost tokens usage")]),
-            sec(Some("At the limit"), &[
-                hand("Switch account", Hand::AutoSwitch, "auto"),
-                hand("Counts as reached at", Hand::SwitchAt, "percent threshold"),
-                pick("switchOrder", "Switch order", &["Order in Accounts", "Most room left"], None),
-                pick("atLimitNoAccount", "When no account has room", &["Stop", "Carry on at the reset", "Snooze until the reset"], Some("Carry on sends \"Continue.\" to a turn the limit cut off, once the limit resets while Wraithgrid is open.")),
-                pick("warnAt", "Warn me at", &["Off", "70%", "80%", "90%"], Some("One notification.")).notify(),
+            sec(None, &[hand(mark!("Limits and spend"), Hand::UsageLink, mark!("cost tokens usage"))]),
+            sec(Some(mark!("At the limit")), &[
+                hand(mark!("Switch account"), Hand::AutoSwitch, "auto"),
+                hand(mark!("Counts as reached at"), Hand::SwitchAt, mark!("percent threshold")),
+                pick("switchOrder", mark!("Switch order"), &[mark!("Order in Accounts"), mark!("Most room left")], None),
+                pick("atLimitNoAccount", mark!("When no account has room"), &[mark!("Stop"), mark!("Carry on at the reset"), mark!("Snooze until the reset")], Some(mark!("Carry on sends \"Continue.\" to a turn the limit cut off, once the limit resets while Wraithgrid is open."))),
+                pick("warnAt", mark!("Warn me at"), &[mark!("Off"), "70%", "80%", "90%"], Some(mark!("One notification."))).notify(),
             ]),
         ],
     },
     Page {
         id: PageId::Mcp, group: "Agents", label: "MCP servers", icon: PageIcon::Server, cloud: false, view: true,
-        desc: "Tools your agents can call.",
+        desc: mark!("Tools your agents can call."),
         sections: &[],
     },
     Page {
-        id: PageId::Mods, group: "Agents", label: "Claude mods", icon: PageIcon::Mods, cloud: false, view: true,
-        desc: "Mods change claude's own screen, in every claude account. claude calls them plugins.",
+        id: PageId::Mods, group: "Agents", label: mark!("Claude mods"), icon: PageIcon::Mods, cloud: false, view: true,
+        desc: mark!("Mods change claude's own screen, in every claude account. claude calls them plugins."),
         sections: &[],
     },
     Page {
         id: PageId::Clis, group: "Agents", label: "Agent CLIs", icon: PageIcon::Tool, cloud: false, view: false,
-        desc: "Where each CLI is found, and what accounts share.",
+        desc: mark!("Where each CLI is found, and what accounts share."),
         sections: &[
             sec(None, &[
-                hand("claude binary", Hand::ClaudeBinary, "path override"),
-                hand("Other agent CLIs", Hand::CliPaths, "codex gemini agy opencode cursor copilot qwen path"),
-                sw("cursorChat", "Open Cursor accounts as chats", Some("Off, they open in a terminal. Cursor's chat view is new and not yet tried with a real account.")),
-                hand("Extra arguments for chats", Hand::CliArgs, "flags options launch args claude codex agy qwen"),
-                hand("Shared instructions and skills", Hand::Shared, "CLAUDE.md AGENTS.md brain"),
+                hand(mark!("claude binary"), Hand::ClaudeBinary, mark!("path override")),
+                hand(mark!("Other agent CLIs"), Hand::CliPaths, "codex gemini agy opencode cursor copilot qwen path"),
+                sw("cursorChat", mark!("Open Cursor accounts as chats"), Some(mark!("Off, they open in a terminal. Cursor's chat view is new and not yet tried with a real account."))),
+                hand(mark!("Extra arguments for chats"), Hand::CliArgs, mark!("flags options launch args claude codex agy qwen")),
+                hand(mark!("Shared instructions and skills"), Hand::Shared, mark!("CLAUDE.md AGENTS.md brain")),
             ]),
-            sec(Some("Experimental"), &[
-                hand("Computer use", Hand::Computer, "desktop apps screen mouse keyboard control window x11 wayland"),
+            sec(Some(mark!("Experimental")), &[
+                hand(mark!("Computer use"), Hand::Computer, mark!("desktop apps screen mouse keyboard control window x11 wayland")),
             ]),
             sec(Some("MCP servers"), &[
-                pick("mcpAddTo", "Add a server to", &["Accounts you pick", "All accounts"], Some("What the Add MCP server dialog starts with.")),
-                step("mcpTimeout", "Wait for the server list", 5, Show::Seconds, Some("How long a CLI may take to list and check its MCP servers.")),
+                pick("mcpAddTo", mark!("Add a server to"), &[mark!("Accounts you pick"), mark!("All accounts")], Some(mark!("What the Add MCP server dialog starts with."))),
+                step("mcpTimeout", mark!("Wait for the server list"), 5, Show::Seconds, Some(mark!("How long a CLI may take to list and check its MCP servers."))),
             ]),
-            sec(Some("Claude mods"), &[
-                sw("modsAutoUpdate", "Update mods automatically", Some("Once a day, in the background. Running chats keep the version they started with.")),
+            sec(Some(mark!("Claude mods")), &[
+                sw("modsAutoUpdate", mark!("Update mods automatically"), Some(mark!("Once a day, in the background. Running chats keep the version they started with."))),
             ]),
         ],
     },
     Page {
         id: PageId::Terminal, group: "Workspace", label: "Terminal", icon: PageIcon::Terminal, cloud: false, view: false,
-        desc: "Colors, text and behavior of terminals.",
+        desc: mark!("Colors, text and behavior of terminals."),
         sections: &[
             sec(None, &[
-                hand("Terminal colors", Hand::Palette, "palette dracula nord solarized"),
-                hand("Terminal font", Hand::Font, "size mono"),
+                hand(mark!("Terminal colors"), Hand::Palette, mark!("palette dracula nord solarized")),
+                hand(mark!("Terminal font"), Hand::Font, mark!("size mono")),
             ]),
-            sec(Some("Text and cursor"), &[
-                step("termLineHeight", "Line height", 5, Show::Hundredths, None),
-                pick("termCursor", "Cursor", &["Block", "Bar", "Underline"], None),
-                sw("termBlink", "Blinking cursor", None),
+            sec(Some(mark!("Text and cursor")), &[
+                step("termLineHeight", mark!("Line height"), 5, Show::Hundredths, None),
+                pick("termCursor", mark!("Cursor"), &[mark!("Block"), mark!("Bar"), mark!("Underline")], None),
+                sw("termBlink", mark!("Blinking cursor"), None),
             ]),
-            sec(Some("Behavior"), &[
-                hand("Shell for plain panes", Hand::Shell, "bash zsh fish powershell"),
-                pick("termScrollback", "Scrollback", &["1,000 lines", "5,000 lines", "20,000 lines", "50,000 lines"], Some("For terminals opened from now on.")),
-                sw("termCopyOnSelect", "Copy on select", None),
-                pick("termBell", "Bell", &["Off", "Visual", "Sound"], None),
-                hand("Draw with the GPU", Hand::Gpu, "webgl"),
+            sec(Some(mark!("Behavior")), &[
+                hand(mark!("Shell for plain panes"), Hand::Shell, "bash zsh fish powershell"),
+                pick("termScrollback", mark!("Scrollback"), &["1,000 lines", "5,000 lines", "20,000 lines", "50,000 lines"], Some(mark!("For terminals opened from now on."))),
+                sw("termCopyOnSelect", mark!("Copy on select"), None),
+                pick("termBell", mark!("Bell"), &[mark!("Off"), mark!("Visual"), mark!("Sound")], None),
+                hand(mark!("Draw with the GPU"), Hand::Gpu, "webgl"),
             ]),
         ],
     },
     Page {
         id: PageId::Git, group: "Workspace", label: "Git and worktrees", icon: PageIcon::Branch, cloud: false, view: false,
-        desc: "Branches, worktree chats and the Changes panel.",
+        desc: mark!("Branches, worktree chats and the Changes panel."),
         sections: &[
-            sec(Some("Worktrees"), &[
-                hand("Branch name prefix", Hand::BranchPrefix, ""),
-                hand("Worktree folder", Hand::WorktreeFolder, "path location where"),
-                pick("worktreeOnDelete", "When the last chat on a worktree closes", &["Ask", "Keep the folder", "Remove the folder"], Some("The branch and its commits stay. Uncommitted work is never removed without asking.")),
-                pick("newChatWhere", "New chats start", &["In the project folder", "On a new branch"], Some("What \"Work on a new branch\" in New chat starts as.")),
-                sw("worktreeFromRemote", "Branch from the remote", Some("New branches start from origin's default branch, fetched first. Offline, from this folder's commit.")),
-                pick("worktreeSubmodules", "Submodules", &["Leave out", "Check out, nested ones too", "Check out, top level only"], Some("In new worktrees.")),
-                pick("worktreeCleanupDays", "Remove idle worktrees", &["Never", "After 7 days", "After 30 days", "After 90 days"], Some("Only ones Wraithgrid made, with every chat closed or settled, nothing uncommitted and no commit that is only there. The branch stays.")),
+            sec(Some(mark!("Worktrees")), &[
+                hand(mark!("Branch name prefix"), Hand::BranchPrefix, ""),
+                hand(mark!("Worktree folder"), Hand::WorktreeFolder, mark!("path location where")),
+                pick("worktreeOnDelete", mark!("When the last chat on a worktree closes"), &[mark!("Ask"), mark!("Keep the folder"), mark!("Remove the folder")], Some(mark!("The branch and its commits stay. Uncommitted work is never removed without asking."))),
+                pick("newChatWhere", mark!("New chats start"), &[mark!("In the project folder"), mark!("On a new branch")], Some(mark!("What \"Work on a new branch\" in New chat starts as."))),
+                sw("worktreeFromRemote", mark!("Branch from the remote"), Some(mark!("New branches start from origin's default branch, fetched first. Offline, from this folder's commit."))),
+                pick("worktreeSubmodules", mark!("Submodules"), &[mark!("Leave out"), mark!("Check out, nested ones too"), mark!("Check out, top level only")], Some(mark!("In new worktrees."))),
+                pick("worktreeCleanupDays", mark!("Remove idle worktrees"), &[mark!("Never"), mark!("After 7 days"), mark!("After 30 days"), mark!("After 90 days")], Some(mark!("Only ones Wraithgrid made, with every chat closed or settled, nothing uncommitted and no commit that is only there. The branch stays."))),
             ]),
-            sec(Some("Changes panel"), &[
-                pick("diffLayout", "Diff layout", &["Unified", "Split"], None),
-                pick("diffColors", "Diff colors", &["Green and red", "Blue and orange"], Some("Blue and orange stay apart for red–green color blindness.")),
-                sw("diffCollapsed", "Files start collapsed", None),
-                sw("openChangesAfterTurn", "Open after a turn that edits files", Some("Shows the chat's Last turn, for the chat you are in.")),
-                sw("diffIgnoreWhitespace", "Ignore whitespace changes", None),
-                sw("confirmPush", "Confirm before push", None),
+            sec(Some(mark!("Changes panel")), &[
+                pick("diffLayout", mark!("Diff layout"), &[mark!("Unified"), mark!("Split")], None),
+                pick("diffColors", mark!("Diff colors"), &[mark!("Green and red"), mark!("Blue and orange")], Some(mark!("Blue and orange stay apart for red–green color blindness."))),
+                sw("diffCollapsed", mark!("Files start collapsed"), None),
+                sw("openChangesAfterTurn", mark!("Open after a turn that edits files"), Some(mark!("Shows the chat's Last turn, for the chat you are in."))),
+                sw("diffIgnoreWhitespace", mark!("Ignore whitespace changes"), None),
+                sw("confirmPush", mark!("Confirm before push"), None),
             ]),
-            sec(Some("Drafts by an agent"), &[
-                hand("Written by", Hand::DraftAccount, "commit message pull request agent write draft account"),
-                hand("Draft model", Hand::DraftModel, "commit message pull request agent write"),
-                hand("Style note", Hand::DraftStyle, "commit message pull request conventional commits language"),
+            sec(Some(mark!("Drafts by an agent")), &[
+                hand(mark!("Written by"), Hand::DraftAccount, mark!("commit message pull request agent write draft account")),
+                hand(mark!("Draft model"), Hand::DraftModel, mark!("commit message pull request agent write")),
+                hand(mark!("Style note"), Hand::DraftStyle, mark!("commit message pull request conventional commits language")),
             ]),
         ],
     },
     Page {
         id: PageId::Web, group: "Connections", label: "Web access", icon: PageIcon::Globe, cloud: true, view: false,
-        desc: "Use this computer's projects from a browser.",
+        desc: mark!("Use this computer's projects from a browser."),
         sections: &[sec(None, &[
-            hand("Web access", Hand::Web, "browser pair relay remote phone"),
-            pick("unpairIdleDays", "Unpair browsers not seen for", &["Never", "30 days", "90 days"], Some("Counted from when this computer last saw the browser.")),
+            hand("Web access", Hand::Web, mark!("browser pair relay remote phone")),
+            pick("unpairIdleDays", mark!("Unpair browsers not seen for"), &[mark!("Never"), "30 days", "90 days"], Some(mark!("Counted from when this computer last saw the browser."))),
         ])],
     },
     Page {
         id: PageId::Integrations, group: "Connections", label: "Integrations", icon: PageIcon::List, cloud: false, view: false,
-        desc: "Issue trackers for the Tasks list in the Changes panel.",
+        desc: mark!("Issue trackers for the Tasks list in the Changes panel."),
         sections: &[sec(None, &[
-            hand("Issue trackers", Hand::Integrations, "linear jira atlassian issues tasks tickets token api key"),
+            hand(mark!("Issue trackers"), Hand::Integrations, mark!("linear jira atlassian issues tasks tickets token api key")),
         ])],
     },
     Page {
         id: PageId::Bots, group: "Connections", label: "Bots", icon: PageIcon::Chat, cloud: false, view: false,
-        desc: "Reach your agents from Telegram or Slack.",
+        desc: mark!("Reach your agents from Telegram or Slack."),
         sections: &[sec(None, &[
-            hand("Messengers", Hand::Bots, "telegram slack bot token messenger phone message allow list"),
+            hand(mark!("Messengers"), Hand::Bots, mark!("telegram slack bot token messenger phone message allow list")),
         ])],
     },
     Page {
         id: PageId::Machines, group: "Connections", label: "Machines and CLI", icon: PageIcon::Monitor, cloud: false, view: false,
-        desc: "Other computers over SSH, and the wraithgrid command.",
+        desc: mark!("Other computers over SSH, and the wraithgrid command."),
         sections: &[sec(None, &[
-            hand("Machines", Hand::Machines, "ssh remote"),
-            hand("Command line", Hand::Cli, "wraithgrid command"),
+            hand(mark!("Machines"), Hand::Machines, mark!("ssh remote")),
+            hand(mark!("Command line"), Hand::Cli, mark!("wraithgrid command")),
         ])],
     },
     Page {
         id: PageId::Data, group: "System", label: "Data and storage", icon: PageIcon::Data, cloud: false, view: false,
-        desc: "Where settings live, a copy of them, what is kept and what is sent.",
+        desc: mark!("Where settings live, a copy of them, what is kept and what is sent."),
         sections: &[
             sec(None, &[
-                hand("Settings file", Hand::Location, "config.json path"),
-                hand("Export settings", Hand::Export, "back up backup"),
-                hand("Import settings", Hand::Import, "restore backup"),
-                hand("Reset all settings", Hand::Reset, "defaults"),
+                hand(mark!("Settings file"), Hand::Location, mark!("config.json path")),
+                hand(mark!("Export settings"), Hand::Export, mark!("back up backup")),
+                hand(mark!("Import settings"), Hand::Import, mark!("restore backup")),
+                hand(mark!("Reset all settings"), Hand::Reset, "defaults"),
             ]),
-            sec(Some("Kept on this computer"), &[
-                pick("usageKeepDays", "Keep usage for", &["Always", "30 days", "90 days", "One year"], None),
-                pick("checkpointKeepDays", "Keep rewind checkpoints for", &["Always", "7 days", "30 days"], Some("The newest 50 of each chat at most. Older messages can no longer rewind files.")),
+            sec(Some(mark!("Kept on this computer")), &[
+                pick("usageKeepDays", mark!("Keep usage for"), &[mark!("Always"), "30 days", "90 days", mark!("One year")], None),
+                pick("checkpointKeepDays", mark!("Keep rewind checkpoints for"), &[mark!("Always"), "7 days", "30 days"], Some(mark!("The newest 50 of each chat at most. Older messages can no longer rewind files."))),
             ]),
-            sec(Some("Sent to Wraithgrid"), &[
-                sw("shareUsageStats", "Share usage statistics", Some("Sends hours used and feature counts to Wraithgrid. Never prompts, code, file paths or terminal output.")),
+            sec(Some(mark!("Sent to Wraithgrid")), &[
+                sw("shareUsageStats", mark!("Share usage statistics"), Some(mark!("Sends hours used and feature counts to Wraithgrid. Never prompts, code, file paths or terminal output."))),
             ]),
         ],
     },
     Page {
         id: PageId::About, group: "System", label: "Updates and about", icon: PageIcon::Info, cloud: false, view: false,
-        desc: "Versions, and how to reach us.",
+        desc: mark!("Versions, and how to reach us."),
         sections: &[sec(None, &[
-            hand("Updates", Hand::Updates, "version release"),
-            pick("channel", "Update channel", &["Stable", "Beta"], Some("Beta also offers versions still being tried out.")),
-            sw("backgroundDownload", "Download updates in the background", Some("Installed when you restart.")),
-            pick("updateAlerts", "Update alerts", &["Bar and notification", "Bar only", "Off"], Some("When a new version or a note from Wraithgrid arrives while the app is open. Off leaves the status bar item only.")),
-            hand("Send feedback", Hand::Feedback, "bug idea report attach"),
-            hand("System details", Hand::SystemDetails, "report problem copy"),
-            hand("What's new", Hand::WhatsNew, "release notes changelog"),
+            hand(mark!("Updates"), Hand::Updates, mark!("version release")),
+            pick("channel", mark!("Update channel"), &[mark!("Stable"), "Beta"], Some(mark!("Beta also offers versions still being tried out."))),
+            sw("backgroundDownload", mark!("Download updates in the background"), Some(mark!("Installed when you restart."))),
+            pick("updateAlerts", mark!("Update alerts"), &[mark!("Bar and notification"), mark!("Bar only"), mark!("Off")], Some(mark!("When a new version or a note from Wraithgrid arrives while the app is open. Off leaves the status bar item only."))),
+            hand(mark!("Send feedback"), Hand::Feedback, mark!("bug idea report attach")),
+            hand(mark!("System details"), Hand::SystemDetails, mark!("report problem copy")),
+            hand(mark!("What's new"), Hand::WhatsNew, mark!("release notes changelog")),
         ])],
     },
 ];

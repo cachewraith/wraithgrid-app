@@ -12,6 +12,7 @@ use crate::tokens::cpx;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use wraithgrid_i18n::{mark, t, tn, tr};
 
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::ActiveTheme as _;
@@ -65,14 +66,14 @@ impl RunState {
 
     pub fn word(self) -> &'static str {
         match self {
-            RunState::Approval => "Needs you",
-            RunState::Login => "Waiting for sign-in",
-            RunState::Working => "Working",
-            RunState::Idle => "Idle",
-            RunState::Command => "Running a command",
-            RunState::Prompt => "At the prompt",
-            RunState::Running => "Running",
-            RunState::Starting => "Starting",
+            RunState::Approval => t!("Needs you"),
+            RunState::Login => t!("Waiting for sign-in"),
+            RunState::Working => t!("Working"),
+            RunState::Idle => t!("Idle"),
+            RunState::Command => t!("Running a command"),
+            RunState::Prompt => t!("At the prompt"),
+            RunState::Running => t!("Running"),
+            RunState::Starting => t!("Starting"),
         }
     }
 
@@ -276,10 +277,10 @@ pub fn running_groups(input: &RunningInput) -> RunGroups {
                 open_id: None,
                 open_drawer: false,
                 pane_id: found.map(|_| owner.to_string()),
-                title: found.map_or("Side chat".into(), |(p, _)| {
-                    format!("Side chat in “{}”", p.title)
+                title: found.map_or(t!("Side chat").into(), |(p, _)| {
+                    t!("Side chat in “{title}”", title = p.title)
                 }),
-                what: "Side chat",
+                what: t!("Side chat"),
                 note: String::new(),
                 place,
                 cli: found.and_then(|(p, _)| cli_of(p)),
@@ -309,10 +310,10 @@ pub fn running_groups(input: &RunningInput) -> RunGroups {
             open_id: shown.then(|| chat.pane_id.clone()),
             open_drawer: false,
             pane_id: found.map(|_| chat.pane_id.clone()),
-            title: found.map_or("A closed chat".into(), |(p, _)| p.title.clone()),
-            what: "Chat",
+            title: found.map_or(t!("A closed chat").into(), |(p, _)| p.title.clone()),
+            what: t!("Chat"),
             note: if found.is_some() && !shown {
-                "Not shown: its pane is a terminal now".into()
+                t!("Not shown: its pane is a terminal now").into()
             } else {
                 String::new()
             },
@@ -357,7 +358,7 @@ pub fn running_groups(input: &RunningInput) -> RunGroups {
         };
         let action = !drawer
             && found.is_some_and(|(p, w)| p.shell && w.actions.iter().any(|a| a.name == p.title));
-        let chat_title = found.map_or("a closed chat".to_string(), |(p, _)| p.title.clone());
+        let chat_title = found.map_or(t!("a closed chat").to_string(), |(p, _)| p.title.clone());
         g.terminals.push(RunRow {
             kind: RunKind::Terminal,
             shape: if drawer {
@@ -372,31 +373,35 @@ pub fn running_groups(input: &RunningInput) -> RunGroups {
             open_drawer: shown && drawer,
             pane_id: found.map(|_| owner.to_string()),
             title: if drawer {
-                format!("Terminal in “{chat_title}”")
+                t!("Terminal in “{chat_title}”", chat_title = chat_title)
             } else {
-                found.map_or("A closed terminal".into(), |(p, _)| p.title.clone())
-                    + if action { " (project action)" } else { "" }
+                found.map_or(t!("A closed terminal").into(), |(p, _)| p.title.clone())
+                    + &if action {
+                        format!(" {}", t!("(project action)"))
+                    } else {
+                        String::new()
+                    }
             },
             what: if drawer {
-                "Terminal in a chat"
+                t!("Terminal in a chat")
             } else if agent {
-                "Agent CLI in a terminal"
+                t!("Agent CLI in a terminal")
             } else if action {
-                "Terminal (project action)"
+                t!("Terminal (project action)")
             } else {
-                "Terminal"
+                t!("Terminal")
             },
             note: if agent {
                 if shown {
-                    "Agent CLI in a terminal".into()
+                    t!("Agent CLI in a terminal").into()
                 } else {
-                    "Agent CLI in a terminal, in no pane: its pane is a chat now".into()
+                    t!("Agent CLI in a terminal, in no pane: its pane is a chat now").into()
                 }
             } else if found.is_some() && !shown {
                 if drawer {
-                    "Not shown: its pane is no chat now".into()
+                    t!("Not shown: its pane is no chat now").into()
                 } else {
-                    "Not shown in its pane".into()
+                    t!("Not shown in its pane").into()
                 }
             } else {
                 String::new()
@@ -433,8 +438,8 @@ pub fn running_groups(input: &RunningInput) -> RunGroups {
             open_id: shown.then(|| s.pane_id.clone()),
             open_drawer: false,
             pane_id: found.map(|_| s.pane_id.clone()),
-            title: found.map_or("Preview".into(), |(p, _)| p.title.clone()),
-            what: "Dev server",
+            title: found.map_or(t!("Preview").into(), |(p, _)| p.title.clone()),
+            what: t!("Dev server"),
             note: String::new(),
             place: found.map_or(String::new(), |(_, w)| w.name.clone()),
             cli: None,
@@ -460,9 +465,9 @@ pub fn running_groups(input: &RunningInput) -> RunGroups {
 pub fn open_label(r: &RunRow) -> Option<String> {
     r.open_id.as_ref()?;
     Some(if r.place.is_empty() {
-        "Open in its project".into()
+        t!("Open in its project").into()
     } else {
-        format!("Open in “{}”", r.place)
+        t!("Open in “{place}”", place = r.place)
     })
 }
 
@@ -473,33 +478,29 @@ pub fn unshown_text(r: &RunRow) -> &'static str {
     }
     if r.pane_id.is_none() {
         return match (r.kind, r.shape) {
-            (RunKind::Server, _) => "Its preview pane was closed.",
+            (RunKind::Server, _) => t!("Its preview pane was closed."),
             (RunKind::Terminal, s) if s != RunShape::Drawer => {
-                "Its terminal was closed; the process still runs."
+                t!("Its terminal was closed; the process still runs.")
             }
-            _ => "Its chat was closed; the process still runs.",
+            _ => t!("Its chat was closed; the process still runs."),
         };
     }
     match r.shape {
         RunShape::Agent => {
-            "Its pane shows as a chat now, so no pane shows this terminal. It is left over: stop it unless you need it."
+            t!("Its pane shows as a chat now, so no pane shows this terminal. It is left over: stop it unless you need it.")
         }
-        RunShape::Side => "The side chat isn’t open in its chat any more.",
-        RunShape::Chat => "Its pane shows a terminal now, so no pane shows this chat.",
-        RunShape::Drawer => "Its pane isn’t a chat any more, so the drawer isn’t shown.",
-        _ => "No pane shows it.",
+        RunShape::Side => t!("The side chat isn’t open in its chat any more."),
+        RunShape::Chat => t!("Its pane shows a terminal now, so no pane shows this chat."),
+        RunShape::Drawer => t!("Its pane isn’t a chat any more, so the drawer isn’t shown."),
+        _ => t!("No pane shows it."),
     }
-}
-
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 fn join_and(parts: &[String]) -> String {
     match parts {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => t!("{list} and {last}", list = rest.join(", "), last = last),
     }
 }
 
@@ -510,13 +511,12 @@ pub fn count_text(rows: &[RunRow]) -> String {
     let terms = n(&|k| k == RunKind::Terminal);
     let servers = n(&|k| k == RunKind::Server);
     let parts: Vec<String> = [
-        (chats, "chat", "chats"),
-        (terms, "terminal", "terminals"),
-        (servers, "dev server", "dev servers"),
+        (chats > 0).then(|| tn!(chats, "{n} chat", "{n} chats")),
+        (terms > 0).then(|| tn!(terms, "{n} terminal", "{n} terminals")),
+        (servers > 0).then(|| tn!(servers, "{n} dev server", "{n} dev servers")),
     ]
     .into_iter()
-    .filter(|(n, _, _)| *n > 0)
-    .map(|(n, one, many)| plural(n, one, many))
+    .flatten()
     .collect();
     join_and(&parts)
 }
@@ -525,15 +525,9 @@ pub fn count_text(rows: &[RunRow]) -> String {
 pub fn stop_many_text(rows: &[RunRow]) -> (String, String) {
     let working = rows.iter().any(|r| r.confirm);
     (
-        format!("Stop {}?", count_text(rows)),
-        format!(
-            "{}This can’t be undone; chats stay in the sidebar and start again on their next message.",
-            if working {
-                "Working turns and running commands are cancelled. "
-            } else {
-                ""
-            }
-        ),
+        t!("Stop {rows}?", rows = count_text(rows)),
+        t!("{working}This can’t be undone; chats stay in the sidebar and start again on their next message.", working = if working {
+                format!("{} ", t!("Working turns and running commands are cancelled.")) } else { String::new() }),
     )
 }
 
@@ -543,11 +537,11 @@ pub fn stop_one_text(r: &RunRow) -> Option<(String, String)> {
         return None;
     }
     let body = if r.kind == RunKind::Terminal && r.cli.is_none() {
-        "The command running in it is ended. This can’t be undone."
+        t!("The command running in it is ended. This can’t be undone.")
     } else {
-        "The current turn is cancelled. This can’t be undone."
+        t!("The current turn is cancelled. This can’t be undone.")
     };
-    Some((format!("Stop {}?", r.title), body.into()))
+    Some((t!("Stop {title}?", title = r.title), body.into()))
 }
 
 /// "since 12:04" today, "since 6 Dec" before; '' when unknown.
@@ -565,9 +559,9 @@ where
         return String::new();
     };
     if a.date_naive() == b.date_naive() {
-        format!("since {}", a.format("%H:%M"))
+        t!("since {when}", when = a.format("%H:%M"))
     } else {
-        format!("since {}", a.format("%-d %b"))
+        t!("since {when}", when = wraithgrid_i18n::day(&a))
     }
 }
 
@@ -820,8 +814,8 @@ impl RunningView {
 
     fn stop(&mut self, rows: Vec<RunRow>, cx: &mut Context<Self>) {
         self.said = match rows.as_slice() {
-            [one] => format!("Stopped {}", one.title),
-            many => format!("Stopped {}", many.len()),
+            [one] => t!("Stopped {title}", title = one.title),
+            many => t!("Stopped {many}", many = many.len()),
         };
         cx.emit(RunningEvent::Stop(rows));
         cx.notify();
@@ -835,8 +829,8 @@ impl RunningView {
                     rows: vec![row],
                     title,
                     body,
-                    confirm: "Stop",
-                    cancel: "Keep running",
+                    confirm: t!("Stop"),
+                    cancel: t!("Keep running"),
                 });
                 cx.notify();
             }
@@ -1022,7 +1016,7 @@ impl RunningView {
             .child(
                 btn(
                     SharedString::from(format!("run-stop-{}", r.key())),
-                    "Stop",
+                    t!("Stop"),
                     Btn::Plain,
                     true,
                     true,
@@ -1050,7 +1044,7 @@ impl RunningView {
         let since = since_label(&chrono::Local, row.since, now);
         let sub = [
             if row.place.is_empty() {
-                "In no project"
+                t!("In no project")
             } else {
                 row.place.as_str()
             },
@@ -1137,7 +1131,7 @@ impl RunningView {
                                         .text_size(z(12.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(p.fa)
-                                        .child("You"),
+                                        .child(t!("You")),
                                 )
                                 .child(div().text_color(p.tx).line_clamp(6).child(text.clone()))
                                 .into_any_element(),
@@ -1187,7 +1181,7 @@ impl RunningView {
                                             div()
                                                 .flex_none()
                                                 .text_color(p.warn)
-                                                .child("Needs approval"),
+                                                .child(t!("Needs approval")),
                                         )
                                     })
                                     .children(ended.map(|w| div().flex_none().child(w)))
@@ -1199,12 +1193,9 @@ impl RunningView {
                                 .gap(z(6.))
                                 .text_size(z(13.))
                                 .text_color(if *waiting { p.warn } else { p.fa })
-                                .child(format!(
-                                    "Asks {n} {}",
-                                    if *n == 1 { "question" } else { "questions" }
-                                ))
+                                .child(tn!(*n, "Asks {n} question", "Asks {n} questions"))
                                 .when(*waiting, |d| {
-                                    d.child(div().flex_none().child("waiting for you"))
+                                    d.child(div().flex_none().child(t!("waiting for you")))
                                 })
                                 .into_any_element(),
                             PeekLine::Note { text, error } => div()
@@ -1218,13 +1209,18 @@ impl RunningView {
                     vec![
                         meta(
                             div()
-                                .child(format!(
-                                    "Model: {}",
-                                    model.as_deref().unwrap_or("the account’s default")
+                                .child(t!(
+                                    "Model: {model}",
+                                    model = model.as_deref().unwrap_or(t!("the account’s default"))
                                 ))
                                 .into_any_element(),
-                            (*total > lines.len())
-                                .then(|| format!("Last {} of {}", lines.len(), total)),
+                            (*total > lines.len()).then(|| {
+                                t!(
+                                    "Last {lines} of {total}",
+                                    lines = lines.len(),
+                                    total = total
+                                )
+                            }),
                         )
                         .into_any_element(),
                         div()
@@ -1240,7 +1236,7 @@ impl RunningView {
                             .gap(z(10.))
                             .text_size(z(13.))
                             .when(empty, |d| {
-                                d.child(div().text_color(p.fa).child("Nothing said yet."))
+                                d.child(div().text_color(p.fa).child(t!("Nothing said yet.")))
                             })
                             .children(items)
                             .into_any_element(),
@@ -1259,27 +1255,30 @@ impl RunningView {
                             .text_size(z(13.))
                             .text_color(p.tx)
                             .child(div().mt(cpx(2.)).child(icon(WARN, 14., p.warn)))
-                            .child(div().flex_1().min_w(px(0.)).child(format!(
-                                "Needs you: {w}{}",
-                                if row.open_id.is_some() {
-                                    " Answer it in its project."
+                            .child(div().flex_1().min_w(px(0.)).child(t!(
+                                "Needs you: {w}{open_id}",
+                                w = w,
+                                open_id = if row.open_id.is_some() {
+                                    format!(" {}", t!("Answer it in its project."))
                                 } else {
-                                    ""
+                                    String::new()
                                 }
                             )))
                             .into_any_element()
                     }))
                     .chain(std::iter::once(
-                        foot("Read-only. Viewing doesn’t start or resume it.".into())
+                        foot(t!("Read-only. Viewing doesn’t start or resume it.").into())
                             .into_any_element(),
                     ))
                     .collect()
                 }
                 Peek::Screen(screen) => {
                     let (text, miss) = match screen {
-                        None => ("Reading its screen…".to_string(), true),
+                        None => (t!("Reading its screen…").to_string(), true),
                         Some(Err(e)) => (e.clone(), true),
-                        Some(Ok(t)) if t.trim().is_empty() => ("(an empty screen)".into(), true),
+                        Some(Ok(t)) if t.trim().is_empty() => {
+                            (t!("(an empty screen)").into(), true)
+                        }
                         Some(Ok(t)) => (t.trim_end().to_string(), false),
                     };
                     vec![
@@ -1307,12 +1306,12 @@ impl RunningView {
                                     ),
                             )
                             .into_any_element(),
-                        foot(format!(
-                            "A read-only copy of its screen, read again every second.{}",
-                            if row.open_id.is_some() {
-                                " Live view and typing in its project."
+                        foot(t!(
+                            "A read-only copy of its screen, read again every second.{open_id}",
+                            open_id = if row.open_id.is_some() {
+                                format!(" {}", t!("Live view and typing in its project."))
                             } else {
-                                ""
+                                String::new()
                             }
                         ))
                         .into_any_element(),
@@ -1334,7 +1333,7 @@ impl RunningView {
                                     .on_click(move |_, _, cx| cx.open_url(&u2))
                                     .into_any_element()
                             }
-                            None => div().child("No address yet").into_any_element(),
+                            None => div().child(t!("No address yet")).into_any_element(),
                         },
                         None,
                     )
@@ -1351,7 +1350,7 @@ impl RunningView {
                         .text_size(z(12.))
                         .line_height(relative(1.35))
                         .text_color(p.mu)
-                        .when(log.is_empty(), |d| d.child("No output yet."))
+                        .when(log.is_empty(), |d| d.child(t!("No output yet.")))
                         .children(log.iter().map(|l| div().child(l.clone())))
                         .into_any_element(),
                 ],
@@ -1406,12 +1405,16 @@ impl RunningView {
                                 .pt(cpx(2.))
                                 .text_size(z(13.))
                                 .text_color(word_color)
-                                .child(if live { row.state.word() } else { "Stopped" }),
+                                .child(if live {
+                                    row.state.word()
+                                } else {
+                                    t!("Stopped")
+                                }),
                         )
                         .child(
                             div()
                                 .id("rp-close")
-                                .a11y_button("Close the viewer")
+                                .a11y_button(t!("Close the viewer"))
                                 .size(z(26.))
                                 .flex_none()
                                 .flex()
@@ -1425,13 +1428,13 @@ impl RunningView {
                                     crate::tokens::r2(),
                                 ))
                                 .tooltip(|window, cx| {
-                                    crate::tooltip::tip("Close (Esc)").build(window, cx)
+                                    crate::tooltip::tip(t!("Close (Esc)")).build(window, cx)
                                 })
                                 .child(icon(CLOSE, 14., p.mu))
                                 .on_click(cx.listener(|this, _, _, cx| this.pick(None, cx))),
                         ),
                 )
-                .when(!live, |d| d.child(note("Not running any more.".into())))
+                .when(!live, |d| d.child(note(t!("Not running any more.").into())))
                 .when(live, |d| {
                     d.child(
                         div()
@@ -1449,9 +1452,13 @@ impl RunningView {
                                     }),
                                 ))
                             })
-                            .child(btn("rp-stop", "Stop", Btn::Plain, true, true, p).on_click(
-                                cx.listener(move |this, _, _, cx| this.stop_one(stop.clone(), cx)),
-                            )),
+                            .child(
+                                btn("rp-stop", t!("Stop"), Btn::Plain, true, true, p).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.stop_one(stop.clone(), cx)
+                                    }),
+                                ),
+                            ),
                     )
                     .when(!unshown.is_empty(), |d| d.child(note(unshown.into())))
                     .child(
@@ -1577,10 +1584,10 @@ impl RunningView {
 }
 
 const SECTIONS: [(&str, &str); 4] = [
-    ("chats", "Chats"),
-    ("side", "Side chats"),
-    ("terminals", "Terminals"),
-    ("servers", "Dev servers"),
+    ("chats", mark!("Chats")),
+    ("side", mark!("Side chats")),
+    ("terminals", mark!("Terminals")),
+    ("servers", mark!("Dev servers")),
 ];
 
 impl Render for RunningView {
@@ -1643,9 +1650,9 @@ impl Render for RunningView {
                 div()
                     .id(SharedString::from(format!("run-sec-{key}")))
                     .role(Role::Group)
-                    .aria_label(*title)
+                    .aria_label(tr(title))
                     .when(!sections.is_empty(), |d| d.mt(z(crate::page::PAGE_GAP)))
-                    .child(crate::page::counted_head(*title, list.len(), cx))
+                    .child(crate::page::counted_head(tr(title), list.len(), cx))
                     .child(div().flex().flex_col().children(items))
                     .into_any_element(),
             );
@@ -1687,7 +1694,7 @@ impl Render for RunningView {
                                             .line_height(relative(1.3))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.tx)
-                                            .child("Running"),
+                                            .child(t!("Running")),
                                     )
                                     .child(
                                         div()
@@ -1696,7 +1703,7 @@ impl Render for RunningView {
                                             .line_height(relative(1.5))
                                             .text_color(p.fa)
                                             .child(
-                                                "Chats, terminals and dev servers Wraithgrid keeps running in the background.",
+                                                t!("Chats, terminals and dev servers Wraithgrid keeps running in the background."),
                                             ),
                                     ),
                             )
@@ -1707,15 +1714,15 @@ impl Render for RunningView {
                                     .gap(z(8.))
                                     .child({
                                         let label = if idle.is_empty() {
-                                            "Stop idle".to_string()
+                                            t!("Stop idle").to_string()
                                         } else {
-                                            format!("Stop idle ({})", idle.len())
+                                            t!("Stop idle ({idle})", idle = idle.len())
                                         };
                                         let enabled = !idle.is_empty();
                                         btn("run-stop-idle", label, Btn::Plain, false, enabled, p)
                                             .tooltip(|window, cx| {
                                                 crate::tooltip::tip(
-                                                    "Idle chats and shells at their prompt",
+                                                    t!("Idle chats and shells at their prompt"),
                                                 )
                                                 .build(window, cx)
                                             })
@@ -1727,7 +1734,7 @@ impl Render for RunningView {
                                     })
                                     .child({
                                         let enabled = !all.is_empty();
-                                        btn("run-stop-all", "Stop all…", Btn::Danger, false, enabled, p)
+                                        btn("run-stop-all", t!("Stop all…"), Btn::Danger, false, enabled, p)
                                             .when(enabled, |d| {
                                                 d.on_click(cx.listener(move |this, _, _, cx| {
                                                     let (title, body) = stop_many_text(&all);
@@ -1735,8 +1742,8 @@ impl Render for RunningView {
                                                         rows: all.clone(),
                                                         title,
                                                         body,
-                                                        confirm: "Stop all",
-                                                        cancel: "Cancel",
+                                                        confirm: t!("Stop all"),
+                                                        cancel: t!("Cancel"),
                                                     });
                                                     cx.notify();
                                                 }))
@@ -1751,7 +1758,7 @@ impl Render for RunningView {
                                 .mt(z(8.))
                                 .text_size(z(14.))
                                 .text_color(p.mu)
-                                .child("Nothing is running in the background."),
+                                .child(t!("Nothing is running in the background.")),
                         )
                     })
                     .children(sections),

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
+use wraithgrid_i18n::tn;
 
 use serde::{Deserialize, Serialize};
 use wraithgrid_chat::ChatItem;
@@ -201,7 +202,7 @@ pub fn cleanup_rows(
 
 /// `1 file`, `3 files`.
 pub fn files_word(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "file" } else { "files" })
+    tn!(n, "{n} file", "{n} files")
 }
 
 /// Files, lines added and removed (`diffTotals`; binary files count as files only).

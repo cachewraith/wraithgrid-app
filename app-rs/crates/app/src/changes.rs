@@ -33,6 +33,7 @@ use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tr};
 
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -131,11 +132,11 @@ pub enum Tab {
 /// The tool panel's tabs (`shell/tool_panel.rs` draws them): what each says, in whole for a
 /// tooltip, and its icon where there is no room for words.
 pub const TABS: [(Tab, &str, &str, &str); 5] = [
-    (Tab::Files, "Files", "Files", "Folder"),
-    (Tab::Changes, "Changes", "Changes", "Diff"),
-    (Tab::History, "History", "History", "Commit"),
-    (Tab::Pr, "PR", "Pull request", "PullRequest"),
-    (Tab::Tasks, "Tasks", "Tasks", "Tasks"),
+    (Tab::Files, mark!("Files"), mark!("Files"), "Folder"),
+    (Tab::Changes, mark!("Changes"), mark!("Changes"), "Diff"),
+    (Tab::History, mark!("History"), mark!("History"), "Commit"),
+    (Tab::Pr, "PR", mark!("Pull request"), "PullRequest"),
+    (Tab::Tasks, mark!("Tasks"), mark!("Tasks"), "Tasks"),
 ];
 
 /// What the Changes tab shows: today's uncommitted files, or one of the read-only sources.
@@ -150,16 +151,24 @@ enum Source {
 const SOURCES: [(Source, &str, &str); 4] = [
     (
         Source::Uncommitted,
-        "Not committed",
-        "Since the last commit",
+        mark!("Not committed"),
+        mark!("Since the last commit"),
     ),
     (
         Source::Turn,
-        "Last turn",
-        "What the chat\u{2019}s last turn changed",
+        mark!("Last turn"),
+        mark!("What the chat\u{2019}s last turn changed"),
     ),
-    (Source::Branch, "Branch", "Since it left the default branch"),
-    (Source::Commit, "One commit", "Picked in History"),
+    (
+        Source::Branch,
+        mark!("Branch"),
+        mark!("Since it left the default branch"),
+    ),
+    (
+        Source::Commit,
+        mark!("One commit"),
+        mark!("Picked in History"),
+    ),
 ];
 
 /// A commit History picked for the Changes tab.
@@ -581,7 +590,7 @@ impl ChangesPanel {
                 Box::new(move || {
                     let d = branch_diff(&GitCli::default(), &cwd, plain)?;
                     Ok(SourceData {
-                        what: format!("Since {}, committed and uncommitted", d.base),
+                        what: t!("Since {base}, committed and uncommitted", base = d.base),
                         files: file_views(parse_patch(&d.patch), ListKind::Source, collapsed),
                         truncated: d.truncated,
                     })
@@ -598,12 +607,12 @@ impl ChangesPanel {
                     let d =
                         turn_diff(&GitCli::default(), &cwd, &pane, plain).map_err(|e| match e {
                             Unavailable::NotGit => {
-                                "This folder isn\u{2019}t a git repository.".to_string()
+                                t!("This folder isn\u{2019}t a git repository.").to_string()
                             }
-                            Unavailable::Missing => {
+                            Unavailable::Missing => t!(
                                 "No turn of this chat has a checkpoint yet: send a message first."
-                                    .to_string()
-                            }
+                            )
+                            .to_string(),
                             Unavailable::Failed(e) => e,
                         })?;
                     let at =
@@ -613,13 +622,13 @@ impl ChangesPanel {
                         })
                         .map(|t| t.format("%H:%M:%S").to_string());
                     Ok(SourceData {
-                        what: format!(
-                            "Turn of {}{}",
-                            at.unwrap_or_else(|| "this chat".into()),
-                            if d.live {
-                                " \u{b7} still running, against the files now"
+                        what: t!(
+                            "Turn of {at}{live}",
+                            at = at.unwrap_or_else(|| t!("this chat").into()),
+                            live = if d.live {
+                                format!(" {}", t!("\u{b7} still running, against the files now"))
                             } else {
-                                ""
+                                String::new()
                             }
                         ),
                         files: file_views(parse_patch(&d.patch), ListKind::Source, collapsed),
@@ -952,11 +961,11 @@ impl ChangesPanel {
     fn note_text(&self, n: u8) -> &'static str {
         match n {
             NOTE_TRUNCATED | NOTE_SRC_TRUNCATED => {
-                "The diff is too large; only the first part is shown."
+                t!("The diff is too large; only the first part is shown.")
             }
-            NOTE_NO_TURN => "This turn changed no files.",
-            NOTE_NO_BRANCH => "No changes on this branch.",
-            _ => "No file changes in this commit.",
+            NOTE_NO_TURN => t!("This turn changed no files."),
+            NOTE_NO_BRANCH => t!("No changes on this branch."),
+            _ => t!("No file changes in this commit."),
         }
     }
 }
@@ -986,7 +995,7 @@ impl Render for ChangesPanel {
         div()
             .id("changes")
             .role(Role::Complementary)
-            .aria_label("Changes")
+            .aria_label(t!("Changes"))
             .size_full()
             .flex()
             .flex_col()
@@ -1053,8 +1062,8 @@ impl ChangesPanel {
             Tab::Files | Tab::Tasks => return None,
             Tab::Changes => {
                 let label = (SOURCES.iter().find(|(s, ..)| *s == self.source))
-                    .map_or("", |(_, label, _)| *label);
-                ui::chip("dp-source", label, "Show the changes of", p, {
+                    .map_or("", |(_, label, _)| tr(label));
+                ui::chip("dp-source", label, t!("Show the changes of"), p, {
                     let this = cx.entity().downgrade();
                     move |at, keys, _, cx| {
                         let _ = this.update(cx, |this, cx| this.offer_sources(at, keys, cx));
@@ -1077,9 +1086,9 @@ impl ChangesPanel {
         let split = self.prefs.split;
         let layout = changes.then(|| {
             let tip = if split {
-                "Show the diff in one column"
+                t!("Show the diff in one column")
             } else {
-                "Show old and new side by side"
+                t!("Show old and new side by side")
             };
             ui::icon_btn("dp-layout", "Preset2", tip, true, p)
                 .aria_toggled(if split { Toggled::True } else { Toggled::False })
@@ -1095,7 +1104,7 @@ impl ChangesPanel {
                 .children(counts)
                 .children(layout)
                 .child(
-                    ui::icon_btn("dp-refresh", "Restart", "Refresh", can_refresh, p)
+                    ui::icon_btn("dp-refresh", "Restart", t!("Refresh"), can_refresh, p)
                         .when(can_refresh, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| this.bump(cx)))
                         }),
@@ -1107,13 +1116,13 @@ impl ChangesPanel {
     fn offer_sources(&mut self, at: Point<Pixels>, keys: bool, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         let choice = crate::shell::Choice {
-            label: "Show the changes of",
+            label: t!("Show the changes of"),
             items: SOURCES
                 .iter()
                 .map(|(s, label, title)| {
                     (
-                        label.to_string(),
-                        Some(title.to_string()),
+                        tr(label).to_string(),
+                        Some(tr(title).to_string()),
                         *s == self.source,
                     )
                 })
@@ -1159,28 +1168,31 @@ impl ChangesPanel {
                 scopes: vec![],
             })
         }) else {
-            return note("Focus a pane to see its changes.".into());
+            return note(t!("Focus a pane to see its changes.").into());
         };
         if self.loaded && !self.status.repo {
-            return note(format!("{} is not in a git repository.", pane.title));
+            return note(t!(
+                "{title} is not in a git repository.",
+                title = pane.title
+            ));
         }
         if self.source == Source::Uncommitted {
             match &self.diff {
-                None => return note("Loading\u{2026}".into()),
+                None => return note(t!("Loading\u{2026}").into()),
                 Some(Err(e)) => return note(e.clone()),
                 Some(Ok(d))
                     if self.work.is_empty() && d.changes.is_empty() && !self.comments.any() =>
                 {
-                    return note("No changes since the last commit.".into())
+                    return note(t!("No changes since the last commit.").into())
                 }
                 _ => {}
             }
         } else {
             if self.source == Source::Commit && self.picked.is_none() {
-                return note("Open a commit in History and choose View changes.".into());
+                return note(t!("Open a commit in History and choose View changes.").into());
             }
             match self.src.as_ref().and_then(|l| l.value.as_ref()) {
-                None => return note("Loading\u{2026}".into()),
+                None => return note(t!("Loading\u{2026}").into()),
                 Some(Err(e)) => return note(e.clone()),
                 Some(Ok(_)) => {}
             }

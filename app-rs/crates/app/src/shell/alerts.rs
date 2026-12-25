@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_chat::ChatStatus;
@@ -49,9 +50,9 @@ impl Shell {
         // Looking at another chat: a note in the window as well, when Settings asks for one.
         if sounds::may_toast(kind, &p, now, self.in_front()) {
             let what = if kind == NotifyKind::Approval {
-                "needs approval"
+                t!("needs approval")
             } else {
-                "is done"
+                t!("is done")
             };
             let title = format!("{} {what}", super::pane_label(c, pane));
             let body = ws.name.clone();
@@ -133,7 +134,11 @@ impl Shell {
             else {
                 continue;
             };
-            let title = format!("{} is at {}%", account.name, after.unwrap_or(0));
+            let title = t!(
+                "{name} is at {after}%",
+                name = account.name,
+                after = after.unwrap_or(0)
+            );
             if sounds::may_toast(NotifyKind::Limit, &p, minutes, self.in_front())
                 && !self.attending(&pane.id)
             {
@@ -141,7 +146,7 @@ impl Shell {
                 self.toast_in_front(
                     &pane,
                     title.clone(),
-                    "It nears one of its limits.".into(),
+                    t!("It nears one of its limits.").into(),
                     cx,
                 );
             }
@@ -159,7 +164,7 @@ impl Shell {
                 cx.show_system_notification(SystemNotification {
                     tag: format!("limit-{id}").into(),
                     title: title.into(),
-                    body: "It nears one of its limits.".into(),
+                    body: t!("It nears one of its limits.").into(),
                     actions: vec![],
                 });
             }

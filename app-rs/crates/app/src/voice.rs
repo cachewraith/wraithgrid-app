@@ -6,6 +6,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use wraithgrid_i18n::t;
 
 use gpui_kit::*;
 use wraithgrid_voice::{self as engine, Engine, Live, Recording};
@@ -119,7 +120,12 @@ impl VoiceHub {
 
     /// Stops and writes it all down (blocking): what the live pass kept, plus the rest.
     pub fn stop(&self, chosen: Option<&'static str>) -> Result<String, String> {
-        let rec = self.rec.lock().unwrap().take().ok_or("Not recording.")?;
+        let rec = self
+            .rec
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or(t!("Not recording."))?;
         let live = self.live.lock().unwrap().take();
         self.owner.lock().unwrap().take();
         let done = live.map(Live::finish).unwrap_or_default();
@@ -167,7 +173,7 @@ impl VoiceHub {
         }) {
             end(
                 self,
-                Err(format!("Couldn't download the speech model: {e}")),
+                Err(t!("Couldn't download the speech model: {e}", e = e)),
             );
         }
     }

@@ -1,5 +1,6 @@
 //! What keeps the languages whole: every text the code uses is listed with a note, every
-//! language has every text, with the same `{name}`s and the plural forms its rule needs.
+//! [`FULL`] language has every text, and each translation has the same `{name}`s and the
+//! plural forms its rule needs.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -8,6 +9,9 @@ use serde_json::{Map, Value};
 use wraithgrid_i18n::{scan, Lang};
 
 type Texts = Map<String, Value>;
+
+/// The languages with every text. In the others a missing text shows in English.
+const FULL: [Lang; 3] = [Lang::Km, Lang::PtBr, Lang::Id];
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -54,7 +58,9 @@ fn problems(lang: Lang, en: &Texts, texts: &Texts) -> Vec<String> {
     }
     for key in en.keys() {
         let Some(value) = texts.get(key) else {
-            bad.push(format!("{key:?} is missing"));
+            if FULL.contains(&lang) {
+                bad.push(format!("{key:?} is missing"));
+            }
             continue;
         };
         // "{n} account | {n} accounts", "Open @button".
@@ -105,7 +111,7 @@ fn problems(lang: Lang, en: &Texts, texts: &Texts) -> Vec<String> {
 }
 
 #[test]
-fn every_language_has_every_text_with_the_same_placeholders() {
+fn every_full_language_has_every_text_and_all_keep_the_placeholders() {
     let mut bad = vec![];
     for area in areas() {
         let en = read(&area.join("en.json"));

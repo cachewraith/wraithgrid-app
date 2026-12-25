@@ -7,6 +7,7 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use wraithgrid_i18n::t;
 
 use crate::a11y::A11y as _;
 use crate::dialogs::ModalFocus;
@@ -56,9 +57,9 @@ impl Render for TeamDialog {
         let theme = cx.theme().clone();
         let start = matches!(self.ask, TeamAsk::Start(_));
         let title = if start {
-            "Start the team?"
+            t!("Start the team?")
         } else {
-            "Stop the team?"
+            t!("Stop the team?")
         };
         // `.hint` at 13px `--mu`.
         let lead = |t: &'static str| div().text_size(z(13.)).text_color(mu(cx)).child(t);
@@ -67,7 +68,7 @@ impl Render for TeamDialog {
             // `.team-m` (11px mono `--fa`), the reason amber.
             TeamAsk::Start(rows) => dialog_body()
                 .gap(z(10.))
-                .child(lead("Some agents may not run:"))
+                .child(lead(t!("Some agents may not run:")))
                 .child(
                     div()
                         .id("team-warns")
@@ -106,14 +107,14 @@ impl Render for TeamDialog {
                                 .child(small(r.text.clone()).text_color(theme.warning))
                         })),
                 ),
-            TeamAsk::Stop => dialog_body().child(lead(
-                "An agent is still working and will be stopped. Its chat goes to History.",
-            )),
+            TeamAsk::Stop => dialog_body().child(lead(t!(
+                "An agent is still working and will be stopped. Its chat goes to History."
+            ))),
         };
         let (keep, go) = if start {
-            ("Cancel", "Start anyway")
+            (t!("Cancel"), t!("Start anyway"))
         } else {
-            ("Keep running", "Stop team")
+            (t!("Keep running"), t!("Stop team"))
         };
         let foot = dialog_foot()
             .child(
