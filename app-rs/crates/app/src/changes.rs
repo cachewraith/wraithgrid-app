@@ -466,6 +466,7 @@ impl ChangesPanel {
         let mut changed = !self.loaded || self.refreshing;
         self.loaded = true;
         self.refreshing = false;
+        changed |= self.comments.reread();
         changed |= self.comments.take_tracks(snap.tracks);
         if snap.status != self.status {
             self.status = snap.status;
