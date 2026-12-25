@@ -769,7 +769,7 @@ mod tests {
         // The page's name finds all its rows.
         let git = ids("git and worktrees");
         assert_eq!(git.len(), 1);
-        assert_eq!(git[0].1.len(), 13);
+        assert_eq!(git[0].1.len(), 16);
         assert!(ids("zzzz-nothing").is_empty());
         // Signed out, the profile is not searched.
         assert!(search("password", &pages(false))

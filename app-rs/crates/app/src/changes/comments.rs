@@ -1173,6 +1173,7 @@ impl Comments {
 mod tests {
     use super::super::diff::{file_card, FileView};
     use super::*;
+    use core::prelude::v1::test;
     use wraithgrid_git::parse_patch;
 
     fn file() -> FileView {

@@ -406,9 +406,11 @@ fn filtered_files(
     let out = run.run(&args, root, false)?;
     let parts: Vec<&str> = out.split('\0').collect();
     Ok(parts
-        .chunks_exact(3)
-        .filter(|p| !matches!(p[2], "unspecified" | "unset"))
-        .map(|p| (p[0].to_string(), p[2].to_string()))
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|[_, _, value]| !matches!(*value, "unspecified" | "unset"))
+        .map(|[path, _, value]| (path.to_string(), value.to_string()))
         .collect())
 }
 
