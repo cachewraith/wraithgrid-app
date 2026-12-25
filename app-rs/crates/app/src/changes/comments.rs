@@ -22,7 +22,7 @@ use super::diff::{push_card, FileView, Row, RowKind, SplitRow, Src};
 use super::ui::{self, z, Btn, Pal};
 use super::{ChangesPanel, Source, Tab};
 use crate::a11y::A11y as _;
-use crate::shell::hand_over::{HandAs, HandOver};
+use crate::shell::hand_over::HandOver;
 
 /// Lines of the diff being chosen on one side of one file: `a` where it began, `b` where it is.
 #[derive(Clone, Debug, PartialEq)]
@@ -806,7 +806,6 @@ impl ChangesPanel {
                         folder,
                         pane: to,
                         text,
-                        how: HandAs::Text,
                     };
                     let r = s.hand_over(&what, window, cx);
                     let _ = panel.update(cx, |this, cx| this.comments_handed(&list, r, cx));

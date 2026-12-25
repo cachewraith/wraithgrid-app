@@ -20,6 +20,8 @@
 | Telegram and Slack | Message your own bot and a chat here answers (Settings → Bots). Only people you allow are heard. Messages pass through Telegram's or Slack's servers and are not end-to-end encrypted |
 | Computer use (experimental) | Let an agent use another app: you allow each one, see every action, and Ctrl+Alt+Esc stops it. Linux with X11 only for now |
 | Chats keep running | Close Wraithgrid in the middle of an answer: the agent finishes, and the whole answer is there when you return. If it has to ask you something, it waits. After this update, choose Stop agents and quit once if terminals are still running |
+| Comments on changes | Comment on lines of a diff, then send all comments to a chat in one message |
+| Drafted commit messages | Let an agent write the commit message or the pull request text. Files that may hold secrets are never sent, and your own words are kept |
 | Search every chat | Find what was said in any chat, in all projects, with Ctrl+Shift+H (⌘⇧H on a Mac) |
 | Saved prompts and commands | Save them once, for one project or all, and use them in any chat or terminal: from `/`, the palette or the bookmark by the message box |
 | Command line for chats | `wraithgrid list`, `send`, `read` and `wait` reach chats too, and `wraithgrid new --chat "…"` starts one (Settings → Command line) |

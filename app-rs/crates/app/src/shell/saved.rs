@@ -12,7 +12,7 @@ use wraithgrid_core::platform::{find_on_path, resolve_pane_shell};
 use wraithgrid_core::saved::{upsert, SavedItem, SavedKind, ShellKind};
 use wraithgrid_core::types::PaneView;
 
-use super::hand_over::{HandAs, HandOver};
+use super::hand_over::HandOver;
 use super::{Modal, Shell};
 use crate::chat_view::saved::SavedAsk;
 use crate::dialogs::{new_saved_item, Fill, FillEvent, SavedDialog, SavedEvent, SavedFill};
@@ -240,7 +240,6 @@ impl Shell {
             folder: self.folder_for_saved(pane),
             pane: chat.map(|p| p.id.clone()),
             text: text.clone(),
-            how: HandAs::Text,
         };
         let done = self.hand_over(&to, window, cx);
         // After it: the keyboard goes to the chat that took the text, not back to a terminal.

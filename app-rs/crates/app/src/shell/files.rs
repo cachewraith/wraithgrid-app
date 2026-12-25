@@ -7,7 +7,7 @@ use gpui_kit::*;
 use wraithgrid_core::paths::{home_dir, resolve_user_path};
 use wraithgrid_files::link::Target;
 
-use super::hand_over::{HandAs, HandOver};
+use super::hand_over::HandOver;
 use super::Shell;
 
 impl Shell {
@@ -58,7 +58,6 @@ impl Shell {
             folder: folder.to_string(),
             pane: None,
             text: crate::chat_view::mention_of(Path::new(folder), path),
-            how: HandAs::Text,
         };
         self.hand_over(&what, window, cx).map(|_| ())
     }
