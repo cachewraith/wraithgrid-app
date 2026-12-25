@@ -400,6 +400,32 @@ pub(super) const STEP_H: f32 = 26.;
 pub(super) const STEP_PAD: f32 = 6.;
 const VERB_W: f32 = 74.;
 
+thread_local! {
+    static VERBS: std::cell::Cell<Option<(wraithgrid_i18n::Lang, f32)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// The verb's column in the interface's language, as [`fit_verbs`] measured it.
+fn verb_w() -> f32 {
+    VERBS.get().map_or(VERB_W, |(_, w)| w)
+}
+
+/// Makes the verb's column wide enough for the language's longest one (once per language).
+pub(super) fn fit_verbs(window: &Window) {
+    let lang = wraithgrid_i18n::lang();
+    if VERBS.get().is_some_and(|(l, _)| l == lang) {
+        return;
+    }
+    use ToolKind as K;
+    let kinds = [K::Shell, K::Edit, K::Read, K::Search, K::Web, K::Other];
+    let w = [ToolState::Running, ToolState::Waiting, ToolState::Done]
+        .into_iter()
+        .flat_map(|s| kinds.map(|k| step_verb(k, s)))
+        .map(|v| crate::fonts::width(v, 13., FontWeight::NORMAL, window) + 10.)
+        .fold(VERB_W, f32::max);
+    VERBS.set(Some((lang, w)));
+}
+
 pub(super) fn tool_card<V: CardHost>(
     this: &mut V,
     ix: usize,
@@ -483,6 +509,7 @@ pub(super) fn tool_card<V: CardHost>(
         && (t.tool_kind != ToolKind::Shell
             || words.full.contains(words.text.trim_end_matches('…')));
     let verb = step_verb(t.tool_kind, state);
+    let verb_w = verb_w();
     let name = verb.to_string();
     let _ = tool_verb;
     let fa = crate::theme::faint(cx);
@@ -582,7 +609,7 @@ pub(super) fn tool_card<V: CardHost>(
         .child(
             div()
                 .flex_none()
-                .w(cpx(VERB_W))
+                .w(cpx(verb_w))
                 .truncate()
                 .text_color(if state == ToolState::Error {
                     theme.danger
@@ -693,7 +720,7 @@ pub(super) fn tool_card<V: CardHost>(
     let under = |id: String, text: String, size: f32, color: Hsla| {
         div()
             .id(SharedString::from(id))
-            .pl(cpx(VERB_W))
+            .pl(cpx(verb_w))
             .pb(cpx(4. * dens))
             .mt(cpx(-2.))
             .truncate()
@@ -721,7 +748,7 @@ pub(super) fn tool_card<V: CardHost>(
         div()
             .id(SharedString::from(format!("toolr-{}", t.id)))
             // `.ct-res`: under the verb column (8px + 68px), 12px/18px `--fa`.
-            .pl(cpx(VERB_W))
+            .pl(cpx(verb_w))
             .pb(cpx(4.))
             .mt(cpx(-2.))
             .truncate()

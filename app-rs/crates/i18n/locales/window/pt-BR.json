@@ -345,5 +345,6 @@
   "Answer that question with its card.": "Responda a essa pergunta no cartão dela.",
   "That request is over an hour old: answer it on the computer.": "Esse pedido tem mais de uma hora: responda no computador.",
   "This computer takes only file reads and edits from the web: answer it there.": "Este computador só aceita leituras e edições de arquivos pela web: responda por lá.",
-  "Always allow isn't offered for this request.": "Permitir sempre não está disponível para este pedido."
+  "Always allow isn't offered for this request.": "Permitir sempre não está disponível para este pedido.",
+  "wk": "sem"
 }

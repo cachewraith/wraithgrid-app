@@ -3,13 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use wraithgrid_i18n::{mark, t};
 
 /// Bump on any change a client of the previous version would not understand.
 pub const PROTOCOL_VERSION: i64 = 2;
 /// What the user is told where an older host can't do something: run a chat (ADR 0006), or pass
 /// on what an agent asks the window (ADR 0008).
-pub const OLDER_HOST: &str = "The background host is from an older Wraithgrid. Quit Wraithgrid, \
-     stopping its agents, and open it again.";
+pub const OLDER_HOST: &str = mark!(
+    "The background host is from an older Wraithgrid. Quit Wraithgrid, \
+     stopping its agents, and open it again."
+);
 /// An older version with the same pane frames, but no chats (ADR 0006).
 pub const PANES_PROTOCOL: i64 = 1;
 
@@ -160,7 +163,7 @@ impl Reply {
         self.0
             .get("error")
             .and_then(Value::as_str)
-            .unwrap_or("The background host failed.")
+            .unwrap_or(t!("The background host failed."))
             .to_string()
     }
 

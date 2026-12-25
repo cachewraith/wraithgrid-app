@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use wraithgrid_i18n::t;
 
 use super::paths::HostPaths;
 
@@ -148,7 +149,7 @@ pub fn start_host_process(
     bin: Option<&Path>,
     cwd: &Path,
 ) -> Result<(), String> {
-    let bin = bin.ok_or("This build has no background host (wraithgrid-host).")?;
+    let bin = bin.ok_or(t!("This build has no background host (wraithgrid-host)."))?;
     ensure_host_dir(&paths.dir)?;
     let size = fs::metadata(&paths.log).map(|m| m.len()).unwrap_or(0);
     let mut opts = fs::OpenOptions::new();

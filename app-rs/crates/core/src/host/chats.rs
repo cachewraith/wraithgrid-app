@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::tr;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -222,7 +223,7 @@ impl PaneHost {
         *no_host = None;
         match self.connection() {
             Ok(c) if c.welcome.protocol >= CHATS_PROTOCOL => Ok(c),
-            Ok(_) => Err(ChatRefused::NoHost(super::protocol::OLDER_HOST.into())),
+            Ok(_) => Err(ChatRefused::NoHost(tr(super::protocol::OLDER_HOST).into())),
             Err(e) => {
                 *no_host = Some((Instant::now(), e.clone()));
                 Err(ChatRefused::NoHost(e))

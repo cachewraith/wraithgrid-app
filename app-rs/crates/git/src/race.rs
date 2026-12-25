@@ -7,6 +7,7 @@
 //! uncommitted and new files count and the runner's own index is never touched.
 
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +47,7 @@ pub fn head_commit(run: &dyn GitRunner, cwd: &Path) -> Result<(Option<String>, S
     };
     match read() {
         Ok((b, sha)) if valid_commit_id(&sha) => Ok((b, sha)),
-        Ok(_) => Err("This folder has no commit to start from yet.".into()),
+        Ok(_) => Err(t!("This folder has no commit to start from yet.").into()),
         Err(e) => Err(e.first_line()),
     }
 }
@@ -77,7 +78,7 @@ pub fn snapshot_tree(
     if valid_commit_id(&tree) {
         Ok(tree)
     } else {
-        Err("Could not read the worktree.".into())
+        Err(t!("Could not read the worktree.").into())
     }
 }
 
@@ -106,7 +107,7 @@ pub fn compare_trees(
     with_patch: bool,
 ) -> Result<RaceDiff, String> {
     if !valid_commit_id(from) || !valid_commit_id(to) {
-        return Err("Not a commit to compare.".into());
+        return Err(t!("Not a commit to compare.").into());
     }
     let stat = run
         .run(
@@ -156,7 +157,7 @@ pub fn compare_trees(
 fn race_branch(run: &dyn GitRunner, dir: &Path) -> Result<String, String> {
     match current_branch(run, dir).map_err(|e| e.first_line())? {
         Some(b) if b.starts_with("race/") => Ok(b),
-        _ => Err("Not a race branch.".into()),
+        _ => Err(t!("Not a race branch.").into()),
     }
 }
 
@@ -174,19 +175,26 @@ pub fn keep_runner(
     message: &str,
 ) -> Result<String, String> {
     if !valid_commit_id(base) {
-        return Err("Not a commit to start from.".into());
+        return Err(t!("Not a commit to start from.").into());
     }
     let race = race_branch(run, winner)?;
     let check = check_worktree(run, winner)?;
     match current_branch(run, target).map_err(|e| e.first_line())? {
         Some(b) if b == branch => {}
         Some(b) => {
-            return Err(format!(
-                "{} is on {b} now: switch it back to {branch} first.",
-                target.display()
+            return Err(t!(
+                "{target} is on {b} now: switch it back to {branch} first.",
+                target = target.display(),
+                b = b,
+                branch = branch
             ))
         }
-        None => return Err(format!("{} has no branch checked out.", target.display())),
+        None => {
+            return Err(t!(
+                "{target} has no branch checked out.",
+                target = target.display()
+            ))
+        }
     }
     if check.changed > 0 {
         commit_all(run, winner, message)?;
@@ -197,8 +205,9 @@ pub fn keep_runner(
         .map_err(|e| e.first_line())?;
     let n: usize = count.trim().parse().unwrap_or(0);
     if n == 0 {
-        return Err(format!(
-            "{race} has nothing to keep: no changes since the race began."
+        return Err(t!(
+            "{race} has nothing to keep: no changes since the race began.",
+            race = race
         ));
     }
     let commits = if n == 1 {
@@ -214,9 +223,11 @@ pub fn keep_runner(
         KeepHow::CherryPick => {
             if let Err(e) = run.run(&["cherry-pick", &range], target, true) {
                 let _ = run.run(&["cherry-pick", "--abort"], target, false);
-                return Err(format!(
-                    "Could not cherry-pick {race} onto {branch} ({}); nothing was changed.",
-                    e.first_line()
+                return Err(t!(
+                    "Could not cherry-pick {race} onto {branch} ({why}); nothing was changed.",
+                    race = race,
+                    branch = branch,
+                    why = e.first_line()
                 ));
             }
             Ok(format!("Cherry-picked {commits} of {race} onto {branch}"))
@@ -234,17 +245,20 @@ pub(crate) fn merge_into(
     // git refuses, and the abort below would throw away what the user resolved so far.
     let theirs = ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"];
     if run.run(&theirs, target, false).is_ok() {
-        return Err(format!(
-            "A merge is not finished in the project folder. Commit or abort it, then merge {from}."
+        return Err(t!(
+            "A merge is not finished in the project folder. Commit or abort it, then merge {from}.",
+            from = from
         ));
     }
     let msg = format!("Merge {from}");
     let args = ["merge", "--no-ff", "--no-edit", "-m", &msg, from];
     if let Err(e) = run.run(&args, target, true) {
         let _ = run.run(&["merge", "--abort"], target, false);
-        return Err(format!(
-            "Could not merge {from} into {into} ({}); nothing was changed.",
-            e.first_line()
+        return Err(t!(
+            "Could not merge {from} into {into} ({why}); nothing was changed.",
+            from = from,
+            into = into,
+            why = e.first_line()
         ));
     }
     Ok(())

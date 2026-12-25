@@ -2008,6 +2008,7 @@ impl Focusable for ChatView {
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        cards::fit_verbs(window);
         let theme = cx.theme().clone();
         self.sync_placeholder(window, cx);
         // Following the answer: the end stays in view as it grows, and as the box, a question

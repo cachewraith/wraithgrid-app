@@ -2,6 +2,7 @@
 //! branch doesn't, and merging it once the user confirmed that. Nothing else merges them.
 
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::t;
 
 use crate::git::{commit_all, current_branch, is_own_worktree, parse_status, STATUS_ARGS};
 use crate::race::merge_into;
@@ -20,7 +21,7 @@ pub struct TeamWork {
 fn team_branch(branch: &str) -> Result<(), String> {
     match branch.starts_with("team/") && wraithgrid_core::git_url::valid_branch_name(branch) {
         true => Ok(()),
-        false => Err("Not a team branch.".into()),
+        false => Err(t!("Not a team branch.").into()),
     }
 }
 
@@ -41,9 +42,12 @@ fn look(
     team_branch(branch)?;
     let into = current_branch(run, project)
         .map_err(|e| e.first_line())?
-        .ok_or("The project folder has no branch checked out.")?;
+        .ok_or(t!("The project folder has no branch checked out."))?;
     if into == branch {
-        return Err(format!("The project folder is on {branch} itself."));
+        return Err(t!(
+            "The project folder is on {branch} itself.",
+            branch = branch
+        ));
     }
     let read = || -> Result<(usize, usize, Option<PathBuf>), GitError> {
         let range = format!("HEAD..refs/heads/{branch}");
@@ -80,13 +84,18 @@ pub fn merge_team_branch(
 ) -> Result<String, String> {
     let (work, dir) = look(run, project, branch)?;
     if work.into != into {
-        return Err(format!(
-            "The project folder is on {} now, not {into}.",
-            work.into
+        return Err(t!(
+            "The project folder is on {work} now, not {into}.",
+            work = work.into,
+            into = into
         ));
     }
     if work.commits == 0 && work.changed == 0 {
-        return Err(format!("{branch} has nothing that {into} doesn't."));
+        return Err(t!(
+            "{branch} has nothing that {into} doesn't.",
+            branch = branch,
+            into = into
+        ));
     }
     if let Some(dir) = dir.filter(|_| work.changed > 0) {
         commit_all(run, &dir, &format!("Work on {branch}"))?;

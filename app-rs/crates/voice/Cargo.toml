@@ -10,6 +10,7 @@ publish.workspace = true
 # .cargo/config.toml keeps it off -march=native), and the model's download + hash check.
 
 [dependencies]
+wraithgrid-i18n = { path = "../i18n" }
 cpal = "=0.18.2"
 whisper-rs = "=0.16.0"
 ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }

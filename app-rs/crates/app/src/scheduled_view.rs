@@ -754,7 +754,7 @@ impl Render for ScheduledView {
         let (outer, column) = page::page_at("scheduled-scroll", &self.width, &[620.], cx);
         let column = column
             .child(page::header(
-                "Scheduled",
+                t!("Scheduled"),
                 None,
                 Some(t!("Runs while Wraithgrid or its tray icon is open · times in {zone_name}", zone_name = zone_name())),
                 vec![new_job],

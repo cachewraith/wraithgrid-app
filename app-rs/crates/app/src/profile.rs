@@ -546,7 +546,7 @@ fn read_photo(path: &Path) -> Result<(Picture, Vec<u8>), String> {
     let picture = Picture::decode(&bytes)?;
     let preview = picture
         .preview_jpeg()
-        .map_err(|_| crop::UNREADABLE.to_string())?;
+        .map_err(|_| tr(crop::UNREADABLE).to_string())?;
     Ok((picture, preview))
 }
 
@@ -746,7 +746,7 @@ impl ProfileDialog {
                             image,
                         };
                     }
-                    Err(_) => this.error_photo = Some(crop::UNREADABLE.into()),
+                    Err(_) => this.error_photo = Some(tr(crop::UNREADABLE).into()),
                 }
                 cx.notify();
             });

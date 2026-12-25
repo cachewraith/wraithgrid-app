@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Computer use: an agent sees and controls the desktop apps the user allowed (#289)"
 
 [dependencies]
+wraithgrid-i18n = { path = "../i18n" }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 wraithgrid-core = { path = "../core" }
 

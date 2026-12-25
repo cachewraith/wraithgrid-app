@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use wraithgrid_i18n::{t, tn};
 
 use wraithgrid_core::task_link::TaskSource;
 
@@ -68,56 +69,39 @@ impl Fail {
     pub fn say(&self, source: TaskSource) -> String {
         let name = source.label();
         let token = match source {
-            TaskSource::Linear => "API key",
-            TaskSource::JiraServer => "personal access token",
-            _ => "API token",
+            TaskSource::Linear => t!("API key"),
+            TaskSource::JiraServer => t!("personal access token"),
+            _ => t!("API token"),
         };
         match self {
-            Fail::Token => format!(
-                "{name} didn\u{2019}t accept the {token}: it has expired, was deleted, or is wrong. Make a new one and connect again in Settings \u{2192} Integrations."
-            ),
+            Fail::Token => t!("{name} didn\u{2019}t accept the {token}: it has expired, was deleted, or is wrong. Make a new one and connect again in Settings \u{2192} Integrations.", name = name, token = token),
             Fail::Permission => match source {
-                TaskSource::Linear => "Your Linear API key isn\u{2019}t allowed to do this. Make one with Read and Write access to that team, then connect again in Settings \u{2192} Integrations.".into(),
-                _ => format!(
-                    "Your {name} account isn\u{2019}t allowed to do this. Ask the project\u{2019}s admin for permission, or connect another account in Settings \u{2192} Integrations."
-                ),
+                TaskSource::Linear => t!("Your Linear API key isn\u{2019}t allowed to do this. Make one with Read and Write access to that team, then connect again in Settings \u{2192} Integrations.").into(),
+                _ => t!("Your {name} account isn\u{2019}t allowed to do this. Ask the project\u{2019}s admin for permission, or connect another account in Settings \u{2192} Integrations.", name = name),
             },
-            Fail::NotFound => format!(
-                "{name} has no such issue, or your account may not see it. Ask for access to its project if you should."
+            Fail::NotFound => t!("{name} has no such issue, or your account may not see it. Ask for access to its project if you should.", name = name),
+            Fail::Captcha => t!("{name} wants a CAPTCHA first, after failed sign-ins. Sign in there once in your browser, then try again.", name = name),
+            Fail::Network(NoAnswer::Unreachable) if source == TaskSource::JiraServer => t!(
+                "{name} can\u{2019}t be reached. Check your internet connection (and VPN) and the address in Settings \u{2192} Integrations, then Refresh.",
+                name = name
             ),
-            Fail::Captcha => format!(
-                "{name} wants a CAPTCHA first, after failed sign-ins. Sign in there once in your browser, then try again."
-            ),
-            Fail::Network(NoAnswer::Unreachable) => format!(
-                "{name} can\u{2019}t be reached. Check your internet connection{}, then Refresh.",
-                if source == TaskSource::JiraServer {
-                    " (and VPN) and the address in Settings \u{2192} Integrations"
-                } else {
-                    ""
-                }
+            Fail::Network(NoAnswer::Unreachable) => t!(
+                "{name} can\u{2019}t be reached. Check your internet connection, then Refresh.",
+                name = name
             ),
             Fail::Network(NoAnswer::Slow) => {
-                format!("{name} took too long to answer. Check your internet connection, then Refresh.")
+                t!("{name} took too long to answer. Check your internet connection, then Refresh.", name = name)
             }
-            Fail::Network(NoAnswer::Certificate) => format!(
-                "{name}\u{2019}s certificate isn\u{2019}t trusted by this computer. Add your company\u{2019}s certificate authority to the system, then Refresh."
-            ),
-            Fail::Busy(after) => format!(
-                "{name} has had too many requests from you. Wait {}, then Refresh.",
-                match after {
-                    Some(s) if *s < 90 => format!("{} seconds", (*s).max(1)),
-                    Some(s) => format!("{} minutes", s.div_ceil(60)),
-                    None => "a minute".into(),
-                }
-            ),
-            Fail::Moved(to) => format!(
-                "{name}\u{2019}s address sends you on to {to}. If that is your Jira, connect again with that address in Settings \u{2192} Integrations; if it is a sign-in page, the token isn\u{2019}t accepted there."
-            ),
-            Fail::NotIt => format!(
-                "That address answered, but not as {name} does. Check it in Settings \u{2192} Integrations."
-            ),
+            Fail::Network(NoAnswer::Certificate) => t!("{name}\u{2019}s certificate isn\u{2019}t trusted by this computer. Add your company\u{2019}s certificate authority to the system, then Refresh.", name = name),
+            Fail::Busy(after) => t!("{name} has had too many requests from you. Wait {time}, then Refresh.", name = name, time = match after {
+                    Some(s) if *s < 90 => tn!((*s).max(1), "{n} second", "{n} seconds"),
+                    Some(s) => tn!(s.div_ceil(60), "{n} minute", "{n} minutes"),
+                    None => tn!(1, "{n} minute", "{n} minutes"),
+                }),
+            Fail::Moved(to) => t!("{name}\u{2019}s address sends you on to {to}. If that is your Jira, connect again with that address in Settings \u{2192} Integrations; if it is a sign-in page, the token isn\u{2019}t accepted there.", name = name, to = to),
+            Fail::NotIt => t!("That address answered, but not as {name} does. Check it in Settings \u{2192} Integrations.", name = name),
             Fail::Server(status) => {
-                format!("{name} has a problem of its own (error {status}). Try again later.")
+                t!("{name} has a problem of its own (error {status}). Try again later.", name = name, status = status)
             }
             Fail::Said(what) => format!("{name}: {what}"),
         }

@@ -106,6 +106,16 @@ impl Shell {
         self.menu_nav.keys = keys;
     }
 
+    pub(super) fn menus_open(&self) -> bool {
+        self.pane_menu.is_some()
+            || self.utility_menu.is_some()
+            || self.git_menu.is_some()
+            || self.actions_menu_open()
+            || self.layout_menu_open()
+            || self.tab_menu_open()
+            || self.sidebar_popup_open()
+    }
+
     /// Every popup menu closed (pane, ⋯, Git, sidebar); the keyboard goes back to the pane.
     pub(super) fn close_menus(&mut self, cx: &mut Context<Self>) -> bool {
         let open = self.pane_menu.take().is_some()

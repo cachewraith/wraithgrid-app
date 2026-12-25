@@ -92,7 +92,7 @@ pub(crate) fn in_place_for(kind: PackageKind, exe: &Path) -> Result<PackageKind,
 /// The note beside Download for a copy that could update once moved (macOS: to Applications);
 /// None for one that never can (a build from source) or one that can.
 pub(crate) fn in_place_note(in_place: Result<PackageKind, &'static str>) -> Option<&'static str> {
-    in_place.err().filter(|why| *why != update::MANUAL)
+    in_place.err().filter(|why| *why != update::MANUAL).map(tr)
 }
 
 /// macOS (#218): replaces this `Wraithgrid.app` with the one in the downloaded zip
@@ -101,7 +101,7 @@ pub(crate) fn in_place_note(in_place: Result<PackageKind, &'static str>) -> Opti
 /// once this process has quit); never `current_exe()`, a path inside the replaced bundle.
 pub(crate) fn install_mac(zip: &Path) -> Result<(String, Vec<String>), String> {
     let exe = std::env::current_exe().unwrap_or_default();
-    let bundle = update_mac::bundle_of(&exe).ok_or_else(|| update::MANUAL.to_string())?;
+    let bundle = update_mac::bundle_of(&exe).ok_or_else(|| tr(update::MANUAL).to_string())?;
     update_mac::install(zip, &bundle, &update_mac::run).map_err(|e| {
         eprintln!("[wraithgrid] update: {e}");
         mac_install_error(&e).to_string()
@@ -120,6 +120,7 @@ pub(crate) fn mac_install_error(error: &str) -> &'static str {
     ]
     .into_iter()
     .find(|m| error.starts_with(m))
+    .map(tr)
     .unwrap_or(t!("The update was cancelled or could not be installed."))
 }
 
@@ -131,7 +132,8 @@ pub(crate) fn can_retry(error: &str) -> bool {
         update_mac::ADMIN_REFUSED,
         update_mac::SWAP_FAILED,
     ]
-    .contains(&error)
+    .iter()
+    .any(|m| error == tr(m))
 }
 
 /// Gives Settings its About tab, reading and driving `shell`'s updater.

@@ -9,16 +9,17 @@
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use wraithgrid_i18n::{mark, tr};
 
 use crate::types::is_valid_session_id;
 
 /// Ok, or the reason it was not copied (shown to the user as is).
 pub type CopyResult = Result<(), String>;
 
-const NOT_AN_ID: &str = "Not a conversation id.";
-const OUTSIDE: &str = "Only accounts in Wraithgrid’s own folder can be switched.";
-const SAME: &str = "This chat already runs as that account.";
-const NOT_FOUND: &str = "This conversation’s file was not found.";
+const NOT_AN_ID: &str = mark!("Not a conversation id.");
+const OUTSIDE: &str = mark!("Only accounts in Wraithgrid’s own folder can be switched.");
+const SAME: &str = mark!("This chat already runs as that account.");
+const NOT_FOUND: &str = mark!("This conversation’s file was not found.");
 
 /// `path.resolve`: absolute, with `.` and `..` worked out lexically (no symlinks followed).
 fn resolve(p: &Path) -> PathBuf {
@@ -49,13 +50,13 @@ pub fn is_strictly_inside(child: &Path, parent: &Path) -> bool {
 
 fn check(from: &Path, to: &Path, id: &str, root: &Path) -> CopyResult {
     if !is_valid_session_id(id) {
-        return Err(NOT_AN_ID.into());
+        return Err(tr(NOT_AN_ID).into());
     }
     if !is_strictly_inside(from, root) || !is_strictly_inside(to, root) {
-        return Err(OUTSIDE.into());
+        return Err(tr(OUTSIDE).into());
     }
     if resolve(from) == resolve(to) {
-        return Err(SAME.into());
+        return Err(tr(SAME).into());
     }
     Ok(())
 }
@@ -106,7 +107,7 @@ pub fn copy_transcript(
         .into_iter()
         .find(|d| d.file_type().is_ok_and(|t| t.is_dir()) && d.path().join(&file_name).is_file());
     let Some(found) = found else {
-        return Err(NOT_FOUND.into());
+        return Err(tr(NOT_FOUND).into());
     };
     let src = found.path();
     let dst = to_dir.join("projects").join(found.file_name());
@@ -156,7 +157,7 @@ pub fn copy_codex_rollout(
         None
     }
     let Some(found) = find(&sessions, 0, &suffix) else {
-        return Err(NOT_FOUND.into());
+        return Err(tr(NOT_FOUND).into());
     };
     let rel = found.strip_prefix(&sessions).unwrap_or(&found);
     let dst = to_dir.join("sessions").join(rel);

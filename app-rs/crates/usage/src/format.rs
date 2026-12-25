@@ -1,6 +1,8 @@
 //! How usage reads on screen (`src/renderer/lib/usage-format.ts`): compact costs, token
 //! counts, time until a reset, and how full a limit is.
 
+use wraithgrid_i18n::t;
+
 /// `$0`, `<$0.01`, `$3.18`, `$1.2K`.
 pub fn fmt_cost(usd: f64) -> String {
     if usd <= 0.0 {
@@ -38,15 +40,15 @@ pub fn fmt_tokens(n: u64) -> String {
 pub fn fmt_until(at: i64, now: i64) -> String {
     let s = ((at - now) as f64 / 1000.0).round().max(0.0) as i64;
     if s == 0 {
-        return "now".into();
+        return t!("now").into();
     }
     let (d, h, m) = (s / 86_400, s % 86_400 / 3600, s % 3600 / 60);
     if d > 0 {
-        format!("{d}d {h}h")
+        t!("{d}d {h}h", d = d, h = h)
     } else if h > 0 {
-        format!("{h}h {m}m")
+        t!("{h}h {m}m", h = h, m = m)
     } else {
-        format!("{m}m {}s", s % 60)
+        t!("{m}m {s}s", m = m, s = s % 60)
     }
 }
 
@@ -73,18 +75,21 @@ pub fn severity(utilization: f64) -> Severity {
 pub fn reset_label(at: i64, now: i64) -> String {
     let ms = at - now;
     if ms < 3_600_000 {
-        return format!(
-            "resets in {}m",
-            ((ms as f64 / 60_000.0).ceil() as i64).max(1)
+        return t!(
+            "resets in {n}m",
+            n = ((ms as f64 / 60_000.0).ceil() as i64).max(1)
         );
     }
     if ms < 86_400_000 {
-        return format!("resets in {}", fmt_until(at, now));
+        return t!("resets in {time}", time = fmt_until(at, now));
     }
     use chrono::TimeZone;
     match chrono::Local.timestamp_millis_opt(at).single() {
-        Some(t) => format!("resets {}", t.format("%a %H:%M")),
-        None => format!("resets in {}", fmt_until(at, now)),
+        Some(t) => t!(
+            "resets {when}",
+            when = format!("{} {}", wraithgrid_i18n::weekday(&t), t.format("%H:%M"))
+        ),
+        None => t!("resets in {time}", time = fmt_until(at, now)),
     }
 }
 
@@ -147,30 +152,46 @@ pub struct SessionLimit<'a> {
 /// account)", "… 58% of … left …" when Usage shows Left, or why there is no number.
 pub fn session_limit_label(l: &SessionLimit, left: bool) -> String {
     let name = l.account.filter(|_| l.named);
-    let who = name.map_or(String::new(), |n| format!("{n}: "));
-    let whose = match (name, l.from) {
-        (None, _) => "",
-        (Some(_), LimitFrom::Hover) => " (the pointed-at chat’s account)",
-        (Some(_), LimitFrom::Focus) => " (the focused chat’s account)",
-        (Some(_), LimitFrom::New) => " (the account new chats use)",
-    };
     let limit = if l.week {
-        "the weekly limit"
+        t!("the weekly limit")
     } else {
-        "the current session limit"
+        t!("the current session limit")
     };
-    match (l.pct, name) {
-        (Some(pct), _) if left => {
-            format!(
-                "Usage: {who}{}% of {limit} left{whose}",
-                shown_pct(pct, true)
-            )
-        }
-        (Some(pct), _) => format!("Usage: {who}{pct}% of {limit}{whose}"),
-        (None, Some(n)) => {
-            format!("Usage: no limits from {n} yet (they show after its first chat turn)")
-        }
-        (None, None) => "Usage".into(),
+    let Some(pct) = l.pct else {
+        return match name {
+            Some(n) => t!(
+                "Usage: no limits from {account} yet (they show after its first chat turn)",
+                account = n
+            ),
+            None => t!("Usage").into(),
+        };
+    };
+    let text = if left {
+        t!(
+            "{n}% of {limit} left",
+            n = shown_pct(pct, true),
+            limit = limit
+        )
+    } else {
+        t!("{n}% of {limit}", n = pct, limit = limit)
+    };
+    match (name, l.from) {
+        (None, _) => t!("Usage: {text}", text = text),
+        (Some(n), LimitFrom::Hover) => t!(
+            "Usage: {account}: {text} (the pointed-at chat’s account)",
+            account = n,
+            text = text
+        ),
+        (Some(n), LimitFrom::Focus) => t!(
+            "Usage: {account}: {text} (the focused chat’s account)",
+            account = n,
+            text = text
+        ),
+        (Some(n), LimitFrom::New) => t!(
+            "Usage: {account}: {text} (the account new chats use)",
+            account = n,
+            text = text
+        ),
     }
 }
 

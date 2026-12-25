@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use wraithgrid_secrets::{Place as TokenPlace, Secret, Store};
 
@@ -143,7 +144,8 @@ impl Bots {
                     return true;
                 }
                 Ok(None) => (
-                    "The token is gone from this computer. Disconnect, then connect again.".into(),
+                    t!("The token is gone from this computer. Disconnect, then connect again.")
+                        .into(),
                     true,
                 ),
                 Err(e) => (e, false),
@@ -213,7 +215,7 @@ impl Bots {
     /// Asks the service who the bot is.
     pub fn test(&self, p: Platform) -> Result<String, String> {
         let wire = lock(&self.running).get(&p).map(|r| r.wire.clone());
-        let wire = wire.ok_or("It isn\u{2019}t connected.")?;
+        let wire = wire.ok_or(t!("It isn\u{2019}t connected."))?;
         let who = wire.check().map_err(|e| e.say(p.label()))?;
         Ok(who.name)
     }
@@ -232,7 +234,7 @@ impl Bots {
         ] {
             match gone {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(format!("Could not delete the bot\u{2019}s files ({e})."));
+                    return Err(t!("Could not delete the bot\u{2019}s files ({e}).", e = e));
                 }
                 _ => {}
             }
@@ -245,7 +247,7 @@ impl Bots {
         let r = lock(&self.running)
             .get(&p)
             .map(|r| (r.book.clone(), r.stop.clone()));
-        let (book, stop) = r.ok_or("It isn\u{2019}t connected.")?;
+        let (book, stop) = r.ok_or(t!("It isn\u{2019}t connected."))?;
         book.set_up(f)?;
         stop.ring();
         Ok(())
@@ -254,7 +256,7 @@ impl Bots {
     /// Takes an attempt off the list, without letting anyone in.
     pub fn dismiss(&self, p: Platform, id: &str) -> Result<(), String> {
         let book = lock(&self.running).get(&p).map(|r| r.book.clone());
-        book.ok_or("It isn\u{2019}t connected.")?
+        book.ok_or(t!("It isn\u{2019}t connected."))?
             .change(|s| s.attempts.retain(|a| a.id != id))
     }
 

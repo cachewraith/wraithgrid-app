@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-use wraithgrid_i18n::t;
+use wraithgrid_i18n::{t, tr};
 
 use futures::StreamExt as _;
 use gpui_kit::component::ActiveTheme as _;
@@ -2585,21 +2585,21 @@ impl Shell {
                                         .map_err(|e| e.to_string())
                                 }
                                 _ => match update::install_command(kind, &file) {
-                                    Some((cmd, args)) => match std::process::Command::new(cmd)
-                                        .args(args)
-                                        .status()
-                                    {
-                                        Ok(s)
-                                            if s.success() || kind == update::PackageKind::Nsis =>
-                                        {
-                                            Ok(())
-                                        }
-                                        _ => Err(t!(
+                                    Some((cmd, args)) => {
+                                        match std::process::Command::new(cmd).args(args).status() {
+                                            Ok(s)
+                                                if s.success()
+                                                    || kind == update::PackageKind::Nsis =>
+                                            {
+                                                Ok(())
+                                            }
+                                            _ => Err(t!(
                                             "The update was cancelled or could not be installed."
                                         )
-                                        .to_string()),
-                                    },
-                                    None => Err(update::MANUAL.to_string()),
+                                            .to_string()),
+                                        }
+                                    }
+                                    None => Err(tr(update::MANUAL).to_string()),
                                 },
                             };
                             installed.map(|()| {

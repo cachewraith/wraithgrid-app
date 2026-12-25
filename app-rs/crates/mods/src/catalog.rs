@@ -6,6 +6,7 @@
 
 use std::path::Path;
 use std::process::Stdio;
+use wraithgrid_i18n::t;
 
 use crate::mod_manager::AccountMods;
 use crate::mods::{last_line, CatalogMod, Env, ModInfo, GITHUB_REPO, MARKETPLACE_NAME};
@@ -170,12 +171,15 @@ fn git(args: &[&str], cwd: &Path, env: &Env) -> Result<String, String> {
 pub fn clone_mod(home: &Path, m: &CatalogMod, env: &Env) -> Result<String, String> {
     let repo = m.clone.as_deref().unwrap_or("");
     if !GITHUB_REPO.is_match(repo) || !MARKETPLACE_NAME.is_match(&m.name) || m.name.contains("..") {
-        return Err("That mod is no longer offered. Refresh the list.".into());
+        return Err(t!("That mod is no longer offered. Refresh the list.").into());
     }
     let root = home.join(".wraithgrid").join("mods");
     let dir = root.join(&m.name);
     if dir.exists() {
-        return Err(format!("{} already exists.", contract_home(&dir, home)));
+        return Err(t!(
+            "{home} already exists.",
+            home = contract_home(&dir, home)
+        ));
     }
     std::fs::create_dir_all(&root).map_err(|e| format!("Could not download the mod: {e}"))?;
     let url = format!("https://github.com/{repo}.git");
@@ -190,13 +194,13 @@ pub fn clone_mod(home: &Path, m: &CatalogMod, env: &Env) -> Result<String, Strin
 /// Update on a downloaded mod: `git pull --ff-only` in its clone; Ok says whether it changed.
 pub fn pull_mod(home: &Path, name: &str, env: &Env) -> Result<bool, String> {
     if !MARKETPLACE_NAME.is_match(name) || name.contains("..") {
-        return Err("Not a mod name.".into());
+        return Err(t!("Not a mod name.").into());
     }
     let dir = home.join(".wraithgrid").join("mods").join(name);
     if !dir.join(".git").exists() {
-        return Err(format!(
-            "{} is not a downloaded mod.",
-            contract_home(&dir, home)
+        return Err(t!(
+            "{home} is not a downloaded mod.",
+            home = contract_home(&dir, home)
         ));
     }
     let before = git(&["rev-parse", "HEAD"], &dir, env)?;

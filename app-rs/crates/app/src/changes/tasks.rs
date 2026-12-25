@@ -172,7 +172,7 @@ fn nothing_on_github(e: &str) -> bool {
     // As `Fail::say` starts it.
     let e = e.strip_prefix("GitHub: ").unwrap_or(e);
     gh_note(GhState::NotGithub) == Some(e)
-        || e == "This repository has no remote."
+        || e == t!("This repository has no remote.")
         || e.starts_with("fatal: not a git repository")
 }
 

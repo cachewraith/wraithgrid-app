@@ -1,6 +1,7 @@
 //! Pure operations on a workspace's split tree (`src/renderer/layout/tree.ts`).
 
 use std::collections::HashSet;
+use wraithgrid_i18n::t;
 
 use crate::config::LayoutNode;
 use crate::types::SplitDir;
@@ -585,11 +586,11 @@ impl Preset {
 
     pub fn label(self) -> &'static str {
         match self {
-            Preset::One => "1 pane",
-            Preset::Two => "2 side by side",
-            Preset::Four => "2×2 grid",
-            Preset::Three => "3 columns",
-            Preset::Six => "3×2 grid",
+            Preset::One => t!("1 pane"),
+            Preset::Two => t!("2 side by side"),
+            Preset::Four => t!("2×2 grid"),
+            Preset::Three => t!("3 columns"),
+            Preset::Six => t!("3×2 grid"),
         }
     }
 }

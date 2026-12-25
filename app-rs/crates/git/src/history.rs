@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::LazyLock;
+use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -124,7 +125,7 @@ pub fn git_log(run: &dyn GitRunner, cwd: &Path, skip: usize) -> Result<GitLog, S
 /// brought in against its first parent.
 pub fn git_show(run: &dyn GitRunner, cwd: &Path, sha: &str) -> Result<GitShow, String> {
     if !is_sha(sha) {
-        return Err("Not a commit id.".into());
+        return Err(t!("Not a commit id.").into());
     }
     let args = [
         "show",
@@ -148,7 +149,7 @@ pub fn git_show(run: &dyn GitRunner, cwd: &Path, sha: &str) -> Result<GitShow, S
                 truncated,
             })
         }
-        Err(e) if e.overflowed => Err("This commit is too large to show.".into()),
+        Err(e) if e.overflowed => Err(t!("This commit is too large to show.").into()),
         Err(e) => Err(e.first_line()),
     }
 }

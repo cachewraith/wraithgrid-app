@@ -7,6 +7,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -222,32 +223,39 @@ pub fn check(current: &str, beta: bool, fetch: &dyn Fn(&str) -> Fetched) -> Chec
         error: e.into(),
     };
     let body = match fetch(if beta { RECENT_URL } else { LATEST_URL }) {
-        Fetched::TimedOut => return error("GitHub did not answer in time."),
-        Fetched::Failed => return error("Could not reach GitHub. Check your connection."),
+        Fetched::TimedOut => return error(t!("GitHub did not answer in time.")),
+        Fetched::Failed => return error(t!("Could not reach GitHub. Check your connection.")),
         Fetched::Response { status: 404, .. } => {
-            return error("No release has been published yet.")
+            return error(t!("No release has been published yet."))
         }
         Fetched::Response {
             status: 403 | 429, ..
-        } => return error("GitHub is rate-limiting update checks. Try again in a while."),
+        } => {
+            return error(t!(
+                "GitHub is rate-limiting update checks. Try again in a while."
+            ))
+        }
         Fetched::Response { status, .. } if !(200..300).contains(&status) => {
-            return error(&format!("GitHub answered with status {status}."))
+            return error(&t!(
+                "GitHub answered with status {status}.",
+                status = status
+            ))
         }
         Fetched::Response { body, .. } => body,
     };
     if body.len() > MAX_BODY_BYTES {
-        return error("GitHub sent an unexpected answer.");
+        return error(t!("GitHub sent an unexpected answer."));
     }
     let Some(latest) = serde_json::from_slice::<Value>(&body)
         .ok()
         .as_ref()
         .and_then(if beta { newest } else { parse_release })
     else {
-        return error("GitHub sent an unexpected answer.");
+        return error(t!("GitHub sent an unexpected answer."));
     };
     let (Some(theirs), Some(mine)) = (parse_version(&latest.version), parse_version(current))
     else {
-        return error("GitHub sent an unexpected answer.");
+        return error(t!("GitHub sent an unexpected answer."));
     };
     if compare_versions(&theirs, &mine).is_gt() {
         CheckResult::Available {
@@ -392,7 +400,7 @@ pub enum Progress {
 }
 
 pub const MANUAL: &str =
-    "This copy of Wraithgrid can’t update itself. Download the new version instead.";
+    mark!("This copy of Wraithgrid can’t update itself. Download the new version instead.");
 
 /// How far a download is: About shows "18 MB / 42 MB" (`AboutView.tsx`), the bars the
 /// percent. `total` is None when the server sent no length (then `percent` stays 0).
@@ -496,8 +504,9 @@ pub fn fetch_update(
 ) -> Result<PathBuf, String> {
     let asset = asset_name(kind, &release.version, cfg!(target_arch = "aarch64")).ok_or(MANUAL)?;
     if !release.assets.is_empty() && !release.assets.contains(&asset) {
-        return Err(format!(
-            "This release has no {asset}. Download the new version instead."
+        return Err(t!(
+            "This release has no {asset}. Download the new version instead.",
+            asset = asset
         ));
     }
     let sums = match fetch(&download_url(&release.tag, "SHA256SUMS.txt"), user_agent) {
@@ -505,10 +514,10 @@ pub fn fetch_update(
             status: 200..=299,
             body,
         } => String::from_utf8_lossy(&body).into_owned(),
-        _ => return Err("Could not reach GitHub to fetch the update.".into()),
+        _ => return Err(t!("Could not reach GitHub to fetch the update.").into()),
     };
     let expected = expected_sha256(&sums, &asset)
-        .ok_or("The download failed or did not match its checksum.")?;
+        .ok_or(t!("The download failed or did not match its checksum."))?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let dest = dir.join(&asset);
     download(
@@ -521,13 +530,13 @@ pub fn fetch_update(
         if e == "cancelled" {
             e
         } else {
-            "The download failed or did not match its checksum.".into()
+            t!("The download failed or did not match its checksum.").into()
         }
     })?;
     let actual = sha256_file(&dest).map_err(|e| e.to_string())?;
     if actual != expected {
         let _ = std::fs::remove_file(&dest);
-        return Err("The download failed or did not match its checksum.".into());
+        return Err(t!("The download failed or did not match its checksum.").into());
     }
     Ok(dest)
 }

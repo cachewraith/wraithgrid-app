@@ -1199,7 +1199,10 @@ impl Shell {
                 p.tx.opacity(FILL2),
                 r,
             ))
-            .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
+            // Not over the menu it has just opened.
+            .when(!self.menus_open(), |d| {
+                d.tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
+            })
             .child(crate::icons::named_or_blank(
                 icon,
                 z(16.),

@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
@@ -149,7 +150,10 @@ impl Entry {
 
     /// One of its files, exactly as it was listed.
     pub fn file(&self, fetch: &FetchFn, name: &str) -> Result<Vec<u8>, String> {
-        let want = self.files.get(name).ok_or("The catalog doesn't list it.")?;
+        let want = self
+            .files
+            .get(name)
+            .ok_or(t!("The catalog doesn't list it."))?;
         let max = match name {
             MODULE => MODULE_MAX,
             SHOT => SHOT_MAX,
@@ -157,8 +161,9 @@ impl Entry {
         };
         let bytes = get(fetch, &self.url(name), max)?;
         if &sha256(&bytes) != want {
-            return Err(format!(
-                "{name} is not the file the catalog lists. Nothing was installed."
+            return Err(t!(
+                "{name} is not the file the catalog lists. Nothing was installed.",
+                name = name
             ));
         }
         Ok(bytes)
@@ -169,7 +174,9 @@ impl Entry {
         let bytes = self.file(fetch, FILE)?;
         let m = Manifest::parse(&bytes)?;
         if m.id != self.id || m.version != self.version || m.asks != self.asks {
-            return Err("Its manifest and the catalog don't agree. Nothing was installed.".into());
+            return Err(
+                t!("Its manifest and the catalog don't agree. Nothing was installed.").into(),
+            );
         }
         Ok((m, bytes))
     }
@@ -182,15 +189,15 @@ fn get(fetch: &FetchFn, url: &str, max: usize) -> Result<Vec<u8>, String> {
         timeout: TIMEOUT,
         max_bytes: max,
     })
-    .map_err(|_| "GitHub could not be reached. Check your connection.".to_string())?;
+    .map_err(|_| t!("GitHub could not be reached. Check your connection.").to_string())?;
     if r.status != 200 {
-        return Err(format!(
-            "The catalog can’t be read: GitHub answered with {}.",
-            r.status
+        return Err(t!(
+            "The catalog can’t be read: GitHub answered with {status}.",
+            status = r.status
         ));
     }
     if r.body.len() > max {
-        return Err("A file is larger than it may be.".into());
+        return Err(t!("A file is larger than it may be.").into());
     }
     Ok(r.body)
 }
@@ -198,10 +205,10 @@ fn get(fetch: &FetchFn, url: &str, max: usize) -> Result<Vec<u8>, String> {
 impl Catalog {
     /// An entry that can't be read is left out; the others still show.
     pub fn parse(bytes: &[u8]) -> Result<Catalog, String> {
-        let bad = || "The plugin catalog can't be read.".to_string();
+        let bad = || t!("The plugin catalog can't be read.").to_string();
         let raw: Raw = serde_json::from_slice(bytes).map_err(|_| bad())?;
         if raw.format != 1 {
-            return Err("The plugin catalog needs a newer Wraithgrid.".into());
+            return Err(t!("The plugin catalog needs a newer Wraithgrid.").into());
         }
         let mut entries: Vec<Entry> = Vec::new();
         for e in (raw.plugins.iter()).filter_map(Entry::parse) {

@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use crate::pane_env::Os;
 
@@ -224,8 +225,9 @@ pub fn resolve_pane_shell(
             file: f,
             args: pick_args.to_vec(),
         }),
-        _ => Err(format!(
-            "Shell not found: {pick_path}. Pick another in Settings → General."
+        _ => Err(t!(
+            "Shell not found: {path}. Pick another in Settings → General.",
+            path = pick_path
         )),
     }
 }

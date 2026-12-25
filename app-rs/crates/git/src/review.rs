@@ -7,6 +7,7 @@
 //! links are kept only when they are https (pull request and issue pages: github.com only).
 
 use std::path::Path;
+use wraithgrid_i18n::{t, tr};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -38,7 +39,9 @@ pub fn branch_diff(
 ) -> Result<SourceDiff, String> {
     let diff = || -> Result<Result<SourceDiff, String>, GitError> {
         let Some(remote) = pick_remote(run, cwd)? else {
-            return Ok(Err("This repository has no remote to compare with.".into()));
+            return Ok(Err(
+                t!("This repository has no remote to compare with.").into()
+            ));
         };
         let refs = format!("refs/remotes/{remote}");
         let listed = run.run(&["for-each-ref", "--format=%(refname)", &refs], cwd, false)?;
@@ -49,16 +52,19 @@ pub fn branch_diff(
             .unwrap_or_default();
         let base = default_base(&symbolic, &remote, &branches);
         if !branches.contains(&base) {
-            return Ok(Err(format!(
-                "{remote} has no default branch to compare with yet. Fetch it first."
+            return Ok(Err(t!(
+                "{remote} has no default branch to compare with yet. Fetch it first.",
+                remote = remote
             )));
         }
         let target = format!("refs/remotes/{remote}/{base}");
         let fork = match run.run(&["merge-base", "HEAD", &target], cwd, false) {
             Ok(sha) => sha.trim().to_string(),
             Err(_) => {
-                return Ok(Err(format!(
-                    "This branch has no commit in common with {remote}/{base}."
+                return Ok(Err(t!(
+                    "This branch has no commit in common with {remote}/{base}.",
+                    remote = remote,
+                    base = base
                 )))
             }
         };
@@ -439,7 +445,7 @@ pub(crate) fn gh_repo(
     cwd: &Path,
 ) -> Result<Result<String, GhState>, String> {
     let Some(remote) = pick_remote(run, cwd).map_err(|e| e.first_line())? else {
-        return Err("This repository has no remote.".into());
+        return Err(t!("This repository has no remote.").into());
     };
     let url = run
         .run(&["remote", "get-url", &remote], cwd, false)
@@ -460,7 +466,7 @@ pub(crate) fn gh_repo(
 pub fn pr_view(run: &dyn GitRunner, gh: &dyn GitRunner, cwd: &Path) -> Result<PrLookup, String> {
     let branch = current_branch(run, cwd)
         .map_err(|e| e.first_line())?
-        .ok_or(DETACHED)?;
+        .ok_or(tr(DETACHED))?;
     let repo = match gh_repo(run, gh, cwd)? {
         Ok(repo) => repo,
         Err(state) => {
@@ -530,13 +536,13 @@ pub fn issue_view(
     number: u64,
 ) -> Result<IssueView, String> {
     if number == 0 {
-        return Err("Not an issue number.".into());
+        return Err(t!("Not an issue number.").into());
     }
     let repo = match gh_repo(run, gh, cwd)? {
         Ok(repo) => repo,
         Err(GhState::Missing) => return Err("gh is not installed.".into()),
         Err(GhState::SignedOut) => return Err("gh is not signed in.".into()),
-        Err(_) => return Err("Issues are read from GitHub remotes only.".into()),
+        Err(_) => return Err(t!("Issues are read from GitHub remotes only.").into()),
     };
     issue_view_in(gh, cwd, &repo, number)
 }

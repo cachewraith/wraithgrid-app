@@ -591,7 +591,7 @@ impl Render for UsageView {
                     .text_size(z(12.))
                     .text_color(faint)
                     .child(col(t!("Account")).map(twice))
-                    .child(col("5 hours"))
+                    .child(col(t!("5 hours")))
                     .child(col(t!("Week"))),
             );
         }
@@ -706,7 +706,7 @@ impl Render for UsageView {
                                             .child(none),
                                     );
                                 }
-                                let five = self.limit_cell(&a.id, "5 hours", five, now, cx);
+                                let five = self.limit_cell(&a.id, t!("5 hours"), five, now, cx);
                                 let week = self.limit_cell(&a.id, t!("Week"), week, now, cx);
                                 if narrow {
                                     d.child(

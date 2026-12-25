@@ -4,6 +4,7 @@
 //! and never with `-F`, which would read a value like `@file` as a file.
 
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use serde_json::Value;
 
@@ -284,7 +285,7 @@ fn mutate(
     let out = gh.run(&argv, cwd, true).map_err(|e| gh_error(&e))?;
     let v: Value = serde_json::from_str(&out).map_err(|_| "gh's answer could not be read.")?;
     match &v["data"][name] {
-        Value::Null => Err("GitHub did not take it.".into()),
+        Value::Null => Err(t!("GitHub did not take it.").into()),
         done => Ok(done.clone()),
     }
 }
@@ -299,13 +300,16 @@ pub fn reply_to_thread(
 ) -> Result<bool, String> {
     let body = body.trim();
     if !valid_id(id) {
-        return Err("Not a review thread.".into());
+        return Err(t!("Not a review thread.").into());
     }
     if body.is_empty() {
-        return Err("Write a reply first.".into());
+        return Err(t!("Write a reply first.").into());
     }
     if body.chars().count() > REPLY_MAX || body.contains('\0') {
-        return Err(format!("A reply can be {REPLY_MAX} characters at most."));
+        return Err(t!(
+            "A reply can be {max} characters at most.",
+            max = REPLY_MAX
+        ));
     }
     let done = mutate(
         gh,
@@ -325,7 +329,7 @@ pub fn resolve_thread(
     resolved: bool,
 ) -> Result<(), String> {
     if !valid_id(id) {
-        return Err("Not a review thread.".into());
+        return Err(t!("Not a review thread.").into());
     }
     let (query, name) = if resolved {
         (RESOLVE, "resolveReviewThread")
@@ -336,7 +340,7 @@ pub fn resolve_thread(
     if done["thread"]["isResolved"].as_bool() == Some(resolved) {
         Ok(())
     } else {
-        Err("GitHub did not take it.".into())
+        Err(t!("GitHub did not take it.").into())
     }
 }
 

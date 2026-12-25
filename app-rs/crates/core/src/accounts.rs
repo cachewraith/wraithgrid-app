@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use crate::agent_cli::AgentCli;
 use crate::config::{Account, AccountFolder, Config, Extra};
@@ -45,17 +46,17 @@ pub fn add_account(
 ) -> Result<String, String> {
     let trimmed: String = name.trim().chars().take(64).collect();
     if trimmed.is_empty() {
-        return Err("Enter a name.".into());
+        return Err(t!("Enter a name.").into());
     }
     if config
         .accounts
         .iter()
         .any(|a| a.name.to_lowercase() == trimmed.to_lowercase())
     {
-        return Err("An account with that name already exists.".into());
+        return Err(t!("An account with that name already exists.").into());
     }
     if config.accounts.len() >= 64 {
-        return Err("Wraithgrid holds up to 64 accounts.".into());
+        return Err(t!("Wraithgrid holds up to 64 accounts.").into());
     }
     let taken: HashSet<String> = config
         .accounts
@@ -112,14 +113,14 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
 pub fn rename_account(config: &mut Config, id: &str, name: &str) -> Result<(), String> {
     let trimmed: String = name.trim().chars().take(64).collect();
     if trimmed.is_empty() {
-        return Err("Enter a name.".into());
+        return Err(t!("Enter a name.").into());
     }
     if config
         .accounts
         .iter()
         .any(|a| a.id != id && a.name.to_lowercase() == trimmed.to_lowercase())
     {
-        return Err("An account with that name already exists.".into());
+        return Err(t!("An account with that name already exists.").into());
     }
     if let Some(a) = config.accounts.iter_mut().find(|a| a.id == id) {
         a.name = trimmed;
@@ -154,10 +155,10 @@ pub fn remove_account(config: &mut Config, id: &str) -> Vec<String> {
 pub fn import_account(config: &mut Config, dir: &str) -> Result<String, String> {
     let dir = dir.trim();
     if dir.is_empty() {
-        return Err("Choose a folder.".into());
+        return Err(t!("Choose a folder.").into());
     }
     if config.accounts.iter().any(|a| a.config_dir == dir) {
-        return Err("That folder is already an account.".into());
+        return Err(t!("That folder is already an account.").into());
     }
     let base = match slugify(base_name(dir).trim_start_matches('.')) {
         s if s.is_empty() => "imported".to_string(),

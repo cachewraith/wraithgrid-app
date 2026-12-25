@@ -400,8 +400,13 @@ impl Shell {
         } else {
             36. * (f32::from(u8::from(close)) + 2. * f32::from(u8::from(min_max)))
         };
-        // Words where they fit, else icons with the chosen one's word.
-        let words = width - buttons >= 336.;
+        // Words where they fit, else icons with the chosen one's word. In English they need 286.
+        let spelled_out: f32 = (TABS.iter())
+            .map(|(_, word, ..)| {
+                crate::fonts::width(tr(word), TEXT_UI, FontWeight::MEDIUM, window) + 16.
+            })
+            .sum();
+        let words = width - buttons >= spelled_out.max(286.) + 50.;
         if self.tool.focus.is_empty() {
             self.tool.focus = TABS.iter().map(|_| cx.focus_handle()).collect();
         }

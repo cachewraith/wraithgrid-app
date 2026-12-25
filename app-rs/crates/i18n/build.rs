@@ -2,7 +2,7 @@
 //! compile time and read by index. Lenient on purpose: a missing text stays "" and shows in
 //! English; `tests/catalog.rs` is what fails. Khmer has no spaces between words, so the places a
 //! line may break (ICU's dictionary) are written into its texts as zero-width spaces here, not
-//! by the translator.
+//! by the translator. A text ending in a sign without width gets a thin space (`with_room`).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -49,6 +49,31 @@ fn with_breaks(text: &str) -> String {
     out
 }
 
+/// A thin space after a text whose last letters end in a sign of no width of its own. GPUI skips
+/// a letter that starts at the right edge of a cut-off box (`WrappedLine::paint`), so in a
+/// right-aligned or snug place the sign would be missing: ជុំ would read ជ.
+fn with_room(mut text: String) -> String {
+    const COENG: char = '\u{17d2}';
+    let no_width = |c: char| {
+        ('\u{17b7}'..='\u{17bd}').contains(&c)
+            || c == '\u{17c6}'
+            || ('\u{17c9}'..=COENG).contains(&c)
+    };
+    let consonant = |c: char| ('\u{1780}'..='\u{17a2}').contains(&c);
+    let mut it = text.chars().rev().peekable();
+    let mut needs = false;
+    while let Some(c) = it.next().filter(|c| khmer(*c)) {
+        needs |= no_width(c);
+        if consonant(c) && it.peek() != Some(&COENG) {
+            break;
+        }
+    }
+    if needs {
+        text.push('\u{202f}');
+    }
+    text
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=locales");
     println!("cargo:rerun-if-changed=build.rs");
@@ -88,7 +113,7 @@ fn main() {
         let show = |v: Option<&Value>| -> String {
             let s = v.and_then(Value::as_str).unwrap_or("");
             if *lang == "km" {
-                with_breaks(s)
+                with_room(with_breaks(s))
             } else {
                 s.to_string()
             }

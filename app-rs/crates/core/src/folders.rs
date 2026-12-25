@@ -5,6 +5,7 @@
 use std::cmp::Ordering;
 use std::io::ErrorKind;
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use crate::paths::{contract_home, resolve_user_path};
 
@@ -63,10 +64,10 @@ pub fn git_branch_of(dir: &Path) -> Option<String> {
 
 fn why(err: &std::io::Error) -> String {
     match err.kind() {
-        ErrorKind::NotFound => "This folder does not exist.",
-        ErrorKind::NotADirectory => "That is a file, not a folder.",
-        ErrorKind::PermissionDenied => "You don’t have permission to open this folder.",
-        _ => "This folder can’t be read.",
+        ErrorKind::NotFound => t!("This folder does not exist."),
+        ErrorKind::NotADirectory => t!("That is a file, not a folder."),
+        ErrorKind::PermissionDenied => t!("You don’t have permission to open this folder."),
+        _ => t!("This folder can’t be read."),
     }
     .into()
 }

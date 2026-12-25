@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant, SystemTime};
+use wraithgrid_i18n::t;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -186,11 +187,11 @@ impl Plugins {
         for id in ids {
             let s = &inner.saved.plugins[&id];
             let m = fs::read(Plugins::code_dir(&dir, &id, s).join(FILE))
-                .map_err(|_| "Its files are gone.".to_string())
+                .map_err(|_| t!("Its files are gone.").to_string())
                 .and_then(|b| Manifest::parse(&b))
                 .and_then(|m| {
                     let ok = m.id == id;
-                    ok.then_some(m).ok_or("Its id has changed.".to_string())
+                    ok.then_some(m).ok_or(t!("Its id has changed.").to_string())
                 });
             match m {
                 Ok(m) => {
@@ -305,8 +306,12 @@ impl Plugins {
     fn try_start(&self, id: &str) -> Result<(), String> {
         let (saved, manifest, blocked) = {
             let inner = self.inner();
-            let s = inner.saved.plugins.get(id).ok_or("It is not installed.")?;
-            let m = inner.manifests.get(id).ok_or("Its files are gone.")?;
+            let s = inner
+                .saved
+                .plugins
+                .get(id)
+                .ok_or(t!("It is not installed."))?;
+            let m = inner.manifests.get(id).ok_or(t!("Its files are gone."))?;
             (s.clone(), m.clone(), inner.saved.blocked.clone())
         };
         if let Some(why) = manifest.too_new_for(&self.app) {
@@ -324,9 +329,9 @@ impl Plugins {
             let bytes = read_capped(&dir.join(name), max)?;
             if &sha256(&bytes) != want {
                 return Err(match saved.source {
-                    Source::Folder { .. } => "Its files changed. Reload it to run them.".into(),
+                    Source::Folder { .. } => t!("Its files changed. Reload it to run them.").into(),
                     Source::Catalog { .. } => {
-                        "Its files are not the ones that were installed. Remove it and install it again.".to_string()
+                        t!("Its files are not the ones that were installed. Remove it and install it again.").to_string()
                     }
                 });
             }
@@ -368,9 +373,9 @@ impl Plugins {
             }
             Ok(Err(why)) => {
                 running.end();
-                Err(format!("It didn't start: {why}."))
+                Err(t!("It didn't start: {why}.", why = why))
             }
-            Err(_) => Err("It didn't start in time.".into()),
+            Err(_) => Err(t!("It didn't start in time.").into()),
         }
     }
 
@@ -399,7 +404,7 @@ impl Plugins {
         self.stop(id);
         {
             let mut inner = self.inner();
-            let s = (inner.saved.plugins.get_mut(id)).ok_or("It is not installed.")?;
+            let s = (inner.saved.plugins.get_mut(id)).ok_or(t!("It is not installed."))?;
             (s.enabled, s.problem) = (on, None);
             self.save(&inner)?;
         }
@@ -423,7 +428,7 @@ impl Plugins {
 
     fn regrant(&self, id: &str, f: impl FnOnce(&mut Grant)) -> Result<(), String> {
         let mut inner = self.inner();
-        let s = (inner.saved.plugins.get_mut(id)).ok_or("It is not installed.")?;
+        let s = (inner.saved.plugins.get_mut(id)).ok_or(t!("It is not installed."))?;
         f(&mut s.grant);
         let now = s.grant.clone();
         if let Some(l) = inner.live.get(id) {
@@ -465,11 +470,14 @@ impl Plugins {
 
     /// Reads a plugin from a folder with its manifest and built module. Slow.
     pub fn offer_folder(&self, folder: &Path) -> Result<Offer, String> {
-        let path = dunce::canonicalize(folder).map_err(|_| "That folder is not there.")?;
+        let path = dunce::canonicalize(folder).map_err(|_| t!("That folder is not there."))?;
         let manifest = read_capped(&path.join(FILE), manifest::MANIFEST_MAX)
-            .map_err(|_| format!("There is no {FILE} in that folder."))?;
+            .map_err(|_| t!("There is no {file} in that folder.", file = FILE))?;
         let wasm = read_capped(&path.join(MODULE), engine::MODULE_MAX).map_err(|_| {
-            format!("There is no {MODULE} of at most 4 MB in that folder. Build the plugin first.")
+            t!(
+                "There is no {file} of at most 4 MB in that folder. Build the plugin first.",
+                file = MODULE
+            )
         })?;
         let m = Manifest::parse(&manifest)?;
         Checked::new(&wasm)?;
@@ -599,7 +607,7 @@ impl Plugins {
         self.stop(id);
         let mut inner = self.inner();
         if inner.saved.plugins.remove(id).is_none() {
-            return Err("It is not installed.".into());
+            return Err(t!("It is not installed.").into());
         }
         inner.manifests.remove(id);
         inner.stamps.remove(id);
@@ -771,7 +779,7 @@ impl Plugins {
     /// Keeps one of its settings (null: the default) and tells it.
     pub fn set_setting(&self, id: &str, field: &str, value: &Value) -> Result<(), String> {
         let m = self.inner().manifests.get(id).cloned();
-        let m = m.ok_or("It is not installed.")?;
+        let m = m.ok_or(t!("It is not installed."))?;
         data::set_setting(&self.data_dir(id), &m, field, value)?;
         self.send(id, Msg::Settings);
         Ok(())
@@ -806,9 +814,9 @@ impl Plugins {
 
 fn read_capped(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
-    let gone = |_| "Its files are gone.".to_string();
+    let gone = |_| t!("Its files are gone.").to_string();
     if !fs::metadata(path).map_err(gone)?.is_file() {
-        return Err("Its files are gone.".into());
+        return Err(t!("Its files are gone.").into());
     }
     let mut out = Vec::new();
     fs::File::open(path)
@@ -817,7 +825,7 @@ fn read_capped(path: &Path, max: usize) -> Result<Vec<u8>, String> {
         .read_to_end(&mut out)
         .map_err(gone)?;
     if out.len() > max {
-        return Err("A file is larger than it may be.".into());
+        return Err(t!("A file is larger than it may be.").into());
     }
     Ok(out)
 }

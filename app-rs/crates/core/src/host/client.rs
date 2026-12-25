@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use serde_json::Value;
 
@@ -145,13 +146,14 @@ impl HostConnection {
                                         app_version,
                                         pid,
                                     }),
-                                    Some(HostFrame::Refused { error }) => Err(format!(
-                                        "The background host refused the connection ({error})."
+                                    Some(HostFrame::Refused { error }) => Err(t!(
+                                        "The background host refused the connection ({error}).",
+                                        error = error
                                     )),
-                                    _ => Err(
+                                    _ => Err(t!(
                                         "The background host refused the connection (bad reply)."
-                                            .into(),
-                                    ),
+                                    )
+                                    .into()),
                                 };
                                 welcomed = result.is_ok();
                                 let _ = welcome_tx.send(result);
@@ -180,14 +182,14 @@ impl HostConnection {
                         on_close();
                     } else {
                         let _ = welcome_tx
-                            .send(Err("The background host closed the connection.".into()));
+                            .send(Err(t!("The background host closed the connection.").into()));
                     }
                 })
                 .map_err(|e| e.to_string())?;
         }
         let welcome = match welcome_rx.recv_timeout(timeout) {
             Ok(result) => result?,
-            Err(_) => return Err("The background host did not answer.".into()),
+            Err(_) => return Err(t!("The background host did not answer.").into()),
         };
         Ok(HostConnection {
             writer: Mutex::new(writer),
@@ -444,7 +446,7 @@ impl PaneHost {
     pub fn read_existing(self: &Arc<Self>, pane_id: &str) -> Result<String, String> {
         let conn = self
             .existing()
-            .ok_or_else(|| "The background host isn’t running.".to_string())?;
+            .ok_or_else(|| t!("The background host isn’t running.").to_string())?;
         let r = conn.request(|id| ClientFrame::Read {
             id,
             pane_id: pane_id.into(),
@@ -562,7 +564,7 @@ impl PaneHost {
         }
         (self.deps.start)()?;
         let deadline = Instant::now() + self.deps.start_timeout;
-        let mut last = "The background host did not start.".to_string();
+        let mut last = t!("The background host did not start.").to_string();
         while Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(100));
             match self.dial() {
@@ -637,7 +639,7 @@ impl PaneHost {
                     pane_id,
                     exit_code: -1,
                     signal: None,
-                    error: Some("The background host stopped.".into()),
+                    error: Some(t!("The background host stopped.").into()),
                 });
             }
         });
@@ -694,10 +696,7 @@ impl PaneHost {
         };
         if choice == MismatchChoice::Keep {
             conn.close();
-            return DialError::Kept(format!(
-                "Agents are running in an older background host (Wraithgrid {}). Quit and stop them to start panes here.",
-                conn.welcome.app_version
-            ));
+            return DialError::Kept(t!("Agents are running in an older background host (Wraithgrid {app_version}). Quit and stop them to start panes here.", app_version = conn.welcome.app_version));
         }
         *self.stopped.lock().unwrap() = Some(conn.welcome.pid);
         conn.request(|id| ClientFrame::Shutdown { id, exit: true });
@@ -707,7 +706,7 @@ impl PaneHost {
         while !conn.is_closed() && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
-        DialError::Other("Stopped an older background host.".into())
+        DialError::Other(t!("Stopped an older background host.").into())
     }
 }
 

@@ -10141,6 +10141,7 @@ dependencies = [
  "url",
  "wraithgrid-chat",
  "wraithgrid-core",
+ "wraithgrid-i18n",
  "wraithgrid-secrets",
 ]
 
@@ -10158,6 +10159,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "wraithgrid-core",
+ "wraithgrid-i18n",
  "wraithgrid-process",
 ]
 
@@ -10185,6 +10187,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wraithgrid-core",
+ "wraithgrid-i18n",
  "x11rb",
  "zbus 5.19.0",
 ]
@@ -10236,6 +10239,7 @@ dependencies = [
  "trash",
  "two-face",
  "wraithgrid-git",
+ "wraithgrid-i18n",
 ]
 
 [[package]]
@@ -10248,6 +10252,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "wraithgrid-core",
+ "wraithgrid-i18n",
 ]
 
 [[package]]
@@ -10272,6 +10277,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "url",
+ "wraithgrid-i18n",
  "wraithgrid-process",
 ]
 
@@ -10300,6 +10306,7 @@ dependencies = [
  "windows 0.61.3",
  "wraithgrid-core",
  "wraithgrid-git",
+ "wraithgrid-i18n",
  "wraithgrid-themes",
 ]
 
@@ -10330,6 +10337,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "wraithgrid-core",
+ "wraithgrid-i18n",
 ]
 
 [[package]]
@@ -10345,6 +10353,7 @@ dependencies = [
  "tempfile",
  "wraithgrid-core",
  "wraithgrid-git",
+ "wraithgrid-i18n",
 ]
 
 [[package]]
@@ -10358,6 +10367,7 @@ dependencies = [
  "tempfile",
  "windows 0.61.3",
  "wraithgrid-core",
+ "wraithgrid-i18n",
 ]
 
 [[package]]
@@ -10374,6 +10384,7 @@ dependencies = [
  "url",
  "wraithgrid-core",
  "wraithgrid-git",
+ "wraithgrid-i18n",
  "wraithgrid-secrets",
 ]
 
@@ -10399,6 +10410,7 @@ dependencies = [
  "tempfile",
  "unicode-normalization",
  "ureq",
+ "wraithgrid-i18n",
 ]
 
 [[package]]
@@ -10411,6 +10423,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+ "wraithgrid-i18n",
 ]
 
 [[package]]
@@ -10422,6 +10435,7 @@ dependencies = [
  "ureq",
  "whisper-rs",
  "wraithgrid-core",
+ "wraithgrid-i18n",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@
 //! newer push is refused by GitHub (`--match-head-commit`), a changed base here.
 
 use std::path::Path;
+use wraithgrid_i18n::t;
 
 use serde_json::Value;
 
@@ -217,7 +218,7 @@ fn owner_name(repo: &str) -> Result<(&str, &str), String> {
     };
     repo.split_once('/')
         .filter(|(o, n)| ok(o) && ok(n))
-        .ok_or_else(|| "Not a GitHub repository.".into())
+        .ok_or_else(|| t!("Not a GitHub repository.").into())
 }
 
 /// The review threads of pull request `number` of `repo`, and what decides its merge.
@@ -281,39 +282,49 @@ pub fn merge_block(f: &MergeFacts, unresolved: usize) -> Option<String> {
     // GitHub says itself that nothing required is missing.
     let clear = matches!(f.status.as_str(), "CLEAN" | "UNSTABLE" | "HAS_HOOKS");
     if !f.can_write {
-        Some("You can\u{2019}t merge into this repository.".into())
+        Some(t!("You can\u{2019}t merge into this repository.").into())
     } else if f.draft {
-        Some("It is a draft. Mark it ready for review first.".into())
+        Some(t!("It is a draft. Mark it ready for review first.").into())
     } else if f.conflicts {
-        Some(format!("It has conflicts with {base}."))
+        Some(t!("It has conflicts with {base}.", base = base))
     } else if f.checking {
-        Some("GitHub is still checking whether it can be merged.".into())
+        Some(t!("GitHub is still checking whether it can be merged.").into())
     } else if !clear && !f.required_failed.is_empty() {
-        Some(format!(
-            "A required check failed: {}.",
-            names(&f.required_failed)
+        Some(t!(
+            "A required check failed: {checks}.",
+            checks = names(&f.required_failed)
         ))
     } else if blocked && f.review == "CHANGES_REQUESTED" {
-        Some("A reviewer asked for changes.".into())
+        Some(t!("A reviewer asked for changes.").into())
     } else if blocked && f.review == "REVIEW_REQUIRED" {
-        Some("It needs an approving review.".into())
+        Some(t!("It needs an approving review.").into())
     } else if !clear && !f.required_running.is_empty() {
-        Some(format!(
-            "A required check hasn\u{2019}t finished: {}.",
-            names(&f.required_running)
+        Some(t!(
+            "A required check hasn\u{2019}t finished: {checks}.",
+            checks = names(&f.required_running)
         ))
     } else if f.status == "BEHIND" {
-        Some(format!("It is behind {base}. Update the branch first."))
+        Some(t!(
+            "It is behind {base}. Update the branch first.",
+            base = base
+        ))
     } else if blocked && unresolved > 0 {
-        Some(format!(
-            "The rules for {base} don\u{2019}t allow it yet. They may need every thread resolved."
+        Some(t!(
+            "The rules for {base} don\u{2019}t allow it yet. They may need every thread resolved.",
+            base = base
         ))
     } else if blocked {
-        Some(format!("The rules for {base} don\u{2019}t allow it yet."))
+        Some(t!(
+            "The rules for {base} don\u{2019}t allow it yet.",
+            base = base
+        ))
     } else if f.queue {
-        Some(format!("{base} has a merge queue. Merge it on GitHub."))
+        Some(t!(
+            "{base} has a merge queue. Merge it on GitHub.",
+            base = base
+        ))
     } else if f.methods.is_empty() {
-        Some("The repository allows no way to merge.".into())
+        Some(t!("The repository allows no way to merge.").into())
     } else {
         None
     }
@@ -358,12 +369,20 @@ pub struct MergeAsk {
 pub fn merge_question(a: &MergeAsk, later: bool) -> String {
     let (head, base, how) = (&a.head, &a.base, a.method.words());
     if later {
-        format!(
+        t!(
             "Merge {head} into {base} with {how} as soon as what {base} requires has passed? \
-             If it has passed by now, it merges at once."
+             If it has passed by now, it merges at once.",
+            head = head,
+            base = base,
+            how = how
         )
     } else {
-        format!("Merge {head} into {base} with {how}?")
+        t!(
+            "Merge {head} into {base} with {how}?",
+            head = head,
+            base = base,
+            how = how
+        )
     }
 }
 
@@ -425,13 +444,13 @@ pub fn pr_step(
 ) -> Result<(), String> {
     owner_name(repo)?;
     if number == 0 {
-        return Err("Not a pull request number.".into());
+        return Err(t!("Not a pull request number.").into());
     }
     if let PrStep::Merge(a) | PrStep::MergeLater(a) = step {
         let c = &a.head_commit;
         if !(c.len() == 40 || c.len() == 64) || !c.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(
-                "The pull request\u{2019}s commit isn\u{2019}t known. Refresh first.".into(),
+                t!("The pull request\u{2019}s commit isn\u{2019}t known. Refresh first.").into(),
             );
         }
         let n = number.to_string();
@@ -442,9 +461,10 @@ pub fn pr_step(
         let v: Value = serde_json::from_str(&out).map_err(|_| "gh's answer could not be read.")?;
         let now = line(text(&v, "baseRefName"), NAME_MAX);
         if now != a.base {
-            return Err(format!(
-                "It now goes into {now}, not {}. Nothing was merged.",
-                a.base
+            return Err(t!(
+                "It now goes into {now}, not {base}. Nothing was merged.",
+                now = now,
+                base = a.base
             ));
         }
     }

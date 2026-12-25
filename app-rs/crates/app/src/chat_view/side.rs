@@ -841,6 +841,7 @@ impl Drop for SideChat {
 
 impl Render for SideChat {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        cards::fit_verbs(window);
         let theme = cx.theme().clone();
         let busy = self.thread.busy;
         let items = self.thread.items.clone();

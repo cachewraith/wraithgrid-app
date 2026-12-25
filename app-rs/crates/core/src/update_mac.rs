@@ -15,15 +15,17 @@
 //! tested on any OS with real folders.
 
 use std::path::{Path, PathBuf};
+use wraithgrid_i18n::mark;
 
 /// Shown for a translocated copy; nothing is downloaded or changed.
-pub const MOVE_TO_APPLICATIONS: &str = "Move Wraithgrid to Applications, then update.";
+pub const MOVE_TO_APPLICATIONS: &str = mark!("Move Wraithgrid to Applications, then update.");
 /// Shown when the swap failed: the old app is back and still works.
-pub const SWAP_FAILED: &str =
-    "The update could not be installed. Wraithgrid is unchanged; download the new version instead.";
+pub const SWAP_FAILED: &str = mark!(
+    "The update could not be installed. Wraithgrid is unchanged; download the new version instead."
+);
 /// The admin password was refused (or the prompt cancelled): download it by hand instead.
 pub const ADMIN_REFUSED: &str =
-    "Wraithgrid needs your password to replace itself in this folder. Download the new version instead.";
+    mark!("Wraithgrid needs your password to replace itself in this folder. Download the new version instead.");
 
 /// The `.app` this executable runs from (`…/Wraithgrid.app/Contents/MacOS/wraithgrid`); None for
 /// a build run from `target/` (those stay manual).

@@ -7,6 +7,7 @@
 
 use chrono::TimeZone;
 use wraithgrid_core::config::{ScheduleRun, ScheduleTarget, ScheduleWhen, ScheduledJob};
+use wraithgrid_i18n::t;
 
 use crate::events::Event;
 use crate::runs::{
@@ -230,9 +231,9 @@ pub fn start_run(job: &ScheduledJob, ctx: &RunContext) -> RunStart {
     };
     let Some(mut account) = ctx.account.filter(|_| ctx.project_exists) else {
         let note = if ctx.project_exists {
-            "account missing"
+            t!("account missing")
         } else {
-            "project missing"
+            t!("project missing")
         };
         return record(RunResult::Failed, None, note.into());
     };
@@ -249,7 +250,7 @@ pub fn start_run(job: &ScheduledJob, ctx: &RunContext) -> RunStart {
                 return record(
                     RunResult::Skipped,
                     Some(pane),
-                    "previous run still going".into(),
+                    t!("previous run still going").into(),
                 );
             }
         }
@@ -264,7 +265,7 @@ pub fn start_run(job: &ScheduledJob, ctx: &RunContext) -> RunStart {
         match other {
             Some(other) => account = other,
             None => {
-                let note = format!("{} is at its limit", account.name);
+                let note = t!("{account} is at its limit", account = account.name);
                 return record(RunResult::Waiting, None, note);
             }
         }
@@ -278,7 +279,7 @@ pub fn start_run(job: &ScheduledJob, ctx: &RunContext) -> RunStart {
             note: if account.id == job.account_id {
                 String::new()
             } else {
-                format!("as {}", account.name)
+                t!("as {account}", account = account.name)
             },
         },
     }
@@ -291,12 +292,12 @@ pub fn running(at: i64, pane_id: &str, note: impl Into<String>) -> ScheduleRun {
 
 /// The target chat is neither open nor in History.
 pub fn chat_gone(at: i64) -> ScheduleRun {
-    run_record(at, RunResult::Failed, None, "that chat is gone")
+    run_record(at, RunResult::Failed, None, t!("that chat is gone"))
 }
 
 /// A new chat has no folder to start in.
 pub fn no_folder(at: i64) -> ScheduleRun {
-    run_record(at, RunResult::Failed, None, "project has no folder")
+    run_record(at, RunResult::Failed, None, t!("project has no folder"))
 }
 
 /// What becomes of a job.
@@ -359,7 +360,12 @@ pub fn tick_job<Tz: TimeZone>(
             let mut j = job.clone();
             j.next_at = next_of(tz, &j, now, limits);
             j.enabled = !matches!(j.when, ScheduleWhen::Once { .. });
-            let run = run_record(now, RunResult::Missed, None, "Wraithgrid was not running");
+            let run = run_record(
+                now,
+                RunResult::Missed,
+                None,
+                t!("Wraithgrid was not running"),
+            );
             Tick::Update(with_run(j, run))
         }
     }

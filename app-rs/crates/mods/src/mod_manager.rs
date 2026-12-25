@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
+use wraithgrid_i18n::{mark, t, tr};
 
 use serde::Serialize;
 
@@ -22,8 +23,8 @@ use crate::Account;
 
 /// The text when there is no claude binary to run.
 pub const CLAUDE_NOT_FOUND: &str = "claude was not found on PATH. Set its path in Settings.";
-const NO_LONGER_LISTED: &str = "That mod is no longer listed. Refresh the list.";
-const NO_LONGER_OFFERED: &str = "That mod is no longer offered. Refresh the list.";
+const NO_LONGER_LISTED: &str = mark!("That mod is no longer listed. Refresh the list.");
+const NO_LONGER_OFFERED: &str = mark!("That mod is no longer offered. Refresh the list.");
 const MODS_PARALLEL: usize = 4;
 
 /// What each action needs from the app, fresh each call.
@@ -209,10 +210,10 @@ impl ModManager {
                 .cloned()
         });
         let (Some(account), Some(row)) = (account, row) else {
-            return Err(NO_LONGER_LISTED.into());
+            return Err(tr(NO_LONGER_LISTED).into());
         };
         let args = mod_toggle_args(&row.id, &row.scope, enabled)
-            .ok_or("That mod cannot be changed from here.")?;
+            .ok_or(t!("That mod cannot be changed from here."))?;
         let run = deps.runner()?;
         // A project-scoped mod is switched from its own project folder, as claude lists it.
         let mut cwd = self.home_dir.clone();
@@ -244,7 +245,7 @@ impl ModManager {
     pub fn catalog(&self, deps: &ModDeps<'_>) -> Result<Vec<CatalogMod>, String> {
         let accounts = deps.claude_accounts();
         if accounts.is_empty() {
-            return Err("No claude account yet.".into());
+            return Err(t!("No claude account yet.").into());
         }
         let run = deps.runner()?;
         // Every account's marketplaces, merged: an install adds the marketplace where missing.
@@ -299,7 +300,7 @@ impl ModManager {
                     .iter()
                     .any(|m| m.id == id && m.clone.is_none());
             if args.is_none() || !(offered || accounts.iter().any(|x| has(&x.id))) {
-                return Err(NO_LONGER_OFFERED.into());
+                return Err(tr(NO_LONGER_OFFERED).into());
             }
             // A marketplace an account already has wins over the community list's one of
             // that name.
@@ -406,7 +407,7 @@ impl ModManager {
                 .collect()
         };
         if rows.is_empty() {
-            return Err(NO_LONGER_LISTED.into());
+            return Err(tr(NO_LONGER_LISTED).into());
         }
         let accounts: Vec<&Account> = rows.iter().map(|(a, _)| *a).collect();
         let update = change == ModChange::Update;
@@ -467,8 +468,9 @@ impl ModManager {
         source: &str,
     ) -> Result<Vec<FailedAccount>, String> {
         let source = js_trim(source);
-        let args = marketplace_add_args(source)
-            .ok_or("Give a GitHub repository (owner/repo) or an https address.")?;
+        let args = marketplace_add_args(source).ok_or(t!(
+            "Give a GitHub repository (owner/repo) or an https address."
+        ))?;
         self.for_each_account(
             deps,
             &deps.claude_accounts(),
@@ -483,7 +485,7 @@ impl ModManager {
         deps: &ModDeps<'_>,
         name: &str,
     ) -> Result<Vec<FailedAccount>, String> {
-        let args = marketplace_remove_args(name).ok_or("Not a marketplace name.")?;
+        let args = marketplace_remove_args(name).ok_or(t!("Not a marketplace name."))?;
         let accounts: Vec<&Account> = {
             let st = self.state();
             deps.claude_accounts()
@@ -494,7 +496,7 @@ impl ModManager {
                 .collect()
         };
         if accounts.is_empty() {
-            return Err("No account has that marketplace. Refresh the list.".into());
+            return Err(t!("No account has that marketplace. Refresh the list.").into());
         }
         let r = self.for_each_account(
             deps,

@@ -8,6 +8,7 @@
 
 use crate::config::ShortcutSetting;
 use crate::types::{ShortcutId, ShortcutWhen};
+use wraithgrid_i18n::t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -108,35 +109,35 @@ pub fn default_keymap() -> Vec<(ShortcutId, Entry)> {
 pub fn label(id: ShortcutId) -> &'static str {
     use ShortcutId as I;
     match id {
-        I::NewPane => "New pane",
-        I::ClosePane => "Close pane",
-        I::ToggleZoom => "Zoom pane / back to grid",
-        I::Palette => "Search panes and commands",
-        I::SearchChats => "Search in all chats",
-        I::Diff => "Show / hide the git diff",
-        I::Shortcuts => "Show the shortcuts sheet",
-        I::Settings => "Open settings",
-        I::NextApproval => "Go to the next chat that needs approval",
-        I::Feedback => "Send feedback",
-        I::Find => "Find in the chat",
-        I::Stash => "Stash the message / list stashed ones",
-        I::Voice => "Voice typing: start / done",
-        I::Reply => "Reply to the selected chat text",
-        I::Drawer => "Show / hide the chat’s terminal",
-        I::DrawerAlt => "Show / hide the chat’s terminal (second key)",
-        I::FocusNext => "Focus the next area",
-        I::FocusPrev => "Focus the previous area",
-        I::NewChat => "New chat like the focused one",
-        I::ToggleSidebar => "Show / hide the sidebar",
-        I::PinChat => "Pin / unpin the focused chat",
-        I::SettleChat => "Settle the focused chat / bring it back",
-        I::ForkChat => "Fork the focused chat",
-        I::SideChat => "Open the side chat",
-        I::ReadAloud => "Read the last answer aloud / stop",
-        I::MoveProjectUp => "Move the focused project up",
-        I::MoveProjectDown => "Move the focused project down",
-        I::NextTab => "Next tab",
-        I::PrevTab => "Previous tab",
+        I::NewPane => t!("New pane"),
+        I::ClosePane => t!("Close pane"),
+        I::ToggleZoom => t!("Zoom pane / back to grid"),
+        I::Palette => t!("Search panes and commands"),
+        I::SearchChats => t!("Search in all chats"),
+        I::Diff => t!("Show / hide the git diff"),
+        I::Shortcuts => t!("Show the shortcuts sheet"),
+        I::Settings => t!("Open settings"),
+        I::NextApproval => t!("Go to the next chat that needs approval"),
+        I::Feedback => t!("Send feedback"),
+        I::Find => t!("Find in the chat"),
+        I::Stash => t!("Stash the message / list stashed ones"),
+        I::Voice => t!("Voice typing: start / done"),
+        I::Reply => t!("Reply to the selected chat text"),
+        I::Drawer => t!("Show / hide the chat’s terminal"),
+        I::DrawerAlt => t!("Show / hide the chat’s terminal (second key)"),
+        I::FocusNext => t!("Focus the next area"),
+        I::FocusPrev => t!("Focus the previous area"),
+        I::NewChat => t!("New chat like the focused one"),
+        I::ToggleSidebar => t!("Show / hide the sidebar"),
+        I::PinChat => t!("Pin / unpin the focused chat"),
+        I::SettleChat => t!("Settle the focused chat / bring it back"),
+        I::ForkChat => t!("Fork the focused chat"),
+        I::SideChat => t!("Open the side chat"),
+        I::ReadAloud => t!("Read the last answer aloud / stop"),
+        I::MoveProjectUp => t!("Move the focused project up"),
+        I::MoveProjectDown => t!("Move the focused project down"),
+        I::NextTab => t!("Next tab"),
+        I::PrevTab => t!("Previous tab"),
     }
 }
 
@@ -255,7 +256,10 @@ pub fn binding_problem(
 ) -> Option<String> {
     let modname = if mac { "⌘" } else { "Ctrl" };
     if b.modifier.is_none() && !is_f_key(&b.code) && !alt_arrow(b) {
-        return Some(format!("Add {modname}: a key alone is for typing."));
+        return Some(t!(
+            "Add {modname}: a key alone is for typing.",
+            modname = modname
+        ));
     }
     let in_terminal = matches!(when, ShortcutWhen::Always | ShortcutWhen::Terminal);
     // The drawer's keys hide it from inside its own terminal too, so they may be plain chords.
@@ -270,13 +274,13 @@ pub fn binding_problem(
         && !is_f_key(&b.code)
     {
         return Some(
-            "Add Shift or Alt: the plain chord belongs to the terminal (or make it work only in a chat)."
+            t!("Add Shift or Alt: the plain chord belongs to the terminal (or make it work only in a chat).")
                 .into(),
         );
     }
     let hold = held(b.modifier, mac);
     if mac && hold == Some(false) && !b.shift && !b.alt && b.code.starts_with("Key") {
-        return Some("Reserved for moving the caret in text.".into());
+        return Some(t!("Reserved for moving the caret in text.").into());
     }
     if hold == Some(mac) {
         let digit = b
@@ -284,31 +288,31 @@ pub fn binding_problem(
             .strip_prefix("Digit")
             .is_some_and(|d| d.len() == 1 && ('1'..='9').contains(&d.chars().next().unwrap()));
         let reserved = if b.alt && !b.shift && b.code.starts_with("Arrow") {
-            Some("Reserved for moving focus.")
+            Some(t!("Reserved for moving focus."))
         } else if b.shift && !b.alt && digit {
-            Some("Reserved for switching projects.")
+            Some(t!("Reserved for switching projects."))
         } else if b.shift && b.code == "Minus" {
-            Some("Reserved for claude's undo.")
+            Some(t!("Reserved for claude's undo."))
         } else if b.shift && b.code == "KeyC" {
-            Some("Reserved for copy.")
+            Some(t!("Reserved for copy."))
         } else if b.shift && b.code == "KeyV" {
-            Some("Reserved for paste.")
+            Some(t!("Reserved for paste."))
         } else if b.shift && !b.alt && b.code == "KeyR" && id != ShortcutId::Reply {
-            Some("Reserved for replying to chat text.")
+            Some(t!("Reserved for replying to chat text."))
         } else if b.shift && !b.alt && b.code == "KeyM" && id != ShortcutId::Voice {
-            Some("Reserved for voice typing.")
+            Some(t!("Reserved for voice typing."))
         } else if !b.alt && (b.code == "Equal" || b.code == "NumpadAdd") {
-            Some("Reserved for zooming the app.")
+            Some(t!("Reserved for zooming the app."))
         } else if !b.shift && !b.alt {
             let key = b.code.strip_prefix("Key").unwrap_or("");
             if ["Minus", "Digit0", "NumpadSubtract", "Numpad0"].contains(&b.code.as_str()) {
-                Some("Reserved for zooming the app.")
+                Some(t!("Reserved for zooming the app."))
             } else if ["A", "C", "V", "X", "Y", "Z"].contains(&key) {
-                Some("Reserved for editing text.")
+                Some(t!("Reserved for editing text."))
             } else if mac && ["H", "M", "Q"].contains(&key) {
-                Some("Reserved by macOS.")
+                Some(t!("Reserved by macOS."))
             } else if mac && b.code == "Backquote" {
-                Some("Reserved by macOS for switching windows.")
+                Some(t!("Reserved by macOS for switching windows."))
             } else {
                 None
             }
@@ -325,7 +329,7 @@ pub fn binding_problem(
                 && e.chord.as_ref().is_some_and(|c| same_chord(c, b, mac))
                 && whens_overlap(e.when, when)
         })
-        .map(|(other, _)| format!("Already used by {}.", label(*other)))
+        .map(|(other, _)| t!("Already used by {other}.", other = label(*other)))
 }
 
 /// The keymap in effect: defaults with the user's overrides on top; an override that is

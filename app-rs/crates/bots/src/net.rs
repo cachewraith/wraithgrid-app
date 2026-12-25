@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 pub enum Body<'a> {
     None,
@@ -84,32 +85,22 @@ impl Fail {
     /// One or two sentences: what happened and what to do.
     pub fn say(&self, service: &str) -> String {
         match self {
-            Fail::Token => format!(
-                "{service} didn\u{2019}t accept the token: it is wrong, or was taken back. Disconnect, then connect with a new one."
-            ),
-            Fail::Network(NoAnswer::Unreachable) => format!(
-                "{service} can\u{2019}t be reached. It is tried again by itself; check your internet connection if this stays."
-            ),
+            Fail::Token => t!("{service} didn\u{2019}t accept the token: it is wrong, or was taken back. Disconnect, then connect with a new one.", service = service),
+            Fail::Network(NoAnswer::Unreachable) => t!("{service} can\u{2019}t be reached. It is tried again by itself; check your internet connection if this stays.", service = service),
             Fail::Network(NoAnswer::Slow) => {
-                format!("{service} took too long to answer. It is tried again by itself.")
+                t!("{service} took too long to answer. It is tried again by itself.", service = service)
             }
-            Fail::Network(NoAnswer::Certificate) => format!(
-                "{service}\u{2019}s certificate isn\u{2019}t trusted. Something between this computer and {service} may be reading the connection, so nothing is sent."
-            ),
-            Fail::Network(NoAnswer::TooLarge) => format!("{service} sent more than expected."),
+            Fail::Network(NoAnswer::Certificate) => t!("{service}\u{2019}s certificate isn\u{2019}t trusted. Something between this computer and {service} may be reading the connection, so nothing is sent.", service = service),
+            Fail::Network(NoAnswer::TooLarge) => t!("{service} sent more than expected.", service = service),
             Fail::Busy(s) => {
-                format!("{service} asks to wait {s} seconds before the next message.")
+                t!("{service} asks to wait {s} seconds before the next message.", service = service, s = s)
             }
-            Fail::Taken => "Another program reads this bot\u{2019}s messages. Stop it there, or make a new bot for this computer.".into(),
+            Fail::Taken => t!("Another program reads this bot\u{2019}s messages. Stop it there, or make a new bot for this computer.").into(),
             Fail::Undeliverable(e) => {
-                format!("{service} couldn\u{2019}t deliver a message: {e}. It was left out.")
+                t!("{service} couldn\u{2019}t deliver a message: {e}. It was left out.", service = service, e = e)
             }
-            Fail::Scope(s) => format!(
-                "The {service} app lacks the permission \u{201c}{s}\u{201d}. Add it to the app, install the app again, then connect again."
-            ),
-            Fail::Server(n) => format!(
-                "{service} has a problem of its own (error {n}). It is tried again by itself."
-            ),
+            Fail::Scope(s) => t!("The {service} app lacks the permission \u{201c}{s}\u{201d}. Add it to the app, install the app again, then connect again.", service = service, s = s),
+            Fail::Server(n) => t!("{service} has a problem of its own (error {n}). It is tried again by itself.", service = service, n = n),
             Fail::Said(e) => format!("{service}: {e}"),
         }
     }

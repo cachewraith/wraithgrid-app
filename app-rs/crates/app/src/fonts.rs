@@ -92,6 +92,33 @@ pub fn load(cx: &mut App) {
     }
 }
 
+/// How wide `text` is in the interface's font at `size` CSS px, in CSS px.
+pub fn width(
+    text: &str,
+    size: f32,
+    weight: gpui_kit::FontWeight,
+    window: &gpui_kit::Window,
+) -> f32 {
+    let run = gpui_kit::TextRun {
+        len: text.len(),
+        font: gpui_kit::Font {
+            weight,
+            ..gpui_kit::font(ui())
+        },
+        color: Default::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = (window.text_system()).shape_line(
+        text.to_string().into(),
+        crate::tokens::cpx(size),
+        &[run],
+        None,
+    );
+    f32::from(line.width) / crate::tokens::zoom()
+}
+
 #[cfg(test)]
 mod tests {
     use core::prelude::v1::test;

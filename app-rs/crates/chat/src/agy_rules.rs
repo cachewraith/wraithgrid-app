@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
+use wraithgrid_i18n::{mark, tr};
 
 use serde_json::{json, Value};
 
@@ -44,24 +45,26 @@ pub(crate) const UNSAID: &str = "agy didn't say what this was for, so it can't b
 pub(crate) const UNSURE: &str =
     "agy did several of these at once and didn't say which it skipped, so none can be allowed here.";
 const NO_RULE: &str = "agy has no rule for just this, so it can't be allowed on its own.";
-const ONE_WORD: &str =
-    "A rule for one word could allow it with anything after it, so it can't be allowed on its own.";
-const LINES: &str = "It has more than one line, so it can't be allowed on its own.";
-const HIDDEN: &str = "It has characters that can't be seen, so it can't be allowed on its own.";
-const LONG: &str = "It's too long to show whole, so it can't be allowed on its own.";
+const ONE_WORD: &str = mark!(
+    "A rule for one word could allow it with anything after it, so it can't be allowed on its own."
+);
+const LINES: &str = mark!("It has more than one line, so it can't be allowed on its own.");
+const HIDDEN: &str =
+    mark!("It has characters that can't be seen, so it can't be allowed on its own.");
+const LONG: &str = mark!("It's too long to show whole, so it can't be allowed on its own.");
 
 /// The checks for any target: the card must show all of it.
 fn readable(target: &str) -> Result<(), &'static str> {
     if target.contains([
         '\n', '\r', '\u{2028}', '\u{2029}', '\u{85}', '\u{b}', '\u{c}',
     ]) {
-        return Err(LINES);
+        return Err(tr(LINES));
     }
     if target.chars().any(|c| c.is_control() || deceptive(c)) {
-        return Err(HIDDEN);
+        return Err(tr(HIDDEN));
     }
     if target.chars().count() > TARGET_MAX {
-        return Err(LONG);
+        return Err(tr(LONG));
     }
     Ok(())
 }
@@ -88,7 +91,7 @@ fn command_rule(cmd: &str) -> Result<String, &'static str> {
     let cmd = cmd.trim_matches(' ');
     readable(cmd)?;
     if one_word(cmd) {
-        return Err(ONE_WORD);
+        return Err(tr(ONE_WORD));
     }
     let mut out = String::from("command(regex:");
     for c in cmd.chars() {

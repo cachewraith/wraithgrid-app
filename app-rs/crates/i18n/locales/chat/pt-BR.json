@@ -428,5 +428,6 @@
   "Unlink the issue": "Desvincular a issue",
   "Unlink the issue from this chat": "Desvincular a issue deste chat",
   "Not recording.": "Não está gravando.",
-  "Couldn't download the speech model: {e}": "Não foi possível baixar o modelo de fala: {e}"
+  "Couldn't download the speech model: {e}": "Não foi possível baixar o modelo de fala: {e}",
+  "Forked from “{name}” · new session · {time}": "Bifurcado de “{name}” · nova sessão · {time}"
 }

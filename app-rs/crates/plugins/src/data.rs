@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use wraithgrid_i18n::t;
 
 use serde_json::{Map, Value};
 use wraithgrid_core::store::write_file_atomic;
@@ -128,7 +129,7 @@ pub fn settings(dir: &Path, m: &Manifest) -> Map<String, Value> {
 
 /// Keeps one setting; null puts the default back (and deletes a secret).
 pub fn set_setting(dir: &Path, m: &Manifest, id: &str, value: &Value) -> Result<(), String> {
-    let field = m.field(id).ok_or("There is no such setting.")?;
+    let field = m.field(id).ok_or(t!("There is no such setting."))?;
     let name = match field.kind {
         FieldKind::Secret => "secrets.json",
         _ => "settings.json",
@@ -137,7 +138,10 @@ pub fn set_setting(dir: &Path, m: &Manifest, id: &str, value: &Value) -> Result<
     if value.is_null() {
         all.remove(id);
     } else {
-        let v = field.kind.accept(value).ok_or("That value doesn't fit.")?;
+        let v = field
+            .kind
+            .accept(value)
+            .ok_or(t!("That value doesn't fit."))?;
         all.insert(id.into(), v);
     }
     write(dir, name, &Value::Object(all).to_string())

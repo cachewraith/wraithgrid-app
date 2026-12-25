@@ -579,15 +579,17 @@ impl Shell {
         let home = home_dir();
         let job = match (how, race.base.branch.clone()) {
             (KeepPick::Pane, _) => None,
-            (_, None) => return view.update(cx, |v, cx| {
-                v.kept(
-                    Err(t!(
+            (_, None) => {
+                return view.update(cx, |v, cx| {
+                    v.kept(
+                        Err(t!(
                         "The race began on a detached HEAD: keep it as a pane and merge by hand."
                     )
-                    .into()),
-                    cx,
-                )
-            }),
+                        .into()),
+                        cx,
+                    )
+                })
+            }
             (how, Some(branch)) => {
                 let (winner, target) = (
                     resolve_user_path(&r.dir, &home),

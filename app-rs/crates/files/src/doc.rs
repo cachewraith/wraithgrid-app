@@ -7,6 +7,7 @@ use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
+use wraithgrid_i18n::t;
 
 use crate::place;
 use crate::text::{self, Encoding, Format};
@@ -89,11 +90,11 @@ pub enum NotShown {
 impl NotShown {
     pub fn why(self) -> &'static str {
         match self {
-            NotShown::Binary => "This is a binary file.",
-            NotShown::Big => "This file is too big to show here (over 2 MB).",
-            NotShown::LongLines => "This file has lines too long to show here.",
-            NotShown::BigImage => "This image is too big to show here.",
-            NotShown::NoFile => "This is not a regular file.",
+            NotShown::Binary => t!("This is a binary file."),
+            NotShown::Big => t!("This file is too big to show here (over 2 MB)."),
+            NotShown::LongLines => t!("This file has lines too long to show here."),
+            NotShown::BigImage => t!("This image is too big to show here."),
+            NotShown::NoFile => t!("This is not a regular file."),
         }
     }
 }
@@ -115,7 +116,7 @@ pub fn open(root: &Path, path: &Path) -> Result<Opened, String> {
     let meta = fs::metadata(&real.path).map_err(said)?;
     let (stamp, len) = (Stamp::of(&meta), meta.len());
     let body = if meta.is_dir() {
-        return Err("That is a folder.".into());
+        return Err(t!("That is a folder.").into());
     } else if !meta.is_file() {
         Body::Not(NotShown::NoFile)
     } else {
@@ -195,9 +196,9 @@ fn body_of(real: &Path, named: &Path, len: u64) -> std::io::Result<Body> {
 /// An error in words, without "(os error 2)".
 fn said(e: std::io::Error) -> String {
     match e.kind() {
-        std::io::ErrorKind::NotFound => "This file is not there any more.".into(),
+        std::io::ErrorKind::NotFound => t!("This file is not there any more.").into(),
         std::io::ErrorKind::PermissionDenied => {
-            "This computer doesn\u{2019}t let you do that with this file.".into()
+            t!("This computer doesn\u{2019}t let you do that with this file.").into()
         }
         _ => {
             let s = e.to_string();
@@ -330,11 +331,11 @@ pub fn save(s: &Save) -> Result<Saved, String> {
                 .path
                 .parent()
                 .zip(s.path.file_name())
-                .ok_or("That is not a file.")?;
+                .ok_or(t!("That is not a file."))?;
             let dir = place::real(s.root, dir).map_err(said)?;
             let path = dir.path.join(name);
             if fs::symlink_metadata(&path).is_ok() {
-                return Err("This is a link to something that is gone.".into());
+                return Err(t!("This is a link to something that is gone.").into());
             }
             place::Real {
                 path,

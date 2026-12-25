@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+wraithgrid-i18n = { path = "../i18n" }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

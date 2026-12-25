@@ -829,13 +829,10 @@ impl Render for PreviewView {
                                 .gap(cpx(6.))
                                 .child(label(
                                     t!("Address"),
-                                    Some(
-                                        format!(
-                                            "\u{a0}{}",
-                                            t!("· read from the server's output when empty")
-                                        )
-                                        .into(),
-                                    ),
+                                    Some(format!(
+                                        "\u{a0}{}",
+                                        t!("· read from the server's output when empty")
+                                    )),
                                 ))
                                 .child(crate::page::field(&self.form_url, true, !url_ok, cx)),
                         )

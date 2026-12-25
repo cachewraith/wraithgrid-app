@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use wraithgrid_i18n::t;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
@@ -78,7 +79,7 @@ fn fetch(
         .map_err(unsaved)?;
     // Every user-data dir shares the folder: one app writes the file at a time.
     file.try_lock()
-        .map_err(|_| "Another Wraithgrid is downloading the speech model.".to_string())?;
+        .map_err(|_| t!("Another Wraithgrid is downloading the speech model.").to_string())?;
     // A connection that drops is tried again for as long as each try brings something.
     loop {
         let before = file.seek(SeekFrom::End(0)).map_err(unsaved)?;
@@ -101,7 +102,7 @@ fn fetch(
     drop(file);
     if hex(&hash.finalize()) != sha256 {
         let _ = std::fs::remove_file(&part);
-        return Err("The downloaded speech model is damaged. Try again.".to_string());
+        return Err(t!("The downloaded speech model is damaged. Try again.").to_string());
     }
     std::fs::rename(&part, path).map_err(unsaved)
 }
@@ -145,7 +146,7 @@ fn fetch_rest(
             .read(&mut buf)
             .map_err(|e| format!("The speech model's download stopped: {e}"))?;
         if n == 0 {
-            return Err("The speech model's download stopped early.".to_string());
+            return Err(t!("The speech model's download stopped early.").to_string());
         }
         if let Err(e) = file.write_all(&buf[..n]) {
             // A full disk gets its space back.
@@ -225,7 +226,7 @@ pub fn record(
             let _ = thread.join();
             Err(e)
         }
-        Err(_) => Err("The microphone stopped unexpectedly.".into()),
+        Err(_) => Err(t!("The microphone stopped unexpectedly.").into()),
     }
 }
 
@@ -446,9 +447,9 @@ fn open_input(
     peak: Arc<AtomicU32>,
 ) -> Result<(cpal::Stream, u32), String> {
     let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or("No microphone found. Plug one in or check your sound settings.")?;
+    let device = host.default_input_device().ok_or(t!(
+        "No microphone found. Plug one in or check your sound settings."
+    ))?;
     let config = device
         .default_input_config()
         .map_err(|e| format!("Couldn't use the microphone: {e}"))?;
@@ -464,8 +465,9 @@ fn open_input(
         SampleFormat::U8 => build::<u8>(&device, config.into(), channels, cap, samples, peak),
         SampleFormat::F64 => build::<f64>(&device, config.into(), channels, cap, samples, peak),
         f => {
-            return Err(format!(
-                "The microphone's sample format ({f:?}) isn't supported."
+            return Err(t!(
+                "The microphone's sample format ({f}) isn't supported.",
+                f = format!("{:?}", f)
             ))
         }
     }?;
@@ -577,7 +579,7 @@ pub fn cpu_supported() -> Result<(), String> {
             && is_x86_feature_detected!("bmi2");
         if !ok {
             return Err(
-                "Voice typing needs a processor with AVX2 (most from 2013 on); this one doesn't have it."
+                t!("Voice typing needs a processor with AVX2 (most from 2013 on); this one doesn't have it.")
                     .into(),
             );
         }
@@ -611,7 +613,7 @@ impl Engine {
             return Ok(c.clone());
         }
         if !model_ready() {
-            return Err("The speech model isn't downloaded yet.".into());
+            return Err(t!("The speech model isn't downloaded yet.").into());
         }
         whisper_rs::install_logging_hooks();
         let path = model_path();

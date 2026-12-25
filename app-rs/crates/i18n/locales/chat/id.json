@@ -408,5 +408,6 @@
   "Unlink the issue": "Lepas tautan issue",
   "Unlink the issue from this chat": "Lepas tautan issue dari chat ini",
   "Not recording.": "Tidak sedang merekam.",
-  "Couldn't download the speech model: {e}": "Model suara tidak bisa diunduh: {e}"
+  "Couldn't download the speech model: {e}": "Model suara tidak bisa diunduh: {e}",
+  "Forked from “{name}” · new session · {time}": "Fork dari “{name}” · sesi baru · {time}"
 }

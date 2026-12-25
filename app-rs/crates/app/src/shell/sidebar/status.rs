@@ -220,7 +220,7 @@ impl Shell {
                     // Without a session window the week is what counts: always shown then.
                     .children(
                         week.filter(|w| weeks || five.is_none() || low(pct_of(*w)) > 0)
-                            .map(|w| number(w, " wk")),
+                            .map(|w| number(w, &format!(" {}", t!("wk")))),
                     )
                     .on_click(cx.listener(|this, _, window, cx| this.open_usage(window, cx)))
                     .into_any_element(),

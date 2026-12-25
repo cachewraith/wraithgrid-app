@@ -12,6 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
+use wraithgrid_i18n::t;
 
 use regex::Regex;
 use serde::Serialize;
@@ -400,9 +401,9 @@ impl CommunityThemes {
                 .json(COMMUNITY_THEMES_URL, MAX_LIST_BYTES)
                 .and_then(|d| parse_list(&d))
                 .ok_or_else(|| {
-                    anyhow::anyhow!(
+                    anyhow::anyhow!(t!(
                         "Could not read the community theme list. Check your connection."
-                    )
+                    ))
                 })?;
             let mut found = Vec::new();
             for part in repos.chunks(PARALLEL) {
@@ -470,38 +471,44 @@ impl CommunityThemes {
     /// The outer error is a failed write.
     pub fn install(&self, repo: &str) -> anyhow::Result<Result<String, String>> {
         if !is_repo(repo) {
-            return Ok(Err("Not a GitHub repository name.".into()));
+            return Ok(Err(t!("Not a GitHub repository name.").into()));
         }
         let Some(m) = self.manifest(repo) else {
-            return Ok(Err(format!("{repo} has no valid manifest.json.")));
+            return Ok(Err(t!("{repo} has no valid manifest.json.", repo = repo)));
         };
         if let Some(min) = &m.min_app_version {
             if newer_version(min, &self.deps.app_version) {
-                return Ok(Err(format!(
-                    "{} needs Wraithgrid {min} or newer (this is {}).",
-                    m.name, self.deps.app_version
+                return Ok(Err(t!(
+                    "{name} needs Wraithgrid {min} or newer (this is {app_version}).",
+                    name = m.name,
+                    min = min,
+                    app_version = self.deps.app_version
                 )));
             }
         }
         let Some(data) = self.json(&raw(repo, "wraithgrid-theme.json"), THEMES_FILE_MAX) else {
-            return Ok(Err(format!(
-                "{repo}: wraithgrid-theme.json is missing, too large or not JSON."
+            return Ok(Err(t!(
+                "{repo}: wraithgrid-theme.json is missing, too large or not JSON.",
+                repo = repo
             )));
         };
         let theme = match parse_theme_file(&data) {
             Ok(t) => t,
             Err(e) => {
-                return Ok(Err(format!(
-                    "{repo}: wraithgrid-theme.json — {e}. Nothing was installed."
+                return Ok(Err(t!(
+                    "{repo}: wraithgrid-theme.json — {e}. Nothing was installed.",
+                    repo = repo,
+                    e = e
                 )))
             }
         };
         if !m.modes.contains(&theme.mode) {
             let modes: Vec<&str> = m.modes.iter().map(|x| x.as_str()).collect();
-            return Ok(Err(format!(
-                "{repo}: the theme is {} but its manifest says {}.",
-                theme.mode,
-                modes.join(" / ")
+            return Ok(Err(t!(
+                "{repo}: the theme is {mode} but its manifest says {modes}.",
+                repo = repo,
+                mode = theme.mode,
+                modes = modes.join(" / ")
             )));
         }
         // The manifest's author when the theme names none; added last, as `{ ...theme,

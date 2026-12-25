@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
+use wraithgrid_i18n::{mark, t, tr};
 
 use serde_json::{json, Value};
 use wraithgrid_core::host::chats::{ChatMsg, ChatOpen, ChatRefused, ChatSink};
@@ -38,7 +39,7 @@ const ACK_STEP: usize = 128 * 1024;
 /// How long a quit waits for what is still on its way to the host.
 const DRAIN: Duration = Duration::from_secs(2);
 
-const HOST_GONE: &str = "The background host stopped.";
+const HOST_GONE: &str = mark!("The background host stopped.");
 
 /// What the wire thread does, in order.
 enum Cmd {
@@ -524,7 +525,7 @@ fn wire(host: &Arc<PaneHost>, chat: &str, me: &Weak<Shared>, rx: Receiver<Cmd>) 
                 }
                 let Some(sh) = me.upgrade() else { return };
                 let mut s = sh.lock();
-                s.stderr = HOST_GONE.into();
+                s.stderr = tr(HOST_GONE).into();
                 ended(&sh, &mut s, None, None, now_ms());
             }
         }
@@ -579,7 +580,7 @@ fn heard(sh: &Arc<Shared>, m: ChatMsg) {
         }
         ChatMsg::Ended { taken } => {
             if taken {
-                s.stderr = "This chat is open in another Wraithgrid window.".into();
+                s.stderr = t!("This chat is open in another Wraithgrid window.").into();
             }
             s.tree_over();
             ended(sh, s, (!taken).then_some(0), None, now_ms());
@@ -637,7 +638,7 @@ fn attached(sh: &Arc<Shared>, s: &mut State, input: u64, last: u64) {
     let done = f.n >= last;
     for _ in 0..lost {
         let idle = s.turns.unsent();
-        let text = "Your last message did not reach the agent. Send it again.".to_string();
+        let text = t!("Your last message did not reach the agent. Send it again.").to_string();
         let notice = ChatEvent::Notice {
             level: NoticeLevel::Error,
             text,
