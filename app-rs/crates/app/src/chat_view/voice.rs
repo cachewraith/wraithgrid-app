@@ -1,9 +1,11 @@
 //! Voice typing in the chat box (#194; `Composer.tsx`, `VoiceRecorder.tsx`, `lib/voice.ts`):
 //! the mic button (or Ctrl+Shift+M) records; the input row becomes a waveform with the time, ✕
 //! and ✓, the words heard so far faintly above it. ✓ (or Enter) writes it all down where the
-//! caret was, never sent by itself; ✕ (or Esc) throws it away. The first use offers the speech
-//! model's download. The microphone and model are app-wide (`crate::voice`).
+//! caret was, never sent by itself; ✕ (or Esc) throws it away. The app downloads
+//! the speech model by itself; the mic pressed before it is there shows how far it is, then
+//! listens. The microphone and model are app-wide (`crate::voice`).
 
+use crate::tokens::cpx;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme as _;
@@ -12,7 +14,7 @@ use gpui_kit::*;
 
 use super::ChatView;
 use crate::a11y::A11y as _;
-use crate::voice::{hub, StartError, VoiceHub};
+use crate::voice::{hub, StartError};
 
 /// How often the waveform takes a reading: it scrolls even while the level holds.
 const WAVE_TICK: Duration = Duration::from_millis(90);
@@ -37,8 +39,7 @@ impl Global for VoicePrefs {}
 pub(super) enum VoiceState {
     #[default]
     Idle,
-    /// The model isn't downloaded: the bar offers it.
-    Offer,
+    /// The mic was pressed before the model was there.
     Downloading,
     Recording(Instant),
     Transcribing,
@@ -54,6 +55,8 @@ pub(super) struct VoiceUi {
     shown: f32,
     /// The box's caret when recording started: the words go in there.
     at: Option<(usize, usize)>,
+    /// The box's text when the mic was pressed before the model was there.
+    asked: String,
     tick: Option<Task<()>>,
     hooked: bool,
 }
@@ -72,23 +75,22 @@ impl ChatView {
         cx.try_global::<VoicePrefs>().cloned().unwrap_or_default()
     }
 
-    /// The mic button and the shortcut: start, write it down, or download the model.
+    /// The mic button and the shortcut: start, or write it down.
     pub fn voice_toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.voice.state {
             VoiceState::Recording(_) => self.voice_finish(window, cx),
             VoiceState::Idle | VoiceState::Error(_) => self.voice_start(window, cx),
-            VoiceState::Offer => self.voice_download(window, cx),
             VoiceState::Downloading | VoiceState::Transcribing => {}
         }
     }
 
-    /// Esc / ✕: stops without writing anything; closes the offer or an error.
+    /// Esc / ✕: stops without writing anything; closes an error, or the download's line (the
+    /// download itself goes on).
     pub(super) fn voice_cancel(&mut self, cx: &mut Context<Self>) {
         let h = hub(cx);
         match self.voice.state {
             VoiceState::Transcribing => return,
             VoiceState::Recording(_) => h.cancel(),
-            VoiceState::Downloading => h.cancel_download(),
             _ => {}
         }
         self.voice_reset(cx);
@@ -152,12 +154,11 @@ impl ChatView {
                         this.composer.read(cx).focus_handle(cx).focus(window, cx);
                     }
                     Err(StartError::NoModel) => {
-                        this.voice.state = if h.downloading() {
-                            this.voice_ticking(window, cx);
-                            VoiceState::Downloading
-                        } else {
-                            VoiceState::Offer
-                        };
+                        h.fetch();
+                        this.voice.asked = this.box_state(cx).0;
+                        this.voice.state = VoiceState::Downloading;
+                        this.voice_ticking(window, cx);
+                        this.composer.read(cx).focus_handle(cx).focus(window, cx);
                     }
                     Err(StartError::Failed(e)) => this.voice.state = VoiceState::Error(e),
                 }
@@ -212,7 +213,23 @@ impl ChatView {
             }
             VoiceState::Downloading => {
                 cx.notify();
-                true
+                if h.downloading() {
+                    return true;
+                }
+                if let Some(e) = h.failed() {
+                    self.voice.state = VoiceState::Error(e);
+                    return false;
+                }
+                self.voice.state = VoiceState::Idle;
+                // It is there: listen, which is what the click was for, unless the user went
+                // on to something else meanwhile.
+                if window.is_window_active()
+                    && self.composer.read(cx).focus_handle(cx).is_focused(window)
+                    && self.box_state(cx).0 == self.voice.asked
+                {
+                    self.voice_start(window, cx);
+                }
+                false
             }
             _ => false,
         }
@@ -258,31 +275,6 @@ impl ChatView {
         cx.notify();
     }
 
-    fn voice_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let h = hub(cx);
-        self.voice.state = VoiceState::Downloading;
-        self.voice_ticking(window, cx);
-        let got = cx.background_spawn(async move { h.download() });
-        cx.spawn_in(window, async move |this, cx| {
-            let r = got.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.voice.tick = None;
-                match r {
-                    // Downloaded: start listening right away, which is what the click was for.
-                    Ok(()) => {
-                        this.voice.state = VoiceState::Idle;
-                        this.voice_start(window, cx);
-                    }
-                    Err(e) if e.to_lowercase().contains("cancel") => this.voice_reset(cx),
-                    Err(e) => this.voice.state = VoiceState::Error(e),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
     /// Keys while recording or writing it down are held (the box changes once, on ✓); Enter and
     /// Esc come as the box's actions (`composer_events`, `composer_nav`). True when taken.
     pub(super) fn voice_key(&mut self, e: &KeyDownEvent) -> bool {
@@ -295,7 +287,7 @@ impl ChatView {
     }
 
     /// Debug builds' chat script: the voice typing look without a microphone (`voice=rec`,
-    /// `transcribing`, `offer`, `downloading`, `error:<message>`).
+    /// `transcribing`, `downloading`, `error:<message>`).
     pub(super) fn debug_voice(&mut self, arg: &str, cx: &mut Context<Self>) {
         let wave = |n: usize| -> Vec<f32> {
             (0..n)
@@ -313,7 +305,6 @@ impl ChatView {
                 self.voice.bars = wave(WAVE_BARS);
                 VoiceState::Transcribing
             }
-            "offer" => VoiceState::Offer,
             "downloading" => VoiceState::Downloading,
             "error" => VoiceState::Error(
                 arg.split_once(':')
@@ -347,9 +338,9 @@ impl ChatView {
             let core = s * 0.4;
             div()
                 .absolute()
-                .left(px((30. - core) / 2.))
-                .top(px((30. - core) / 2.))
-                .size(px(core))
+                .left(cpx((super::box_fold::BTN - core) / 2.))
+                .top(cpx((super::box_fold::BTN - core) / 2.))
+                .size(cpx(core))
                 .rounded_full()
                 .shadow(vec![BoxShadow {
                     color: red.opacity(0.4),
@@ -369,8 +360,8 @@ impl ChatView {
             };
             div()
                 .absolute()
-                .left(px(-3.))
-                .top(px(-3.))
+                .left(cpx(-3.))
+                .top(cpx(-3.))
                 .child(crate::motion::orbit(
                     &format!("mic-orbit-{}-{wait}", self.pane_id),
                     36.,
@@ -392,13 +383,15 @@ impl ChatView {
             // `.cc-btn.mic`: 30px, radius 8, `--fa`; hover `--fill2`; on: 16% `--err` in `--err`.
             .relative()
             .flex_none()
-            .size(px(30.))
+            .size(cpx(super::box_fold::BTN))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(crate::tokens::r2())
             .when(listening, |d| d.bg(red.opacity(0.16)))
-            .when(!off && !listening, |d| d.hover(move |d| d.bg(fill2)))
+            .when(!off && !listening, |d| {
+                d.child(crate::motion::glow(None, fill2, crate::tokens::r2()))
+            })
             .when(!off, |d| d.cursor_pointer())
             .when(off, |d| d.opacity(0.4))
             .tooltip(|window, cx| {
@@ -416,12 +409,12 @@ impl ChatView {
                 // `.mic-stop`: 10px, radius 3, scaled 1–1.3 with the level; it pops in.
                 let s = 10. * (1. + 0.3 * level);
                 crate::motion::pop_in(
-                    div().size(px(s)).rounded(px(3.)).bg(red),
+                    div().size(px(s)).rounded(cpx(3.)).bg(red),
                     SharedString::from(format!("mic-stop-{}", self.pane_id)),
                     320,
                 )
             } else {
-                super::ic::ic("Mic", 14., fa)
+                super::ic::ic("Mic", 16., fa)
             })
             .when(!off, |d| {
                 d.on_click(cx.listener(|this, _, window, cx| this.voice_toggle(window, cx)))
@@ -453,19 +446,19 @@ impl ChatView {
         let bar = move |h: f32| {
             div()
                 .flex_none()
-                .w(px(2.))
+                .w(cpx(2.))
                 .h(relative(h))
                 .rounded(px(1.))
                 .bg(mu)
         };
         let wave = div()
-            .h(px(28.))
+            .h(cpx(28.))
             .w_full()
             .overflow_hidden()
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(2.));
+            .gap(cpx(2.));
         let wave = if since.is_some() {
             wave.children(self.voice.bars.iter().map(|b| bar(b.max(0.08))))
                 .into_any_element()
@@ -491,8 +484,8 @@ impl ChatView {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(6.))
-            .text_size(px(12.))
+            .gap(cpx(6.))
+            .text_size(cpx(12.))
             .text_color(p.fa)
             .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
             .role(Role::Status)
@@ -516,7 +509,7 @@ impl ChatView {
                 .id(SharedString::from(format!("{id}-{}", self.pane_id)))
                 .a11y_button(label)
                 .flex_none()
-                .size(px(30.))
+                .size(cpx(super::box_fold::BTN))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -530,7 +523,7 @@ impl ChatView {
             .border_color(line2)
             .when(since.is_some(), |d| {
                 d.cursor_pointer()
-                    .hover(move |d| d.bg(raise))
+                    .hover(|d| d.bg(raise))
                     .on_click(cx.listener(|this, _, _, cx| this.voice_cancel(cx)))
             })
             .child(super::ic::ic("Close", 12., p.mu));
@@ -560,16 +553,16 @@ impl ChatView {
                 .left_0()
                 .right_0()
                 .bottom_0()
-                .min_h(px(44.))
+                .min_h(cpx(44.))
                 .occlude()
-                .rounded(px(15.))
+                .rounded(crate::tokens::r3())
                 .bg(theme.popover)
                 .flex()
                 .items_center()
-                .gap(px(10.))
-                .pl(px(14.))
-                .pr(px(8.))
-                .py(px(6.))
+                .gap(cpx(10.))
+                .pl(cpx(14.))
+                .pr(cpx(8.))
+                .py(cpx(6.))
                 .child(
                     div()
                         .flex_1()
@@ -578,11 +571,11 @@ impl ChatView {
                         .flex()
                         .flex_col()
                         .justify_center()
-                        .gap(px(4.))
+                        .gap(cpx(4.))
                         .when(!tail.is_empty(), |d| {
                             d.child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(cpx(12.))
                                     .text_color(p.fa)
                                     .truncate()
                                     .child(tail),
@@ -600,7 +593,7 @@ impl ChatView {
         ))
     }
 
-    /// The bar over the text (`.cc-voice`): the model's download offer, its progress, or an
+    /// The bar over the text (`.cc-voice`): the model's download, or an
     /// error; 6px 10px on `--raise`, radius 8, 12px `--fa`. A microphone error has Settings
     /// (Settings → Chat, where the microphone is chosen) beside Dismiss.
     pub(super) fn voice_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -621,32 +614,21 @@ impl ChatView {
         let row = div()
             .id(SharedString::from(format!("voice-bar-{}", self.pane_id)))
             .role(Role::Status)
-            .mb(px(6.))
-            .px(px(10.))
-            .py(px(6.))
+            .mb(cpx(6.))
+            .px(cpx(10.))
+            .py(cpx(6.))
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(8.))
-            .rounded(px(8.))
+            .gap(cpx(8.))
+            .rounded(crate::tokens::r2())
             .bg(theme.muted)
-            .text_size(px(12.))
+            .text_size(cpx(12.))
             .line_height(relative(1.4))
             .text_color(p.fa);
         // `.cc-voice > span:first-child`: flex 1 1 200px.
-        let lead = |d: Div| d.flex_1().min_w(px(200.));
+        let lead = |d: Div| d.flex_1().min_w(cpx(200.));
         let el = match &self.voice.state {
-            VoiceState::Offer => row
-                .child(lead(div()).child(format!(
-                    "Voice typing runs on this computer and needs a speech model, downloaded once ({}).",
-                    megabytes(VoiceHub::model_bytes())
-                )))
-                .child(small("voice-dl", "Download", Btn::Primary, cx).on_click(
-                    cx.listener(|this, _, window, cx| this.voice_toggle(window, cx)),
-                ))
-                .child(small("voice-later", "Not now", Btn::Ghost, cx).on_click(
-                    cx.listener(|this, _, _, cx| this.voice_cancel(cx)),
-                )),
             VoiceState::Downloading => {
                 let (done, total) = hub(cx).progress();
                 let pct = percent(done, total);
@@ -655,9 +637,9 @@ impl ChatView {
                     .child(
                         div()
                             .flex_none()
-                            .w(px(120.))
-                            .h(px(4.))
-                            .rounded(px(2.))
+                            .w(cpx(120.))
+                            .h(cpx(4.))
+                            .rounded(cpx(2.))
                             .overflow_hidden()
                             .bg(theme.selection)
                             .child(
@@ -667,22 +649,24 @@ impl ChatView {
                                     .w(relative(pct as f32 / 100.)),
                             ),
                     )
-                    .child(small("voice-stop-dl", "Cancel", Btn::Ghost, cx).on_click(
-                        cx.listener(|this, _, _, cx| this.voice_cancel(cx)),
-                    ))
+                    .child(
+                        small("voice-hide-dl", "Close", Btn::Ghost, cx)
+                            .on_click(cx.listener(|this, _, _, cx| this.voice_cancel(cx))),
+                    )
             }
             VoiceState::Error(e) => row
                 .child(lead(div()).text_color(theme.danger).child(e.clone()))
                 .when(mic_error(e), |d| {
-                    d.child(small("voice-settings", "Settings", Btn::Ghost, cx).on_click(
-                        cx.listener(|_, _, _, cx| {
-                            cx.emit(super::ChatViewEvent::OpenSettings("chat"))
-                        }),
-                    ))
+                    d.child(
+                        small("voice-settings", "Settings", Btn::Ghost, cx).on_click(cx.listener(
+                            |_, _, _, cx| cx.emit(super::ChatViewEvent::OpenSettings("chat")),
+                        )),
+                    )
                 })
-                .child(small("voice-ok", "Dismiss", Btn::Ghost, cx).on_click(
-                    cx.listener(|this, _, _, cx| this.voice_cancel(cx)),
-                )),
+                .child(
+                    small("voice-ok", "Dismiss", Btn::Ghost, cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.voice_cancel(cx))),
+                ),
             _ => return None,
         };
         Some(el.into_any_element())
@@ -731,11 +715,6 @@ pub fn insert_spoken(text: &str, a: usize, b: usize, spoken: &str) -> (String, u
 pub fn clock(ms: u64) -> String {
     let s = ms / 1000;
     format!("{}:{:02}", s / 60, s % 60)
-}
-
-/// 190 MB
-pub fn megabytes(bytes: u64) -> String {
-    format!("{} MB", (bytes as f64 / 1_000_000.).round() as u64)
 }
 
 pub fn percent(done: u64, total: u64) -> u64 {

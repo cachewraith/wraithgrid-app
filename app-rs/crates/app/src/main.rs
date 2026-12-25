@@ -19,6 +19,7 @@ mod cli_tty;
 mod cloud;
 mod computer;
 mod dialogs;
+mod file_icons;
 mod files_view;
 mod folder_picker;
 mod fonts;
@@ -65,8 +66,11 @@ mod terminal;
 mod theme;
 mod theme_editor;
 mod themes_gallery;
+mod tokens;
 mod tooltip;
 mod tray;
+#[cfg(test)]
+mod ui_rules;
 mod usage_view;
 mod voice;
 mod web_access;
@@ -168,6 +172,7 @@ fn main() {
         gpui_kit::init(cx);
         fonts::load(cx);
         lang::sync(&store.get().settings.prefs, cx);
+        fonts::sync(&store.get().settings.prefs, cx);
         cx.set_app_identity(
             if cfg!(windows) { WINDOWS_AUMID } else { APP_ID },
             "Wraithgrid",
@@ -186,6 +191,7 @@ fn main() {
             shell.start_bots(cx);
             shell.listen_for_notice_clicks(cx);
             shell.check_updates_on_launch(cx);
+            voice::fetch_on_launch(cx);
             shell.start_usage(cx);
             if listen {
                 shell.listen_for_second_launch(launched, cx);

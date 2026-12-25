@@ -254,7 +254,9 @@ impl FilesView {
                     .role(Role::Group)
                     .aria_label(say.clone())
                     .child(ui::hint(say, false, p))
-                    .child(Input::new(&n.input).small())
+                    .child(
+                        crate::page::soft(Input::new(&n.input).small(), cx).h(crate::page::z(24.)),
+                    )
                     .children(n.error.clone().map(|e| ui::hint(e, true, p)))
                     .child(
                         div()

@@ -4,6 +4,7 @@
 //! dialog (`add.rs`). The view says what the user asked for; the window changes the config,
 //! reports errors back and hands the saved config in again (`sync`).
 
+use crate::tokens::cpx;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -17,7 +18,7 @@ use gpui_kit::*;
 use crate::a11y::A11y as _;
 use crate::settings::screen::{
     self as ui, button, dialog_body, dialog_foot, dialog_head, dialog_layer, fa, field, hair, ic,
-    icon_button, initial, menu_layer, mu, provider_logo, z, Btn, MenuItem,
+    icon_button, menu_layer, mu, z, Btn, MenuItem,
 };
 use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::config::{Account, Config};
@@ -565,7 +566,7 @@ impl Focusable for AccountsView {
 }
 
 /// The table's columns (`.acc-tr`'s grid): Account 1.5fr (170 at least), Provider 1fr (110),
-/// Status 1fr (120), Open panes 84px, then the actions.
+/// Status 1.2fr (176, room for Sign in), Open panes 84px, then the 28px for the actions.
 fn columns(cells: [AnyElement; 4], acts: Option<AnyElement>) -> Vec<AnyElement> {
     let [name, prov, status, num] = cells;
     let col = |grow: f32, min: f32, el: AnyElement| {
@@ -583,41 +584,29 @@ fn columns(cells: [AnyElement; 4], acts: Option<AnyElement>) -> Vec<AnyElement> 
     let mut out = vec![
         col(1.5, 170., name),
         col(1., 110., prov),
-        col(1., 120., status),
+        col(1.2, 176., status),
         div().w(z(84.)).flex_none().child(num).into_any_element(),
     ];
-    if let Some(acts) = acts {
-        out.push(
-            div()
-                .flex_none()
-                .flex()
-                .justify_end()
-                .items_center()
-                .gap(z(6.))
-                .child(acts)
-                .into_any_element(),
-        );
-    }
+    out.push(
+        div()
+            .min_w(z(28.))
+            .flex_none()
+            .flex()
+            .justify_end()
+            .items_center()
+            .children(acts)
+            .into_any_element(),
+    );
     out
 }
 
 impl AccountsView {
-    fn provider_cell(cli: AgentCli, name: &str, cx: &App) -> AnyElement {
+    fn provider_cell(cli: AgentCli, cx: &App) -> AnyElement {
         div()
             .flex()
             .items_center()
-            .gap(z(7.))
             .text_color(mu(cx))
             .whitespace_nowrap()
-            .child(
-                div()
-                    .flex_none()
-                    .size(z(20.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(provider_logo(cli.as_str(), name, 12., cx)),
-            )
             .child(cli.spec().label)
             .into_any_element()
     }
@@ -677,7 +666,12 @@ impl AccountsView {
             .items_center()
             .gap(z(10.))
             .min_w(px(0.))
-            .child(initial(&a.name, 26., cx))
+            .child(crate::shell::provider_mark(
+                a.cli.as_str(),
+                &a.name,
+                16.,
+                cx,
+            ))
             .child(
                 div()
                     .flex()
@@ -686,7 +680,7 @@ impl AccountsView {
                     .line_height(relative(1.35))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(a.name.clone()),
                     )
@@ -702,8 +696,6 @@ impl AccountsView {
             )
             .into_any_element();
         let num = div()
-            .font_family(crate::terminal::mono(cx))
-            .text_size(z(12.))
             .text_color(mu(cx))
             .child(panes_of(&self.config, &a.id).to_string())
             .into_any_element();
@@ -745,7 +737,7 @@ impl AccountsView {
                     MouseButton::Left,
                     cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        let at = e.position - point(px(172.), px(-18.));
+                        let at = e.position - point(cpx(172.), cpx(-18.));
                         this.menu = Some((more_id.clone(), at));
                         cx.notify();
                     }),
@@ -783,7 +775,7 @@ impl AccountsView {
                 }])
             })
             .when(carried, |d| d.opacity(0.))
-            .min_h(z(52.))
+            .min_h(z(44.))
             .px(z(8.))
             .py(z(8.))
             .flex()
@@ -793,11 +785,14 @@ impl AccountsView {
             .border_color(if rule { hair(cx) } else { transparent_black() })
             .text_size(z(13.))
             .when(selected || fresh, |d| d.bg(sel))
-            .when(!selected && !fresh, |d| d.hover(move |d| d.bg(hover)))
+            .cursor_pointer()
+            .when(!selected && !fresh, |d| {
+                d.child(crate::motion::glow(None, hover, px(0.)))
+            })
             .children(columns(
                 [
                     name,
-                    Self::provider_cell(a.cli, &a.name, cx),
+                    Self::provider_cell(a.cli, cx),
                     self.status_cell(a, false, cx),
                     num,
                 ],
@@ -997,7 +992,7 @@ impl AccountsView {
             div()
                 .flex()
                 .gap(z(12.))
-                .text_size(z(12.5))
+                .text_size(z(13.))
                 .child(div().w(z(92.)).flex_none().text_color(faint).child(k))
                 .child(div().flex_1().min_w(px(0.)).child(v))
         };
@@ -1018,7 +1013,7 @@ impl AccountsView {
                     .aria_label(*name)
                     .aria_toggled(if on { Toggled::True } else { Toggled::False })
                     .size(z(24.))
-                    .rounded(z(6.))
+                    .rounded(crate::tokens::r2())
                     .bg(c)
                     .flex()
                     .items_center()
@@ -1093,7 +1088,12 @@ impl AccountsView {
                     .flex()
                     .items_center()
                     .gap(z(10.))
-                    .child(initial(&a.name, 30., cx))
+                    .child(crate::shell::provider_mark(
+                        a.cli.as_str(),
+                        &a.name,
+                        20.,
+                        cx,
+                    ))
                     .child(
                         div()
                             .flex_1()
@@ -1103,7 +1103,7 @@ impl AccountsView {
                             .gap(z(2.))
                             .child(
                                 div()
-                                    .text_size(z(15.))
+                                    .text_size(z(16.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .truncate()
                                     .child(a.name.clone()),
@@ -1111,7 +1111,7 @@ impl AccountsView {
                             .child(
                                 div()
                                     .text_size(z(12.))
-                                    .child(Self::provider_cell(a.cli, &a.name, cx)),
+                                    .child(Self::provider_cell(a.cli, cx)),
                             ),
                     )
                     .child(
@@ -1259,9 +1259,9 @@ impl AccountsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(z(8.))
+                            .rounded(crate::tokens::r2())
                             .cursor_pointer()
-                            .hover(move |d| d.bg(f2))
+                            .child(crate::motion::glow(None, f2, crate::tokens::r2()))
                             .child(if copied {
                                 ic("Check", 13., theme.success)
                             } else {
@@ -1488,34 +1488,11 @@ impl Render for AccountsView {
             .gap(z(18.))
             .child(head);
         if empty {
-            main = main.child(
-                // `.emptyc`: centred, 56 24, 12 apart; a 17px title, the line 13px `--mu`.
-                div()
-                    .py(z(56.))
-                    .px(z(24.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(z(12.))
-                    .text_center()
-                    .child(
-                        div()
-                            .text_size(z(17.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("No accounts yet"),
-                    )
-                    .child(
-                        div()
-                            .max_w(z(420.))
-                            .text_size(z(13.))
-                            .line_height(relative(1.5))
-                            .text_color(mu(cx))
-                            .child(
-                                "Add your Claude Code, Codex, Gemini or other CLI login to start a chat. If you already use one in the terminal, you can reuse that login.",
-                            ),
-                    )
-                    .child(add_button("acc-add-empty", cx)),
-            );
+            main = main.child(crate::page::empty(
+                "No accounts yet",
+                "Add your Claude Code, Codex, Gemini or other CLI login to start a chat. If you already use one in the terminal, you can reuse that login.",
+                cx,
+            ));
         } else {
             let bar = self.bar(window, cx);
             let table = self.table(cx);

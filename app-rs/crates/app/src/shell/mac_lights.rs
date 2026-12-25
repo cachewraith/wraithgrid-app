@@ -67,7 +67,7 @@ impl Shell {
                 Dot::Green if alt => ("mac-green", "Zoom", "MacZoom"),
                 Dot::Green => ("mac-green", "Enter full screen", "MacFullScreen"),
             };
-            let symbol = crate::icons::react(icon, px(wb::MAC_DOT), rgb(ink).into())
+            let symbol = crate::icons::named(icon, px(wb::MAC_DOT), rgb(ink).into())
                 .map(|s| s.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)));
             div()
                 .id(id)

@@ -29,11 +29,56 @@ pub fn system_dark(window: &Window) -> bool {
 
 /// The theme the settings and OS mode pick, resolved to colors.
 pub fn resolve(config: &Config, system_dark: bool) -> ResolvedTheme {
-    resolve_active_theme(
-        &theme_settings(&config.settings),
+    resolve_for(&config.settings, system_dark)
+}
+
+fn blend(from: ThemeRgba, to: ThemeRgba, k: f32) -> ThemeRgba {
+    let l = |a: f32, b: f32| a + (b - a) * k;
+    ThemeRgba {
+        r: l(from.r, to.r),
+        g: l(from.g, to.g),
+        b: l(from.b, to.b),
+        a: from.a,
+    }
+}
+
+/// Appearance → Contrast (50–200, 100 as the theme has it): quiet text and lines move toward
+/// the text for more, toward the ground for less.
+fn with_contrast(r: &mut ResolvedTheme, percent: i64) {
+    let k = (percent.clamp(50, 200) - 100) as f32 / 100.;
+    let c = &mut r.colors;
+    let to = if k > 0. { c.text } else { c.bg };
+    let (words, lines) = if k > 0. {
+        (0.7 * k, 0.3 * k)
+    } else {
+        (-0.5 * k, -k)
+    };
+    c.muted = blend(c.muted, to, words);
+    c.faint = blend(c.faint, to, words);
+    c.line = blend(c.line, to, lines);
+    c.line_strong = blend(c.line_strong, to, lines);
+}
+
+/// The same from the settings alone.
+pub fn resolve_for(s: &Settings, system_dark: bool) -> ResolvedTheme {
+    let mut r = resolve_active_theme(
+        &theme_settings(s),
         system_dark,
         &wraithgrid_core::paths::themes_root(&home_dir()),
-    )
+    );
+    // Appearance → Density and Corners go over the theme's own.
+    let choice = |key| wraithgrid_core::prefs::text(&s.prefs, key);
+    if let Some(d) = crate::tokens::density_of(choice("uiDensity")) {
+        r.style.density_scale = d;
+    }
+    if let Some(c) = crate::tokens::corners_of(choice("uiCorners")) {
+        r.style.radius_scale = c;
+    }
+    with_contrast(
+        &mut r,
+        wraithgrid_core::prefs::number(&s.prefs, "contrast") as i64,
+    );
+    r
 }
 
 /// The settings that pick the theme, as the themes crate takes them.
@@ -216,8 +261,8 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
     Theme::update(cx, |theme| {
         let c = &c;
         // `--font-ui` and `--font-mono` (fonts.rs).
-        theme.font_family = crate::fonts::UI.into();
-        theme.mono_font_family = crate::fonts::MONO.into();
+        theme.font_family = crate::fonts::ui().into();
+        theme.mono_font_family = crate::fonts::mono().into();
         let t = &mut theme.colors;
         t.background = hsla(c.bg);
         t.foreground = hsla(c.text);
@@ -278,6 +323,7 @@ pub fn apply(r: &ResolvedTheme, window: Option<&mut Window>, cx: &mut App) {
     });
     cx.set_global(AccentColor(hsla(c.accent_fill)));
     cx.set_global(Density(r.style.density_scale));
+    crate::tokens::set_corners(r.style.radius_scale);
     cx.set_global(ThemeLane(
         r.drawn.style.as_ref().and_then(|s| s.layout) == Some(wraithgrid_themes::ThemeLayout::Lane),
     ));
@@ -308,6 +354,22 @@ mod tests {
     // Not `super::*`: gpui's own `test` macro would shadow `#[test]`.
     use super::{diff_ink_of, hex_a, DiffColors};
     use gpui_kit::Hsla;
+
+    #[test]
+    fn contrast_moves_quiet_text_and_lines_and_100_changes_nothing() {
+        use wraithgrid_core::config::Settings;
+        let at = |percent: i64| {
+            let mut s = Settings::default();
+            s.prefs.insert("contrast".into(), percent.into());
+            super::resolve_for(&s, true).colors
+        };
+        let plain = super::resolve_for(&Settings::default(), true).colors;
+        assert_eq!(at(100).faint, plain.faint);
+        // On a dark theme more contrast is lighter.
+        assert!(at(200).faint.r > plain.faint.r && plain.faint.r > at(50).faint.r);
+        assert!(at(200).line.r > plain.line.r && plain.line.r > at(50).line.r);
+        assert_eq!(at(200).text, plain.text);
+    }
 
     #[test]
     fn diff_ink_is_the_theme_s_green_and_red_or_okabe_ito_blue_and_orange() {

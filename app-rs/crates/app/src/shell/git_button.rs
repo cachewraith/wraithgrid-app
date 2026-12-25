@@ -4,6 +4,7 @@
 //! existing branch); the pane header's branch chip; the palette's git commands; and, when the
 //! last pane on a Wraithgrid worktree closes, whether to remove its folder.
 
+use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -134,8 +135,10 @@ impl Shell {
 
     /// The branch and changed count in the top row (`main · 3`), hidden outside a repo or with
     /// no pane focused; a click opens the Git menu under it.
+    /// `line`: on the status line, its menu above it.
     pub(super) fn git_button(
         &mut self,
+        line: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -166,8 +169,9 @@ impl Shell {
                 cx,
             );
             anchored()
+                .when(line, |a| a.anchor(Anchor::BottomLeft))
                 .position(at)
-                .snap_to_window_with_margin(px(4.))
+                .snap_to_window_with_margin(cpx(4.))
                 .child(card)
         });
         let tip = [
@@ -194,18 +198,26 @@ impl Shell {
                 .flex_shrink(1.)
                 .min_w(px(0.))
                 .max_w(z(260.))
-                .h(z(26.))
-                .px(z(9.))
+                .h(z(if line { 20. } else { 26. }))
+                .px(z(if line { 7. } else { 9. }))
                 .flex()
                 .items_center()
                 .gap(z(6.))
-                // `.top-git` (parts.css): no border, `--ctl-r`, `--fill` on hover / open.
-                .rounded(z(8.))
+                .rounded(crate::tokens::radius(if line {
+                    crate::tokens::R1
+                } else {
+                    crate::tokens::R2
+                }))
                 .text_size(z(12.))
                 .text_color(if open { p.tx } else { p.mu })
                 .cursor_pointer()
                 .when(open, |d| d.bg(p.tx.opacity(0.06)))
-                .hover(|s| s.bg(p.tx.opacity(0.06)).text_color(p.tx))
+                .child(crate::motion::glow(
+                    None,
+                    p.tx.opacity(0.06),
+                    crate::tokens::radius(crate::tokens::R1),
+                ))
+                .hover(|d| d.text_color(p.tx))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(bounds_probe(self.git_bounds.clone()))
                 .child(small(Glyph::Branch, p.mu, p.bg))
@@ -214,8 +226,13 @@ impl Shell {
                     div()
                         .min_w(px(0.))
                         .truncate()
-                        .font_family(crate::fonts::UI)
-                        .text_size(z(13.))
+                        .map(|d| {
+                            if line {
+                                d.font_family(crate::fonts::mono()).text_size(z(12.))
+                            } else {
+                                d.text_size(z(13.))
+                            }
+                        })
                         .child(branch),
                 )
                 .when(git.changed > 0, |d| {
@@ -233,19 +250,18 @@ impl Shell {
                     }
                     this.close_menus(cx);
                     let b = *bounds.borrow();
-                    let (left, bottom) = b
-                        .map_or((e.position().x - px(12.), e.position().y + px(14.)), |b| {
-                            (b.left(), b.bottom())
-                        });
+                    let (left, y) = b.map_or((e.position().x, e.position().y), |b| {
+                        (b.left(), if line { b.top() } else { b.bottom() })
+                    });
                     let x = left
                         .min(
                             window.viewport_size().width
                                 - z(MENU_W + 8.).to_pixels(window.rem_size()),
                         )
-                        .max(px(8.));
+                        .max(cpx(8.));
                     this.git_menu = Some(GitMenu {
                         pane: pane.clone(),
-                        at: point(x, bottom + px(6.)),
+                        at: point(x, y + px(if line { -4. } else { 6. })),
                     });
                     this.menu_opened(e.is_keyboard());
                     cx.notify();
@@ -366,7 +382,9 @@ impl Shell {
     ) {
         match action {
             MenuAction::Changes => {
-                self.show_changes(&pane, window, cx);
+                if let Some(panel) = self.show_changes(&pane, window, cx) {
+                    panel.update(cx, |p, cx| p.set_tab(crate::changes::Tab::Changes, cx));
+                }
             }
             // Commit / pull / push only open the panel, with its own confirm (`askGit`).
             MenuAction::Ask(what) => {
@@ -393,13 +411,7 @@ impl Shell {
         }
         let cwd = resolve_user_path(&self.pane_by_id(pane_id)?.1.cwd, &home_dir());
         self.focused = Some(pane_id.to_string());
-        if let Some(panel) = self.changes.clone().filter(|p| p.read(cx).cwd() == cwd) {
-            return Some(panel);
-        }
-        let panel = cx.new(|cx| ChangesPanel::new(cwd, window, cx));
-        self.changes = Some(panel.clone());
-        cx.notify();
-        Some(panel)
+        Some(self.open_panel(cwd, window, cx))
     }
 
     /// A chat's View diff (`openDiffSource(paneId, 'turn')`): the pane focused, the Changes
@@ -517,13 +529,12 @@ impl Shell {
     /// Every pane on a switched folder shows its new branch now, not at the next poll; also
     /// right after Commit / Push / Pull in Changes, so the Git button's count is current.
     pub(crate) fn refresh_git(&mut self, cx: &mut Context<Self>) {
-        let mut folders: Vec<String> = self
-            .config()
-            .active()
-            .panes
-            .iter()
-            .map(|p| p.cwd.clone())
-            .collect();
+        let panes = self.config().active().panes.iter();
+        self.read_git(panes.map(|p| p.cwd.clone()).collect(), cx);
+    }
+
+    /// Reads these folders' branches in the background.
+    pub(super) fn read_git(&mut self, mut folders: Vec<String>, cx: &mut Context<Self>) {
         folders.sort();
         folders.dedup();
         cx.spawn(async move |this, cx| {
@@ -573,89 +584,6 @@ impl Shell {
             }
             _ => self.open_branches(pane, PickerMode::Switch, None, window, cx),
         }
-    }
-
-    /// A terminal pane header's branch and changed count (`gitc`), hidden outside a repo:
-    /// click shows its changes, right-click switches its branch; `compact` drops the name.
-    pub(super) fn branch_chip(
-        &self,
-        pane: &Pane,
-        compact: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let g = self.git_heads.get(&pane.cwd).filter(|g| g.repo)?;
-        let p = pal(cx);
-        let branch = g.branch.clone().unwrap_or_else(|| "detached".into());
-        let tip = format!(
-            "{}{}{} — show changes ({}); right-click to switch branch",
-            g.branch.clone().unwrap_or_else(|| "detached HEAD".into()),
-            if g.changed > 0 {
-                format!(" · {} changed", g.changed)
-            } else {
-                String::new()
-            },
-            if g.ahead > 0 {
-                format!(" · {} ahead", g.ahead)
-            } else {
-                String::new()
-            },
-            self.hint(ShortcutId::Diff)
-        );
-        let (show, switch) = (pane.id.clone(), pane.id.clone());
-        Some(
-            div()
-                .id(SharedString::from(format!("branch-chip-{}", pane.id)))
-                .a11y_button(format!(
-                    "Branch {branch}, {} changed files. Show changes",
-                    g.changed
-                ))
-                .flex_shrink(1.)
-                .min_w(px(0.))
-                .max_w(relative(0.34))
-                .h(z(22.))
-                .px(z(7.))
-                .flex()
-                .items_center()
-                .gap(z(5.))
-                .rounded(z(6.))
-                .cursor_pointer()
-                .text_size(z(11.5))
-                .text_color(p.mu)
-                .hover(|s| s.bg(p.raise).text_color(p.tx))
-                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-                .child(small(Glyph::Branch, p.mu, p.bg))
-                .when(!compact, |d| {
-                    d.child(
-                        div()
-                            .min_w(px(0.))
-                            .truncate()
-                            .font_family(crate::terminal::mono(cx))
-                            .child(branch),
-                    )
-                })
-                .when(g.changed > 0, |d| {
-                    d.child(
-                        div()
-                            .flex_none()
-                            .text_color(p.warn)
-                            .child(g.changed.to_string()),
-                    )
-                })
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.show_changes(&show, window, cx);
-                }))
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                        // Not also the pane's menu, which the header opens on right-click.
-                        cx.stop_propagation();
-                        let at = Some(e.position);
-                        this.open_branches(switch.clone(), PickerMode::Switch, at, window, cx)
-                    }),
-                )
-                .into_any_element(),
-        )
     }
 
     /// The folder and title of a pane about to close, for `offer_remove_worktree`.
@@ -778,7 +706,7 @@ impl Shell {
                     "git-menu" => {
                         this.git_menu = Some(GitMenu {
                             pane,
-                            at: point(px(260.), px(TITLE_BAR + 4.)),
+                            at: point(cpx(260.), px(TITLE_BAR + 4.)),
                         });
                         return cx.notify();
                     }
@@ -790,7 +718,7 @@ impl Shell {
                     _ => return,
                 };
                 // Where the Git menu opens, as when its item is clicked.
-                let at = Some(point(px(260.), px(TITLE_BAR + 4.)));
+                let at = Some(point(cpx(260.), px(TITLE_BAR + 4.)));
                 this.run_git_menu(pane, action, at, window, cx);
             });
         })
@@ -886,7 +814,7 @@ impl RemoveWorktreeDialog {
 impl EventEmitter<RemoveWorktreeEvent> for RemoveWorktreeDialog {}
 
 impl Render for RemoveWorktreeDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let dirty = match &self.check {
             Some(Ok((_, c))) => c.changed,
@@ -921,10 +849,11 @@ impl Render for RemoveWorktreeDialog {
             "Remove worktree".into()
         };
         div()
-            .w(px(440.))
+            .w(cpx(440.))
+            .max_w(crate::page::fit(window))
             .flex()
             .flex_col()
-            .rounded(px(12.))
+            .rounded(crate::tokens::r3())
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
             .on_key_down(cx.listener(|_, e: &KeyDownEvent, _, cx| {
@@ -934,48 +863,48 @@ impl Render for RemoveWorktreeDialog {
             }))
             .child(
                 div()
-                    .pt(px(24.))
-                    .px(px(24.))
-                    .pb(px(8.))
-                    .text_size(px(17.))
+                    .pt(cpx(24.))
+                    .px(cpx(24.))
+                    .pb(cpx(8.))
+                    .text_size(cpx(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format!("Remove the worktree of “{}”?", self.title)),
             )
             .child(
                 div()
-                    .pt(px(16.))
-                    .px(px(24.))
-                    .pb(px(24.))
+                    .pt(cpx(16.))
+                    .px(cpx(24.))
+                    .pb(cpx(24.))
                     .flex()
                     .flex_col()
-                    .gap(px(10.))
+                    .gap(cpx(10.))
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .line_height(px(20.8))
+                            .text_size(cpx(13.))
+                            .line_height(cpx(20.8))
                             .font_family(crate::terminal::mono(cx))
                             .text_color(fa)
                             .child(self.cwd.clone()),
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .line_height(px(20.8))
+                            .text_size(cpx(13.))
+                            .line_height(cpx(20.8))
                             .text_color(theme.muted_foreground)
                             .child(text),
                     )
                     .when_some(self.error.clone(), |d, e| {
-                        d.child(div().text_size(px(13.)).text_color(theme.danger).child(e))
+                        d.child(div().text_size(cpx(13.)).text_color(theme.danger).child(e))
                     }),
             )
             .child(
                 div()
-                    .pt(px(4.))
-                    .px(px(24.))
-                    .pb(px(18.))
+                    .pt(cpx(4.))
+                    .px(cpx(24.))
+                    .pb(cpx(18.))
                     .flex()
                     .justify_end()
-                    .gap(px(8.))
+                    .gap(cpx(8.))
                     .child(
                         crate::page::btn(
                             "rmwt-keep",

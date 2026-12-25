@@ -5,6 +5,7 @@
 
 use crate::a11y::A11y as _;
 use crate::page::{z, Btn};
+use crate::tokens::cpx;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -246,7 +247,7 @@ impl Render for FolderPicker {
             .pt(z(2.))
             .px(z(20.))
             .pb(z(10.))
-            .text_size(z(12.5));
+            .text_size(z(13.));
         for (i, (label, path)) in all.into_iter().enumerate() {
             let last = i + 1 == n;
             let path_is_root = path == "/";
@@ -256,9 +257,10 @@ impl Render for FolderPicker {
                     .a11y_button(path.clone())
                     .px(z(5.))
                     .py(z(2.))
-                    .rounded(z(5.))
+                    .rounded(crate::tokens::r1())
                     .cursor_pointer()
-                    .hover(move |d| d.bg(p.fill).text_color(p.tx))
+                    .child(crate::motion::glow(None, p.fill, crate::tokens::r1()))
+                    .hover(|d| d.text_color(p.tx))
                     .when(last, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .when(!last, |d| d.text_color(p.mu))
                     .child(label)
@@ -282,7 +284,7 @@ impl Render for FolderPicker {
                     .items_center()
                     .gap(z(4.))
                     .text_color(p.mu)
-                    .children(crate::icons::react("Branch", z(14.), p.mu))
+                    .children(crate::icons::named("Branch", z(14.), p.mu))
                     .child(branch)
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx)),
             );
@@ -319,26 +321,26 @@ impl Render for FolderPicker {
                 // `.fp-q`: 54px kind, the name, its parent; 5 8, `--hover` under the pointer.
                 .px(z(8.))
                 .py(z(5.))
-                .rounded(z(7.))
+                .rounded(crate::tokens::r2())
                 .flex()
                 .gap(z(8.))
                 .items_baseline()
                 .cursor_pointer()
-                .hover(move |d| d.bg(pal.fill))
+                .child(crate::motion::glow(None, pal.fill, crate::tokens::r2()))
                 .child(
                     div()
                         .w(z(54.))
                         .flex_none()
-                        .text_size(z(11.))
+                        .text_size(z(12.))
                         .text_color(pal.fa)
                         .child(kind),
                 )
-                .child(div().flex_none().text_size(z(12.5)).child(name))
+                .child(div().flex_none().text_size(z(13.)).child(name))
                 .child(
                     div()
                         .flex_1()
                         .truncate()
-                        .text_size(z(11.5))
+                        .text_size(z(12.))
                         .text_color(pal.fa)
                         .child(parent),
                 )
@@ -351,7 +353,7 @@ impl Render for FolderPicker {
             div()
                 .px(z(8.))
                 .py(z(16.))
-                .text_size(z(12.5))
+                .text_size(z(13.))
                 .text_color(if err { theme.danger } else { pal.fa })
                 .child(text)
         };
@@ -406,14 +408,14 @@ impl Render for FolderPicker {
                     .h(z(32.))
                     .flex_none()
                     .px(z(8.))
-                    .rounded(z(7.))
+                    .rounded(crate::tokens::r2())
                     .flex()
                     .gap(z(8.))
                     .items_center()
                     .text_size(z(13.))
                     .cursor_pointer()
                     .when(i == at, |d| d.bg(pal.fill2))
-                    .children(crate::icons::react("Folder", z(14.), pal.fa))
+                    .children(crate::icons::named("Folder", z(14.), pal.fa))
                     .child(
                         div()
                             .flex_1()
@@ -427,8 +429,8 @@ impl Render for FolderPicker {
                             div()
                                 .flex_none()
                                 .px(z(6.))
-                                .rounded(z(5.))
-                                .text_size(z(10.5))
+                                .rounded(crate::tokens::r1())
+                                .text_size(z(12.))
                                 .border_1()
                                 .border_color(theme.foreground.opacity(0.13))
                                 .text_color(pal.mu)
@@ -479,24 +481,25 @@ impl Render for FolderPicker {
                 .when(i > 0, |d| d.ml(z(6.)))
                 .child(
                     div()
-                        .font_family(crate::fonts::MONO)
-                        .text_size(z(10.5))
+                        .font_family(crate::fonts::mono())
+                        .text_size(z(12.))
                         .child(SharedString::from(k.to_string())),
                 )
                 .child(w)
         });
-        let wide = window.viewport_size().width > px(620.);
+        let wide = window.viewport_size().width > cpx(620.);
         // The dialog it stands in for (`.dlg.pinned.np` with `.fp`): 560 wide, the
         // header, the crumbs and filter, the list under a rule, the footer under a rule.
-        let tall = (window.viewport_size().height - px(140.)).min(px(520.)) + px(56.);
+        let tall = (window.viewport_size().height - cpx(140.)).min(cpx(520.)) + cpx(56.);
         div()
             .id("folder-picker")
             .a11y_dialog("Choose a folder")
             .w(z(560.))
+            .max_w(crate::page::fit(window))
             .h(tall)
             .flex()
             .flex_col()
-            .rounded(z(12.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(theme.foreground.opacity(0.1))
             .bg(theme.popover)
@@ -513,7 +516,7 @@ impl Render for FolderPicker {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(z(17.))
+                            .text_size(z(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Choose a folder"),
                     )
@@ -525,10 +528,10 @@ impl Render for FolderPicker {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(z(8.))
+                            .rounded(crate::tokens::r2())
                             .cursor_pointer()
-                            .hover(move |d| d.bg(pal.fill2))
-                            .children(crate::icons::react("Close", z(16.), pal.mu))
+                            .child(crate::motion::glow(None, pal.fill2, crate::tokens::r2()))
+                            .children(crate::icons::named("Close", z(16.), pal.mu))
                             .tooltip(|window, cx| {
                                 crate::tooltip::tip("Back (Esc)").build(window, cx)
                             })
@@ -578,6 +581,7 @@ impl Render for FolderPicker {
                     .child(
                         div().text_size(z(12.)).text_color(pal.mu).child(
                             Checkbox::new("fp-hidden")
+                                .cursor_pointer()
                                 .checked(self.hidden)
                                 .label("Hidden")
                                 .on_click(cx.listener(|this, on: &bool, _, cx| {
@@ -638,7 +642,7 @@ impl Render for FolderPicker {
                             div()
                                 .flex()
                                 .items_baseline()
-                                .text_size(z(11.5))
+                                .text_size(z(12.))
                                 .text_color(pal.fa)
                                 .children(keys),
                         )

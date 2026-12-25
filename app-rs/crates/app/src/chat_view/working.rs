@@ -1,9 +1,9 @@
 //! The working line (`chat-working`, chat.css): the chat's own provider logo popping and
 //! turning (`ui-icon-pop`), "Working" / "Thinking" with a light passing over it
-//! (`chat-shimmer`), and the time once it is past two seconds. At the end of a run it is the
-//! run's last node: the timeline's line comes down into the logo. Also the small line icons
-//! the chat draws (`icons.tsx`).
+//! (`chat-shimmer`), and the time once it is past two seconds. Also the small line
+//! icons the chat draws.
 
+use crate::tokens::cpx;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -17,7 +17,7 @@ use wraithgrid_chat::{now_ms, ChatItem};
 use super::transcript::TEXT_QUIET_MS;
 use super::ChatView;
 
-/// The line icons (`icons.tsx`): a 16-unit view box, drawn with a 1.6 stroke.
+/// The line icons the chat draws (`icons_svg.rs`).
 #[derive(Clone, Copy)]
 pub enum Icon {
     Folder,
@@ -28,19 +28,13 @@ pub enum Icon {
 }
 
 impl Icon {
-    fn body(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
-            Icon::Folder => {
-                r#"<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z"/>"#
-            }
-            Icon::Branch => {
-                r#"<circle cx="5" cy="3.5" r="1.5"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="5" r="1.5"/><path d="M5 5v6M11 6.5c0 2.5-2 3.5-6 4"/>"#
-            }
-            Icon::File => r#"<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>"#,
-            Icon::Commit => r#"<circle cx="8" cy="8" r="2.5"/><path d="M8 1.5v4M8 10.5v4"/>"#,
-            Icon::Quote => {
-                r#"<path d="M3.5 8.5h3v3.5h-3zM3.5 8.5c0-2 .8-3.3 2.5-4M9.5 8.5h3v3.5h-3zM9.5 8.5c0-2 .8-3.3 2.5-4"/>"#
-            }
+            Icon::Folder => "Folder",
+            Icon::Branch => "Branch",
+            Icon::File => "File",
+            Icon::Commit => "Commit",
+            Icon::Quote => "Quote",
         }
     }
 }
@@ -67,7 +61,7 @@ fn hex(c: Hsla) -> (String, f32) {
 
 /// The icon at `size` px in `color`.
 pub fn icon(i: Icon, size: f32, color: Hsla) -> Svg {
-    crate::icons::stroke(i.body(), px(size), color)
+    crate::icons::named_or_blank(i.name(), cpx(size), color)
 }
 
 /// Offline provider marks (`provider-logos.json`): body and view box size.
@@ -151,7 +145,7 @@ pub(super) fn working_logo(cli: &str, name: &str, id: SharedString, cx: &App) ->
     }
     let cli = cli.to_string();
     crate::motion::looping(
-        div().relative().flex_none().size(px(15.)),
+        div().relative().flex_none().size(cpx(15.)),
         id,
         POP.as_millis() as u64,
         0.,
@@ -162,9 +156,9 @@ pub(super) fn working_logo(cli: &str, name: &str, id: SharedString, cx: &App) ->
                 d.child(
                     img(image)
                         .absolute()
-                        .left(px(-3.75))
-                        .top(px(-3.75))
-                        .size(px(22.5)),
+                        .left(cpx(-3.75))
+                        .top(cpx(-3.75))
+                        .size(cpx(22.5)),
                 )
             })
         },
@@ -236,8 +230,8 @@ impl ChatView {
     }
 
     /// "Thinking" / "Working" under the last row while a turn runs, with its time
-    /// (`chat-working`). `tip`: the last row is a run's; the line runs into the logo.
-    pub(super) fn working_line(&self, tip: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// (`chat-working`).
+    pub(super) fn working_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.working_shown() {
             return None;
         }
@@ -248,7 +242,6 @@ impl ChatView {
             &self.pane_id,
             &self.thread,
             (&self.setup.cli, &name),
-            tip,
             cx,
         ))
     }
@@ -261,7 +254,6 @@ pub(super) fn working_row(
     key: &str,
     thread: &wraithgrid_chat::ChatThread,
     (cli, name): (&str, &str),
-    tip: bool,
     cx: &App,
 ) -> AnyElement {
     let label = match thread.items.last() {
@@ -269,30 +261,17 @@ pub(super) fn working_row(
         _ => "Thinking",
     };
     let elapsed = thread.turn_started_at.map_or(0, |t| now_ms() - t);
-    let theme = cx.theme().clone();
     let logo = working_logo(cli, name, SharedString::from(format!("cw-logo-{key}")), cx);
     div()
         .id(SharedString::from(format!("working-{key}")))
         .role(Role::Status)
         .aria_label(label)
         .relative()
-        .py(px(6.))
+        .min_h(cpx(26.))
         .flex()
         .items_center()
-        .gap_2()
-        .text_size(px(12.5))
-        .when(tip, |d| {
-            // The run's line comes down into the logo (`sp-tip`).
-            d.mt(px(-6.)).pl(px(4.5)).child(
-                div()
-                    .absolute()
-                    .left(px(11.5))
-                    .top_0()
-                    .h(px(13.5))
-                    .w(px(1.))
-                    .bg(theme.input),
-            )
-        })
+        .gap(cpx(9.))
+        .text_size(cpx(13.))
         .child(logo)
         .child(shimmer_label(
             label,
@@ -302,8 +281,8 @@ pub(super) fn working_row(
         .when(elapsed >= 2000, |d| {
             d.child(
                 div()
-                    .text_size(px(11.5))
-                    .text_color(theme.muted_foreground)
+                    .text_size(cpx(12.))
+                    .text_color(crate::theme::faint(cx))
                     .child(wraithgrid_chat::present::format_duration(elapsed as f64)),
             )
         })

@@ -193,14 +193,14 @@ impl SavedDialog {
                     .border_b_1()
                     .border_color(p.hair)
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .children(crate::icons::react(kind_icon(i.kind), z(14.), p.mu))
+                    .child(crate::motion::glow(None, hover, px(0.)))
+                    .children(crate::icons::named(kind_icon(i.kind), z(14.), p.mu))
                     .child(
                         div()
                             .flex_none()
                             .max_w(z(200.))
                             .truncate()
-                            .text_size(z(13.5))
+                            .text_size(z(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .child(i.name.clone()),
                     )
@@ -212,7 +212,7 @@ impl SavedDialog {
                             .text_size(z(12.))
                             .text_color(p.mu)
                             .when(i.kind == SavedKind::Command, |d| {
-                                d.font_family(crate::fonts::MONO).text_size(z(11.5))
+                                d.font_family(crate::fonts::mono()).text_size(z(12.))
                             })
                             .child(i.first_line().to_string()),
                     )
@@ -241,10 +241,10 @@ impl SavedDialog {
                 .items_center()
                 .gap(z(8.))
                 .cursor_pointer()
-                .text_size(z(13.5))
+                .text_size(z(13.))
                 .text_color(p.fa)
                 .hover(move |s| s.text_color(p.tx))
-                .children(crate::icons::react("Plus", z(14.), p.fa))
+                .children(crate::icons::named("Plus", z(14.), p.fa))
                 .child(label)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.edit(new_item(kind, String::new()), true, window, cx)
@@ -352,11 +352,11 @@ impl SavedDialog {
                             .min_h(z(76.))
                             .px(z(10.))
                             .py(z(8.))
-                            .rounded(z(8.))
+                            .rounded(crate::tokens::r2())
                             .bg(p.fill)
                             .line_height(relative(1.5))
                             .text_size(z(if command { 12.5 } else { 13.5 }))
-                            .when(command, |d| d.font_family(crate::fonts::MONO))
+                            .when(command, |d| d.font_family(crate::fonts::mono()))
                             .child(Textarea::new(&f.text).appearance(false)),
                         cx,
                     )
@@ -645,8 +645,8 @@ impl Render for SavedFill {
                 d.when_some(text.as_ref().ok().cloned(), |d, t| {
                     d.child(
                         div()
-                            .font_family(crate::fonts::MONO)
-                            .text_size(z(11.5))
+                            .font_family(crate::fonts::mono())
+                            .text_size(z(12.))
                             .text_color(p.mu)
                             .child(t.trim_end_matches('\r').to_string()),
                     )

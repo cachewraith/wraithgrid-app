@@ -29,6 +29,7 @@ pub(crate) mod tasks;
 mod threads;
 pub(crate) mod ui;
 
+use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -118,7 +119,7 @@ impl Default for Prefs {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Tab {
+pub enum Tab {
     Changes,
     /// The folder's files (`files_tab.rs`, #277).
     Files,
@@ -127,12 +128,14 @@ enum Tab {
     Tasks,
 }
 
-const TABS: [(Tab, &str, &str); 5] = [
-    (Tab::Changes, "Changes", "Changes"),
-    (Tab::Files, "Files", "Files"),
-    (Tab::History, "History", "History"),
-    (Tab::Pr, "PR", "Pull request"),
-    (Tab::Tasks, "Tasks", "Tasks"),
+/// The tool panel's tabs (`shell/tool_panel.rs` draws them): what each says, in whole for a
+/// tooltip, and its icon where there is no room for words.
+pub const TABS: [(Tab, &str, &str, &str); 5] = [
+    (Tab::Files, "Files", "Files", "Folder"),
+    (Tab::Changes, "Changes", "Changes", "Diff"),
+    (Tab::History, "History", "History", "Commit"),
+    (Tab::Pr, "PR", "Pull request", "PullRequest"),
+    (Tab::Tasks, "Tasks", "Tasks", "Tasks"),
 ];
 
 /// What the Changes tab shows: today's uncommitted files, or one of the read-only sources.
@@ -147,24 +150,16 @@ enum Source {
 const SOURCES: [(Source, &str, &str); 4] = [
     (
         Source::Uncommitted,
-        "Uncommitted",
-        "Changes since the last commit; choose files and commit them",
+        "Not committed",
+        "Since the last commit",
     ),
     (
         Source::Turn,
         "Last turn",
-        "What the chat\u{2019}s last turn changed (from its checkpoints)",
+        "What the chat\u{2019}s last turn changed",
     ),
-    (
-        Source::Branch,
-        "Branch",
-        "Everything on this branch since it left the remote\u{2019}s default branch",
-    ),
-    (
-        Source::Commit,
-        "Commit",
-        "A commit picked in History (View changes)",
-    ),
+    (Source::Branch, "Branch", "Since it left the default branch"),
+    (Source::Commit, "One commit", "Picked in History"),
 ];
 
 /// A commit History picked for the Changes tab.
@@ -251,8 +246,6 @@ pub struct ChangesPanel {
     /// The shell hands the focused pane over (`follow`); until then the panel is on `cwd`.
     followed: bool,
     shell: Option<WeakEntity<Shell>>,
-    /// The Close button's shortcut (`SHORTCUT_HINT.diff`).
-    close_hint: String,
     prefs: Prefs,
     tab: Tab,
     /// Bumped by Refresh: every tab asks again.
@@ -323,7 +316,6 @@ impl ChangesPanel {
             pane: None,
             followed: false,
             shell: None,
-            close_hint: String::new(),
             prefs: Prefs::default(),
             tab: Tab::Changes,
             nonce: 0,
@@ -341,7 +333,7 @@ impl ChangesPanel {
             picked: None,
             src: None,
             rows: vec![],
-            list: ListState::new(0, ListAlignment::Top, px(600.)),
+            list: ListState::new(0, ListAlignment::Top, cpx(600.)),
             hdrag: None,
             gen: 1,
             built: 0,
@@ -367,11 +359,9 @@ impl ChangesPanel {
         pane: Option<PaneInfo>,
         prefs: Prefs,
         shell: WeakEntity<Shell>,
-        close_hint: String,
         cx: &mut Context<Self>,
     ) {
         self.shell = Some(shell);
-        self.close_hint = close_hint;
         let mut changed = false;
         if prefs != self.prefs {
             let refetch = prefs.ignore_ws != self.prefs.ignore_ws;
@@ -659,7 +649,25 @@ impl ChangesPanel {
         .detach();
     }
 
-    fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+    /// The commit box belongs to Changes; the Pull request tab has it while there is none yet.
+    fn wants_footer(&self) -> bool {
+        match self.tab {
+            Tab::Changes => true,
+            Tab::Pr => self.review.none_yet(),
+            _ => false,
+        }
+    }
+
+    pub fn tab(&self) -> Tab {
+        self.tab
+    }
+
+    /// How many files changed since the last commit.
+    pub fn changed(&self) -> usize {
+        self.changes().len()
+    }
+
+    pub fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         self.ensure_loads(cx);
         self.touch();
@@ -859,7 +867,7 @@ impl ChangesPanel {
     /// The Changes tab's rows, from what it shows now.
     fn build_rows(&self) -> Vec<Row> {
         let split = self.prefs.split;
-        let mut rows = vec![Row::plain(RowKind::Pad(10))];
+        let mut rows = vec![];
         let asking = self.discard.as_ref().map(|d| d.change.path.as_str());
         match self.source {
             Source::Uncommitted => {
@@ -958,25 +966,12 @@ impl Render for ChangesPanel {
         self.rebuild();
         let p = ui::pal(cx);
         let repo = self.pane.is_some() || !self.followed;
-        let header = self.header(&p, cx);
-        let sub = self.pane.as_ref().map(|pane| {
-            div()
-                .flex_none()
-                .px(z(14.))
-                .pb(z(8.))
-                .font_family(crate::fonts::MONO)
-                .text_size(z(12.5))
-                .line_height(z(18.))
-                .text_color(p.fa)
-                .truncate()
-                .child(pane.cwd.clone())
-        });
         let shows_repo = repo && (!self.loaded || self.status.repo);
-        let src_bar = (self.tab == Tab::Changes && shows_repo).then(|| self.source_bar(&p, cx));
+        let bar = shows_repo.then(|| self.bar(&p, cx)).flatten();
         let body = if let Some(files) = self.files_body(&p, window, cx) {
             files
         } else if repo && self.tab == Tab::Tasks {
-            self.tasks_body(&p, window, cx)
+            self.tasks_body(&p, cx)
         } else if !shows_repo || self.tab == Tab::Changes {
             self.changes_body(&p, cx)
         } else {
@@ -986,7 +981,7 @@ impl Render for ChangesPanel {
             }
         };
         let comments = shows_repo.then(|| self.comments_bar(&p, cx)).flatten();
-        let footer = (self.pane.is_some() && self.repo() && self.tab != Tab::Files)
+        let footer = (self.pane.is_some() && self.repo() && self.wants_footer())
             .then(|| self.footer(&p, window, cx));
         div()
             .id("changes")
@@ -1029,10 +1024,8 @@ impl Render for ChangesPanel {
                     cx.listener(|this, _, window, cx| this.choose_done(window, cx)),
                 )
             })
-            .child(header)
-            .children(sub)
-            .children(src_bar)
-            .child(
+            .children(bar)
+            .child(crate::motion::animate(
                 div()
                     .id("changes-body")
                     .role(Role::TabPanel)
@@ -1041,181 +1034,105 @@ impl Render for ChangesPanel {
                     .flex()
                     .flex_col()
                     .child(body),
-            )
+                SharedString::from(format!("changes-body-{:?}", self.tab)),
+                120,
+                crate::motion::ui_ease(),
+                |d, t| d.opacity(t),
+            ))
             .children(comments)
             .children(footer)
     }
 }
 
 impl ChangesPanel {
-    /// `.dp-hd`: the tabs, the branch, the counts, Refresh and Close.
-    fn header(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
-        let tabs = TABS.iter().fold(
-            ui::seg("dp-tabs", p).role(Role::TabList),
-            |seg, (tab, label, name)| {
-                let tab = *tab;
-                seg.child(
-                    ui::seg_btn(
-                        SharedString::from(format!("dp-tab-{label}")),
-                        *label,
-                        self.tab == tab,
-                        8.,
-                        12.5,
-                        p,
-                    )
-                    .aria_label(*name)
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx))),
-                )
-            },
-        );
-        let branch = self
-            .status
-            .branch
-            .clone()
-            .filter(|_| self.repo() && self.pane.is_some())
-            .map(|b| {
-                let (raise, tx) = (p.raise, p.tx);
-                let pane = self.pane.as_ref().map(|p| p.id.clone()).unwrap_or_default();
-                let drawn = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>));
-                div()
-                    .id("dp-branch")
-                    .role(Role::Button)
-                    .aria_label(format!("Branch {b}. Switch branch"))
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .gap(z(5.))
-                    .min_w(px(0.))
-                    .flex_shrink(1.)
-                    .px(z(6.))
-                    .py(z(2.))
-                    .rounded(z(5.))
-                    .text_size(z(13.))
-                    .text_color(p.mu)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(raise).text_color(tx))
-                    .child(ui::icon("Branch", true, p.mu))
-                    .child(div().min_w(px(0.)).truncate().child(b))
-                    .child({
-                        let drawn = drawn.clone();
-                        canvas(move |b, _, _| drawn.set(Some(b)), |_, _, _, _| {})
-                            .absolute()
-                            .size_full()
-                    })
-                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                        let pane = pane.clone();
-                        // The picker opens under the button (`DiffPanel.tsx`: r.left, r.bottom + 4).
-                        let at = drawn
-                            .get()
-                            .map_or(e.position(), |b| b.bottom_left() + point(px(0.), px(4.)));
-                        this.with_shell_window(window, cx, move |s, window, cx| {
-                            s.changes_branches(pane, Some(at), window, cx)
-                        });
-                    }))
-            });
-        let counts = (!self.work.is_empty()
-            && self.tab == Tab::Changes
-            && self.source == Source::Uncommitted)
-            .then(|| {
-                let (a, r) = totals(&self.work);
-                ui::counts(a, r, p)
-            });
-        let can_refresh = self.pane.is_some()
-            && !(self.refreshing && self.tab == Tab::Changes && self.source == Source::Uncommitted);
-        let close = if self.close_hint.is_empty() {
-            "Close".to_string()
-        } else {
-            format!("Close ({})", self.close_hint)
+    /// The line over a tab: what it shows, the counts, how the diff is drawn, Refresh. Files
+    /// and Tasks have their own.
+    fn bar(&mut self, p: &Pal, cx: &mut Context<Self>) -> Option<Div> {
+        let changes = self.tab == Tab::Changes;
+        let left = match self.tab {
+            Tab::Files | Tab::Tasks => return None,
+            Tab::Changes => {
+                let label = (SOURCES.iter().find(|(s, ..)| *s == self.source))
+                    .map_or("", |(_, label, _)| *label);
+                ui::chip("dp-source", label, "Show the changes of", p, {
+                    let this = cx.entity().downgrade();
+                    move |at, keys, _, cx| {
+                        let _ = this.update(cx, |this, cx| this.offer_sources(at, keys, cx));
+                    }
+                })
+            }
+            _ => div()
+                .min_w(px(0.))
+                .truncate()
+                .pl(z(4.))
+                .text_color(p.mu)
+                .children(self.status.branch.clone())
+                .into_any_element(),
         };
-        div()
-            .flex_none()
-            .h(z(48.))
-            .pl(z(10.))
-            .pr(z(8.))
-            .flex()
-            .items_center()
-            .gap(z(10.))
-            .child(tabs)
-            .children(branch)
-            .children(counts)
-            .child(div().flex_1())
-            .child(
-                ui::icon_btn("dp-refresh", "Restart", "Refresh", can_refresh, p)
-                    .when(can_refresh, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| this.bump(cx)))
-                    }),
-            )
-            .child(
-                ui::icon_btn("dp-close", "Close", close, true, p).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.with_shell(cx, |s, cx| s.close_changes(cx));
-                    },
-                )),
-            )
+        let counts =
+            (changes && !self.work.is_empty() && self.source == Source::Uncommitted).then(|| {
+                let (a, r) = totals(&self.work);
+                ui::counts(a, r, p).mr(z(4.))
+            });
+        let split = self.prefs.split;
+        let layout = changes.then(|| {
+            let tip = if split {
+                "Show the diff in one column"
+            } else {
+                "Show old and new side by side"
+            };
+            ui::icon_btn("dp-layout", "Preset2", tip, true, p)
+                .aria_toggled(if split { Toggled::True } else { Toggled::False })
+                .when(split, |d| d.bg(p.fill2))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_layout(!split, cx)))
+        });
+        let can_refresh = self.pane.is_some()
+            && !(self.refreshing && changes && self.source == Source::Uncommitted);
+        Some(
+            ui::bar()
+                .child(left)
+                .child(div().flex_1())
+                .children(counts)
+                .children(layout)
+                .child(
+                    ui::icon_btn("dp-refresh", "Restart", "Refresh", can_refresh, p)
+                        .when(can_refresh, |d| {
+                            d.on_click(cx.listener(|this, _, _, cx| this.bump(cx)))
+                        }),
+                ),
+        )
     }
 
-    /// `.dp-src`: Uncommitted / Last turn / Branch / Commit, then Unified / Split.
-    fn source_bar(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
-        let sources = SOURCES.iter().fold(
-            ui::seg("dp-sources", p)
-                .role(Role::Group)
-                .aria_label("Diff source"),
-            |seg, (s, label, title)| {
-                let s = *s;
-                let tip = SharedString::from(*title);
-                seg.child(
-                    ui::seg_btn(
-                        SharedString::from(format!("dp-src-{label}")),
-                        *label,
-                        self.source == s,
-                        8.,
-                        12.,
-                        p,
+    /// Not committed / Last turn / Branch / One commit.
+    fn offer_sources(&mut self, at: Point<Pixels>, keys: bool, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
+        let choice = crate::shell::Choice {
+            label: "Show the changes of",
+            items: SOURCES
+                .iter()
+                .map(|(s, label, title)| {
+                    (
+                        label.to_string(),
+                        Some(title.to_string()),
+                        *s == self.source,
                     )
-                    .role(Role::Button)
-                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_source(s, cx))),
-                )
-            },
-        );
-        let layouts = [
-            (false, "Unified", "One column"),
-            (true, "Split", "Old on the left, new on the right"),
-        ]
-        .into_iter()
-        .fold(
-            ui::seg("dp-layouts", p)
-                .role(Role::Group)
-                .aria_label("Diff layout"),
-            |seg, (split, label, title)| {
-                seg.child(
-                    ui::seg_btn(
-                        SharedString::from(format!("dp-layout-{label}")),
-                        label,
-                        self.prefs.split == split,
-                        8.,
-                        12.,
-                        p,
-                    )
-                    .role(Role::Button)
-                    .tooltip(move |window, cx| crate::tooltip::tip(title).build(window, cx))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_layout(split, cx))),
-                )
-            },
-        );
-        div()
-            .flex_none()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(z(6.))
-            .px(z(10.))
-            .py(z(6.))
-            .border_b_1()
-            .border_color(p.hair)
-            .child(sources)
-            .child(div().flex_1())
-            .child(layouts)
+                })
+                .collect(),
+            run: Box::new(move |i, _, cx| {
+                let _ = this.update(cx, |this, cx| this.set_source(SOURCES[i].0, cx));
+            }),
+        };
+        self.offer(choice, at, keys, cx);
+    }
+
+    fn offer(
+        &self,
+        choice: crate::shell::Choice,
+        at: Point<Pixels>,
+        keys: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_shell(cx, move |s, cx| s.offer(choice, at, keys, cx));
     }
 
     /// The Changes tab (and the notes shown in every tab when there is no repository).

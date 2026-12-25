@@ -11,7 +11,6 @@ use gpui_kit::*;
 use wraithgrid_core::live::Trigger;
 use wraithgrid_core::update;
 
-use super::icons::z;
 use super::live_bars::{live_row, Live, Row};
 use super::{sidebar::pal, ui_btn, BtnKind, Shell, UpdateState};
 use crate::a11y::A11y as _;
@@ -147,7 +146,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> (Option<String>, Vec<AnyElement>) {
         let p = pal(cx);
-        let sm = |b: Stateful<Div>| b.h(z(26.)).px(z(10.)).text_size(z(12.)).tab_ring(p.acct);
+        let sm = |b: Stateful<Div>| b.tab_ring(p.acct);
         // Copies that can't update themselves offer Download (#218: macOS run from the dmg or
         // Downloads; About says why).
         let manual = crate::about_view::in_place().is_err();
@@ -254,7 +253,7 @@ impl Shell {
             return None;
         }
         let p = pal(cx);
-        let sm = |b: Stateful<Div>| b.h(z(26.)).px(z(10.)).text_size(z(12.)).tab_ring(p.acct);
+        let sm = |b: Stateful<Div>| b.tab_ring(p.acct);
         let headline = match &*self.update.read() {
             UpdateState::Available(r)
             | UpdateState::Ready { release: r, .. }

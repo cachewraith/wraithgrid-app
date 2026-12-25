@@ -6,13 +6,69 @@
 //! Without them GPUI fell back to the system sans, with no real medium or bold.
 
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui_kit::*;
 
-/// `--font-ui`.
-pub const UI: &str = "Geist";
-/// `--font-mono`.
-pub const MONO: &str = "JetBrains Mono";
+/// What Appearance offers for each, the bundled one first; the rest are the system's.
+const UI: [&str; 5] = ["Geist", "System", "Inter", "IBM Plex Sans", "Noto Sans"];
+const MONO: [&str; 5] = [
+    "JetBrains Mono",
+    "System",
+    "IBM Plex Mono",
+    "Fira Code",
+    "Cascadia Code",
+];
+const SYSTEM_MONO: &str = if cfg!(target_os = "macos") {
+    "Menlo"
+} else if cfg!(windows) {
+    "Consolas"
+} else {
+    "monospace"
+};
+
+/// The chosen ones, by their place in the lists.
+static UI_NOW: AtomicUsize = AtomicUsize::new(0);
+static MONO_NOW: AtomicUsize = AtomicUsize::new(0);
+
+/// The interface's font.
+pub fn ui() -> &'static str {
+    match UI[UI_NOW.load(Ordering::Relaxed)] {
+        "System" => ".SystemUIFont",
+        name => name,
+    }
+}
+
+/// Code's font: blocks, commands, paths and diffs.
+pub fn mono() -> &'static str {
+    match MONO[MONO_NOW.load(Ordering::Relaxed)] {
+        "System" => SYSTEM_MONO,
+        name => name,
+    }
+}
+
+/// The place of `pick` in `list` if it can be drawn, else the bundled font's.
+fn chosen(list: &[&str], pick: &str, installed: &[String]) -> usize {
+    list.iter()
+        .position(|f| *f == pick)
+        .filter(|i| *i < 2 || installed.iter().any(|f| f == pick))
+        .unwrap_or(0)
+}
+
+/// Takes Appearance → Interface font and Code font from the config's prefs.
+pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>, cx: &App) {
+    use wraithgrid_core::prefs::text;
+    let (u, m) = (text(prefs, "uiFont"), text(prefs, "codeFont"));
+    let named = |pick: &str| !matches!(pick, "theme" | "System");
+    // Listing the system's fonts takes a moment: only when one of them is asked for.
+    let installed = if named(u) || named(m) {
+        cx.text_system().all_font_names()
+    } else {
+        vec![]
+    };
+    UI_NOW.store(chosen(&UI, u, &installed), Ordering::Relaxed);
+    MONO_NOW.store(chosen(&MONO, m, &installed), Ordering::Relaxed);
+}
 
 pub fn load(cx: &mut App) {
     let fonts: Vec<Cow<'static, [u8]>> = vec![
@@ -33,6 +89,25 @@ pub fn load(cx: &mut App) {
 mod tests {
     use core::prelude::v1::test;
     use wraithgrid_i18n::Lang;
+
+    #[test]
+    fn a_font_that_is_not_installed_falls_back_to_the_bundled_one() {
+        let have = ["Inter".to_string()];
+        assert_eq!(super::chosen(&super::UI, "theme", &have), 0);
+        assert_eq!(super::chosen(&super::UI, "System", &[]), 1);
+        assert_eq!(super::chosen(&super::UI, "Inter", &have), 2);
+        assert_eq!(super::chosen(&super::UI, "Noto Sans", &have), 0);
+        // Everything Settings offers is known here.
+        for (key, list) in [("uiFont", super::UI), ("codeFont", super::MONO)] {
+            let known = wraithgrid_core::prefs::PREFS;
+            let Some((_, wraithgrid_core::prefs::Pref::One(all))) =
+                known.iter().find(|(k, _)| *k == key)
+            else {
+                panic!("{key} isn't a choice");
+            };
+            assert!(all[1..].iter().all(|f| list.contains(f)), "{key}");
+        }
+    }
 
     fn lacks(font: &[u8], text: &str) -> String {
         let face = ttf_parser::Face::parse(font, 0).unwrap();

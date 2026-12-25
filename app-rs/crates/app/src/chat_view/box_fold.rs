@@ -19,7 +19,7 @@ const BOX_MS: u64 = 190;
 /// The controls show over the last part of the way open, once they are clear of the text.
 const FADE_FROM: f32 = 0.5;
 /// The box's round buttons (attach, stop, send).
-const BTN: f32 = 30.;
+pub(super) const BTN: f32 = 28.;
 
 /// A value on its way from `from` to `to` since `at`, eased; a zero duration (motion off) is
 /// there at once.
@@ -109,7 +109,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 /// The height the button row takes at `p`: one button's at 0, its own (`row_h`, taller when
 /// the chips wrap) at 1.
 fn row_room(p: f32, row_h: f32) -> f32 {
-    lerp(BTN, row_h, p)
+    lerp(BTN * crate::tokens::zoom(), row_h, p)
 }
 
 /// The box's progress, and the heights last drawn that the way between needs.
@@ -170,7 +170,7 @@ impl ChatView {
         self.box_fold.now.unwrap_or(Fold { p: 1., open: true })
     }
 
-    /// The box's padding on the way (`py 2, pl 6, pr 8` folded; `pt_1 pb_2 px_2` open).
+    /// The box's padding on the way (`py 2, pl 6, pr 8` folded; 4 top, 6 else open).
     pub(super) fn fold_box(&self, d: Stateful<Div>, window: &Window) -> Stateful<Div> {
         let f = self.fold();
         if !f.moving() {
@@ -178,9 +178,9 @@ impl ChatView {
         }
         let rem = f32::from(window.rem_size());
         d.pt(px(lerp(2., rem * 0.25, f.p)))
-            .pb(px(lerp(2., rem * 0.5, f.p)))
-            .pl(px(lerp(6., rem * 0.5, f.p)))
-            .pr(px(lerp(8., rem * 0.5, f.p)))
+            .pb(px(lerp(2., rem * 0.375, f.p)))
+            .pl(px(lerp(6., rem * 0.375, f.p)))
+            .pr(px(lerp(8., rem * 0.375, f.p)))
     }
 
     /// The text on the way: room on its right for the buttons beside it, and the first
@@ -193,7 +193,7 @@ impl ChatView {
         let rem = f32::from(window.rem_size());
         let gap = rem * 0.25;
         let n = if self.thread.busy { 3. } else { 2. };
-        let beside = n * BTN + (n - 1.) * gap + gap;
+        let beside = n * BTN * crate::tokens::zoom() + (n - 1.) * gap + gap;
         let room = row_room(f.p, self.box_fold.row_h.get());
         let (top, _, _) = overlap(f.p, self.box_fold.text_h.get(), room, gap);
         let extra = if self.first.tall { 2. * 1.25 * rem } else { 0. };

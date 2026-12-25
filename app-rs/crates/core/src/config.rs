@@ -230,8 +230,16 @@ pub struct TeamAgent {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum LayoutNode {
+    /// A place in the grid: the chat, terminal or preview it shows, and the ids of all its
+    /// tabs in order, `pane_id` among them (#291). `tabs` is empty for a single one, as every
+    /// Wraithgrid before wrote it; an older one keeps the shown one and lists the others as
+    /// hidden.
     #[serde(rename_all = "camelCase")]
-    Pane { pane_id: String },
+    Pane {
+        pane_id: String,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        tabs: Vec<String>,
+    },
     #[serde(rename_all = "camelCase")]
     Empty { slot_id: String },
     Split {
@@ -945,9 +953,20 @@ fn string_list(v: &Value, max_items: usize, ok: impl Fn(&str) -> bool) -> Option
 pub(crate) fn parse_layout(v: &Value, at: &str) -> Res<LayoutNode> {
     let o = Obj::new(v, at)?;
     match o.get("type").and_then(Value::as_str) {
-        Some("pane") => Ok(LayoutNode::Pane {
-            pane_id: o.id("paneId")?,
-        }),
+        Some("pane") => {
+            let pane_id = o.id("paneId")?;
+            // Tabs that make no sense are left out, never the reason to refuse the file.
+            let tabs = (o
+                .get("tabs")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten())
+            .filter_map(Value::as_str)
+            .filter(|s| is_id(s))
+            .map(String::from)
+            .collect();
+            Ok(crate::layout::group(pane_id, tabs))
+        }
         Some("empty") => Ok(LayoutNode::Empty {
             slot_id: o.id("slotId")?,
         }),

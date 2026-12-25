@@ -3,6 +3,7 @@
 //! their worktrees and chats.
 
 use super::*;
+use crate::tokens::cpx;
 use gpui_kit::component::input::{Textarea, TextareaState};
 use wraithgrid_core::config::is_chat_model;
 use wraithgrid_core::types::ChatMode;
@@ -336,8 +337,8 @@ impl RaceDialog {
                 div()
                     .w(z(24.))
                     .flex_none()
-                    .font_family(crate::fonts::MONO)
-                    .text_size(z(11.5))
+                    .font_family(crate::fonts::mono())
+                    .text_size(z(12.))
                     .text_color(p.fa)
                     .child(format!("#{}", i + 1)),
             )
@@ -360,8 +361,8 @@ impl RaceDialog {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis_start()
-                    .font_family(crate::fonts::MONO)
-                    .text_size(z(11.5))
+                    .font_family(crate::fonts::mono())
+                    .text_size(z(12.))
                     .text_color(p.fa)
                     .child(crate::race::race_branch(slug, i + 1)),
             )
@@ -397,9 +398,9 @@ impl RaceDialog {
             .items_center()
             .gap(z(8.))
             .min_w(px(0.))
-            .text_size(z(12.5))
+            .text_size(z(13.))
             .text_color(p.mu)
-            .children(crate::icons::react("Branch", z(14.), p.mu));
+            .children(crate::icons::named("Branch", z(14.), p.mu));
         if self.remote {
             return line.child(warn("Races run on this computer only.".into()));
         }
@@ -427,8 +428,8 @@ impl RaceDialog {
                     .child("\u{a0}at\u{a0}")
                     .child(
                         div()
-                            .font_family(crate::fonts::MONO)
-                            .text_size(z(11.5))
+                            .font_family(crate::fonts::mono())
+                            .text_size(z(12.))
                             .child(sha.chars().take(7).collect::<String>()),
                     )
                     .child("\u{a0}in\u{a0}")
@@ -436,8 +437,8 @@ impl RaceDialog {
                         div()
                             .min_w(px(0.))
                             .truncate()
-                            .font_family(crate::fonts::MONO)
-                            .text_size(z(11.5))
+                            .font_family(crate::fonts::mono())
+                            .text_size(z(12.))
                             .child(format!(
                                 "{}{}",
                                 self.cwd,
@@ -495,7 +496,7 @@ impl Render for RaceDialog {
             window,
             cx,
         );
-        let field_name = |name: &'static str| div().text_size(z(11.5)).text_color(p.fa).child(name);
+        let field_name = |name: &'static str| div().text_size(z(12.)).text_color(p.fa).child(name);
         let (hov, mu) = (theme.foreground.opacity(0.1), theme.muted_foreground);
         frame("race-dialog", "Race this prompt", 680., window, cx)
             .gap(z(14.))
@@ -527,13 +528,13 @@ impl Render for RaceDialog {
                                     .flex()
                                     .items_center()
                                     .gap(z(8.))
-                                    .text_size(px(17.))
-                                    .line_height(px(24.))
+                                    .text_size(cpx(16.))
+                                    .line_height(cpx(24.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .children(crate::icons::react("Race", z(16.), p.tx))
+                                    .children(crate::icons::named("Race", z(16.), p.tx))
                                     .child("Race this prompt"),
                             )
-                            .child(div().text_size(z(12.5)).text_color(p.fa).child(
+                            .child(div().text_size(z(13.)).text_color(p.fa).child(
                                 "Each runner gets the same prompt on its own branch from \
                                          the same commit. Compare what they did, then keep one.",
                             )),
@@ -542,14 +543,14 @@ impl Render for RaceDialog {
                         div()
                             .id("dialog-close")
                             .a11y_button("Close dialog (Esc)")
-                            .size(px(28.))
+                            .size(cpx(28.))
                             .flex_none()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(8.))
+                            .rounded(crate::tokens::r2())
                             .cursor_pointer()
-                            .hover(move |d| d.bg(hov))
+                            .child(crate::motion::glow(None, hov, crate::tokens::r2()))
                             .child(ic("Close", 16., mu))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if !this.busy {
@@ -570,9 +571,9 @@ impl Render for RaceDialog {
                             .min_h(z(76.))
                             .px(z(10.))
                             .py(z(8.))
-                            .rounded(z(8.))
+                            .rounded(crate::tokens::r2())
                             .bg(p.fill)
-                            .text_size(z(13.5))
+                            .text_size(z(13.))
                             .line_height(relative(1.5))
                             .child(Textarea::new(&self.prompt).appearance(false)),
                     ),
@@ -589,12 +590,12 @@ impl Render for RaceDialog {
                             .flex()
                             .items_baseline()
                             .gap(z(4.))
-                            .text_size(z(11.5))
+                            .text_size(z(12.))
                             .text_color(p.fa)
                             .child("Runners")
                             .child(
                                 div()
-                                    .font_family(crate::fonts::MONO)
+                                    .font_family(crate::fonts::mono())
                                     .child(format!("{n} of up to {}", crate::race::RUNNERS_MAX)),
                             ),
                     )
@@ -619,11 +620,11 @@ impl Render for RaceDialog {
                                     .flex()
                                     .items_center()
                                     .gap(z(8.))
-                                    .text_size(z(13.5))
+                                    .text_size(z(13.))
                                     .text_color(fa)
                                     .cursor_pointer()
-                                    .hover(move |d| d.text_color(tx))
-                                    .children(crate::icons::react("Plus", z(14.), fa))
+                                    .hover(|d| d.text_color(tx))
+                                    .children(crate::icons::named("Plus", z(14.), fa))
                                     .child("Add a runner")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         let account = this
@@ -647,7 +648,7 @@ impl Render for RaceDialog {
                         d.child(
                             div()
                                 .pt(z(8.))
-                                .text_size(z(12.5))
+                                .text_size(z(13.))
                                 .text_color(p.warn)
                                 .child("Add an account of a CLI with a chat view first."),
                         )
@@ -664,7 +665,7 @@ impl Render for RaceDialog {
                         div()
                             .flex()
                             .gap(z(4.))
-                            .text_size(z(11.5))
+                            .text_size(z(12.))
                             .text_color(p.fa)
                             .child("Mode")
                             .child(div().text_color(p.mu).child("for every runner")),

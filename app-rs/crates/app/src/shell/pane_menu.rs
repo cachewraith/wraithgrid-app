@@ -1,14 +1,14 @@
 //! A pane's menu (`Pane.tsx`'s ContextMenu): from its ⋯ button, a right-click on its header or
-//! Shift+F10; alone on screen it is the app's More menu too (#89). And the confirm before
+//! Shift+F10. And the confirm before
 //! closing a pane whose process still works (`CloseConfirm`).
 
 use gpui_kit::*;
-use wraithgrid_core::types::{PaneView, ShortcutId};
+use wraithgrid_core::layout::pane_ids;
+use wraithgrid_core::types::{PaneView, ShortcutId, SplitDir};
 
 use super::icons::{glyph, small, z, Glyph};
 use super::menu::MenuItem;
 use super::sidebar::pal;
-use super::top_bar::UtilAct;
 use super::{BtnKind, Shell};
 use crate::a11y::A11y as _;
 use crate::branch_picker::PickerMode;
@@ -23,7 +23,12 @@ enum Act {
     NewWindow,
     Restart,
     Close,
-    Util(UtilAct),
+    CloseOthers,
+    Rename,
+    CopyPath,
+    Drawer,
+    Split(SplitDir),
+    NextPane,
     /// The whole chat as a document (#204).
     Export(crate::chat_view::ExportKind),
     /// "Save what this chat learned" to the folder's project memory.
@@ -40,7 +45,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.close_menus(cx);
-        self.focused = Some(pane_id.clone());
+        // A tab behind another stays there until it is clicked.
+        if pane_ids(self.layout_now().as_ref()).contains(&pane_id) {
+            self.focused = Some(pane_id.clone());
+        }
         self.pane_menu = Some((pane_id, at));
         self.menu_opened(keys);
         cx.notify();
@@ -71,7 +79,28 @@ impl Shell {
         let remote = self.machine_of_pane(pane_id).is_some();
         let item = |label: &str, act: Act| MenuItem::new(label, (pane_id.to_string(), act));
         let icon = |g: Glyph| small(g, p.mu, p.panel);
-        let mut items = vec![];
+        let mut items = vec![
+            item("Rename…", Act::Rename).icon(icon(Glyph::Rename)),
+            item("Copy the path", Act::CopyPath).icon(icon(Glyph::Folder)),
+        ];
+        if chat {
+            let open = pane.drawer.as_ref().is_some_and(|d| d.open);
+            let label = format!("{} the terminal", if open { "Hide" } else { "Show" });
+            items.push(
+                item(&label, Act::Drawer)
+                    .icon(crate::icons::named_or_blank("Terminal", z(14.), p.mu))
+                    .kbd(self.hint(ShortcutId::Drawer)),
+            );
+        }
+        items.push(MenuItem {
+            divider: true,
+            ..item("Split right", Act::Split(SplitDir::Row)).icon(icon(Glyph::Preset2))
+        });
+        items.push(item("Split down", Act::Split(SplitDir::Col)));
+        if self.next_pane(pane_id).is_some() {
+            items.push(item("Move to the next pane", Act::NextPane));
+        }
+        let first = items.len();
         if chat {
             items.push(item("New conversation", Act::NewConversation).icon(icon(Glyph::Compose)));
             use crate::chat_view::ExportKind as K;
@@ -106,21 +135,18 @@ impl Shell {
             items.push(item("Open in new window", Act::NewWindow));
         }
         items.push(item("Restart", Act::Restart).icon(icon(Glyph::Restart)));
+        if let Some(it) = items.get_mut(first) {
+            it.divider = true;
+        }
         items.push(MenuItem {
             danger: true,
-            ..item("Close pane", Act::Close).icon(small(Glyph::Close, p.err, p.panel))
+            divider: true,
+            ..item("Close", Act::Close)
+                .icon(small(Glyph::Close, p.err, p.panel))
+                .kbd(self.hint(ShortcutId::ClosePane))
         });
-        // Alone on screen, this ⋯ is the app's More menu too (#89).
-        if self.solo_pane().as_deref() == Some(pane_id) {
-            let id = pane_id.to_string();
-            for (i, mut it) in self
-                .utility_items(move |u| (id.clone(), Act::Util(u)), cx)
-                .into_iter()
-                .enumerate()
-            {
-                it.divider = i == 0;
-                items.push(it);
-            }
+        if self.has_other_tabs(pane_id) {
+            items.push(item("Close the other tabs", Act::CloseOthers));
         }
         items
     }
@@ -153,7 +179,9 @@ impl Shell {
             }),
             // `toggleDiff(true)`: the panel shows this pane's folder.
             Act::ShowChanges => {
-                self.show_changes(&pane_id, window, cx);
+                if let Some(panel) = self.show_changes(&pane_id, window, cx) {
+                    panel.update(cx, |p, cx| p.set_tab(crate::changes::Tab::Changes, cx));
+                }
             }
             Act::SwitchBranch | Act::OpenBranch => {
                 self.focused = Some(pane_id.clone());
@@ -169,7 +197,23 @@ impl Shell {
             }
             Act::Restart => self.restart_pane(pane_id, cx),
             Act::Close => self.request_close_pane(pane_id, cx),
-            Act::Util(u) => self.run_util(u, window, cx),
+            Act::CloseOthers => self.close_other_tabs(&pane_id, cx),
+            Act::Rename => self.rename_tab(&pane_id, window, cx),
+            Act::CopyPath => {
+                if let Some((_, pane)) = self.pane_by_id(&pane_id) {
+                    let path = wraithgrid_core::paths::resolve_user_path(
+                        &pane.cwd,
+                        &wraithgrid_core::paths::home_dir(),
+                    );
+                    cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
+                }
+            }
+            Act::Drawer => {
+                self.focused = Some(pane_id);
+                self.toggle_drawer(window, cx);
+            }
+            Act::Split(dir) => self.split_tab(&pane_id, dir, cx),
+            Act::NextPane => self.move_to_next_pane(&pane_id, cx),
             Act::Export(k) => {
                 if let Some(chat) = self.chats.get(&pane_id) {
                     chat.update(cx, |c, cx| c.export_chat(k, cx));
@@ -191,7 +235,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (pane_id, at) = self.pane_menu.clone()?;
-        let size = window.viewport_size();
         let items = self.pane_menu_items(&pane_id, cx);
         let card = self.menu_card(
             "pane-menu",
@@ -202,37 +245,7 @@ impl Shell {
             window,
             cx,
         );
-        Some(
-            deferred(
-                anchored().position(point(px(0.), px(0.))).child(
-                    div()
-                        .id("pane-menu-scrim")
-                        .occlude()
-                        .w(size.width)
-                        .h(size.height)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.close_menus(cx);
-                            }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(|this, _, _, cx| {
-                                this.close_menus(cx);
-                            }),
-                        )
-                        .child(
-                            anchored()
-                                .position(at)
-                                .snap_to_window_with_margin(px(4.))
-                                .child(card),
-                        ),
-                ),
-            )
-            .with_priority(3)
-            .into_any_element(),
-        )
+        Some(self.menu_layer("pane-menu-scrim", at, card, window, cx))
     }
 
     /// `closePane` from the UI: a pane still working asks first.
@@ -303,7 +316,7 @@ impl Shell {
                         .w_full()
                         .max_w(z(360.))
                         .p(z(16.))
-                        .rounded(z(10.))
+                        .rounded(crate::tokens::r3())
                         .border_1()
                         .border_color(p.line2)
                         .bg(p.raise)
@@ -323,7 +336,7 @@ impl Shell {
                         )
                         .child(
                             div()
-                                .text_size(z(12.5))
+                                .text_size(z(13.))
                                 .text_color(p.mu)
                                 .child(
                                     div()

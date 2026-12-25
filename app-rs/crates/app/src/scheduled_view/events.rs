@@ -363,7 +363,7 @@ impl JobDialog {
                             .px(z(10.))
                             .flex()
                             .items_center()
-                            .rounded(z(8.))
+                            .rounded(crate::tokens::r2())
                             .bg(p.fill)
                             .text_size(z(13.))
                             .text_color(p.mu)
@@ -522,7 +522,7 @@ impl JobDialog {
                     .tooltip(move |window, cx| crate::tooltip::tip(full.clone()).build(window, cx))
                     .when_some(chat, |d, pane| {
                         d.cursor_pointer()
-                            .hover(move |d| d.text_color(p.tx))
+                            .hover(|d| d.text_color(p.tx))
                             .child(div().flex_none().child("Open chat"))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.emit(JobEvent::OpenChat(ws.clone(), pane.clone()))

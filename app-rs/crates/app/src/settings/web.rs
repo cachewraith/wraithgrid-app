@@ -104,13 +104,13 @@ impl SettingsView {
                 div()
                     .id("web-approve-warn")
                     .max_w(z(420.))
-                    .text_size(z(12.5))
+                    .text_size(z(13.))
                     .line_height(relative(1.45))
                     .text_color(if approve_on { p.tx } else { p.mu })
                     .when(approve_on, |d| {
                         d.py(z(8.))
                             .px(z(10.))
-                            .rounded(z(8.))
+                            .rounded(crate::tokens::r2())
                             .border_1()
                             .border_color(p.warn.opacity(0.45))
                             .bg(p.warn.opacity(0.09))
@@ -195,7 +195,7 @@ impl SettingsView {
                     .gap(z(10.))
                     .py(z(6.))
                     .px(z(10.))
-                    .rounded(z(8.))
+                    .rounded(crate::tokens::r2())
                     .border_1()
                     .border_color(p.line)
                     .child(div().size(z(8.)).rounded_full().flex_none().bg(if live {
@@ -349,7 +349,7 @@ impl SettingsView {
                                 .px(z(10.))
                                 .flex()
                                 .items_center()
-                                .rounded(z(8.))
+                                .rounded(crate::tokens::r2())
                                 .bg(p.fill)
                                 .text_size(z(13.))
                                 .text_color(p.mu)
@@ -376,7 +376,7 @@ impl SettingsView {
                     div()
                         .id("pair-wait")
                         .role(Role::Status)
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .line_height(relative(1.5))
                         .text_color(p.fa)
                         .child(format!(
@@ -398,7 +398,7 @@ impl SettingsView {
             .child(
                 div()
                     .flex_1()
-                    .text_size(z(17.))
+                    .text_size(z(16.))
                     .line_height(relative(1.4))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Pair a browser"),

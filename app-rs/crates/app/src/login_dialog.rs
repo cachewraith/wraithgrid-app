@@ -395,7 +395,6 @@ impl Render for LoginDialog {
         }
         let theme = cx.theme().clone();
         let p = crate::page::pal(cx);
-        let dens = crate::theme::density(cx);
         // `.hint`: 13px, 1.6, `--fa`.
         let hint = move |t: String| {
             div()
@@ -405,37 +404,9 @@ impl Render for LoginDialog {
                 .child(t)
         };
         // `.btn` / `.btn.pri` / `.btn.gh` (`page::btn`).
+        let inks = crate::page::inks(cx);
         let button = move |id: &'static str, label: &'static str, kind: Btn| {
-            let (bg, fg, hover) = match kind {
-                Btn::Primary => (p.solid, p.on_solid, p.solid_hover),
-                Btn::Ghost => (transparent_black(), p.mu, p.fill),
-                _ => (p.fill, p.tx, p.fill2),
-            };
-            div()
-                .id(id)
-                .a11y_button(label)
-                .flex_none()
-                .min_h(z(32. * dens))
-                .px(z(13.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(z(8.))
-                .bg(bg)
-                .text_size(z(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg)
-                .whitespace_nowrap()
-                .cursor_pointer()
-                .hover(move |d| {
-                    let d = d.bg(hover);
-                    if kind == Btn::Ghost {
-                        d.text_color(p.tx)
-                    } else {
-                        d
-                    }
-                })
-                .child(label)
+            crate::page::inked(id, label, None, kind, false, true, inks)
         };
         let title = match &self.step {
             Step::Done(_) => format!("{} is signed in", self.name),
@@ -486,7 +457,7 @@ impl Render for LoginDialog {
                                 div()
                                     .px(z(12.))
                                     .py(z(8.))
-                                    .rounded(z(8.))
+                                    .rounded(crate::tokens::r2())
                                     .border_1()
                                     .border_color(theme.foreground.opacity(0.13))
                                     .bg(theme.popover)
@@ -524,7 +495,7 @@ impl Render for LoginDialog {
                             .flex_col()
                             .gap(z(6.))
                             .child(hint("If the page shows a code, paste it here.".into()))
-                            .child(Input::new(&self.code))
+                            .child(crate::page::soft(Input::new(&self.code), cx))
                             .into_any_element(),
                     );
                     if *sent {
@@ -571,7 +542,7 @@ impl Render for LoginDialog {
             Step::Error(e) => {
                 body.push(
                     div()
-                        .text_sm()
+                        .text_size(rems(0.8125))
                         .text_color(theme.danger)
                         .child(e.clone())
                         .into_any_element(),
@@ -637,9 +608,10 @@ impl Render for LoginDialog {
             .when_some(focus, |d, f| d.track_focus(&f))
             // `.dlg.w4`: 440 wide, radius 12, the 10% edge.
             .w(z(440.))
+            .max_w(crate::page::fit(window))
             .flex()
             .flex_col()
-            .rounded(z(12.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(theme.foreground.opacity(0.1))
             .bg(theme.popover)

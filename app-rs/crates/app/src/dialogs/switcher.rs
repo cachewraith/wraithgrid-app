@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::page::{btn, Btn};
+use crate::tokens::cpx;
 
 pub enum SwitcherEvent {
     Open(String),
@@ -201,15 +202,15 @@ impl WorkspaceSwitcher {
 fn key_cap(k: &str, cx: &App) -> Div {
     let theme = cx.theme();
     div()
-        .min_w(px(26.))
-        .h(px(24.))
-        .px(px(7.))
+        .min_w(cpx(26.))
+        .h(cpx(24.))
+        .px(cpx(7.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(6.))
+        .rounded(crate::tokens::r2())
         .bg(fill2(theme))
-        .text_size(px(12.))
+        .text_size(cpx(12.))
         .text_color(theme.foreground)
         .child(k.to_string())
 }
@@ -257,19 +258,19 @@ impl Render for WorkspaceSwitcher {
                             .id(row_id)
                             .flex()
                             .items_center()
-                            .gap(px(6.))
-                            .pl(px(4.))
-                            .pr(px(6.))
-                            .py(px(4.))
-                            .rounded(px(8.))
+                            .gap(cpx(6.))
+                            .pl(cpx(4.))
+                            .pr(cpx(6.))
+                            .py(cpx(4.))
+                            .rounded(crate::tokens::r2())
                             .bg(rgba(0xbe123c1f))
                             .shadow(vec![ring(rgba(0xfb718566).into())])
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .p(px(8.))
-                                    .text_size(px(12.5))
+                                    .p(cpx(8.))
+                                    .text_size(cpx(13.))
                                     .text_color(mu)
                                     .child({
                                         let text = format!(
@@ -307,17 +308,17 @@ impl Render for WorkspaceSwitcher {
                             .id(row_id)
                             .flex()
                             .items_center()
-                            .gap(px(6.))
-                            .pl(px(4.))
-                            .pr(px(6.))
-                            .py(px(4.))
-                            .rounded(px(8.))
+                            .gap(cpx(6.))
+                            .pl(cpx(4.))
+                            .pr(cpx(6.))
+                            .py(cpx(4.))
+                            .rounded(crate::tokens::r2())
                             .bg(raise)
                             .shadow(vec![ring(line2)])
                             .child(
-                                div().flex_1().min_w_0().m(px(4.)).child(
+                                div().flex_1().min_w_0().m(cpx(4.)).child(
                                     Input::new(input)
-                                        .text_size(px(13.5))
+                                        .text_size(cpx(13.))
                                         .w_full(),
                                 ),
                             )
@@ -361,12 +362,12 @@ impl Render for WorkspaceSwitcher {
                         .id(SharedString::from(bid))
                         .a11y_button(label)
                         .flex_none()
-                        .size(px(30.))
+                        .size(cpx(30.))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(8.))
-                        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(fill2(&theme))))
+                        .rounded(crate::tokens::r2())
+                        .when(enabled, |d| d.cursor_pointer().child(crate::motion::glow(None, fill2(&theme), crate::tokens::r2())))
                         .when(!enabled, |d| d.opacity(0.4))
                         .tooltip(move |window, cx| {
                             crate::tooltip::tip(tip).build(window, cx)
@@ -377,13 +378,13 @@ impl Render for WorkspaceSwitcher {
                     .id(row_id)
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .pl(px(4.))
-                    .pr(px(6.))
-                    .py(px(4.))
-                    .rounded(px(8.))
+                    .gap(cpx(6.))
+                    .pl(cpx(4.))
+                    .pr(cpx(6.))
+                    .py(cpx(4.))
+                    .rounded(crate::tokens::r2())
                     .when(on, |d| d.bg(raise).shadow(vec![ring(line2)]))
-                    .when(!on, |d| d.hover(|s| s.bg(raise)))
+                    .when(!on, |d| d.child(crate::motion::glow(None, raise, crate::tokens::r2())))
                     .on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if this.cursor != n && this.mode.is_none() {
                             this.cursor = n;
@@ -402,9 +403,9 @@ impl Render for WorkspaceSwitcher {
                             .min_w_0()
                             .flex()
                             .items_center()
-                            .gap(px(12.))
-                            .p(px(8.))
-                            .rounded(px(6.))
+                            .gap(cpx(12.))
+                            .p(cpx(8.))
+                            .rounded(crate::tokens::r2())
                             .cursor_pointer()
                             .child(crate::shell::project_mark(&row.icon, 16., if on { fg } else { mu }))
                             .child(
@@ -413,17 +414,17 @@ impl Render for WorkspaceSwitcher {
                                     .min_w_0()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(2.))
+                                    .gap(cpx(2.))
                                     .child(
                                         div()
                                             .flex()
                                             .items_baseline()
-                                            .gap(px(4.))
+                                            .gap(cpx(4.))
                                             .min_w_0()
                                             .child(
                                                 div()
                                                     .truncate()
-                                                    .text_size(px(13.5))
+                                                    .text_size(cpx(13.))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(fg)
                                                     .child(row.name.clone()),
@@ -432,7 +433,7 @@ impl Render for WorkspaceSwitcher {
                                                 d.child(
                                                     div()
                                                         .flex_none()
-                                                        .text_size(px(11.))
+                                                        .text_size(cpx(12.))
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .text_color(theme.link)
                                                         .child("current"),
@@ -442,14 +443,14 @@ impl Render for WorkspaceSwitcher {
                                     .child(
                                         div()
                                             .truncate()
-                                            .text_size(px(12.))
+                                            .text_size(cpx(12.))
                                             .text_color(fa)
                                             .child(meta),
                                     ),
                             )
-                            .child(div().flex().items_center().gap(px(3.)).children(
+                            .child(div().flex().items_center().gap(cpx(3.)).children(
                                 row.accounts.iter().map(|(_, c)| {
-                                    div().size(px(10.)).flex_none().rounded_full().bg(*c)
+                                    div().size(cpx(10.)).flex_none().rounded_full().bg(*c)
                                 }),
                             ))
                             .on_click(cx.listener(move |_, _, _, cx| {
@@ -461,10 +462,10 @@ impl Render for WorkspaceSwitcher {
                         d.child(
                             div()
                                 .flex_none()
-                                .mx(px(6.))
+                                .mx(cpx(6.))
                                 .flex()
                                 .items_center()
-                                .gap(px(4.))
+                                .gap(cpx(4.))
                                 .child(key_cap(mod_key, cx))
                                 .child(key_cap(shift_key, cx))
                                 .child(key_cap(&digit, cx)),
@@ -505,16 +506,17 @@ impl Render for WorkspaceSwitcher {
                     .into_any_element()
             })
             .collect::<Vec<_>>();
-        let room = (window.viewport_size().height - px(96. + 90.)).max(px(220.));
+        let room = (window.viewport_size().height - px(96. + 90.)).max(cpx(220.));
         div()
             .id("ws-switcher")
             .a11y_dialog("Switch project")
             .track_focus(&focus)
-            .w(px(600.))
+            .w(cpx(600.))
+            .max_w(crate::page::fit(window))
             .max_h(room)
             .flex()
             .flex_col()
-            .rounded(px(12.))
+            .rounded(crate::tokens::r3())
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
             .overflow_hidden()
@@ -547,11 +549,11 @@ impl Render for WorkspaceSwitcher {
             .child(
                 div()
                     .flex_none()
-                    .min_h(px(56.))
-                    .px(px(16.))
+                    .min_h(cpx(56.))
+                    .px(cpx(16.))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(cpx(10.))
                     .border_b_1()
                     .border_color(hair(&theme))
                     .child(ic("Search", 16., fa))
@@ -560,7 +562,7 @@ impl Render for WorkspaceSwitcher {
                             Input::new(&self.query)
                                 .appearance(false)
                                 .px_0()
-                                .text_size(px(15.)),
+                                .text_size(cpx(16.)),
                         ),
                     )
                     .child(key_cap("Esc", cx).bg(transparent_black()).text_color(mu)),
@@ -572,18 +574,18 @@ impl Render for WorkspaceSwitcher {
                     .aria_label("Projects")
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(cpx(2.))
                     .min_h(px(0.))
                     .flex_shrink(1.)
-                    .p(px(8.))
+                    .p(cpx(8.))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .when(count == 0, |d| {
                         // `.wsl-empty`.
                         d.child(
                             div()
-                                .p(px(16.))
-                                .text_size(px(13.))
+                                .p(cpx(16.))
+                                .text_size(cpx(13.))
                                 .text_center()
                                 .text_color(fa)
                                 .child(format!("No project matches “{query}”.")),
@@ -597,14 +599,14 @@ impl Render for WorkspaceSwitcher {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .px(px(22.))
-                    .pt(px(4.))
-                    .pb(px(18.))
+                    .gap(cpx(8.))
+                    .px(cpx(22.))
+                    .pt(cpx(4.))
+                    .pb(cpx(18.))
                     .child(
                         div()
                             .mr_auto()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(fa)
                             .child("↑↓ move · Enter open · F2 rename · Del delete"),
                     )

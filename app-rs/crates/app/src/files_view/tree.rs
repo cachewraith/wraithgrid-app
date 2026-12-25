@@ -1,8 +1,7 @@
 //! The tree's side of the Files tab: the filter box, the rows (only those on screen are made),
 //! a row's menu, and the open files over them when the panel is too narrow for both sides.
 
-use gpui_kit::component::input::Input;
-use gpui_kit::component::Sizable as _;
+use crate::tokens::cpx;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_files::dir::Link;
@@ -76,8 +75,9 @@ impl FilesView {
     fn filter_bar(&mut self, p: &Pal, cx: &mut Context<Self>) -> Div {
         div()
             .flex_none()
-            .px(z(10.))
-            .py(z(6.))
+            .px(z(8.))
+            .pt(z(2.))
+            .pb(z(6.))
             .flex()
             .items_center()
             .gap(z(4.))
@@ -98,7 +98,8 @@ impl FilesView {
                         cx.stop_propagation();
                         cx.notify();
                     }))
-                    .child(Input::new(&self.filter).small().cleanable(true)),
+                    .flex()
+                    .child(ui::search(&self.filter, p)),
             )
             .child(
                 ui::icon_btn("files-fold", "Unzoom", "Close all folders", true, p).on_click(
@@ -129,13 +130,14 @@ impl FilesView {
                 .items_center()
                 .gap(z(6.))
                 .cursor_pointer()
-                .hover(move |s| s.bg(fill))
+                .child(crate::motion::glow(None, fill, px(0.)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.current = Some(path.clone());
                     this.at_tree = false;
                     this.refresh(cx);
                     cx.notify();
                 }))
+                .child(crate::file_icons::file(place::name(&d.label), 16., p.mu))
                 .child(self.path_text(&d.label, p))
                 .children(self.doc_dot(d, p, cx))
                 .child(
@@ -235,8 +237,10 @@ impl FilesView {
             .items_center()
             .cursor_pointer()
             .when(i == self.found_at, |d| d.bg(p.fill2))
-            .hover(move |s| s.bg(fill))
+            .child(crate::motion::glow(None, fill, px(0.)))
             .on_click(cx.listener(move |this, _, window, cx| this.pick_found(&to, window, cx)))
+            .gap(z(6.))
+            .child(crate::file_icons::file(place::name(&rel), 16., p.mu))
             .child(self.path_text(&rel, p));
         Some(self.draggable(row, &rel).into_any_element())
     }
@@ -323,14 +327,17 @@ impl FilesView {
             Link::Broken => "A link to nothing",
         });
         let chevron = row.dir.then(|| {
-            crate::icons::react("Chevron", z(12.), p.fa).map(|s| {
-                s.with_transformation(Transformation::rotate(radians(if row.open {
-                    std::f32::consts::FRAC_PI_2
-                } else {
-                    0.
-                })))
-            })
+            crate::motion::chevron(
+                format!("files-chev-{}", row.rel),
+                row.open,
+                crate::icons::named_or_blank("Chevron", z(12.), p.fa),
+            )
         });
+        let kind = if row.dir {
+            crate::file_icons::folder(row.name(), row.open, 16., p.mu)
+        } else {
+            crate::file_icons::file(row.name(), 16., p.mu)
+        };
         let el = div()
             .id(("files-row", i))
             .role(Role::TreeItem)
@@ -339,29 +346,34 @@ impl FilesView {
             .when(row.dir, |d| d.aria_expanded(row.open))
             .h(z(ROW))
             .w_full()
-            .pl(z(8. + 14. * row.depth as f32))
-            .pr(z(12.))
+            .pl(z(6. + 12. * row.depth as f32))
+            .pr(z(8.))
             .flex()
             .items_center()
             .gap(z(4.))
+            .rounded(crate::tokens::radius(crate::tokens::R2))
             .cursor_pointer()
-            .when(on, |d| d.bg(p.fill2))
-            .hover(move |s| s.bg(fill))
+            .child(crate::motion::glow(
+                on.then_some(p.fill2),
+                fill,
+                crate::tokens::radius(crate::tokens::R2),
+            ))
             .child(
+                // A file keeps the chevron's room, so names of one level start together.
                 div()
-                    .size(z(14.))
+                    .size(z(12.))
                     .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .children(chevron.flatten()),
+                    .children(chevron),
             )
+            .child(div().flex_none().mr(z(2.)).child(kind))
             .child(
                 div()
                     .flex_1()
                     .min_w(px(0.))
                     .truncate()
-                    .text_color(mark.map_or(p.tx, |m| mark_color(m, p)))
                     .when(row.link == Some(Link::Broken), |d| d.line_through())
                     .child(row.name().to_string()),
             )
@@ -373,10 +385,21 @@ impl FilesView {
                     .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                     .child("\u{2197}")
             }))
-            // A folder only takes the colour: the letters are its files'.
+            // A folder only has a dot: the letters are its files'.
+            .children(mark.filter(|_| row.dir).map(|m| {
+                div()
+                    .flex_none()
+                    .mr(z(3.))
+                    .size(z(5.))
+                    .rounded_full()
+                    .bg(mark_color(m, p))
+            }))
             .children(mark.filter(|_| !row.dir).map(|m| {
                 div()
                     .flex_none()
+                    .w(z(12.))
+                    .text_center()
+                    .font_family(crate::fonts::mono())
                     .text_size(z(12.))
                     .text_color(mark_color(m, p))
                     .child(m.letter())
@@ -397,7 +420,11 @@ impl FilesView {
                 window.focus(&this.focus, cx);
                 this.pick(&clicked, window, cx)
             }));
-        self.draggable(el, &row.rel).into_any_element()
+        div()
+            .w_full()
+            .px(z(6.))
+            .child(self.draggable(el, &row.rel))
+            .into_any_element()
     }
 
     /// The menu under a right click.
@@ -440,9 +467,9 @@ impl FilesView {
                 .px(z(10.))
                 .flex()
                 .items_center()
-                .rounded(z(7.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
-                .hover(move |s| s.bg(fill2))
+                .child(crate::motion::glow(None, fill2, crate::tokens::r2()))
                 .child(label)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.menu = None;
@@ -460,7 +487,7 @@ impl FilesView {
             .p(z(5.))
             .flex()
             .flex_col()
-            .rounded(z(10.))
+            .rounded(crate::tokens::r3())
             .bg(crate::page::pal(cx).panel)
             .shadow(crate::page::pop_shadow(cx))
             .text_size(z(13.))
@@ -493,7 +520,7 @@ impl FilesView {
                     deferred(
                         anchored()
                             .position(at)
-                            .snap_to_window_with_margin(px(8.))
+                            .snap_to_window_with_margin(cpx(8.))
                             .child(crate::motion::rise_in(card, "files-menu-in", 130, 4.)),
                     )
                     .with_priority(4),

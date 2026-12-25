@@ -16,7 +16,7 @@ fn config() -> Config {
 }
 
 fn shown(c: &Config, id: &str, ws: &str) -> Vec<String> {
-    pane_ids(layout_in(c, id, ws).as_ref())
+    tab_ids(layout_in(c, id, ws).as_ref())
 }
 
 fn seen(c: &Config, id: &str) -> Config {
@@ -74,7 +74,7 @@ fn a_window_sees_its_own_part_in_the_usual_fields() {
     move_pane(&mut c, "b1", "w2");
     let from2 = seen(&c, "w2");
     assert_eq!(from2.active_workspace, "b");
-    assert_eq!(pane_ids(layout(&from2, "b").as_ref()), ["b1"]);
+    assert_eq!(tab_ids(layout(&from2, "b").as_ref()), ["b1"]);
     // Nothing of a here: a slot that says so, not a grid of all its panes.
     let away = LayoutNode::Empty {
         slot_id: AWAY.into(),

@@ -4,6 +4,7 @@
 //! GitHub remote) a one-line note says why. Links open in the browser, never in the app. The
 //! issues are in `tasks.rs`.
 
+use crate::tokens::cpx;
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -101,6 +102,12 @@ pub struct Review {
 }
 
 impl Review {
+    /// GitHub answered, and the branch has no pull request.
+    pub(super) fn none_yet(&self) -> bool {
+        let answer = self.pr.as_ref().and_then(|l| l.value.as_ref());
+        answer.is_some_and(|r| r.as_ref().is_ok_and(|l| l.pr.is_none()))
+    }
+
     pub fn new() -> Review {
         Review {
             pr: None,
@@ -317,7 +324,7 @@ impl ChangesPanel {
                     .child(
                         div()
                             .flex_none()
-                            .text_size(z(11.5))
+                            .text_size(z(12.))
                             .text_color(
                                 if matches!(c.state, CheckState::Skipped | CheckState::Neutral) {
                                     p.fa
@@ -400,8 +407,8 @@ impl ChangesPanel {
             .flex_col()
             .gap(z(10.))
             .px(z(4.))
-            .py(px(2.))
-            .text_size(z(12.5))
+            .py(cpx(2.))
+            .text_size(z(13.))
             .child(
                 div()
                     .flex()
@@ -411,7 +418,7 @@ impl ChangesPanel {
                     .child(
                         div()
                             .flex_none()
-                            .text_size(z(11.5))
+                            .text_size(z(12.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(state_color)
                             .child(pr_state_label(pr.state)),
@@ -424,8 +431,8 @@ impl ChangesPanel {
                     .flex()
                     .min_w(px(0.))
                     .truncate()
-                    .font_family(crate::fonts::MONO)
-                    .text_size(z(11.5))
+                    .font_family(crate::fonts::mono())
+                    .text_size(z(12.))
                     .text_color(p.mu)
                     .tooltip({
                         let tip = SharedString::from(format!("{} into {}", pr.head, pr.base));
@@ -521,7 +528,7 @@ pub(super) fn section(title: &'static str, n: usize, p: &Pal) -> Div {
                 .items_center()
                 .gap(z(6.))
                 .mb(z(6.))
-                .text_size(z(11.5))
+                .text_size(z(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.mu)
                 .child(title)
@@ -567,7 +574,7 @@ pub(super) fn meta_line(
         .flex_wrap()
         .items_center()
         .gap(z(6.))
-        .text_size(z(11.5))
+        .text_size(z(12.))
         .text_color(p.fa)
         .child(
             div()

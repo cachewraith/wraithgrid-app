@@ -2,6 +2,7 @@
 //! account has not signed in yet (`LoginBanner`), and the bar at the bottom of a terminal whose
 //! process ended (`ExitedOverlay`).
 
+use crate::tokens::cpx;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::config::Pane;
@@ -67,12 +68,12 @@ impl Shell {
                 .flex_wrap()
                 .items_start()
                 .gap(z(10.))
-                .rounded(z(8.))
+                .rounded(crate::tokens::r2())
                 .border_1()
                 .border_color(p.warn.opacity(0.4))
                 .bg(p.panel)
                 .shadow_lg()
-                .text_size(z(12.5))
+                .text_size(z(13.))
                 .text_color(p.mu)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(div().mt(px(1.)).child(glyph(Glyph::Warn, 16., p.warn, p.panel)))
@@ -82,7 +83,7 @@ impl Shell {
                         .min_w(z(180.))
                         .flex()
                         .flex_col()
-                        .gap(px(2.))
+                        .gap(cpx(2.))
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -155,9 +156,9 @@ impl Shell {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded(z(6.))
+                                .rounded(crate::tokens::r2())
                                 .cursor_pointer()
-                                .hover(|s| s.bg(p.raise))
+                                .child(crate::motion::glow(None, p.raise, crate::tokens::r2()))
                                 .child(small(Glyph::Close, p.mu, p.panel))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.banner_hidden.insert(hide.clone());
@@ -203,7 +204,7 @@ impl Shell {
                 .bg(p.raise)
                 .border_t_1()
                 .border_color(p.line2)
-                .text_size(z(12.5))
+                .text_size(z(13.))
                 .text_color(p.mu)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(glyph(Glyph::Error, 16., p.err, p.raise))

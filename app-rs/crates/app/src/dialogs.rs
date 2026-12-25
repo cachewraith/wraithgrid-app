@@ -9,6 +9,7 @@
 //! itself (`hold_backdrop`). Requests the window's own event enums can't carry yet go out as
 //! separate events (`OpenAccounts`, `PinFolders`, `PaletteCommand`, `CreateRemoteProject`).
 
+use crate::tokens::cpx;
 use std::time::Duration;
 
 use gpui_kit::component::input::{self, Input, InputEvent, InputState};
@@ -107,7 +108,7 @@ pub(crate) fn hold_backdrop(content: AnyElement, window: &Window) -> AnyElement 
                 .flex_col()
                 .items_center()
                 // The overlay's own top gap (shell.rs `overlay`), so holding it doesn't move it.
-                .pt(px(64.))
+                .pt(cpx(64.))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(content),
         ),
@@ -131,8 +132,6 @@ fn header(
     on_close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Div {
-    let theme = cx.theme();
-    let (hov, mu) = (fill2(theme), theme.muted_foreground);
     div()
         .flex()
         .items_center()
@@ -140,33 +139,30 @@ fn header(
         .child(
             div()
                 .flex_1()
-                .text_size(px(17.))
-                .line_height(px(24.))
+                .text_size(cpx(16.))
+                .line_height(cpx(24.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title.into()),
         )
         .child(
-            div()
-                .id("dialog-close")
-                .a11y_button("Close dialog (Esc)")
-                .size(px(28.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(8.))
-                .cursor_pointer()
-                .hover(move |d| d.bg(hov))
-                .tooltip(|window, cx| crate::tooltip::tip("Close (Esc)").build(window, cx))
-                .child(ic("Close", 16., mu))
-                .on_click(on_close),
+            crate::page::icon_shape(
+                "dialog-close",
+                "Close dialog (Esc)",
+                Some("Close"),
+                28.,
+                true,
+                cx,
+            )
+            .tooltip(|window, cx| crate::tooltip::tip("Close (Esc)").build(window, cx))
+            .on_click(on_close),
         )
 }
 
 /// A React `Icon<name>` (`icons.tsx`) at `size` px in `color`.
 fn ic(name: &str, size: f32, color: Hsla) -> AnyElement {
-    match crate::icons::react(name, px(size), color) {
+    match crate::icons::named(name, cpx(size), color) {
         Some(svg) => svg.into_any_element(),
-        None => div().size(px(size)).flex_none().into_any_element(),
+        None => div().size(cpx(size)).flex_none().into_any_element(),
     }
 }
 
@@ -181,30 +177,6 @@ fn hair(theme: &gpui_kit::component::Theme) -> Hsla {
     theme.foreground.opacity(0.08)
 }
 
-/// A name's first letter in a quiet circle (`Initial`).
-fn initial_mark(name: &str, size: f32, cx: &App) -> Div {
-    let theme = cx.theme();
-    let letter = name
-        .trim()
-        .chars()
-        .next()
-        .map_or("?".to_string(), |c| c.to_uppercase().to_string());
-    div()
-        .size(px(size))
-        .flex_none()
-        .rounded_full()
-        .bg(theme.muted)
-        .border_1()
-        .border_color(theme.input)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px((size * 0.48).round()))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.foreground)
-        .child(letter)
-}
-
 /// The frame every dialog is drawn in.
 /// As tall as the window allows below the overlay's top gap; taller bodies scroll.
 fn frame(
@@ -215,19 +187,21 @@ fn frame(
     cx: &App,
 ) -> Stateful<Div> {
     let theme = cx.theme();
-    let room = (window.viewport_size().height - px(114.)).max(px(160.));
+    let room = (window.viewport_size().height - cpx(114.)).max(cpx(160.));
     div()
         .id(id)
         .a11y_dialog(title)
-        .w(px(width))
+        .w(cpx(width))
+        .max_w(crate::page::fit(window))
         .max_h(room)
         .overflow_y_scroll()
-        .p_4()
+        .px(cpx(20.))
+        .py(cpx(16.))
         .flex()
         .flex_col()
-        .gap_3()
-        // `.dlg` (parts.css): no border, the edge ring and soft shadows.
-        .rounded(px(12.))
+        .gap(cpx(14.))
+        .text_size(cpx(13.))
+        .rounded(crate::tokens::r3())
         .bg(theme.popover)
         .shadow(crate::page::pop_shadow(cx))
 }
@@ -240,39 +214,9 @@ fn button(
     enabled: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let theme = cx.theme().clone();
-    let label = label.into();
-    let (fg, quiet) = (theme.foreground, fill(&theme));
-    div()
-        .id(id)
-        .a11y_button(label.clone())
-        .h(px(32.))
-        .px(px(14.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(8.))
-        .flex_shrink_0()
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .when(primary, |d| d.text_color(theme.primary_foreground))
-        .when(!primary, |d| d.text_color(theme.muted_foreground))
-        .when(enabled, |d| {
-            let d = d
-                .cursor_pointer()
-                .when(!primary, |d| d.hover(move |d| d.text_color(fg)));
-            if primary {
-                crate::motion::hover_fill(d, id, Some(theme.primary), theme.primary_hover)
-            } else {
-                crate::motion::hover_fill(d, id, None, quiet)
-            }
-        })
-        .when(!enabled, |d| {
-            d.when(primary, |d| d.bg(theme.primary))
-                .opacity(0.45)
-                .cursor_default()
-        })
-        .child(label)
+    use crate::page::Btn;
+    let kind = if primary { Btn::Primary } else { Btn::Ghost };
+    crate::page::btn(id, label, None, kind, false, enabled, cx)
 }
 
 /// A hint line (`.hint`).
@@ -289,7 +233,7 @@ fn error_line(id: &'static str, text: String, cx: &App) -> Stateful<Div> {
         .id(id)
         .role(Role::Alert)
         .aria_label(text.clone())
-        .text_sm()
+        .text_size(rems(0.8125))
         .text_color(cx.theme().danger)
         .child(text)
 }
@@ -297,7 +241,7 @@ fn error_line(id: &'static str, text: String, cx: &App) -> Stateful<Div> {
 /// A field's label (`.lbl`).
 fn label(text: &'static str, cx: &App) -> Div {
     div()
-        .text_size(px(13.))
+        .text_size(cpx(13.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().foreground)
         .child(text)
@@ -341,42 +285,50 @@ fn account_row(a: &AccountChoice, on: bool, enabled: bool, cx: &App) -> Stateful
             if a.signed_in { "" } else { ", not signed in" }
         ))
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .h(px(36.))
-        .px(px(10.))
+        .flex_none()
+        .h(cpx(32.))
+        .px(cpx(8.))
         .flex()
         .items_center()
-        .gap(px(10.))
+        .gap(cpx(10.))
         .min_w_0()
-        .rounded(px(7.))
+        .rounded(crate::tokens::r2())
         .when(on, |d| d.bg(sel))
-        .when(enabled && !on, |d| d.hover(move |d| d.bg(hover)))
+        .when(enabled && !on, |d| {
+            d.child(crate::motion::glow(None, hover, crate::tokens::r2()))
+        })
         .when(enabled, |d| d.cursor_pointer())
         .when(!enabled, |d| d.opacity(0.5))
-        .child(initial_mark(&a.name, 20., cx))
+        .child(crate::shell::provider_mark(
+            a.cli.as_str(),
+            &a.name,
+            16.,
+            cx,
+        ))
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(cpx(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .child(a.name.clone()),
         )
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(cpx(12.))
                 .text_color(theme.muted_foreground)
                 .whitespace_nowrap()
-                .child(a.cli.as_str()),
+                .child(a.cli.spec().provider_label),
         )
         .when(!a.signed_in, |d| {
             d.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(cpx(12.))
                     .text_color(theme.warning)
                     .whitespace_nowrap()
                     .child("not signed in"),
             )
         })
         .child(div().flex_1())
-        .when(on, |d| d.child(ic("Check", 16., theme.foreground)))
+        .when(on, |d| d.child(ic("Check", 14., theme.foreground)))
 }
 
 /// New chat's folder (`np-folder`): a filled row with its icon, the folder's name and parent,
@@ -428,36 +380,37 @@ fn np_folder(
         .id(id)
         .a11y_button(aria)
         .flex_none()
-        .h(px(44.))
-        .px(px(12.))
+        .h(cpx(32.))
+        .px(cpx(10.))
         .flex()
         .items_center()
-        .gap(px(10.))
+        .gap(cpx(8.))
         .min_w_0()
-        .rounded(px(10.))
+        .rounded(crate::tokens::r2())
         .bg(bg)
         .when(bad, |d| {
             d.border_1().border_color(theme.danger.opacity(0.55))
         })
         .when(enabled, |d| {
-            d.cursor_pointer().hover(move |d| d.bg(bg_hover))
+            d.cursor_pointer()
+                .child(crate::motion::glow(None, bg_hover, crate::tokens::r2()))
         })
         .when(!enabled, |d| d.opacity(0.6))
-        .child(ic("Folder", 16., theme.foreground))
+        .child(ic("Folder", 14., theme.muted_foreground))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .items_baseline()
-                .gap(px(8.))
+                .gap(cpx(8.))
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(cpx(13.))
+                        .font_weight(FontWeight::MEDIUM)
                         .child(name),
                 )
                 .when(!detail.is_empty(), |d| {
@@ -465,7 +418,7 @@ fn np_folder(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(theme.muted_foreground)
                             .child(detail),
                     )
@@ -476,7 +429,7 @@ fn np_folder(
             d.child(
                 div()
                     .flex_none()
-                    .text_size(px(12.))
+                    .text_size(cpx(12.))
                     .text_color(theme.muted_foreground)
                     .child("Change"),
             )
@@ -527,13 +480,13 @@ fn branch_badge(branch: &str, cx: &App) -> Div {
     let theme = cx.theme();
     div()
         .flex_shrink_0()
-        .max_w(px(160.))
-        .px(px(7.))
+        .max_w(cpx(160.))
+        .px(cpx(7.))
         .py(px(1.))
         .flex()
         .items_center()
-        .gap(px(4.))
-        .text_size(px(11.))
+        .gap(cpx(4.))
+        .text_size(cpx(12.))
         .text_color(theme.muted_foreground)
         .child(ic("Branch", 12., theme.muted_foreground))
         .child(div().min_w_0().truncate().child(branch.to_string()))
@@ -546,27 +499,29 @@ fn folder_row(
     on_choose: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Div {
-    let theme = cx.theme();
     div()
         .flex()
         .items_center()
         .gap_2()
-        .child(div().flex_1().child(Input::new(folder)))
-        .children(branch.map(|b| branch_badge(&b, cx)))
         .child(
             div()
-                .id("choose-folder")
-                .a11y_button("Choose a folder")
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_sm()
-                .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
-                .child("Choose…")
-                .on_click(on_choose),
+                .flex_1()
+                .min_w_0()
+                .child(crate::page::field(folder, false, false, cx)),
+        )
+        .children(branch.map(|b| branch_badge(&b, cx)))
+        .child(
+            crate::page::btn(
+                "choose-folder",
+                "Choose…",
+                None,
+                crate::page::Btn::Plain,
+                false,
+                true,
+                cx,
+            )
+            .a11y_button("Choose a folder")
+            .on_click(on_choose),
         )
 }
 
@@ -971,13 +926,13 @@ impl Render for NewPaneDialog {
         let accounts: AnyElement = if self.accounts.is_empty() {
             div()
                 .p_2()
-                .rounded(px(8.))
+                .rounded(crate::tokens::r2())
                 .bg(fill(&theme))
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .text_sm()
+                .text_size(rems(0.8125))
                 .child("No accounts yet. An agent pane needs one.")
                 .child(
                     button("np-import", "Import ~/.claude", false, true, cx).on_click(
@@ -996,11 +951,11 @@ impl Render for NewPaneDialog {
                 .id("np-accts")
                 .role(Role::RadioGroup)
                 .aria_label("Account")
-                .max_h(px(168.))
+                .max_h(cpx(208.))
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(cpx(2.))
                 .children(self.accounts.iter().map(|a| {
                     let id = a.id.clone();
                     let on = !shell && self.account.as_ref() == Some(&a.id);
@@ -1027,21 +982,21 @@ impl Render for NewPaneDialog {
                 div()
                     .id(SharedString::from(format!("recent-{i}")))
                     .a11y_button(f.clone())
-                    .px(px(8.))
-                    .py(px(5.))
-                    .rounded(px(7.))
+                    .px(cpx(10.))
+                    .py(cpx(4.))
+                    .rounded(crate::tokens::r2())
                     .flex()
                     .items_baseline()
-                    .gap(px(8.))
+                    .gap(cpx(8.))
                     .min_w_0()
                     .cursor_pointer()
-                    .hover(move |d| d.bg(hover))
-                    .child(div().flex_none().text_size(px(12.5)).child(name))
+                    .child(crate::motion::glow(None, hover, crate::tokens::r2()))
+                    .child(div().flex_none().text_size(cpx(13.)).child(name))
                     .child(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(11.5))
+                            .text_size(cpx(12.))
                             .text_color(theme.muted_foreground)
                             .child(wraithgrid_core::folders::middle_truncate(&parent, 56)),
                     )
@@ -1061,7 +1016,6 @@ impl Render for NewPaneDialog {
         let check = self.folder_check(cx).cloned();
         let more_on = [
             (!self.args.read(cx).value().trim().is_empty() && !self.shell).then_some("args"),
-            self.worktree.then_some("worktree"),
             self.shell.then_some("shell"),
         ]
         .into_iter()
@@ -1069,10 +1023,13 @@ impl Render for NewPaneDialog {
         .collect::<Vec<_>>()
         .join(" · ");
         let busy = self.busy;
+        // A branch of its own needs a git folder on this machine.
+        let placed =
+            !self.remote && (self.worktree || check.as_ref().is_some_and(|c| c.branch.is_some()));
         let folder_field = div()
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(cpx(6.))
             .child(label("Folder", cx))
             .child(folder_button(
                 &current,
@@ -1106,7 +1063,7 @@ impl Render for NewPaneDialog {
         let (mu, fg) = (theme.muted_foreground, theme.foreground);
         // `np-more-i`: turned up while closed, as in the React dialog.
         let more_open = self.more;
-        let chevron = crate::icons::react("Chevron", px(14.), mu).map(|svg| {
+        let chevron = crate::icons::named("Chevron", cpx(14.), mu).map(|svg| {
             crate::motion::turn(
                 "np-more-chev",
                 more_open,
@@ -1122,14 +1079,14 @@ impl Render for NewPaneDialog {
             .aria_expanded(self.more)
             .flex()
             .items_center()
-            .gap(px(6.))
-            .pl(px(2.))
-            .pr(px(6.))
-            .py(px(4.))
-            .text_size(px(12.5))
+            .gap(cpx(6.))
+            .pl(cpx(2.))
+            .pr(cpx(6.))
+            .py(cpx(4.))
+            .text_size(cpx(13.))
             .text_color(mu)
             .cursor_pointer()
-            .hover(move |d| d.text_color(fg))
+            .hover(|d| d.text_color(fg))
             .children(chevron)
             .child("More options")
             .when(!self.more && !more_on.is_empty(), |d| {
@@ -1140,21 +1097,22 @@ impl Render for NewPaneDialog {
                 cx.notify();
             }));
         let body = div()
-            .px(px(24.))
-            .pt(px(16.))
-            .pb(px(24.))
+            .px(cpx(20.))
+            .pt(cpx(6.))
+            .pb(cpx(16.))
             .flex()
             .flex_col()
-            .gap(px(16.))
+            .gap(cpx(16.))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
+                    .gap(cpx(6.))
                     .child(label("Account", cx))
                     .child(accounts),
             )
             .child(folder_field)
+            .when(placed, |d| d.child(self.place_option(cx)))
             .child(div().flex().child(more))
             .children({
                 // `np-in` 0.14s: the options come in as they open.
@@ -1163,8 +1121,8 @@ impl Render for NewPaneDialog {
                         .id("np-more-bd")
                         .flex()
                         .flex_col()
-                        .gap(px(16.))
-                        .mt(px(-6.));
+                        .gap(cpx(16.))
+                        .mt(cpx(-6.));
                     self.more_options(opts, cx)
                 });
                 crate::motion::reveal("np-more", self.more, move || div().children(section))
@@ -1173,9 +1131,8 @@ impl Render for NewPaneDialog {
                 d.child(error_line("np-error", e, cx))
             });
         let footer = div()
-            .px(px(24.))
-            .pt(px(12.))
-            .pb(px(14.))
+            .px(cpx(20.))
+            .py(cpx(12.))
             .border_t_1()
             .border_color(hair(&theme))
             .flex()
@@ -1184,7 +1141,7 @@ impl Render for NewPaneDialog {
             .child(
                 div()
                     .flex_1()
-                    .text_size(px(12.5))
+                    .text_size(cpx(13.))
                     .text_color(mu)
                     .child("Enter to start · Esc to cancel"),
             )
@@ -1210,7 +1167,7 @@ impl Render for NewPaneDialog {
                     d.on_click(cx.listener(|this, _, _, cx| this.start(cx)))
                 }),
             );
-        let dialog = frame("new-pane-dialog", title, 560., window, cx)
+        let dialog = frame("new-pane-dialog", title, 480., window, cx)
             .p_0()
             .gap_0()
             .track_focus(&focus)
@@ -1223,11 +1180,18 @@ impl Render for NewPaneDialog {
                 }
                 cx.stop_propagation();
             }))
-            .child(div().px(px(24.)).pt(px(24.)).pb(px(8.)).child(header(
-                title,
-                cx.listener(|_, _, _, cx| cx.emit(NewPaneEvent::Cancel)),
-                cx,
-            )))
+            .child(
+                div()
+                    .pl(cpx(20.))
+                    .pr(cpx(12.))
+                    .pt(cpx(14.))
+                    .pb(cpx(6.))
+                    .child(header(
+                        title,
+                        cx.listener(|_, _, _, cx| cx.emit(NewPaneEvent::Cancel)),
+                        cx,
+                    )),
+            )
             .child(body)
             .child(footer)
             .into_any_element();
@@ -1246,33 +1210,21 @@ impl NewPaneDialog {
         let theme = cx.theme().clone();
         let shell = self.shell;
         let quick = |id: &'static str, text: &'static str, cx: &mut Context<Self>| {
-            div()
-                .id(id)
-                .a11y_button(text)
-                .px_2()
-                .py(px(2.))
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
+            crate::page::btn(id, text, None, crate::page::Btn::Plain, true, !shell, cx)
                 .font_family(crate::terminal::mono(cx))
-                .when(shell, |d| d.opacity(0.45))
                 .when(!shell, |d| {
-                    d.cursor_pointer()
-                        .hover(|d| d.bg(theme.secondary))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.args.update(cx, |s, cx| s.set_value(text, window, cx));
-                            cx.notify();
-                        }))
+                    d.on_click(cx.listener(move |this, _, window, cx| {
+                        this.args.update(cx, |s, cx| s.set_value(text, window, cx));
+                        cx.notify();
+                    }))
                 })
-                .child(text)
         };
         let d = d
             .child(label("Launch args (optional)", cx))
             .child(
                 div()
                     .when(shell, |d| d.opacity(0.45))
-                    .child(Input::new(&self.args)),
+                    .child(crate::page::field(&self.args, true, false, cx)),
             )
             .child(
                 div()
@@ -1283,11 +1235,6 @@ impl NewPaneDialog {
                     .child(quick("np-continue", "-c", cx))
                     .child(hint("Continue the last conversation with -c.", cx)),
             );
-        let d = if self.remote {
-            d
-        } else {
-            self.worktree_option(d, cx)
-        };
         d.child(
             toggle_row(
                 "np-shell",
@@ -1307,57 +1254,72 @@ impl NewPaneDialog {
         .child(
             div()
                 .p_2()
-                .rounded_md()
-                .bg(theme.secondary)
+                .rounded(crate::tokens::r2())
+                .bg(fill(&theme))
                 .text_xs()
                 .font_family(crate::terminal::mono(cx))
                 .child(self.will_run(cx)),
         )
     }
 
-    /// "Work on a new branch (git worktree)" and the branch's name (#162).
-    fn worktree_option(&self, d: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        let toggle = toggle_row(
-            "np-worktree",
-            "Work on a new branch (git worktree)",
-            "A separate checkout, so edits don't collide with other panes in the repo.".into(),
-            self.worktree,
-            cx,
-        )
-        .on_click(cx.listener(|this, _, window, cx| {
-            if !this.worktree && this.branch.read(cx).value().trim().is_empty() {
-                let branch = format!(
-                    "{}{}",
-                    this.branch_prefix,
-                    suggest_branch(chrono::Local::now())
-                );
-                this.branch
-                    .update(cx, |s, cx| s.set_value(branch, window, cx));
-            }
-            this.worktree = !this.worktree;
-            this.error = None;
-            // Shown now: its name is next, and Enter there starts.
-            if this.worktree {
-                window.focus(&this.branch.focus_handle(cx), cx);
-            }
-            cx.notify();
-        }));
-        d.child(toggle).when(self.worktree, |d| {
-            d.child(label("New branch", cx))
-                .child(Input::new(&self.branch))
-                .child(hint(
-                    format!(
-                        "Branches off the folder's current commit, in {}.{}",
-                        self.worktree_root_label(),
-                        if self.branch_from {
-                            ""
-                        } else {
-                            " New panes in this project start this way until you turn it off."
-                        }
-                    ),
-                    cx,
-                ))
-        })
+    /// Where the chat works: the folder itself, or a git worktree on a branch of its own
+    /// (#162), with the branch's name.
+    fn place_option(&self, cx: &mut Context<Self>) -> Div {
+        let seg = |id: &'static str, text: &'static str, on: bool, cx: &mut Context<Self>| {
+            crate::settings::screen::seg_item(id, text, on, cx).when(!on, |d| {
+                d.on_click(cx.listener(|this, _, window, cx| this.turn_worktree(window, cx)))
+            })
+        };
+        let on = self.worktree;
+        div()
+            .flex()
+            .flex_col()
+            .gap(cpx(6.))
+            .child(label("Where it works", cx))
+            .child(
+                div().flex().child(
+                    crate::settings::screen::seg_track(cx)
+                        .id("np-place")
+                        .role(Role::RadioGroup)
+                        .aria_label("Where it works")
+                        .child(seg("np-in-folder", "In the folder itself", !on, cx))
+                        .child(seg("np-worktree", "On its own branch", on, cx)),
+                ),
+            )
+            .when(on, |d| {
+                d.child(crate::page::field(&self.branch, true, false, cx))
+                    .child(hint(
+                        format!(
+                            "A git worktree off the folder's current commit, in {}.{}",
+                            self.worktree_root_label(),
+                            if self.branch_from {
+                                ""
+                            } else {
+                                " New panes in this project start this way until you turn it off."
+                            }
+                        ),
+                        cx,
+                    ))
+            })
+    }
+
+    fn turn_worktree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.worktree && self.branch.read(cx).value().trim().is_empty() {
+            let branch = format!(
+                "{}{}",
+                self.branch_prefix,
+                suggest_branch(chrono::Local::now())
+            );
+            self.branch
+                .update(cx, |s, cx| s.set_value(branch, window, cx));
+        }
+        self.worktree = !self.worktree;
+        self.error = None;
+        // Shown now: its name is next, and Enter there starts.
+        if self.worktree {
+            window.focus(&self.branch.focus_handle(cx), cx);
+        }
+        cx.notify();
     }
 }
 
@@ -1392,26 +1354,11 @@ fn toggle_row(
                         .child(explain),
                 ),
         )
-        .child(switch(on, crate::theme::accent(cx), &theme))
-}
-
-/// An on/off switch drawn like the React app's `.sw`: a faint track, the accent when on, a
-/// white knob.
-fn switch(on: bool, accent: Hsla, theme: &gpui_kit::component::Theme) -> impl IntoElement {
-    div()
-        .w(px(38.))
-        .h(px(23.))
-        .flex_shrink_0()
-        .p(px(2.))
-        .rounded_full()
-        .flex()
-        .when(on, |d| d.justify_end())
-        .bg(if on {
-            accent
-        } else {
-            theme.foreground.opacity(0.17)
-        })
-        .child(div().size(px(19.)).rounded_full().bg(white()))
+        .child(
+            crate::switch::Switch::new(SharedString::from(format!("{id}-sw")))
+                .color(crate::theme::accent(cx))
+                .checked(on),
+        )
 }
 
 // ---- Command palette -----------------------------------------------------------------------
@@ -1495,8 +1442,6 @@ pub enum PaletteCommand {
     Saved,
     /// "Running processes…": the Running screen.
     Running,
-    /// "Sidebar style: Cards" (`sidebarStyle`: list, cards or compact).
-    SidebarStyle(&'static str),
     /// "Import a session from claude/codex…": the project page at its CLI sessions.
     CliSessions,
     /// "MCP servers": Settings → MCP servers.
@@ -1570,8 +1515,8 @@ impl Group {
 enum Mark {
     /// A React `Icon<name>`.
     Icon(&'static str),
-    /// A name's initial (`Initial`): an account, or `$` for a shell.
-    Initial(String),
+    /// An account's CLI (its mark), with the account's name.
+    Account(&'static str, String),
     /// A project's own icon (`ProjectIcon`), the folder when it has none.
     Project(String),
 }
@@ -1631,7 +1576,6 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::RunAction { .. } => "Terminal",
             PaletteCommand::RunSaved(_) | PaletteCommand::Saved => "Bookmark",
             PaletteCommand::Running => "Activity",
-            PaletteCommand::SidebarStyle(_) => "Sidebar",
             PaletteCommand::CliSessions => "Import",
             PaletteCommand::Mcp => "Server",
         },
@@ -1801,12 +1745,12 @@ impl Palette {
         };
         for w in &config.workspaces {
             for p in &w.panes {
-                let account = p
-                    .account_id
-                    .as_deref()
-                    .and_then(|id| config.account(id))
-                    .map_or("shell".to_string(), |a| a.name.clone());
-                let mark = Mark::Initial(if p.shell { "$".into() } else { account.clone() });
+                let account = p.account_id.as_deref().and_then(|id| config.account(id));
+                let mark = match account.filter(|_| !p.shell) {
+                    Some(a) => Mark::Account(a.cli.as_str(), a.name.clone()),
+                    None => Mark::Icon("Terminal"),
+                };
+                let account = account.map_or("shell".to_string(), |a| a.name.clone());
                 items.push(Item {
                     mark,
                     hint: String::new(),
@@ -1865,16 +1809,6 @@ impl Palette {
             detail: "Chats, terminals and dev servers in the background, with Stop".into(),
             ..cmd("Running processes…", Does::Command(PaletteCommand::Running))
         });
-        // Settings → Appearance → Sidebar, without opening Settings.
-        let style = wraithgrid_core::prefs::text(&config.settings.prefs, "sidebarStyle");
-        for (value, name) in [("list", "List"), ("cards", "Cards"), ("compact", "Compact")] {
-            if value != style {
-                items.push(cmd(
-                    &format!("Sidebar style: {name}"),
-                    Does::Command(PaletteCommand::SidebarStyle(value)),
-                ));
-            }
-        }
         let active = config.active();
         if active.machine_id.is_none() {
             items.push(cmd(
@@ -1963,7 +1897,7 @@ impl Palette {
         let home = home_dir().to_string_lossy().into_owned();
         for a in &config.accounts {
             items.push(Item {
-                mark: Mark::Initial(a.name.clone()),
+                mark: Mark::Account(a.cli.as_str(), a.name.clone()),
                 hint: String::new(),
                 group: Group::Accounts,
                 label: format!("New {} pane as {}", a.cli.as_str(), a.name),
@@ -2248,7 +2182,7 @@ impl Render for Palette {
                         .then(|| item.group.label());
                     let mark = match &item.mark {
                         Mark::Icon(name) => ic(name, 16., if on { fg } else { mu }),
-                        Mark::Initial(name) => initial_mark(name, 18., cx).into_any_element(),
+                        Mark::Account(cli, name) => crate::shell::provider_mark(cli, name, 16., cx),
                         Mark::Project(icon) => {
                             crate::shell::project_mark(icon, 16., if on { fg } else { mu })
                         }
@@ -2260,10 +2194,10 @@ impl Render for Palette {
                         .when_some(head, |d, h| {
                             d.child(
                                 div()
-                                    .px(px(10.))
-                                    .pt(px(10.))
-                                    .pb(px(4.))
-                                    .text_size(px(12.))
+                                    .px(cpx(10.))
+                                    .pt(cpx(10.))
+                                    .pb(cpx(4.))
+                                    .text_size(cpx(12.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(mu)
                                     .child(h),
@@ -2276,13 +2210,13 @@ impl Render for Palette {
                                 .aria_label(format!("{} {}", item.label, item.detail))
                                 .aria_selected(on)
                                 .when(on, |d| d.aria_active_descendant())
-                                .min_h(px(46.))
-                                .px(px(12.))
-                                .py(px(8.))
-                                .rounded(px(7.))
+                                .min_h(cpx(34.))
+                                .px(cpx(10.))
+                                .py(cpx(5.))
+                                .rounded(crate::tokens::r2())
                                 .flex()
                                 .items_center()
-                                .gap(px(12.))
+                                .gap(cpx(10.))
                                 .cursor_pointer()
                                 .map(|d| {
                                     crate::motion::fill_fade(
@@ -2295,7 +2229,7 @@ impl Render for Palette {
                                 })
                                 .child(
                                     div()
-                                        .w(px(20.))
+                                        .w(cpx(20.))
                                         .flex_none()
                                         .flex()
                                         .justify_center()
@@ -2307,14 +2241,14 @@ impl Render for Palette {
                                         .min_w_0()
                                         .flex()
                                         .items_baseline()
-                                        .gap(px(10.))
+                                        .gap(cpx(10.))
                                         .overflow_hidden()
                                         .child(
                                             div()
                                                 .flex_shrink_0()
                                                 .max_w_full()
                                                 .truncate()
-                                                .text_size(px(14.))
+                                                .text_size(cpx(13.))
                                                 .text_color(fg)
                                                 .child(item.label.clone()),
                                         )
@@ -2323,7 +2257,7 @@ impl Render for Palette {
                                                 div()
                                                     .min_w_0()
                                                     .truncate()
-                                                    .text_size(px(12.))
+                                                    .text_size(cpx(12.))
                                                     .text_color(mu)
                                                     .child(item.detail.clone()),
                                             )
@@ -2333,7 +2267,7 @@ impl Render for Palette {
                                     d.child(
                                         div()
                                             .flex_none()
-                                            .text_size(px(12.))
+                                            .text_size(cpx(12.))
                                             .text_color(mu)
                                             .child(item.hint.clone()),
                                     )
@@ -2357,11 +2291,12 @@ impl Render for Palette {
             .id("palette")
             .a11y_dialog("Search panes and commands")
             .track_focus(&focus)
-            .w(px(600.))
-            .max_h(px(520.))
+            .w(cpx(600.))
+            .max_w(crate::page::fit(window))
+            .max_h(cpx(520.))
             .flex()
             .flex_col()
-            .rounded(px(12.))
+            .rounded(crate::tokens::r3())
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
             .overflow_hidden()
@@ -2391,11 +2326,11 @@ impl Render for Palette {
             .child(
                 div()
                     .flex_none()
-                    .min_h(px(56.))
-                    .px(px(16.))
+                    .min_h(cpx(56.))
+                    .px(cpx(16.))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(cpx(10.))
                     .border_b_1()
                     .border_color(hair(&theme))
                     .child(ic("Search", 16., mu))
@@ -2404,13 +2339,13 @@ impl Render for Palette {
                             Input::new(&self.query)
                                 .appearance(false)
                                 .px_0()
-                                .text_size(px(15.)),
+                                .text_size(cpx(16.)),
                         ),
                     )
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(mu)
                             .child("Esc"),
                     ),
@@ -2422,16 +2357,16 @@ impl Render for Palette {
                     .flex()
                     .flex_col()
                     .min_h(px(0.))
-                    .max_h(px(460.))
-                    .p(px(8.))
+                    .max_h(cpx(460.))
+                    .p(cpx(8.))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .when(count == 0, |d| {
                         // `.wsl-empty`: 16px, 13px in the faint colour, centred.
                         d.child(
                             div()
-                                .p(px(16.))
-                                .text_size(px(13.))
+                                .p(cpx(16.))
+                                .text_size(cpx(13.))
                                 .text_center()
                                 .text_color(theme.muted_foreground.opacity(0.89))
                                 .child(format!("Nothing matches “{query}”.")),
@@ -2527,7 +2462,7 @@ impl Render for QuitDialog {
                 cx.stop_propagation();
             }))
             .child(header(message, cx.listener(|_, _, _, cx| cx.emit(QuitEvent::Cancel)), cx))
-            .child(div().text_sm().text_color(theme.muted_foreground).child(
+            .child(div().text_size(rems(0.8125)).text_color(theme.muted_foreground).child(
                 "Keep them running in the background, and Wraithgrid shows them again, screen and all, next time it opens. Or stop them now.",
             ))
             .when(!self.tied.is_empty(), |d| {
@@ -2539,7 +2474,7 @@ impl Render for QuitDialog {
                 let text = format!("{} {why}", tied_line(&self.tied));
                 d.child(
                     div()
-                        .text_sm()
+                        .text_size(rems(0.8125))
                         .text_color(theme.muted_foreground)
                         .child(text.trim_end().to_string()),
                 )
@@ -2553,9 +2488,9 @@ impl Render for QuitDialog {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_sm()
+                    .text_size(rems(0.8125))
                     .cursor_pointer()
-                    .child(if self.remember { "☑" } else { "☐" })
+                    .child(crate::page::check_mark(self.remember, cx))
                     .child("Remember my choice (Settings → When the window closes)")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.remember = !this.remember;
@@ -2974,7 +2909,7 @@ impl NewProjectDialog {
 
 /// `.fld`: a label over its control, 8 apart.
 fn fld(label: impl IntoElement) -> Div {
-    div().flex().flex_col().gap(px(8.)).child(label)
+    div().flex().flex_col().gap(cpx(8.)).child(label)
 }
 
 /// `.inpt` in New project: a soft fill, no border, 34px; dimmed while a clone runs.
@@ -2990,11 +2925,13 @@ fn note(icon: Option<&str>, cx: &App) -> Div {
     div()
         .flex()
         .items_start()
-        .gap(px(10.))
-        .text_size(px(12.5))
+        .gap(cpx(10.))
+        .text_size(cpx(13.))
         .line_height(relative(1.5))
         .text_color(mu)
-        .when_some(icon, |d, i| d.child(div().pt(px(2.)).child(ic(i, 15., mu))))
+        .when_some(icon, |d, i| {
+            d.child(div().pt(cpx(2.)).child(ic(i, 15., mu)))
+        })
 }
 
 impl NewProjectDialog {
@@ -3029,12 +2966,12 @@ impl NewProjectDialog {
             fld(div()
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(cpx(4.))
                 .child(label("Branch", cx))
                 // `.np-opt`.
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(cpx(13.))
                         .text_color(theme.muted_foreground.opacity(0.78))
                         .child("(optional)"),
                 ))
@@ -3093,7 +3030,7 @@ impl NewProjectDialog {
                             // `.np-ask q`: its own block, the text colour, line breaks kept.
                             .child(
                                 div()
-                                    .mt(px(6.))
+                                    .mt(cpx(6.))
                                     .text_color(theme.foreground)
                                     .child(format!("“{q}”")),
                             ),
@@ -3239,11 +3176,11 @@ impl Render for NewProjectDialog {
                         .id("npj-accts")
                         .role(Role::RadioGroup)
                         .aria_label("Account")
-                        .max_h(px(168.))
+                        .max_h(cpx(168.))
                         .overflow_y_scroll()
                         .flex()
                         .flex_col()
-                        .gap(px(2.))
+                        .gap(cpx(2.))
                         .children(self.accounts.iter().map(|a| {
                             let pick = a.id.clone();
                             account_row(a, self.account.as_ref() == Some(&a.id), true, cx).on_click(
@@ -3338,13 +3275,13 @@ impl Render for NewProjectDialog {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .px(px(24.))
-            .pt(px(16.))
-            .pb(px(24.))
+            .px(cpx(20.))
+            .pt(cpx(6.))
+            .pb(cpx(16.))
             .flex()
             .flex_col()
             // `.dlg.np .dlg-bd`: 16 between its parts.
-            .gap(px(16.))
+            .gap(cpx(16.))
             .child(source)
             .children(git_fields)
             .children(folder_field)
@@ -3370,9 +3307,8 @@ impl Render for NewProjectDialog {
         // `.dlg.pinned .dlg-ft`: a hairline over it, 12 over and 14 under.
         let footer = div()
             .flex_none()
-            .px(px(24.))
-            .pt(px(12.))
-            .pb(px(14.))
+            .px(cpx(20.))
+            .py(cpx(12.))
             .border_t_1()
             .border_color(hair(&theme))
             .flex()
@@ -3381,7 +3317,7 @@ impl Render for NewProjectDialog {
             .child(
                 div()
                     .flex_1()
-                    .text_size(px(12.5))
+                    .text_size(cpx(13.))
                     .text_color(theme.muted_foreground)
                     .child("Enter to create · Esc to cancel"),
             )
@@ -3425,9 +3361,9 @@ impl Render for NewProjectDialog {
             .child(
                 div()
                     .flex_none()
-                    .px(px(24.))
-                    .pt(px(24.))
-                    .pb(px(8.))
+                    .px(cpx(24.))
+                    .pt(cpx(24.))
+                    .pb(cpx(8.))
                     .child(header(
                         "New project",
                         cx.listener(|this, _, _, cx| this.cancel(cx)),
@@ -3604,19 +3540,7 @@ impl Render for ProjectDialog {
         let focus = self.focus.keep(window, cx);
         let theme = cx.theme().clone();
         let chip = |id: SharedString, label: String, on: bool| {
-            div()
-                .id(id)
-                .a11y_toggle(label.clone(), on)
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .text_sm()
-                .cursor_pointer()
-                .border_color(if on { theme.ring } else { theme.border })
-                .when(on, |d| d.bg(theme.secondary))
-                .hover(|d| d.bg(theme.secondary))
-                .child(label)
+            crate::settings::screen::seg_button(id, label, on, cx)
         };
         let mut accounts = vec![chip(
             "pj-acct-none".into(),
@@ -3669,7 +3593,7 @@ impl Render for ProjectDialog {
                 cx,
             ))
             .child(label("Name", cx))
-            .child(Input::new(&self.name))
+            .child(crate::page::field(&self.name, false, false, cx))
             .child(label("Folder (where its new chats start)", cx))
             .child(folder_row(
                 &self.folder,
@@ -3713,14 +3637,19 @@ impl Render for ProjectDialog {
                     })
                     .when(self.confirm_delete, |d| {
                         let id = self.id.clone();
-                        d.child(div().text_sm().text_color(theme.danger).child(delete_note))
-                            .child(
-                                button("pj-really", "Delete", false, true, cx)
-                                    .text_color(theme.danger)
-                                    .on_click(cx.listener(move |_, _, _, cx| {
-                                        cx.emit(ProjectEvent::Delete { id: id.clone() });
-                                    })),
-                            )
+                        d.child(
+                            div()
+                                .text_size(rems(0.8125))
+                                .text_color(theme.danger)
+                                .child(delete_note),
+                        )
+                        .child(
+                            button("pj-really", "Delete", false, true, cx)
+                                .text_color(theme.danger)
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(ProjectEvent::Delete { id: id.clone() });
+                                })),
+                        )
                     })
                     .child(div().flex_1())
                     .child(
@@ -3791,20 +3720,22 @@ impl Render for ChoiceDialog {
                 div()
                     .id(SharedString::from(format!("choice-{id}")))
                     .a11y_button(format!("{label} {detail}"))
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(if on { theme.ring } else { theme.border })
+                    .px(cpx(10.))
+                    .py(cpx(7.))
+                    .rounded(crate::tokens::r2())
+                    .when(on, |d| d.bg(fill2(&theme)))
+                    .when(!on, |d| {
+                        d.child(crate::motion::glow(None, fill(&theme), crate::tokens::r2()))
+                    })
                     .cursor_pointer()
-                    .hover(|d| d.bg(theme.secondary))
                     .flex()
+                    .items_baseline()
                     .gap_2()
                     .child(div().font_weight(FontWeight::MEDIUM).child(label.clone()))
                     .child(
                         div()
                             .flex_1()
-                            .text_sm()
+                            .text_size(rems(0.8125))
                             .text_color(theme.muted_foreground)
                             .child(detail.clone()),
                     )
@@ -3841,7 +3772,7 @@ impl Render for ChoiceDialog {
             .when(!self.message.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_sm()
+                        .text_size(rems(0.8125))
                         .text_color(theme.muted_foreground)
                         .child(self.message.clone()),
                 )

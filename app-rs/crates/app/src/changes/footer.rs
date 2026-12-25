@@ -513,23 +513,31 @@ impl ChangesPanel {
                 .get(&known_key(&self.cwd, b))
                 .cloned()
         });
+        // The Pull request tab only offers to make one.
+        let commit = self.tab == super::Tab::Changes;
+        let drafting = self.foot.drafts.has_row(DraftKind::Commit);
         let mut ft = div()
             .flex_none()
             .flex()
             .flex_col()
             .gap(z(8.))
-            .p(z(10.))
-            .border_t_1()
-            .border_color(p.line)
-            .child(
-                div().min_h(z(52.)).text_size(z(12.5)).child(
-                    Textarea::new(&self.foot.message)
-                        .small()
-                        .aria_label("Commit message")
-                        .disabled(!has || busy.is_some()),
-                ),
-            )
-            .child(self.draft_row(DraftKind::Commit, can_commit, p, cx));
+            .mx(z(12.))
+            .pt(z(10.))
+            .pb(z(12.))
+            .when(commit, |d| {
+                d.border_t_1().border_color(p.hair).child(
+                    ui::area(p).child(
+                        Textarea::new(&self.foot.message)
+                            .small()
+                            .appearance(false)
+                            .aria_label("Commit message")
+                            .disabled(!has || busy.is_some()),
+                    ),
+                )
+            })
+            .when(commit && drafting, |d| {
+                d.child(self.draft_row(DraftKind::Commit, can_commit, p, cx))
+            });
         if let Some(f) = self.foot.pr.as_ref() {
             let title_ok = !f.title.read(cx).value().trim().is_empty();
             let base_ok = f
@@ -547,11 +555,17 @@ impl ChangesPanel {
                     .flex()
                     .flex_col()
                     .gap(z(8.))
-                    .child(Input::new(&f.title).aria_label("Pull request title"))
+                    .child(crate::page::soft(
+                        Input::new(&f.title).aria_label("Pull request title"),
+                        cx,
+                    ))
                     .child(
-                        Textarea::new(&f.body)
-                            .aria_label("Pull request description")
-                            .disabled(busy.is_some()),
+                        ui::area(p).child(
+                            Textarea::new(&f.body)
+                                .appearance(false)
+                                .aria_label("Pull request description")
+                                .disabled(busy.is_some()),
+                        ),
                     )
                     .child(self.draft_row(DraftKind::Pr, base_ok, p, cx))
                     .child(
@@ -638,7 +652,7 @@ impl ChangesPanel {
                     .flex_wrap()
                     .items_center()
                     .gap(z(6.))
-                    .child(div().flex_1().min_w(px(0.)).text_size(z(12.5)).child(text))
+                    .child(div().flex_1().min_w(px(0.)).text_size(z(13.)).child(text))
                     .child(
                         ui::btn("dp-ask-cancel", "Cancel", Btn::Ghost, true, p).on_click(
                             cx.listener(|this, _, _, cx| {
@@ -686,76 +700,82 @@ impl ChangesPanel {
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(z(6.))
-                    .child(
-                        ui::btn(
-                            "dp-commit",
-                            commit_label(
-                                busy == Some(Act::Commit),
-                                files.as_ref().map(Vec::len),
-                                changed,
-                            ),
-                            Btn::Pri,
-                            commit_ok,
-                            p,
+                    .gap(z(4.))
+                    .when(commit, |d| {
+                        d.child(
+                            ui::btn(
+                                "dp-commit",
+                                commit_label(
+                                    busy == Some(Act::Commit),
+                                    files.as_ref().map(Vec::len),
+                                    changed,
+                                ),
+                                Btn::Pri,
+                                commit_ok,
+                                p,
+                            )
+                            .tooltip(tip(commit_tip.into()))
+                            .when(commit_ok, |d| {
+                                d.on_click(cx.listener(|this, _, _, cx| this.run(Act::Commit, cx)))
+                            }),
                         )
-                        .tooltip(tip(commit_tip.into()))
-                        .when(commit_ok, |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| this.run(Act::Commit, cx)))
-                        }),
-                    )
-                    .child(
-                        ui::btn(
-                            "dp-pull",
-                            if busy == Some(Act::Pull) {
-                                "Pulling\u{2026}".to_string()
-                            } else if behind > 0 {
-                                format!("Pull ({behind})")
-                            } else {
-                                "Pull".into()
-                            },
-                            Btn::Plain,
-                            has_branch,
-                            p,
-                        )
-                        .tooltip(tip(pull_tip))
-                        .when(has_branch, |d| {
-                            d.on_click(cx.listener(move |this, _, _, cx| {
-                                if changed > 0 {
-                                    this.foot.asking = Some(Act::Pull);
-                                    cx.notify();
+                    })
+                    .when(commit, |d| {
+                        d.child(
+                            ui::btn(
+                                "dp-pull",
+                                if busy == Some(Act::Pull) {
+                                    "Pulling\u{2026}".to_string()
+                                } else if behind > 0 {
+                                    format!("Pull ({behind})")
                                 } else {
-                                    this.run(Act::Pull, cx);
-                                }
-                            }))
-                        }),
-                    )
-                    .child(
-                        ui::btn(
-                            "dp-push",
-                            if busy == Some(Act::Push) {
-                                "Pushing\u{2026}".to_string()
-                            } else if ahead > 0 {
-                                format!("Push ({ahead})")
-                            } else {
-                                "Push".into()
-                            },
-                            Btn::Plain,
-                            has_branch,
-                            p,
+                                    "Pull".into()
+                                },
+                                Btn::Ghost,
+                                has_branch,
+                                p,
+                            )
+                            .tooltip(tip(pull_tip))
+                            .when(has_branch, |d| {
+                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                    if changed > 0 {
+                                        this.foot.asking = Some(Act::Pull);
+                                        cx.notify();
+                                    } else {
+                                        this.run(Act::Pull, cx);
+                                    }
+                                }))
+                            }),
                         )
-                        .tooltip(tip(push_tip))
-                        .when(has_branch, |d| {
-                            d.on_click(cx.listener(move |this, _, _, cx| {
-                                if confirm_push {
-                                    this.foot.asking = Some(Act::Push);
-                                    cx.notify();
+                    })
+                    .when(commit, |d| {
+                        d.child(
+                            ui::btn(
+                                "dp-push",
+                                if busy == Some(Act::Push) {
+                                    "Pushing\u{2026}".to_string()
+                                } else if ahead > 0 {
+                                    format!("Push ({ahead})")
                                 } else {
-                                    this.run(Act::Push, cx);
-                                }
-                            }))
-                        }),
-                    )
+                                    "Push".into()
+                                },
+                                Btn::Ghost,
+                                has_branch,
+                                p,
+                            )
+                            .tooltip(tip(push_tip))
+                            .when(has_branch, |d| {
+                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                    if confirm_push {
+                                        this.foot.asking = Some(Act::Push);
+                                        cx.notify();
+                                    } else {
+                                        this.run(Act::Push, cx);
+                                    }
+                                }))
+                            }),
+                        )
+                    })
                     .child({
                         let url = made_url.clone();
                         ui::btn(
@@ -767,7 +787,7 @@ impl ChangesPanel {
                             } else {
                                 "Pull request"
                             },
-                            Btn::Plain,
+                            if commit { Btn::Ghost } else { Btn::Pri },
                             has_branch,
                             p,
                         )
@@ -778,6 +798,10 @@ impl ChangesPanel {
                                 None => this.start_pr(window, cx),
                             }))
                         })
+                    })
+                    .when(commit && !drafting, |d| {
+                        d.child(div().flex_1())
+                            .child(self.draft_button(can_commit, p, cx))
                     }),
             );
         }

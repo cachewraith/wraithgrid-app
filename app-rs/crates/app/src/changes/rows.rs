@@ -13,32 +13,126 @@ use super::{can_discard, is_new, ChangesPanel};
 use crate::a11y::A11y as _;
 
 /// `.df-body`: 11.5 px JetBrains Mono at 1.55.
-const CODE: f32 = 11.5;
-const LINE: f32 = CODE * 1.55;
+fn code() -> f32 {
+    crate::chat_view::ic::code_size(11.5)
+}
+fn line() -> f32 {
+    code() * 1.55
+}
 /// One `ch` of the code font (JetBrains Mono advances 0.6 em).
-const CH: f32 = CODE * 0.6;
+fn ch() -> f32 {
+    code() * 0.6
+}
 
 /// The card a row belongs to, drawn: the code fill, rounded at the card's ends.
 fn card(row: Row, p: &Pal) -> Div {
-    let r = z(7.);
+    let r = crate::tokens::radius(crate::tokens::R2);
+    // A file's name and the plain lists sit on the panel itself; only code has a ground.
+    let flat = matches!(
+        row.kind,
+        RowKind::Head(..)
+            | RowKind::Ask(..)
+            | RowKind::PlainHead(_)
+            | RowKind::PlainItem(..)
+            | RowKind::PlainAsk(..)
+            | RowKind::PlainEnd(_)
+    );
+    let top = matches!(row.kind, RowKind::BodyPad(_, _, true) | RowKind::Binary(..));
     div()
         .w_full()
-        .bg(p.code)
-        .overflow_hidden()
-        .when(row.first, |d| d.rounded_t(r))
-        .when(row.last, |d| d.rounded_b(r))
+        .when(!flat, |d| d.bg(p.code).overflow_hidden())
+        .when(top, |d| d.rounded_t(r))
+        .when(row.last && !flat, |d| d.rounded_b(r))
+}
+
+/// A changed file's row: a quiet fill under the pointer.
+fn file_row(group: &SharedString, p: &Pal) -> Div {
+    div()
+        .group(group.clone())
+        .relative()
+        .h(z(crate::tokens::ROW))
+        .flex()
+        .items_center()
+        .min_w(px(0.))
+        .text_size(z(crate::tokens::TEXT_UI))
+        .child(crate::motion::glow(
+            None,
+            p.fill,
+            crate::tokens::radius(crate::tokens::R2),
+        ))
+}
+
+/// A row's buttons, at its end over what it says there.
+fn row_tools(tools: Vec<AnyElement>) -> Div {
+    div()
+        .absolute()
+        .right(z(2.))
+        .top_0()
+        .bottom_0()
+        .flex()
+        .items_center()
+        .gap(z(2.))
+        .children(tools)
+}
+
+/// The file's name, then its folder, faint: the name stays when there is no room for both.
+fn name_and_dir(name: String, dir: String, p: &Pal) -> Div {
+    // A renamed file reads "old → new": the icon is the new name's.
+    let kind = name.rsplit([' ', '/']).next().unwrap_or(&name);
+    let icon = crate::file_icons::file(kind, 16., p.mu);
+    let words = div()
+        .flex_1()
+        .min_w(px(0.))
+        .flex()
+        .items_baseline()
+        .gap(z(8.))
+        .child(div().flex_none().max_w_full().truncate().child(name))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .truncate()
+                .text_size(z(crate::tokens::TEXT_META))
+                .text_color(p.fa)
+                .child(dir),
+        );
+    div()
+        .flex_1()
+        .min_w(px(0.))
+        .flex()
+        .items_center()
+        .gap(z(6.))
+        .child(icon)
+        .child(words)
+}
+
+/// Git's letter for what happened to a file.
+fn letter_mark(letter: &str, p: &Pal) -> Div {
+    let color = match letter {
+        "A" | "U" => p.dadd,
+        "D" => p.ddel,
+        _ => p.warn,
+    };
+    div()
+        .flex_none()
+        .w(z(12.))
+        .text_center()
+        .font_family(crate::fonts::mono())
+        .text_size(z(12.))
+        .text_color(color)
+        .child(letter.to_string())
 }
 
 /// A row's place in the list: the body's side padding, and the gap under a card or note.
 pub fn place(row: Row, inner: impl IntoElement) -> Div {
-    let gap = row.last
+    let gap = (row.last && !matches!(row.kind, RowKind::Head(..)))
         || matches!(
             row.kind,
             RowKind::What | RowKind::Note(_) | RowKind::FootNote
         );
     div()
         .w_full()
-        .px(z(10.))
+        .px(z(8.))
         .when(gap, |d| d.pb(z(8.)))
         .child(inner)
 }
@@ -46,7 +140,7 @@ pub fn place(row: Row, inner: impl IntoElement) -> Div {
 /// How far a unified body scrolls sideways (px at `scale`): until the longest line's end is
 /// in view.
 fn hscroll_max(f: &FileView, scale: f32) -> f32 {
-    ((f.cols as f32 + 2. * f.digits as f32) * CH + 26. - 160.).max(0.) * scale
+    ((f.cols as f32 + 2. * f.digits as f32) * ch() + 26. - 160.).max(0.) * scale
 }
 
 /// The sideways scrollbar's thumb on a `track` px wide track, for a body that scrolls `max` px
@@ -164,14 +258,16 @@ impl ChangesPanel {
                 card(row, p)
                     .child(
                         div()
-                            .h(z(36.))
-                            .px(z(10.))
+                            .h(z(28.))
+                            .mt(z(8.))
+                            .px(z(8.))
                             .flex()
                             .items_center()
                             .gap(z(6.))
-                            .text_size(z(13.))
-                            .child(div().flex_1().min_w(px(0.)).truncate().child(title))
-                            .child(div().flex_none().child(n.to_string())),
+                            .text_size(z(12.))
+                            .text_color(p.fa)
+                            .child(title)
+                            .child(n.to_string()),
                     )
                     .into_any_element()
             }
@@ -391,81 +487,71 @@ impl ChangesPanel {
         } else {
             None
         };
-        let name_text = format!("{}{}", f.dir, f.name);
-        let dir_len = f.dir.len();
+        let name = f.name.clone();
+        let dir = f.dir.trim_end_matches('/').to_string();
         let title = match &f.file.old_path {
             Some(old) => format!("{old} \u{2192} {path}"),
             None => path.clone(),
         };
-        let tag = match f.file.status {
-            DiffStatus::Modified => None,
-            DiffStatus::Added => Some("added"),
-            DiffStatus::Deleted => Some("deleted"),
-            DiffStatus::Renamed => Some("renamed"),
+        let (letter, what) = match f.file.status {
+            DiffStatus::Modified => ("M", "changed"),
+            DiffStatus::Added => ("A", "added"),
+            DiffStatus::Deleted => ("D", "deleted"),
+            DiffStatus::Renamed => ("R", "renamed"),
         };
         let (added, removed) = (f.file.added, f.file.removed);
         let comments = self.comments_in(src, i, open);
         let group = SharedString::from(format!("df-{src:?}-{i}"));
-        let chev = crate::icons::react("Chevron", z(14.), p.fa).map(|s| {
-            s.with_transformation(Transformation::rotate(radians(if open {
-                std::f32::consts::FRAC_PI_2
-            } else {
-                0.
-            })))
-        });
+        let tools: Vec<AnyElement> = self
+            .open_file_button(src, i, &group, p, cx)
+            .into_iter()
+            .chain(
+                change
+                    .clone()
+                    .filter(can_discard)
+                    .map(|c| self.discard_button(&c, &group, i, p, cx)),
+            )
+            .collect();
+        let has_tools = !tools.is_empty();
         let head = div()
             .id(SharedString::from(format!("df-hd-{src:?}-{i}")))
             .role(Role::Button)
-            .aria_label(title.clone())
+            .aria_label(format!("{title}, {what}"))
             .aria_expanded(open)
             .flex_1()
             .min_w(px(0.))
-            .h(z(36.))
-            .pl(z(6.))
-            .pr(z(10.))
+            .h_full()
+            .pl(z(4.))
+            .pr(z(8.))
             .flex()
             .items_center()
             .gap(z(6.))
-            .text_size(z(12.))
             .cursor_pointer()
-            .children(chev)
+            .child(crate::motion::chevron(
+                format!("df-chev-{src:?}-{path}"),
+                open,
+                crate::icons::named_or_blank("Chevron", z(12.), p.fa),
+            ))
+            .child(name_and_dir(name, dir, p))
+            .children(comments.map(|n| ui::comment_count(n, p)))
+            // The file's own buttons take this place under the pointer.
             .child(
                 div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .truncate()
-                    .text_size(z(13.))
-                    .child(StyledText::new(name_text).with_highlights([(
-                        0..dir_len,
-                        HighlightStyle {
-                            color: Some(p.fa),
-                            ..Default::default()
-                        },
-                    )])),
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(z(8.))
+                    .when(has_tools, |d| {
+                        d.group_hover(group.clone(), |s| s.opacity(0.))
+                    })
+                    .child(ui::counts(added, removed, p))
+                    .child(letter_mark(letter, p)),
             )
-            .when_some(tag, |d, t| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .px(z(6.))
-                        .rounded(z(4.))
-                        .bg(p.raise)
-                        .text_size(z(10.5))
-                        .text_color(p.mu)
-                        .child(t),
-                )
-            })
-            .children(comments.map(|n| ui::comment_count(n, p)))
-            .child(ui::counts(added, removed, p))
             .tooltip(move |window, cx| crate::tooltip::tip(title.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_file(src, i, cx)));
         let on = !self.left_out.contains(&path);
-        div()
-            .group(group.clone())
-            .flex()
-            .items_center()
-            .min_w(px(0.))
-            .when_some(change.clone(), |d, c| {
+        file_row(&group, p)
+            .when_some(change, |d, c| {
                 let path = c.path.clone();
                 d.child(
                     div().ml(z(8.)).mr(z(2.)).child(
@@ -482,10 +568,7 @@ impl ChangesPanel {
                 )
             })
             .child(head)
-            .children(self.open_file_button(src, i, &group, p, cx))
-            .when_some(change.filter(can_discard), |d, c| {
-                d.child(self.discard_button(&c, &group, i, p, cx))
-            })
+            .child(row_tools(tools))
     }
 
     /// `.df-x`: discard (or delete a new file), shown when the card is hovered.
@@ -508,17 +591,16 @@ impl ChangesPanel {
         div()
             .id(SharedString::from(format!("df-x-{}-{i}", group)))
             .a11y_button(label)
-            .mr(z(4.))
             .size(z(24.))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(z(8.))
+            .rounded(crate::tokens::r1())
             .cursor_pointer()
             .opacity(0.)
             .group_hover(group.clone(), |s| s.opacity(1.))
-            .hover(move |s| s.bg(fill2))
+            .child(crate::motion::glow(None, fill2, crate::tokens::r1()))
             .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
             .child(ui::icon(icon, true, p.mu))
             .on_click(cx.listener(move |this, _, _, cx| this.ask_discard(&path, cx)))
@@ -538,13 +620,19 @@ impl ChangesPanel {
         let on = !self.left_out.contains(&c.path);
         let group = SharedString::from(format!("dl-{kind:?}-{i}"));
         let path = c.path.clone();
-        div()
-            .group(group.clone())
-            .min_h(z(28.))
-            .pr(z(4.))
-            .flex()
-            .items_center()
-            .min_w(px(0.))
+        let tools: Vec<AnyElement> = self
+            .plain_open_button(&c, &group, p, cx)
+            .into_iter()
+            .chain((editable && can_discard(&c)).then(|| self.discard_button(&c, &group, i, p, cx)))
+            .collect();
+        let whole = c.path.trim_end_matches('/');
+        let (dir, name) = whole.rsplit_once('/').unwrap_or(("", whole));
+        let letter = if c.status == "?" {
+            "U"
+        } else {
+            c.status.as_str()
+        };
+        file_row(&group, p)
             .when(editable, |d| {
                 d.child(
                     div().ml(z(8.)).mr(z(2.)).child(
@@ -564,17 +652,23 @@ impl ChangesPanel {
                 div()
                     .flex_1()
                     .min_w(px(0.))
-                    .pl(z(6.))
-                    .truncate()
-                    .font_family(crate::fonts::MONO)
-                    .text_size(z(11.5))
-                    .text_color(p.mu)
-                    .child(c.path.clone()),
+                    // Under the names of the files with a diff, past their chevron.
+                    .pl(z(22.))
+                    .pr(z(8.))
+                    .flex()
+                    .items_center()
+                    .gap(z(8.))
+                    .child(name_and_dir(name.to_string(), dir.to_string(), p))
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(!tools.is_empty(), |d| {
+                                d.group_hover(group.clone(), |s| s.opacity(0.))
+                            })
+                            .child(letter_mark(letter, p)),
+                    ),
             )
-            .children(self.plain_open_button(&c, &group, p, cx))
-            .when(editable && can_discard(&c), |d| {
-                d.child(self.discard_button(&c, &group, i, p, cx))
-            })
+            .child(row_tools(tools))
     }
 
     /// `.dp-ask.df-ask`: names the file before its changes go; a refusal stays to be read.
@@ -628,7 +722,7 @@ impl ChangesPanel {
                 div()
                     .flex_1()
                     .min_w(px(0.))
-                    .text_size(z(12.5))
+                    .text_size(z(13.))
                     .text_color(if err { p.err } else { p.tx })
                     .child(text),
             )
@@ -651,7 +745,7 @@ impl ChangesPanel {
 fn line_no(n: Option<u32>, digits: usize, extra: f32, p: &Pal) -> Div {
     div()
         .flex_none()
-        .w(z(digits as f32 * CH + extra))
+        .w(z(digits as f32 * ch() + extra))
         .pr(z(8.))
         .text_right()
         .text_color(p.fa)
@@ -662,10 +756,10 @@ fn code_line() -> Div {
     div()
         .w_full()
         .flex()
-        .min_h(z(LINE))
-        .font_family(crate::fonts::MONO)
-        .text_size(z(CODE))
-        .line_height(z(LINE))
+        .min_h(z(line()))
+        .font_family(crate::fonts::mono())
+        .text_size(z(code()))
+        .line_height(z(line()))
 }
 
 /// A header or `\ No newline` line, full width and unwrapped; `shift`: how far the unified
@@ -675,7 +769,7 @@ fn full_line(kind: DiffLineKind, text: &str, shift: f32, p: &Pal) -> AnyElement 
         .pl(z(10.))
         .pr(z(12.))
         .ml(px(-shift))
-        .when(kind == DiffLineKind::Hunk, |d| d.pt(z(4.)).text_color(p.cy))
+        .when(kind == DiffLineKind::Hunk, |d| d.pt(z(4.)).text_color(p.fa))
         .when(kind != DiffLineKind::Hunk, |d| d.text_color(p.fa))
         .child(
             div()

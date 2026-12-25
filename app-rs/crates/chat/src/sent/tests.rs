@@ -85,7 +85,6 @@ fn a_message_without_markdown_is_plain_text() {
         "#hash #tag",
         "cargo build \\\n  --release",
         "*.log here\nand src/* there",
-        "@src/a.ts and @docs/b_c_d.md",
     ] {
         assert_eq!(sent_markdown(s), None, "{s}");
     }
@@ -571,4 +570,17 @@ fn typed_text_is_no_tint() {
 #[test]
 fn what_the_parser_cannot_take_is_plain_text() {
     assert_eq!(sent_markdown("**a**\n1. ```\n-"), None);
+}
+
+#[test]
+fn a_chip_stays_in_its_line() {
+    // Drawn apart, a text of two lines took the whole width and its chip stood far off.
+    let sent = sent_markdown("fix it\nfor @wraithgrid/ now").expect("chips");
+    assert_eq!(sent.plain, "fix it\nfor @wraithgrid/ now\n");
+    assert_eq!(sent.markdown.matches(MENTION_TINT).count(), 1);
+    assert!(!sent.wide);
+    let sent = sent_markdown("/review the *.rs files").expect("a command");
+    assert_eq!(sent.plain, "/review the *.rs files\n");
+    assert_eq!(sent.markdown.matches(COMMAND_TINT).count(), 1);
+    assert_eq!(sent_markdown("no chip, no *.rs format"), None);
 }

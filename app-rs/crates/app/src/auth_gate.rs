@@ -3,6 +3,7 @@
 //! create an account → confirm the email (six boxes, sent by themselves); forgot password →
 //! email → code → new password. Google / GitHub open the browser; the rest happens here.
 
+use crate::tokens::cpx;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -678,15 +679,15 @@ impl AuthGate {
                 .role(Role::TextInput)
                 .aria_label(format!("Digit {} of {OTP_LENGTH}", i + 1))
                 .flex_1()
-                .max_w(px(54.))
-                .h(px(56.))
+                .max_w(cpx(54.))
+                .h(cpx(56.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(10.))
+                .rounded(crate::tokens::r3())
                 .border_1()
                 .font_family(mono.clone())
-                .text_size(px(24.))
+                .text_size(cpx(24.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.foreground)
                 .map(|d| {
@@ -705,7 +706,7 @@ impl AuthGate {
                         color: accent.opacity(0.28),
                         offset: point(px(0.), px(0.)),
                         blur_radius: px(0.),
-                        spread_radius: px(3.),
+                        spread_radius: cpx(3.),
                         inset: false,
                     }])
                 })
@@ -731,7 +732,7 @@ impl AuthGate {
             .w_full()
             .flex()
             .justify_between()
-            .gap(px(8.))
+            .gap(cpx(8.))
             .when(busy, |d| d.opacity(0.6))
             .children(cells);
         if self.code_bad && self.refused > 0 {
@@ -758,23 +759,33 @@ impl Render for AuthGate {
             div()
                 .id(id)
                 .w_full()
-                .h(px(38.))
+                .h(cpx(36.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_lg()
-                .text_size(px(13.5))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .a11y_button(label.clone())
                 .when(solid, |d| {
                     d.bg(theme.primary)
                         .text_color(theme.primary_foreground)
-                        .when(!busy, |d| d.hover(|d| d.bg(theme.primary_hover)))
+                        .when(!busy, |d| {
+                            d.child(crate::motion::glow(
+                                None,
+                                theme.primary_hover,
+                                crate::tokens::r2(),
+                            ))
+                        })
                 })
                 .when(!solid, |d| {
-                    d.border_1()
-                        .border_color(theme.border)
-                        .when(!busy, |d| d.hover(|d| d.bg(theme.secondary)))
+                    d.border_1().border_color(theme.border).when(!busy, |d| {
+                        d.child(crate::motion::glow(
+                            None,
+                            theme.secondary,
+                            crate::tokens::r2(),
+                        ))
+                    })
                 })
                 .when(busy, |d| d.opacity(0.6))
                 .when(!busy, |d| d.cursor_pointer())
@@ -784,7 +795,7 @@ impl Render for AuthGate {
             div()
                 .id(id)
                 .a11y_button(text.clone())
-                .text_size(px(12.5))
+                .text_size(cpx(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if enabled {
                     link_color
@@ -798,13 +809,13 @@ impl Render for AuthGate {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
+                .gap(cpx(6.))
                 .child(
                     div()
                         .flex()
                         .justify_between()
                         .items_center()
-                        .text_size(px(12.5))
+                        .text_size(cpx(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .child(label)
                         .children(aside),
@@ -813,7 +824,7 @@ impl Render for AuthGate {
         };
         let help = |text: String| {
             div()
-                .text_size(px(12.))
+                .text_size(cpx(12.))
                 .text_color(theme.muted_foreground)
                 .child(text)
         };
@@ -885,7 +896,9 @@ impl Render for AuthGate {
                 field(
                     "Name",
                     None,
-                    Input::new(&self.name).h(px(38.)).into_any_element(),
+                    crate::page::soft(Input::new(&self.name), cx)
+                        .h(cpx(36.))
+                        .into_any_element(),
                 )
                 .into_any_element(),
             );
@@ -895,7 +908,9 @@ impl Render for AuthGate {
                 field(
                     "Email",
                     None,
-                    Input::new(&self.email).h(px(38.)).into_any_element(),
+                    crate::page::soft(Input::new(&self.email), cx)
+                        .h(cpx(36.))
+                        .into_any_element(),
                 )
                 .into_any_element(),
             );
@@ -914,8 +929,8 @@ impl Render for AuthGate {
                     .flex()
                     .flex_wrap()
                     .items_baseline()
-                    .gap(px(4.))
-                    .child(help("Didn't get it? Check spam, or".into()).text_size(px(12.5)))
+                    .gap(cpx(4.))
+                    .child(help("Didn't get it? Check spam, or".into()).text_size(cpx(13.)))
                     .child(link("auth-resend", label, can).when(can, |d| {
                         d.on_click(cx.listener(|this, _, window, cx| this.resend(window, cx)))
                     }))
@@ -932,7 +947,9 @@ impl Render for AuthGate {
                 field(
                     "Password",
                     Some(forgot),
-                    Input::new(&self.password).h(px(38.)).into_any_element(),
+                    crate::page::soft(Input::new(&self.password), cx)
+                        .h(cpx(36.))
+                        .into_any_element(),
                 )
                 .into_any_element(),
             );
@@ -950,8 +967,8 @@ impl Render for AuthGate {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(6.))
-                        .child(Input::new(&self.password).h(px(38.)))
+                        .gap(cpx(6.))
+                        .child(crate::page::soft(Input::new(&self.password), cx).h(cpx(36.)))
                         .child(help(format!("At least {MIN_PASSWORD} characters.")))
                         .into_any_element(),
                 )
@@ -961,7 +978,9 @@ impl Render for AuthGate {
                 field(
                     "Confirm password",
                     None,
-                    Input::new(&self.confirm).h(px(38.)).into_any_element(),
+                    crate::page::soft(Input::new(&self.confirm), cx)
+                        .h(cpx(36.))
+                        .into_any_element(),
                 )
                 .into_any_element(),
             );
@@ -971,10 +990,10 @@ impl Render for AuthGate {
                 .id(id)
                 .role(if err { Role::Alert } else { Role::Status })
                 .aria_label(text.clone())
-                .px(px(10.))
-                .py(px(8.))
-                .rounded(px(7.))
-                .text_size(px(12.5))
+                .px(cpx(10.))
+                .py(cpx(8.))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(13.))
                 .when(err, |d| {
                     d.text_color(theme.danger).bg(theme.danger.opacity(0.12))
                 })
@@ -1001,12 +1020,12 @@ impl Render for AuthGate {
         );
         let foot = |lead: &'static str, id: &'static str, text: &'static str, to: Screen| {
             div()
-                .mt(px(4.))
+                .mt(cpx(4.))
                 .flex()
                 .gap_1()
                 .justify_center()
                 .items_baseline()
-                .text_size(px(12.5))
+                .text_size(cpx(13.))
                 .text_color(theme.muted_foreground)
                 .child(lead)
                 .child(link(id, text.into(), true).on_click(
@@ -1022,11 +1041,11 @@ impl Render for AuthGate {
             if !providers.is_empty() {
                 body.push(
                     div()
-                        .my(px(4.))
+                        .my(cpx(4.))
                         .flex()
                         .items_center()
-                        .gap(px(10.))
-                        .text_size(px(12.))
+                        .gap(cpx(10.))
+                        .text_size(cpx(12.))
                         .text_color(theme.muted_foreground)
                         .child(div().flex_1().h(px(1.)).bg(theme.border))
                         .child("or")
@@ -1086,34 +1105,35 @@ impl AuthGate {
         let line = theme.muted_foreground;
         let square = |filled: bool| {
             div()
-                .size(px(7.))
-                .rounded(px(2.))
+                .size(cpx(7.))
+                .rounded(cpx(2.))
                 .when(filled, |d| d.bg(accent))
                 .when(!filled, |d| d.border(px(1.5)).border_color(line))
         };
         // The logo: one filled square, three outlined (`Logo`).
         let logo = div()
-            .size(px(18.))
+            .size(cpx(18.))
             .p(px(1.))
             .flex()
             .flex_wrap()
-            .gap(px(2.))
+            .gap(cpx(2.))
             .child(square(true))
             .child(square(false))
             .child(square(false))
             .child(square(false));
         div()
-            .w(px(380.))
+            .w(cpx(380.))
+            .max_w(relative(0.94))
             .flex()
             .flex_col()
-            .gap(px(12.))
+            .gap(cpx(12.))
             .child(
                 div()
-                    .mb(px(12.))
+                    .mb(cpx(12.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .text_size(px(14.))
+                    .gap(cpx(8.))
+                    .text_size(cpx(14.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(logo)
                     .child("Wraithgrid"),
@@ -1124,15 +1144,20 @@ impl AuthGate {
                         .id("auth-back")
                         .a11y_button("Back")
                         .self_start()
-                        .ml(px(-6.))
-                        .mt(px(-4.))
-                        .px(px(6.))
-                        .py(px(4.))
-                        .rounded(px(6.))
-                        .text_size(px(12.5))
+                        .ml(cpx(-6.))
+                        .mt(cpx(-4.))
+                        .px(cpx(6.))
+                        .py(cpx(4.))
+                        .rounded(crate::tokens::r2())
+                        .text_size(cpx(13.))
                         .text_color(theme.muted_foreground)
                         .cursor_pointer()
-                        .hover(|d| d.text_color(theme.foreground).bg(theme.secondary))
+                        .child(crate::motion::glow(
+                            None,
+                            theme.secondary,
+                            crate::tokens::r2(),
+                        ))
+                        .hover(|d| d.text_color(theme.foreground))
                         .child("← Back")
                         .on_click(cx.listener(|this, _, window, cx| {
                             if let Some(to) = this.screen.back() {
@@ -1144,8 +1169,8 @@ impl AuthGate {
             .when_some(step, |d, n| {
                 d.child(
                     div()
-                        .mb(px(-6.))
-                        .text_size(px(12.))
+                        .mb(cpx(-6.))
+                        .text_size(cpx(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.link)
                         .child(format!("Step {n} of 3")),
@@ -1155,20 +1180,20 @@ impl AuthGate {
                 div()
                     .id("auth-title")
                     .role(Role::Heading)
-                    .text_size(px(22.))
+                    .text_size(cpx(20.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
             .child(
                 div()
-                    .mt(px(-4.))
-                    .mb(px(8.))
-                    .text_size(px(13.5))
-                    .line_height(px(20.))
+                    .mt(cpx(-4.))
+                    .mb(cpx(8.))
+                    .text_size(cpx(13.))
+                    .line_height(cpx(20.))
                     .text_color(theme.muted_foreground)
                     .child(sub),
             )
-            .child(div().flex().flex_col().gap(px(12.)).children(body))
+            .child(div().flex().flex_col().gap(cpx(12.)).children(body))
             .into_any_element()
     }
 
@@ -1189,9 +1214,9 @@ impl AuthGate {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .pt(px(24.))
-                    .px(px(20.))
-                    .pb(px(64.))
+                    .pt(cpx(24.))
+                    .px(cpx(20.))
+                    .pb(cpx(64.))
                     .child(card),
             )
     }

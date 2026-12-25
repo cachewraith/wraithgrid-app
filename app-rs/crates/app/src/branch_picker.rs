@@ -4,6 +4,7 @@
 //! on its own worktree instead (#162); `Open` mode only does that. Git runs here, off the UI
 //! thread, so its error stays in the picker; the window opens the pane.
 
+use crate::tokens::cpx;
 use std::path::PathBuf;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -270,9 +271,9 @@ impl Render for BranchPicker {
         // `.bp-note`: 4px 8px, 11.5px, wrapping.
         let note = |text: String| {
             div()
-                .px(px(8.))
-                .py(px(4.))
-                .text_size(px(11.5))
+                .px(cpx(8.))
+                .py(cpx(4.))
+                .text_size(cpx(12.))
                 .text_color(theme.muted_foreground)
                 .child(text)
         };
@@ -285,32 +286,32 @@ impl Render for BranchPicker {
                 .role(Role::ListItem)
                 .aria_label(o.name.clone())
                 // `.cm-it.bp-it`: 34px, 4 12 4 10, 7px corners, 10px gap.
-                .min_h(px(34.))
-                .pl(px(10.))
-                .pr(px(12.))
-                .py(px(4.))
-                .rounded(px(7.))
+                .min_h(cpx(34.))
+                .pl(cpx(10.))
+                .pr(cpx(12.))
+                .py(cpx(4.))
+                .rounded(crate::tokens::r2())
                 .flex()
                 .items_center()
-                .gap(px(10.))
-                .text_size(px(13.5))
+                .gap(cpx(10.))
+                .text_size(cpx(13.))
                 .cursor_pointer()
                 .when(i == self.selected, |d| d.bg(theme.muted))
-                .hover(move |d| d.bg(fill2))
+                .child(crate::motion::glow(None, fill2, crate::tokens::r2()))
                 .child(
                     div()
-                        .w(px(16.))
+                        .w(cpx(16.))
                         .flex_none()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .children(crate::icons::react(
+                        .children(crate::icons::named(
                             if o.kind == Kind::Create {
                                 "Plus"
                             } else {
                                 "Branch"
                             },
-                            px(14.),
+                            cpx(14.),
                             theme.muted_foreground,
                         )),
                 )
@@ -319,7 +320,7 @@ impl Render for BranchPicker {
                         .flex_1()
                         .min_w(px(0.))
                         .truncate()
-                        .text_size(px(12.))
+                        .text_size(cpx(12.))
                         .child(if o.kind == Kind::Create {
                             format!(
                                 "{} {}",
@@ -333,7 +334,7 @@ impl Render for BranchPicker {
                 .child(
                     div()
                         .flex_none()
-                        .text_size(px(11.))
+                        .text_size(cpx(12.))
                         .text_color(theme.muted_foreground)
                         .child(o.sub.clone()),
                 )
@@ -381,12 +382,12 @@ impl Render for BranchPicker {
         };
         // `.cm.bp`: the menu card, 360px, 4px between its parts.
         div()
-            .w(px(360.))
-            .p(px(6.))
+            .w(cpx(360.))
+            .p(cpx(6.))
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .rounded(px(12.))
+            .gap(cpx(4.))
+            .rounded(crate::tokens::r3())
             .bg(theme.popover)
             .shadow(crate::page::pop_shadow(cx))
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
@@ -410,15 +411,15 @@ impl Render for BranchPicker {
             }))
             .child(
                 div()
-                    .mx(px(2.))
-                    .mt(px(2.))
-                    .mb(px(4.))
+                    .mx(cpx(2.))
+                    .mt(cpx(2.))
+                    .mb(cpx(4.))
                     .child(crate::page::field(&self.query, false, false, cx)),
             )
             .child(
                 div()
                     .id("branch-list")
-                    .max_h(px(300.))
+                    .max_h(cpx(300.))
                     .flex()
                     .flex_col()
                     .overflow_y_scroll()
@@ -437,18 +438,18 @@ impl Render for BranchPicker {
                 d.child(
                     // `.bp-ask`: a bordered note on `--bg2`, 12px.
                     div()
-                        .mx(px(4.))
-                        .mt(px(4.))
-                        .mb(px(2.))
-                        .p(px(8.))
+                        .mx(cpx(4.))
+                        .mt(cpx(4.))
+                        .mb(cpx(2.))
+                        .p(cpx(8.))
                         .flex()
                         .flex_col()
-                        .gap(px(8.))
-                        .rounded(px(8.))
+                        .gap(cpx(8.))
+                        .rounded(crate::tokens::r2())
                         .border_1()
                         .border_color(theme.input)
                         .bg(theme.background)
-                        .text_size(px(12.))
+                        .text_size(cpx(12.))
                         .child(format!(
                             "{sharing} other pane{s} {uses} this folder. Switching to {} moves {them} too.",
                             c.name
@@ -457,7 +458,7 @@ impl Render for BranchPicker {
                             div()
                                 .flex()
                                 .justify_end()
-                                .gap(px(6.))
+                                .gap(cpx(6.))
                                 .child(
                                     button("branch-all", format!("Switch all {}", sharing + 1), false)
                                         .on_click(cx.listener(move |this, _, _, cx| {

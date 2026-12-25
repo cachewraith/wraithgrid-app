@@ -5,6 +5,7 @@
 //! code shown on both screens). Everything a browser says is end-to-end encrypted
 //! (`wraithgrid-relay`); the server only routes it.
 
+use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -1343,16 +1344,17 @@ impl Shell {
             div()
                 .id(id)
                 .a11y_button(label)
-                .h(px(30.))
-                .px(px(14.))
+                .h(cpx(30.))
+                .px(cpx(14.))
                 .flex()
                 .items_center()
-                .rounded(px(7.))
-                .text_size(px(13.))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(13.))
                 .bg(bg)
                 .text_color(text)
                 .cursor_pointer()
-                .hover(move |d| d.bg(hover).text_color(text))
+                .child(crate::motion::glow(None, hover, crate::tokens::r2()))
+                .hover(|d| d.text_color(text))
                 .child(label)
         };
         let card = div()
@@ -1360,29 +1362,30 @@ impl Shell {
             .role(gpui_kit::Role::AlertDialog)
             .aria_label("Allow a browser to use this computer?")
             .occlude()
-            .w(px(440.))
-            .p(px(20.))
+            .w(cpx(440.))
+            .max_w(relative(0.94))
+            .p(cpx(20.))
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .rounded(px(12.))
+            .gap(cpx(12.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(fg.opacity(0.1))
             .bg(theme.popover)
             .shadow_lg()
             .child(
                 div()
-                    .text_size(px(15.))
+                    .text_size(cpx(16.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Allow a browser to use this computer?"),
             )
-            .child(div().text_size(px(13.)).line_height(relative(1.5)).child(format!(
+            .child(div().text_size(cpx(13.)).line_height(relative(1.5)).child(format!(
                 "{}, signed in to your Wraithgrid account, asks to work on this computer's projects: read and send chats, start chats and clone repositories.",
                 r.name
             )))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(cpx(13.))
                     .text_color(theme.muted_foreground)
                     .child("Allow only if the browser shows this same code:"),
             )
@@ -1390,8 +1393,8 @@ impl Shell {
                 div()
                     .id("web-request-code")
                     .aria_label(format!("Code {}", r.code))
-                    .font_family(crate::fonts::MONO)
-                    .text_size(px(26.))
+                    .font_family(crate::fonts::mono())
+                    .text_size(cpx(26.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(r.code.clone()),
             )
@@ -1406,7 +1409,7 @@ impl Shell {
                 div()
                     .flex()
                     .justify_end()
-                    .gap(px(8.))
+                    .gap(cpx(8.))
                     .child(button("web-deny", "Deny", false).on_click(cx.listener(
                         |this, _, _, cx| this.web_action(WebAction::Answer(false), cx),
                     )))
@@ -1423,7 +1426,7 @@ impl Shell {
                     .flex()
                     .justify_center()
                     .items_start()
-                    .pt(px(96.))
+                    .pt(cpx(96.))
                     .occlude()
                     .child(card),
                 "web-request-in",

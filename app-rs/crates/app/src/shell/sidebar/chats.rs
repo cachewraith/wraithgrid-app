@@ -5,15 +5,16 @@
 //! Compact one short line with a dot and a word only while the chat does something. A state is
 //! always a word or an icon beside its color. The rules are `crate::chat_places`.
 
+use crate::tokens::cpx;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use super::*;
 use crate::chat_places::{
-    card_dim, card_line2, card_state_word, chat_place, due_snoozes, group_chats, hover_buttons,
+    card_line2, card_state_word, chat_place, due_snoozes, group_chats, hover_buttons,
     is_hidden_flagged, is_wake_change, is_working_status, iso_ms, order_chats, row_state,
-    snooze_choices, snoozed_until, wake_label, ChatPlace, RowIcon, RowState, RowTone, SidebarStyle,
-    CARD_CHANGES_W, CARD_STATE_WORD_W, DEFAULT_SNOOZE_PRESETS,
+    snooze_choices, snoozed_until, wake_label, ChatPlace, RowIcon, RowState, RowTone, CARD_PR_W,
+    DEFAULT_SNOOZE_PRESETS,
 };
 use wraithgrid_core::config::Workspace;
 
@@ -79,6 +80,16 @@ enum ChatAct {
 }
 
 impl Shell {
+    /// How an exited terminal ended ("Exited with code 0."): a clean exit is "Stopped".
+    pub(in crate::shell) fn exit_code(&self, pane: &str, cx: &App) -> Option<i64> {
+        let ended = self.terminals.get(pane)?.read(cx).ended()?;
+        let code = ended
+            .strip_prefix("Exited with code ")
+            .and_then(|r| r.split([' ', '.']).next())
+            .and_then(|c| c.parse::<i64>().ok());
+        Some(code.unwrap_or(1))
+    }
+
     fn find_pane(&self, id: &str) -> Option<&Pane> {
         self.config()
             .workspaces
@@ -306,7 +317,7 @@ impl Shell {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             let _ = this.update(cx, |this, cx| {
                 let (what, id) = demo.split_once(':').unwrap_or(("", ""));
-                let at = point(px(150.), px(330.));
+                let at = point(cpx(150.), cpx(330.));
                 match what {
                     "menu" => this.open_chat_menu(id.into(), at, false, ChatPlace::Main, cx),
                     "snooze" => this.open_chat_menu(id.into(), at, true, ChatPlace::Main, cx),
@@ -370,10 +381,6 @@ impl Shell {
         }
     }
 
-    fn sidebar_style(&self) -> SidebarStyle {
-        SidebarStyle::of(&self.config().settings.prefs)
-    }
-
     /// When a chat last worked (this session), else its saved last turn.
     pub(in crate::shell) fn chat_active_at(&self, p: &Pane) -> Option<i64> {
         self.sidebar
@@ -386,15 +393,12 @@ impl Shell {
     /// `.sec-hd` above the projects: "Pinned", "Working (2)".
     fn places_heading(&self, label: String, color: Hsla) -> Div {
         div()
-            .h(z(26.))
-            .mb(px(1.))
+            .h(z(28.))
             .flex()
             .items_center()
             .pl(z(8.))
             .pr(z(4.))
-            // `.sec-hd`: 12px, 500, faint (muted in the lane layout).
-            .text_size(z(12.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(z(crate::tokens::TEXT_META))
             .text_color(color)
             .child(label)
     }
@@ -417,15 +421,8 @@ impl Shell {
                 pane.pinned && chat_place(pane, self.pane_status(&pane.id), now) == ChatPlace::Main
             })
             .collect();
-        let section = |rows: Vec<AnyElement>| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(1.))
-                .mt(px(1.))
-                .mb(z(10.))
-                .children(rows)
-        };
+        let section =
+            |rows: Vec<AnyElement>| div().flex().flex_col().gap(z(2.)).mb(z(10.)).children(rows);
         if !pins.is_empty() {
             let rows = pins
                 .iter()
@@ -461,49 +458,46 @@ impl Shell {
     pub(super) fn project_chat_list(&mut self, w: &Workspace, cx: &mut Context<Self>) -> Div {
         let p = pal(cx);
         let now = wraithgrid_usage::now_ms();
-        let style = self.sidebar_style();
+        let row_h = crate::tokens::ROW * crate::theme::density(cx);
+        let r2 = crate::tokens::radius(crate::tokens::R2);
         let order =
             wraithgrid_core::prefs::text(&self.config().settings.prefs, "chatOrder").to_string();
         let sorted = order_chats(&w.panes, &order, |pane| self.chat_active_at(pane));
         let groups = group_chats(&sorted, |id| self.pane_status(id), now);
-        let mut rows: Vec<AnyElement> = groups
+        let mut rows: Vec<(AnyElement, f32)> = groups
             .main
             .iter()
-            .map(|pane| self.chat_row(pane, w, false, ChatPlace::Main, cx))
+            .map(|pane| {
+                let card = self.chat_row(pane, w, false, ChatPlace::Main, cx);
+                (card, cards::CARD_Y)
+            })
             .collect();
         if sorted.is_empty() {
             let ws = w.id.clone();
-            rows.push(
+            rows.push((
                 div()
                     .id(SharedString::from(format!("side-new-{}", w.id)))
                     .tab_ring(p.acct)
                     .a11y_button(format!("New chat in {}", w.name))
-                    .h(z(if style == SidebarStyle::Compact {
-                        26.
-                    } else {
-                        32.
-                    }))
-                    .pl(z(if style == SidebarStyle::Cards {
-                        6.
-                    } else {
-                        50.
-                    }))
-                    .pr(z(10.))
+                    .h(z(row_h))
+                    .pl(z(8.))
+                    .pr(z(8.))
                     .flex()
                     .items_center()
-                    .gap(z(9.))
-                    .rounded(z(7.))
-                    .text_size(z(13.5))
+                    .gap(z(8.))
+                    .rounded(r2)
                     .text_color(p.fa)
                     .cursor_pointer()
-                    .hover(|s| s.bg(p.tx.opacity(0.055)).text_color(p.tx))
-                    .child(glyph(Glyph::Plus, 14., p.fa, p.side))
+                    .child(crate::motion::glow(None, p.tx.opacity(0.055), r2))
+                    .hover(|d| d.text_color(p.tx))
+                    .child(icon_slot(glyph(Glyph::Plus, 14., p.fa, p.side)))
                     .child(div().flex_1().child("New chat"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.side_new_chat(ws.clone(), window, cx)
                     }))
                     .into_any_element(),
-            );
+                cards::ROW_Y * crate::theme::density(cx),
+            ));
         }
         for (label, list, place) in [
             ("Snoozed", &groups.snoozed, ChatPlace::Snoozed),
@@ -515,36 +509,25 @@ impl Shell {
             let key = format!("{}:{}", w.id, label);
             let open = self.sidebar.places.open_groups.contains(&key);
             let tip = format!("{label} chats in {}", w.name);
-            rows.push(
+            rows.push((
                 div()
                     .id(SharedString::from(format!("side-grp-{key}")))
                     .tab_ring(p.acct)
                     .a11y_toggle(format!("{label} ({})", list.len()), open)
-                    .h(z(if style == SidebarStyle::Compact {
-                        26.
-                    } else {
-                        30.
-                    }))
-                    .pl(z(match style {
-                        SidebarStyle::Cards => 6.,
-                        SidebarStyle::Compact => 24.,
-                        SidebarStyle::List => 50.,
-                    }))
-                    .pr(z(10.))
+                    .h(z(row_h))
+                    .pl(z(8.))
+                    .pr(z(8.))
                     .flex()
                     .items_center()
-                    .gap(z(if style == SidebarStyle::Cards {
-                        10.
-                    } else {
-                        6.
-                    }))
-                    .rounded(z(7.))
+                    .gap(z(8.))
+                    .rounded(r2)
                     .text_size(z(12.))
                     .text_color(p.fa)
                     .cursor_pointer()
-                    .hover(|s| s.bg(p.tx.opacity(0.055)).text_color(p.tx))
+                    .child(crate::motion::glow(None, p.tx.opacity(0.055), r2))
+                    .hover(|d| d.text_color(p.tx))
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-                    .child(glyph(
+                    .child(icon_slot(glyph(
                         if open {
                             Glyph::ChevronDown
                         } else {
@@ -553,7 +536,7 @@ impl Shell {
                         12.,
                         p.fa,
                         p.side,
-                    ))
+                    )))
                     .child(div().flex_1().child(format!("{label} ({})", list.len())))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let g = &mut this.sidebar.places.open_groups;
@@ -563,31 +546,21 @@ impl Shell {
                         cx.notify();
                     }))
                     .into_any_element(),
-            );
+                cards::ROW_Y * crate::theme::density(cx),
+            ));
             if open {
                 for pane in list {
-                    rows.push(self.chat_row(pane, w, false, place, cx));
+                    rows.push((self.chat_row(pane, w, false, place, cx), cards::CARD_Y));
                 }
             }
         }
-        // Cards hang on a tree line: each row draws its stretch of it, so nothing between.
-        let cards = style == SidebarStyle::Cards;
-        if cards {
-            let last = rows.len().saturating_sub(1);
-            rows = rows
-                .into_iter()
-                .enumerate()
-                .map(|(i, row)| cards::tree_row(row, i == last, &p))
-                .collect();
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(if cards { 0. } else { 1. }))
-            .mt(px(if cards { 0. } else { 1. }))
-            .when(cards, |d| d.pb(z(10.)))
-            .when(!cards, |d| d.mb(z(3.)))
-            .children(rows)
+        // More room after a project's cards than between them: the groups read as groups.
+        let last = rows.len().saturating_sub(1);
+        let rows = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, (row, y))| cards::tree_row(row, y, i == last, &p));
+        div().flex().flex_col().pb(z(8.)).children(rows)
     }
 
     /// A state word in its color with its icon (working: the sweeping word); never color
@@ -597,17 +570,18 @@ impl Shell {
         if st.tone == RowTone::Working {
             return working_word(base, st.word, id, p);
         }
-        let color = match st.tone {
-            RowTone::Warn => p.warn,
-            RowTone::Done => p.ok,
-            _ => p.err,
-        };
         let g = match st.icon {
             Some(RowIcon::Approve) => Some(Glyph::Shield),
             Some(RowIcon::Login) => Some(Glyph::Login),
             Some(RowIcon::Done) => Some(Glyph::Check),
             Some(RowIcon::Failed) => Some(Glyph::Error),
             None => None,
+        };
+        // The loud ones are a label; the word alone says "Needs you".
+        let color = match st.tone {
+            RowTone::Warn => return cards::pill(st.word, None, p.warn, p).into_any_element(),
+            RowTone::Bad => return cards::pill(st.word, g, p.err, p).into_any_element(),
+            _ => p.ok,
         };
         base.flex()
             .items_center()
@@ -631,10 +605,7 @@ impl Shell {
     ) -> AnyElement {
         let p = pal(cx);
         let now = wraithgrid_usage::now_ms();
-        let style = self.sidebar_style();
-        // The lane layout (`lane.css`): list rows at 13px, fills 8% / 11%.
-        let lane = self.side_lane(cx);
-        let (hover_a, on_a) = row_fills(lane);
+        let (fill_hover, fill_on) = cards::fills(&p);
         // From the keyboard (#231): the row and its buttons are Tab stops; focus anywhere in
         // the row shows the buttons, Shift+F10 or the Menu key opens its menu under it.
         // A chat also listed in Pinned or Working has a row in each, with its own focus.
@@ -653,12 +624,12 @@ impl Shell {
         let focus_in = self.sidebar.focus_row.as_ref() == Some(&focus_key);
         let row_bounds = self.sidebar.row_bounds.clone();
         let bounds_key = format!("chat:{focus_key}");
+        let (tip_bounds, tip_key) = (row_bounds.clone(), bounds_key.clone());
         let c = self.config();
         let account = pane.account_id.as_deref().and_then(|a| c.account(a));
         let status = self.pane_status(&pane.id);
         // Cards say "Failed" for a chat whose CLI ended with an error, as for a terminal (#266).
-        let crashed = style == SidebarStyle::Cards
-            && status == Some("idle")
+        let crashed = status == Some("idle")
             && (self.chats.get(&pane.id)).is_some_and(|c| c.read(cx).crashed());
         let status = if crashed { Some("exited") } else { status };
         // An open menu isn't covered by the tooltip of the row under it.
@@ -670,16 +641,7 @@ impl Shell {
         let branch = git.as_ref().and_then(|g| g.branch.clone());
         let changed = git.map_or(0, |g| g.changed);
         // How an exited terminal ended ("Exited with code 0."): a clean exit is "Stopped".
-        let exit = self
-            .terminals
-            .get(&pane.id)
-            .and_then(|t| t.read(cx).ended())
-            .map(|e| {
-                e.strip_prefix("Exited with code ")
-                    .and_then(|r| r.split([' ', '.']).next())
-                    .and_then(|c| c.parse::<i64>().ok())
-                    .unwrap_or(1)
-            });
+        let exit = self.exit_code(&pane.id, cx);
         let until = (place == ChatPlace::Snoozed)
             .then(|| snoozed_until(pane))
             .flatten();
@@ -702,18 +664,13 @@ impl Shell {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
-        // Working or in the background, the logo pops and turns (`.side-chat.busy`).
-        let mark_size = if style == SidebarStyle::Cards {
-            12.
-        } else {
-            13.
-        };
-        // Cards: the logo ends line 2, and a chat without an account has none.
-        let logo = account.is_some();
+        // Grey at rest; working or in the background it has its colour, pops and turns
+        // (`.side-chat.busy`).
+        let mark_size = 12.;
         let mark = match account {
             Some(a) if busy => turning_logo(a.cli.as_str(), &a.name, mark_size, &p, cx),
-            Some(a) => provider_logo(a.cli.as_str(), &a.name, mark_size, &p),
-            None => glyph(Glyph::Monitor, 14., p.mu, p.side).into_any_element(),
+            Some(a) => quiet_logo(a.cli.as_str(), &a.name, mark_size, &p),
+            None => glyph(Glyph::Terminal, 13., p.fa, p.side).into_any_element(),
         };
         let group = SharedString::from(format!("sch-g-{}", pane.id));
         let menu_open = self
@@ -724,43 +681,29 @@ impl Shell {
             .is_some_and(|m| m.pane == pane.id);
         // The fill a selected row, or one with its menu open, keeps. The row's hover goes on
         // being tracked under it, or a pointer that left meanwhile would leave it lit after.
-        let held = (on || menu_open).then(|| p.tx.opacity(if on { on_a } else { hover_a }));
+        let held = (on || menu_open).then_some(if on { fill_on } else { fill_hover });
         let all = if place == ChatPlace::Main { 3 } else { 2 };
         let list_px = self
             .sidebar
             .drag_width
             .unwrap_or(c.settings.sidebar_width as f32)
+            // The list's own margin, the card's padding and border.
             - 16.
-            - if style == SidebarStyle::Cards && !pins {
-                cards::TREE_INDENT
-            } else {
-                0.
-            };
-        let state = match style {
-            SidebarStyle::List => None,
-            _ => row_state(status, exit),
-        };
-        let has_word = loud || busy;
-        let shown = hover_buttons(style, list_px, all, has_word);
+            - 20.
+            - if pins { 0. } else { cards::TREE_INDENT };
+        let state = row_state(status, exit);
+        let shown = hover_buttons(list_px, all);
+        let pr = crate::changes::known_pr(
+            &resolve_user_path(&pane.cwd, &home_dir()),
+            branch.as_deref(),
+        );
         let id = pane.id.clone();
         let word_id = format!("sch-working-{}", pane.id);
 
-        // ---- What the row says, per style ----
-        let small_text = |t: String| {
-            div()
-                .flex_none()
-                .text_size(z(11.5))
-                .text_color(p.fa)
-                .child(t)
-        };
         let row = div()
             .id(SharedString::from(format!("side-chat-{}", pane.id)))
             .a11y_toggle(title.clone(), on)
             .cursor_pointer()
-            .when(tips && style != SidebarStyle::Cards, |d| {
-                let tip = tip.clone();
-                d.tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-            })
             .on_click(cx.listener({
                 let (ws, id) = (w.id.clone(), pane.id.clone());
                 move |this, _, window, cx| this.reveal_chat(&ws, &id, window, cx)
@@ -790,8 +733,8 @@ impl Shell {
                     let at = rows
                         .borrow()
                         .get(&key)
-                        .map_or(point(px(40.), px(120.)), |b| {
-                            b.bottom_left() + point(px(12.), px(0.))
+                        .map_or(point(cpx(40.), cpx(120.)), |b| {
+                            b.bottom_left() + point(cpx(12.), px(0.))
                         });
                     this.open_chat_menu(id.clone(), at, false, place, cx);
                     cx.stop_propagation();
@@ -807,233 +750,98 @@ impl Shell {
                 .absolute()
                 .size_full(),
             );
-        let row = match style {
-            SidebarStyle::List => {
-                let right = if loud {
-                    let word = if status == Some("login") {
-                        "Sign in"
+        let row = {
+            let machine = w
+                .machine_id
+                .as_ref()
+                .and_then(|m| c.machines.iter().find(|x| &x.id == m))
+                .map(|m| m.name.clone());
+            // Without a branch the folder, unless a name beside it says the same; else whose
+            // account it runs on.
+            let folder = Some(folder_name(&pane.cwd))
+                .filter(|f| !cards::same_name(f, &title) && !cards::same_name(f, &w.name))
+                .or_else(|| account.map(|a| a.name.clone()));
+            let line2 = card_line2(
+                list_px,
+                machine.as_deref(),
+                project.as_deref(),
+                branch.as_deref(),
+                folder.as_deref(),
+                until.and(when.as_deref()),
+            );
+            // A wake time needs line 2's room from the pull request.
+            let snoozed = until.is_some();
+            let terminal = pane.view == wraithgrid_core::types::PaneView::Terminal;
+            // The row has no room for these at every width, the time at none.
+            let more = [
+                terminal.then(|| "terminal".to_string()),
+                machine.map(|m| format!("on {m}")),
+                (changed > 0).then(|| format!("{changed} changed")),
+                pr.map(|(n, st)| cards::pr_words(n, st)),
+                state.as_ref().map(|s| s.word.to_string()),
+                when.clone()
+                    .filter(|_| until.is_none())
+                    .map(|t| format!("active {}", cards::ago_words(&t))),
+            ];
+            let tip = more
+                .into_iter()
+                .flatten()
+                .fold(tip.clone(), |t, m| t + " \u{b7} " + &m);
+            let card = cards::Card {
+                title: title.clone(),
+                dim: place != ChatPlace::Main,
+                on,
+                time: when.clone().filter(|_| until.is_none()),
+                state: state.as_ref().map(|st| {
+                    if card_state_word(list_px, st) {
+                        self.state_word_el(st, word_id, &p)
                     } else {
-                        "Needs you"
-                    };
-                    Some(
-                        div()
-                            .flex_none()
-                            .text_size(z(12.))
-                            .text_color(p.warn)
-                            .child(word)
-                            .into_any_element(),
+                        cards::state_icon(st, &p)
+                    }
+                }),
+                line2,
+                pr: pr.filter(|_| !snoozed || list_px >= CARD_PR_W),
+                mark,
+                hover_pad: shown as f32 * (cards::ACT_SIZE + 1.),
+                group: group.clone(),
+                acts_shown: focus_in
+                    || menu_open
+                    || crate::motion::hovered(format!("side-row-{focus_key}")),
+            };
+            cards::card_row(row, card, &p)
+                .when(tips, |d| {
+                    d.tooltip(move |window, cx| {
+                        let tip = crate::tooltip::tip(tip.clone());
+                        let card = tip_bounds.borrow().get(&tip_key).copied();
+                        let bottom = card.map_or(px(0.), |b| b.bottom());
+                        crate::tooltip::under(tip, bottom, window, cx)
+                    })
+                })
+                .map(|d| {
+                    crate::motion::row_fill(
+                        d,
+                        format!("side-row-{focus_key}"),
+                        held,
+                        held.unwrap_or(fill_hover),
                     )
-                } else if busy {
-                    let word = if status == Some("background") {
-                        "Background"
-                    } else {
-                        "Working"
-                    };
-                    Some(working_word(
-                        div().flex_none().text_size(z(12.)),
-                        word,
-                        word_id,
-                        &p,
-                    ))
-                } else {
-                    when.clone().map(|t| {
-                        small_text(t)
-                            .group_hover(group.clone(), |s| s.hidden())
-                            .when(focus_in, |d| d.hidden())
-                            .into_any_element()
-                    })
-                };
-                row.h(z(32.))
-                    .pl(z(if pins { 10. } else { 50. }))
-                    .pr(z(10.))
-                    .flex()
-                    .items_center()
-                    .gap(z(9.))
-                    .rounded(z(7.))
-                    .text_size(z(if lane { 13. } else { 13.5 }))
-                    .text_color(if on { p.tx } else { p.mu })
-                    .when(on, |d| d.font_weight(FontWeight::MEDIUM))
-                    .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
-                    .map(|d| {
-                        crate::motion::hover_fill(
-                            d,
-                            format!("side-row-{focus_key}"),
-                            held,
-                            held.unwrap_or(p.tx.opacity(hover_a)),
-                        )
-                    })
-                    .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 25. + 8.)))
-                    .when(focus_in, |d| d.pr(z(shown as f32 * 25. + 8.)))
-                    .child(mark)
-                    .child(div().flex_1().min_w(px(0.)).truncate().child(title.clone()))
-                    .when_some(project, |d, pj| {
-                        d.child(
-                            small_text(pj)
-                                .flex_shrink(1.)
-                                .max_w(relative(0.4))
-                                .truncate()
-                                .group_hover(group.clone(), |s| s.hidden())
-                                .when(focus_in, |d| d.hidden()),
-                        )
-                    })
-                    .children(right)
-            }
-            SidebarStyle::Compact => {
-                let dot = match state.as_ref().map(|s| s.tone) {
-                    Some(RowTone::Working | RowTone::Done) => p.ok,
-                    Some(RowTone::Warn) => p.warn,
-                    Some(RowTone::Bad) => p.err,
-                    None => transparent_black(),
-                };
-                let right = match &state {
-                    Some(st) => Some(self.state_word_el(st, word_id, &p)),
-                    None => when.clone().map(|t| small_text(t).into_any_element()),
-                };
-                row.h(z(26.))
-                    .pl(z(if pins { 10. } else { 24. }))
-                    .pr(z(8.))
-                    .flex()
-                    .items_center()
-                    .gap(z(6.))
-                    .rounded(z(7.))
-                    .text_size(z(13.))
-                    .text_color(if on { p.tx } else { p.mu })
-                    .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
-                    .when(!on, |d| d.hover(|s| s.text_color(p.tx)))
-                    .map(|d| {
-                        crate::motion::hover_fill(
-                            d,
-                            format!("side-row-{focus_key}"),
-                            held,
-                            held.unwrap_or(p.tx.opacity(hover_a)),
-                        )
-                    })
-                    .group_hover(group.clone(), move |s| s.pr(z(shown as f32 * 23. + 9.)))
-                    .when(focus_in, |d| d.pr(z(shown as f32 * 23. + 9.)))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(z(6.))
-                            .rounded_full()
-                            .bg(dot)
-                            .group_hover(group.clone(), |s| s.opacity(0.)),
-                    )
-                    .child(div().flex_1().min_w(px(0.)).truncate().child(title.clone()))
-                    .when_some(project, |d, pj| {
-                        d.child(
-                            small_text(pj)
-                                .flex_shrink(1.)
-                                .max_w(relative(0.4))
-                                .truncate()
-                                .group_hover(group.clone(), |s| s.hidden())
-                                .when(focus_in, |d| d.hidden()),
-                        )
-                    })
-                    .when_some(right, |d, r| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .group_hover(group.clone(), |s| s.hidden())
-                                .when(focus_in, |d| d.hidden())
-                                .child(r),
-                        )
-                    })
-            }
-            SidebarStyle::Cards => {
-                // A pull request made or looked at in Changes this session.
-                let pr = crate::changes::known_pr(
-                    &resolve_user_path(&pane.cwd, &home_dir()),
-                    branch.as_deref(),
-                );
-                let machine = w
-                    .machine_id
-                    .as_ref()
-                    .and_then(|m| c.machines.iter().find(|x| &x.id == m))
-                    .map(|m| m.name.clone());
-                let folder = folder_name(&pane.cwd);
-                let line2 = card_line2(
-                    list_px,
-                    machine.as_deref(),
-                    project.as_deref(),
-                    branch.as_deref(),
-                    &folder,
-                    until.and(when.as_deref()),
-                    changed,
-                );
-                // A wake time needs line 2's room from the right end.
-                let snoozed = until.is_some();
-                // Line 2 has no room for these at every width, the time at none.
-                let more = [
-                    machine.map(|m| format!("on {m}")),
-                    (changed > 0).then(|| format!("{changed} changed")),
-                    pr.map(|(n, st)| cards::pr_words(n, st)),
-                    state.as_ref().map(|s| s.word.to_string()),
-                    when.clone()
-                        .filter(|_| until.is_none())
-                        .map(|t| format!("active {}", cards::ago_words(&t))),
-                ];
-                let tip = more
-                    .into_iter()
-                    .flatten()
-                    .fold(tip.clone(), |t, m| t + " \u{b7} " + &m);
-                let card = cards::Card {
-                    title: title.clone(),
-                    terminal: pane.view == wraithgrid_core::types::PaneView::Terminal,
-                    dim: card_dim(state.as_ref(), place),
-                    on,
-                    state: state.as_ref().map(|st| {
-                        if card_state_word(list_px, st) {
-                            self.state_word_el(st, word_id, &p)
-                        } else {
-                            cards::state_icon(st, &p)
-                        }
-                    }),
-                    line2,
-                    pr: pr.filter(|_| !snoozed || list_px >= CARD_CHANGES_W),
-                    mark: (logo && (!snoozed || list_px >= CARD_STATE_WORD_W)).then_some(mark),
-                    hover_pad: shown as f32 * (cards::ACT_SIZE + 1.),
-                    group: group.clone(),
-                    acts_shown: focus_in
-                        || menu_open
-                        || crate::motion::hovered(format!("side-row-{focus_key}")),
-                };
-                cards::card_row(row, card, &p)
-                    .when(tips, |d| {
-                        d.tooltip(move |window, cx| {
-                            crate::tooltip::tip(tip.clone()).build(window, cx)
-                        })
-                    })
-                    .map(|d| {
-                        crate::motion::hover_fill(
-                            d,
-                            format!("side-row-{focus_key}"),
-                            held,
-                            held.unwrap_or(p.tx.opacity(hover_a)),
-                        )
-                    })
-            }
+                })
         };
 
         // ---- The hover buttons (`.sch-acts`) ----
-        let act_size = match style {
-            SidebarStyle::Compact => 22.,
-            SidebarStyle::Cards => cards::ACT_SIZE,
-            SidebarStyle::List => 24.,
-        };
         let act = |key: &str, g: Glyph, tip: &'static str, lit: bool| {
             div()
                 .id(SharedString::from(format!("sch-{key}-{}", pane.id)))
                 .a11y_button(tip)
                 .tab_ring(p.acct)
-                .size(z(act_size))
+                .size(z(cards::ACT_SIZE))
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(z(6.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
                 .when(lit, |d| d.bg(p.raise))
-                .hover(|s| s.bg(p.raise))
+                .child(crate::motion::glow(None, p.raise, crate::tokens::r2()))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
                 .child(glyph(g, 14., if lit { p.tx } else { p.fa }, p.side))
         };
@@ -1068,7 +876,7 @@ impl Shell {
                 )
                 .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    let at = e.position() + point(px(-8.), px(14.));
+                    let at = e.position() + point(cpx(-8.), cpx(14.));
                     this.open_chat_menu(b.clone(), at, true, ChatPlace::Main, cx)
                 }))
                 .into_any_element(),
@@ -1102,25 +910,21 @@ impl Shell {
         buttons.truncate(shown);
         let acts = div()
             .absolute()
-            .right(z(4.))
-            // Cards: over line 2, so the title and state stay readable.
-            .when(style == SidebarStyle::Cards, |d| d.bottom(z(3.)))
-            .when(style != SidebarStyle::Cards, |d| {
-                d.top_0().bottom_0().flex().items_center()
-            })
+            .right(z(6.))
+            // Over line 2, so the title and state stay readable.
+            .bottom(z(5.))
             .child(div().flex().gap(px(1.)).children(buttons))
             .opacity(if menu_open || focus_in { 1. } else { 0. })
             .group_hover(group.clone(), |s| s.opacity(1.));
         // The highlight comes in over 120ms when a chat is picked (`.side-ind`, --side-t and
         // --side-ease), instead of jumping.
         let row = if on {
-            let fill = p.tx;
             crate::motion::animate(
                 row,
                 SharedString::from(format!("sel-{id}")),
                 120,
                 crate::motion::ui_ease(),
-                move |d, t| d.bg(fill.opacity(0.09 * t)),
+                move |d, t| d.bg(fill_on.opacity(t)),
             )
         } else {
             row.into_any_element()
@@ -1131,11 +935,21 @@ impl Shell {
         let warn = p.warn;
         let row = if loud && pulses > 0 {
             crate::motion::animate(
-                div().rounded(z(7.)).child(row),
+                div().relative().child(row),
                 SharedString::from(format!("{pulse_key}-{pulses}")),
                 900,
                 |t| t,
-                move |d, t| d.bg(warn.opacity(0.14 * (1. - (t * 2. - 1.).abs()))),
+                move |d, t| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .size_full()
+                            .top_0()
+                            .left_0()
+                            .rounded(crate::tokens::r3())
+                            .bg(warn.opacity(0.14 * (1. - (t * 2. - 1.).abs()))),
+                    )
+                },
             )
         } else {
             row
@@ -1345,7 +1159,7 @@ impl Shell {
             deferred(
                 anchored()
                     .position(at)
-                    .snap_to_window_with_margin(px(4.))
+                    .snap_to_window_with_margin(cpx(4.))
                     .child(card),
             )
             .with_priority(3)
@@ -1394,7 +1208,7 @@ impl Shell {
                                     .pl(z(14.))
                                     .pr(z(6.))
                                     .py(z(3.))
-                                    .rounded(z(8.))
+                                    .rounded(crate::tokens::r2())
                                     .border_1()
                                     .border_color(p.tx.opacity(0.1))
                                     .bg(p.panel)
@@ -1430,11 +1244,15 @@ impl Shell {
                                             .px(z(10.))
                                             .flex()
                                             .items_center()
-                                            .rounded(z(8.))
+                                            .rounded(crate::tokens::r2())
                                             .text_size(z(12.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .cursor_pointer()
-                                            .hover(|s| s.bg(p.hover))
+                                            .child(crate::motion::glow(
+                                                None,
+                                                p.hover,
+                                                crate::tokens::r2(),
+                                            ))
                                             .child("Undo")
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.close_undo(true, cx)
@@ -1452,4 +1270,14 @@ impl Shell {
             .into_any_element(),
         )
     }
+}
+
+/// The column of the projects' icons, for a row's own small icon.
+fn icon_slot(icon: impl IntoElement) -> Div {
+    div()
+        .w(z(16.))
+        .flex_none()
+        .flex()
+        .justify_center()
+        .child(icon)
 }

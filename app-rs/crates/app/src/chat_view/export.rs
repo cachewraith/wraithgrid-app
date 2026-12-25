@@ -3,6 +3,7 @@
 //! nothing), then a quiet note with "Show in folder". And documents the agent wrote in a turn
 //! (`.pdf`, `.docx`, `.doc`) as file cards with Open and Save as… under the turn.
 
+use crate::tokens::cpx;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -375,8 +376,8 @@ impl ChatView {
         Some(
             div()
                 .absolute()
-                .bottom(px(12.))
-                .right(px(16.))
+                .bottom(cpx(12.))
+                .right(cpx(16.))
                 .child(crate::motion::rise_in(
                     div()
                         .id(SharedString::from(format!("saved-{}", self.pane_id)))
@@ -388,7 +389,7 @@ impl ChatView {
                         .gap_2()
                         .px_3()
                         .py_1p5()
-                        .rounded_md()
+                        .rounded(crate::tokens::r2())
                         .border_1()
                         .border_color(theme.border)
                         .bg(theme.popover)
@@ -396,7 +397,7 @@ impl ChatView {
                         .child(super::ic::ic("Check", 12., theme.muted_foreground))
                         .child(
                             div()
-                                .max_w(px(260.))
+                                .max_w(cpx(260.))
                                 .truncate()
                                 .text_color(theme.muted_foreground)
                                 .child(format!("Saved {name}")),
@@ -406,9 +407,9 @@ impl ChatView {
                                 .id(SharedString::from(format!("saved-show-{}", self.pane_id)))
                                 .a11y_button("Show in folder")
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(crate::tokens::r1())
                                 .cursor_pointer()
-                                .hover(|d| d.bg(theme.secondary))
+                                .child(crate::motion::glow(None, theme.secondary, rems(0.25)))
                                 .child("Show in folder")
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.reveal_path(&path);
@@ -440,9 +441,13 @@ impl ChatView {
                 .a11y_button(format!("Save as {}", kind.label()))
                 .px_2()
                 .py_1()
-                .rounded_md()
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
+                .child(crate::motion::glow(
+                    None,
+                    theme.secondary,
+                    crate::tokens::r2(),
+                ))
                 .child(kind.label())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if kind == Kind::Markdown && prefix == "plan" {
@@ -462,7 +467,7 @@ impl ChatView {
                 div()
                     .px_2()
                     .pt_1()
-                    .pb(px(2.))
+                    .pb(cpx(2.))
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child("Save as"),
@@ -476,8 +481,8 @@ impl ChatView {
                 deferred(
                     anchored()
                         .anchor(Anchor::TopRight)
-                        .offset(point(px(0.), px(4.)))
-                        .snap_to_window_with_margin(px(8.))
+                        .offset(point(px(0.), cpx(4.)))
+                        .snap_to_window_with_margin(cpx(8.))
                         .child(crate::motion::rise_in(frame, "pop", 200, -6.)),
                 )
                 .with_priority(2),
@@ -507,13 +512,17 @@ impl ChatView {
                     .id(SharedString::from(format!("export-{id}")))
                     .a11y_button("Save answer as a document")
                     .aria_expanded(open)
-                    .size(px(24.))
+                    .size(cpx(24.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(6.))
+                    .rounded(crate::tokens::r2())
                     .cursor_pointer()
-                    .hover(|d| d.bg(theme.secondary))
+                    .child(crate::motion::glow(
+                        None,
+                        theme.secondary,
+                        crate::tokens::r2(),
+                    ))
                     .when(open, |d| d.bg(theme.secondary))
                     .tooltip(|window, cx| {
                         crate::tooltip::tip("Save as PDF, Word or Markdown").build(window, cx)
@@ -572,15 +581,20 @@ impl ChatView {
             div()
                 .id(SharedString::from(id))
                 .a11y_button(label)
-                .h(px(22.))
-                .px(px(6.))
+                .h(cpx(22.))
+                .px(cpx(6.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
-                .text_size(px(11.5))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(12.))
                 .text_color(theme.muted_foreground)
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
+                .child(crate::motion::glow(
+                    None,
+                    theme.secondary,
+                    crate::tokens::r2(),
+                ))
+                .hover(|d| d.text_color(theme.foreground))
                 .child(label)
         };
         let cards = docs.iter().enumerate().map(|(i, path)| {
@@ -600,10 +614,10 @@ impl ChatView {
                 .flex()
                 .items_center()
                 .gap_2()
-                .pl(px(10.))
-                .pr(px(4.))
-                .py(px(4.))
-                .rounded(px(8.))
+                .pl(cpx(10.))
+                .pr(cpx(4.))
+                .py(cpx(4.))
+                .rounded(crate::tokens::r2())
                 .border_1()
                 .border_color(theme.border)
                 .child(super::ic::ic("File", 14., theme.muted_foreground))
@@ -613,7 +627,7 @@ impl ChatView {
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().text_sm().truncate().child(name.clone()))
+                        .child(div().text_size(rems(0.8125)).truncate().child(name.clone()))
                         .child(
                             div()
                                 .text_xs()

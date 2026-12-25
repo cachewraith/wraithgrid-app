@@ -3,6 +3,7 @@
 //! keeps whether it is open; a click beside the list closes it. Used by the Accounts details'
 //! Folder and the team agent form's Account, Effort and Mode.
 
+use crate::tokens::cpx;
 use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -45,17 +46,17 @@ pub fn select<V: 'static>(
         .flex()
         .items_center()
         .gap(z(8.))
-        .rounded(z(8.))
+        .rounded(crate::tokens::r2())
         .bg(if open { p.fill2 } else { p.fill })
         .text_size(z(13.))
         .cursor_pointer()
-        .hover(move |d| d.bg(p.fill2))
+        .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
         .on_click(cx.listener(move |this, _, _, cx| {
             toggle(this, !open, cx);
             cx.notify();
         }))
         .child(div().flex_1().min_w(px(0.)).truncate().child(shown))
-        .children(crate::icons::react("Chevron", z(12.), p.mu).map(|i| {
+        .children(crate::icons::named("Chevron", z(12.), p.mu).map(|i| {
             // Pointing down, as `select.inpt`'s arrow.
             i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
         }));
@@ -75,14 +76,14 @@ pub fn select<V: 'static>(
                 .flex()
                 .items_center()
                 .gap(z(8.))
-                .rounded(z(7.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
                 .text_size(z(13.))
                 .when(on, |d| d.bg(p.fill))
-                .hover(move |d| d.bg(p.fill2))
+                .child(crate::motion::glow(None, p.fill2, crate::tokens::r2()))
                 .child(div().flex_1().min_w(px(0.)).truncate().child(label))
                 .child(div().w(z(14.)).flex_none().when(on, |d| {
-                    d.children(crate::icons::react("Check", z(13.), p.tx))
+                    d.children(crate::icons::named("Check", z(13.), p.tx))
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     on_open(this, false, cx);
@@ -101,7 +102,7 @@ pub fn select<V: 'static>(
             .p(z(4.))
             .flex()
             .flex_col()
-            .rounded(z(10.))
+            .rounded(crate::tokens::r3())
             .bg(p.panel)
             .shadow(crate::page::pop_shadow(cx))
             .children(items);
@@ -133,7 +134,7 @@ pub fn select<V: 'static>(
             .child(
                 deferred(
                     anchored()
-                        .snap_to_window_with_margin(px(8.))
+                        .snap_to_window_with_margin(cpx(8.))
                         // `refresh-pop` 130ms.
                         .child(crate::motion::rise_in(
                             list,

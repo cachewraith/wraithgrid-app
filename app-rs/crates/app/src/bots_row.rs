@@ -654,7 +654,7 @@ impl BotsRow {
                 .child(div().text_size(z(13.)).child("Who may use it"))
                 .child(
                     div()
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .line_height(relative(1.45))
                         .text_color(p.fa)
                         .child(format!(
@@ -716,7 +716,7 @@ impl BotsRow {
                 div()
                     .pt(z(12.))
                     .pb(z(4.))
-                    .text_size(z(12.5))
+                    .text_size(z(13.))
                     .text_color(p.fa)
                     .child("Wrote to the bot and got no answer. Names are as they call themselves; go by the ID.")
                     .into_any_element(),
@@ -872,17 +872,17 @@ impl BotsRow {
                             .flex()
                             .flex_col()
                             .gap(z(2.))
-                            .child(div().text_size(z(13.5)).child(platform.label()))
+                            .child(div().text_size(z(13.)).child(platform.label()))
                             .child(
                                 div()
-                                    .text_size(z(12.5))
+                                    .text_size(z(13.))
                                     .line_height(relative(1.45))
                                     .text_color(if bad { danger_text(p) } else { p.fa })
                                     .child(state),
                             )
                             .children(there.as_ref().filter(|v| !v.token.is_empty()).map(|v| {
                                 div()
-                                    .text_size(z(12.5))
+                                    .text_size(z(13.))
                                     .line_height(relative(1.45))
                                     .text_color(p.fa)
                                     .child(v.token)
@@ -941,7 +941,7 @@ fn line(name: &'static str, about: String, tone: Hsla, control: Div) -> AnyEleme
                 .child(div().text_size(z(13.)).child(name))
                 .child(
                     div()
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .line_height(relative(1.45))
                         .text_color(tone)
                         .child(about),
@@ -972,7 +972,7 @@ fn someone(name: &str, about: String, buttons: Vec<AnyElement>, cx: &App) -> Any
                 .child(div().text_size(z(13.)).truncate().child(name.to_string()))
                 .child(
                     div()
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .line_height(relative(1.45))
                         .text_color(p.fa)
                         .child(about),

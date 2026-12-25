@@ -462,12 +462,12 @@ impl ChangesPanel {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded(z(5.))
+                                .rounded(crate::tokens::r1())
                                 .bg(p.solid)
                                 .opacity(0.)
                                 .cursor_pointer()
                                 .group_hover(group, |s| s.opacity(1.))
-                                .child(match crate::icons::react("Plus", z(12.), p.on_solid) {
+                                .child(match crate::icons::named("Plus", z(12.), p.on_solid) {
                                     Some(svg) => svg.into_any_element(),
                                     None => div().into_any_element(),
                                 })
@@ -889,10 +889,10 @@ impl ChangesPanel {
                     .flex()
                     .items_center()
                     .gap(z(8.))
-                    .rounded(z(7.))
+                    .rounded(crate::tokens::r2())
                     .text_size(z(13.))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                    .child(crate::motion::glow(None, hover, crate::tokens::r2()))
                     .child(ui::icon("Chat", true, p.mu))
                     .child(div().flex_1().min_w(px(0.)).truncate().child(title.clone()))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -908,7 +908,7 @@ impl ChangesPanel {
                             div()
                                 .flex_1()
                                 .px(z(8.))
-                                .text_size(z(12.5))
+                                .text_size(z(13.))
                                 .text_color(p.mu)
                                 .child("Which chat on this folder?"),
                         )
@@ -1091,8 +1091,8 @@ impl ChangesPanel {
             .when(!shown && !resolved, |d| {
                 d.child(
                     div()
-                        .font_family(crate::fonts::MONO)
-                        .text_size(z(11.5))
+                        .font_family(crate::fonts::mono())
+                        .text_size(z(12.))
                         .text_color(p.fa)
                         .children(quote.iter().take(3).map(|l| {
                             let l = super::diff::expand_tabs(l, 0);
@@ -1152,7 +1152,7 @@ impl ChangesPanel {
             }))
             .child(
                 div()
-                    .text_size(z(12.5))
+                    .text_size(z(13.))
                     .child(Textarea::new(&d.input).small().aria_label(name)),
             )
             .child(

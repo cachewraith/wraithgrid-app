@@ -3,6 +3,7 @@
 //! has the same ones whatever its account or CLI. The window fills in and sends or types the
 //! one picked (`shell/saved.rs`).
 
+use crate::tokens::cpx;
 use std::sync::RwLock;
 
 use gpui_kit::component::ActiveTheme as _;
@@ -157,20 +158,24 @@ impl ChatView {
                 .id(SharedString::from(id))
                 .a11y_button(label.clone())
                 .flex_none()
-                .h(px(34.))
-                .px(px(10.))
+                .h(cpx(34.))
+                .px(cpx(10.))
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .rounded(px(9.))
-                .text_size(px(13.))
+                .gap(cpx(8.))
+                .rounded(crate::tokens::r3())
+                .text_size(cpx(13.))
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.selection))
+                .child(crate::motion::glow(
+                    None,
+                    theme.selection,
+                    crate::tokens::r3(),
+                ))
                 .child(super::ic::ic(icon, 14., fa))
                 .child(
                     div()
                         .flex_none()
-                        .when(!line.is_empty(), |d| d.max_w(px(180.)))
+                        .when(!line.is_empty(), |d| d.max_w(cpx(180.)))
                         .truncate()
                         .child(label),
                 )
@@ -179,7 +184,7 @@ impl ChatView {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(12.))
+                        .text_size(cpx(12.))
                         .text_color(fa)
                         .child(line),
                 )
@@ -218,8 +223,8 @@ impl ChatView {
                     div()
                         .flex_none()
                         .h(px(1.))
-                        .my(px(5.))
-                        .mx(px(10.))
+                        .my(cpx(5.))
+                        .mx(cpx(10.))
                         .bg(theme.border),
                 )
             })
@@ -254,15 +259,15 @@ impl ChatView {
             .id(SharedString::from(format!("save-prompt-{id}")))
             .a11y_button("Save as prompt")
             .flex_none()
-            .size(px(24.))
+            .size(cpx(24.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(6.))
+            .rounded(crate::tokens::r2())
             .cursor_pointer()
             .opacity(0.)
             .group_hover(group, |s| s.opacity(1.))
-            .hover(move |d| d.bg(hover))
+            .child(crate::motion::glow(None, hover, crate::tokens::r2()))
             .tooltip(|window, cx| crate::tooltip::tip("Save as prompt").build(window, cx))
             .child(super::ic::ic("Bookmark", 14., crate::theme::faint(cx)))
             .on_click(cx.listener(move |_, _, _, cx| {

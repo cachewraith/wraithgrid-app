@@ -4,6 +4,7 @@
 //! thread); this shows the list, installs, updates and removes, and installs a repository
 //! given by its address.
 
+use crate::tokens::cpx;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -40,12 +41,12 @@ const TEMPLATE: &str = "https://github.com/cachewraith/wraithgrid-theme-template
 fn field_box(fill: Hsla) -> Div {
     div()
         .flex_1()
-        .min_w(px(180.))
-        .h(px(34.))
-        .px(px(2.))
+        .min_w(cpx(180.))
+        .h(cpx(34.))
+        .px(cpx(2.))
         .flex()
         .items_center()
-        .rounded(px(8.))
+        .rounded(crate::tokens::r2())
         .bg(fill)
 }
 
@@ -367,12 +368,12 @@ impl ThemesGallery {
                 .id(SharedString::from(id))
                 .a11y_button(text.clone())
                 .flex_none()
-                .h(px(30.))
-                .px(px(9.))
+                .h(cpx(30.))
+                .px(cpx(9.))
                 .flex()
                 .items_center()
-                .rounded(px(8.))
-                .text_size(px(12.))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
                 .map(|d| match kind {
@@ -380,10 +381,10 @@ impl ThemesGallery {
                         .bg(theme.primary)
                         .text_color(theme.primary_foreground)
                         .hover(|d| d.bg(theme.primary_hover)),
-                    Btn::Plain => d.bg(fill).hover(move |d| d.bg(fill2)),
+                    Btn::Plain => d.bg(fill).hover(|d| d.bg(fill2)),
                     Btn::Ghost => d
                         .text_color(theme.muted_foreground)
-                        .hover(move |d| d.bg(fill).text_color(tx)),
+                        .hover(|d| d.bg(fill).text_color(tx)),
                 })
                 .child(text)
         };
@@ -395,7 +396,7 @@ impl ThemesGallery {
                 .aspect_ratio(16. / 10.)
                 .flex_none()
                 .overflow_hidden()
-                .rounded_t(px(12.))
+                .rounded_t(cpx(12.))
                 .bg(theme.muted)
         };
         let shot: AnyElement = match self.shots.get(&t.repo) {
@@ -410,7 +411,7 @@ impl ThemesGallery {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.))
+                .text_size(cpx(12.))
                 .text_color(fa)
                 .child("No screenshot")
                 .into_any_element(),
@@ -426,7 +427,7 @@ impl ThemesGallery {
         let repo = t.repo.clone();
         let action: AnyElement = if t.too_new {
             div()
-                .text_size(px(13.))
+                .text_size(cpx(13.))
                 .text_color(fa)
                 .child(format!(
                     "Needs Wraithgrid {}",
@@ -468,7 +469,7 @@ impl ThemesGallery {
         let accent = crate::theme::accent(cx);
         let badge = |text: String, up: bool| {
             div()
-                .px(px(7.))
+                .px(cpx(7.))
                 .rounded_full()
                 .bg(if up {
                     accent.opacity(0.16)
@@ -476,7 +477,7 @@ impl ThemesGallery {
                     theme.success.opacity(0.15)
                 })
                 .text_color(if up { theme.link } else { theme.success })
-                .text_size(px(11.))
+                .text_size(cpx(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .child(text)
         };
@@ -491,7 +492,7 @@ impl ThemesGallery {
             .min_w(px(0.))
             .flex()
             .flex_col()
-            .rounded(px(12.))
+            .rounded(crate::tokens::r3())
             .bg(fill)
             .overflow_hidden()
             .hover(|d| d.top(px(-1.)))
@@ -502,16 +503,16 @@ impl ThemesGallery {
                     .flex_1()
                     .flex()
                     .flex_col()
-                    .gap(px(3.))
-                    .px(px(12.))
-                    .py(px(10.))
+                    .gap(cpx(3.))
+                    .px(cpx(12.))
+                    .py(cpx(10.))
                     .child(
                         div()
                             .flex()
                             .flex_wrap()
                             .items_center()
-                            .gap(px(6.))
-                            .text_size(px(13.5))
+                            .gap(cpx(6.))
+                            .text_size(cpx(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(t.name.clone())
                             .when(t.update, |d| {
@@ -524,14 +525,14 @@ impl ThemesGallery {
                     // `.ctg-by`: 12px `--fa`; `.ctg-ds`: 12.5px `--mu`, 1.45.
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(fa)
                             .child(format!("by {}", t.author)),
                     )
                     .when(!t.description.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(cpx(13.))
                                 .line_height(relative(1.45))
                                 .text_color(theme.muted_foreground)
                                 .child(t.description.clone()),
@@ -543,18 +544,18 @@ impl ThemesGallery {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(4.))
-                            .mt(px(2.))
+                            .gap(cpx(4.))
+                            .mt(cpx(2.))
                             .children(t.modes.iter().map(|m| {
                                 div()
-                                    .px(px(6.))
-                                    .rounded(px(8.))
+                                    .px(cpx(6.))
+                                    .rounded(crate::tokens::r2())
                                     .bg(fill)
-                                    .text_size(px(11.))
+                                    .text_size(cpx(12.))
                                     .text_color(theme.muted_foreground)
                                     .child(m.as_str())
                             }))
-                            .child(div().ml_auto().text_size(px(12.)).text_color(fa).child(
+                            .child(div().ml_auto().text_size(cpx(12.)).text_color(fa).child(
                                 format!("v{}", t.installed_version.as_ref().unwrap_or(&t.version)),
                             )),
                     ),
@@ -567,9 +568,9 @@ impl ThemesGallery {
                     .flex_wrap()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
-                    .px(px(10.))
-                    .py(px(8.))
+                    .gap(cpx(6.))
+                    .px(cpx(10.))
+                    .py(cpx(8.))
                     .border_t_1()
                     .border_color(theme.foreground.opacity(0.08))
                     .child(
@@ -626,7 +627,7 @@ impl Render for ThemesGallery {
             .role(Role::RadioGroup)
             .aria_label("Show")
             .flex()
-            .gap(px(4.))
+            .gap(cpx(4.))
             .children(modes.into_iter().map(|(m, label)| {
                 let on = self.mode == m;
                 div()
@@ -634,10 +635,10 @@ impl Render for ThemesGallery {
                     .role(Role::RadioButton)
                     .aria_label(label)
                     .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                    .px(px(10.))
-                    .py(px(3.))
-                    .rounded(px(8.))
-                    .text_size(px(12.5))
+                    .px(cpx(10.))
+                    .py(cpx(3.))
+                    .rounded(crate::tokens::r2())
+                    .text_size(cpx(13.))
                     .cursor_pointer()
                     .text_color(if on {
                         theme.foreground
@@ -645,7 +646,10 @@ impl Render for ThemesGallery {
                         theme.muted_foreground
                     })
                     .when(on, |d| d.bg(fill2))
-                    .when(!on, |d| d.hover(move |d| d.bg(fill).text_color(tx)))
+                    .when(!on, |d| {
+                        d.child(crate::motion::glow(None, fill, crate::tokens::r2()))
+                            .hover(|d| d.text_color(tx))
+                    })
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.mode = m;
@@ -659,18 +663,23 @@ impl Render for ThemesGallery {
                 .id(id)
                 .a11y_button(text)
                 .flex_none()
-                .h(px(30.))
-                .px(px(13.))
+                .h(cpx(30.))
+                .px(cpx(13.))
                 .flex()
                 .items_center()
-                .rounded(px(8.))
-                .text_size(px(13.))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .when(!ghost, |d| d.bg(fill))
                 .when(ghost, |d| d.text_color(theme.muted_foreground))
                 .when(enabled, |d| {
                     d.cursor_pointer()
-                        .hover(move |d| d.bg(if ghost { fill } else { fill2 }).text_color(tx))
+                        .child(crate::motion::glow(
+                            None,
+                            if ghost { fill } else { fill2 },
+                            cpx(8.),
+                        ))
+                        .hover(|d| d.text_color(tx))
                 })
                 .when(!enabled, |d| d.opacity(0.5))
                 .child(text)
@@ -680,7 +689,7 @@ impl Render for ThemesGallery {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(8.))
+            .gap(cpx(8.))
             .child(
                 field_box(fill).child(
                     Input::new(&self.search)
@@ -691,7 +700,7 @@ impl Render for ThemesGallery {
             )
             .child(
                 div()
-                    .w(px(110.))
+                    .w(cpx(110.))
                     .child(Select::new(&self.sort_select).small()),
             )
             .child(seg)
@@ -715,7 +724,7 @@ impl Render for ThemesGallery {
             Some(_) => div()
                 .grid()
                 .grid_cols(cols)
-                .gap(px(12.))
+                .gap(cpx(12.))
                 .children(shown.iter().map(|t| self.card(t, cx)))
                 .into_any_element(),
         };
@@ -768,22 +777,22 @@ impl Render for ThemesGallery {
             .relative()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .mt(px(4.))
-            .mb(px(8.))
-            .p(px(14.))
+            .gap(cpx(12.))
+            .mt(cpx(4.))
+            .mb(cpx(8.))
+            .p(cpx(14.))
             .child(measure)
             .child(tools)
             .when_some(self.error.clone(), |d, e| {
                 d.child(
                     div()
-                        .px(px(10.))
+                        .px(cpx(10.))
                         .py_2()
-                        .rounded_md()
+                        .rounded(crate::tokens::r2())
                         .border_1()
                         .border_color(theme.danger.opacity(0.45))
                         .bg(theme.danger.opacity(0.08))
-                        .text_sm()
+                        .text_size(rems(0.8125))
                         .child(e),
                 )
             })

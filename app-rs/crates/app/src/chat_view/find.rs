@@ -6,6 +6,7 @@
 //! An answer is markdown: it is counted in its text as it reads, and once drawn, marked in what
 //! its view rendered, by the match's place among the answer's matches.
 
+use crate::tokens::cpx;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -573,7 +574,7 @@ impl ChatView {
             return;
         };
         let view = self.list.viewport_bounds();
-        let edge = px(24.);
+        let edge = cpx(24.);
         let shown = y >= view.top() + edge && y <= view.bottom() - edge;
         if shown || since.elapsed() > Duration::from_secs(2) {
             f.block = None;
@@ -777,16 +778,21 @@ impl ChatView {
             div()
                 .id(id)
                 .a11y_button(label)
-                .size(px(24.))
+                .size(cpx(24.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_md()
-                .text_size(px(12.))
+                .rounded(crate::tokens::r2())
+                .text_size(cpx(12.))
                 .text_color(theme.muted_foreground)
                 .when(on, |d| {
                     d.cursor_pointer()
-                        .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
+                        .child(crate::motion::glow(
+                            None,
+                            theme.secondary,
+                            crate::tokens::r2(),
+                        ))
+                        .hover(|d| d.text_color(theme.foreground))
                 })
                 .when(!on, |d| d.opacity(0.4))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip).build(window, cx))
@@ -799,34 +805,34 @@ impl ChatView {
                 .aria_label("Find in chat")
                 .occlude()
                 .absolute()
-                .top(px(8.))
-                .right(px(16.))
-                .h(px(32.))
-                .pl(px(10.))
-                .pr(px(4.))
+                .top(cpx(8.))
+                .right(cpx(16.))
+                .h(cpx(32.))
+                .pl(cpx(10.))
+                .pr(cpx(4.))
                 .flex()
                 .items_center()
-                .gap(px(2.))
+                .gap(cpx(2.))
                 // `.chat-find`: radius `--sheet-r` (12), a `--line2` ring, `--fa` when focused.
-                .rounded(px(12.))
+                .rounded(crate::tokens::r3())
                 .bg(theme.popover)
                 .border_1()
                 .border_color(if focused { fa } else { theme.input })
-                .text_size(px(12.))
+                .text_size(cpx(12.))
                 .capture_action(cx.listener(|this, _: &input::Escape, window, cx| {
                     this.close_find(window, cx);
                     cx.stop_propagation();
                 }))
                 .child(
                     div()
-                        .w(px(180.))
-                        .child(Input::new(&f.input).appearance(false).text_size(px(12.5))),
+                        .w(cpx(180.))
+                        .child(Input::new(&f.input).appearance(false).text_size(cpx(13.))),
                 )
                 .child(
                     div()
                         .id("find-n")
-                        .min_w(px(64.))
-                        .px(px(6.))
+                        .min_w(cpx(64.))
+                        .px(cpx(6.))
                         // `.chat-find-n`: `--fa`; read out as it changes.
                         .role(Role::Status)
                         .text_color(fa)

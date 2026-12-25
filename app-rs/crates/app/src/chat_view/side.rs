@@ -4,6 +4,7 @@
 //! chat's box as a quote (Add to chat). Closing it ends its session; it is never saved.
 //! Tool calls, approvals, questions and the working line are the chat's own (#239).
 
+use crate::tokens::cpx;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -649,8 +650,8 @@ impl SideChat {
             div()
                 .id(SharedString::from(format!("sc-thumb-{i}")))
                 .relative()
-                .size(px(48.))
-                .rounded(px(8.))
+                .size(cpx(48.))
+                .rounded(crate::tokens::r2())
                 .overflow_hidden()
                 .bg(theme.foreground.opacity(0.06))
                 .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
@@ -659,9 +660,9 @@ impl SideChat {
                         .id(SharedString::from(format!("sc-unattach-{i}")))
                         .a11y_button("Remove image")
                         .absolute()
-                        .top(px(3.))
-                        .right(px(3.))
-                        .size(px(18.))
+                        .top(cpx(3.))
+                        .right(cpx(3.))
+                        .size(cpx(18.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -680,8 +681,8 @@ impl SideChat {
         let busy = (0..self.fitting).map(|i| {
             div()
                 .id(SharedString::from(format!("sc-fitting-{i}")))
-                .size(px(48.))
-                .rounded(px(8.))
+                .size(cpx(48.))
+                .rounded(crate::tokens::r2())
                 .bg(theme.foreground.opacity(0.06))
         });
         Some(
@@ -689,8 +690,8 @@ impl SideChat {
                 .id("sc-thumbs")
                 .flex()
                 .flex_wrap()
-                .gap(px(6.))
-                .max_h(px(48. * 2. + 6.))
+                .gap(cpx(6.))
+                .max_h(cpx(48. * 2. + 6.))
                 .overflow_y_scroll()
                 .children(thumbs)
                 .children(busy)
@@ -708,16 +709,16 @@ impl SideChat {
                 .id("sc-stop")
                 .a11y_button("Stop (Esc)")
                 .flex_none()
-                .size(px(30.))
+                .size(cpx(30.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded_full()
                 .bg(pal.fill2)
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.selection))
+                .child(crate::motion::glow(None, theme.selection, cpx(9999.)))
                 .tooltip(|window, cx| crate::tooltip::tip("Stop (Esc)").build(window, cx))
-                .child(div().size(px(10.)).rounded(px(2.)).bg(theme.foreground))
+                .child(div().size(cpx(10.)).rounded(cpx(2.)).bg(theme.foreground))
                 .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 .into_any_element();
         }
@@ -733,14 +734,15 @@ impl SideChat {
             .id("sc-send")
             .a11y_button("Send (Enter)")
             .flex_none()
-            .size(px(30.))
+            .size(cpx(30.))
             .rounded_full()
             .flex()
             .items_center()
             .justify_center()
             .bg(bg)
             .when(can, |d| {
-                d.cursor_pointer().hover(move |d| d.bg(pal.solid_hover))
+                d.cursor_pointer()
+                    .child(crate::motion::glow(None, pal.solid_hover, cpx(9999.)))
             })
             .child(super::ic::ic("ArrowUp", 14., fg))
             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
@@ -855,7 +857,7 @@ impl Render for SideChat {
             rows.push(
                 div()
                     // `.sc-empty`: 12.5px at 1.5, `--fa`.
-                    .text_size(px(12.5))
+                    .text_size(cpx(13.))
                     .line_height(relative(1.5))
                     .text_color(fa)
                     .child("Ask about this conversation without adding to it. Add to chat puts an answer in your message as a quote.")
@@ -890,10 +892,10 @@ impl Render for SideChat {
                             .children(quotes.into_iter().map(|q| {
                                 div()
                                     .w_full()
-                                    .pl(px(8.))
+                                    .pl(cpx(8.))
                                     .border_l_1()
                                     .border_color(theme.input)
-                                    .text_size(px(12.))
+                                    .text_size(cpx(12.))
                                     .text_color(mu)
                                     .line_clamp(2)
                                     .child(q)
@@ -903,11 +905,11 @@ impl Render for SideChat {
                                     div()
                                         .max_w_full()
                                         .when(wide, |d| d.w_full())
-                                        .px(px(12.))
-                                        .py(px(7.))
-                                        .rounded(px(12.))
+                                        .px(cpx(12.))
+                                        .py(cpx(7.))
+                                        .rounded(crate::tokens::r3())
                                         .bg(cx.global::<crate::theme::ChatColors>().user_bubble)
-                                        .text_size(px(13.5))
+                                        .text_size(cpx(13.))
                                         .child(
                                             sent.unwrap_or_else(|| rest.clone().into_any_element()),
                                         )
@@ -935,7 +937,7 @@ impl Render for SideChat {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .text_size(px(13.5))
+                            .text_size(cpx(13.))
                             .line_height(relative(1.6))
                             .child(
                                 super::file_links::on_links(
@@ -955,11 +957,11 @@ impl Render for SideChat {
                                                 .id(SharedString::from(format!("sc-copy-{id}")))
                                                 .a11y_button("Copy answer")
                                                 .px_1()
-                                                .rounded_sm()
+                                                .rounded(crate::tokens::r1())
                                                 .text_xs()
                                                 .text_color(mu)
                                                 .cursor_pointer()
-                                                .hover(|d| d.bg(theme.secondary))
+                                                .child(crate::motion::glow(None, theme.secondary, rems(0.25)))
                                                 .child("Copy")
                                                 .on_click(move |_, _, cx| {
                                                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
@@ -969,16 +971,16 @@ impl Render for SideChat {
                                             div()
                                                 .id(SharedString::from(format!("sc-add-{id}")))
                                                 .a11y_button("Add to chat")
-                                                .h(px(22.))
-                                                .px(px(8.))
+                                                .h(cpx(22.))
+                                                .px(cpx(8.))
                                                 .flex()
                                                 .items_center()
-                                                .gap(px(5.))
-                                                .rounded(px(6.))
+                                                .gap(cpx(5.))
+                                                .rounded(crate::tokens::r2())
                                                 .text_xs()
                                                 .text_color(mu)
                                                 .cursor_pointer()
-                                                .hover(|d| d.bg(theme.secondary).text_color(theme.foreground))
+                                                .child(crate::motion::glow(None, theme.secondary, crate::tokens::r2())).hover(|d| d.text_color(theme.foreground))
                                                 .tooltip(|window, cx| {
                                                     crate::tooltip::tip(
                                                         "Put this answer in the main chat's message box as a quote",
@@ -1001,7 +1003,7 @@ impl Render for SideChat {
                 ChatItem::Tool(t) => rows.push(cards::tool_card(self, ix, t, live(ix, it), cx)),
                 ChatItem::Notice { level, text, .. } if *level != ItemLevel::Divider => rows.push(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(cpx(13.))
                         .text_color(if *level == ItemLevel::Error {
                             theme.danger
                         } else {
@@ -1012,7 +1014,7 @@ impl Render for SideChat {
                 ),
                 ChatItem::Turn { error: Some(e), .. } => rows.push(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(cpx(13.))
                         .text_color(theme.danger)
                         .child(e.clone())
                         .into_any_element(),
@@ -1027,7 +1029,6 @@ impl Render for SideChat {
                 &self.key,
                 &self.thread,
                 (&cli, &name),
-                false,
                 cx,
             ));
         }
@@ -1035,15 +1036,15 @@ impl Render for SideChat {
         // note `--fa`; Close as `.md-copy` (24px, radius 6, `--fa`).
         let head = div()
             .flex_none()
-            .h(px(34.))
-            .pl(px(12.))
-            .pr(px(6.))
+            .h(cpx(34.))
+            .pl(cpx(12.))
+            .pr(cpx(6.))
             .flex()
             .items_center()
-            .gap(px(7.))
+            .gap(cpx(7.))
             .border_b_1()
             .border_color(theme.border)
-            .text_size(px(12.5))
+            .text_size(cpx(13.))
             .text_color(mu)
             .child(super::ic::ic("SideChat", 14., mu))
             .child(
@@ -1058,13 +1059,17 @@ impl Render for SideChat {
                 div()
                     .id("sc-close")
                     .a11y_button("Close side chat")
-                    .size(px(24.))
+                    .size(cpx(24.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(6.))
+                    .rounded(crate::tokens::r2())
                     .cursor_pointer()
-                    .hover(|d| d.bg(theme.secondary))
+                    .child(crate::motion::glow(
+                        None,
+                        theme.secondary,
+                        crate::tokens::r2(),
+                    ))
                     .tooltip(|window, cx| {
                         crate::tooltip::tip("Close the side chat (ends its session)")
                             .build(window, cx)
@@ -1079,22 +1084,22 @@ impl Render for SideChat {
             .or_else(|| denied::cant_ask_line(self, cx));
         let error = self.error.clone().map(|e| {
             div()
-                .p(px(8.))
-                .rounded(px(8.))
+                .p(cpx(8.))
+                .rounded(crate::tokens::r2())
                 .flex()
                 .items_center()
                 .gap_2()
                 .bg(theme.danger.opacity(0.08))
-                .text_size(px(12.5))
+                .text_size(cpx(13.))
                 .text_color(theme.danger)
                 .child(div().flex_1().child(e))
                 .child(
                     div()
                         .id("sc-again")
                         .a11y_button("Start again")
-                        .px(px(8.))
-                        .py(px(3.))
-                        .rounded(px(6.))
+                        .px(cpx(8.))
+                        .py(cpx(3.))
+                        .rounded(crate::tokens::r2())
                         .border_1()
                         .border_color(theme.border)
                         .text_color(theme.foreground)
@@ -1116,7 +1121,7 @@ impl Render for SideChat {
             .aria_label("Side chat")
             .track_focus(&self.focus)
             .flex_none()
-            .w(px(360.))
+            .w(cpx(360.))
             .max_w(relative(0.6))
             .h_full()
             .flex()
@@ -1135,12 +1140,12 @@ impl Render for SideChat {
                     // `.sc-col`: 12px 12px 8px, 6px apart.
                     .child(
                         div()
-                            .pt(px(12.))
-                            .px(px(12.))
-                            .pb(px(8.))
+                            .pt(cpx(12.))
+                            .px(cpx(12.))
+                            .pb(cpx(8.))
                             .flex()
                             .flex_col()
-                            .gap(px(6.))
+                            .gap(cpx(6.))
                             .children(rows),
                     ),
             )
@@ -1148,33 +1153,33 @@ impl Render for SideChat {
                 // `.sc-foot`: 4px 10px 10px.
                 div()
                     .flex_none()
-                    .pt(px(4.))
-                    .px(px(10.))
-                    .pb(px(10.))
+                    .pt(cpx(4.))
+                    .px(cpx(10.))
+                    .pb(cpx(10.))
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
+                    .gap(cpx(8.))
                     .children(ask)
                     .children(error)
                     .when(!queued.is_empty(), |d| {
                         d.child(
                             div()
                                 .id("sc-queued")
-                                .max_h(px(120.))
+                                .max_h(cpx(120.))
                                 .overflow_y_scroll()
                                 .children(queued),
                         )
                     })
                     .child(
                         div()
-                            .rounded(px(12.))
+                            .rounded(crate::tokens::r3())
                             .border_1()
                             .border_color(theme.border)
                             .bg(theme.popover)
-                            .p(px(8.))
+                            .p(cpx(8.))
                             .flex()
                             .flex_col()
-                            .gap(px(6.))
+                            .gap(cpx(6.))
                             // Esc in the box stops a turn; an image on the clipboard attaches.
                             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                                 if e.keystroke.key == "escape" && this.thread.busy {

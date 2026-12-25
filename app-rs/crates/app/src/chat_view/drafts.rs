@@ -7,6 +7,7 @@
 //! first); with an empty box it lists them, to put one back. Neither name can be a view's: a
 //! pane id has no dot.
 
+use crate::tokens::cpx;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -362,16 +363,20 @@ impl ChatView {
                 .aria_label(stash_label(&s.text, 80))
                 .aria_selected(on)
                 .relative()
-                .h(px(30.))
+                .h(cpx(30.))
                 .pl_2()
-                .pr(px(34.))
+                .pr(cpx(34.))
                 .flex()
                 .items_center()
                 .gap_2()
-                .rounded_md()
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
                 .when(on, |d| d.bg(theme.foreground.opacity(0.07)))
-                .hover(|d| d.bg(theme.foreground.opacity(0.07)))
+                .child(crate::motion::glow(
+                    None,
+                    theme.foreground.opacity(0.07),
+                    rems(0.375),
+                ))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .child(
                     div()
@@ -394,19 +399,21 @@ impl ChatView {
                             "Delete stashed prompt: {}",
                             stash_label(&s.text, 40)
                         ))
+                        .cursor_pointer()
                         .absolute()
-                        .right(px(4.))
-                        .top(px(4.))
-                        .size(px(22.))
+                        .right(cpx(4.))
+                        .top(cpx(4.))
+                        .size(cpx(22.))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(6.))
+                        .rounded(crate::tokens::r2())
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .opacity(0.)
                         .group_hover(group.clone(), |d| d.opacity(1.))
-                        .hover(|d| d.bg(theme.muted).text_color(theme.foreground))
+                        .child(crate::motion::glow(None, theme.muted, crate::tokens::r2()))
+                        .hover(|d| d.text_color(theme.foreground))
                         .tooltip(|window, cx| crate::tooltip::tip("Delete").build(window, cx))
                         .child(super::ic::ic("Close", 12., theme.muted_foreground))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -430,7 +437,7 @@ impl ChatView {
         let body = if list.is_empty() {
             div()
                 .px_2()
-                .pt(px(6.))
+                .pt(cpx(6.))
                 .pb_2()
                 .text_xs()
                 .text_color(theme.muted_foreground)
@@ -462,7 +469,7 @@ impl ChatView {
                         .child(
                             div()
                                 .px_1()
-                                .rounded_sm()
+                                .rounded(crate::tokens::r1())
                                 .border_1()
                                 .border_color(theme.border)
                                 .child(stash_hint()),

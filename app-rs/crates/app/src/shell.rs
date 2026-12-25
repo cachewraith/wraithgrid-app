@@ -3,6 +3,7 @@
 //! layout. The config is the state: every change goes through the store and is saved shortly
 //! after, in the same file and shape the Electron app uses.
 
+use crate::tokens::cpx;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -20,7 +21,7 @@ use crate::keymap::{bindings, entries};
 use wraithgrid_core::agent_cli::AgentCli;
 use wraithgrid_core::config::{Config, LayoutNode, Pane};
 use wraithgrid_core::ids::new_id;
-use wraithgrid_core::layout::{pane_ids, place_new_pane, remove_pane, set_sizes_at, shown_layout};
+use wraithgrid_core::layout::{open_tab, pane_ids, remove_pane, set_sizes_at, shown_layout};
 use wraithgrid_core::pane_env::Os;
 use wraithgrid_core::paths::{base_name, home_dir};
 use wraithgrid_core::platform::{detect_desktop, Chrome};
@@ -91,12 +92,14 @@ mod project_page;
 mod race;
 mod running;
 mod saved;
-mod sidebar;
-mod status_bar;
+pub(crate) mod sidebar;
+mod tabs;
+pub(crate) use tabs::Choice;
 pub(crate) mod tasks;
 mod team;
 mod team_dialog;
 mod toasts;
+mod tool_panel;
 mod top_bar;
 mod tray;
 mod update_bar;
@@ -109,8 +112,7 @@ pub use machines::{probe_text, remote_host};
 const TITLE_BAR: f32 = 36.0;
 /// The top row over the panes (`.top`), and a pane's header (`.ph`, also the top row when
 /// it is alone, #89).
-const TOP_ROW: f32 = 52.0;
-const SOLO_ROW: f32 = 46.0;
+const TOP_ROW: f32 = 40.0;
 /// The window's inset around the sidebar and the main sheet (`--panel-gap`), and the sheet's
 /// corner (`--sheet-r`).
 const PANEL_GAP: f32 = 6.0;
@@ -148,7 +150,7 @@ pub struct Shell {
     /// and Esc still reach the shell.
     focus: Option<FocusHandle>,
     /// The Changes panel's width while its edge is dragged.
-    diff_drag: Option<f32>,
+    tool: tool_panel::ToolPanel,
     /// The top row's ⋯ menu, open at a point.
     utility_menu: Option<Point<Pixels>>,
     /// The empty layout slot a new pane goes into ("New pane here").
@@ -171,6 +173,8 @@ pub struct Shell {
     drag: Option<DividerDrag>,
     /// Split, close and zoom animate (#209, `grid_motion.rs`).
     grid_motion: grid_motion::GridMotion,
+    /// The rows of tabs over the panes.
+    tabs: tabs::Tabs,
     window_active: bool,
     /// The overlay on top of the window, if any.
     modal: Option<Modal>,
@@ -252,7 +256,7 @@ impl Shell {
             chrome,
             mac_lights,
             focus: None,
-            diff_drag: None,
+            tool: Default::default(),
             utility_menu: None,
             pending_slot: None,
             pane_menu: None,
@@ -266,6 +270,7 @@ impl Shell {
             pane_bounds: Rc::default(),
             drag: None,
             grid_motion: Default::default(),
+            tabs: Default::default(),
             window_active: true,
             modal: None,
             settings_view: None,
@@ -570,6 +575,7 @@ impl Shell {
         // Before the views: they write times by the Clock and Language options.
         self.sync_globals(&config);
         crate::lang::sync(&config.settings.prefs, cx);
+        crate::fonts::sync(&config.settings.prefs, cx);
         self.config_changed(cx);
         self.refresh_chat_later(cx);
         self.computer_keep(cx);
@@ -1132,9 +1138,6 @@ impl Shell {
                     PaletteCommand::RunSaved(id) => return this.run_saved(&id, None, window, cx),
                     PaletteCommand::Saved => return this.open_saved(None, window, cx),
                     PaletteCommand::Running => return this.open_running(window, cx),
-                    PaletteCommand::SidebarStyle(style) => this.update(cx, |c| {
-                        c.settings.prefs.insert("sidebarStyle".into(), style.into());
-                    }),
                     PaletteCommand::CliSessions => {
                         let id = this.config().active().id.clone();
                         this.open_project_page(id, window, cx);
@@ -1343,6 +1346,8 @@ impl Shell {
                             s.theme_light.clone(),
                             s.accent,
                             s.terminal_palette,
+                            ["uiDensity", "uiCorners", "uiFont", "codeFont", "contrast"]
+                                .map(|k| s.prefs.get(k).cloned()),
                         )
                     };
                     if look(&s0) != look(s) {
@@ -2347,33 +2352,14 @@ impl Shell {
         crate::chat_view::delete_draft(&views, pane_id);
     }
 
-    /// Shows or hides the Changes panel for the focused pane's folder (else the project's).
-    fn toggle_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.changes.take().is_some() || self.blocked.is_some() {
-            return cx.notify();
-        }
-        let ws = self.config().active();
-        let cwd = self
-            .focused
-            .as_ref()
-            .and_then(|f| ws.panes.iter().find(|p| &p.id == f))
-            .map(|p| p.cwd.clone())
-            .unwrap_or_else(|| {
-                if ws.folder.is_empty() {
-                    self.config().settings.default_cwd.clone()
-                } else {
-                    ws.folder.clone()
-                }
-            });
-        let dir = wraithgrid_core::paths::resolve_user_path(&cwd, &home_dir());
-        self.changes = Some(cx.new(|cx| ChangesPanel::new(dir, window, cx)));
-        cx.notify();
-    }
-
     /// Branch and changed count of every shown pane's folder, every 5 s (`GIT_POLL_MS`).
     fn start_git_poll(&mut self, cx: &mut Context<Self>) -> Task<()> {
         let this = self.lead();
+        let mut round = 0u32;
         cx.spawn(async move |_, cx| loop {
+            // The other cards on show name their branch too: read once, then every minute.
+            let all = round.is_multiple_of(12);
+            round = round.wrapping_add(1);
             let Ok(folders) = this.update(cx, |this, _| {
                 let c = this.config();
                 // The projects open in any of the windows.
@@ -2383,6 +2369,12 @@ impl Shell {
                 };
                 let shown = c.workspaces.iter().filter(open).flat_map(|w| &w.panes);
                 let mut f: Vec<String> = shown.map(|p| p.cwd.clone()).collect();
+                let cards = this.sidebar_folders();
+                f.extend(
+                    cards
+                        .into_iter()
+                        .filter(|x| all || !this.git_heads.contains_key(x)),
+                );
                 f.sort();
                 f.dedup();
                 f
@@ -3220,27 +3212,16 @@ impl Shell {
         let target = if here { self.focused.clone() } else { None };
         // From an empty slot's "New pane here": that slot.
         let slot = self.pending_slot.take();
-        let dir = target
-            .as_ref()
-            .and_then(|t| self.pane_bounds.borrow().get(t).copied())
-            .map_or(SplitDir::Row, |r| {
-                if r.size.height > r.size.width {
-                    SplitDir::Col
-                } else {
-                    SplitDir::Row
-                }
-            });
         self.update(cx, |c| {
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == into) {
                 let ids: Vec<String> = w.panes.iter().map(|p| p.id.clone()).collect();
                 let shown = shown_layout(w.layout.as_ref(), &ids);
                 w.panes.push(pane);
-                w.layout = Some(place_new_pane(
+                w.layout = Some(open_tab(
                     shown.as_ref(),
                     &pane_id,
                     slot.as_deref(),
                     target.as_deref(),
-                    dir,
                 ));
             }
             c.recent_folders.retain(|f| f != &cwd);
@@ -3498,7 +3479,7 @@ impl Shell {
             sidebar::UNDO_MS,
             Box::new(move |this, cx| {
                 let same = layout_of(this) == after
-                    && wraithgrid_core::layout::pane_ids(before.as_ref()).contains(&pane_id);
+                    && wraithgrid_core::layout::tab_ids(before.as_ref()).contains(&pane_id);
                 if this.reopen_chat(&ws_id, &pane_id, true, cx) && same {
                     this.update(cx, |c| {
                         if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws_id) {
@@ -3515,6 +3496,8 @@ impl Shell {
     /// `dropPane`: ends the pane's process (terminal or chat CLI) and removes it; `archive`
     /// keeps it, with its saved chat view, at the top of the project's History.
     fn drop_pane(&mut self, pane_id: &str, archive: bool, cx: &mut Context<Self>) {
+        let siblings = wraithgrid_core::layout::tabs_with(self.layout_now().as_ref(), pane_id)
+            .unwrap_or_default();
         self.host_for(pane_id).kill(pane_id);
         self.router.unregister(pane_id);
         self.terminals.remove(pane_id);
@@ -3568,12 +3551,13 @@ impl Shell {
             crate::chat_view::delete_draft(&views, &id);
         }
         if self.focused.as_deref() == Some(pane_id) {
-            self.focused = pane_ids(self.config().active().layout.as_ref())
-                .into_iter()
-                .next();
+            self.focused = self.after_closing(&siblings);
         }
         if self.zoomed.as_deref() == Some(pane_id) {
-            self.zoomed = None;
+            // The next tab takes its place, also alone on screen.
+            self.zoomed = (siblings.len() > 1)
+                .then(|| self.after_closing(&siblings))
+                .flatten();
         }
     }
 
@@ -3598,6 +3582,7 @@ impl Shell {
             return false;
         }
         let (ws, id) = (ws_id.to_string(), pane_id.to_string());
+        let beside = self.focused.clone();
         self.update(cx, |c| {
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == ws) {
                 let ids: Vec<String> = w.panes.iter().map(|p| p.id.clone()).collect();
@@ -3606,13 +3591,7 @@ impl Shell {
                     let mut pane = w.history.remove(at).pane;
                     pane.resume = true;
                     w.panes.push(pane);
-                    w.layout = Some(place_new_pane(
-                        shown.as_ref(),
-                        &id,
-                        None,
-                        None,
-                        SplitDir::Row,
-                    ));
+                    w.layout = Some(open_tab(shown.as_ref(), &id, None, beside.as_deref()));
                 }
             }
             if show {
@@ -3653,19 +3632,15 @@ impl Shell {
                     self.select_workspace(ws, cx);
                 }
                 let id = pane_id.to_string();
+                let beside = self.focused.clone();
                 self.update(cx, |c| {
                     let active = c.active_workspace.clone();
                     if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == active) {
                         let ids: Vec<String> = w.panes.iter().map(|p| p.id.clone()).collect();
                         let shown = shown_layout(w.layout.as_ref(), &ids);
-                        if !pane_ids(shown.as_ref()).contains(&id) {
-                            w.layout = Some(place_new_pane(
-                                shown.as_ref(),
-                                &id,
-                                None,
-                                None,
-                                SplitDir::Row,
-                            ));
+                        let next = open_tab(shown.as_ref(), &id, None, beside.as_deref());
+                        if shown.as_ref() != Some(&next) {
+                            w.layout = Some(next);
                         }
                     }
                 });
@@ -3914,15 +3889,13 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(z(6.))
+                    .rounded(crate::tokens::r2())
                     .cursor_pointer()
-                    .hover(move |s| {
-                        if close {
-                            s.bg(rgb(0xc0263e))
-                        } else {
-                            s.bg(p.raise)
-                        }
-                    })
+                    .child(crate::motion::glow(
+                        None,
+                        if close { rgb(0xc0263e).into() } else { p.raise },
+                        z(6.),
+                    ))
                     .window_control_area(area)
                     .tooltip(move |window, cx| {
                         crate::tooltip::tip(match area {
@@ -3964,7 +3937,7 @@ impl Shell {
                 .ml(z(4.))
                 .flex()
                 .items_center()
-                .gap(px(2.))
+                .gap(cpx(2.))
                 .when(show_min_max, |d| {
                     d.child(control("min", Glyph::Minimize, WindowControlArea::Min, cx))
                         .child(control("max", Glyph::Maximize, WindowControlArea::Max, cx))
@@ -4067,7 +4040,7 @@ impl Shell {
         }
         let ids: Vec<String> = ws.panes.iter().map(|p| p.id.clone()).collect();
         match shown_layout(ws.layout.as_ref(), &ids) {
-            Some(LayoutNode::Pane { pane_id }) => Some(pane_id),
+            Some(LayoutNode::Pane { pane_id, .. }) => Some(pane_id),
             _ => None,
         }
     }
@@ -4157,25 +4130,24 @@ impl Shell {
             .cloned();
         // A layout or zoom change tweens the panes' boxes (#209); terminals keep their grid
         // size while the grid moves and resize once when it stops.
-        let pad = z(6.).to_pixels(window.rem_size());
         let size = self.grid_motion.bounds.get().map(|b| b.size);
+        let mut boxes = None;
         let motion = size.and_then(|size| {
             let zoom = zoomed.as_ref().map(|p| p.id.as_str());
-            let target = grid_motion::GridMotion::target(layout.as_ref(), zoom, size, pad);
+            let target = grid_motion::GridMotion::target(layout.as_ref(), zoom, size, px(0.));
+            boxes = Some(target.clone());
             let key = format!("{layout:?}|{zoom:?}");
             let still = self.drag.is_some();
             self.grid_motion.frame(&ws.id, key, target, size, still)
         });
+        let alone = zoomed.as_ref().map(|p| p.id.as_str());
+        self.lay_tabs(layout.as_ref(), alone, boxes.as_ref());
         crate::terminal::hold_resizes(
             self.drag.is_some() || motion.is_some() || self.drawer_drag.is_some(),
         );
         let grid = match (motion, &zoomed, layout) {
             (Some(frame), _, _) => self.moving_grid(frame, &ws.panes, window, cx),
-            (None, Some(p), _) => div()
-                .size_full()
-                .p(z(6.))
-                .child(self.pane(p, window, cx))
-                .into_any_element(),
+            (None, Some(p), _) => self.pane(p, window, cx),
             (None, None, None) => self.empty_project(cx),
             (None, None, Some(layout)) => self.node(&layout, &ws.panes, vec![], window, cx),
         };
@@ -4257,33 +4229,46 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match node {
-            LayoutNode::Pane { pane_id } => match panes.iter().find(|p| &p.id == pane_id) {
+            LayoutNode::Pane { pane_id, .. } => match panes.iter().find(|p| &p.id == pane_id) {
                 Some(p) => self.pane(&p.clone(), window, cx),
                 None => div().into_any_element(),
             },
             LayoutNode::Empty { slot_id } if slot_id == wraithgrid_core::windows::AWAY => {
-                self.away(cx)
+                let row = self.tab_row(&grid_motion::slot_key(slot_id), window, cx);
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(row)
+                    .child(div().flex_1().min_h(px(0.)).child(self.away(cx)))
+                    .into_any_element()
             }
             LayoutNode::Empty { slot_id } => {
                 // `.slot`: a dashed card inset in its cell.
                 let slot = slot_id.clone();
                 let p = sidebar::pal(cx);
                 let group = SharedString::from(format!("slot-{slot_id}"));
-                div()
-                    .size_full()
-                    .p(z(8.))
+                let key = grid_motion::slot_key(slot_id);
+                let row = self.tab_row(&key, window, cx);
+                let body = div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .px(z(8.))
+                    .pb(z(8.))
+                    .children(self.drop_mark(&key, cx))
                     .child(
                         div()
                             .id(SharedString::from(format!("slot-{slot_id}")))
                             .group(group.clone())
-                            .a11y_button("New pane here")
+                            .a11y_button("New chat here")
                             .size_full()
                             .flex()
                             .flex_col()
                             .items_center()
                             .justify_center()
                             .gap(z(8.))
-                            .rounded(z(6.))
+                            .rounded(crate::tokens::r2())
                             .border_1()
                             .border_dashed()
                             .border_color(p.line2)
@@ -4292,12 +4277,18 @@ impl Shell {
                             .cursor_pointer()
                             .hover(|s| s.border_color(p.acc).text_color(p.tx))
                             .child(glyph(Glyph::Plus, 16., p.mu, p.bg))
-                            .child("New pane here")
+                            .child("New chat here")
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.pending_slot = Some(slot.clone());
                                 this.open_new_pane(window, cx);
                             })),
-                    )
+                    );
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(row)
+                    .child(body)
                     .into_any_element()
             }
             LayoutNode::Split {
@@ -4365,14 +4356,14 @@ impl Shell {
                                         d.top_0()
                                             .bottom_0()
                                             .left(px(-1.))
-                                            .w(gap + px(2.))
+                                            .w(gap + cpx(2.))
                                             .cursor_col_resize()
                                     })
                                     .when(!row, |d| {
                                         d.left_0()
                                             .right_0()
                                             .top(px(-1.))
-                                            .h(gap + px(2.))
+                                            .h(gap + cpx(2.))
                                             .cursor_row_resize()
                                     })
                                     .group(SharedString::from(format!("sep-{path:?}-{i}")))
@@ -4380,7 +4371,7 @@ impl Shell {
                                     .child(
                                         div()
                                             .absolute()
-                                            .rounded(px(2.))
+                                            .rounded(cpx(2.))
                                             .bg(p.fa)
                                             .when(row, |d| {
                                                 d.left_0()
@@ -4515,42 +4506,43 @@ impl Shell {
         }
     }
 
-    /// The pane under the pointer while dragging one, other than the dragged one.
-    fn pane_drop_target(&self) -> Option<String> {
-        let d = self.pane_drag.as_ref().filter(|d| d.active)?;
-        self.pane_bounds
-            .borrow()
-            .iter()
-            .find(|(id, b)| **id != d.pane_id && b.contains(&d.at))
-            .map(|(id, _)| id.clone())
-    }
-
-    /// While a pane is dragged, the window also hears the pointer beside it: let go there, the
-    /// pane goes into a window of its own (#280). Elements only hear what is over them.
+    /// While a tab is dragged, the window hears the pointer wherever it is: over buttons (they
+    /// keep it from what is under them) and beside the window. Let go there, the pane goes
+    /// into a window of its own (#280).
     fn pane_drag_outside(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.pane_drag.as_ref()?;
         let this = cx.weak_entity();
         let listen = move |_, _, window: &mut Window, _: &mut App| {
-            let outside = |at: Point<Pixels>, window: &Window| {
-                !Bounds::new(Point::default(), window.viewport_size()).contains(&at)
-            };
             let shell = this.clone();
-            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && outside(e.position, window) {
-                    let _ = shell.update(cx, |s, cx| s.pane_drag_move(e.position, cx));
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture {
+                    let _ = shell.update(cx, |s, cx| {
+                        if e.pressed_button == Some(MouseButton::Left) {
+                            s.pane_drag_move(e.position, cx);
+                        } else {
+                            // Let go where nothing was heard: the drag ends as it began.
+                            s.pane_drag = None;
+                            cx.notify();
+                        }
+                    });
                 }
             });
             let shell = this.clone();
             window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
-                let left = e.button == MouseButton::Left && phase == DispatchPhase::Capture;
-                if left && outside(e.position, window) {
-                    let _ = shell.update(cx, |s, cx| {
-                        cx.notify();
-                        if let Some(d) = s.pane_drag.take().filter(|d| d.active) {
-                            s.drop_pane_outside(d.pane_id, e.position, window, cx);
-                        }
-                    });
+                if e.button != MouseButton::Left || phase != DispatchPhase::Capture {
+                    return;
                 }
+                let inside =
+                    Bounds::new(Point::default(), window.viewport_size()).contains(&e.position);
+                let _ = shell.update(cx, |s, cx| {
+                    if inside {
+                        return s.pane_drag_end(cx);
+                    }
+                    cx.notify();
+                    if let Some(d) = s.pane_drag.take().filter(|d| d.active) {
+                        s.drop_pane_outside(d.pane_id, e.position, window, cx);
+                    }
+                });
             });
         };
         let hear = canvas(|_, _, _| {}, listen).absolute().size_0();
@@ -4558,10 +4550,10 @@ impl Shell {
     }
 
     fn pane_drag_end(&mut self, cx: &mut Context<Self>) {
-        let target = self.pane_drop_target();
+        let spot = self.drop_spot();
         if let Some(d) = self.pane_drag.take() {
-            if let Some(t) = target {
-                self.swap_panes(&d.pane_id, &t, cx);
+            if let Some(spot) = spot {
+                self.drop_tab(&d.pane_id, spot, cx);
             }
             cx.notify();
         }
@@ -4591,6 +4583,10 @@ impl Shell {
 
     /// Esc: closes the nearest thing that is open (a menu, the drawer, the close confirm).
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.pane_drag.take().is_some_and(|d| d.active) {
+            cx.notify();
+            return true;
+        }
         if self.close_side_popups(cx) {
             return true;
         }
@@ -4599,7 +4595,7 @@ impl Shell {
             cx.notify();
             return true;
         }
-        false
+        self.close_panel_over(window, cx)
     }
 
     /// App shortcuts, before the focused terminal sees the key.
@@ -4625,8 +4621,8 @@ impl Shell {
                     .pane_bounds
                     .borrow()
                     .get(&id)
-                    .map_or(point(px(200.), px(120.)), |b| {
-                        b.origin + point(px(12.), z(34.).to_pixels(window.rem_size()))
+                    .map_or(point(cpx(200.), cpx(120.)), |b| {
+                        b.origin + point(cpx(12.), z(34.).to_pixels(window.rem_size()))
                     });
                 self.open_pane_menu(id, at, true, cx);
                 return cx.stop_propagation();
@@ -4721,6 +4717,12 @@ impl Shell {
             }
             Action::Shortcut(ShortcutId::ToggleZoom) => self.toggle_zoom(None, cx),
             Action::Shortcut(ShortcutId::Diff) => self.toggle_changes(window, cx),
+            Action::Shortcut(id @ (ShortcutId::NextTab | ShortcutId::PrevTab)) => {
+                if self.side_view() == "grid" {
+                    let by = if id == ShortcutId::NextTab { 1 } else { -1 };
+                    self.step_tab(by, true, window, cx);
+                }
+            }
             Action::Shortcut(ShortcutId::Shortcuts) => self.toggle_shortcuts(window, cx),
             Action::Shortcut(ShortcutId::PinChat) => {
                 if let Some(id) = self.focused.clone() {
@@ -4910,13 +4912,6 @@ impl Shell {
         let config = self.config().clone();
         let chat = pane.view == PaneView::Chat && !self.as_terminal.contains(&pane.id);
         let preview = pane.view == PaneView::Preview;
-        // Named by its first message (#176); until then its folder is over the message box.
-        let label =
-            if chat && !pane.has_conversation && pane.title == auto_title(pane.shell, &pane.cwd) {
-                "New chat".to_string()
-            } else {
-                pane_label(&config, pane)
-            };
         let account = pane
             .account_id
             .as_deref()
@@ -4929,8 +4924,6 @@ impl Shell {
             cli.spec().bin.to_string()
         };
         let mut ended_text: Option<String> = None;
-        // The terminal's own title (what the CLI set), for the state word's tooltip.
-        let mut detail: Option<String> = None;
         // While the grid moves, a pane whose box stays put is drawn from last frame; only the
         // ones that change size lay out again (#209).
         let moving = self.drag.is_some() || self.grid_motion.moving();
@@ -4983,7 +4976,6 @@ impl Shell {
         } else {
             let view = self.terminal(pane, cx);
             let ended = view.read(cx).ended();
-            detail = Some(view.read(cx).title());
             if view.focus_handle(cx).contains_focused(window, cx) {
                 self.focused = Some(pane.id.clone());
             }
@@ -5003,13 +4995,9 @@ impl Shell {
         let confirm = self.close_confirm(&pane.id, &command, &pane.cwd, window, cx);
         let banner = self.login_banner(pane, chat, exited, cx);
         let exited_bar = self.exited_bar(pane, &command, ended_text.as_deref(), cx);
-        let header = self.pane_header(pane, &label, detail, window, cx);
+        let row = self.tab_row(&pane.id, window, cx);
+        let drop = self.drop_mark(&pane.id, cx);
         let (bounds, key) = (self.pane_bounds.clone(), pane.id.clone());
-        let drop_here = self.pane_drop_target().as_deref() == Some(pane.id.as_str());
-        let dragging = self
-            .pane_drag
-            .as_ref()
-            .is_some_and(|d| d.active && d.pane_id == pane.id);
         let focus_id = pane.id.clone();
         // `paneStyle: cards` (refresh.css): each pane its own rounded card on a 1px edge,
         // the focused one's edge in `--fa`.
@@ -5017,7 +5005,6 @@ impl Shell {
         let solo = self.solo_pane().as_deref() == Some(pane.id.as_str());
         let focused = self.focused.as_deref() == Some(pane.id.as_str());
         div()
-            .id(SharedString::from(format!("pane-{}", pane.id)))
             .relative()
             .size_full()
             .flex()
@@ -5033,42 +5020,6 @@ impl Shell {
                         p.tx.opacity(0.1)
                     })
             })
-            // `.pane.dragging`: lifted while it is carried onto another pane.
-            .when(dragging, |d| {
-                d.opacity(0.92).rounded(z(PANEL_R)).shadow(vec![
-                    BoxShadow {
-                        color: p.tx.opacity(0.1),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(1.),
-                        inset: false,
-                    },
-                    BoxShadow {
-                        color: hsla(0., 0., 0., 0.45),
-                        offset: point(px(0.), px(20.)),
-                        blur_radius: px(46.),
-                        spread_radius: px(-18.),
-                        inset: false,
-                    },
-                ])
-            })
-            .on_hover(cx.listener({
-                let id = pane.id.clone();
-                move |this, on: &bool, _, cx| {
-                    let now = this.hover_pane.as_deref() == Some(id.as_str());
-                    if *on != now {
-                        this.hover_pane = on.then(|| id.clone());
-                        cx.notify();
-                    }
-                }
-            }))
-            // A click anywhere in the pane focuses it (`onMouseDownCapture`).
-            .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
-                if this.focused.as_deref() != Some(focus_id.as_str()) {
-                    this.focused = Some(focus_id.clone());
-                    cx.notify();
-                }
-            }))
             .child(
                 canvas(
                     move |b, _, _| bounds.borrow_mut().insert(key, b),
@@ -5077,361 +5028,41 @@ impl Shell {
                 .absolute()
                 .size_full(),
             )
-            .child(header)
+            // The row keeps its state while the tabs under it change: it isn't in the pane's id.
+            .child(row)
             .child(
                 div()
+                    .id(SharedString::from(format!("pane-{}", pane.id)))
                     .relative()
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_hidden()
+                    .on_hover(cx.listener({
+                        let id = pane.id.clone();
+                        move |this, on: &bool, _, cx| {
+                            let now = this.hover_pane.as_deref() == Some(id.as_str());
+                            if *on != now {
+                                this.hover_pane = on.then(|| id.clone());
+                                cx.notify();
+                            }
+                        }
+                    }))
+                    // A click anywhere in the pane focuses it (`onMouseDownCapture`).
+                    .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
+                        if this.focused.as_deref() != Some(focus_id.as_str()) {
+                            this.focused = Some(focus_id.clone());
+                            cx.notify();
+                        }
+                    }))
                     .child(body)
                     .children(exited_bar)
-                    .children(confirm),
+                    .children(confirm)
+                    .children(drop),
             )
             // `.pbanner`: 46px from the pane's top, over its header's bottom edge.
             .children(banner)
-            // `.pane.drop-target`: an inset 1.5px `--fa` line on the sheet's radius.
-            .when(drop_here, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded(z(PANEL_R))
-                        .border(px(1.5))
-                        .border_color(p.fa),
-                )
-            })
             .into_any_element()
     }
-
-    /// A pane's title row (`PaneHeader`): logo, title, state word, a terminal's branch; its
-    /// buttons show on hover. Alone on screen it is the app's top row too (#89).
-    fn pane_header(
-        &mut self,
-        pane: &Pane,
-        label: &str,
-        detail: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let p = sidebar::pal(cx);
-        let id = pane.id.clone();
-        let solo = self.solo_pane().as_deref() == Some(id.as_str());
-        let focused = self.focused.as_deref() == Some(id.as_str());
-        let config = self.config().clone();
-        let chat = pane.view == PaneView::Chat && !self.as_terminal.contains(&pane.id);
-        let account = pane.account_id.as_deref().and_then(|a| config.account(a));
-        let status = self.pane_status(&pane.id);
-        let (word, tone) = if pane.view == PaneView::Preview {
-            // A preview's word is its dev server's (`PREVIEW_WORD`); stopped is amber.
-            match self.previews.get(&pane.id).map(|v| v.read(cx).state_word()) {
-                Some((w, true)) => (w.to_string(), Tone::Warn),
-                Some((w, false)) => (w.to_string(), Tone::Quiet),
-                None => ("Not started".to_string(), Tone::Quiet),
-            }
-        } else {
-            state_word(status)
-        };
-        let zoomed = self.zoomed.as_deref() == Some(id.as_str());
-        let zoom_hint = self.hint(ShortcutId::ToggleZoom);
-        let zoom_tip = if zoomed {
-            format!("Back to grid ({zoom_hint})")
-        } else {
-            format!("Zoom pane ({zoom_hint})")
-        };
-        let compact = self
-            .pane_bounds
-            .borrow()
-            .get(&id)
-            .is_some_and(|b| f32::from(b.size.width) < 460.0);
-        let group = SharedString::from(format!("ph-{id}"));
-        let menu_open = self.pane_menu.as_ref().is_some_and(|(m, _)| *m == id);
-        let focus_hint = if cfg!(target_os = "macos") {
-            "⌘⌥Arrow"
-        } else {
-            "Ctrl+Alt+Arrow"
-        };
-        let icon_btn = |bid: String, g: Glyph, tip: String| {
-            div()
-                .id(SharedString::from(bid))
-                .a11y_button(tip.clone())
-                .when(solo, |d| d.occlude())
-                .flex_none()
-                .size(z(24.))
-                .flex()
-                .items_center()
-                .justify_center()
-                // `.icon-btn`: `--ctl-r`, `--fill2` on hover.
-                .rounded(z(8.))
-                .cursor_pointer()
-                .hover(|s| s.bg(p.tx.opacity(0.105)))
-                .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(small(g, p.mu, p.bg))
-        };
-        let word_tip = [Some(status_label(status).to_string()), detail]
-            .into_iter()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let word_el = {
-            let el = div()
-                .id(SharedString::from(format!("ph-st-tip-{id}")))
-                .tooltip(move |window, cx| crate::tooltip::tip(word_tip.clone()).build(window, cx))
-                .flex_none()
-                .text_size(z(12.5));
-            match tone {
-                // `working` sweeps (#75, `sch-sweep`) rather than carrying a dot.
-                Tone::Working => crate::motion::sweep(
-                    el,
-                    SharedString::from(format!("ph-st-{id}")),
-                    word,
-                    p.ok,
-                    p.fa,
-                    p.mu,
-                ),
-                Tone::Warn => el.text_color(p.warn).child(word).into_any_element(),
-                Tone::Quiet => el.text_color(p.fa).child(word).into_any_element(),
-            }
-        };
-        let tools = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(z(if solo { 6. } else { 4. }))
-            .when(!solo && !menu_open, |d| {
-                d.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.))
-            })
-            // Narrow (#232): the presets fold into the Layout menu, then words go.
-            .when(solo, |d| {
-                let (menu, words) = layout_menu::solo_parts(self.solo_width(window));
-                d.map(|d| {
-                    if menu {
-                        d.child(self.layout_menu_button(words, window, cx))
-                    } else {
-                        d.child(self.layout_presets(false, true, cx))
-                    }
-                })
-                .child(self.usage_pill(words, cx))
-            })
-            // A chat's terminal drawer (#207): shown or not.
-            .when(chat, |d| {
-                let open = pane.drawer.as_ref().is_some_and(|d| d.open);
-                let tip = format!(
-                    "{} the terminal ({})",
-                    if open { "Hide" } else { "Show" },
-                    self.hint(ShortcutId::Drawer)
-                );
-                d.child(
-                    div()
-                        .id(SharedString::from(format!("drawer-{id}")))
-                        .a11y_button("Terminal")
-                        .aria_toggled(if open { Toggled::True } else { Toggled::False })
-                        .when(solo, |d| d.occlude())
-                        .flex_none()
-                        .size(z(24.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(z(8.))
-                        .cursor_pointer()
-                        .when(open, |d| d.bg(p.tx.opacity(0.105)))
-                        .hover(|s| s.bg(p.tx.opacity(0.105)))
-                        .tooltip(move |window, cx| {
-                            crate::tooltip::tip(tip.clone()).build(window, cx)
-                        })
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .children(crate::icons::react(
-                            "Terminal",
-                            z(14.),
-                            if open { p.tx } else { p.mu },
-                        ))
-                        .on_click(cx.listener({
-                            let id = id.clone();
-                            move |this, _, window, cx| {
-                                this.focused = Some(id.clone());
-                                this.toggle_drawer(window, cx);
-                            }
-                        })),
-                )
-            })
-            .child(
-                icon_btn(
-                    format!("zoom-{id}"),
-                    if zoomed { Glyph::Unzoom } else { Glyph::Zoom },
-                    zoom_tip,
-                )
-                .on_click(cx.listener({
-                    let id = id.clone();
-                    move |this, _, _, cx| this.toggle_zoom(Some(id.clone()), cx)
-                })),
-            )
-            .child(
-                icon_btn(
-                    format!("more-{id}"),
-                    Glyph::More,
-                    if solo {
-                        "Chat and app actions".into()
-                    } else {
-                        "Pane actions".into()
-                    },
-                )
-                .aria_label(if solo {
-                    "More".to_string()
-                } else {
-                    format!("Pane actions: {label}")
-                })
-                .when(menu_open, |d| d.bg(p.tx.opacity(0.105)))
-                .on_click(cx.listener({
-                    let id = id.clone();
-                    move |this, e: &ClickEvent, _, cx| {
-                        if menu_open {
-                            this.close_menus(cx);
-                        } else {
-                            this.open_pane_menu(id.clone(), e.position(), e.is_keyboard(), cx)
-                        }
-                    }
-                })),
-            );
-        let ws = self.config().active().clone();
-        let hidden = if solo { self.not_shown(1) } else { 0 };
-        let lead: Vec<AnyElement> = if solo {
-            vec![
-                self.project_link(&ws.id, &ws.name, cx),
-                div()
-                    .flex_none()
-                    .mx(z(-2.))
-                    .text_color(p.fa)
-                    .child("/")
-                    .into_any_element(),
-            ]
-        } else {
-            vec![]
-        };
-        let after: Vec<AnyElement> = if solo {
-            let mut v: Vec<AnyElement> = self.hidden_chip(hidden, cx).into_iter().collect();
-            v.extend(self.git_button(window, cx));
-            v.extend(self.actions_button(true, window, cx));
-            v
-        } else if !chat {
-            self.branch_chip(pane, compact, cx).into_iter().collect()
-        } else {
-            vec![]
-        };
-        let end: Vec<AnyElement> = if solo {
-            self.window_controls(window, cx).into_iter().collect()
-        } else {
-            vec![]
-        };
-        let title_tip = format!("{label} — focus pane ({focus_hint})");
-        let base = div().id(SharedString::from(format!("pane-head-{id}")));
-        let base = if solo { self.drag_area(base) } else { base };
-        // `.ph` (parts.css): 46px, no rule under it and no fill; the focused pane says so with
-        // its title's colour alone.
-        base.group(group)
-            .h(z(SOLO_ROW))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(z(9.))
-            .pl(z(16.))
-            .pr(z(8.))
-            .text_size(z(12.))
-            .text_color(p.tx)
-            .on_mouse_down(MouseButton::Right, {
-                let id = id.clone();
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    this.open_pane_menu(id.clone(), e.position, false, cx)
-                })
-            })
-            // Pressed on its empty space: the pane takes the keyboard, and a drag past a few
-            // pixels carries it onto another pane to swap them (not alone, not zoomed).
-            .when(!solo, |d| {
-                let id = id.clone();
-                let title = label.to_string();
-                let can_drag = self.zoomed.is_none();
-                d.cursor_grab().on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                        this.focus_pane(&id.clone(), window, cx);
-                        if can_drag {
-                            this.pane_drag = Some(PaneDrag {
-                                pane_id: id.clone(),
-                                title: title.clone(),
-                                start: e.position,
-                                at: e.position,
-                                active: false,
-                            });
-                        }
-                    }),
-                )
-            })
-            .children(lead)
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .when(!focused && !solo, |d| d.opacity(0.75))
-                    .child(match account.filter(|_| !pane.shell) {
-                        Some(a) => sidebar::provider_logo(a.cli.as_str(), &a.name, 13., &p),
-                        None if !pane.shell => sidebar::provider_logo("claude", label, 13., &p),
-                        None => small(Glyph::Monitor, p.mu, p.bg).into_any_element(),
-                    }),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("ph-title-{id}")))
-                    .a11y_button(title_tip.clone())
-                    .when(solo, |d| d.occlude())
-                    .min_w(px(0.))
-                    .flex_shrink(1.)
-                    .when(!solo, |d| d.max_w(relative(0.4)))
-                    .truncate()
-                    .text_size(z(13.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if focused || solo { p.tx } else { p.fa })
-                    .cursor_pointer()
-                    .tooltip(move |window, cx| {
-                        crate::tooltip::tip(title_tip.clone()).build(window, cx)
-                    })
-                    .child(label.to_string())
-                    .on_click(cx.listener({
-                        let id = id.clone();
-                        move |this, _, window, cx| this.focus_pane(&id.clone(), window, cx)
-                    })),
-            )
-            .child(word_el)
-            .children(after)
-            .child(div().flex_1().min_w(px(0.)).h_full())
-            .child(tools)
-            .children(end)
-            .into_any_element()
-    }
-}
-
-/// How a state word is drawn.
-#[derive(Clone, Copy, PartialEq)]
-enum Tone {
-    Working,
-    Warn,
-    Quiet,
-}
-
-/// The state as one quiet word (#75), capitalised (`.ph-st::first-letter`): `Working`
-/// sweeps, `Approve` is amber; no dots.
-fn state_word(status: Option<&str>) -> (String, Tone) {
-    let (w, t) = match status {
-        Some("running") => ("Working", Tone::Working),
-        Some("background") => ("Background", Tone::Working),
-        Some("approval") => ("Needs you", Tone::Warn),
-        Some("login") => ("Sign in", Tone::Warn),
-        Some("exited") => ("Exited", Tone::Warn),
-        Some("starting") | None => ("Starting", Tone::Quiet),
-        Some("done") => ("Done", Tone::Quiet),
-        Some(_) => ("Idle", Tone::Quiet),
-    };
-    (w.to_string(), t)
 }
 
 /// `PANE_STATUS_LABEL`: the state in words, for tooltips.
@@ -5470,49 +5101,11 @@ fn bounds_probe(slot: Rc<RefCell<Option<Bounds<Pixels>>>>) -> impl IntoElement {
 }
 
 /// `.btn` and its kinds: plain, `pri` (accent), `gh` (ghost), `dng` (danger).
-#[derive(Clone, Copy, PartialEq)]
-enum BtnKind {
-    Plain,
-    Primary,
-    Ghost,
-    Danger,
-}
+use crate::page::Btn as BtnKind;
 
+/// A button on the shell's bars, for the caller to fill and name.
 fn ui_btn(id: impl Into<ElementId>, kind: BtnKind, p: &sidebar::Pal) -> Stateful<Div> {
-    let p = *p;
-    let (bg, fg, line) = match kind {
-        BtnKind::Plain => (p.raise, p.tx, p.line2),
-        BtnKind::Primary => (p.acc_fill, p.on_acc, p.acc_fill),
-        BtnKind::Ghost => (
-            gpui_kit::transparent_black(),
-            p.tx,
-            gpui_kit::transparent_black(),
-        ),
-        BtnKind::Danger => (p.err, gpui_kit::white(), p.err),
-    };
-    div()
-        .id(id)
-        .occlude()
-        .flex_none()
-        .h(z(32.))
-        .px(z(12.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(z(8.))
-        .rounded(z(8.))
-        .border_1()
-        .border_color(line)
-        .bg(bg)
-        .text_size(z(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(fg)
-        .cursor_pointer()
-        .hover(move |s| match kind {
-            BtnKind::Plain | BtnKind::Ghost => s.bg(p.hover),
-            BtnKind::Primary => s.bg(p.acc_fill_hover),
-            BtnKind::Danger => s.opacity(0.9),
-        })
+    crate::page::shape(id, kind, true, true, p.btn).0.occlude()
 }
 
 impl Shell {
@@ -5569,15 +5162,15 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .bg(cx.theme().background)
-                .font_family(crate::fonts::UI)
+                .font_family(crate::fonts::ui())
                 .child(
                     self.drag_area(div().id("auth-top"))
-                        .h(px(40.))
+                        .h(cpx(40.))
                         .flex_none()
                         .flex()
                         .items_center()
                         .justify_end()
-                        .px(px(6.))
+                        .px(cpx(6.))
                         .children(controls),
                 )
                 .child(div().flex_1().min_h(px(0.)).child(gate))
@@ -5596,7 +5189,7 @@ impl Shell {
                 .inset_0()
                 .flex()
                 .justify_center()
-                .pt(px(64.))
+                .pt(cpx(64.))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.close_modal(window, cx)),
@@ -5627,14 +5220,14 @@ impl Shell {
     ) -> AnyElement {
         let size = window.viewport_size();
         // `.cm.bp` is 360px; the list keeps 360px of height free below `at`.
-        let w = px(360.);
-        let edge = px(8.);
+        let w = cpx(360.);
+        let edge = cpx(8.);
         let pos = match at {
             Some(at) => point(
                 at.x.min(size.width - w - edge).max(edge),
-                at.y.min(size.height - px(360.) - edge).max(edge),
+                at.y.min(size.height - cpx(360.) - edge).max(edge),
             ),
-            None => point(((size.width - w) / 2.).max(edge), px(80.)),
+            None => point(((size.width - w) / 2.).max(edge), cpx(80.)),
         };
         div()
             .child(
@@ -5683,12 +5276,14 @@ impl Render for Shell {
         bench::frame_begin();
         bench::maybe_start(window, cx);
         self.ensure_focus();
+        self.front_focused(cx);
         if let Some(gate) = self.auth_gate(window, cx) {
             return gate;
         }
         let p = sidebar::pal(cx);
         let settings = &self.config().settings;
         let zoom = settings.ui_zoom as f32;
+        crate::tokens::set_zoom(zoom);
         window.set_rem_size(px(16.0 * zoom));
         // Six or more panes on screen: smaller terminal text, and the sidebar folds once.
         let dense = self.dense();
@@ -5797,15 +5392,10 @@ impl Render for Shell {
         };
         let pane_menu = self.pane_menu_layer(window, cx);
         let utility_menu = self.utility_menu_layer(window, cx);
-        // Off unless Settings turns it on (`statusBar`, off by default as in the Tauri app).
-        let status_bar = wraithgrid_core::prefs::flag(&self.config().settings.prefs, "statusBar")
-            .then(|| self.status_bar(window, cx).into_any_element());
+        let tab_menu = self.tab_menu_layer(window, cx);
+        let status = self.status_line_on().then(|| self.status_line(window, cx));
         let sidebar = self.sidebar(window, cx).into_any_element();
-        let changes = self
-            .changes
-            .clone()
-            .filter(|_| self.side_view() == "grid")
-            .map(|panel| self.changes_panel(panel, cx));
+        let changes = self.tool_panel(window, cx);
         let cards = self.cards_on(cx);
         // The branch picker is a popover, not a dialog over a dimmed window.
         let branch_at = match &self.modal {
@@ -5832,11 +5422,11 @@ impl Render for Shell {
         });
         let drag_ghost = self.pane_drag.as_ref().filter(|d| d.active).map(|d| {
             deferred(
-                anchored().position(d.at + point(px(12.), px(8.))).child(
+                anchored().position(d.at + point(cpx(12.), cpx(8.))).child(
                     div()
                         .px(z(12.))
                         .py(z(4.))
-                        .rounded(z(8.))
+                        .rounded(crate::tokens::r2())
                         .border_1()
                         .border_color(p.acc)
                         .bg(p.panel)
@@ -5860,18 +5450,18 @@ impl Render for Shell {
                         .flex_col()
                         .justify_end()
                         .items_center()
-                        .pb(px(44.))
+                        .pb(cpx(44.))
                         // `zoom-badge` 1.2s: in, held, out.
                         .child(crate::motion::animate(
                             div()
-                                .px(px(14.))
-                                .py(px(6.))
+                                .px(cpx(14.))
+                                .py(cpx(6.))
                                 .rounded_full()
                                 .bg(p.panel)
                                 .border_1()
                                 .border_color(p.line2)
                                 .shadow_lg()
-                                .text_size(px(13.))
+                                .text_size(cpx(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.tx)
                                 .child(format!("{}%", (z * 100.0).round() as i64)),
@@ -5918,14 +5508,6 @@ impl Render for Shell {
                         this.finish_drag(cx);
                     }
                 }
-                if this.pane_drag.is_some() {
-                    if held {
-                        this.pane_drag_move(e.position, cx);
-                    } else {
-                        this.pane_drag = None;
-                        cx.notify();
-                    }
-                }
             }))
             .capture_any_mouse_up(cx.listener(|this, e: &MouseUpEvent, _, cx| {
                 if e.button != MouseButton::Left {
@@ -5934,21 +5516,17 @@ impl Render for Shell {
                 if this.drag.is_some() {
                     this.finish_drag(cx);
                 }
-                if this.pane_drag.is_some() {
-                    this.pane_drag_end(cx);
-                }
             }))
             .size_full()
             .flex()
             .flex_col()
-            // One sheet on the sidebar's colour (refresh.css): the sidebar and the top row sit
-            // on the window itself; the panes and Changes share one rounded sheet with a hairline
-            // edge (`.work`).
+            // One frame (#291): the rail, the list and the status line sit on the window itself,
+            // around one rounded sheet with a hairline edge that holds the panes and Changes.
             .bg(p.side)
             .text_color(p.tx)
-            .font_family(crate::fonts::UI)
+            .font_family(crate::fonts::ui())
             .map(|d| crate::lang::fallbacks(d, cx))
-            .text_sm()
+            .text_size(rems(0.8125))
             .children(self.pane_drag_outside(cx))
             .child(strip)
             .child(
@@ -5956,9 +5534,8 @@ impl Render for Shell {
                     .flex_1()
                     .min_h(px(0.))
                     .flex()
-                    .gap(z(PANEL_GAP))
-                    .px(z(PANEL_GAP))
-                    .pb(z(PANEL_GAP))
+                    .pr(z(PANEL_GAP))
+                    .when(status.is_none(), |d| d.pb(z(PANEL_GAP)))
                     .child(sidebar)
                     .child(
                         div()
@@ -5968,30 +5545,32 @@ impl Render for Shell {
                             .h_full()
                             .flex()
                             .flex_col()
+                            // Cards (#232): no sheet; the panes and Changes are cards.
+                            .when(!cards, |d| {
+                                d.rounded(crate::tokens::radius(crate::tokens::R3))
+                                    .border_1()
+                                    .border_color(p.tx.opacity(0.1))
+                                    .overflow_hidden()
+                                    .bg(p.bg)
+                            })
                             .children(top_row)
                             .children(update_bar)
                             .child(
                                 div()
                                     .id("work")
+                                    .relative()
                                     .flex_1()
                                     .min_h(px(0.))
                                     .flex()
-                                    // Cards (#232): no sheet; the panes and Changes are cards.
-                                    .when(!cards, |d| {
-                                        d.rounded(z(PANEL_R))
-                                            .border_1()
-                                            .border_color(p.tx.opacity(0.1))
-                                            .overflow_hidden()
-                                            .bg(p.bg)
-                                    })
                                     .child(div().flex_1().min_w(px(0.)).h_full().child(grid))
                                     .children(changes),
-                            )
-                            .children(status_bar),
+                            ),
                     ),
             )
+            .children(status)
             .children(pane_menu)
             .children(utility_menu)
+            .children(tab_menu)
             .children(drag_ghost)
             .children(badge)
             .children(toasts)
@@ -6011,7 +5590,7 @@ impl Render for Shell {
 /// A pane's header label: its title, else its account's name, else its folder.
 fn pane_label(config: &Config, pane: &Pane) -> String {
     if !pane.title.is_empty() {
-        return pane.title.clone();
+        return plain_title(&pane.title).to_string();
     }
     if let Some(account) = pane.account_id.as_deref().and_then(|id| config.account(id)) {
         return account.name.clone();
@@ -6019,8 +5598,18 @@ fn pane_label(config: &Config, pane: &Pane) -> String {
     base_name(&pane.cwd)
 }
 
-/// A chat's name from its first message, like a chat app's history: one line, ~6 words
-/// (`titleFromMessage`).
+/// A name without the Markdown marks a pasted prompt starts with ("# Plan", "- Fix it").
+fn plain_title(title: &str) -> &str {
+    let mut t = title;
+    while let Some((mark, rest)) = t.split_once(' ') {
+        if mark.is_empty() || !mark.chars().all(|c| "#->*".contains(c)) || rest.is_empty() {
+            break;
+        }
+        t = rest;
+    }
+    t
+}
+
 /// The folder whose project memory a chat uses: its project's when it runs in it or in one of
 /// its worktrees, else its own.
 pub(crate) fn memory_folder_of(config: &Config, pane: &Pane) -> String {
@@ -6036,8 +5625,11 @@ pub(crate) fn memory_folder_of(config: &Config, pane: &Pane) -> String {
     wraithgrid_core::memory::memory_folder_for(&pane.cwd, &ws.folder, &worktrees, &home)
 }
 
+/// A chat's name from its first message, like a chat app's history: one line, ~6 words
+/// (`titleFromMessage`).
 fn title_from_message(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = plain_title(&line).to_string();
     if line.chars().count() <= 48 {
         return line;
     }
@@ -6097,16 +5689,6 @@ pub(crate) fn parse_hex(s: &str) -> Option<Hsla> {
     u32::from_str_radix(hex, 16).ok().map(|v| rgb(v).into())
 }
 
-/// The Changes panel's left edge being dragged.
-#[derive(Clone)]
-struct DiffResize;
-
-impl Render for DiffResize {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
-
 /// What the Changes panel asks of the shell (changes/): the pane it follows, a Settings
 /// option, Close, the branch picker, and a new chat with an issue in its box.
 impl Shell {
@@ -6138,27 +5720,6 @@ impl Shell {
         self.update(cx, |c| {
             c.settings.prefs.insert(key.to_string(), value);
         });
-    }
-
-    pub(crate) fn close_changes(&mut self, cx: &mut Context<Self>) {
-        self.changes = None;
-        cx.notify();
-    }
-
-    pub(crate) fn changes_branches(
-        &mut self,
-        pane: String,
-        at: Option<Point<Pixels>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_branches(
-            pane,
-            crate::branch_picker::PickerMode::Switch,
-            at,
-            window,
-            cx,
-        );
     }
 
     /// Start a chat (Tasks): a new chat in the pane's project, in `dir` or the pane's own folder,
@@ -6211,128 +5772,6 @@ impl Shell {
             .map(|a| a.id.clone());
         let account = account.ok_or("Add an account to chat with first.")?;
         Ok((ws.id.clone(), account, pane.cwd.clone()))
-    }
-}
-
-impl Shell {
-    /// The Changes panel at its width, with an edge to drag (`EdgeResizer`): live while
-    /// dragging, saved on release, double-click resets.
-    fn changes_panel(&mut self, panel: Entity<ChangesPanel>, cx: &mut Context<Self>) -> AnyElement {
-        use wraithgrid_core::types::{DIFF_WIDTH_DEFAULT, DIFF_WIDTH_MAX, DIFF_WIDTH_MIN};
-        // The panel follows the focused pane and the Settings it draws with (changes/).
-        let (pane, hint) = (self.changes_pane(), self.hint(ShortcutId::Diff));
-        let prefs = crate::changes::Prefs::from(&self.config().settings.prefs);
-        let shell = cx.entity().downgrade();
-        panel.update(cx, |p, cx| p.follow(pane, prefs, shell, hint, cx));
-        let theme = cx.theme().clone();
-        let width = self
-            .diff_drag
-            .unwrap_or(self.config().settings.diff_width as f32);
-        let dragging = self.diff_drag.is_some();
-        let commit = |this: &mut Shell, cx: &mut Context<Shell>| {
-            if let Some(w) = this.diff_drag.take() {
-                this.update(cx, |c| c.settings.diff_width = w as i64);
-            }
-        };
-        // Inside the sheet, after a hairline inset from its ends (`.work > .dp::before`); as a
-        // card of its own 8px off the panes when they are cards (#232).
-        let cards = self.cards_on(cx);
-        let hair = theme.foreground.opacity(0.08);
-        let area = self.changes_focus(cx);
-        div()
-            .id("changes-panel")
-            .track_focus(&area)
-            .relative()
-            .w(px(width))
-            .h_full()
-            .flex_shrink_0()
-            .when(cards, |d| {
-                d.ml(z(8.))
-                    .bg(theme.background)
-                    .rounded(z(PANEL_R))
-                    .border_1()
-                    .border_color(theme.foreground.opacity(0.1))
-            })
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DiffResize>, _, cx| {
-                let w = f32::from(e.bounds.right() - e.event.position.x);
-                this.diff_drag = Some(
-                    w.clamp(DIFF_WIDTH_MIN as f32, DIFF_WIDTH_MAX as f32)
-                        .round(),
-                );
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .size_full()
-                    .overflow_hidden()
-                    .when(cards, |d| d.rounded(z(PANEL_R)))
-                    .child(panel),
-            )
-            .when(!cards, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(z(14.))
-                        .bottom(z(14.))
-                        .w(px(1.))
-                        .bg(hair),
-                )
-            })
-            .child(
-                // `EdgeResizer`: a 14px hit area over the edge (the gap and 4px each side).
-                div()
-                    .id("changes-resize")
-                    .group("changes-resize")
-                    .role(Role::Splitter)
-                    .aria_label("Resize changes panel")
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(z(-RESIZE_HIT / 2.))
-                    .w(z(RESIZE_HIT))
-                    .cursor(CursorStyle::ResizeLeftRight)
-                    .tooltip(|window, cx| {
-                        crate::tooltip::tip("Drag to resize, double-click to reset")
-                            .build(window, cx)
-                    })
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(18.))
-                            .bottom(px(18.))
-                            .left(z(RESIZE_HIT / 2. - 1.))
-                            .w(px(2.))
-                            .rounded(px(1.))
-                            .bg(theme.ring)
-                            .opacity(if dragging { 0.6 } else { 0. })
-                            .group_hover("changes-resize", |s| s.opacity(0.6)),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                            if e.click_count == 2 {
-                                this.diff_drag = None;
-                                this.update(cx, |c| c.settings.diff_width = DIFF_WIDTH_DEFAULT);
-                            }
-                        }),
-                    )
-                    .on_drag(DiffResize, |r, _, _, cx| cx.new(|_| r.clone()))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| commit(this, cx)),
-                    )
-                    .on_mouse_up_out(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| commit(this, cx)),
-                    ),
-            )
-            .map(|d| {
-                // `gh-open` 0.16s: the panel slides in from the right as it opens.
-                crate::motion::animate(d, "changes-open", 160, crate::motion::ui_ease(), |d, t| {
-                    d.opacity(t).left(px(12. * (1. - t)))
-                })
-            })
     }
 }
 
@@ -6826,6 +6265,13 @@ mod tests {
     #[test]
     fn chat_titles() {
         assert_eq!(title_from_message("  fix   the\nbuild "), "fix the build");
+        assert_eq!(
+            title_from_message("# Berth \u{2014} plan"),
+            "Berth \u{2014} plan"
+        );
+        assert_eq!(title_from_message("- ## a - b"), "a - b");
+        assert_eq!(title_from_message("#42 fails"), "#42 fails");
+        assert_eq!(title_from_message("- "), "-");
         assert_eq!(
             title_from_message(
                 "please review the uncommitted changes in the git panel and tell me what breaks"

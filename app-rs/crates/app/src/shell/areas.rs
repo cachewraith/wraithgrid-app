@@ -77,7 +77,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let changes = (self.changes.is_some() && self.side_view() == "grid")
+        let changes = self
+            .panel_place(window)
+            .is_some()
             .then(|| self.areas.changes.clone())
             .flatten();
         let pane = self.pane_handle(cx);

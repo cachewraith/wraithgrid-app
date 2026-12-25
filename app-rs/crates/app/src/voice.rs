@@ -16,7 +16,7 @@ pub struct VoiceHub {
     live: Mutex<Option<Live>>,
     engine: Arc<Engine>,
     downloading: AtomicBool,
-    cancel: Arc<AtomicBool>,
+    failed: Mutex<Option<String>>,
     /// The mic level (f32 bits), the words heard so far, and the time limit reached.
     level: Arc<AtomicU32>,
     partial: Arc<Mutex<String>>,
@@ -38,16 +38,12 @@ pub fn hub(cx: &mut App) -> Arc<VoiceHub> {
 
 /// Why a recording didn't start.
 pub enum StartError {
-    /// The speech model isn't downloaded.
+    /// The speech model isn't here yet.
     NoModel,
     Failed(String),
 }
 
 impl VoiceHub {
-    pub fn model_bytes() -> u64 {
-        engine::MODEL_BYTES
-    }
-
     pub fn downloading(&self) -> bool {
         self.downloading.load(Ordering::SeqCst)
     }
@@ -140,27 +136,45 @@ impl VoiceHub {
         self.owner.lock().unwrap().take();
     }
 
-    /// Downloads the model (blocking); progress is read with `progress`.
-    pub fn download(&self) -> Result<(), String> {
-        if engine::model_ready() {
-            return Ok(());
-        }
+    /// Downloads the model on a thread of its own; nothing when it is there or on its way.
+    /// `downloading`, `progress` and `failed` say how it goes.
+    pub fn fetch(self: &Arc<Self>) {
         if self.downloading.swap(true, Ordering::SeqCst) {
-            return Err("The speech model is already downloading.".into());
+            return;
         }
-        self.cancel.store(false, Ordering::SeqCst);
+        *self.failed.lock().unwrap() = None;
+        if engine::model_ready() {
+            self.downloading.store(false, Ordering::SeqCst);
+            return;
+        }
         self.done.store(0, Ordering::Relaxed);
         self.total.store(engine::MODEL_BYTES, Ordering::Relaxed);
-        let r = engine::download_model(&self.cancel, |done, total| {
-            self.done.store(done, Ordering::Relaxed);
-            self.total.store(total, Ordering::Relaxed);
-        });
-        self.downloading.store(false, Ordering::SeqCst);
-        r
+        let hub = self.clone();
+        let end = |hub: &Self, r: Result<(), String>| {
+            if let Err(e) = &r {
+                eprintln!("wraithgrid: voice: {e}");
+            }
+            *hub.failed.lock().unwrap() = r.err();
+            hub.downloading.store(false, Ordering::SeqCst);
+        };
+        let thread = std::thread::Builder::new().name("voice-model".into());
+        if let Err(e) = thread.spawn(move || {
+            let r = engine::download_model(|done, total| {
+                hub.done.store(done, Ordering::Relaxed);
+                hub.total.store(total, Ordering::Relaxed);
+            });
+            end(&hub, r);
+        }) {
+            end(
+                self,
+                Err(format!("Couldn't download the speech model: {e}")),
+            );
+        }
     }
 
-    pub fn cancel_download(&self) {
-        self.cancel.store(true, Ordering::SeqCst);
+    /// Why the last download stopped, if it did.
+    pub fn failed(&self) -> Option<String> {
+        self.failed.lock().unwrap().clone()
     }
 
     /// Frees the model once idle for Settings' time (`voiceUnload`; by default it stays).
@@ -173,4 +187,29 @@ impl VoiceHub {
 /// Settings → voiceLanguage; None: detected.
 pub fn language(choice: &str) -> Option<&'static str> {
     engine::language(choice)
+}
+
+/// Seconds before each look for the model after the app starts; the last one repeats.
+const FETCH_WAITS: [u64; 4] = [30, 2 * 60, 10 * 60, 30 * 60];
+
+/// The speech model comes by itself after an install or an update: once the app has settled, and
+/// again later while it can't be downloaded (offline). Nobody is asked.
+pub fn fetch_on_launch(cx: &mut App) {
+    if engine::cpu_supported().is_err() {
+        return;
+    }
+    let hub = hub(cx);
+    cx.spawn(async move |cx| {
+        let last = FETCH_WAITS[FETCH_WAITS.len() - 1];
+        for secs in FETCH_WAITS.into_iter().chain(std::iter::repeat(last)) {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(secs))
+                .await;
+            if engine::model_ready() {
+                break;
+            }
+            hub.fetch();
+        }
+    })
+    .detach();
 }

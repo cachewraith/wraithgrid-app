@@ -3,6 +3,7 @@
 //! a click. "View diff" and each file open the Changes panel on Last turn for this chat, as 2.16
 //! does (the panel has no per-file selection to open at).
 
+use crate::tokens::cpx;
 use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
@@ -331,7 +332,7 @@ impl ChatView {
                 .flex()
                 .gap_1()
                 .font_family(mono.clone())
-                .text_size(px(12.))
+                .text_size(cpx(12.))
                 .when(add > 0, |d| {
                     d.child(div().text_color(ink.add).child(format!("+{add}")))
                 })
@@ -348,7 +349,7 @@ impl ChatView {
                 if n == 1 { "file" } else { "files" }
             ))
             .aria_expanded(open)
-            .min_h(px(24.))
+            .min_h(cpx(24.))
             .flex()
             .items_center()
             .gap_2()
@@ -374,7 +375,7 @@ impl ChatView {
         let go = div()
             .id(SharedString::from(format!("cfiles-go-{id}")))
             .a11y_button("View diff")
-            .min_h(px(24.))
+            .min_h(cpx(24.))
             .flex()
             .items_center()
             .cursor_pointer()
@@ -385,9 +386,9 @@ impl ChatView {
         let fold = format!("{}-files-{id}", self.pane_id);
         let list = crate::motion::folding(fold.clone(), open).then(|| {
             div()
-                .ml(px(20.))
-                .mt(px(2.))
-                .pl(px(10.))
+                .ml(cpx(20.))
+                .mt(cpx(2.))
+                .pl(cpx(10.))
                 .border_l_1()
                 .border_color(theme.border)
                 .flex()
@@ -397,7 +398,7 @@ impl ChatView {
                     div()
                         .id(SharedString::from(format!("cfile-{id}-{}", f.path)))
                         .a11y_button(tip.clone())
-                        .min_h(px(24.))
+                        .min_h(cpx(24.))
                         .flex()
                         .items_center()
                         .gap_2()
@@ -433,10 +434,10 @@ impl ChatView {
         });
         Some(
             div()
-                .mb(px(6.))
+                .mb(cpx(6.))
                 .flex()
                 .flex_col()
-                .text_size(px(12.))
+                .text_size(cpx(12.))
                 .text_color(theme.muted_foreground)
                 .child(div().flex().items_center().gap_3().child(sum).child(go))
                 .children(crate::motion::reveal(fold, open, move || {

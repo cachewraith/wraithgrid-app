@@ -5,6 +5,7 @@
 //! "Stop running process") sends Ctrl+C; a job still running after `FORCE_AFTER` can be
 //! force-stopped (SIGTERM, then SIGKILL, to its process group) without ending the shell.
 
+use crate::tokens::cpx;
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -353,9 +354,9 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(z(6.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
-                .hover(|s| s.bg(p.raise))
+                .child(crate::motion::glow(None, p.raise, crate::tokens::r2()))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(small(g, p.mu, p.bg))
@@ -370,11 +371,11 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(z(5.))
-                .rounded(z(6.))
+                .rounded(crate::tokens::r2())
                 .text_size(z(12.))
                 .text_color(color)
                 .cursor_pointer()
-                .hover(|s| s.bg(p.raise))
+                .child(crate::motion::glow(None, p.raise, crate::tokens::r2()))
                 .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(small(Glyph::Stop, color, p.bg))
@@ -396,7 +397,7 @@ impl Shell {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(z(11.5))
+                    .text_size(z(12.))
                     .text_color(p.fa)
                     .child(if ended {
                         "Terminal · the shell ended".to_string()
@@ -466,7 +467,7 @@ impl Shell {
                 .top(px(-1.))
                 .left_0()
                 .right_0()
-                .h(px(6.))
+                .h(cpx(6.))
                 .cursor_row_resize()
                 .tooltip(|window, cx| {
                     crate::tooltip::tip("Drag to resize, double-click to reset").build(window, cx)

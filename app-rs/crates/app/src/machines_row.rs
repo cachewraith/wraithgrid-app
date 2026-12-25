@@ -2,6 +2,7 @@
 //! project's panes can run on over ssh. Add (an ssh host from `~/.ssh/config` or user@host,
 //! and a name), Test (connects, starting Wraithgrid's host there if needed) and Remove.
 
+use crate::tokens::cpx;
 use std::collections::HashMap;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -149,13 +150,17 @@ impl Render for MachinesRow {
                 .id(SharedString::from(id))
                 .a11y_button(label)
                 .px_2()
-                .py(px(2.))
-                .rounded_md()
+                .py(cpx(2.))
+                .rounded(crate::tokens::r2())
                 .border_1()
                 .border_color(theme.border)
-                .text_sm()
+                .text_size(rems(0.8125))
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
+                .child(crate::motion::glow(
+                    None,
+                    theme.secondary,
+                    crate::tokens::r2(),
+                ))
                 .child(label)
         };
         let rows = self.machines.iter().map(|m| {
@@ -170,7 +175,7 @@ impl Render for MachinesRow {
                         .min_w(px(0.))
                         .flex()
                         .gap_2()
-                        .text_sm()
+                        .text_size(rems(0.8125))
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -216,8 +221,16 @@ impl Render for MachinesRow {
                 div()
                     .flex()
                     .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.ssh_host)))
-                    .child(div().w(px(180.)).child(Input::new(&self.name)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(crate::page::soft(Input::new(&self.ssh_host), cx)),
+                    )
+                    .child(
+                        div()
+                            .w(cpx(180.))
+                            .child(crate::page::soft(Input::new(&self.name), cx)),
+                    )
                     .child(
                         button("m-add".into(), "Add machine")
                             .when(!can_add, |d| d.opacity(0.5))

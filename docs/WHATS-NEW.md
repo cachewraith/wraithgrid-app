@@ -2,11 +2,17 @@
 
 | New | What it does |
 |---|---|
+| New look | A slim icon rail, a calmer project list, and a status line with every account's limits. New, sharper icons, and buttons that respond smoothly |
+| Tabs | Every place in the grid holds several chats and terminals as tabs. Drag a tab to another place, or to a side to split it. Your saved layouts open as they were |
+| Tool panel | Files, changes, history, pull request and tasks share one panel at the right (Ctrl+Shift+D) |
+| Calmer chats | Answers read as text, with what the agent did in short lines you can open. The message box is simpler and the account is still one click away |
+| Fonts and contrast | Choose the interface font, the code font and the contrast in Settings → Appearance |
 | Qwen Code | Add Qwen Code accounts, each with its own sign-in, and use them in chats and terminal panes |
 | Formatted messages | Messages you send show bold, lists, quotes, links and code blocks like the answers do; the agent still gets exactly what you typed |
 | Allow what Antigravity skipped | When Antigravity skips something it couldn't ask about, a card lets you allow exactly that and try again, or give full access, for that chat only |
 | Missing CLIs | Add account tells you when a CLI isn't installed, with the command to install it, and carries on once it's there |
-| Sidebar cards | The Cards style is more compact: each chat shows its state, branch, pull request and provider on two short lines |
+| Sidebar cards | Every chat is a calm two-line card, joined to its project by a thin line: its name and state, then its provider and branch. The one you have open stands out, and a chat that needs you says so. The List and Compact styles are gone |
+| Voice typing | Ready without asking: the speech model (190 MB, once) downloads by itself in the background after you install or update |
 | Message box | It opens and folds smoothly as you move between chats, and its buttons stay in place |
 | Mac menu bar | Wraithgrid, Edit and Window menus, with ⌘Q, ⌘H, ⌘M and ⌃⌘F |
 | Pull requests | Send failing checks and review comments to your agent, answer and resolve threads, and merge, all from the Pull request tab |
@@ -15,7 +21,7 @@
 | Agents in the preview | Let your agent try the app it builds: open Preview and turn on Agent. You see each step and can pause it or take over |
 | Preview on Wayland | The preview page now shows on Wayland, in a window of its own |
 | Gemini, opencode and Copilot chats | They open as chats like Claude and Codex, and a conversation can be handed between them. Cursor can too: Settings → Agent CLIs |
-| Files | Open, read and edit your project's files without leaving Wraithgrid. If the agent changed a file meanwhile, you choose what to keep |
+| Files | Open, read and edit your project's files without leaving Wraithgrid, each with the icon of its kind. If the agent changed a file meanwhile, you choose what to keep |
 | Team coordinator | Give your team a goal: a coordinator shares out the work between your agents, and you approve the merges |
 | Telegram and Slack | Message your own bot and a chat here answers (Settings → Bots). Only people you allow are heard. Messages pass through Telegram's or Slack's servers and are not end-to-end encrypted |
 | Computer use (experimental) | Let an agent use another app: you allow each one, see every action, and Ctrl+Alt+Esc stops it. Linux with X11 only for now |

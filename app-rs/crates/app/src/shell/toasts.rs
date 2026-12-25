@@ -153,7 +153,7 @@ impl Shell {
                     .py(z(8.))
                     .cursor_pointer()
                     .when(i > 0, |d| d.border_t_1().border_color(hair))
-                    .hover(|s| s.bg(p.hover))
+                    .child(crate::motion::glow(None, p.hover, px(0.)))
                     .tooltip(|window, cx| crate::tooltip::tip("Show this chat").build(window, cx))
                     .on_hover(
                         cx.listener(move |this, h: &bool, _, cx| this.hover_toast(id, *h, cx)),
@@ -190,7 +190,7 @@ impl Shell {
             .w(px(w))
             .flex()
             .flex_col()
-            .rounded(z(8.))
+            .rounded(crate::tokens::r2())
             .bg(p.panel)
             .shadow(crate::page::pop_shadow(cx))
             .overflow_hidden()

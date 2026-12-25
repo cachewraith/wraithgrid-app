@@ -3,6 +3,7 @@
 //! a folder) to move it; double-click or right-click a heading to rename it. The view says
 //! what to change; the window changes the config.
 
+use crate::tokens::cpx;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -12,9 +13,7 @@ use wraithgrid_core::config::{AccountFolder, Config};
 
 use super::{AccountsEvent, AccountsView};
 use crate::a11y::A11y as _;
-use crate::settings::screen::{
-    self as ui, fa, field, hair, ic, initial, menu_layer, mu, z, MenuItem,
-};
+use crate::settings::screen::{self as ui, fa, field, hair, ic, menu_layer, mu, z, MenuItem};
 use wraithgrid_core::agent_cli::AgentCli;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,7 +73,12 @@ impl Render for AccountDrag {
             .items_center()
             .gap(z(10.))
             .min_w(px(0.))
-            .child(initial(&self.name, 26., cx))
+            .child(crate::shell::provider_mark(
+                self.cli.as_str(),
+                &self.name,
+                16.,
+                cx,
+            ))
             .child(
                 div()
                     .flex()
@@ -83,7 +87,7 @@ impl Render for AccountDrag {
                     .line_height(relative(1.35))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(self.name.clone()),
                     )
@@ -116,8 +120,6 @@ impl Render for AccountDrag {
                 .child("Not signed in")
         };
         let num = div()
-            .font_family(crate::terminal::mono(cx))
-            .text_size(z(12.))
             .text_color(mu(cx))
             .child(self.panes.to_string())
             .into_any_element();
@@ -130,18 +132,18 @@ impl Render for AccountDrag {
             .into_any_element();
         div()
             .w(self.width)
-            .min_h(z(52.))
+            .min_h(z(44.))
             .px(z(8.))
             .py(z(8.))
             .flex()
             .items_center()
             .gap(z(12.))
-            .rounded(z(8.))
+            .rounded(crate::tokens::r2())
             .bg(theme.popover)
             .shadow(vec![BoxShadow {
                 color: hsla(0., 0., 0., 0.25),
-                offset: point(px(0.), px(6.)),
-                blur_radius: px(18.),
+                offset: point(px(0.), cpx(6.)),
+                blur_radius: cpx(18.),
                 spread_radius: px(0.),
                 inset: false,
             }])
@@ -150,7 +152,7 @@ impl Render for AccountDrag {
             .children(super::columns(
                 [
                     name,
-                    AccountsView::provider_cell(self.cli, &self.name, cx),
+                    AccountsView::provider_cell(self.cli, cx),
                     status.into_any_element(),
                     num,
                 ],
@@ -265,11 +267,11 @@ impl AccountsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(z(4.))
+                            .rounded(crate::tokens::r1())
                             .cursor_pointer()
-                            .hover(move |d| d.bg(f2))
+                            .child(crate::motion::glow(None, f2, crate::tokens::r1()))
                             .child(
-                                crate::icons::react("Chevron", z(12.), fa(cx))
+                                crate::icons::named("Chevron", z(12.), fa(cx))
                                     .map(|s| {
                                         s.with_transformation(Transformation::rotate(
                                             if collapsed {
@@ -301,6 +303,7 @@ impl AccountsView {
                             .into_any_element(),
                         None => div()
                             .id(SharedString::from(format!("acc-grp-nm-{}", f.id)))
+                            .cursor_pointer()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(mu(cx))
                             .child(f.name.clone())
@@ -325,11 +328,12 @@ impl AccountsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(z(6.))
+                            .rounded(crate::tokens::r2())
                             .cursor_pointer()
                             .opacity(0.)
                             .group_hover(group_name.clone(), |d| d.opacity(1.))
-                            .hover(move |d| d.bg(f2).opacity(1.))
+                            .child(crate::motion::glow(None, f2, crate::tokens::r2()))
+                            .hover(|d| d.opacity(1.))
                             .child(ic("Close", 12., mu(cx)))
                             .tooltip(|window, cx| {
                                 crate::tooltip::tip("Delete folder (its accounts stay)")
@@ -372,7 +376,7 @@ impl AccountsView {
             .id(SharedString::from(format!("acc-grp-{key}")))
             .role(Role::RowGroup)
             .aria_label(label)
-            .rounded(z(8.))
+            .rounded(crate::tokens::r2())
             .border_1()
             .border_color(transparent_black())
             .drag_over::<AccountDrag>(move |d, _, _, _| d.bg(over).border_color(line))

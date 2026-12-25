@@ -3,6 +3,7 @@
 //! one commit, a chat per runner that gets the prompt once its worktree is set up, the Race
 //! page, keeping one and cleaning up.
 
+use crate::tokens::cpx;
 use gpui_kit::*;
 use wraithgrid_core::config::WorktreePort;
 use wraithgrid_core::paths::{contract_home, home_dir, new_worktrees_root, resolve_user_path};
@@ -739,18 +740,22 @@ impl Shell {
         Some(
             div()
                 .flex_none()
-                .mx(px(6.))
-                .mt(px(6.))
-                .px(px(12.))
-                .h(px(34.))
+                .mx(cpx(6.))
+                .mt(cpx(6.))
+                .px(cpx(12.))
+                .h(cpx(34.))
                 .flex()
                 .items_center()
-                .gap(px(10.))
-                .rounded(px(8.))
+                .gap(cpx(10.))
+                .rounded(crate::tokens::r2())
                 .border_1()
                 .border_color(theme.border)
-                .text_size(px(13.))
-                .children(crate::icons::react("Race", px(14.), theme.muted_foreground))
+                .text_size(cpx(13.))
+                .children(crate::icons::named(
+                    "Race",
+                    cpx(14.),
+                    theme.muted_foreground,
+                ))
                 .child(div().flex_1().min_w_0().truncate().child(format!(
                     "Race · {}",
                     race.prompt.lines().next().unwrap_or("")
@@ -768,9 +773,9 @@ impl Shell {
                     div()
                         .id("race-compare")
                         .a11y_button("Compare")
-                        .px(px(10.))
-                        .py(px(3.))
-                        .rounded(px(6.))
+                        .px(cpx(10.))
+                        .py(cpx(3.))
+                        .rounded(crate::tokens::r2())
                         .cursor_pointer()
                         .bg(theme.secondary)
                         .child("Compare")

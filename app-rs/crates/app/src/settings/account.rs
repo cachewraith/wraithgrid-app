@@ -117,7 +117,7 @@ impl SettingsView {
         let image = photo(user.image.as_deref(), cx);
         let value = |text: String| {
             div()
-                .text_size(z(13.5))
+                .text_size(z(13.))
                 .text_color(theme.muted_foreground)
                 .child(text)
         };
@@ -305,7 +305,6 @@ impl SettingsView {
             None
         } else if asking {
             let (cancel_id, confirm_id) = (id.clone(), id.clone());
-            let danger = crate::page::danger_text(crate::page::pal(cx));
             let cancel = ghost_button(format!("dev-cancel-{id}"), "Cancel", cx)
                 .when(busy, |b| b.opacity(0.45))
                 .when(!busy, |b| {
@@ -317,28 +316,21 @@ impl SettingsView {
                     }))
                 });
             // `.btn.dng`.
-            let confirm = div()
-                .id(SharedString::from(format!("dev-confirm-{id}")))
-                .a11y_button(format!("Confirm sign out of {}", dev.name))
-                .h(z(30.))
-                .px(z(13.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .flex_shrink_0()
-                .rounded(z(8.))
-                .bg(theme.danger.opacity(0.14))
-                .text_color(danger)
-                .text_size(z(13.))
-                .child("Sign out")
-                .when(busy, |b| b.opacity(0.45))
-                .when(!busy, |b| {
-                    b.cursor_pointer()
-                        .hover(|s| s.bg(theme.danger.opacity(0.22)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.sign_out_device(confirm_id.clone(), cx)
-                        }))
-                });
+            let confirm = crate::page::btn(
+                SharedString::from(format!("dev-confirm-{id}")),
+                "Sign out",
+                None,
+                crate::page::Btn::Danger,
+                true,
+                !busy,
+                cx,
+            )
+            .a11y_button(format!("Confirm sign out of {}", dev.name))
+            .when(!busy, |b| {
+                b.on_click(
+                    cx.listener(move |this, _, _, cx| this.sign_out_device(confirm_id.clone(), cx)),
+                )
+            });
             Some(
                 div()
                     .flex_none()
@@ -382,7 +374,7 @@ impl SettingsView {
                         div()
                             .flex()
                             .flex_wrap()
-                            .text_size(z(13.5))
+                            .text_size(z(13.))
                             .child(dev.name.clone())
                             .when(here, |t| {
                                 t.child(

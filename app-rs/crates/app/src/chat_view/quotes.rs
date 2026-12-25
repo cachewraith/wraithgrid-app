@@ -2,6 +2,7 @@
 //! text a message replies to as small "Selection" cards in the box, and, once sent, as quiet
 //! lines above the bubble that open whole and can show where they came from.
 
+use crate::tokens::cpx;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme as _;
@@ -91,15 +92,15 @@ impl ChatView {
                 .aria_expanded(open)
                 .relative()
                 .flex_none()
-                .size(px(120.))
-                .pt(px(9.))
-                .px(px(10.))
-                .pb(px(8.))
+                .size(cpx(120.))
+                .pt(cpx(9.))
+                .px(cpx(10.))
+                .pb(cpx(8.))
                 .flex()
                 .flex_col()
                 .justify_between()
-                .gap(px(6.))
-                .rounded(px(12.))
+                .gap(cpx(6.))
+                .rounded(crate::tokens::r3())
                 .border_1()
                 .border_color(if open {
                     theme.muted_foreground
@@ -107,7 +108,7 @@ impl ChatView {
                     theme.input
                 })
                 .bg(theme.secondary)
-                .text_size(px(11.5))
+                .text_size(cpx(12.))
                 .line_height(relative(1.4))
                 .text_color(theme.muted_foreground)
                 .cursor_pointer()
@@ -134,8 +135,8 @@ impl ChatView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(5.))
-                        .text_size(px(11.))
+                        .gap(cpx(5.))
+                        .text_size(cpx(12.))
                         .child(icon(Icon::Quote, 11., theme.muted_foreground))
                         .child("Selection")
                         .when(q.trimmed, |d| d.child("· trimmed")),
@@ -144,10 +145,11 @@ impl ChatView {
                     div()
                         .id(SharedString::from(format!("unquote-{}-{i}", self.pane_id)))
                         .a11y_button(format!("Remove quote {}", i + 1))
+                        .cursor_pointer()
                         .absolute()
-                        .top(px(4.))
-                        .right(px(4.))
-                        .size(px(20.))
+                        .top(cpx(4.))
+                        .right(cpx(4.))
+                        .size(cpx(20.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -155,7 +157,7 @@ impl ChatView {
                         .border_1()
                         .border_color(theme.input)
                         .bg(theme.background)
-                        .text_size(px(10.))
+                        .text_size(cpx(10.))
                         .opacity(0.)
                         .group_hover(group, |d| d.opacity(1.))
                         .hover(|d| d.text_color(theme.foreground))
@@ -182,15 +184,15 @@ impl ChatView {
                     .role(Role::Region)
                     .aria_label("Quoted text")
                     .mt_2()
-                    .mx(px(4.))
+                    .mx(cpx(4.))
                     .py_2()
-                    .px(px(10.))
-                    .max_h(px(220.))
+                    .px(cpx(10.))
+                    .max_h(cpx(220.))
                     .overflow_y_scroll()
-                    .rounded(px(10.))
+                    .rounded(crate::tokens::r3())
                     .border_1()
                     .border_color(theme.border)
-                    .text_size(px(12.5))
+                    .text_size(cpx(13.))
                     .line_height(relative(1.45))
                     .text_color(theme.muted_foreground)
                     .child(q.text.clone())
@@ -203,8 +205,8 @@ impl ChatView {
                     div()
                         .id(SharedString::from(format!("quotes-{}", self.pane_id)))
                         .aria_label("Quoted")
-                        .pt(px(6.))
-                        .px(px(4.))
+                        .pt(cpx(6.))
+                        .px(cpx(4.))
                         .flex()
                         .gap_2()
                         .overflow_x_scroll()
@@ -266,20 +268,20 @@ impl ChatView {
                     })
                     .when(long, |d| d.aria_expanded(open))
                     .min_w_0()
-                    .py(px(4.))
-                    .px(px(10.))
+                    .py(cpx(4.))
+                    .px(cpx(10.))
                     .flex()
                     .items_start()
-                    .gap(px(7.))
-                    .rounded(px(10.))
+                    .gap(cpx(7.))
+                    .rounded(crate::tokens::r3())
                     .border_1()
                     .border_color(theme.border)
-                    .text_size(px(12.5))
+                    .text_size(cpx(13.))
                     .line_height(relative(1.45))
                     .text_color(theme.muted_foreground)
                     .cursor_pointer()
                     .hover(|d| d.text_color(theme.foreground))
-                    .child(div().flex_none().mt(px(3.)).child(icon(
+                    .child(div().flex_none().mt(cpx(3.)).child(icon(
                         Icon::Quote,
                         11.,
                         theme.muted_foreground.opacity(0.8),
@@ -289,11 +291,11 @@ impl ChatView {
                             .id(SharedString::from(format!("cmq-x-{id}-{k}")))
                             .min_w_0()
                             .when(code.is_some(), |d| {
-                                d.font_family(crate::terminal::mono(cx)).text_size(px(12.))
+                                d.font_family(crate::terminal::mono(cx)).text_size(cpx(12.))
                             })
                             .map(|d| {
                                 if open {
-                                    d.max_h(px(320.)).overflow_y_scroll()
+                                    d.max_h(cpx(320.)).overflow_y_scroll()
                                 } else {
                                     d.overflow_hidden().line_clamp(QUOTE_LINES)
                                 }
@@ -317,7 +319,7 @@ impl ChatView {
                     .id(SharedString::from(format!("cmq-go-{id}-{k}")))
                     .a11y_button("Show in chat")
                     .flex_none()
-                    .text_size(px(11.5))
+                    .text_size(cpx(12.))
                     .text_color(theme.muted_foreground)
                     .cursor_pointer()
                     .opacity(0.)
@@ -366,7 +368,7 @@ impl ChatView {
         };
         let tint = cx.theme().ring;
         crate::motion::animate(
-            div().rounded(px(10.)).child(row),
+            div().rounded(crate::tokens::r3()).child(row),
             SharedString::from(format!("qhit-{ix}-{:?}", at)),
             HIT.as_millis() as u64,
             |t| t,

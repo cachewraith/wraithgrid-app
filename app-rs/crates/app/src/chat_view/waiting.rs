@@ -4,6 +4,7 @@
 //! Cancel and Send now, and goes by itself when the turn ends. A turn that was stopped or
 //! failed leaves the rest to the user. The rows share the `.cqueue` look with Send later.
 
+use crate::tokens::cpx;
 use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -133,17 +134,17 @@ pub(super) fn cqueue_row(
         .id(id)
         .role(Role::Status)
         .aria_label(label.to_string())
-        .mb(px(8.))
-        .pl(px(10.))
-        .pr(px(4.))
-        .py(px(6.))
+        .mb(cpx(8.))
+        .pl(cpx(10.))
+        .pr(cpx(4.))
+        .py(cpx(6.))
         .flex()
         .items_center()
-        .gap(px(10.))
+        .gap(cpx(10.))
         .border_t_1()
         .border_b_1()
         .border_color(p.hair)
-        .text_size(px(13.))
+        .text_size(cpx(13.))
         .text_color(p.fa)
         .child(super::ic::ic("Clock", 14., p.fa))
         .child(
@@ -160,7 +161,7 @@ pub(super) fn cqueue_row(
             div()
                 .flex_none()
                 .whitespace_nowrap()
-                .text_size(px(11.))
+                .text_size(cpx(12.))
                 .font_family(crate::terminal::mono(cx))
                 .child(when),
         )

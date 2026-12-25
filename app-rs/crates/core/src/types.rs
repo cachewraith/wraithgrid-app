@@ -129,6 +129,8 @@ str_enum!(
         ReadAloud = "readAloud",
         MoveProjectUp = "moveProjectUp",
         MoveProjectDown = "moveProjectDown",
+        NextTab = "nextTab",
+        PrevTab = "prevTab",
     }
 );
 

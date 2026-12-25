@@ -19,7 +19,7 @@ mod memory;
 pub use memory::MemorySection;
 
 use crate::a11y::A11y as _;
-use crate::page::{btn, field, icon_btn, labeled, pal, section_head, z, Btn, PageWidth};
+use crate::page::{btn, field, icon_btn, labeled, line, pal, tight_head, z, Btn, PageWidth, Tight};
 use wraithgrid_chat::cli_sessions::{
     merge_sessions, CliAccount, CliSession, ProjectFolder, SessionCache, SessionCli,
 };
@@ -106,16 +106,18 @@ pub struct ActionsSection {
     config: Config,
     ws_id: String,
     form: Option<ActionForm>,
+    tight: Tight,
 }
 
 impl EventEmitter<SectionEvent> for ActionsSection {}
 
 impl ActionsSection {
-    pub fn new(config: Config, ws_id: String) -> Self {
+    pub fn new(config: Config, ws_id: String, tight: Tight) -> Self {
         ActionsSection {
             config,
             ws_id,
             form: None,
+            tight,
         }
     }
 
@@ -198,14 +200,15 @@ impl ActionsSection {
             .child(
                 div()
                     .flex()
+                    .when(self.tight.get(), |d| d.flex_col())
                     .gap(z(16.))
-                    .child(grow(0.6).child(labeled(
+                    .child(cell(0.6, self.tight.get()).child(labeled(
                         "Name",
                         None,
                         field(&f.name, false, false, cx),
                         cx,
                     )))
-                    .child(grow(1.4).child(labeled(
+                    .child(cell(1.4, self.tight.get()).child(labeled(
                         "Command",
                         Some("runs in the project folder".into()),
                         field(&f.command, true, false, cx),
@@ -246,6 +249,15 @@ impl ActionsSection {
     }
 }
 
+/// A form's field: `n` shares of the row, or the whole of it when `tight`.
+fn cell(n: f32, tight: bool) -> Div {
+    if tight {
+        div().w_full()
+    } else {
+        grow(n)
+    }
+}
+
 /// A flex child that takes `n` shares of the row (`minmax(0, n fr)`).
 fn grow(n: f32) -> Div {
     let mut d = div().min_w(px(0.)).flex_basis(relative(0.));
@@ -260,16 +272,15 @@ fn add_row(id: &'static str, label: &'static str, cx: &App) -> Stateful<Div> {
     div()
         .id(id)
         .a11y_button(label)
-        .h(z(40.))
-        .px(z(10.))
+        .h(z(36.))
         .flex()
         .items_center()
         .gap(z(8.))
         .cursor_pointer()
-        .text_size(z(13.5))
+        .text_size(z(13.))
         .text_color(p.fa)
         .hover(move |s| s.text_color(p.tx))
-        .children(crate::icons::react("Plus", z(14.), p.fa))
+        .children(crate::icons::named("Plus", z(14.), p.fa))
         .child(label)
 }
 
@@ -280,48 +291,41 @@ impl Render for ActionsSection {
             return div().id("pa");
         };
         let n = ws.actions.len();
+        let tight = self.tight.get();
         let editing = self.form.as_ref().map(|f| f.id.clone());
         // `.pa-row:hover` in `--hover`, `.pa-row.sel` in `--sel`.
-        let (hover, sel_bg) = (cx.theme().secondary, cx.theme().list_active);
+        let sel_bg = cx.theme().list_active;
         let mut rows: Vec<AnyElement> = vec![];
         for a in &ws.actions {
             let sel = editing.as_deref() == Some(a.id.as_str());
             let (run_ws, run_id, edit) = (ws.id.clone(), a.id.clone(), a.clone());
             let command_tip = a.command.clone();
+            let name = div()
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .child(a.name.clone());
+            // The whole command in its tooltip.
+            let command = div()
+                .id(SharedString::from(format!("pa-cmd-{}", a.id)))
+                .truncate()
+                .font_family(crate::fonts::mono())
+                .text_size(z(12.))
+                .text_color(p.fa)
+                .tooltip(move |window, cx| {
+                    crate::tooltip::tip(command_tip.clone()).build(window, cx)
+                })
+                .child(a.command.clone());
+            let row = div().id(SharedString::from(format!("pa-row-{}", a.id)));
             rows.push(
-                div()
-                    .id(SharedString::from(format!("pa-row-{}", a.id)))
-                    .h(z(44.))
-                    .pl(z(10.))
-                    .pr(z(4.))
-                    .flex()
-                    .items_center()
-                    .gap(z(12.))
-                    .border_b_1()
-                    .border_color(p.hair)
+                line(row, if tight { 48. } else { 40. }, cx)
                     .when(sel, |d| d.bg(sel_bg))
-                    .when(!sel, |d| d.hover(move |s| s.bg(hover)))
-                    .child(
-                        grow(0.6)
-                            .min_w(z(90.))
-                            .truncate()
-                            .text_size(z(13.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(a.name.clone()),
-                    )
-                    .child(
-                        // `.pa-cmd`: the whole command in its tooltip.
-                        grow(1.4)
-                            .id(SharedString::from(format!("pa-cmd-{}", a.id)))
-                            .truncate()
-                            .font_family(crate::fonts::MONO)
-                            .text_size(z(11.5))
-                            .text_color(p.mu)
-                            .tooltip(move |window, cx| {
-                                crate::tooltip::tip(command_tip.clone()).build(window, cx)
-                            })
-                            .child(a.command.clone()),
-                    )
+                    .map(|d| {
+                        if tight {
+                            return d.child(grow(1.).py(z(6.)).child(name).child(command));
+                        }
+                        d.child(grow(0.6).min_w(z(90.)).child(name))
+                            .child(grow(1.4).child(command))
+                    })
                     .child(
                         btn(
                             SharedString::from(format!("pa-run-{}", a.id)),
@@ -380,17 +384,13 @@ impl Render for ActionsSection {
             .id("pa")
             .role(Role::Group)
             .aria_label("Actions")
-            .mt(z(4.))
-            .mb(z(22.))
             .flex()
             .flex_col()
-            .child(section_head("Actions", Some(note), None, cx))
+            .child(tight_head("Actions", Some(note), None, tight, cx))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .border_t_1()
-                    .border_color(p.hair)
                     .children(rows)
                     .children(new_form)
                     .children(add),
@@ -466,6 +466,7 @@ pub struct WorktreeSection {
     suggested: Option<String>,
     /// The page's width (`@container main`): at 760px or less the fields stack.
     width: PageWidth,
+    tight: Tight,
 }
 
 impl EventEmitter<SectionEvent> for WorktreeSection {}
@@ -536,12 +537,14 @@ impl WorktreeSection {
             base,
             suggested: None,
             width: PageWidth::default(),
+            tight: Tight::default(),
         }
     }
 
     /// The page it is drawn on measures its width (`.wts-form` at ≤760px is one column).
-    pub fn with_width(mut self, width: PageWidth) -> Self {
+    pub fn with_width(mut self, width: PageWidth, tight: Tight) -> Self {
         self.width = width;
+        self.tight = tight;
         self
     }
 
@@ -594,7 +597,7 @@ impl Render for WorktreeSection {
         let hint = worktree_hint(bad.as_deref(), port_ok, next.base_port);
         let ws_id = self.ws_id.clone();
         // `@container main (max-width: 760px)`: the three fields in one column.
-        let narrow = self.width.get() <= 760.;
+        let narrow = self.tight.get() || self.width.get() <= 760.;
         let col = |d: Div, grow_by: f32| {
             if narrow {
                 d.w_full()
@@ -606,21 +609,19 @@ impl Render for WorktreeSection {
             .id("wts")
             .role(Role::Group)
             .aria_label("Worktree setup")
-            .mb(z(22.))
             .flex()
             .flex_col()
-            .child(section_head(
+            .child(tight_head(
                 "New worktrees",
                 Some("Set up each branch folder Wraithgrid makes, before its agent starts".into()),
                 None,
+                self.tight.get(),
                 cx,
             ))
             .child(
                 div()
-                    .px(z(10.))
                     .pt(z(14.))
                     .pb(z(12.))
-                    .border_t_1()
                     .border_b_1()
                     .border_color(p.hair)
                     .flex()
@@ -670,7 +671,7 @@ impl Render for WorktreeSection {
                                 div()
                                     .flex_1()
                                     .min_w(px(0.))
-                                    .text_size(z(11.5))
+                                    .text_size(z(12.))
                                     .text_color(if bad.is_some() { p.warn } else { p.fa })
                                     .child(hint),
                             )
@@ -857,12 +858,13 @@ pub struct McpSection {
     error: Option<String>,
     form: Option<McpForm>,
     asked: bool,
+    tight: Tight,
 }
 
 impl EventEmitter<SectionEvent> for McpSection {}
 
 impl McpSection {
-    pub fn new(config: Config, ws_id: String, cx: &mut Context<Self>) -> Self {
+    pub fn new(config: Config, ws_id: String, tight: Tight, cx: &mut Context<Self>) -> Self {
         let mut s = McpSection {
             config,
             ws_id,
@@ -871,6 +873,7 @@ impl McpSection {
             error: None,
             form: None,
             asked: false,
+            tight,
         };
         s.ask(McpJob::List, cx);
         s
@@ -965,12 +968,13 @@ impl Render for McpSection {
             Some(Ok(_)) => "Servers only this project uses".into(),
         };
         let ready = matches!(self.res, Some(Ok(_))) && self.form.is_none();
+        let tight = self.tight.get();
         let add = btn(
             "mcp-add",
             "Add server",
             Some("Plus"),
             Btn::Ghost,
-            false,
+            true,
             ready,
             cx,
         )
@@ -988,49 +992,40 @@ impl Render for McpSection {
                 "needs-auth" => p.warn,
                 _ => p.fa,
             };
-            div()
+            let about = div()
+                .truncate()
+                .font_family(crate::fonts::mono())
+                .text_size(z(12.))
+                .text_color(p.fa)
+                .child(s.target.clone());
+            let title = div()
+                .truncate()
+                .font_weight(FontWeight::MEDIUM)
+                .child(s.name.clone());
+            let row = div()
                 .id(SharedString::from(format!("mcp-p-{}", s.name)))
                 .role(Role::ListItem)
-                .aria_label(s.name.clone())
-                .h(z(44.))
-                .pl(z(10.))
-                .pr(z(4.))
-                .flex()
-                .items_center()
-                .gap(z(12.))
-                .border_b_1()
-                .border_color(p.hair)
-                .child(
-                    div()
-                        .w(z(130.))
-                        .flex_none()
-                        .truncate()
-                        .text_size(z(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(s.name.clone()),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(z(11.))
-                        .text_color(p.fa)
-                        .child(s.transport.clone()),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .truncate()
-                        .font_family(crate::fonts::MONO)
-                        .text_size(z(12.))
-                        .text_color(p.mu)
-                        .child(s.target.clone()),
-                )
+                .aria_label(s.name.clone());
+            line(row, if tight { 48. } else { 40. }, cx)
+                .map(|d| {
+                    if tight {
+                        return d.child(grow(1.).py(z(6.)).child(title).child(about));
+                    }
+                    d.child(title.w(z(130.)).flex_none())
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(z(12.))
+                                .text_color(p.fa)
+                                .child(s.transport.clone()),
+                        )
+                        .child(grow(1.).child(about))
+                })
                 .when(!status.is_empty(), |d| {
                     d.child(
                         div()
                             .flex_none()
-                            .text_size(z(11.))
+                            .text_size(z(12.))
                             .text_color(tone)
                             .child(status.clone()),
                     )
@@ -1086,14 +1081,15 @@ impl Render for McpSection {
                 .child(
                     div()
                         .flex()
+                        .when(self.tight.get(), |d| d.flex_col())
                         .gap(z(16.))
-                        .child(grow(0.6).child(labeled(
+                        .child(cell(0.6, self.tight.get()).child(labeled(
                             "Name",
                             None,
                             field(&f.name, false, false, cx),
                             cx,
                         )))
-                        .child(grow(1.4).child(labeled(
+                        .child(cell(1.4, self.tight.get()).child(labeled(
                             "Command or URL",
                             Some("runs in the project folder".into()),
                             field(&f.target, true, false, cx),
@@ -1123,20 +1119,11 @@ impl Render for McpSection {
             .id("mcp-proj")
             .role(Role::Group)
             .aria_label("Project MCP servers")
-            .mt(z(4.))
-            .mb(z(22.))
             .flex()
             .flex_col()
-            .child(section_head("MCP servers", Some(note), Some(add), cx))
+            .child(tight_head("MCP servers", Some(note), Some(add), tight, cx))
             .when(!servers.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .border_t_1()
-                        .border_color(p.hair)
-                        .children(rows),
-                )
+                d.child(div().flex().flex_col().children(rows))
             })
             .children(form)
             .when_some(self.error.clone(), |d, e| {
@@ -1361,7 +1348,7 @@ impl Render for CliSessionsSection {
             .gap(z(6.))
             .when(!remote, |d| d.cursor_pointer())
             .when(remote, |d| d.opacity(0.6))
-            .children(crate::icons::react("Chevron", z(14.), p.fa).map(|i| {
+            .children(crate::icons::named("Chevron", z(14.), p.fa).map(|i| {
                 i.with_transformation(Transformation::rotate(radians(if open {
                     std::f32::consts::FRAC_PI_2
                 } else {
@@ -1370,7 +1357,7 @@ impl Render for CliSessionsSection {
             }))
             .child(
                 div()
-                    .text_size(z(13.5))
+                    .text_size(z(14.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.tx)
                     .child(title),
@@ -1381,7 +1368,7 @@ impl Render for CliSessionsSection {
                     cx.notify();
                 }))
             });
-        let list = rows.iter().enumerate().map(|(i, r)| {
+        let list = rows.iter().map(|r| {
             let account = self
                 .config
                 .account(&r.account_id)
@@ -1392,15 +1379,8 @@ impl Render for CliSessionsSection {
             };
             let busy = self.opening.as_deref() == Some(r.session_id.as_str());
             let (ws, row, tip) = (self.ws_id.clone(), r.clone(), r.title.clone());
-            // `.pj-hrow + .pj-hrow`: a hairline between rows only.
-            div()
-                .id(SharedString::from(format!("cli-row-{}", r.session_id)))
-                .min_h(z(44.))
-                .pl(z(8.))
-                .flex()
-                .items_center()
-                .gap(z(16.))
-                .when(i > 0, |d| d.border_t_1().border_color(p.hair))
+            let line_id = SharedString::from(format!("cli-row-{}", r.session_id));
+            line(div().id(line_id), 40., cx)
                 .child(
                     div()
                         .w(z(150.))
@@ -1413,7 +1393,7 @@ impl Render for CliSessionsSection {
                             div()
                                 .min_w(px(0.))
                                 .truncate()
-                                .text_size(z(12.5))
+                                .text_size(z(13.))
                                 .text_color(p.fa)
                                 .child(account.clone()),
                         ),
@@ -1424,7 +1404,6 @@ impl Render for CliSessionsSection {
                         .flex_1()
                         .min_w(px(0.))
                         .truncate()
-                        .text_size(z(14.))
                         .font_weight(FontWeight::MEDIUM)
                         .tooltip(move |window, cx| {
                             crate::tooltip::tip(tip.clone()).build(window, cx)
@@ -1463,15 +1442,13 @@ impl Render for CliSessionsSection {
             .id("cli-ses")
             .role(Role::Group)
             .aria_label("Sessions from claude and codex")
-            // `.cli-ses { margin-top: 22px }` over `.team`'s 22 under.
-            .mt(z(22.))
-            .mb(z(22.))
             .flex()
             .flex_col()
             .child(
                 div()
-                    .min_h(z(32.))
-                    .mb(z(6.))
+                    .min_h(z(36.))
+                    .border_b_1()
+                    .border_color(p.hair)
                     .flex()
                     .items_center()
                     .gap(z(10.))
@@ -1481,7 +1458,7 @@ impl Render for CliSessionsSection {
                             div()
                                 .min_w(px(0.))
                                 .truncate()
-                                .text_size(z(11.))
+                                .text_size(z(12.))
                                 .text_color(p.fa)
                                 .child(n),
                         )

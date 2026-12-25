@@ -205,7 +205,14 @@ impl FilesView {
                     .flex_1()
                     .min_w(px(0.))
                     .flex()
+                    .items_center()
+                    .gap(z(6.))
                     .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
+                    .child(crate::file_icons::file(
+                        wraithgrid_files::place::name(&label),
+                        16.,
+                        p.mu,
+                    ))
                     .child(self.path_text(&label, p)),
             )
             .children(dot)
@@ -442,7 +449,7 @@ fn code(t: &TextDoc, label: &str) -> AnyElement {
         .bordered(false)
         .aria_label(label.to_string())
         .h(relative(1.))
-        .text_size(z(12.5))
+        .text_size(z(13.))
         .flex_1()
         .min_h(px(0.))
         .into_any_element()

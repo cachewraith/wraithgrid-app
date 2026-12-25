@@ -9,6 +9,7 @@
 //! ≤400px wide narrow the rows; a CLI that did not start says so with the way on; the first
 //! send fades the rows where they were while the box glides down.
 
+use crate::tokens::cpx;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -21,7 +22,7 @@ use gpui_kit::*;
 use wraithgrid_git::{FolderFacts, GitCli};
 
 use super::working::{icon, Icon};
-use super::{ChatView, ChatViewEvent, CHAT_COL};
+use super::{ChatView, ChatViewEvent};
 use crate::a11y::A11y as _;
 
 /// Repositories, earlier/other chats and files shown before Show all.
@@ -572,7 +573,7 @@ impl ChatView {
                     .w_full()
                     .flex()
                     .justify_center()
-                    .px(px(if narrow { 10. } else { 20. }))
+                    .px(cpx(if narrow { 10. } else { 20. }))
                     .child(list),
             )
             // `inert`: a fading row takes no click.
@@ -667,11 +668,11 @@ impl ChatView {
                 if low {
                     // `.chat.first.low > .fs-rows`: only as tall as there is room, 12px over
                     // the folder line; what doesn't fit was dropped (`first_fit`).
-                    d.flex_initial().mb(px(12.)).overflow_hidden()
+                    d.flex_initial().mb(cpx(12.)).overflow_hidden()
                 } else {
                     // 22px under the box (`.fs-rows`), of which the box's own 16px bottom
                     // padding is already drawn.
-                    d.flex_1().mt(px(6.)).overflow_y_scroll()
+                    d.flex_1().mt(cpx(6.)).overflow_y_scroll()
                 }
             })
             .child(
@@ -679,8 +680,8 @@ impl ChatView {
                     .w_full()
                     .flex()
                     .justify_center()
-                    .px(px(pad))
-                    .when(!low, |d| d.pb(px(14.)))
+                    .px(cpx(pad))
+                    .when(!low, |d| d.pb(cpx(14.)))
                     .child(rows),
             );
         let where_line = div()
@@ -697,8 +698,8 @@ impl ChatView {
                 div()
                     .relative()
                     .flex_1()
-                    .flex_basis(px(8.))
-                    .min_h(px(8.))
+                    .flex_basis(cpx(8.))
+                    .min_h(cpx(8.))
                     .child(measure(self.first.over.clone(), me)),
             )
             .child(list)
@@ -781,14 +782,14 @@ impl ChatView {
         let leaf_max = self.first_size().width * 0.46;
         div()
             .w_full()
-            .max_w(px(CHAT_COL))
-            .min_h(px(30.))
-            .px(px(if narrow { 4. } else { 17. }))
-            .pb(px(2.))
+            .max_w(super::prefs::lane_box())
+            .min_h(cpx(30.))
+            .px(cpx(if narrow { 4. } else { 17. }))
+            .pb(cpx(2.))
             .flex()
             .items_center()
-            .gap(px(7.))
-            .text_size(px(12.5))
+            .gap(cpx(7.))
+            .text_size(cpx(13.))
             .text_color(theme.muted_foreground)
             .child(icon(Icon::Folder, 14., theme.muted_foreground))
             .child(
@@ -829,7 +830,7 @@ impl ChatView {
                                 if narrow || leaf_max <= 0. {
                                     d.flex_shrink_1().min_w_0()
                                 } else {
-                                    d.flex_none().max_w(px(leaf_max))
+                                    d.flex_none().max_w(cpx(leaf_max))
                                 }
                             })
                             .child(name),
@@ -842,7 +843,7 @@ impl ChatView {
                         .min_w_0()
                         .flex()
                         .items_center()
-                        .gap(px(5.))
+                        .gap(cpx(5.))
                         .text_color(theme.muted_foreground.opacity(0.9))
                         .child(icon(Icon::Branch, 14., theme.muted_foreground))
                         .child(div().min_w_0().truncate().child(b)),
@@ -855,13 +856,13 @@ impl ChatView {
     fn fs_head(&self, head: AnyElement, side: Vec<AnyElement>, cx: &App) -> Div {
         let theme = cx.theme();
         div()
-            .h(px(28.))
-            .pl(px(17.))
-            .pr(px(9.))
+            .h(cpx(28.))
+            .pl(cpx(17.))
+            .pr(cpx(9.))
             .flex()
             .items_center()
-            .gap(px(10.))
-            .text_size(px(12.5))
+            .gap(cpx(10.))
+            .text_size(cpx(13.))
             .text_color(theme.muted_foreground)
             .child(head)
             .child(div().flex_1())
@@ -879,16 +880,18 @@ impl ChatView {
         div()
             .id(SharedString::from(id))
             .a11y_button(label.clone())
-            .py(px(3.))
-            .px(px(8.))
-            .rounded(px(6.))
+            .py(cpx(3.))
+            .px(cpx(8.))
+            .rounded(crate::tokens::r2())
             .whitespace_nowrap()
             .text_color(theme.muted_foreground)
             .cursor_pointer()
-            .hover(|d| {
-                d.bg(theme.foreground.opacity(0.055))
-                    .text_color(theme.foreground)
-            })
+            .child(crate::motion::glow(
+                None,
+                theme.foreground.opacity(0.055),
+                cpx(6.),
+            ))
+            .hover(|d| d.text_color(theme.foreground))
             .child(label)
             .on_click(cx.listener(move |this, _, window, cx| on(this, window, cx)))
             .into_any_element()
@@ -929,20 +932,24 @@ impl ChatView {
             })
             .focus_visible(move |s| s.bg(fg.opacity(0.09)).shadow(ring(mu)))
             .w_full()
-            .h(px(34. * crate::theme::density(cx)))
-            .px(px(17.))
+            .h(cpx(34. * crate::theme::density(cx)))
+            .px(cpx(17.))
             .flex()
             .items_center()
-            .gap(px(11.))
-            .rounded(px(9.))
-            .text_size(px(13.5))
+            .gap(cpx(11.))
+            .rounded(crate::tokens::r3())
+            .text_size(cpx(13.))
             .text_color(theme.foreground)
             .cursor_pointer()
-            .hover(|d| d.bg(theme.foreground.opacity(0.055)))
+            .child(crate::motion::glow(
+                None,
+                theme.foreground.opacity(0.055),
+                cpx(9.),
+            ))
             .child(
                 div()
                     .flex_none()
-                    .w(px(16.))
+                    .w(cpx(16.))
                     .flex()
                     .justify_center()
                     .text_color(theme.muted_foreground)
@@ -954,15 +961,15 @@ impl ChatView {
                     .min_w_0()
                     .flex()
                     .items_baseline()
-                    .gap(px(if repo { 14. } else { 10. }))
+                    .gap(cpx(if repo { 14. } else { 10. }))
                     .child(
                         div()
-                            .min_w(px(60.))
+                            .min_w(cpx(60.))
                             .truncate()
                             // `.fs-r.repo .fs-m`: names in a 168px column.
                             .map(|d| {
                                 if repo {
-                                    d.flex_none().w(px(REPO_COL))
+                                    d.flex_none().w(cpx(REPO_COL))
                                 } else {
                                     d.flex_shrink_1()
                                 }
@@ -971,7 +978,7 @@ impl ChatView {
                             .when(!typing, |d| d.font_weight(FontWeight::MEDIUM))
                             .when(typing, |d| d.text_color(theme.muted_foreground))
                             .when(look == Look::Mono, |d| {
-                                d.font_family(crate::terminal::mono(cx)).text_size(px(12.5))
+                                d.font_family(crate::terminal::mono(cx)).text_size(cpx(13.))
                             })
                             .child(name),
                     )
@@ -981,7 +988,7 @@ impl ChatView {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(13.))
+                                .text_size(cpx(13.))
                                 .text_color(theme.muted_foreground)
                                 .child(t),
                         )
@@ -992,8 +999,8 @@ impl ChatView {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(11.))
-                    .text_size(px(12.5))
+                    .gap(cpx(11.))
+                    .text_size(cpx(13.))
                     .text_color(theme.muted_foreground)
                     .whitespace_nowrap()
                     .relative()
@@ -1004,13 +1011,13 @@ impl ChatView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(11.))
+                            .gap(cpx(11.))
                             .when(focused, |d| d.opacity(0.))
                             .group_hover(group.clone(), |s| s.opacity(0.))
                             .children(end)
                             // ≤400px: no time column (`.fs-w`).
                             .when(!tiny, |d| {
-                                d.child(div().w(px(44.)).text_right().child(when))
+                                d.child(div().w(cpx(44.)).text_right().child(when))
                             }),
                     )
                     .child(
@@ -1062,12 +1069,12 @@ impl ChatView {
                     .on_mouse_down(MouseButton::Left, keep_focus)
                     .focus_visible(move |s| s.shadow(ring(mu)))
             })
-            .h(px(30.))
-            .px(px(11.))
+            .h(cpx(30.))
+            .px(cpx(11.))
             .flex()
             .items_center()
-            .rounded(px(8.))
-            .text_size(px(13.))
+            .rounded(crate::tokens::r2())
+            .text_size(cpx(13.))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .map(|d| {
@@ -1077,17 +1084,18 @@ impl ChatView {
                     d.text_color(theme.muted_foreground)
                 }
             })
+            .when(enabled, |d| {
+                let lit = if solid {
+                    theme.primary_hover
+                } else {
+                    theme.foreground.opacity(0.055)
+                };
+                d.child(crate::motion::glow(None, lit, crate::tokens::r2()))
+            })
             .when(!enabled, |d| d.opacity(0.45))
             .when(enabled, |d| {
                 d.cursor_pointer()
-                    .hover(move |d| {
-                        if solid {
-                            d.bg(theme.primary_hover)
-                        } else {
-                            d.bg(theme.foreground.opacity(0.055))
-                                .text_color(theme.foreground)
-                        }
-                    })
+                    .when(!solid, |d| d.hover(|d| d.text_color(theme.foreground)))
                     .on_click(cx.listener(move |this, _, window, cx| on(this, window, cx)))
             })
             .child(label)
@@ -1100,25 +1108,25 @@ impl ChatView {
         let theme = cx.theme().clone();
         let say = |em: Option<(String, Hsla)>, text: Option<String>, small: String| {
             div()
-                .px(px(17.))
-                .pr(px(8.))
-                .py(px(7.))
+                .px(cpx(17.))
+                .pr(cpx(8.))
+                .py(cpx(7.))
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap_x(px(16.))
-                .gap_y(px(4.))
-                .text_size(px(13.5))
+                .gap_x(cpx(16.))
+                .gap_y(cpx(4.))
+                .text_size(cpx(13.))
                 .text_color(theme.foreground)
                 .child(
                     div()
                         .flex_1()
-                        .min_w(px(200.))
+                        .min_w(cpx(200.))
                         .when_some(em, |d, (t, c)| d.child(div().text_color(c).child(t)))
                         .when_some(text, |d, t| d.child(t))
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(cpx(13.))
                                 .text_color(theme.muted_foreground)
                                 .child(small),
                         ),
@@ -1159,7 +1167,7 @@ impl ChatView {
                             div()
                                 .flex_none()
                                 .flex()
-                                .gap(px(4.))
+                                .gap(cpx(4.))
                                 .child(path)
                                 .child(retry),
                         ),
@@ -1211,7 +1219,7 @@ impl ChatView {
                     None,
                     small,
                 )
-                .child(div().flex_none().flex().gap(px(4.)).children(acts))
+                .child(div().flex_none().flex().gap(cpx(4.)).children(acts))
                 .into_any_element(),
             );
         }
@@ -1254,9 +1262,9 @@ impl ChatView {
         let mono = crate::terminal::mono(cx);
         div()
             .flex()
-            .gap(px(6.))
+            .gap(cpx(6.))
             .font_family(mono)
-            .text_size(px(12.))
+            .text_size(cpx(12.))
             .when(!add.is_empty(), |d| {
                 d.child(div().text_color(ink.add).child(add))
             })
@@ -1344,17 +1352,17 @@ impl ChatView {
                 "Both chats would edit the same files."
             };
             let line = div()
-                .px(px(17.))
-                .pr(px(8.))
-                .py(px(7.))
+                .px(cpx(17.))
+                .pr(cpx(8.))
+                .py(cpx(7.))
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap_x(px(16.))
-                .gap_y(px(4.))
-                .text_size(px(13.5))
+                .gap_x(cpx(16.))
+                .gap_y(cpx(4.))
+                .text_size(cpx(13.))
                 .text_color(theme.muted_foreground)
-                .child(div().flex_1().min_w(px(200.)).child(words))
+                .child(div().flex_1().min_w(cpx(200.)).child(words))
                 .when(repo, |d| {
                     d.child(self.fs_tb(
                         "fs-use-wt".into(),
@@ -1385,9 +1393,9 @@ impl ChatView {
             // Its place is kept while git is read.
             let bar = |w: Length| {
                 div()
-                    .h(px(8.))
+                    .h(cpx(8.))
                     .w(w)
-                    .rounded(px(4.))
+                    .rounded(crate::tokens::r1())
                     .bg(theme.foreground.opacity(0.09))
             };
             let dens = crate::theme::density(cx);
@@ -1397,17 +1405,17 @@ impl ChatView {
                 div()
                     .flex()
                     .flex_col()
-                    .child(self.fs_head(bar(px(150.).into()).into_any_element(), vec![], cx))
+                    .child(self.fs_head(bar(cpx(150.).into()).into_any_element(), vec![], cx))
                     .children([0.46, 0.78, 0.62, 0.70].into_iter().take(keep).map(|w| {
                         div()
-                            .h(px(34. * dens))
-                            .px(px(17.))
+                            .h(cpx(34. * dens))
+                            .px(cpx(17.))
                             .flex()
                             .items_center()
-                            .gap(px(11.))
+                            .gap(cpx(11.))
                             .child(icon(Icon::Folder, 14., theme.muted_foreground))
                             .child(div().flex_1().child(bar(relative(w).into())))
-                            .child(bar(px(20.).into()))
+                            .child(bar(cpx(20.).into()))
                     }))
                     .into_any_element(),
             ));
@@ -1536,7 +1544,7 @@ impl ChatView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
+                        .gap(cpx(6.))
                         .child("Not committed")
                         .child(self.fs_lines(f.added, f.removed, cx))
                         .into_any_element(),
@@ -1554,7 +1562,7 @@ impl ChatView {
                             .tooltip(move |window, cx| crate::tooltip::tip(word).build(window, cx))
                             .font_family(crate::terminal::mono(cx))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .text_color(theme.warning)
                             .child(file.status.clone())
                             .into_any_element();
@@ -1601,7 +1609,7 @@ impl ChatView {
                     .map(|c| {
                         let sha = div()
                             .font_family(crate::terminal::mono(cx))
-                            .text_size(px(12.))
+                            .text_size(cpx(12.))
                             .child(c.sha.clone())
                             .into_any_element();
                         self.fs_row(
@@ -1761,16 +1769,18 @@ impl ChatView {
                         .focus_visible(move |st| {
                             st.bg(fg.opacity(0.055)).text_color(fg).shadow(ring(mu))
                         })
-                        .py(px(5.))
-                        .px(px(8.))
-                        .rounded(px(7.))
-                        .text_size(px(13.))
+                        .py(cpx(5.))
+                        .px(cpx(8.))
+                        .rounded(crate::tokens::r2())
+                        .text_size(cpx(13.))
                         .text_color(theme.muted_foreground)
                         .cursor_pointer()
-                        .hover(|d| {
-                            d.bg(theme.foreground.opacity(0.055))
-                                .text_color(theme.foreground)
-                        })
+                        .child(crate::motion::glow(
+                            None,
+                            theme.foreground.opacity(0.055),
+                            cpx(7.),
+                        ))
+                        .hover(|d| d.text_color(theme.foreground))
                         .tooltip(move |window, cx| crate::tooltip::tip(text).build(window, cx))
                         .child(s.label)
                         .on_click(
@@ -1786,11 +1796,11 @@ impl ChatView {
                     .id("fs-start")
                     .role(Role::Group)
                     .aria_label("Start with")
-                    .px(px(9.))
+                    .px(cpx(9.))
                     .flex()
                     .flex_wrap()
-                    .gap_x(px(4.))
-                    .gap_y(px(2.))
+                    .gap_x(cpx(4.))
+                    .gap_y(cpx(2.))
                     .when(typing, |d| d.invisible())
                     .children(buttons)
                     .into_any_element(),
@@ -1803,7 +1813,7 @@ impl ChatView {
         let me = cx.entity_id();
         div()
             .w_full()
-            .max_w(px(CHAT_COL))
+            .max_w(super::prefs::lane_box())
             .flex()
             .flex_col()
             .children(groups.into_iter().enumerate().map(|(i, (key, shown, g))| {
@@ -1813,12 +1823,12 @@ impl ChatView {
                 div()
                     .relative()
                     .when(i > 0, |d| {
-                        d.mt(px(10.)).pt(px(10.)).child(
+                        d.mt(cpx(10.)).pt(cpx(10.)).child(
                             div()
                                 .absolute()
                                 .top_0()
-                                .left(px(17.))
-                                .right(px(17.))
+                                .left(cpx(17.))
+                                .right(cpx(17.))
                                 .h(px(1.))
                                 .bg(theme.border.opacity(0.7)),
                         )

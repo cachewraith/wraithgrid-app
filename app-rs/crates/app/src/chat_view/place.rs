@@ -91,10 +91,17 @@ pub(super) fn room(r: &Rects, top: f32) -> (f32, f32) {
     (above, below)
 }
 
+/// A list's sizes are CSS px; the room for it is measured on the window.
+fn scaled(want: f32, most: f32) -> (f32, f32) {
+    let zoom = crate::tokens::zoom();
+    (want * zoom, most * zoom)
+}
+
 impl ChatView {
     /// The `/` / `@` menu's place: over or under the whole box.
     pub(super) fn menu_place(&self, want: f32, most: f32) -> PopupPlace {
         let r = self.geo.get();
+        let (want, most) = scaled(want, most);
         let (above, below) = room(&r, f32::from(r.boxed.top()) - BOX_TOP_PAD + GAP);
         place_popup(above, below, want, most)
     }
@@ -103,6 +110,7 @@ impl ChatView {
     /// a dropped list starts.
     pub(super) fn chip_place(&self, want: f32, most: f32) -> (PopupPlace, f32) {
         let r = self.geo.get();
+        let (want, most) = scaled(want, most);
         // Not measured yet (the chip opened this frame): the old upward way.
         if r.chip.size.height <= px(0.) {
             return (place_popup(0., 0., want, most), 0.);

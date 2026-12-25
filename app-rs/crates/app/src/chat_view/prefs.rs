@@ -17,6 +17,8 @@ pub(super) struct ChatPrefs {
     pub tool_calls: String,
     /// `chatTextSize` in px; 0 follows the theme.
     pub text_size: f32,
+    /// `chatWidth`: the messages' column in px; None is the whole pane.
+    pub lane: Option<f32>,
     /// `showTimes`: a time under each message and answer (#234).
     pub show_times: bool,
     /// `clock`: `locale`, `12h` or `24h`.
@@ -40,6 +42,7 @@ const DEFAULTS: ChatPrefs = ChatPrefs {
     tool_view: String::new(),
     tool_calls: String::new(),
     text_size: 0.,
+    lane: Some(720.),
     show_times: false,
     clock: String::new(),
     code_size: 0.,
@@ -63,6 +66,11 @@ pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
         tool_view: text(prefs, "toolView").to_string(),
         tool_calls: text(prefs, "chatToolCalls").to_string(),
         text_size: number(prefs, "chatTextSize") as f32,
+        lane: match text(prefs, "chatWidth") {
+            "wide" => Some(960.),
+            "full" => None,
+            _ => Some(720.),
+        },
         show_times: flag(prefs, "showTimes"),
         clock: text(prefs, "clock").to_string(),
         code_size: number(prefs, "codeTextSize") as f32,
@@ -74,6 +82,16 @@ pub fn sync(prefs: &serde_json::Map<String, serde_json::Value>) {
     if let Ok(mut p) = PREFS.write() {
         *p = next;
     }
+}
+
+/// Settings → Chat width: the column the messages are read in, and the box under them, whose
+/// text starts where theirs does.
+pub(super) fn lane() -> gpui_kit::Pixels {
+    crate::tokens::cpx(get().lane.unwrap_or(1e6))
+}
+
+pub(super) fn lane_box() -> gpui_kit::Pixels {
+    lane() + crate::tokens::cpx(super::BOX_OVER)
 }
 
 /// Settings → Clock: `locale`, `12h` or `24h`.

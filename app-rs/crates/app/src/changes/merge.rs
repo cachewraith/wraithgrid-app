@@ -345,21 +345,29 @@ impl ChangesPanel {
         let idle = m.busy.is_none();
         let can = block.is_none() && idle;
         let methods = (f.methods.len() > 1 && (block.is_none() || later)).then(|| {
-            f.methods.iter().fold(
-                ui::seg("gr-methods", p)
-                    .role(Role::Group)
-                    .aria_label("How to merge"),
-                |seg, m| {
-                    let m = *m;
-                    let id = format!("gr-method-{}", method_label(m));
-                    seg.child(
-                        ui::seg_btn(id, method_label(m), m == method, 8., 12., p)
-                            .role(Role::Button)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.review.merge.method = Some(m);
+            let all = f.methods.clone();
+            let this = cx.entity().downgrade();
+            ui::chip(
+                "gr-methods",
+                method_label(method),
+                "How to merge",
+                p,
+                move |at, keys, _, cx| {
+                    let (all, me) = (all.clone(), this.clone());
+                    let choice = crate::shell::Choice {
+                        label: "How to merge",
+                        items: all
+                            .iter()
+                            .map(|m| (method_label(*m).to_string(), None, *m == method))
+                            .collect(),
+                        run: Box::new(move |i, _, cx| {
+                            let _ = me.update(cx, |this, cx| {
+                                this.review.merge.method = Some(all[i]);
                                 cx.notify();
-                            })),
-                    )
+                            });
+                        }),
+                    };
+                    let _ = this.update(cx, |this, cx| this.offer(choice, at, keys, cx));
                 },
             )
         });
@@ -424,7 +432,7 @@ impl ChangesPanel {
             .flex()
             .flex_col()
             .gap(z(6.))
-            .child(div().text_size(z(12.5)).child(text))
+            .child(div().text_size(z(13.)).child(text))
             .child(
                 div()
                     .flex()

@@ -35,7 +35,7 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("clock", One(&["locale", "12h", "24h"])),
     ("paneStyle", One(&["sheet", "cards"])),
     ("translucentMenus", Bool(false)),
-    ("statusBar", Bool(false)),
+    ("statusLine", Bool(true)),
     ("uiFont", One(&["theme", "Geist", "System", "Inter", "IBM Plex Sans", "Noto Sans"])),
     ("uiDensity", One(&["theme", "compact", "comfortable", "spacious"])),
     ("uiCorners", One(&["theme", "small", "medium", "large"])),
@@ -43,7 +43,6 @@ pub const PREFS: &[(&str, Pref)] = &[
     ("chatLayout", One(&["theme", "lane", "classic"])),
     ("showUsageCard", Bool(true)),
     ("showChatCounts", Bool(true)),
-    ("sidebarStyle", One(&["list", "cards", "compact"])),
     ("contrast", Int(50, 200, 100)),
     ("chatWidth", One(&["comfortable", "wide", "full"])),
     ("effortDisplay", One(&["label", "bars"])),
@@ -204,11 +203,11 @@ mod tests {
     #[test]
     fn keeps_allowed_values_and_defaults_the_rest() {
         let p = parse_prefs(Some(&json!({
-            "paneStyle": "cards", "warnAt": 81, "statusBar": "yes", "termLineHeight": 120, "other": 1
+            "paneStyle": "cards", "warnAt": 81, "statusLine": "yes", "termLineHeight": 120, "other": 1
         })));
         assert_eq!(p["paneStyle"], "cards");
         assert_eq!(p["warnAt"], 80);
-        assert_eq!(p["statusBar"], false);
+        assert_eq!(p["statusLine"], true);
         assert_eq!(p["termLineHeight"], 120);
         // Without the three that are only written once set: cliArgsQwen, language, cursorChat.
         assert_eq!(p.len(), PREFS.len() - 3);

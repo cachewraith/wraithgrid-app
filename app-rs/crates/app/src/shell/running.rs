@@ -162,6 +162,12 @@ impl Shell {
         self.running_now(cx).count()
     }
 
+    /// The status line's number: only what does something now. A chat waiting for its next
+    /// message and a shell at its prompt are on the page, but they aren't at work.
+    pub(super) fn at_work_count(&self, cx: &App) -> usize {
+        self.running_now(cx).at_work()
+    }
+
     /// `setView('running')`: the page, polled while it shows.
     pub(super) fn open_running(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.blocked.is_some() {

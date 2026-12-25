@@ -8,6 +8,7 @@
 //! The rules (groups, order, words, what asks first) are pure and tested here; the window
 //! (`shell/running.rs`) gathers what runs, does the stops and fills the viewer.
 
+use crate::tokens::cpx;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -20,6 +21,7 @@ use wraithgrid_core::config::{drawer_owner, Config, Pane, Workspace};
 use wraithgrid_core::types::PaneView;
 
 use crate::a11y::A11y as _;
+use crate::page::Btn;
 
 // ---- The rules (`lib/running.ts`) --------------------------------------------------------
 
@@ -56,6 +58,11 @@ pub enum RunState {
 }
 
 impl RunState {
+    /// Something happens, or waits for the user in the middle of it.
+    pub fn at_work(self) -> bool {
+        !matches!(self, RunState::Idle | RunState::Prompt | RunState::Login)
+    }
+
     pub fn word(self) -> &'static str {
         match self {
             RunState::Approval => "Needs you",
@@ -157,6 +164,11 @@ impl RunGroups {
     /// The sidebar's count beside Running.
     pub fn count(&self) -> usize {
         self.chats.len() + self.side.len() + self.terminals.len() + self.servers.len()
+    }
+
+    /// How many of them do something now.
+    pub fn at_work(&self) -> usize {
+        self.all().iter().filter(|r| r.state.at_work()).count()
     }
 
     /// What "Stop idle" stops.
@@ -666,16 +678,16 @@ fn z(v: f32) -> Rems {
     rems(v / 16.0)
 }
 
-/// A stroke icon (`icons.tsx`) as an SVG image in `color`.
-fn icon(body: &'static str, size: f32, color: Hsla) -> Svg {
-    crate::icons::stroke(body, z(size), color)
+/// An icon of the set (`icons_svg.rs`) in `color`.
+fn icon(name: &'static str, size: f32, color: Hsla) -> Svg {
+    crate::icons::named_or_blank(name, z(size), color)
 }
 
-const GLOBE: &str = r#"<circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.6 1.6 2.3 3.4 2.3 5.5S9.6 11.9 8 13.5C6.4 11.9 5.7 10.1 5.7 8S6.4 4.1 8 2.5z"/>"#;
-const SIDE_CHAT: &str = r#"<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M9.5 3v10M11 6h1.5M11 8.5h1.5"/>"#;
-const TERMINAL: &str = r#"<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 6.5l2 1.5-2 1.5M8.5 10H11"/>"#;
-const CLOSE: &str = r#"<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>"#;
-const WARN: &str = r#"<path d="M8 2.5l6 11H2zM8 7v3M8 11.8v.2"/>"#;
+const GLOBE: &str = "Globe";
+const SIDE_CHAT: &str = "SideChat";
+const TERMINAL: &str = "Terminal";
+const CLOSE: &str = "Close";
+const WARN: &str = "Warn";
 
 /// The theme's colors under the CSS names `running.css` uses.
 #[derive(Clone, Copy)]
@@ -690,8 +702,8 @@ struct Pal {
     err: Hsla,
     bg: Hsla,
     panel: Hsla,
-    /// `--dens`: a button is `calc(32px * var(--dens))` tall at least.
-    dens: f32,
+    /// What its buttons are drawn with.
+    btn: crate::page::Inks,
 }
 
 fn pal(cx: &App) -> Pal {
@@ -707,71 +719,20 @@ fn pal(cx: &App) -> Pal {
         err: t.danger,
         bg: t.background,
         panel: t.popover,
-        dens: crate::theme::density(cx),
+        btn: crate::page::inks(cx),
     }
-}
-
-/// `color-mix(in srgb, var(--err) 82%, var(--tx))`.
-fn danger_text(p: Pal) -> Hsla {
-    let (a, b) = (Rgba::from(p.err), Rgba::from(p.tx));
-    let l = |x: f32, y: f32| x + (y - x) * 0.18;
-    Hsla::from(Rgba {
-        r: l(a.r, b.r),
-        g: l(a.g, b.g),
-        b: l(a.b, b.b),
-        a: 1.,
-    })
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Btn {
-    Plain,
-    Ghost,
-    Danger,
 }
 
 /// `.btn` / `.btn.sm`, plain, ghost or danger; `enabled` false dims it and takes no clicks.
 fn btn(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
-    kind: Btn,
+    kind: crate::page::Btn,
     small: bool,
     enabled: bool,
     p: Pal,
 ) -> Stateful<Div> {
-    let label = label.into();
-    let (bg, fg, line) = match kind {
-        // `.btn` (parts.css): the quiet fill, no border.
-        Btn::Plain => (p.tx.opacity(0.06), p.tx, transparent_black()),
-        Btn::Ghost => (transparent_black(), p.mu, transparent_black()),
-        // `.btn.dng` (parts.css): a tint of the error color, its text a little deeper.
-        Btn::Danger => (p.err.opacity(0.14), danger_text(p), transparent_black()),
-    };
-    div()
-        .id(id)
-        .a11y_button(label.clone())
-        .flex_none()
-        .min_h(z(32. * p.dens))
-        .px(z(if small { 9. } else { 13. }))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(z(8.))
-        .border_1()
-        .border_color(line)
-        .bg(bg)
-        .text_size(z(if small { 12. } else { 13. }))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(fg)
-        .when(enabled, |d| {
-            d.cursor_pointer().hover(move |s| match kind {
-                Btn::Danger => s.bg(p.err.opacity(0.22)),
-                Btn::Plain => s.bg(p.tx.opacity(0.105)),
-                Btn::Ghost => s.bg(p.tx.opacity(0.06)).text_color(p.tx),
-            })
-        })
-        .when(!enabled, |d| d.opacity(0.5))
-        .child(label)
+    crate::page::inked(id, label, None, kind, small, enabled, p.btn)
 }
 
 impl RunningView {
@@ -995,36 +956,31 @@ impl RunningView {
         let (pick, stop, keyed) = (r.clone(), r.clone(), r.clone());
         // `--acct`: the keyboard ring.
         let ring = cx.theme().link;
-        div()
+        let row = div()
             .id(SharedString::from(format!("run-row-{}", r.key())))
-            .a11y_toggle(label, on)
+            .a11y_toggle(label, on);
+        crate::page::line(row, 48., cx)
             .track_focus(&focus)
             .focus_visible(move |s| s.shadow(crate::a11y::ring_shadow(ring)))
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 this.row_key(&keyed, e, window, cx)
             }))
-            .flex()
-            .items_center()
-            .gap(z(12.))
-            .min_h(z(52.))
-            .px(z(10.))
-            .py(z(8.))
-            .border_b_1()
-            .border_color(p.line)
+            .py(z(6.))
+            .rounded(crate::tokens::radius(crate::tokens::R2))
             .when(on, |d| {
                 // Picked: a fill and a bar at its start (a shape, not a color alone).
                 d.bg(p.tx.opacity(0.08)).child(
                     div()
                         .absolute()
                         .left_0()
-                        .top_0()
-                        .bottom_0()
-                        .w(px(3.))
+                        .top(cpx(8.))
+                        .bottom(cpx(8.))
+                        .w(cpx(2.))
+                        .rounded_full()
                         .bg(p.tx),
                 )
             })
-            .relative()
-            .when(!on, |d| d.hover(|s| s.bg(p.tx.opacity(0.04))))
+            .cursor_pointer()
             .child(
                 div()
                     .w(z(18.))
@@ -1042,7 +998,6 @@ impl RunningView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(z(14.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.tx)
                             .child(r.title.clone()),
@@ -1060,7 +1015,7 @@ impl RunningView {
             .child(
                 div()
                     .flex_none()
-                    .text_size(z(12.5))
+                    .text_size(z(12.))
                     .text_color(word_color)
                     .child(r.state.word()),
             )
@@ -1119,7 +1074,7 @@ impl RunningView {
                 .py(z(10.))
                 .border_b_1()
                 .border_color(p.line)
-                .text_size(z(12.5))
+                .text_size(z(13.))
                 .line_height(relative(1.5))
                 .text_color(p.mu)
                 .child(text)
@@ -1174,12 +1129,12 @@ impl RunningView {
                             PeekLine::User(text) => div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.))
+                                .gap(cpx(2.))
                                 .py(z(8.))
                                 .when(i > 0, |d| d.border_t_1().border_color(p.line))
                                 .child(
                                     div()
-                                        .text_size(z(11.5))
+                                        .text_size(z(12.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(p.fa)
                                         .child("You"),
@@ -1207,12 +1162,12 @@ impl RunningView {
                                     .items_center()
                                     .gap(z(6.))
                                     .min_w(px(0.))
-                                    .text_size(z(12.5))
+                                    .text_size(z(13.))
                                     .text_color(if *waiting { p.warn } else { p.fa })
                                     .tooltip(move |window, cx| {
                                         crate::tooltip::tip(tip.clone()).build(window, cx)
                                     })
-                                    .children(crate::icons::react(
+                                    .children(crate::icons::named(
                                         icon,
                                         z(14.),
                                         if *waiting { p.warn } else { p.fa },
@@ -1242,7 +1197,7 @@ impl RunningView {
                                 .flex()
                                 .items_center()
                                 .gap(z(6.))
-                                .text_size(z(12.5))
+                                .text_size(z(13.))
                                 .text_color(if *waiting { p.warn } else { p.fa })
                                 .child(format!(
                                     "Asks {n} {}",
@@ -1301,9 +1256,9 @@ impl RunningView {
                             .py(z(10.))
                             .border_t_1()
                             .border_color(p.line)
-                            .text_size(z(12.5))
+                            .text_size(z(13.))
                             .text_color(p.tx)
-                            .child(div().mt(px(2.)).child(icon(WARN, 14., p.warn)))
+                            .child(div().mt(cpx(2.)).child(icon(WARN, 14., p.warn)))
                             .child(div().flex_1().min_w(px(0.)).child(format!(
                                 "Needs you: {w}{}",
                                 if row.open_id.is_some() {
@@ -1433,12 +1388,12 @@ impl RunningView {
                                 .min_w(px(0.))
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.))
+                                .gap(cpx(2.))
                                 .child(div().text_size(z(12.)).text_color(p.fa).child(row.what))
                                 .child(
                                     div()
                                         .truncate()
-                                        .text_size(z(15.))
+                                        .text_size(z(16.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(p.tx)
                                         .child(row.title.clone()),
@@ -1448,8 +1403,8 @@ impl RunningView {
                         .child(
                             div()
                                 .flex_none()
-                                .pt(px(2.))
-                                .text_size(z(12.5))
+                                .pt(cpx(2.))
+                                .text_size(z(13.))
                                 .text_color(word_color)
                                 .child(if live { row.state.word() } else { "Stopped" }),
                         )
@@ -1462,9 +1417,13 @@ impl RunningView {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded(z(6.))
+                                .rounded(crate::tokens::r2())
                                 .cursor_pointer()
-                                .hover(|s| s.bg(p.tx.opacity(0.105)))
+                                .child(crate::motion::glow(
+                                    None,
+                                    p.tx.opacity(0.105),
+                                    crate::tokens::r2(),
+                                ))
                                 .tooltip(|window, cx| {
                                     crate::tooltip::tip("Close (Esc)").build(window, cx)
                                 })
@@ -1523,7 +1482,7 @@ impl RunningView {
                         .h(size.height)
                         .flex()
                         .justify_center()
-                        .pt(px(120.))
+                        .pt(cpx(120.))
                         .bg(hsla(0., 0., 0., 0.45))
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1539,10 +1498,11 @@ impl RunningView {
                                 .aria_label(ask.title.clone())
                                 .occlude()
                                 .w(z(400.))
+                                .max_w(crate::page::fit(window))
                                 .h_auto()
                                 .flex()
                                 .flex_col()
-                                .rounded(z(12.))
+                                .rounded(crate::tokens::r3())
                                 .border_1()
                                 .border_color(p.line2)
                                 .bg(p.panel)
@@ -1553,7 +1513,7 @@ impl RunningView {
                                         .px(z(18.))
                                         .pt(z(16.))
                                         .pb(z(6.))
-                                        .text_size(z(15.))
+                                        .text_size(z(16.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(ask.title.clone()),
                                 )
@@ -1684,16 +1644,9 @@ impl Render for RunningView {
                     .id(SharedString::from(format!("run-sec-{key}")))
                     .role(Role::Group)
                     .aria_label(*title)
-                    .when(!sections.is_empty(), |d| d.mt(z(52.)))
-                    .child(crate::page::heading(*title, Some(list.len()), cx).mb(z(6.)))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .border_t_1()
-                            .border_color(p.line)
-                            .children(items),
-                    )
+                    .when(!sections.is_empty(), |d| d.mt(z(crate::page::PAGE_GAP)))
+                    .child(crate::page::counted_head(*title, list.len(), cx))
+                    .child(div().flex().flex_col().children(items))
                     .into_any_element(),
             );
         }
@@ -1712,8 +1665,8 @@ impl Render for RunningView {
                     .w_full()
                     .when(side_peek.is_none(), |d| d.max_w(z(crate::page::PAGE_WIDTH + 2. * pad)))
                     .px(z(pad))
-                    .pt(z(30.))
-                    .pb(z(64.))
+                    .pt(z(crate::page::PAGE_TOP))
+                    .pb(z(crate::page::PAGE_END))
                     .flex()
                     .flex_col()
                     .child(
@@ -1721,7 +1674,7 @@ impl Render for RunningView {
                             .flex()
                             .items_start()
                             .gap(z(24.))
-                            .mb(z(30.))
+                            .mb(z(24.))
                             .child(
                                 div()
                                     .flex_1()
@@ -1730,16 +1683,16 @@ impl Render for RunningView {
                                         div()
                                             .id("run-h1")
                                             .role(Role::Heading)
-                                            .text_size(z(22.))
-                                            .line_height(relative(1.25))
+                                            .text_size(z(crate::tokens::TEXT_PAGE))
+                                            .line_height(relative(1.3))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.tx)
                                             .child("Running"),
                                     )
                                     .child(
                                         div()
-                                            .mt(z(4.))
-                                            .text_size(z(13.5))
+                                            .mt(z(2.))
+                                            .text_size(z(13.))
                                             .line_height(relative(1.5))
                                             .text_color(p.fa)
                                             .child(
@@ -1966,6 +1919,8 @@ mod tests {
         assert!(g.terminals[1].idle);
         assert_eq!(g.servers[0].state, RunState::Running);
         assert_eq!(g.count(), 6);
+        // The status line leaves out the idle chat and the shell at its prompt.
+        assert_eq!(g.at_work(), 4);
         assert_eq!(g.idle().len(), 2);
     }
 

@@ -85,6 +85,8 @@ fn default_spec(id: ShortcutId) -> (Option<&'static str>, ShortcutWhen) {
         // Only on a focused project row (the app passes them on elsewhere).
         I::MoveProjectUp => (Some("alt+ArrowUp"), W::Always),
         I::MoveProjectDown => (Some("alt+ArrowDown"), W::Always),
+        I::NextTab => (Some("ctrl+Tab"), W::Always),
+        I::PrevTab => (Some("ctrl+shift+Tab"), W::Always),
     }
 }
 
@@ -133,6 +135,8 @@ pub fn label(id: ShortcutId) -> &'static str {
         I::ReadAloud => "Read the last answer aloud / stop",
         I::MoveProjectUp => "Move the focused project up",
         I::MoveProjectDown => "Move the focused project down",
+        I::NextTab => "Next tab",
+        I::PrevTab => "Previous tab",
     }
 }
 
@@ -261,7 +265,8 @@ pub fn binding_problem(
         && !b.alt
         && in_terminal
         && !drawer
-        && b.code != "Backquote"
+        // A terminal gets the same byte for Ctrl+Tab as for Tab: nothing there waits for it.
+        && !matches!(b.code.as_str(), "Backquote" | "Tab")
         && !is_f_key(&b.code)
     {
         return Some(
@@ -397,6 +402,7 @@ pub fn code_for_key(key: &str) -> Option<String> {
         "down" => "ArrowDown",
         "left" => "ArrowLeft",
         "right" => "ArrowRight",
+        "tab" => "Tab",
         f if f.starts_with('f') && f[1..].parse::<u8>().is_ok() => return Some(f.to_uppercase()),
         _ => return None,
     };

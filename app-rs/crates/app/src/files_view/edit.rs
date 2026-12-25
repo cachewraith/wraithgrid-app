@@ -669,7 +669,7 @@ impl FilesView {
         })
         .flex_1()
         .min_h(px(0.))
-        .font_family(crate::fonts::MONO)
+        .font_family(crate::fonts::mono())
         .text_size(z(12.))
         .into_any_element()
     }

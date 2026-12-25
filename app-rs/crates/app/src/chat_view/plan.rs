@@ -2,6 +2,7 @@
 //! `lib/chat-plan.ts`): its markdown in a hairline box, folded to its first lines when long,
 //! with Copy and Save; approving it is the approval bar over the box (Approve / Keep planning).
 
+use crate::tokens::cpx;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -181,25 +182,29 @@ impl ChatView {
             div()
                 .id(SharedString::from(eid))
                 .a11y_button(label)
-                .size(px(24.))
+                .size(cpx(24.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(6.))
+                .rounded(crate::tokens::r2())
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.secondary))
+                .child(crate::motion::glow(
+                    None,
+                    theme.secondary,
+                    crate::tokens::r2(),
+                ))
         };
         let head = div()
-            .h(px(30.))
-            .pl(px(12.))
-            .pr(px(6.))
+            .h(cpx(30.))
+            .pl(cpx(12.))
+            .pr(cpx(6.))
             .flex()
             .items_center()
             .gap_2()
             .border_b_1()
             .border_color(theme.border)
             // `.cplan-h`: 11.5px `--fa`; the title `--mu` at 500.
-            .text_size(px(11.5))
+            .text_size(cpx(12.))
             .text_color(fa)
             .child(
                 div()
@@ -250,9 +255,9 @@ impl ChatView {
         let w = width.get();
         let body = div()
             .relative()
-            .pt(px(10.))
-            .px(px(14.))
-            .pb(px(4.))
+            .pt(cpx(10.))
+            .px(cpx(14.))
+            .pb(cpx(4.))
             .child(
                 div()
                     .relative()
@@ -273,7 +278,7 @@ impl ChatView {
             )
             .when(long && !open, |d| {
                 // About its first PLAN_LINES lines; the cut fades out rather than showing half.
-                d.max_h(px(PLAN_LINES as f32 * super::prefs::chat_size(cx) * 1.6))
+                d.max_h(cpx(PLAN_LINES as f32 * super::prefs::chat_size(cx) * 1.6))
                     .overflow_hidden()
                     .child(
                         div()
@@ -281,7 +286,7 @@ impl ChatView {
                             .left_0()
                             .right_0()
                             .bottom_0()
-                            .h(px(44.))
+                            .h(cpx(44.))
                             .bg(linear_gradient(
                                 180.,
                                 linear_color_stop(theme.background.opacity(0.), 0.),
@@ -295,11 +300,11 @@ impl ChatView {
             .aria_label("Proposed plan")
             .mt_1()
             .mb_3()
-            .rounded(px(10.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(theme.border)
             .overflow_hidden()
-            .text_size(px(super::prefs::chat_size(cx)))
+            .text_size(cpx(super::prefs::chat_size(cx)))
             .line_height(relative(1.65))
             .flex()
             .flex_col()
@@ -311,11 +316,11 @@ impl ChatView {
                         .id(SharedString::from(format!("plan-more-{}", t.id)))
                         .role(Role::Button)
                         .aria_expanded(open)
-                        .px(px(14.))
-                        .py(px(6.))
+                        .px(cpx(14.))
+                        .py(cpx(6.))
                         .border_t_1()
                         .border_color(theme.border)
-                        .text_size(px(12.))
+                        .text_size(cpx(12.))
                         .text_color(theme.muted_foreground)
                         .cursor_pointer()
                         .hover(|d| d.text_color(theme.foreground))

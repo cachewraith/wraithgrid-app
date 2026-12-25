@@ -5,12 +5,12 @@
 //! and the window buttons. With one pane on screen the pane's own header is the top row instead
 //! (#89). Its empty space moves the window; its buttons never do.
 
-use gpui_kit::component::ActiveTheme as _;
+use crate::tokens::cpx;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use wraithgrid_core::ids::new_id;
 use wraithgrid_core::layout::{
-    auto_grid, build_preset, detect_preset, pane_ids, shown_layout, Preset,
+    build_preset, detect_preset, open_tab, pane_ids, show_tab, shown_layout, tab_ids, Preset,
 };
 use wraithgrid_core::types::ShortcutId;
 
@@ -65,49 +65,44 @@ impl Shell {
             let id = c.active_workspace.clone();
             let away = wraithgrid_core::windows::elsewhere_all(c);
             if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == id) {
-                let mut order = pane_ids(w.layout.as_ref());
-                let hidden: Vec<String> = w
-                    .panes
-                    .iter()
-                    .map(|p| p.id.clone())
-                    .filter(|p| !order.contains(p) && !away.contains(p))
+                let ids: Vec<String> = w.panes.iter().map(|p| p.id.clone()).collect();
+                let now = shown_layout(w.layout.as_ref(), &ids);
+                let placed = tab_ids(now.as_ref());
+                let hidden: Vec<String> = (ids.into_iter())
+                    .filter(|p| !placed.contains(p) && !away.contains(p))
                     .collect();
-                order.extend(hidden);
-                w.layout = Some(build_preset(p, &order, || new_id("s")));
+                let new = || new_id("s");
+                w.layout = Some(build_preset(p, now.as_ref(), &hidden, new));
             }
         });
         self.zoomed = None;
     }
 
-    /// `swap`: two panes change places in the layout.
-    pub(super) fn swap_panes(&mut self, a: &str, b: &str, cx: &mut Context<Self>) {
-        let (a, b) = (a.to_string(), b.to_string());
-        self.update(cx, |c| {
-            let id = c.active_workspace.clone();
-            if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == id) {
-                let ids: Vec<String> = w.panes.iter().map(|p| p.id.clone()).collect();
-                w.layout = wraithgrid_core::layout::shown_layout(w.layout.as_ref(), &ids)
-                    .map(|l| wraithgrid_core::layout::swap_panes(&l, &a, &b));
-            }
-        });
-    }
-
-    /// `showAllPanes`: hidden panes come back into an even grid.
+    /// The panes no place has come back as tabs of the focused one, behind what it shows.
     fn show_all_panes(&mut self, cx: &mut Context<Self>) {
+        let (away, focused) = (
+            wraithgrid_core::windows::elsewhere_all(self.config()),
+            self.focused.clone(),
+        );
         self.update(cx, |c| {
             let id = c.active_workspace.clone();
-            let away = wraithgrid_core::windows::elsewhere_all(c);
-            if let Some(w) = c.workspaces.iter_mut().find(|w| w.id == id) {
-                let mut order = pane_ids(w.layout.as_ref());
-                let hidden: Vec<String> = w
-                    .panes
-                    .iter()
-                    .map(|p| p.id.clone())
-                    .filter(|p| !order.contains(p) && !away.contains(p))
-                    .collect();
-                order.extend(hidden);
-                w.layout = auto_grid(&order);
+            let Some(w) = c.workspaces.iter_mut().find(|w| w.id == id) else {
+                return;
+            };
+            let ids: Vec<String> = w.panes.iter().map(|p| p.id.clone()).collect();
+            let mut now = shown_layout(w.layout.as_ref(), &ids);
+            let front = pane_ids(now.as_ref());
+            let placed = tab_ids(now.as_ref());
+            for p in ids
+                .iter()
+                .filter(|p| !placed.contains(p) && !away.contains(*p))
+            {
+                now = Some(open_tab(now.as_ref(), p, None, focused.as_deref()));
             }
+            for p in front {
+                now = now.map(|l| show_tab(&l, &p));
+            }
+            w.layout = now;
         });
     }
 
@@ -138,11 +133,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if self.solo_pane().is_some() {
+        if self.tab_rows() {
             return None;
         }
         let p = pal(cx);
-        let theme = cx.theme().clone();
         let ws = self.config().active().clone();
         // What the grid shows: the saved layout, or an even grid when there is none.
         let ids: Vec<String> = ws.panes.iter().map(|p| p.id.clone()).collect();
@@ -154,14 +148,6 @@ impl Shell {
                 .flex_none()
                 .text_size(z(14.))
                 .font_weight(FontWeight::MEDIUM)
-                .truncate()
-                .child(t)
-                .into_any_element()
-        };
-        let sub = |t: String| {
-            div()
-                .text_size(z(12.))
-                .text_color(p.fa)
                 .truncate()
                 .child(t)
                 .into_any_element()
@@ -181,18 +167,14 @@ impl Shell {
             (self.settings_view.is_some(), settings_title),
             (self.accounts_view.is_some(), "Accounts"),
             (self.mods_view.is_some(), "Mods"),
-            (self.usage_view.is_some(), "Usage"),
-            (self.scheduled_view.is_some(), "Scheduled"),
-            (self.running.view.is_some(), "Running"),
+            // These say their name on the page.
+            (self.usage_view.is_some(), ""),
+            (self.scheduled_view.is_some(), ""),
+            (self.running.view.is_some(), ""),
             (self.race_view.is_some(), "Race"),
         ]
         .into_iter()
         .find_map(|(on, t)| on.then_some(t));
-        let zoom_hint = self.hint(ShortcutId::ToggleZoom);
-        let zoomed = self
-            .zoomed
-            .clone()
-            .and_then(|z| ws.panes.iter().find(|p| p.id == z).cloned());
         if let Some(t) = screen {
             left.push(
                 div()
@@ -205,21 +187,22 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(z(8.))
-                    .rounded(z(6.))
+                    .rounded(crate::tokens::r2())
                     .text_size(z(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
-                    .hover(|s| s.bg(p.raise))
+                    .child(crate::motion::glow(None, p.raise, crate::tokens::r2()))
                     .child(glyph(Glyph::Back, 16., p.mu, p.bg))
                     .child(ws.name.clone())
                     .on_click(cx.listener(|this, _, window, cx| this.back_to_grid(window, cx)))
                     .into_any_element(),
             );
-            left.push(vsep());
-            left.push(title(t.into()));
+            if !t.is_empty() {
+                left.push(vsep());
+                left.push(title(t.into()));
+            }
         } else if self.project_view.is_some() {
-            left.push(title(ws.name.clone()));
-            left.push(sub("Project".into()));
+            // The page itself says which project it is.
             left.extend(self.actions_button(false, window, cx));
             if !ws.panes.is_empty() {
                 right.push(
@@ -235,7 +218,7 @@ impl Shell {
                                 .justify_center()
                                 .rounded_full()
                                 .bg(p.sel)
-                                .text_size(z(11.5))
+                                .text_size(z(12.))
                                 .text_color(p.mu)
                                 .child(ws.panes.len().to_string()),
                         )
@@ -243,70 +226,6 @@ impl Shell {
                         .into_any_element(),
                 );
             }
-        } else if let Some(zp) = zoomed {
-            left.push(title(zp.title.clone()));
-            left.push(sub(format!("zoomed · {}", ws.name)));
-            left.extend(self.git_button(window, cx));
-            // Where the zoomed pane sits in the grid.
-            let shown = pane_ids(shown_tree.as_ref());
-            let cells: Vec<String> = if shown.is_empty() {
-                vec![zp.id.clone()]
-            } else {
-                shown.into_iter().take(8).collect()
-            };
-            let cols = match cells.len() {
-                n if n >= 5 => 4,
-                3 => 3,
-                n => n.clamp(1, 2),
-            };
-            let rows = cells.chunks(cols).map(|row| {
-                div()
-                    .flex_1()
-                    .flex()
-                    .gap(px(2.))
-                    .children(row.iter().map(|id| {
-                        div().flex_1().rounded(px(2.)).bg(if *id == zp.id {
-                            p.acc
-                        } else {
-                            p.line2
-                        })
-                    }))
-            });
-            right.push(
-                div()
-                    .flex_none()
-                    .w(z(44.))
-                    .h(z(26.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .children(rows)
-                    .into_any_element(),
-            );
-            let tip = format!("Back to grid ({zoom_hint})");
-            right.push(
-                super::ui_btn("top-unzoom", super::BtnKind::Primary, &p)
-                    .a11y_button(tip.clone())
-                    .tab_ring(p.acct)
-                    .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
-                    .child(glyph(
-                        Glyph::Unzoom,
-                        16.,
-                        theme.primary_foreground,
-                        theme.primary,
-                    ))
-                    .child("Back to grid")
-                    .child(
-                        div()
-                            .font_family(crate::terminal::mono(cx))
-                            .text_size(z(10.5))
-                            .opacity(0.8)
-                            .child(zoom_hint.clone()),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_zoom(None, cx)))
-                    .into_any_element(),
-            );
-            right.push(vsep());
         } else {
             left.push(self.project_link(&ws.id, &ws.name, cx));
             let empty = shown_tree.is_none();
@@ -317,7 +236,7 @@ impl Shell {
             left.extend(chip.then(|| {
                 div()
                     .flex_none()
-                    .text_size(z(12.5))
+                    .text_size(z(13.))
                     .text_color(p.fa)
                     .child(if empty {
                         "No chats yet".to_string()
@@ -326,9 +245,9 @@ impl Shell {
                     })
                     .into_any_element()
             }));
-            let hidden = self.not_shown(pane_ids(shown_tree.as_ref()).len());
+            let hidden = self.not_shown(tab_ids(shown_tree.as_ref()).len());
             left.extend(self.hidden_chip(hidden, cx));
-            left.extend(self.git_button(window, cx));
+            left.extend(self.git_button(false, window, cx));
             left.extend(self.actions_button(false, window, cx));
             if !empty {
                 right.push(self.layout_presets(true, presets, cx));
@@ -375,9 +294,9 @@ impl Shell {
             .flex()
             .items_center()
             .gap(z(4.))
-            .rounded(z(6.))
+            .rounded(crate::tokens::r2())
             .cursor_pointer()
-            .hover(|s| s.bg(p.hover))
+            .child(crate::motion::glow(None, p.hover, crate::tokens::r2()))
             .tooltip(|window, cx| {
                 crate::tooltip::tip("Project overview: open chats and history").build(window, cx)
             })
@@ -416,7 +335,7 @@ impl Shell {
         Some(
             div()
                 .id("top-hidden")
-                .a11y_button(format!("Show {hidden} hidden panes"))
+                .a11y_button(format!("Open {hidden} hidden chats as tabs"))
                 .tab_ring(p.acct)
                 .occlude()
                 .flex_none()
@@ -424,17 +343,15 @@ impl Shell {
                 .px(z(8.))
                 .flex()
                 .items_center()
-                .rounded(z(11.))
+                .rounded(crate::tokens::r3())
                 .border_1()
                 .border_color(p.line2)
                 .bg(p.side)
-                .text_size(z(11.5))
+                .text_size(z(12.))
                 .text_color(p.mu)
                 .cursor_pointer()
                 .hover(|s| s.text_color(p.tx).border_color(p.acc))
-                .tooltip(|window, cx| {
-                    crate::tooltip::tip("Show all panes in the grid").build(window, cx)
-                })
+                .tooltip(|window, cx| crate::tooltip::tip("Open them as tabs").build(window, cx))
                 .child(format!("+{hidden} hidden"))
                 .on_click(cx.listener(|this, _, _, cx| this.show_all_panes(cx)))
                 .into_any_element(),
@@ -464,10 +381,16 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(z(5.))
+                .rounded(crate::tokens::r1())
                 .cursor_pointer()
                 .when(on, |d| d.bg(p.tx.opacity(0.1)))
-                .when(!on, |d| d.hover(|s| s.bg(p.tx.opacity(0.06))))
+                .when(!on, |d| {
+                    d.child(crate::motion::glow(
+                        None,
+                        p.tx.opacity(0.06),
+                        crate::tokens::r1(),
+                    ))
+                })
         };
         let shown = presets;
         let presets = Preset::ALL.map(|pr| {
@@ -493,7 +416,7 @@ impl Shell {
             .items_center()
             .gap(px(1.))
             .p(z(3.))
-            .rounded(z(7.))
+            .rounded(crate::tokens::r2())
             .bg(p.tx.opacity(0.06))
             .when(shown, |d| d.children(presets))
             .when(zoom, |d| {
@@ -517,10 +440,12 @@ impl Shell {
 
     /// Usage, ⋯ and the window buttons, at the row's end.
     fn utility_buttons(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut out = vec![
-            self.usage_pill(true, cx).into_any_element(),
-            self.more_button("top-more", cx),
-        ];
+        let mut out = Vec::new();
+        // The status line says it already.
+        if !self.status_line_on() {
+            out.push(self.usage_pill(true, cx).into_any_element());
+        }
+        out.push(self.more_button("top-more", cx));
         out.extend(self.window_controls(window, cx));
         out
     }
@@ -540,10 +465,14 @@ impl Shell {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(z(6.))
+            .rounded(crate::tokens::r2())
             .cursor_pointer()
             .when(open, |d| d.bg(p.tx.opacity(0.105)))
-            .hover(|s| s.bg(p.tx.opacity(0.105)))
+            .child(crate::motion::glow(
+                None,
+                p.tx.opacity(0.105),
+                crate::tokens::r2(),
+            ))
             .tooltip(|window, cx| crate::tooltip::tip("More").build(window, cx))
             .child(bounds_probe(self.more_bounds.clone()))
             .child(glyph(Glyph::More, 16., p.mu, p.bg))
@@ -554,8 +483,8 @@ impl Shell {
                 }
                 this.close_menus(cx);
                 let b = *bounds.borrow();
-                let at = b.map_or(e.position() + point(px(-240.), px(16.)), |b| {
-                    point(b.right() - px(260.), b.bottom() + px(6.))
+                let at = b.map_or(e.position() + point(cpx(-240.), cpx(16.)), |b| {
+                    point(b.right() - cpx(260.), b.bottom() + cpx(6.))
                 });
                 this.utility_menu = Some(at);
                 this.menu_opened(e.is_keyboard());
@@ -582,7 +511,7 @@ impl Shell {
                 .kbd(self.hint(ShortcutId::Shortcuts)),
             MenuItem::new("Mods", wrap(UtilAct::Mods)).icon(small(Glyph::Mods, p.mu, p.panel)),
             MenuItem::new("MCP servers", wrap(UtilAct::Mcp))
-                .icon(crate::icons::react("Server", z(14.), p.mu).unwrap_or_else(svg)),
+                .icon(crate::icons::named("Server", z(14.), p.mu).unwrap_or_else(svg)),
             MenuItem::new("Settings", wrap(UtilAct::Settings)).icon(small(
                 Glyph::Settings,
                 p.mu,
@@ -704,7 +633,7 @@ impl Shell {
             .font_weight(FontWeight::MEDIUM)
             .text_color(if sev > 0 { color } else { p.mu })
             .when(on, |d| d.bg(p.hover).text_color(p.tx))
-            .hover(|s| s.bg(p.hover))
+            .child(crate::motion::glow(None, p.hover, cpx(9999.)))
             .tooltip(move |window, cx| crate::tooltip::tip(tip.clone()).build(window, cx))
             .child(small(
                 Glyph::Gauge,
@@ -742,7 +671,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let at = self.utility_menu?;
-        let size = window.viewport_size();
         let items = self.utility_items(|a| a, cx);
         let card = self.menu_card(
             "util-menu",
@@ -753,36 +681,6 @@ impl Shell {
             window,
             cx,
         );
-        Some(
-            deferred(
-                anchored().position(point(px(0.), px(0.))).child(
-                    div()
-                        .id("utility-scrim")
-                        .occlude()
-                        .w(size.width)
-                        .h(size.height)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.close_menus(cx);
-                            }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(|this, _, _, cx| {
-                                this.close_menus(cx);
-                            }),
-                        )
-                        .child(
-                            anchored()
-                                .position(at)
-                                .snap_to_window_with_margin(px(4.))
-                                .child(card),
-                        ),
-                ),
-            )
-            .with_priority(3)
-            .into_any_element(),
-        )
+        Some(self.menu_layer("utility-scrim", at, card, window, cx))
     }
 }

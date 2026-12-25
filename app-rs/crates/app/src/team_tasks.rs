@@ -58,6 +58,7 @@ pub fn tasks_view(
     ws: &str,
     b: &Board,
     still: impl Fn(&str) -> Option<bool>,
+    tight: bool,
     cx: &mut Context<TeamSection>,
 ) -> AnyElement {
     let p = pal(cx);
@@ -66,7 +67,7 @@ pub fn tasks_view(
         div()
             .min_w(px(0.))
             .truncate()
-            .text_size(z(11.))
+            .text_size(z(12.))
             .text_color(p.fa)
             .child(t)
     };
@@ -91,14 +92,15 @@ pub fn tasks_view(
             let id = SharedString::from(format!("team-task-{}", t.id));
             div()
                 .id(id.clone())
+                .when(chat.is_some(), |d| {
+                    d.child(crate::motion::glow(None, p.fill, px(0.)))
+                })
                 .a11y_button(format!("{} {}, {}", t.id, t.title, t.state.shown()))
-                .min_h(z(44.))
+                .min_h(z(40.))
                 .py(z(5.))
-                .pl(z(10.))
-                .pr(z(4.))
                 .flex()
                 .items_center()
-                .gap(z(12.))
+                .gap(z(if tight { 8. } else { 12. }))
                 .border_b_1()
                 .border_color(p.hair)
                 .child(
@@ -106,7 +108,7 @@ pub fn tasks_view(
                         .w(z(26.))
                         .flex_none()
                         .font_family(crate::terminal::mono(cx))
-                        .text_size(z(11.))
+                        .text_size(z(12.))
                         .text_color(p.fa)
                         .child(t.id.clone()),
                 )
@@ -137,7 +139,9 @@ pub fn tasks_view(
                         })),
                     )
                 })
-                .child(div().w(z(120.)).flex_none().child(small(role)))
+                .when(!tight, |d| {
+                    d.child(div().w(z(120.)).flex_none().child(small(role)))
+                })
                 .child(
                     div()
                         .w(z(70.))
@@ -145,7 +149,7 @@ pub fn tasks_view(
                         .flex_none()
                         .flex()
                         .justify_end()
-                        .text_size(z(11.))
+                        .text_size(z(12.))
                         .text_color(tone)
                         .child(t.state.shown()),
                 )
@@ -155,7 +159,7 @@ pub fn tasks_view(
                     })
                 })
                 .when_some(chat, |d, chat| {
-                    d.cursor_pointer().hover(move |d| d.bg(p.fill)).on_click(
+                    d.cursor_pointer().on_click(
                         cx.listener(move |_, _, _, cx| cx.emit(TeamEvent::Reveal(chat.clone()))),
                     )
                 })
@@ -187,28 +191,21 @@ pub fn tasks_view(
         .child(
             div()
                 .pb(z(8.))
-                .pl(z(10.))
+                .pt(z(8.))
                 .flex()
                 .flex_col()
                 .gap(z(2.))
-                .text_size(z(12.5))
+                .text_size(z(13.))
                 .child(div().truncate().text_color(p.mu).child(goal))
                 .child(
                     div()
                         .id("team-run-line")
-                        .text_size(z(11.))
+                        .text_size(z(12.))
                         .text_color(if look { theme.warning } else { p.fa })
                         .child(line),
                 ),
         )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .border_t_1()
-                .border_color(p.hair)
-                .children(rows),
-        )
+        .child(div().flex().flex_col().children(rows))
         .into_any_element()
 }
 

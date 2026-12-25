@@ -4,6 +4,7 @@
 //! it (an imported folder is never touched). Signing in runs inside this dialog (the login
 //! dialog's body, embedded); the name then comes from the email the CLI reports.
 
+use crate::tokens::cpx;
 use std::collections::HashSet;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -528,10 +529,12 @@ impl AccountsView {
             .flex()
             .items_center()
             .gap(z(12.))
-            .rounded(z(10.))
+            .rounded(crate::tokens::r3())
             .cursor_pointer()
             .when(on, |d| d.bg(ui::fill2(cx)))
-            .when(!on, |d| d.hover(move |d| d.bg(f)))
+            .when(!on, |d| {
+                d.child(crate::motion::glow(None, f, crate::tokens::r3()))
+            })
             .child(
                 div()
                     .flex_none()
@@ -592,7 +595,7 @@ impl AccountsView {
             .iter()
             .find(|(id, _)| *id == current)
             .map_or("No folder".to_string(), |(_, n)| n.clone());
-        let chevron = crate::icons::react("Chevron", z(12.), fa(cx)).map(|s| {
+        let chevron = crate::icons::named("Chevron", z(12.), fa(cx)).map(|s| {
             s.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
         });
         let button = div()
@@ -607,11 +610,11 @@ impl AccountsView {
             .flex()
             .items_center()
             .gap(z(8.))
-            .rounded(z(8.))
+            .rounded(crate::tokens::r2())
             .bg(if open { f2 } else { f })
             .text_size(z(13.))
             .cursor_pointer()
-            .hover(move |d| d.bg(f2))
+            .child(crate::motion::glow(None, f2, crate::tokens::r2()))
             .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(d) = &mut this.add {
                     d.folder_open = !d.folder_open;
@@ -633,11 +636,11 @@ impl AccountsView {
                     .flex()
                     .items_center()
                     .gap(z(8.))
-                    .rounded(z(5.))
+                    .rounded(crate::tokens::r1())
                     .cursor_pointer()
                     .text_size(z(13.))
                     .when(on, |d| d.bg(f2))
-                    .hover(move |d| d.bg(f2))
+                    .child(crate::motion::glow(None, f2, crate::tokens::r1()))
                     .child(div().flex_1().min_w(px(0.)).truncate().child(name))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(d) = &mut this.add {
@@ -658,7 +661,7 @@ impl AccountsView {
                 .mt(z(4.))
                 .flex()
                 .flex_col()
-                .rounded(z(8.))
+                .rounded(crate::tokens::r2())
                 .border_1()
                 .border_color(theme.foreground.opacity(0.1))
                 .bg(theme.popover)
@@ -696,7 +699,7 @@ impl AccountsView {
                     deferred(
                         anchored()
                             .anchor(Anchor::TopLeft)
-                            .snap_to_window_with_margin(px(8.))
+                            .snap_to_window_with_margin(cpx(8.))
                             // `refresh-pop` 130ms.
                             .child(crate::motion::rise_in(list, "add-folder-in", 130, 4.)),
                     )
@@ -876,7 +879,7 @@ impl AccountsView {
                                 div()
                                     .font_family(crate::terminal::mono(cx))
                                     .font_weight(FontWeight::NORMAL)
-                                    .text_size(z(12.5))
+                                    .text_size(z(13.))
                                     .child(dir.clone()),
                             )
                             .into_any_element(),
@@ -915,11 +918,11 @@ impl AccountsView {
                                 div()
                                     .id("add-other-dir")
                                     .a11y_button("Use another existing folder…")
-                                    .text_size(z(12.5))
+                                    .text_size(z(13.))
                                     .text_color(link_color)
                                     .underline()
                                     .cursor_pointer()
-                                    .hover(move |d| d.text_color(tx))
+                                    .hover(|d| d.text_color(tx))
                                     .child("Use another existing folder…")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.pick_folder(window, cx)
@@ -1017,9 +1020,9 @@ impl AccountsView {
                         .aria_label(text.clone())
                         .py(z(9.))
                         .px(z(12.))
-                        .rounded(z(10.))
+                        .rounded(crate::tokens::r3())
                         .bg(ui::fill(cx))
-                        .text_size(z(12.5))
+                        .text_size(z(13.))
                         .line_height(relative(1.5))
                         .text_color(theme.warning)
                         .child(text)

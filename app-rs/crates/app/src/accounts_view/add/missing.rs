@@ -331,7 +331,7 @@ impl AccountsView {
                         .py(z(8.))
                         .pl(z(12.))
                         .pr(z(8.))
-                        .rounded(z(8.))
+                        .rounded(crate::tokens::r2())
                         .bg(ui::fill(cx))
                         .child(
                             div()
@@ -365,11 +365,11 @@ impl AccountsView {
             div()
                 .id(id)
                 .a11y_button(text)
-                .text_size(z(12.5))
+                .text_size(z(13.))
                 .text_color(link_color)
                 .underline()
                 .cursor_pointer()
-                .hover(move |d| d.text_color(tx))
+                .hover(|d| d.text_color(tx))
                 .child(text)
         };
         let page = cli.spec().install_page;

@@ -3,6 +3,7 @@
 //! rule for exactly what was skipped, for this chat only) and Full access for this chat.
 //! Nothing is allowed without a click. Shared by the chat and its side chat, as the cards are.
 
+use crate::tokens::cpx;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -191,10 +192,10 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
                 div()
                     .px_3()
                     .py_2()
-                    .rounded_md()
+                    .rounded(crate::tokens::r2())
                     .bg(crate::theme::chat_colors(cx).code_block)
                     .font_family(crate::terminal::mono(cx))
-                    .text_size(px(super::ic::code_size(12.)))
+                    .text_size(cpx(super::ic::code_size(12.)))
                     .child(d.target.clone())
             }))
             .child(
@@ -223,7 +224,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
             };
             let what = if d.target.is_empty() {
                 div()
-                    .text_size(px(13.))
+                    .text_size(cpx(13.))
                     .child(d.name.clone())
                     .into_any_element()
             } else {
@@ -239,7 +240,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
                 .child(what)
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(cpx(13.))
                         .text_color(theme.muted_foreground)
                         .child(why),
                 )
@@ -275,10 +276,10 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
     if takes_rules.is_none() && !offered.is_empty() {
         buttons = buttons.child(
             div()
-                .h(px(32.))
+                .h(cpx(32.))
                 .flex()
                 .items_center()
-                .text_size(px(13.))
+                .text_size(cpx(13.))
                 .text_color(theme.muted_foreground)
                 .child("Checking agy…"),
         );
@@ -315,7 +316,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
             .flex()
             .flex_col()
             .gap_3()
-            .rounded(px(16.))
+            .rounded(crate::tokens::r3())
             .border_1()
             .border_color(theme.border)
             .bg(theme.popover)
@@ -324,7 +325,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_sm()
+                    .text_size(rems(0.8125))
                     .child(div().flex_none().child(super::ic::ic(
                         super::ic::tool_icon(thread.denied[0].kind),
                         15.,
@@ -355,7 +356,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
                 d.child(
                     div()
                         .id(SharedString::from(format!("denied-list-{key}")))
-                        .max_h(px(200.))
+                        .max_h(cpx(200.))
                         .overflow_y_scroll()
                         .flex()
                         .flex_col()
@@ -365,7 +366,7 @@ pub(super) fn denied_bar<V: CardHost>(this: &V, cx: &mut Context<V>) -> Option<A
             })
             .children(notes.into_iter().map(|n| {
                 div()
-                    .text_size(px(12.5))
+                    .text_size(cpx(13.))
                     .text_color(theme.muted_foreground)
                     .child(n.to_string())
             }))
@@ -403,7 +404,7 @@ pub(super) fn cant_ask_line<V: CardHost>(this: &V, cx: &App) -> Option<AnyElemen
             .role(Role::Status)
             .px_2()
             .pb_2()
-            .text_size(px(12.5))
+            .text_size(cpx(13.))
             .text_color(cx.theme().muted_foreground)
             .child("agy can't ask for approval in a chat. It skips what needs it, and you can allow it here afterwards.")
             .into_any_element()

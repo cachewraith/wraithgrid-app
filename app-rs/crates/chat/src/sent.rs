@@ -44,7 +44,7 @@ const TILDES: char = '\u{FDD5}';
 /// How often a text is parsed again for such lines.
 const MAX_ROUNDS: usize = 8;
 
-/// A sent message that has Markdown in it.
+/// A sent message that has Markdown or chips in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
     /// What the Markdown view is given.
@@ -55,8 +55,8 @@ pub struct Sent {
     pub wide: bool,
 }
 
-/// `body` (a message without its reply quotes) as Markdown; None when it has none, so it is
-/// drawn as the plain text it is.
+/// `body` (a message without its reply quotes) as Markdown; None when it has none, and no
+/// `@path` or `/command` either, so it is drawn as the plain text it is.
 pub fn sent_markdown(body: &str) -> Option<Sent> {
     // The parser changes a NUL and a byte order mark.
     let ours = |c| matches!(c, '\u{FDD0}'..='\u{FDD5}' | '\0' | '\u{FEFF}');
@@ -94,7 +94,8 @@ pub fn sent_markdown(body: &str) -> Option<Sent> {
         w.plain = format!("/{}", c.name);
     }
     let blocks = w.blocks(root.children().map_or(&[][..], |c| c));
-    if !w.rich {
+    // A chip is a word of its line: only the Markdown view wraps the words around it.
+    if !w.rich && cmd.is_none() && mentions.is_empty() {
         return None;
     }
     let mut md = String::new();
