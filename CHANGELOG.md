@@ -2,6 +2,7 @@
 
 ## 2026-12-25
 
+- [docs] Mockup and token set of the whole-app redesign, waiting for approval (#291 step 1) (files: docs/ui-291/index.html, docs/ui-291/TOKENS.md)
 - [changes] Comment on diff lines and send the comments to a chat as one message; they follow their lines, else say Outdated (#272) (files: git/comments.rs, changes/comments.rs)
 - [changes] Write message / Write with agent: a draft from the files that go in, never ones that may hold secrets; typed text is asked about, Undo brings it back (#275) (files: chat/one_off.rs, git/draft.rs, core/draft.rs, changes/draft.rs, settings/draft.rs)
 - [host] After a review of chats in the host beside bots, jobs and teams: a run whose chat went on isn't "interrupted", a bot waits until a chat has caught up, a host that doesn't answer isn't "nothing runs", nothing starts while quitting (#285) (files: shell/{bots,events,host_chats,tray,coordinator}.rs, core/host/chats.rs, schedule/runs.rs, bots/brain.rs)
