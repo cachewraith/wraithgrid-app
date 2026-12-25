@@ -1446,6 +1446,13 @@ pub enum PaletteCommand {
     CliSessions,
     /// "MCP servers": Settings → MCP servers.
     Mcp,
+    /// A plugin's command, its side panel, and Settings → Plugins (#290).
+    Plugin {
+        plugin: String,
+        command: String,
+    },
+    PluginPanel(String),
+    Plugins,
 }
 
 /// A preset's icon in `icons.tsx` (`PRESET_ICON`).
@@ -1494,6 +1501,7 @@ enum Group {
     Panes,
     Saved,
     Commands,
+    Plugins,
     Projects,
     Accounts,
 }
@@ -1504,6 +1512,7 @@ impl Group {
             Group::Panes => "Panes",
             Group::Saved => "Saved",
             Group::Commands => "Commands",
+            Group::Plugins => "Plugins",
             Group::Projects => "Projects",
             Group::Accounts => "Accounts",
         }
@@ -1578,6 +1587,8 @@ fn mark_for(action: &Does) -> Mark {
             PaletteCommand::Running => "Activity",
             PaletteCommand::CliSessions => "Import",
             PaletteCommand::Mcp => "Server",
+            PaletteCommand::Plugin { .. } | PaletteCommand::Plugins => "Plug",
+            PaletteCommand::PluginPanel(_) => "SideChat",
         },
         Does::SnoozeMenu => "Snooze",
     };
@@ -1861,12 +1872,13 @@ impl Palette {
             ("Close pane", PaletteAction::ClosePane),
             ("Accounts", PaletteAction::Accounts),
             ("Usage", PaletteAction::Usage),
-            ("Mods", PaletteAction::Mods),
+            ("Claude mods", PaletteAction::Mods),
             ("Settings", PaletteAction::Settings),
             ("Keyboard shortcuts", PaletteAction::Shortcuts),
         ] {
             if action == PaletteAction::Settings {
                 items.push(cmd("MCP servers", Does::Command(PaletteCommand::Mcp)));
+                items.push(cmd("Plugins", Does::Command(PaletteCommand::Plugins)));
             }
             items.push(cmd(label, Does::Run(action)));
         }
@@ -2032,6 +2044,24 @@ impl Palette {
                 "Show changes (git diff)".into()
             };
         }
+    }
+
+    /// The plugins' own rows, after the app's commands.
+    pub fn add_plugins(&mut self, rows: Vec<(String, String, PaletteCommand)>) {
+        let last = self.items.iter().rposition(|i| i.group == Group::Commands);
+        let at = last.map_or(self.items.len(), |i| i + 1);
+        let rows = rows.into_iter().map(|(label, detail, command)| {
+            let action = Does::Command(command);
+            Item {
+                group: Group::Plugins,
+                label,
+                detail,
+                mark: mark_for(&action),
+                hint: String::new(),
+                action,
+            }
+        });
+        self.items.splice(at..at, rows);
     }
 
     pub fn add_races(&mut self, raceable: bool, races: Vec<(String, usize, String)>) {

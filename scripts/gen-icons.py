@@ -69,7 +69,7 @@ UI = {
     "Image": "image", "Import": "download", "Info": "info", "Keyboard": "keyboard",
     "List": "list", "Login": "log-in", "Mic": "mic", "Minimize": "minus", "Mods": "puzzle",
     "Monitor": "monitor", "Moon": "moon", "More": "ellipsis", "Paperclip": "paperclip",
-    "Pencil": "pencil-line", "Pin": "pin", "Play": "play", "Plus": "plus",
+    "Pencil": "pencil-line", "Pin": "pin", "Play": "play", "Plug": "plug", "Plus": "plus",
     "PrClosed": "git-pull-request-closed", "PrDraft": "git-pull-request-draft",
     "PrMerged": "git-merge", "PullRequest": "git-pull-request", "Preset1": "square",
     "Preset2": "columns-2", "Preset3": "columns-3", "Preset4": "grid-2x2",
@@ -79,7 +79,8 @@ UI = {
     "Shield": "shield", "SideChat": "panel-right", "Sidebar": "panel-left",
     "Skip": "chevrons-right", "Snooze": "alarm-clock", "Sparkle": "sparkles",
     "Speaker": "volume-2", "Star": "star", "Sun": "sun", "Tasks": "list-checks",
-    "Terminal": "square-terminal", "Tool": "wrench", "Trash": "trash-2", "Unzoom": "minimize",
+    "Terminal": "square-terminal", "Tool": "wrench", "Trash": "trash-2", "Undo": "undo-2",
+    "Unzoom": "minimize",
     "User": "user-round", "UserPlus": "user-round-plus", "Users": "users-round",
     "Warn": "triangle-alert", "Zoom": "maximize",
 }

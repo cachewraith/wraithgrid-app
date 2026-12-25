@@ -22,14 +22,17 @@ pub enum SlashGroup {
     Builtin,
     /// The user's saved prompts and commands (#279).
     Saved,
+    /// Commands of the app's plugins (#290): `plugin-id:command`.
+    Plugin,
     File,
 }
 
-const GROUP_ORDER: [SlashGroup; 5] = [
+const GROUP_ORDER: [SlashGroup; 6] = [
     SlashGroup::App,
     SlashGroup::Skill,
     SlashGroup::Builtin,
     SlashGroup::Saved,
+    SlashGroup::Plugin,
     SlashGroup::File,
 ];
 
@@ -41,6 +44,7 @@ impl SlashGroup {
             SlashGroup::Skill => "Skills and commands",
             SlashGroup::Builtin => "Built in",
             SlashGroup::Saved => "Saved",
+            SlashGroup::Plugin => "Plugins",
             SlashGroup::File => "Files",
         }
     }

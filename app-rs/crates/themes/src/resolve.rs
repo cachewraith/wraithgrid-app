@@ -4,6 +4,7 @@
 //! from one set of formulas (theme.rs).
 
 use std::path::Path;
+use std::sync::RwLock;
 
 use crate::prefs::{resolve_theme, Accent, TerminalPalette, ThemeName, ThemePreference};
 use crate::store::{list_themes, ThemeProblem};
@@ -457,11 +458,29 @@ pub struct ResolvedTheme {
     pub terminal_strings: TerminalTheme,
 }
 
-/// The built-in themes, then the user's from `themes_dir`, and the files that failed.
+/// Themes that come from the app's plugins, not from a file in the themes folder.
+static PLUGIN_THEMES: RwLock<Vec<AppTheme>> = RwLock::new(Vec::new());
+
+/// Whether a theme with this id comes from a plugin (`<plugin>__<theme>`).
+pub fn of_plugin(id: &str) -> bool {
+    id.contains("__")
+}
+
+/// Takes the themes of the plugins that are on; true when they changed.
+pub fn set_plugin_themes(themes: Vec<AppTheme>) -> bool {
+    let mut now = PLUGIN_THEMES.write().unwrap_or_else(|e| e.into_inner());
+    let changed = *now != themes;
+    *now = themes;
+    changed
+}
+
+/// The built-in themes, the user's from `themes_dir`, the plugins', and the files that failed.
 pub fn all_themes(themes_dir: &Path) -> (Vec<AppTheme>, Vec<ThemeProblem>) {
     let list = list_themes(themes_dir);
     let mut themes = built_in_themes().to_vec();
     themes.extend(list.themes);
+    let plugins = PLUGIN_THEMES.read().unwrap_or_else(|e| e.into_inner());
+    themes.extend(plugins.iter().cloned());
     (themes, list.problems)
 }
 

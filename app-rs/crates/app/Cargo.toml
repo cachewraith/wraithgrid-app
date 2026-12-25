@@ -31,6 +31,7 @@ wraithgrid-files = { path = "../files" }
 wraithgrid-git = { path = "../git" }
 wraithgrid-i18n = { path = "../i18n" }
 wraithgrid-mods = { path = "../mods" }
+wraithgrid-plugins = { path = "../plugins" }
 wraithgrid-process = { path = "../process" }
 wraithgrid-relay = { path = "../relay" }
 wraithgrid-voice = { path = "../voice" }

@@ -380,7 +380,7 @@ pub fn relay_slash(thread: &wraithgrid_chat::ChatThread) -> Vec<wraithgrid_relay
                 G::App => SlashGroup::App,
                 G::Skill => SlashGroup::Skill,
                 // Saved items are this window's own and never in this list.
-                G::Builtin | G::Saved => SlashGroup::Builtin,
+                G::Builtin | G::Saved | G::Plugin => SlashGroup::Builtin,
                 G::File => SlashGroup::File,
             },
             sigil: match c.sigil {

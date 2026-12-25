@@ -2040,7 +2040,7 @@ impl Shell {
         // Usage and Running are on the rail, beside this menu.
         items.push(MenuItem::new("Settings", Act::Settings).icon(g(Glyph::Settings)));
         let util = |label: &str, u: UtilAct| MenuItem::new(label, Act::Util(u));
-        items.push(util("Mods", UtilAct::Mods).icon(g(Glyph::Mods)));
+        items.push(util("Claude mods", UtilAct::Mods).icon(g(Glyph::Mods)));
         items.push(
             util("MCP servers", UtilAct::Mcp).icon(crate::icons::named_or_blank(
                 "Server",

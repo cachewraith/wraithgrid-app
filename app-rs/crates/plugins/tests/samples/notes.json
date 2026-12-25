@@ -1,0 +1,19 @@
+{
+  "id": "notes",
+  "name": "Notes",
+  "description": "A side panel for the things to ask the agent later. Tick a note off, or put it in the message box of the chat in front of you.",
+  "author": "cachewraith",
+  "version": "1.0.0",
+  "api": "1.0",
+  "commands": [
+    {
+      "id": "clear-done",
+      "title": "Remove finished notes"
+    }
+  ],
+  "panel": {
+    "title": "Notes",
+    "icon": "Pencil"
+  },
+  "events": ["turn.finished"]
+}

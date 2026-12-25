@@ -166,7 +166,7 @@ impl Shell {
         let screen = [
             (self.settings_view.is_some(), settings_title),
             (self.accounts_view.is_some(), "Accounts"),
-            (self.mods_view.is_some(), "Mods"),
+            (self.mods_view.is_some(), "Claude mods"),
             // These say their name on the page.
             (self.usage_view.is_some(), ""),
             (self.scheduled_view.is_some(), ""),
@@ -509,7 +509,11 @@ impl Shell {
             MenuItem::new("Keyboard shortcuts", wrap(UtilAct::Shortcuts))
                 .icon(small(Glyph::Keyboard, p.mu, p.panel))
                 .kbd(self.hint(ShortcutId::Shortcuts)),
-            MenuItem::new("Mods", wrap(UtilAct::Mods)).icon(small(Glyph::Mods, p.mu, p.panel)),
+            MenuItem::new("Claude mods", wrap(UtilAct::Mods)).icon(small(
+                Glyph::Mods,
+                p.mu,
+                p.panel,
+            )),
             MenuItem::new("MCP servers", wrap(UtilAct::Mcp))
                 .icon(crate::icons::named("Server", z(14.), p.mu).unwrap_or_else(svg)),
             MenuItem::new("Settings", wrap(UtilAct::Settings)).icon(small(

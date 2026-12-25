@@ -37,6 +37,7 @@ use crate::accounts_view::AccountsView;
 use crate::machines_row::{MachinesEvent, MachinesRow};
 use crate::mcp_view::McpView;
 use crate::mods_view::ModsView;
+use crate::plugins_view::PluginsView;
 use crate::theme_editor::ThemeEditor;
 use crate::themes_gallery::ThemesGallery;
 
@@ -66,6 +67,7 @@ pub enum SettingsLink {
     /// Pages that are screens of their own, made by the window and drawn here (`show_*`).
     Accounts,
     Mods,
+    Plugins,
     Usage,
     /// The Wraithgrid account (Profile page, About).
     EditProfile,
@@ -113,6 +115,7 @@ enum Field {
 pub(crate) enum Screen {
     Accounts(Entity<AccountsView>),
     Mods(Entity<ModsView>),
+    Plugins(Entity<PluginsView>),
     Mcp(Entity<McpView>),
 }
 
@@ -121,6 +124,7 @@ impl Screen {
         match self {
             Screen::Accounts(_) => PageId::Accounts,
             Screen::Mods(_) => PageId::Mods,
+            Screen::Plugins(_) => PageId::Plugins,
             Screen::Mcp(_) => PageId::Mcp,
         }
     }
@@ -129,6 +133,7 @@ impl Screen {
         match self {
             Screen::Accounts(v) => v.clone().into_any_element(),
             Screen::Mods(v) => v.clone().into_any_element(),
+            Screen::Plugins(v) => v.clone().into_any_element(),
             Screen::Mcp(v) => v.clone().into_any_element(),
         }
     }
@@ -503,6 +508,11 @@ impl SettingsView {
         self.show_screen(Screen::Mods(view), cx);
     }
 
+    /// Plugins, made by the window, shown as the Plugins page.
+    pub fn show_plugins(&mut self, view: Entity<PluginsView>, cx: &mut Context<Self>) {
+        self.show_screen(Screen::Plugins(view), cx);
+    }
+
     fn show_screen(&mut self, screen: Screen, cx: &mut Context<Self>) {
         self.flush(cx);
         self.page = screen.page();
@@ -524,7 +534,8 @@ impl SettingsView {
     pub fn title(&self) -> &'static str {
         match &self.screen {
             Some(Screen::Accounts(_)) => t!("Accounts"),
-            Some(Screen::Mods(_)) => t!("Mods"),
+            Some(Screen::Mods(_)) => t!("Claude mods"),
+            Some(Screen::Plugins(_)) => t!("Plugins"),
             Some(Screen::Mcp(_)) => t!("MCP servers"),
             None => t!("Settings"),
         }
@@ -536,7 +547,7 @@ impl SettingsView {
             Some(Screen::Accounts(v)) => v.update(cx, |v, cx| v.sync(config, cx)),
             Some(Screen::Mods(v)) => v.update(cx, |v, cx| v.set_config(config.clone(), cx)),
             Some(Screen::Mcp(v)) => v.update(cx, |v, cx| v.set_config(config.clone(), cx)),
-            None => {}
+            Some(Screen::Plugins(_)) | None => {}
         }
         // A field still waiting to be saved keeps its typed value.
         let mut next = config.clone();
@@ -637,6 +648,7 @@ impl SettingsView {
         let link = match id {
             PageId::Accounts => Some(SettingsLink::Accounts),
             PageId::Mods => Some(SettingsLink::Mods),
+            PageId::Plugins => Some(SettingsLink::Plugins),
             _ => None,
         };
         if let Some(link) = link {

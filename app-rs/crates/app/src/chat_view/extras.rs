@@ -80,6 +80,8 @@ pub(super) struct Extras {
     pub files: Vec<String>,
     /// Reports handed in (a preview's, #74): label and text, sent after the message.
     pub notes: Vec<(String, String)>,
+    /// The one of them that is open, to read all of it.
+    pub note_open: Option<usize>,
     /// The text the `/` menu was closed on with Esc (or a recalled prompt): no menu until
     /// it changes.
     pub dismissed: Option<String>,
@@ -133,6 +135,7 @@ impl Extras {
             .to_string();
         self.quotes.clear();
         self.quote_open = None;
+        self.note_open = None;
         self.history = Default::default();
         text
     }
@@ -469,19 +472,48 @@ impl ChatView {
                 .a11y_button(format!("Remove {label}"))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
                     if i < this.x.notes.len() {
                         this.x.notes.remove(i);
                     }
+                    this.x.note_open = None;
                     cx.notify();
                 }));
-            attach_chip(
+            let chip = attach_chip(
                 format!("note-{i}-{label}"),
-                "Globe",
+                "Quote",
                 label.clone().into(),
-                text.clone().into(),
+                // Open, all of it is below the chip.
+                (if self.x.note_open == Some(i) { label } else { text }).clone().into(),
                 remove,
                 cx,
-            )
+            );
+            div()
+                .id(SharedString::from(format!("note-open-{i}")))
+                .a11y_button(label.clone())
+                .aria_expanded(self.x.note_open == Some(i))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.x.note_open = (this.x.note_open != Some(i)).then_some(i);
+                    cx.notify();
+                }))
+                .child(chip)
+        });
+        let open = self.x.note_open.and_then(|i| self.x.notes.get(i));
+        let open = open.map(|(_, text)| {
+            div()
+                .id("note-text")
+                .w_full()
+                .max_h(cpx(220.))
+                .overflow_y_scroll()
+                .py(cpx(6.))
+                .px(cpx(8.))
+                .rounded(crate::tokens::r2())
+                .bg(crate::page::pal(cx).fill)
+                .text_size(cpx(12.))
+                .line_height(relative(1.5))
+                .text_color(crate::page::pal(cx).mu)
+                .child(text.clone())
         });
         Some(
             div()
@@ -492,6 +524,7 @@ impl ChatView {
                 .flex_wrap()
                 .gap_1()
                 .children(chips)
+                .children(open)
                 .into_any_element(),
         )
     }

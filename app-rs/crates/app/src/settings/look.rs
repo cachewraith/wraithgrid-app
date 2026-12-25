@@ -520,7 +520,11 @@ impl SettingsView {
                     } else {
                         "Light"
                     },
-                    if t.built_in { "" } else { " · yours" },
+                    match (&t.author, wraithgrid_themes::of_plugin(&t.id)) {
+                        _ if t.built_in => String::new(),
+                        (Some(plugin), true) => format!(" · {plugin}"),
+                        _ => " · yours".into(),
+                    },
                     if slot {
                         if t.mode == ThemeName::Dark {
                             " · when the OS is dark"
@@ -836,7 +840,8 @@ impl SettingsView {
                             this.export_theme(file.clone(), cx);
                         })),
                     )
-                    .when(!t.built_in, |d| {
+                    // A plugin's goes with the plugin.
+                    .when(!t.built_in && !wraithgrid_themes::of_plugin(&t.id), |d| {
                         d.child(div().h(px(1.)).my(z(4.)).bg(sep)).child(
                             item(
                                 "tm-delete",

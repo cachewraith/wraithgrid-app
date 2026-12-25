@@ -81,6 +81,7 @@ impl Shell {
         to: ChatStatus,
         cx: &mut Context<Self>,
     ) {
+        self.tell_plugins(pane_id, from, to, cx);
         let working =
             |s: Option<ChatStatus>| matches!(s, Some(ChatStatus::Running | ChatStatus::Background));
         if working(Some(to)) {
@@ -201,7 +202,7 @@ pub(super) fn notice_target(tag: &str) -> NoticeTarget {
         NoticeTarget::Pane(id.to_string())
     } else if let Some(id) = tag.strip_prefix("limit-").filter(|id| !id.is_empty()) {
         NoticeTarget::Account(id.to_string())
-    } else if tag == super::bots::NOTICE {
+    } else if tag == super::bots::NOTICE || tag == super::plugins::NOTICE {
         NoticeTarget::Pane(tag.to_string())
     } else if tag == "update" {
         NoticeTarget::Update
@@ -271,6 +272,9 @@ impl Shell {
     fn reveal_pane(&mut self, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
         if pane == super::bots::NOTICE {
             return self.show_bots_page(window, cx);
+        }
+        if pane == super::plugins::NOTICE {
+            return self.show_plugins_page(window, cx);
         }
         let ws = self
             .config()

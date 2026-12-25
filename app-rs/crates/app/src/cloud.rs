@@ -247,7 +247,8 @@ pub fn open_url(url: &str) -> bool {
     let (cmd, args): (&str, Vec<&str>) = if cfg!(target_os = "macos") {
         ("open", vec![url])
     } else if cfg!(windows) {
-        ("cmd", vec!["/c", "start", "", url])
+        // Not `cmd /c start`: cmd reads `&` and `^` in the address as its own.
+        ("rundll32", vec!["url.dll,FileProtocolHandler", url])
     } else {
         ("xdg-open", vec![url])
     };

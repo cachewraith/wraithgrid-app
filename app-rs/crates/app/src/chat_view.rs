@@ -76,6 +76,7 @@ mod moved;
 mod pickers;
 mod place;
 mod plan;
+pub mod plugins;
 pub mod prefs;
 mod quotes;
 mod rewind;
@@ -144,6 +145,11 @@ pub enum ChatViewEvent {
     },
     /// `/usage`.
     OpenUsage,
+    /// A plugin's command (#290): it runs there, nothing goes to the CLI.
+    Plugin {
+        plugin: String,
+        command: String,
+    },
     /// A Settings page by its id (`chat`: a microphone error's Settings button).
     OpenSettings(&'static str),
     /// Limits and turn costs for usage.json, in the usage crate's terms.
@@ -867,6 +873,7 @@ impl ChatView {
         if !prefs::get().slash_skills {
             all.retain(|c| c.group != SlashGroup::Skill);
         }
+        all.extend(self.plugin_slash());
         let next = if let Some(q) = slash_query(&text, caret) {
             // Shown even when nothing matches: "No command matches".
             let (known, term) = (!self.thread.commands.is_empty(), &self.thread.terminal_only);
@@ -942,6 +949,10 @@ impl ChatView {
         let (text, caret) = self.box_state(cx);
         if let Some(id) = item.saved {
             return self.pick_saved(id, &text[caret..], window, cx);
+        }
+        if item.group == SlashGroup::Plugin {
+            self.plugin_command(&item.name, window, cx);
+            return;
         }
         // Only a command that takes nothing runs at once; `/side <question>` goes in the box.
         if item.group == SlashGroup::App && item.argument_hint.is_empty() {
@@ -1471,7 +1482,9 @@ impl ChatView {
         }
         if self.x.quotes.is_empty() && self.x.notes.is_empty() {
             if let Some(cmd) = leading_command(&typed).filter(|c| c.rest.trim().is_empty()) {
-                if self.app_command(&cmd.name, window, cx) {
+                if self.app_command(&cmd.name, window, cx)
+                    || self.plugin_command(&cmd.name, window, cx)
+                {
                     return;
                 }
             }

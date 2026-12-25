@@ -110,6 +110,8 @@ impl Shell {
         let n = self.toasts.list.remove(at);
         if open && n.pane == super::bots::NOTICE {
             self.show_bots_page(window, cx);
+        } else if open && n.pane == super::plugins::NOTICE {
+            self.show_plugins_page(window, cx);
         } else if open {
             let ws = self
                 .config()

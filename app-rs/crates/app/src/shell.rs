@@ -87,6 +87,7 @@ mod machines;
 mod menu;
 mod pane_bars;
 mod pane_menu;
+pub(crate) mod plugins;
 mod preview;
 mod project_page;
 mod race;
@@ -851,6 +852,7 @@ impl Shell {
                 }
                 ChatViewEvent::ReadAloud(key, md) => this.read_aloud(key.clone(), md, cx),
                 ChatViewEvent::SideOpened => cx.notify(),
+                ChatViewEvent::Plugin { plugin, command } => this.run_plugin(plugin, command, cx),
                 ChatViewEvent::Saved(ask) => this.saved_ask(&pane_id, ask, window, cx),
                 ChatViewEvent::Race(text) => this.open_race_dialog(text.clone(), window, cx),
                 ChatViewEvent::Rewound => {
@@ -1023,6 +1025,7 @@ impl Shell {
             }
         });
         self.add_git_commands(&palette, cx);
+        self.add_plugin_commands(&palette, cx);
         cx.subscribe_in(
             &palette,
             window,
@@ -1146,6 +1149,13 @@ impl Shell {
                         }
                         return cx.notify();
                     }
+                    PaletteCommand::Plugin { plugin, command } => {
+                        // The palette goes first: the command may ask something itself.
+                        this.close_modal(window, cx);
+                        return this.run_plugin(&plugin, &command, cx);
+                    }
+                    PaletteCommand::PluginPanel(id) => this.open_plugin_panel(&id, window, cx),
+                    PaletteCommand::Plugins => return this.show_plugins_page(window, cx),
                     PaletteCommand::Mcp => {
                         this.open_settings(window, cx);
                         if let Some(view) = this.settings_view.clone() {
@@ -1243,6 +1253,11 @@ impl Shell {
             }
             Ok("usage") => self.open_usage(window, cx),
             Ok("mods") => self.open_mods(window, cx),
+            Ok("plugins") => self.show_plugins_page(window, cx),
+            Ok(what) if what.starts_with("plugin-panel:") => {
+                let id = what.trim_start_matches("plugin-panel:").to_string();
+                self.open_plugin_panel(&id, window, cx)
+            }
             Ok("scheduled") => self.open_scheduled(window, cx),
             Ok(what @ ("race" | "race-page")) => self.open_race_from_env(what, window, cx),
             Ok("running") => self.open_running_from_env(window, cx),
@@ -2102,6 +2117,7 @@ impl Shell {
                     view.update(cx, |v, cx| v.set_restarted(n, cx));
                 }
                 ModsRequest::AddAccount => this.open_accounts_for(false, window, cx),
+                ModsRequest::Plugins => this.show_plugins_page(window, cx),
             },
         )
         .detach();
@@ -3961,7 +3977,7 @@ impl Shell {
         [
             (self.settings_view.is_some(), "Settings"),
             (self.accounts_view.is_some(), "Accounts"),
-            (self.mods_view.is_some(), "Mods"),
+            (self.mods_view.is_some(), "Claude mods"),
             (self.usage_view.is_some(), "Usage"),
             (self.scheduled_view.is_some(), "Scheduled"),
             (self.running.view.is_some(), "Running"),

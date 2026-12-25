@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::a11y::A11y as _;
 use crate::switch::Switch;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::ActiveTheme as _;
@@ -66,6 +67,8 @@ pub enum ModsRequest {
     RestartClaudePanes,
     /// No claude account yet: open Accounts with its add form.
     AddAccount,
+    /// Settings → Plugins.
+    Plugins,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1363,16 +1366,27 @@ impl Render for ModsView {
             }))
         });
         let head = ui::head(
-            "Mods",
+            "Claude mods",
             "Mods change claude's own screen: side panes, a band above the prompt, status lines, toasts, commands. Install one once and every claude account has it.",
             vec![refresh.into_any_element()],
             cx,
         )
-        .pb(z(18.));
+        .pb(z(6.));
+        let plugins = div()
+            .id("mods-plugins")
+            .a11y_button("Plugins for Wraithgrid’s own window are under Plugins")
+            .mb(z(18.))
+            .text_size(z(13.))
+            .text_color(ui::mu(cx))
+            .cursor_pointer()
+            .hover(|s| s.text_color(theme.foreground))
+            .child("Plugins for Wraithgrid’s own window are under Plugins")
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(ModsRequest::Plugins)));
         let column = div()
             .flex()
             .flex_col()
             .child(head)
+            .child(div().flex().child(plugins))
             .when(self.changed, |d| {
                 d.child(
                     div()

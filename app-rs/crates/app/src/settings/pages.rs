@@ -20,6 +20,7 @@ pub(crate) enum PageId {
     Limits,
     Mcp,
     Mods,
+    Plugins,
     Clis,
     Terminal,
     Git,
@@ -45,6 +46,7 @@ impl PageId {
             PageId::Limits => "limits",
             PageId::Mcp => "mcp",
             PageId::Mods => "mods",
+            PageId::Plugins => "plugins",
             PageId::Clis => "clis",
             PageId::Terminal => "terminal",
             PageId::Git => "git",
@@ -387,6 +389,11 @@ pub(crate) const PAGES: &[Page] = &[
         ])],
     },
     Page {
+        id: PageId::Plugins, group: "App", label: "Plugins", icon: PageIcon::Plug, cloud: false, view: true,
+        desc: "Plugins add commands and panels to Wraithgrid.",
+        sections: &[],
+    },
+    Page {
         id: PageId::Accounts, group: "Agents", label: "Accounts", icon: PageIcon::Users, cloud: false, view: true,
         desc: "Agent CLI accounts on this computer.",
         sections: &[],
@@ -452,8 +459,8 @@ pub(crate) const PAGES: &[Page] = &[
         sections: &[],
     },
     Page {
-        id: PageId::Mods, group: "Agents", label: "Mods", icon: PageIcon::Mods, cloud: false, view: true,
-        desc: "Plugins that change claude's screen.",
+        id: PageId::Mods, group: "Agents", label: "Claude mods", icon: PageIcon::Mods, cloud: false, view: true,
+        desc: "Mods change claude's own screen, in every claude account. claude calls them plugins.",
         sections: &[],
     },
     Page {
@@ -474,7 +481,7 @@ pub(crate) const PAGES: &[Page] = &[
                 pick("mcpAddTo", "Add a server to", &["Accounts you pick", "All accounts"], Some("What the Add MCP server dialog starts with.")),
                 step("mcpTimeout", "Wait for the server list", 5, Show::Seconds, Some("How long a CLI may take to list and check its MCP servers.")),
             ]),
-            sec(Some("Mods"), &[
+            sec(Some("Claude mods"), &[
                 sw("modsAutoUpdate", "Update mods automatically", Some("Once a day, in the background. Running chats keep the version they started with.")),
             ]),
         ],
