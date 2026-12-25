@@ -101,6 +101,9 @@ impl ChatView {
         if text.is_empty() && images.is_empty() && files.is_empty() {
             return Err("There is nothing to send.".into());
         }
+        if self.has_left() {
+            return Err("Wraithgrid is closing.".into());
+        }
         if text.chars().count() > CHAT_TEXT_MAX {
             return Err("The message is too long to send.".into());
         }

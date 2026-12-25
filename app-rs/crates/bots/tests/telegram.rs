@@ -336,6 +336,12 @@ fn a_restart_at_any_point_loses_nothing_and_repeats_nothing() {
     w.w.lock().unwrap().answers = true;
     start(&b, &w);
     until("both", || (f.heard("Answer to: two") == 1).then_some(()));
+    // Stopped between a message's arrival and this, it can't know, and sends that one again.
+    until("written down as sent", || {
+        let t = std::fs::read_to_string(dir.path().join("bots/telegram.json")).ok()?;
+        let v: Value = serde_json::from_str(&t).ok()?;
+        v["outbox"].as_array()?.is_empty().then_some(())
+    });
     // Once more, with nothing new.
     drop(b);
     let b = bots(dir.path(), &f.base);
@@ -457,6 +463,35 @@ fn approving_from_there_is_off_until_the_user_turns_it_on() {
         (n == 2).then_some(())
     });
     assert_eq!(f.heard("rm -rf dist"), 1);
+}
+
+/// The app closed with a question open, and its chat went on in the background host (#285). The
+/// answer came meanwhile: it waits until the chat has caught up, and nothing is asked twice.
+#[test]
+fn an_answer_given_while_the_app_was_closed_reaches_a_chat_that_went_on_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (f, w) = (fake(), window("/"));
+    let b = connected(dir.path(), &f, &w);
+    b.set_up(Platform::Telegram, |s| s.approvals = Approvals::All)
+        .unwrap();
+    w.w.lock().unwrap().answers = false;
+    f.says(7, "clean up");
+    until("the agent", || (prompts(&w).len() == 1).then_some(()));
+    w.w.lock().unwrap().only().ask("rm -rf dist");
+    let allow = until("buttons", || f.s.lock().unwrap().buttons.first().cloned());
+    drop(b);
+    f.press(7, &allow);
+    w.w.lock().unwrap().behind = true;
+    let b = bots(dir.path(), &f.base);
+    start(&b, &w);
+    settle();
+    assert!(f.s.lock().unwrap().edits.is_empty());
+    assert_eq!(f.texts().len(), 1);
+    w.w.lock().unwrap().behind = false;
+    until("ran", || (f.heard("Ran it.") == 1).then_some(()));
+    settle();
+    assert_eq!(f.s.lock().unwrap().edits.len(), 1);
+    assert_eq!((f.heard("rm -rf dist"), f.texts().len()), (1, 2));
 }
 
 #[test]

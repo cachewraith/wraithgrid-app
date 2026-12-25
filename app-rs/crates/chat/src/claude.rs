@@ -705,6 +705,19 @@ impl ChatAdapter for ClaudeAdapter {
         ]
         .map(String::from)
         .to_vec();
+        if o.one_off {
+            // A one-off answer: not even the choice of Full access, and no session file.
+            args.pop();
+            args.extend(
+                [
+                    "--tools",
+                    "",
+                    "--strict-mcp-config",
+                    "--no-session-persistence",
+                ]
+                .map(String::from),
+            );
+        }
         if let Some(id) = &o.session_id {
             args.extend(["--resume".into(), id.clone()]);
         } else if o.continue_last {

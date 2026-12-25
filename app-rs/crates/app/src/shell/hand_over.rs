@@ -1,9 +1,7 @@
 //! Text handed to a chat from another part of the window (#272–#276, #279): the comments on a
-//! diff, a failed check's log, an issue. It lands in the chat's message box or as a chip over it
-//! and is never sent by itself: the user adds to it and presses Send. One place decides which
+//! diff, a failed check's log, an issue. It lands in the chat's message box, after what is
+//! typed there, and is never sent by itself: the user adds to it and presses Send. One place decides which
 //! chat gets it, so every panel behaves the same.
-
-#![allow(dead_code)] // until every lane that calls it is merged
 
 use std::path::Path;
 
@@ -15,15 +13,6 @@ use wraithgrid_core::types::PaneView;
 use super::first::same_folder;
 use super::Shell;
 
-/// How the text shows in the chat, unsent either way.
-#[derive(Clone, Debug, PartialEq)]
-pub enum HandAs {
-    /// In the message box, after what the user already typed there.
-    Text,
-    /// A removable chip with this label over the box; its text goes out after the message.
-    Chip(String),
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct HandOver {
     /// The folder the text is about: its chats are the ones that can take it.
@@ -32,7 +21,6 @@ pub struct HandOver {
     /// newest one, else a new one.
     pub pane: Option<String>,
     pub text: String,
-    pub how: HandAs,
 }
 
 /// `text` after what is in the box already: a blank line between, nothing lost.
@@ -106,10 +94,7 @@ impl Shell {
             self.update(cx, |c| c.active_workspace = ws);
         }
         let chat = self.chat(&pane, window, cx);
-        chat.update(cx, |v, cx| match &h.how {
-            HandAs::Text => v.append_to_box(&h.text, window, cx),
-            HandAs::Chip(label) => v.add_note(label.clone(), &h.text, window, cx),
-        });
+        chat.update(cx, |v, cx| v.append_to_box(&h.text, window, cx));
         self.focused = Some(id.clone());
         cx.notify();
         Ok(id)

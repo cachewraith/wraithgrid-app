@@ -76,6 +76,9 @@ impl Shell {
             cx.background_executor().timer(TICK).await;
             // Without a window the tray looks (`event_wants_window`).
             let _ = this.update_in(cx, |this, window, cx| {
+                if *this.leaving.read() {
+                    return;
+                }
                 this.look_for_events(cx);
                 for job in this.event_jobs() {
                     if let Some(e) = this.next_event(&job, cx) {
@@ -191,6 +194,10 @@ impl Shell {
     /// own with full access, which the event's text and mode must stay out of.
     fn chat_free(&self, job: &ScheduledJob, now: i64, cx: &App) -> bool {
         if last_run(job).is_some_and(|r| r.result == "running" && now - r.at < SETTLE_AFTER_MS) {
+            return false;
+        }
+        // Which chats went on without a window isn't known yet.
+        if *self.opening_host_chats.read() {
             return false;
         }
         let ScheduleTarget::Chat { pane_id } = &job.target else {

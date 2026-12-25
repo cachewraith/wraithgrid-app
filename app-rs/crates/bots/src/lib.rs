@@ -182,6 +182,9 @@ pub struct Look {
     pub folder: PathBuf,
     /// In a turn.
     pub busy: bool,
+    /// Its agent went on without a window and not all it said is read yet (ADR 0006): how its
+    /// turn went isn't known, and `items` is empty.
+    pub behind: bool,
     /// The items after the one asked for; all of them when that is not there (`found` false).
     pub items: Vec<ChatItem>,
     pub found: bool,

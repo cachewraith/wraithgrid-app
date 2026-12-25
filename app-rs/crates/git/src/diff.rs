@@ -186,6 +186,68 @@ pub fn same_diff(a: &Result<GitDiff, String>, b: &Result<GitDiff, String>) -> bo
     }
 }
 
+/// Where a line is in the file before and after; None on a side that does not have it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LineNos {
+    pub old: Option<u32>,
+    pub new: Option<u32>,
+}
+
+/// `@@ -12,3 +12,4 @@` → (12, 12).
+fn hunk_start(text: &str) -> (u32, u32) {
+    let rest = text.strip_prefix("@@ -").unwrap_or("");
+    let num = |s: &str| -> u32 {
+        s.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .unwrap_or(0)
+    };
+    let old = num(rest);
+    let new = rest
+        .split_once(" +")
+        .map(|(_, r)| num(r))
+        .unwrap_or_default();
+    (old, new)
+}
+
+/// Each line's numbers, counted from its hunk's header (`lineNumbers`).
+pub fn line_numbers(lines: &[DiffLine]) -> Vec<LineNos> {
+    let (mut before, mut after) = (0u32, 0u32);
+    lines
+        .iter()
+        .map(|l| match l.kind {
+            DiffLineKind::Hunk => {
+                (before, after) = hunk_start(&l.text);
+                LineNos::default()
+            }
+            DiffLineKind::Meta => LineNos::default(),
+            DiffLineKind::Add => {
+                after += 1;
+                LineNos {
+                    old: None,
+                    new: Some(after - 1),
+                }
+            }
+            DiffLineKind::Del => {
+                before += 1;
+                LineNos {
+                    old: Some(before - 1),
+                    new: None,
+                }
+            }
+            DiffLineKind::Ctx => {
+                before += 1;
+                after += 1;
+                LineNos {
+                    old: Some(before - 1),
+                    new: Some(after - 1),
+                }
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,5 +360,28 @@ mod tests {
         assert!(!same_diff(&ok("a", &["x"]), &ok("a", &["y"])));
         assert!(same_diff(&err("e"), &err("e")));
         assert!(!same_diff(&err("e"), &ok("", &[])));
+    }
+
+    #[test]
+    fn numbers_count_from_the_hunk_header() {
+        let patch = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -10,4 +10,5 @@ fn\n ctx one\n-old two\n-old three\n+new two\n+new three\n+new four\n ctx five\n\\ No newline at end of file\n";
+        let nos = line_numbers(&parse_patch(patch).remove(0).lines);
+        let pairs: Vec<(Option<u32>, Option<u32>)> = nos.iter().map(|n| (n.old, n.new)).collect();
+        assert_eq!(
+            pairs,
+            vec![
+                (None, None),
+                (Some(10), Some(10)),
+                (Some(11), None),
+                (Some(12), None),
+                (None, Some(11)),
+                (None, Some(12)),
+                (None, Some(13)),
+                (Some(13), Some(14)),
+                (None, None),
+            ]
+        );
+        assert_eq!(hunk_start("@@ -1 +1 @@"), (1, 1));
+        assert_eq!(hunk_start("@@ -0,0 +1,3 @@"), (0, 1));
     }
 }

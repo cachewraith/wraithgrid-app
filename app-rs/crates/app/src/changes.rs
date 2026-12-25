@@ -6,14 +6,17 @@
 //! files. Pull request reads GitHub through `gh` (`GitReview.tsx`); Tasks lists the issues of
 //! GitHub, Linear and Jira (#276). The footer
 //! commits, pulls, pushes and makes a pull request, each only on a click (push and a pull over
-//! uncommitted changes after a confirm; the Git menu asks here too, #162).
+//! uncommitted changes after a confirm; the Git menu asks here too, #162); an agent can draft
+//! the message and the pull request's text (draft.rs, #275).
 //!
 //! Git runs off the UI thread through the `wraithgrid-git` crate (the Tauri backend's calls);
 //! the status and diff are polled every 5 s while the panel is open. Long diffs and histories
 //! are GPUI `list`s, so only the rows on screen are laid out.
 
 mod checks;
+mod comments;
 pub(crate) mod diff;
+mod draft;
 mod files_tab;
 mod footer;
 pub(crate) use footer::known_pr;
@@ -34,6 +37,7 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use wraithgrid_git::comments::{track, Comment, Track};
 use wraithgrid_git::{
     branch_diff, git_diff, git_show, git_status, parse_patch, turn_diff, GitChange, GitCli,
     GitDiff, GitStatus, Unavailable,
@@ -204,9 +208,11 @@ struct Snap {
     status: GitStatus,
     diff: Option<Result<GitDiff, String>>,
     files: Vec<FileView>,
+    /// Where the comments' lines are, read with the diff they show in.
+    tracks: HashMap<String, Track>,
 }
 
-fn snapshot(cwd: &Path, ignore_ws: bool, collapsed: bool) -> Snap {
+fn snapshot(cwd: &Path, ignore_ws: bool, collapsed: bool, comments: &[Comment]) -> Snap {
     let git = GitCli::default();
     let status = git_status(&git, cwd);
     let diff = status.repo.then(|| git_diff(&git, cwd, ignore_ws));
@@ -215,6 +221,7 @@ fn snapshot(cwd: &Path, ignore_ws: bool, collapsed: bool) -> Snap {
         _ => vec![],
     };
     Snap {
+        tracks: track(&git, cwd, comments),
         cwd: cwd.to_path_buf(),
         status,
         diff,
@@ -281,6 +288,7 @@ pub struct ChangesPanel {
     review: review::Review,
     tasks: tasks::Tasks,
     foot: footer::Footer,
+    comments: comments::Comments,
     markdown: HashMap<String, Entity<TextViewState>>,
     files: files_tab::Files,
     _poll: Task<()>,
@@ -292,11 +300,15 @@ impl ChangesPanel {
         let (foot, foot_subs) = footer::Footer::new(window, cx);
         let (tasks, tasks_subs) = tasks::Tasks::new(window, cx);
         let poll = cx.spawn(async move |this, cx| loop {
-            let Ok((cwd, prefs)) = this.update(cx, |this, _| (this.cwd.clone(), this.prefs)) else {
+            let Ok((cwd, prefs, comments)) = this.update(cx, |this, _| {
+                (this.cwd.clone(), this.prefs, this.comments.to_track())
+            }) else {
                 break;
             };
             let snap = cx
-                .background_spawn(async move { snapshot(&cwd, prefs.ignore_ws, prefs.collapsed) })
+                .background_spawn(async move {
+                    snapshot(&cwd, prefs.ignore_ws, prefs.collapsed, &comments)
+                })
                 .await;
             if this.update(cx, |this, cx| this.apply(snap, cx)).is_err() {
                 break;
@@ -305,6 +317,7 @@ impl ChangesPanel {
                 .timer(Duration::from_millis(prefs.poll_ms))
                 .await;
         });
+        let comments = comments::Comments::new(&cwd, cx);
         ChangesPanel {
             cwd,
             pane: None,
@@ -336,6 +349,7 @@ impl ChangesPanel {
             review: review::Review::new(),
             tasks,
             foot,
+            comments,
             markdown: HashMap::new(),
             files: None,
             _poll: poll,
@@ -417,6 +431,7 @@ impl ChangesPanel {
         self.review.reset();
         self.tasks.reset();
         self.foot.reset(cx);
+        self.comments.open(&self.cwd, cx);
     }
 
     fn touch(&mut self) {
@@ -431,9 +446,12 @@ impl ChangesPanel {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.refreshing = true;
         let (cwd, prefs) = (self.cwd.clone(), self.prefs);
+        let comments = self.comments.to_track();
         cx.spawn(async move |this, cx| {
             let snap = cx
-                .background_spawn(async move { snapshot(&cwd, prefs.ignore_ws, prefs.collapsed) })
+                .background_spawn(async move {
+                    snapshot(&cwd, prefs.ignore_ws, prefs.collapsed, &comments)
+                })
                 .await;
             let _ = this.update(cx, |this, cx| this.apply(snap, cx));
         })
@@ -448,6 +466,7 @@ impl ChangesPanel {
         let mut changed = !self.loaded || self.refreshing;
         self.loaded = true;
         self.refreshing = false;
+        changed |= self.comments.take_tracks(snap.tracks);
         if snap.status != self.status {
             self.status = snap.status;
             changed = true;
@@ -907,6 +926,7 @@ impl ChangesPanel {
         }
         self.built = self.gen;
         let rows = self.build_rows();
+        let rows = self.weave_comments(rows);
         if let Some((at, removed, added)) = diff::splice_of(&self.rows, &rows) {
             self.list.splice(at..at + removed, added);
         }
@@ -914,6 +934,9 @@ impl ChangesPanel {
         let n = rows.len();
         self.rows = rows;
         self.list.remeasure_items(0..n);
+        if let Some(ix) = self.comments.take_reveal(&self.rows) {
+            self.list.scroll_to_reveal_item(ix);
+        }
         self.hist.rebuild(self.prefs.split);
     }
 
@@ -961,6 +984,7 @@ impl Render for ChangesPanel {
                 _ => self.pr_body(&p, window, cx),
             }
         };
+        let comments = shows_repo.then(|| self.comments_bar(&p, cx)).flatten();
         let footer = (self.pane.is_some() && self.repo() && self.tab != Tab::Files)
             .then(|| self.footer(&p, window, cx));
         div()
@@ -993,6 +1017,17 @@ impl Render for ChangesPanel {
                     }),
                 )
             })
+            // The lines chosen for a comment: the box opens wherever the pointer lets go.
+            .when(self.comments.dragging, |d| {
+                d.on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.choose_done(window, cx)),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.choose_done(window, cx)),
+                )
+            })
             .child(header)
             .children(sub)
             .children(src_bar)
@@ -1006,6 +1041,7 @@ impl Render for ChangesPanel {
                     .flex_col()
                     .child(body),
             )
+            .children(comments)
             .children(footer)
     }
 }
@@ -1214,7 +1250,9 @@ impl ChangesPanel {
             match &self.diff {
                 None => return note("Loading\u{2026}".into()),
                 Some(Err(e)) => return note(e.clone()),
-                Some(Ok(d)) if self.work.is_empty() && d.changes.is_empty() => {
+                Some(Ok(d))
+                    if self.work.is_empty() && d.changes.is_empty() && !self.comments.any() =>
+                {
                     return note("No changes since the last commit.".into())
                 }
                 _ => {}
@@ -1230,12 +1268,13 @@ impl ChangesPanel {
             }
         }
         let view = cx.entity().downgrade();
-        list(self.list.clone(), move |ix, window, cx| {
+        let list = list(self.list.clone(), move |ix, window, cx| {
             view.update(cx, |this, cx| this.body_row(ix, window, cx))
                 .unwrap_or_else(|_| div().into_any_element())
         })
         .flex_1()
         .min_h(px(0.))
-        .into_any_element()
+        .into_any_element();
+        self.comment_keys(list, p, cx).into_any_element()
     }
 }

@@ -207,7 +207,7 @@ impl Eyes for Look<'_> {
     }
 }
 
-/// Runs `f` in the window, or without one while the app is in the tray.
+/// Runs `f` in the window, or without one while the app is in the tray. None once it quits.
 fn with_window<R>(
     this: &super::Lead,
     cx: &mut AsyncApp,
@@ -215,6 +215,9 @@ fn with_window<R>(
 ) -> Option<R> {
     cx.update(|cx| {
         let shell = this.upgrade()?;
+        if *shell.read(cx).leaving.read() {
+            return None;
+        }
         match this.open() {
             Some((shell, w)) => w
                 .update(cx, |_, window, cx| {

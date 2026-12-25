@@ -5,6 +5,8 @@
 use wraithgrid_core::config::{ScheduleRun, ScheduleWhen, ScheduledJob};
 pub use wraithgrid_core::types::{SCHEDULES_MAX, SCHEDULE_RUNS_MAX};
 
+use crate::live_key;
+
 /// A run found later than this (asleep, app closed) is recorded as missed, not run.
 pub const MISSED_AFTER_MS: i64 = 60 * 60 * 1000;
 /// A run's chat must stay quiet this long after the send before the run counts as done.
@@ -154,6 +156,17 @@ pub fn settle_of(run: &ScheduleRun, v: &RunView) -> Option<Settle> {
         }
         PaneWhere::Open => None,
     }
+}
+
+/// The keys ([`live_key`]) of the runs an earlier launch started whose chats (by pane) went on in
+/// the background host: they end as this launch's own do.
+pub fn runs_that_went_on(jobs: &[ScheduledJob], on: impl Fn(&str) -> bool) -> Vec<String> {
+    jobs.iter()
+        .flat_map(|j| j.runs.iter().map(move |r| (j, r)))
+        .filter(|(_, r)| r.result == RunResult::Running.as_str())
+        .filter(|(_, r)| r.pane_id.as_deref().is_some_and(&on))
+        .map(|(j, r)| live_key(&j.id, r.at))
+        .collect()
 }
 
 /// The job with its run of `at` settled as `end` says. Not always the newest: a job that waits

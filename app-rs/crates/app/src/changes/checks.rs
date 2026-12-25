@@ -9,7 +9,7 @@ use wraithgrid_git::{fix_checks, CheckState, GitCli, PrCheck, PrView, LOG_BUFFER
 use super::review::{gh, gh_note};
 use super::ui::{self, z, Btn, Pal};
 use super::ChangesPanel;
-use crate::shell::hand_over::{HandAs, HandOver};
+use crate::shell::hand_over::HandOver;
 
 /// Which checks are being read: every failed one, or the one in that row.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,7 +53,6 @@ impl ChangesPanel {
             folder: self.cwd.display().to_string(),
             pane: None,
             text,
-            how: HandAs::Text,
         };
         let me = cx.entity().downgrade();
         self.with_shell_window(window, cx, move |s, window, cx| {

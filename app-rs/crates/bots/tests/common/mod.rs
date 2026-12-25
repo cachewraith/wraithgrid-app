@@ -104,6 +104,8 @@ pub struct World {
     pub answers: bool,
     /// No window now.
     pub away: bool,
+    /// The chats are still being read from the host.
+    pub behind: bool,
     /// A running turn takes no more messages.
     pub one_at_a_time: bool,
     pub stopped: usize,
@@ -143,6 +145,7 @@ pub fn window(folder: &str) -> Arc<Window> {
             got: vec![],
             answers: true,
             away: false,
+            behind: false,
             one_at_a_time: false,
             stopped: 0,
             strangers: vec![],
@@ -251,6 +254,11 @@ impl Desk for Window {
             busy: c.busy,
             ..Look::default()
         };
+        if w.behind {
+            look.busy = true;
+            look.behind = true;
+            return Ok(Some(look));
+        }
         look.take(&c.items, want);
         Ok(Some(look))
     }
@@ -318,6 +326,9 @@ impl Desk for Window {
     ) -> Result<(), Refused> {
         assert_eq!((may, at), (Approvals::All, 9));
         let mut w = self.w.lock().unwrap();
+        if w.behind {
+            return Err(Refused::NotNow);
+        }
         let id = w.pane(chat).unwrap().id;
         let c = w.chats.get_mut(&id).unwrap();
         for i in &mut c.items {

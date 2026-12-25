@@ -162,8 +162,12 @@ pub struct AppState {
     /// Which window each of these views is live in, and what that window hears of it
     /// (`windows.rs`), by the view's key.
     pub(super) homes: ById<Rc<super::windows::Home>>,
-    /// Quitting: windows that close now are not closed by the user, and come back.
+    /// Quitting: the chats are left or stopped, nothing starts any more, and windows that close
+    /// now are not closed by the user, and come back.
     pub(super) leaving: Shared<bool>,
+    /// The host is being asked which chats went on without a window (`host_chats.rs`): till
+    /// then a chat with no view may be at work.
+    pub(super) opening_host_chats: Shared<bool>,
     /// Shown while no window is open but the app keeps running (`keepInTray`).
     pub(super) tray: Shared<Option<crate::tray::Tray>>,
     pub(super) _tray_tasks: Shared<Vec<Task<()>>>,
@@ -286,6 +290,7 @@ impl AppState {
             previews: empty!(),
             homes: empty!(),
             leaving: empty!(),
+            opening_host_chats: empty!(),
             tray: empty!(),
             _tray_tasks: empty!(),
             _second_launch: empty!(),

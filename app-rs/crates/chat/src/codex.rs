@@ -67,6 +67,35 @@ fn policy_of(mode: ChatMode) -> Policy {
     }
 }
 
+/// A one-off answer (#275): reads only, and never asks for more.
+fn one_off_policy() -> Policy {
+    Policy {
+        approval_policy: "never",
+        ..policy_of(ChatMode::Plan)
+    }
+}
+
+/// What a one-off answer runs without: every feature that gives the model a tool or runs a
+/// program of the user's. (MCP servers are turned off by name, see `one_off_params`.) codex
+/// 0.164.0 still offers its patch tool, which the read-only sandbox refuses.
+const ONE_OFF_OFF: [&str; 15] = [
+    "features.shell_tool=false",
+    "features.unified_exec=false",
+    "features.view_image=false",
+    "features.image_generation=false",
+    "features.apps=false",
+    "features.plugins=false",
+    "features.multi_agent=false",
+    "agents.enabled=false",
+    "features.goals=false",
+    "features.tool_suggest=false",
+    "features.sleep_tool=false",
+    "features.hooks=false",
+    "tools.web_search=false",
+    "web_search=disabled",
+    "notify=[]",
+];
+
 /// A mode codex has, else its default.
 fn codex_mode(mode: Option<ChatMode>) -> ChatMode {
     mode.filter(|m| CODEX_MODES.contains(m))
@@ -375,6 +404,7 @@ struct Start {
     /// Project memory, sent as a new thread's `developerInstructions` (a resumed thread
     /// already has its own in its history).
     memory: Option<String>,
+    one_off: bool,
 }
 
 /// An approval codex waits on: its request id and method.
@@ -433,6 +463,7 @@ impl CodexAdapter {
                 effort: None,
                 mode: ChatMode::Default,
                 memory: None,
+                one_off: false,
             },
             thread: None,
             turn: None,
@@ -457,8 +488,16 @@ impl CodexAdapter {
         json!({ "jsonrpc": "2.0", "id": self.seq, "method": method, "params": params })
     }
 
+    fn policy(&self) -> Policy {
+        if self.start.one_off {
+            one_off_policy()
+        } else {
+            policy_of(self.start.mode)
+        }
+    }
+
     fn turn_start(&mut self, input: Vec<Value>) -> Value {
-        let p = policy_of(self.start.mode);
+        let p = self.policy();
         let params = json!({
             "threadId": self.thread,
             "input": input,
@@ -472,7 +511,7 @@ impl CodexAdapter {
 
     /// `thread/start`'s params, and `thread/resume`'s after `threadId`.
     fn thread_params(&self, thread_id: Option<&str>) -> Value {
-        let p = policy_of(self.start.mode);
+        let p = self.policy();
         let mut params = serde_json::Map::new();
         if let Some(id) = thread_id {
             params.insert("threadId".into(), id.into());
@@ -484,6 +523,22 @@ impl CodexAdapter {
             params.insert("developerInstructions".into(), memory.clone().into());
         }
         Value::Object(params)
+    }
+
+    /// `thread/start` for a one-off answer: kept nowhere (`ephemeral`), and with each of the
+    /// account's MCP servers off, by the names codex just gave (`config/read`); its config can
+    /// only be added to, so an empty list would leave them on.
+    fn one_off_params(&self, config: &Value) -> Value {
+        let servers: serde_json::Map<String, Value> = get(get(config, "config"), "mcp_servers")
+            .as_object()
+            .into_iter()
+            .flat_map(|m| m.keys())
+            .map(|name| (name.clone(), json!({ "enabled": false })))
+            .collect();
+        let mut params = self.thread_params(None);
+        params["ephemeral"] = true.into();
+        params["config"] = json!({ "mcp_servers": servers });
+        params
     }
 
     fn commands(&self) -> Vec<ChatCommand> {
@@ -551,6 +606,12 @@ impl CodexAdapter {
             "initialize" => {
                 out.replies
                     .push(json!({ "jsonrpc": "2.0", "method": "initialized" }));
+                if self.start.one_off {
+                    out.replies.push(self.request("config/read", json!({})));
+                    out.replies.push(self.request("model/list", json!({})));
+                    out.replies.push(self.request("account/read", json!({})));
+                    return;
+                }
                 let first = if let Some(id) = self.start.session_id.clone() {
                     let params = self.thread_params(Some(&id));
                     self.request("thread/resume", params)
@@ -566,6 +627,10 @@ impl CodexAdapter {
                 out.replies
                     .push(self.request("account/rateLimits/read", Value::Null));
                 out.replies.push(self.request("skills/list", json!({})));
+            }
+            "config/read" => {
+                let params = self.one_off_params(r);
+                out.replies.push(self.request("thread/start", params));
             }
             "thread/list" => {
                 let last = objects(r, "data")
@@ -904,8 +969,15 @@ impl ChatAdapter for CodexAdapter {
             effort: o.effort.clone(),
             mode: codex_mode(o.mode),
             memory: o.memory.clone(),
+            one_off: o.one_off,
         };
-        vec!["app-server".into()]
+        let mut args = vec!["app-server".to_string()];
+        if o.one_off {
+            for off in ONE_OFF_OFF {
+                args.extend(["-c".to_string(), off.to_string()]);
+            }
+        }
+        args
     }
 
     fn hello(&mut self) -> Vec<Value> {

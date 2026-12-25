@@ -83,6 +83,9 @@ static C runtime).
 - `crates/computer` (ADR 0010, #289): computer-use rules, X11 and AT-SPI; window side in `shell/computer.rs`. Its tests start their own display
 - Chat CLIs are children of `wraithgrid-host` (ADR 0006, #285; protocol 2): it stores numbered lines, only the app reads them (`chat_view/hosted.rs`);
   an adapter needs `save`/`restore`; user input is saved before it is sent; `catching_up()` counts as busy
+- Diff comments (#272): `git/comments.rs`, kept in `<userData>/diff-comments/`; drafts (#275): `chat/one_off.rs` (no tools, no session kept;
+  claude and codex only), `git/draft.rs` (what is sent, what never is)
+- `claudePath` is a top-level key of config.json; under `settings` it is ignored and a test starts the real claude
 - Event jobs (#284): `schedule/src/events`, `git/src/events.rs`, `shell/events.rs`; state in `<userData>/schedule-events.json` (0600, holds webhook secrets)
 - `core/saved.rs`: saved prompts and commands (`settings.savedPrompts`), placeholders, shell quoting; `WRAITHGRID_OPEN=saved|saved-new`
 - `app-rs/crates/chat`: chat engine (ADR 0002): events, adapters (claude stream-json, codex
@@ -182,6 +185,7 @@ static C runtime).
   that test. Before pushing such changes to main: `gh workflow run gpui.yml --ref <branch>` and wait for green.
 
 ## Current focus
+- 2026-12-24: #272–#291 in progress on `feat/issues-272-291-20261224`; what is merged, unfinished and unchecked is in TODO → Next.
 - 2026-12-22, merged on main from feat/issues-262-271-20261222 (pushed 2026-12-23, not released): #262–#271 all built, reviewed and merged there. To
   check on real machines: see TODO. #217: dots, menu bar and Dock reopen are clicked through on real Macs by `mac-window.yml` (`gh workflow run`, or push to `ci/mac-window*`).
 - v2.19.0 (2026-12-15): every #220 parity issue, macOS window dots (#217), tooltips fit (#261).

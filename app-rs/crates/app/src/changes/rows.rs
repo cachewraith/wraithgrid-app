@@ -139,7 +139,7 @@ impl ChangesPanel {
                     .map(|f| unified_line(f, l, p))
                     .unwrap_or_else(|| div().into_any_element());
                 self.line_opens(card(row, p), src, i, l, cx)
-                    .child(inner)
+                    .child(self.commentable(row.kind, inner, p, cx))
                     .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
                         this.scroll_sideways(src, i, e, window, cx)
                     }))
@@ -153,7 +153,7 @@ impl ChangesPanel {
                     .unwrap_or_else(|| div().into_any_element());
                 let l = self.files_of(src).get(i).and_then(|f| pair_line(f, r));
                 self.line_opens(card(row, p), src, i, l.unwrap_or(usize::MAX), cx)
-                    .child(inner)
+                    .child(self.commentable(row.kind, inner, p, cx))
                     .into_any_element()
             }
             RowKind::PlainHead(kind) => {
@@ -179,6 +179,11 @@ impl ChangesPanel {
                 .child(self.plain_item(kind, i, p, cx))
                 .into_any_element(),
             RowKind::PlainEnd(_) => card(row, p).h(z(6.)).into_any_element(),
+            kind @ (RowKind::Comment(_) | RowKind::CommentBox | RowKind::CommentRest(_)) => {
+                card(row, p)
+                    .child(self.comment_row(kind, p, cx))
+                    .into_any_element()
+            }
         }
     }
 
@@ -399,6 +404,7 @@ impl ChangesPanel {
             DiffStatus::Renamed => Some("renamed"),
         };
         let (added, removed) = (f.file.added, f.file.removed);
+        let comments = self.comments_in(src, i, open);
         let group = SharedString::from(format!("df-{src:?}-{i}"));
         let chev = crate::icons::react("Chevron", z(14.), p.fa).map(|s| {
             s.with_transformation(Transformation::rotate(radians(if open {
@@ -449,6 +455,7 @@ impl ChangesPanel {
                         .child(t),
                 )
             })
+            .children(comments.map(|n| ui::comment_count(n, p)))
             .child(ui::counts(added, removed, p))
             .tooltip(move |window, cx| crate::tooltip::tip(title.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_file(src, i, cx)));

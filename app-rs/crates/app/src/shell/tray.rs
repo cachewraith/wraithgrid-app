@@ -117,12 +117,14 @@ impl Shell {
         let host = self.host.clone();
         let this = self.lead();
         cx.spawn(async move |_, cx| {
-            let running = cx.background_spawn(async move { host.running() }).await;
+            let asked = cx.background_spawn(async move { host.try_running() }).await;
             let _ = this.update(cx, |this, cx| {
-                let live = this.agents_running(&running, cx);
-                match &*this.tray.read() {
-                    Some(tray) => tray.set_live(live),
-                    None => return,
+                // A host that doesn't say (busy, just woken up) may have agents.
+                let live = (asked.ok()).map(|r| this.agents_running(&r, cx));
+                match (&*this.tray.read(), live) {
+                    (Some(tray), Some(live)) => tray.set_live(live),
+                    (Some(_), None) => {}
+                    (None, _) => return,
                 }
                 if this.event_wants_window(cx) {
                     return this.reopen_window(cx);
@@ -135,7 +137,10 @@ impl Shell {
                 }
                 // Started in the tray and not opened yet: it stays with nothing running.
                 let on = jobs.iter().any(|j| j.enabled) || super::bots::any(cx);
-                if live == 0 && !on && !this.teams.read().on() && !this.notices.read().tray_waiting
+                if live == Some(0)
+                    && !on
+                    && !this.teams.read().on()
+                    && !this.notices.read().tray_waiting
                 {
                     this.quit(false, cx);
                 }

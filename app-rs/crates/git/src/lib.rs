@@ -4,15 +4,17 @@
 //! and its pull request / issues reading through `gh` (review.rs), a failed check's message for an agent (checks.rs), its review threads (threads.rs) and merge
 //! (merge.rs), checkpoints to rewind a chat
 //! turn (and its Last turn diff), what a new worktree is set up
-//! with, races across worktrees (#168) and a team's merges (#282), plus the pure parsing the Changes panel draws from. No UI here;
+//! with, races across worktrees (#168) and a team's merges (#282), comments on diff lines (comments.rs, #272), what an agent drafts a commit message from (draft.rs, #275), plus the pure parsing the Changes panel draws from. No UI here;
 //! every git call is blocking, so callers run it off the UI thread.
 
 pub mod checkpoint;
 mod checks;
 mod cleanup;
 mod clone;
+pub mod comments;
 pub mod commit_graph;
 pub mod diff;
+pub mod draft;
 mod events;
 mod files;
 mod folder;
@@ -39,7 +41,9 @@ pub use checks::{
 pub use cleanup::{cleanup_keep_reason, cleanup_worktree, now_ms};
 pub use clone::{clone_repo, repo_dir_name, valid_clone_url, Cloned, CLONE_URL_MAX};
 pub use commit_graph::{layout_graph, ref_labels, Edge, GraphCommit, GraphRow, RefKind, RefLabel};
-pub use diff::{parse_patch, same_diff, DiffFile, DiffLine, DiffLineKind, DiffStatus};
+pub use diff::{
+    line_numbers, parse_patch, same_diff, DiffFile, DiffLine, DiffLineKind, DiffStatus, LineNos,
+};
 pub use events::{
     failed_check_text, has_write, poll_checks, poll_issues, poll_labelled, poll_pulls,
     repo_of_folder, Polled, RepoEvent,

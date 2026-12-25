@@ -373,5 +373,8 @@ fn work_for_a_project_goes_to_the_windows_that_show_it() {
     // Its chats are in the other window, so nothing of it is hidden here.
     let main = seen(&c, MAIN);
     let away = elsewhere_all(&main);
-    assert!(main.workspaces[0].panes.iter().all(|p| away.contains(&p.id)));
+    assert!(main.workspaces[0]
+        .panes
+        .iter()
+        .all(|p| away.contains(&p.id)));
 }

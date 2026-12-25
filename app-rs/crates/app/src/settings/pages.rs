@@ -88,6 +88,9 @@ pub(crate) enum Hand {
     Gpu,
     BranchPrefix,
     WorktreeFolder,
+    DraftAccount,
+    DraftModel,
+    DraftStyle,
     Feedback,
     Updates,
     WhatsNew,
@@ -521,6 +524,11 @@ pub(crate) const PAGES: &[Page] = &[
                 sw("diffIgnoreWhitespace", "Ignore whitespace changes", None),
                 sw("confirmPush", "Confirm before push", None),
             ]),
+            sec(Some("Drafts by an agent"), &[
+                hand("Written by", Hand::DraftAccount, "commit message pull request agent write draft account"),
+                hand("Draft model", Hand::DraftModel, "commit message pull request agent write"),
+                hand("Style note", Hand::DraftStyle, "commit message pull request conventional commits language"),
+            ]),
         ],
     },
     Page {
@@ -761,7 +769,7 @@ mod tests {
         // The page's name finds all its rows.
         let git = ids("git and worktrees");
         assert_eq!(git.len(), 1);
-        assert_eq!(git[0].1.len(), 13);
+        assert_eq!(git[0].1.len(), 16);
         assert!(ids("zzzz-nothing").is_empty());
         // Signed out, the profile is not searched.
         assert!(search("password", &pages(false))
